@@ -206,6 +206,43 @@ async def test_request_to_add_link_is_recorded_but_never_reconciled(auth_headers
 
 
 @pytest.mark.asyncio
+async def test_manual_requirement_for_the_same_product_survives_removal(
+    auth_headers, fake_stockwire
+):
+    """Deletion is by provenance, never by product match.
+
+    Two people can need the same product for different reasons. A human-added rental
+    requirement for product 100 must survive even when the sync removes its own
+    requirement for that same product after the Stagewire gear was deleted.
+    """
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        h = auth_headers
+        _, api = await _linked_job(client, h)
+        await _add_gear(client, h, api, "Synced mic", 100)
+
+        first = await client.post(f"{api}/sync-stockwire", headers=h)
+        assert first.status_code == 200, first.text
+        assert first.json()["added"] == ["Synced mic ×1"]
+
+        # A human adds the very same product to the rental job, outside Stagewire's sync.
+        manual = await fake_stockwire().add_requirement(
+            "77", {"product_id": 100, "label": "Manual backup mic"}
+        )
+        manual_id = manual["id"]
+        assert manual_id != 1000
+
+        device = (await client.get(f"{api}/devices", headers=h)).json()[0]
+        assert (await client.delete(f"{api}/devices/{device['id']}", headers=h)).status_code == 204
+
+        removed = await client.post(f"{api}/sync-stockwire", headers=h)
+        assert removed.status_code == 200, removed.text
+        assert removed.json()["removed"] == ["Synced mic"]
+        assert fake_stockwire.deleted == [1000]
+        assert manual_id in fake_stockwire.requirements
+        assert fake_stockwire.requirements[manual_id]["label"] == "Manual backup mic"
+
+
+@pytest.mark.asyncio
 async def test_unchanged_sync_deletes_nothing(auth_headers, fake_stockwire):
     """A repeat sync with no Stagewire changes must not delete or re-add anything."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
