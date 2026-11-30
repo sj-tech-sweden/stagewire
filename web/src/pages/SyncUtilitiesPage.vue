@@ -313,6 +313,203 @@
       </div>
     </div>
 
+    <q-card
+      flat
+      bordered
+      class="ec-card q-mt-md"
+      data-testid="video-sync-card"
+    >
+      <q-card-section>
+        <div class="text-subtitle1 q-mb-sm">
+          {{ t('syncUtilities.videoTitle') }}
+        </div>
+        <div class="text-caption text-grey-7 q-mb-md">
+          {{ t('syncUtilities.videoHint') }}
+        </div>
+        <div class="row q-col-gutter-sm items-end">
+          <div class="col-12 col-sm-4">
+            <q-select
+              v-model="videoUtilityId"
+              :options="utilityOptions"
+              emit-value
+              map-options
+              outlined
+              dense
+              clearable
+              :label="t('syncUtilities.utility')"
+              data-testid="video-sync-utility"
+            />
+          </div>
+          <div class="col-12 col-sm-4">
+            <q-select
+              v-model="videoJobId"
+              :options="jobOptions"
+              emit-value
+              map-options
+              outlined
+              dense
+              clearable
+              :label="t('syncUtilities.job')"
+              data-testid="video-sync-job"
+            />
+          </div>
+          <div class="col-12 col-sm-auto">
+            <q-btn
+              color="primary"
+              icon="smart_display"
+              :label="t('syncUtilities.videoPush')"
+              :disable="!videoUtilityId || !videoJobId || videoSending"
+              :loading="videoSending"
+              data-testid="video-sync-push"
+              @click="pushVideo"
+            />
+          </div>
+        </div>
+      </q-card-section>
+
+      <q-separator />
+
+      <q-card-section>
+        <div class="text-subtitle2 q-mb-sm">
+          {{ t('syncUtilities.videoAssignments') }}
+        </div>
+        <q-list
+          v-if="store.videoAssignments.length"
+          separator
+        >
+          <q-item
+            v-for="assignment in store.videoAssignments"
+            :key="assignment.id"
+            :data-testid="`video-sync-assignment-${assignment.id}`"
+          >
+            <q-item-section>
+              <q-item-label>
+                {{ utilityName(assignment.utility_id) }} ·
+                {{ jobTitle(assignment.job_id) }}
+              </q-item-label>
+              <q-item-label caption>
+                {{ t('syncUtilities.videoDeviceCount', { n: assignment.device_count }) }} ·
+                {{ t('syncUtilities.appliedRevision') }}: {{ assignment.applied_revision }}
+                <span
+                  v-if="assignment.last_error"
+                  class="text-negative"
+                > · {{ assignment.last_error }}</span>
+              </q-item-label>
+            </q-item-section>
+            <q-item-section side>
+              <q-btn
+                flat
+                dense
+                color="negative"
+                icon="link_off"
+                :aria-label="t('console.syncUnlink')"
+                :data-testid="`video-sync-unassign-${assignment.id}`"
+                @click="store.unassignVideo(assignment.id)"
+              />
+            </q-item-section>
+          </q-item>
+        </q-list>
+        <div
+          v-else
+          class="text-caption text-grey-7"
+          data-testid="video-sync-no-assignments"
+        >
+          {{ t('syncUtilities.videoNoAssignments') }}
+        </div>
+      </q-card-section>
+
+      <q-separator />
+
+      <q-card-section>
+        <div class="text-subtitle2 q-mb-sm">
+          {{ t('syncUtilities.videoTelemetry') }}
+        </div>
+        <q-list
+          v-if="store.videoTelemetry.length"
+          separator
+        >
+          <q-item
+            v-for="item in store.videoTelemetry"
+            :key="`${item.utility_id}-${item.identifier}`"
+            :data-testid="`video-sync-telemetry-${item.identifier}`"
+          >
+            <q-item-section>
+              <q-item-label>{{ item.identifier }}</q-item-label>
+              <q-item-label caption>
+                {{ item.payload?.transport_state || item.payload?.stream_status || '—' }}
+                <span v-if="item.payload?.bitrate_kbps">
+                  · {{ item.payload.bitrate_kbps }} kbps
+                </span>
+                <span v-if="item.observed_at"> · {{ formatDate(item.observed_at) }}</span>
+              </q-item-label>
+            </q-item-section>
+          </q-item>
+        </q-list>
+        <div
+          v-else
+          class="text-caption text-grey-7"
+        >
+          {{ t('syncUtilities.videoNoTelemetry') }}
+        </div>
+      </q-card-section>
+
+      <q-separator />
+
+      <q-card-section>
+        <div class="text-subtitle2 q-mb-sm">
+          {{ t('syncUtilities.videoProposals') }}
+        </div>
+        <q-list
+          v-if="pendingVideoProposals.length"
+          separator
+        >
+          <q-item
+            v-for="proposal in pendingVideoProposals"
+            :key="proposal.id"
+            :data-testid="`video-sync-proposal-${proposal.id}`"
+          >
+            <q-item-section>
+              <q-item-label>
+                {{ t('syncUtilities.videoProposalLabel', { kind: proposal.kind, path: proposal.path }) }}
+              </q-item-label>
+              <q-item-label caption>
+                {{ proposal.identifier }}
+              </q-item-label>
+            </q-item-section>
+            <q-item-section side>
+              <div class="row q-gutter-sm">
+                <q-btn
+                  flat
+                  dense
+                  color="positive"
+                  icon="check"
+                  :label="t('syncUtilities.videoApprove')"
+                  :data-testid="`video-proposal-approve-${proposal.id}`"
+                  @click="resolveProposal(proposal, true)"
+                />
+                <q-btn
+                  flat
+                  dense
+                  color="negative"
+                  icon="close"
+                  :label="t('syncUtilities.videoReject')"
+                  :data-testid="`video-proposal-reject-${proposal.id}`"
+                  @click="resolveProposal(proposal, false)"
+                />
+              </div>
+            </q-item-section>
+          </q-item>
+        </q-list>
+        <div
+          v-else
+          class="text-caption text-positive"
+          data-testid="video-sync-no-proposals"
+        >
+          {{ t('syncUtilities.videoNoProposals') }}
+        </div>
+      </q-card-section>
+    </q-card>
+
     <q-dialog v-model="registerOpen">
       <q-card style="min-width: 300px">
         <q-card-section class="text-h6">
@@ -524,6 +721,45 @@ const selectedListId = ref(null);
 const selectedUtilityId = ref(null);
 const sending = ref(false);
 const socketState = ref('closed');
+const videoUtilityId = ref(null);
+const videoJobId = ref(null);
+const videoSending = ref(false);
+const pendingVideoProposals = computed(() =>
+  store.videoProposals.filter((proposal) => proposal.status === 'pending')
+);
+
+function utilityName(id) {
+  return store.utilities.find((utility) => utility.id === id)?.name || id;
+}
+
+function jobTitle(id) {
+  return store.jobs.find((job) => job.id === id)?.title || id;
+}
+
+async function pushVideo() {
+  if (!videoUtilityId.value || !videoJobId.value) return;
+  videoSending.value = true;
+  try {
+    await store.pushVideo({ utilityId: videoUtilityId.value, jobId: videoJobId.value });
+    $q.notify({ type: 'positive', message: t('syncUtilities.videoPushed') });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: err.message || t('syncUtilities.error') });
+  } finally {
+    videoSending.value = false;
+  }
+}
+
+async function resolveProposal(proposal, approve) {
+  try {
+    await store.resolveVideoProposal(proposal.id, approve);
+    $q.notify({
+      type: 'positive',
+      message: t(approve ? 'syncUtilities.videoApproved' : 'syncUtilities.videoRejected'),
+    });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: err.message || t('syncUtilities.error') });
+  }
+}
 
 const jobOptions = computed(() =>
   store.jobs.map((job) => ({ label: job.title, value: job.id }))

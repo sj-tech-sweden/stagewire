@@ -261,10 +261,14 @@ async def _propose(
 
 
 async def ingest_telemetry(
-    db: AsyncSession, utility_id: UUID, payload: VideoTelemetryIngest
+    db: AsyncSession, utility_id: UUID | str, payload: VideoTelemetryIngest
 ) -> list[VideoSyncProposal]:
     """Store reported state and stage any change from what Stagewire pushed."""
     assignment = await db.get(VideoSyncAssignment, payload.assignment_id)
+    # The WebSocket passes the utility id as a string; REST callers pass a UUID.
+    # Normalise up front so SQLAlchemy comparisons and the ownership check agree.
+    if isinstance(utility_id, str):
+        utility_id = UUID(utility_id)
     if assignment is None or assignment.utility_id != utility_id:
         raise LookupError("Video sync assignment not found for this utility")
 

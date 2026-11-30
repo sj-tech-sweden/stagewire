@@ -93,7 +93,9 @@ class TelemetryDevice(BaseModel):
     @field_validator("config", "streaming", "labels", mode="before")
     @classmethod
     def _no_secrets(cls, value):
-        return strip_secrets(value) if value else ({} if value is not None else {})
+        # Preserve the declared shape: an empty list must stay a list, not turn
+        # into the dict used for missing/None values.
+        return {} if value is None else strip_secrets(value)
 
 
 class VideoTelemetryIngest(BaseModel):

@@ -140,11 +140,14 @@ async def _resolve(assignment_id: UUID, approve: bool, db: AsyncSession) -> Vide
         )
     except (LookupError, ValueError) as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
-    await publish_job_event(
-        proposal.job_id,
-        "video.sync.proposal",
-        video_service.proposal_fingerprint(updated),
-    )
+    event = {
+        "type": "video.sync.proposal",
+        "payload": video_service.proposal_fingerprint(updated),
+    }
+    await publish_job_event(proposal.job_id, event["type"], event["payload"])
+    # The sync-utilities page observes this socket, so it can show the prompt
+    # live without polling; the fingerprint has no secret material.
+    await publish_utility_event(proposal.utility_id, event)
     return VideoProposalOut.model_validate(updated)
 
 

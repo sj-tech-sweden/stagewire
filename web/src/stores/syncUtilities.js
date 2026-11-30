@@ -7,6 +7,9 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
     assignments: [],
     jobs: [],
     lists: [],
+    videoAssignments: [],
+    videoTelemetry: [],
+    videoProposals: [],
     loading: false,
     error: null,
     // The raw token is shown once after registration / regeneration and is never
@@ -24,6 +27,7 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
         ]);
         this.utilities = utilities.data;
         this.assignments = assignments.data;
+        await this.loadVideo();
       } catch (err) {
         this.error = err.message || 'Failed to load sync utilities';
       } finally {
@@ -86,6 +90,37 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
       await api.delete(`/sync/assignments/${assignmentId}`);
       await this.load();
     },
+    // Video sync is per job (all of that job's compound video devices). No stream
+    // key ever comes back through these read endpoints: the API reports only a
+    // `has_secret` flag and redacts telemetry/proposals.
+    async loadVideo(jobId = null) {
+      const options = jobId ? { params: { job_id: jobId } } : {};
+      const [assignments, telemetry, proposals] = await Promise.all([
+        api.get('/sync/video/assignments', options),
+        api.get('/sync/video/telemetry', options),
+        api.get('/sync/video/proposals', options),
+      ]);
+      this.videoAssignments = assignments.data;
+      this.videoTelemetry = telemetry.data;
+      this.videoProposals = proposals.data;
+    },
+    async pushVideo({ utilityId, jobId }) {
+      const { data } = await api.post('/sync/video/assignments', {
+        utility_id: utilityId,
+        job_id: jobId,
+      });
+      await this.loadVideo();
+      return data;
+    },
+    async unassignVideo(assignmentId) {
+      await api.delete(`/sync/video/assignments/${assignmentId}`);
+      await this.loadVideo();
+    },
+    async resolveVideoProposal(proposalId, approve) {
+      const { data } = await api.post(`/sync/video/proposals/${proposalId}/${approve ? 'approve' : 'reject'}`);
+      await this.loadVideo();
+      return data;
+    },
     // WS events update only the affected row, so the UI reacts instantly without
     // refetching the whole registry on every status message.
     applyEvent(event) {
@@ -110,6 +145,16 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
       } else if (event.type === 'sync.assignment' || event.type === 'sync.unassign') {
         // A push from another browser tab changes the registry; refresh it.
         this.load();
+      } else if (event.type === 'video.status') {
+        const assignment = this.videoAssignments.find((a) => a.id === payload.assignment_id);
+        if (assignment) {
+          assignment.applied_revision = payload.applied_revision;
+          assignment.last_error = payload.last_error || '';
+        }
+      } else if (event.type === 'video.sync.proposal') {
+        // A device reported a post-sync change. Refresh the prompt list; the
+        // payload is only a fingerprint, never the proposed values.
+        this.loadVideo();
       }
     },
   },
