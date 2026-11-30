@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -226,3 +227,147 @@ class VideoSheet(BaseModel):
     name: str
     device_type: str
     rows: list[VideoSheetRow]
+
+
+# --- Production switcher / recorder / encoder integration ---------------------------------
+
+VIDEO_CONNECTORS = {"sdi", "hdmi", "ndi", "srt", "optical_fiber", "other"}
+VIDEO_DIRECTIONS = {"in", "out", "both"}
+BUS_KINDS = {"me", "program", "preview", "usk", "dsk", "aux", "media", "multiview"}
+DEVICE_ROLES = {
+    "switcher",
+    "recorder",
+    "player",
+    "encoder",
+    "converter",
+    "camera",
+    "display",
+    "other",
+}
+
+
+class VideoPort(BaseModel):
+    """Physical or network endpoint on a compound video device."""
+
+    id: str = Field(..., max_length=128)
+    connector: str = "sdi"
+    direction: str = "both"
+    formats: list[str] = Field(default_factory=list)
+    label: str = ""
+
+
+class VideoSwitcherBus(BaseModel):
+    """Internal switcher layer, decoupled from physical sockets."""
+
+    id: str = Field(..., max_length=128)
+    kind: str = "aux"
+    index: int = 0
+    name: str = ""
+    source: str | None = None
+    color: str | None = None
+    notes: str = ""
+
+
+class MultiViewWindow(BaseModel):
+    index: int = Field(..., ge=0)
+    source: str | None = None
+    label: str = ""
+    tally: bool = False
+    audio_meter: bool = False
+
+
+class MultiViewConfig(BaseModel):
+    id: str = Field(..., max_length=128)
+    name: str = ""
+    layout: str = "2x2"
+    windows: list[MultiViewWindow] = Field(default_factory=list, max_length=64)
+    configurable_layout: bool = False
+
+
+class StreamingProfile(BaseModel):
+    """Non-secret part of an encoder destination; the key lives in VideoStreamSecret."""
+
+    slot: str = Field(..., max_length=64)
+    platform: str = ""
+    protocol: str = "rtmp"
+    primary_url: str = ""
+    backup_url: str = ""
+    bitrate_kbps: int | None = None
+    quality: str = ""
+    active: bool = False
+    has_secret: bool = False
+
+
+class StreamingProfileUpdate(BaseModel):
+    platform: str | None = None
+    protocol: str | None = None
+    primary_url: str | None = None
+    backup_url: str | None = None
+    bitrate_kbps: int | None = None
+    quality: str | None = None
+    active: bool | None = None
+    # Blank/None leaves an existing stored secret untouched.
+    secret: str | None = None
+
+
+class DeviceVideoConfig(BaseModel):
+    role: str = "switcher"
+    system_standard: str | None = None
+    per_input_scalers: bool = False
+    ports: list[VideoPort] = Field(default_factory=list)
+    buses: list[VideoSwitcherBus] = Field(default_factory=list)
+    multiviews: list[MultiViewConfig] = Field(default_factory=list)
+    streaming: list[StreamingProfile] = Field(default_factory=list)
+    tally_protocol: str | None = None
+    sync_driver: str | None = None
+    spec_source: str | None = None
+
+
+class DeviceVideoConfigUpdate(BaseModel):
+    role: str | None = None
+    system_standard: str | None = None
+    per_input_scalers: bool | None = None
+    ports: list[VideoPort] | None = None
+    buses: list[VideoSwitcherBus] | None = None
+    multiviews: list[MultiViewConfig] | None = None
+    tally_protocol: str | None = None
+    sync_driver: str | None = None
+
+
+class FormatIssue(BaseModel):
+    severity: str
+    message: str
+    source_device_id: UUID | None = None
+    source_port: str | None = None
+    target_device_id: UUID | None = None
+    target_port: str | None = None
+    expected: str | None = None
+    actual: str | None = None
+
+
+class FormatValidation(BaseModel):
+    standard: str | None = None
+    per_input_scalers: bool = False
+    issues: list[FormatIssue] = Field(default_factory=list)
+
+
+class DiscoveredDevice(BaseModel):
+    id: UUID
+    identifier: str
+    kind: str
+    name: str
+    status: str
+    device_id: UUID | None = None
+    payload: dict = Field(default_factory=dict)
+    last_seen_at: datetime
+
+
+class DiscoveryIngest(BaseModel):
+    identifier: str = Field(..., max_length=255)
+    kind: str = "other"
+    name: str = ""
+    ip: str | None = None
+    mac: str | None = None
+    serial: str | None = None
+    capabilities: dict = Field(default_factory=dict)
+    observed_at: datetime | None = None

@@ -33,6 +33,7 @@ async def _setup_db():
     import app.domains.reports.models  # noqa: F401
     import app.domains.sync.models  # noqa: F401
     import app.domains.venues.models  # noqa: F401
+    import app.domains.video.models  # noqa: F401  (register models)
 
     db_mod.engine = create_async_engine(db_mod.settings.database_url, future=True)
     db_mod.SessionLocal = async_sessionmaker(db_mod.engine, expire_on_commit=False)

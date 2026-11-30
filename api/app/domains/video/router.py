@@ -32,3 +32,183 @@ async def list_video_lists(
     await _job_or_404(db, job_id)
     lists = await load_video_lists(db, job_id)
     return [schemas.VideoInputListRead.model_validate(lst) for lst in lists]
+
+
+# --- Switcher / recorder / encoder integration --------------------------------------------
+
+
+async def _device_or_404(db: AsyncSession, job_id: UUID, device_id: UUID):
+    from app.domains.video import integration
+
+    try:
+        return await integration.get_device(db, job_id, device_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.get(
+    "/jobs/{job_id}/video/devices/{device_id}/config", response_model=schemas.DeviceVideoConfig
+)
+async def get_video_device_config(
+    job_id: UUID, device_id: UUID, db: AsyncSession = Depends(get_db)
+) -> schemas.DeviceVideoConfig:
+    await _job_or_404(db, job_id)
+    from app.domains.video import integration
+
+    return integration.config_of(await _device_or_404(db, job_id, device_id))
+
+
+@router.patch(
+    "/jobs/{job_id}/video/devices/{device_id}/config", response_model=schemas.DeviceVideoConfig
+)
+async def update_video_device_config(
+    job_id: UUID,
+    device_id: UUID,
+    payload: schemas.DeviceVideoConfigUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> schemas.DeviceVideoConfig:
+    await _job_or_404(db, job_id)
+    from app.domains.video import integration
+
+    return await integration.save_config(db, await _device_or_404(db, job_id, device_id), payload)
+
+
+@router.post(
+    "/jobs/{job_id}/video/devices/{device_id}/specs", response_model=schemas.DeviceVideoConfig
+)
+async def apply_rental_video_specs(
+    job_id: UUID, device_id: UUID, db: AsyncSession = Depends(get_db)
+) -> schemas.DeviceVideoConfig:
+    """Best-effort apply of the device's Stockwire ``specs.video``; manual config stays intact."""
+    await _job_or_404(db, job_id)
+    from app.domains.stockwire.client import StockwireClient
+    from app.domains.video import capabilities, integration
+
+    device = await _device_or_404(db, job_id, device_id)
+    product_id = device.stockwire_product_id
+    if not product_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Device has no Stockwire product")
+    payload = await StockwireClient().get_video_specs(product_id)
+    config = capabilities.from_rental(payload)
+    if config is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No video spec available for this product")
+    return await integration.save_config(
+        db,
+        device,
+        schemas.DeviceVideoConfigUpdate.model_validate(config.model_dump(exclude={"spec_source"})),
+    )
+
+
+@router.get(
+    "/jobs/{job_id}/video/devices/{device_id}/streaming",
+    response_model=list[schemas.StreamingProfile],
+)
+async def list_streaming_profiles(
+    job_id: UUID, device_id: UUID, db: AsyncSession = Depends(get_db)
+) -> list[schemas.StreamingProfile]:
+    await _job_or_404(db, job_id)
+    from app.domains.video import integration
+
+    return await integration.streaming_profiles(db, await _device_or_404(db, job_id, device_id))
+
+
+@router.put(
+    "/jobs/{job_id}/video/devices/{device_id}/streaming/{slot}",
+    response_model=schemas.StreamingProfile,
+)
+async def put_streaming_profile(
+    job_id: UUID,
+    device_id: UUID,
+    slot: str,
+    payload: schemas.StreamingProfileUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> schemas.StreamingProfile:
+    await _job_or_404(db, job_id)
+    from app.domains.video import integration
+
+    return await integration.save_streaming_profile(
+        db, await _device_or_404(db, job_id, device_id), slot, payload
+    )
+
+
+@router.delete(
+    "/jobs/{job_id}/video/devices/{device_id}/streaming/{slot}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_streaming_profile(
+    job_id: UUID, device_id: UUID, slot: str, db: AsyncSession = Depends(get_db)
+) -> None:
+    await _job_or_404(db, job_id)
+    from app.domains.video import integration
+
+    device = await _device_or_404(db, job_id, device_id)
+    config = integration.config_of(device)
+    config.streaming = [p for p in config.streaming if p.slot != slot]
+    await integration.save_config(
+        db,
+        device,
+        schemas.DeviceVideoConfigUpdate.model_validate(config.model_dump(exclude={"spec_source"})),
+    )
+    row = await integration._secret_row(db, device, slot)
+    if row is not None:
+        await db.delete(row)
+        await db.commit()
+
+
+@router.get("/jobs/{job_id}/video/validate", response_model=schemas.FormatValidation)
+async def validate_video_formats(
+    job_id: UUID, db: AsyncSession = Depends(get_db)
+) -> schemas.FormatValidation:
+    await _job_or_404(db, job_id)
+    from app.domains.video import integration
+
+    return await integration.validate_formats(db, job_id)
+
+
+@router.post("/jobs/{job_id}/video/discovery", response_model=schemas.DiscoveredDevice)
+async def ingest_video_discovery(
+    job_id: UUID, payload: schemas.DiscoveryIngest, db: AsyncSession = Depends(get_db)
+) -> schemas.DiscoveredDevice:
+    await _job_or_404(db, job_id)
+    from app.domains.video import integration
+
+    try:
+        return schemas.DiscoveredDevice.model_validate(
+            await integration.ingest_discovery(db, job_id, payload)
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.get("/jobs/{job_id}/video/discovered", response_model=list[schemas.DiscoveredDevice])
+async def list_video_discovered(
+    job_id: UUID, db: AsyncSession = Depends(get_db)
+) -> list[schemas.DiscoveredDevice]:
+    await _job_or_404(db, job_id)
+    from app.domains.video import integration
+
+    return [
+        schemas.DiscoveredDevice.model_validate(row)
+        for row in await integration.discovered_devices(db, job_id)
+    ]
+
+
+@router.post(
+    "/jobs/{job_id}/video/discovered/{discovery_id}/assign",
+    response_model=schemas.DiscoveredDevice,
+)
+async def assign_video_discovered(
+    job_id: UUID,
+    discovery_id: UUID,
+    device_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> schemas.DiscoveredDevice:
+    await _job_or_404(db, job_id)
+    from app.domains.video import integration
+
+    try:
+        return schemas.DiscoveredDevice.model_validate(
+            await integration.assign_discovered(db, job_id, discovery_id, device_id)
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
