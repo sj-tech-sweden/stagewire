@@ -1894,6 +1894,12 @@ export default {
   video: {
     switcherTab: "Switcher",
     multiviewTab: "MultiView",
+    addMultiview: "Lägg till MultiView",
+    createMultiview: "Skapa MultiView",
+    multiviewName: "MultiView-namn",
+    defaultMultiviewName: "MultiView {n}",
+    multiviewHint: "Skapar fönster som du kan namnge och koppla till källor. Spara för att lagra dem på enheten.",
+    windows: "Fönster",
     streamingTab: "Strömmning",
     validateTab: "Validera",
     configDevice: "Videoenhet",

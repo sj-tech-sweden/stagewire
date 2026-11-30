@@ -203,8 +203,10 @@
             </div>
             <!-- Phones get one card per row with the same editors as the table: number, name and the
              chain actions in the header, a summary line, and the rest under "Details". -->
+            <!-- Match the sound channel list: below 1180px the table's minimum column widths
+                 no longer fit, so cards replace it instead of forcing sideways scrolling. -->
             <div
-              v-if="$q.screen.lt.sm"
+              v-if="$q.screen.width < 1180"
               class="column q-gutter-sm"
               :data-testid="`video-${section.kind}-cards`"
             >
@@ -334,18 +336,16 @@
             <AdaptiveTable
               v-else
               :table-id="section.kind === 'video_input' ? 'video-inputs' : 'video-outputs'"
+              test-prefix="video"
               flat
               dense
               bordered
-              virtual-scroll
-              :virtual-scroll-item-size="80"
               :rows="section.rows"
               :columns="section.columns"
               row-key="id"
               :rows-per-page-options="[0]"
               hide-bottom
-              class="sticky-header-table"
-              style="max-height: 70vh"
+              class="channel-table"
               :data-testid="`video-${section.kind}-table`"
             >
               <template #body-cell-number="slot">
@@ -595,8 +595,8 @@
           </q-tab-panel>
 
           <q-tab-panel name="multiview">
-            <div class="row q-col-gutter-sm items-center q-mb-md">
-              <div class="col-12 col-sm-6">
+            <div class="row q-col-gutter-sm items-center q-mb-md wrap">
+              <div class="col-12 col-sm-5">
                 <q-select
                   v-model="configDeviceId"
                   :options="videoDeviceOptions"
@@ -605,17 +605,39 @@
                   outlined
                   dense
                   :label="t('video.configDevice')"
+                  data-testid="video-multiview-device"
                   @update:model-value="loadVideoConfig"
                 />
               </div>
-              <q-btn
-                color="primary"
-                no-caps
-                :label="t('workspace.save')"
-                :disable="!configDeviceId"
-                data-testid="video-multiview-save"
-                @click="saveVideoConfig"
-              />
+              <div class="col-12 col-sm-auto row q-gutter-sm">
+                <q-btn
+                  flat
+                  no-caps
+                  icon="download"
+                  :label="t('video.applySpecs')"
+                  :disable="!configDeviceId"
+                  data-testid="video-multiview-apply-specs"
+                  @click="applySpecs"
+                />
+                <q-btn
+                  flat
+                  no-caps
+                  icon="add"
+                  :label="t('video.addMultiview')"
+                  :disable="!configDeviceId"
+                  data-testid="video-multiview-add"
+                  @click="openAddMultiview"
+                />
+                <q-btn
+                  color="primary"
+                  no-caps
+                  icon="save"
+                  :label="t('workspace.save')"
+                  :disable="!configDeviceId"
+                  data-testid="video-multiview-save"
+                  @click="saveVideoConfig"
+                />
+              </div>
             </div>
             <div
               v-if="!videoConfig.multiviews.length"
@@ -631,11 +653,17 @@
               class="q-mb-md"
               data-testid="video-multiview-card"
             >
-              <q-card-section class="row q-col-gutter-sm items-center">
-                <div class="col-12 col-sm-4 text-subtitle2">
-                  {{ view.name || view.id }}
-                </div>
+              <q-card-section class="row q-col-gutter-sm items-center wrap">
                 <div class="col-12 col-sm-4">
+                  <q-input
+                    v-model="view.name"
+                    dense
+                    outlined
+                    :label="t('video.multiviewName')"
+                    :data-testid="`video-multiview-name-${vi}`"
+                  />
+                </div>
+                <div class="col-12 col-sm-3">
                   <q-select
                     v-model="view.layout"
                     :options="layoutOptions"
@@ -645,8 +673,28 @@
                     :data-testid="`video-layout-${vi}`"
                   />
                 </div>
-                <div class="col-12 col-sm-4 text-caption text-grey-7">
-                  {{ t('video.windowCount', { n: view.windows.length }) }}
+                <div class="col-8 col-sm-3">
+                  <q-input
+                    :model-value="view.windows.length"
+                    type="number"
+                    dense
+                    outlined
+                    :label="t('video.windows')"
+                    :data-testid="`video-window-count-${vi}`"
+                    @change="(v) => setWindowCount(view, v)"
+                  />
+                </div>
+                <div class="col-4 col-sm-2 row justify-end">
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    color="negative"
+                    icon="delete"
+                    :aria-label="t('workspace.remove')"
+                    :data-testid="`video-multiview-delete-${vi}`"
+                    @click="removeMultiview(vi)"
+                  />
                 </div>
               </q-card-section>
               <q-separator />
@@ -859,6 +907,63 @@
       </q-card>
     </template>
 
+    <q-dialog
+      v-model="multiviewDialogOpen"
+      :maximized="$q.screen.lt.sm"
+    >
+      <q-card style="min-width: min(360px, 90vw)">
+        <q-card-section class="text-h6">
+          {{ t('video.addMultiview') }}
+        </q-card-section>
+        <q-card-section class="q-pt-none">
+          <q-input
+            v-model="multiviewForm.name"
+            dense
+            outlined
+            autofocus
+            :label="t('video.multiviewName')"
+            data-testid="video-new-multiview-name"
+          />
+          <q-select
+            v-model="multiviewForm.layout"
+            :options="layoutOptions"
+            dense
+            outlined
+            class="q-mt-sm"
+            :label="t('video.layout')"
+            data-testid="video-new-multiview-layout"
+          />
+          <q-input
+            v-model.number="multiviewForm.windows"
+            type="number"
+            dense
+            outlined
+            class="q-mt-sm"
+            :label="t('video.windows')"
+            data-testid="video-new-multiview-windows"
+          />
+          <div class="text-caption text-grey-7 q-mt-sm">
+            {{ t('video.multiviewHint') }}
+          </div>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn
+            v-close-popup
+            flat
+            no-caps
+            :label="t('workspace.cancel')"
+          />
+          <q-btn
+            color="primary"
+            no-caps
+            :label="t('video.createMultiview')"
+            data-testid="video-create-multiview"
+            @click="addMultiview"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
     <ChainFlowDialog
       v-model="flowOpen"
       :title="`${t('workspace.showFlow')}: ${chainNode?.name || ''}`"
@@ -1032,6 +1137,56 @@ async function saveVideoConfig() {
   }
 }
 
+// MultiViews can come from the rental product spec, or be created here for a
+// house setup with no catalog entry. Either way they are plain config on the
+// compound device, so the same Save button persists them.
+const multiviewDialogOpen = ref(false);
+const multiviewForm = ref({ name: '', layout: '2x2', windows: 4 });
+
+function openAddMultiview() {
+  multiviewForm.value = { name: '', layout: '2x2', windows: 4 };
+  multiviewDialogOpen.value = true;
+}
+
+function addMultiview() {
+  const used = videoConfig.value.multiviews
+    .map((view) => Number(view.id))
+    .filter((value) => Number.isFinite(value));
+  const id = String(used.length ? Math.max(...used) + 1 : videoConfig.value.multiviews.length + 1);
+  const count = Math.max(1, Math.min(64, Number(multiviewForm.value.windows) || 4));
+  videoConfig.value.multiviews.push({
+    id,
+    name: String(multiviewForm.value.name || t('video.defaultMultiviewName', { n: id })),
+    layout: String(multiviewForm.value.layout || '2x2'),
+    configurable_layout: true,
+    windows: Array.from({ length: count }, (_, index) => ({
+      index,
+      source: null,
+      label: '',
+      tally: false,
+      audio_meter: false,
+    })),
+  });
+  multiviewDialogOpen.value = false;
+}
+
+function removeMultiview(index) {
+  videoConfig.value.multiviews.splice(index, 1);
+}
+
+function setWindowCount(view, value) {
+  const count = Math.max(0, Math.min(64, Number(value) || 0));
+  const windows = [...view.windows];
+  if (count > windows.length) {
+    for (let index = windows.length; index < count; index += 1) {
+      windows.push({ index, source: null, label: '', tally: false, audio_meter: false });
+    }
+  } else {
+    windows.length = count;
+  }
+  view.windows = windows;
+}
+
 async function applySpecs() {
   if (!configDeviceId.value || !props.jobId) return;
   try {
@@ -1162,7 +1317,9 @@ const number = { name: 'number', label: '#', field: () => '', align: 'left', min
 const col = (name, label, meta = {}) => ({ name, label, field: () => '', align: 'left', min: 120, width: 180, grow: 1.5, ...meta });
 const tail = [
   col('notes', t('workspace.colNotes'), { min: 120, width: 180, grow: 1.5 }),
-  col('chain', t('workspace.chain'), { min: 200, width: 260, grow: 2 }),
+  // Like the sound channel list, the chain cell only holds the edit/flow actions;
+  // its label ellipsizes, so it must not reserve a wide column.
+  col('chain', t('workspace.chain'), { min: 140, width: 180, grow: 1 }),
   { name: 'actions', label: '', field: () => '', align: 'right', min: 96, width: 96, grow: 0 },
 ];
 const sections = computed(() => [

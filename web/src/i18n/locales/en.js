@@ -1892,6 +1892,12 @@ export default {
   video: {
     switcherTab: "Switcher",
     multiviewTab: "MultiView",
+    addMultiview: "Add MultiView",
+    createMultiview: "Create MultiView",
+    multiviewName: "MultiView name",
+    defaultMultiviewName: "MultiView {n}",
+    multiviewHint: "Creates windows you can label and assign to sources. Save to persist it on the device.",
+    windows: "Windows",
     streamingTab: "Streaming",
     validateTab: "Validate",
     configDevice: "Video device",
