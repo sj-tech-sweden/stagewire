@@ -74,6 +74,18 @@ test('a MultiView can be created manually and persisted', async ({ page, request
       { domain: 'video', kind: 'switcher', name: 'ATEM' },
       {
         domain: 'video',
+        kind: 'video_input',
+        name: 'Cam 1',
+        attributes: { list_id: list.id, input_number: 1 },
+      },
+      {
+        domain: 'video',
+        kind: 'video_input',
+        name: 'Cam 2',
+        attributes: { list_id: list.id, input_number: 2 },
+      },
+      {
+        domain: 'video',
         kind: 'video_destination',
         name: 'Aux 1',
         attributes: { list_id: list.id, output_number: 1 },
@@ -103,11 +115,19 @@ test('a MultiView can be created manually and persisted', async ({ page, request
 
   // The bigger preview cells are numbered and clickable; the source picker
   // offers Program/Preview as well as every output on the job.
+  // Autofill follows ATEM's default: Preview, Program, then the job's inputs.
+  await page.getByTestId('video-multiview-autofill-0').click();
+  await expect(page.getByTestId('video-window-source-label-0-0')).toHaveText('Preview');
+  await expect(page.getByTestId('video-window-source-label-0-1')).toHaveText('Program');
+  await expect(page.getByTestId('video-window-source-label-0-2')).toHaveText('Cam 1');
+
   await page.getByTestId('video-preview-window-0-0').click();
   await expect(page.getByTestId('windowPickerDialog')).toBeVisible();
   await expect(page.getByTestId('video-pick-program')).toBeVisible();
   await expect(page.getByTestId('video-pick-preview')).toBeVisible();
+  await page.getByTestId('video-source-tab-outputs').click();
   await expect(page.getByText('Aux 1', { exact: true })).toBeVisible();
+  await page.getByTestId('video-source-tab-special').click();
   await page.getByTestId('video-pick-program').click();
   await page.getByTestId('video-picker-save').click();
   await expect(page.getByTestId('video-window-source-label-0-0')).toHaveText('Program');
@@ -129,6 +149,8 @@ test('a MultiView can be created manually and persisted', async ({ page, request
   expect(config.multiviews[0].layout).toBe('atem-13');
   expect(config.multiviews[0].windows).toHaveLength(13);
   expect(config.multiviews[0].windows[0].source).toBe('program');
+  expect(config.multiviews[0].windows[1].source).toBe('program');
+  expect(config.multiviews[0].windows[2].source).toBe('Cam 1');
 
   // Changing the preset on an existing MultiView resizes its window list.
   await page.getByTestId('video-layout-0').click();

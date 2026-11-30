@@ -1895,6 +1895,7 @@ export default {
     switcherTab: "Switcher",
     multiviewTab: "MultiView",
     addMultiview: "Lägg till MultiView",
+    autofillSources: "Fyll i källor automatiskt (Preview, Program, sedan ingångar)",
     chooseSource: "Välj källa",
     windowPickerTitle: "Välj källa för MultiView-fönster",
     windowPickerFor: "Fönster {n}",

@@ -1893,6 +1893,7 @@ export default {
     switcherTab: "Switcher",
     multiviewTab: "MultiView",
     addMultiview: "Add MultiView",
+    autofillSources: "Autofill sources (Preview, Program, then inputs)",
     chooseSource: "Choose source",
     windowPickerTitle: "Choose MultiView window source",
     windowPickerFor: "Window {n}",

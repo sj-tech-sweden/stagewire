@@ -687,7 +687,16 @@
                     @change="(v) => setWindowCount(view, v)"
                   />
                 </div>
-                <div class="col-4 col-sm-2 row justify-end">
+                <div class="col-4 col-sm-2 row justify-end q-gutter-sm">
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    icon="auto_fix_high"
+                    :aria-label="t('video.autofillSources')"
+                    :data-testid="`video-multiview-autofill-${vi}`"
+                    @click="autofillSources(view)"
+                  />
                   <q-btn
                     flat
                     dense
@@ -1040,48 +1049,60 @@
             :label="t('video.windowLabel')"
             data-testid="video-picker-label"
           />
-          <div class="q-mt-sm">
-            <q-item-label header>
-              {{ t('video.sourceGroupSpecial') }}
-            </q-item-label>
-            <q-item
-              v-for="option in filteredSourceGroups[0]?.options || []"
-              :key="option.value"
-              clickable
-              :active="pickerSource === option.value"
-              :data-testid="`video-pick-${option.value}`"
-              @click="pickerSource = option.value"
-            >
-              <q-item-section avatar>
-                <q-icon :name="option.icon" />
-              </q-item-section>
-              <q-item-section>{{ option.label }}</q-item-section>
-            </q-item>
-          </div>
-          <div
-            v-for="(group, index) in filteredSourceGroups.slice(1)"
-            :key="group.label"
+          <q-tabs
+            v-model="sourceTab"
+            dense
+            align="justify"
+            active-color="primary"
+            indicator-color="primary"
+            no-caps
+            class="q-mt-sm"
+            data-testid="video-source-tabs"
           >
-            <q-item-label header>
-              {{ group.label }}
-            </q-item-label>
-            <q-item
-              v-for="option in group.options"
-              :key="option.value"
-              clickable
-              :active="pickerSource === option.value"
-              :data-testid="`video-pick-${index + 1}-${option.value}`"
-              @click="pickerSource = option.value"
+            <q-tab
+              v-for="tab in sourceTabs"
+              :key="tab.name"
+              :name="tab.name"
+              :label="tab.label"
+              :data-testid="`video-source-tab-${tab.name}`"
+            />
+          </q-tabs>
+          <q-separator />
+          <q-tab-panels
+            v-model="sourceTab"
+            animated
+            class="bg-transparent"
+          >
+            <q-tab-panel
+              v-for="(tab, index) in sourceTabs"
+              :key="tab.name"
+              :name="tab.name"
+              class="q-pa-none"
             >
-              <q-item-section>{{ option.label }}</q-item-section>
-            </q-item>
-            <div
-              v-if="!group.options.length"
-              class="text-caption text-grey-6 q-px-md q-pb-sm"
-            >
-              {{ t('video.noSourcesInGroup') }}
-            </div>
-          </div>
+              <q-item
+                v-for="option in filteredSourceGroups[index]?.options || []"
+                :key="option.value"
+                clickable
+                :active="pickerSource === option.value"
+                :data-testid="index === 0 ? `video-pick-${option.value}` : `video-pick-${index}-${option.value}`"
+                @click="pickerSource = option.value"
+              >
+                <q-item-section
+                  v-if="index === 0"
+                  avatar
+                >
+                  <q-icon :name="option.icon" />
+                </q-item-section>
+                <q-item-section>{{ option.label }}</q-item-section>
+              </q-item>
+              <div
+                v-if="!(filteredSourceGroups[index]?.options || []).length"
+                class="text-caption text-grey-6 q-pa-md"
+              >
+                {{ t('video.noSourcesInGroup') }}
+              </div>
+            </q-tab-panel>
+          </q-tab-panels>
         </q-card-section>
         <q-card-actions align="right">
           <q-btn
@@ -1294,6 +1315,17 @@ const filteredSourceGroups = computed(() => {
     .filter((group) => group.options.length || group === allSourceGroups.value[0]);
 });
 
+// ATEM's default: window 1 Preview, window 2 Program, then the job's inputs in
+// order. It is a starting point, not a lock — every cell stays editable.
+function autofillSources(view) {
+  const inputs = allSourceGroups.value[1]?.options || [];
+  view.windows.forEach((window, index) => {
+    const source = index === 0 ? 'preview' : index === 1 ? 'program' : (inputs[index - 2]?.value || null);
+    window.source = source;
+    if (!window.label) window.label = sourceLabel(source);
+  });
+}
+
 function sourceLabel(value) {
   if (!value) return t('video.blankSource');
   for (const group of allSourceGroups.value) {
@@ -1337,6 +1369,7 @@ function openWindowPicker(view, viewIndex, windowIndex) {
   pickerSource.value = window.source || null;
   pickerLabel.value = window.label || '';
   sourceSearch.value = '';
+  sourceTab.value = 'special';
   windowPickerOpen.value = true;
 }
 
@@ -1401,6 +1434,12 @@ const multiviewForm = ref({ name: '', layout: 'atem-4', windows: 4 });
 const windowPickerOpen = ref(false);
 const selectedWindow = ref(null);
 const sourceSearch = ref('');
+const sourceTab = ref('special');
+const sourceTabs = [
+  { name: 'special', label: t('video.sourceGroupSpecial') },
+  { name: 'inputs', label: t('video.sourceGroupInputs') },
+  { name: 'outputs', label: t('video.sourceGroupOutputs') },
+];
 const pickerSource = ref(null);
 const pickerLabel = ref('');
 
