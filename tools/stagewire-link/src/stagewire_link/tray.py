@@ -1,0 +1,83 @@
+"""OS system-tray icon for the sync utility.
+
+The icon is the Stagewire brand favicon bundled with the package. ``run_tray``
+must be called on the **main thread**: macOS/AppKit only allows NSWindow to be
+created there. The asyncio sync loop therefore runs on a background thread.
+"""
+
+import io
+import logging
+import threading
+import time
+import webbrowser
+from collections.abc import Callable
+from importlib.resources import files
+
+import pystray
+from PIL import Image
+
+from .settings_ui import settings_port
+from .status import snapshot
+
+logger = logging.getLogger(__name__)
+
+
+def _image() -> Image.Image:
+    data = files("stagewire_link").joinpath("assets/stagewire.png").read_bytes()
+    return Image.open(io.BytesIO(data)).convert("RGBA")
+
+
+def utility_label(_item=None) -> str:
+    name = snapshot().get("utility_name") or "unnamed utility"
+    return f"Utility: {name}"
+
+def status_label(_item=None) -> str:
+    current = snapshot()
+    model = f" · {current['console_model']}" if current["console_model"] else ""
+    return (
+        f"Stagewire: {current['stagewire']} · Mixer: {current['mixing_station']}{model}"
+    )
+
+
+
+def create_icon(on_quit: Callable[[], None]) -> pystray.Icon:
+    """Build the tray icon. Called before starting the sync loop so a failure
+    here falls back to headless mode cleanly."""
+
+    def open_settings(_icon=None, _item=None) -> None:
+        webbrowser.open(f"http://127.0.0.1:{settings_port()}/")
+
+    def quit(_icon, _item=None) -> None:
+        on_quit()
+        _icon.stop()
+
+    # The menu label is static: pystray resolves it when the menu is built, and
+    # rebuilding it from another thread crashes AppKit. The title below is live.
+    display_name = snapshot().get("utility_name") or "Stagewire Sync"
+    menu = pystray.Menu(
+        pystray.MenuItem(f"Utility: {display_name}", None, enabled=False),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Open settings", open_settings, default=True),
+        pystray.MenuItem("Quit", quit),
+    )
+    icon = pystray.Icon("stagewire-sync", _image(), "Stagewire Sync", menu)
+    icon.title = f"{utility_label()} — {status_label()}"
+
+    def refresh_title() -> None:
+        while True:
+            time.sleep(3)
+            current = snapshot()
+            name = current["utility_name"] or "Stagewire Sync"
+            model = f" · {current['console_model']}" if current["console_model"] else ""
+            icon.title = (
+                f"{name} — Stagewire: {current['stagewire']} · "
+                f"Mixer: {current['mixing_station']}{model}"
+            )
+
+    threading.Thread(target=refresh_title, daemon=True).start()
+    return icon
+
+
+def run_tray(icon: pystray.Icon) -> None:
+    """Block on the tray event loop. Must run on the main thread on macOS."""
+    icon.run()

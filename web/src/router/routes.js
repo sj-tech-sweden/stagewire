@@ -29,6 +29,10 @@ const routes = [
         component: () => import('@/pages/VenueBaseRigPage.vue'),
       },
       { path: 'settings', component: () => import('@/pages/SettingsPage.vue') },
+      {
+        path: 'sync-utilities',
+        component: () => import('@/pages/SyncUtilitiesPage.vue'),
+      },
     ],
   },
   { path: '/login', component: () => import('@/pages/LoginPage.vue') },

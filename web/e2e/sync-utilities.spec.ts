@@ -1,0 +1,136 @@
+import { test, expect } from '@playwright/test';
+import { API_BASE, ensureAdmin, login } from './helpers';
+
+// The sync-utility page is the control surface for local Mixing Station helpers:
+// register one, copy its token, push a job's channel list to it, and see live
+// connection changes over the observer WebSocket.
+test.beforeEach(async ({ request }) => {
+  await ensureAdmin(request);
+});
+
+test('register a utility, see live presence, and push a channel list', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const jwt = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  const headers = { Authorization: `Bearer ${jwt}` };
+
+
+  // Seed a job + channel list via the API first so the page's job list includes it.
+  const title = `Sync Utility Job ${Date.now()}`;
+  const jobRes = await request.post(`${API_BASE}/api/v1/jobs`, {
+    headers,
+    data: { title },
+  });
+  const jobId = (await jobRes.json()).id as string;
+  const listRes = await request.post(`${API_BASE}/api/v1/jobs/${jobId}/channel-lists`, {
+    headers,
+    data: { name: 'FOH', position: 0 },
+  });
+  const listId = (await listRes.json()).id as string;
+
+  await page.goto('/sync-utilities');
+
+  // Register through the UI; the raw token is shown once in the banner.
+  const utilityName = `E2E laptop ${Date.now()}`;
+  await page.getByTestId('sync-register').click();
+  await page.getByTestId('sync-new-name').fill(utilityName);
+  await page.getByTestId('sync-create').click();
+  await expect(page.getByTestId('sync-token-banner')).toBeVisible();
+  const token = (await page.getByTestId('sync-token-value').textContent())?.trim();
+  expect(token).toBeTruthy();
+  await expect(page.getByTestId('sync-ws-url')).toContainText('/api/v1/ws/sync-utilities');
+
+  // The page's own socket is an observer; a utility socket with the freshly
+  // minted token makes the registry show it as connected without a page reload.
+  await page.evaluate(
+    ({ baseUrl, utilityToken }) => {
+      const ws = new WebSocket(
+        `${baseUrl.replace(/^http/, 'ws')}/api/v1/ws/sync-utilities?token=${encodeURIComponent(utilityToken!)}`,
+      );
+      ws.onopen = () =>
+        ws.send(
+          JSON.stringify({
+            type: 'sync.hello',
+            payload: { platform: 'e2e', version: '0.1.0', console_model: 'GLD' },
+          }),
+        );
+      // Keep the socket open for the rest of the test.
+      (window as unknown as { __syncWs?: WebSocket }).__syncWs = ws;
+    },
+    { baseUrl: API_BASE, utilityToken: token },
+  );
+  await expect(page.getByTestId('sync-socket-state')).toContainText('Live');
+  await expect(page.locator('[data-testid^="sync-utility-"]').filter({ hasText: utilityName })).toContainText('Connected');
+
+  // Configure the utility from Stagewire; the change is stored and sent over the socket.
+  const utilityRows = await request.get(`${API_BASE}/api/v1/sync/utilities`, { headers });
+  const registered = (await utilityRows.json() as Array<{ id: string; name: string }>).find(
+    (candidate) => candidate.name === utilityName,
+  );
+  expect(registered).toBeTruthy();
+  await page.getByTestId(`sync-utility-menu-${registered!.id}`).click();
+  await page.getByTestId(`sync-settings-${registered!.id}`).click();
+  await page.getByTestId('sync-settings-ms-url').fill('http://127.0.0.1:8080');
+  await page.getByTestId('sync-settings-api-user').fill('admin');
+  await page.getByTestId('sync-settings-api-password').fill('secret');
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().includes('/settings') && response.request().method() === 'PATCH'
+    ),
+    page.getByTestId('sync-settings-save').click(),
+  ]);
+  await expect(page.getByTestId(`sync-settings-${registered!.id}`)).toHaveCount(0);
+  const afterRows = await request.get(`${API_BASE}/api/v1/sync/utilities`, { headers });
+  const configured = (await afterRows.json() as Array<{ id: string; ms_base_url: string; settings_revision: number; has_api_password: boolean }>).find(
+    (candidate) => candidate.id === registered!.id,
+  );
+  expect(configured!.ms_base_url).toBe('http://127.0.0.1:8080');
+  expect(configured!.settings_revision).toBe(1);
+  expect(configured!.has_api_password).toBe(true);
+
+  // Choose job → channel list → utility and push.
+  await page.getByTestId('sync-job-select').click();
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().includes('/channel-lists') && response.request().method() === 'GET'
+    ),
+    page.getByRole('option', { name: title }).click(),
+  ]);
+  await page.getByTestId('sync-list-select').click();
+  await page.getByRole('option', { name: 'FOH' }).click();
+  await page.getByTestId('sync-utility-select').click();
+  await page.getByRole('option', { name: utilityName }).click();
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().includes('/sync/assignments') && response.request().method() === 'POST'
+    ),
+    page.getByTestId('sync-send').click(),
+  ]);
+
+  // The assignment appears in the page. The API is the authoritative check: the
+  // utility also received the snapshot on its socket (covered by backend tests).
+  await expect(page.getByTestId('sync-no-assignments')).toBeHidden();
+  const assignments = await request.get(`${API_BASE}/api/v1/sync/assignments`, { headers });
+  const rows = (await assignments.json()) as Array<{ job_id: string; list_id: string }>;
+  expect(rows.some((row) => row.job_id === jobId && row.list_id === listId)).toBe(true);
+
+  // Cleanup.
+  await page.evaluate(() => (window as unknown as { __syncWs?: WebSocket }).__syncWs?.close());
+  await request.delete(`${API_BASE}/api/v1/jobs/${jobId}`, { headers });
+  const utilities = await request.get(`${API_BASE}/api/v1/sync/utilities`, { headers });
+  for (const utility of (await utilities.json()) as Array<{ id: string; name: string }>) {
+    if (utility.name.startsWith('E2E laptop')) {
+      try {
+        await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
+      } catch {
+        // A stale socket/token can make the delete flaky; the assertion below is
+        // scoped to the utility created by this test anyway.
+      }
+    }
+  }
+});

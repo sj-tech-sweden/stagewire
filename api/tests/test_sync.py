@@ -1,0 +1,580 @@
+"""Sync utility registry, assignment push and utility WebSocket.
+
+The utility connects out to Stagewire, so these tests cover both halves: the REST
+surface a logged-in user uses to register a utility and push a channel list, and
+the socket a utility uses to receive that push plus live job events.
+"""
+
+import asyncio
+import json
+import time
+import uuid
+from uuid import UUID
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete
+from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from app.core import db as db_mod
+from app.domains.audio.ws import SENDER_ID
+from app.domains.audio.ws import manager as job_manager
+from app.domains.auth.models import User
+from app.domains.auth.security import create_access_token, hash_password
+from app.domains.sync import service, token
+from app.domains.sync.models import SyncAssignment, SyncUtility
+from app.domains.sync.ws import deliver_cross_worker
+from app.domains.sync.ws import manager as utility_manager
+from app.main import app
+
+BASE = "/api/v1"
+
+
+def _receive_until(ws, event_type: str) -> dict:
+    """Presence events arrive before some replies; drain until the wanted type."""
+    for _ in range(10):
+        message = ws.receive_json()
+        if message.get("type") == event_type:
+            return message
+    raise AssertionError(f"never received {event_type}")
+
+
+@pytest.fixture(autouse=True)
+async def _clean_sync_rows():
+    async with db_mod.SessionLocal() as db:
+        await db.execute(delete(SyncAssignment))
+        await db.execute(delete(SyncUtility))
+        await db.commit()
+    yield
+    utility_manager.connections.clear()
+    utility_manager.job_rooms.clear()
+
+
+def test_input_capacity_drives_expansion_base() -> None:
+    from types import SimpleNamespace
+
+    from app.domains.sync.service import input_capacity
+
+    ar2412 = SimpleNamespace(
+        attributes={
+            "ports": [
+                {"direction": "in", "signal": "audio", "connector": "xlr3", "channels": 24},
+                {"direction": "in", "signal": "data", "connector": "dsnake", "channels": 1},
+            ]
+        }
+    )
+    ab168 = SimpleNamespace(
+        attributes={
+            "ports": [{"direction": "in", "signal": "audio", "connector": "xlr3", "channels": 16}]
+        }
+    )
+    assert input_capacity(ar2412) == 24
+    assert input_capacity(ab168) == 16  # expansion therefore starts at 17
+
+
+def test_utility_token_helpers_roundtrip() -> None:
+    raw = token.generate_utility_token()
+    assert token.verify_token_hash(raw, token.hash_for_verification(raw))
+    assert not token.verify_token_hash("wrong", token.hash_for_verification(raw))
+    assert token.hash_for_lookup(raw) != raw
+
+
+async def test_register_list_rename_and_revoke(auth_headers: dict) -> None:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
+        created = await c.post(f"{BASE}/sync/utilities", json={"name": "FOH laptop"})
+        assert created.status_code == 201
+        utility_id = created.json()["id"]
+        assert created.json()["token"]
+        assert created.json()["connected"] is False
+
+        listed = await c.get(f"{BASE}/sync/utilities")
+        assert listed.status_code == 200
+        assert [u["name"] for u in listed.json()] == ["FOH laptop"]
+        assert "token" not in listed.json()[0]
+
+        patched = await c.patch(
+            f"{BASE}/sync/utilities/{utility_id}",
+            json={"name": "FOH mac"},
+        )
+        assert patched.status_code == 200
+        assert patched.json()["name"] == "FOH mac"
+
+        revoked = await c.delete(f"{BASE}/sync/utilities/{utility_id}")
+        assert revoked.status_code == 204
+        assert (await c.get(f"{BASE}/sync/utilities")).json() == []
+
+
+async def test_regenerate_token_invalidates_the_old_one(auth_headers: dict) -> None:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
+        created = await c.post(f"{BASE}/sync/utilities", json={"name": "Regenerate me"})
+        utility_id = created.json()["id"]
+        old_raw = created.json()["token"]
+        async with db_mod.SessionLocal() as db:
+            assert await service.verify_utility_token(db, old_raw) is not None
+
+        new = await c.post(f"{BASE}/sync/utilities/{utility_id}/token")
+        assert new.status_code == 200
+        assert new.json()["token"] != old_raw
+        async with db_mod.SessionLocal() as db:
+            assert await service.verify_utility_token(db, old_raw) is None
+            assert await service.verify_utility_token(db, new.json()["token"]) is not None
+
+
+async def _seed_job_list_channel(client: AsyncClient) -> tuple[str, str]:
+    job = await client.post(f"{BASE}/jobs", json={"title": "Sync", "venue_name": "V"})
+    job_id = job.json()["id"]
+    cl = await client.post(
+        f"{BASE}/jobs/{job_id}/channel-lists", json={"name": "FOH", "position": 0}
+    )
+    list_id = cl.json()["id"]
+    await client.post(
+        f"{BASE}/jobs/{job_id}/channel-lists/{list_id}/channels",
+        json={"channel_number": 1, "source_label": "Kick", "color_code": "#ff0000"},
+    )
+    return job_id, list_id
+
+
+async def test_push_assignment_builds_snapshot(auth_headers: dict, monkeypatch) -> None:
+    published: list[dict] = []
+
+    async def capture(utility_id, message):
+        published.append(message)
+
+    monkeypatch.setattr("app.domains.sync.router.publish_utility_event", capture)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
+        utility = (await c.post(f"{BASE}/sync/utilities", json={"name": "Push target"})).json()
+        job_id, list_id = await _seed_job_list_channel(c)
+
+        resp = await c.post(
+            f"{BASE}/sync/assignments",
+            json={"utility_id": utility["id"], "job_id": job_id, "list_id": list_id},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["job_id"] == job_id
+
+    assert len(published) == 1
+    assert published[0]["type"] == "sync.assignment"
+    payload = published[0]["payload"]
+    assert payload["job_id"] == job_id
+    snapshot = payload["snapshot"]
+    assert snapshot["channels"][0]["name"] == "Kick"
+    assert snapshot["channels"][0]["color"] == "#ff0000"
+    assert snapshot["revision"] > 0
+
+    # Re-pushing the same triple updates the existing row instead of creating a duplicate.
+    async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
+        again = await c.get(f"{BASE}/sync/assignments")
+        assert len(again.json()) == 1
+
+
+async def test_push_assignment_rejects_unknown_job_and_list(auth_headers: dict) -> None:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
+        utility = (await c.post(f"{BASE}/sync/utilities", json={"name": "Validation"})).json()
+        missing_job = uuid.uuid4()
+        resp = await c.post(
+            f"{BASE}/sync/assignments",
+            json={
+                "utility_id": utility["id"],
+                "job_id": str(missing_job),
+                "list_id": str(uuid.uuid4()),
+            },
+        )
+        assert resp.status_code == 404
+
+
+async def test_unassign_publishes_event(auth_headers: dict, monkeypatch) -> None:
+    published: list[dict] = []
+
+    async def capture(utility_id, message):
+        published.append(message)
+
+    monkeypatch.setattr("app.domains.sync.router.publish_utility_event", capture)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
+        utility = (await c.post(f"{BASE}/sync/utilities", json={"name": "Unassign"})).json()
+        job_id, list_id = await _seed_job_list_channel(c)
+        pushed = await c.post(
+            f"{BASE}/sync/assignments",
+            json={"utility_id": utility["id"], "job_id": job_id, "list_id": list_id},
+        )
+        assignment_id = pushed.json()["id"]
+        deleted = await c.delete(f"{BASE}/sync/assignments/{assignment_id}")
+        assert deleted.status_code == 204
+
+    assert published[-1]["type"] == "sync.unassign"
+    assert published[-1]["payload"]["job_id"] == job_id
+
+
+def _seed_token() -> tuple[str, dict]:
+    async def seed() -> tuple[str, dict]:
+        async with db_mod.SessionLocal() as db:
+            # The auth_headers fixture deletes users between tests, but the sync
+            # tests that use TestClient are synchronous and do not use that fixture.
+            await db.execute(delete(User).where(User.email == "sync@test.local"))
+            await db.commit()
+            user = User(
+                email="sync@test.local",
+                password_hash=hash_password("syncpass"),
+                full_name="Sync User",
+                role="manager",
+                is_active=True,
+                is_admin=False,
+                auth_source="local",
+            )
+            db.add(user)
+            await db.commit()
+            await db.refresh(user)
+            _, raw = await service.create_utility(
+                db, name="Socket laptop", created_by_user_id=user.id
+            )
+            headers = {
+                "Authorization": f"Bearer {create_access_token(user.id, user.email, user.role)}"
+            }
+            return raw, headers
+
+    return asyncio.run(seed())
+
+
+def test_utility_websocket_accepts_token_and_replies_ready() -> None:
+    raw, _ = _seed_token()
+    with TestClient(app) as client:
+        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}") as ws:
+            ws.send_text(
+                json.dumps(
+                    {
+                        "type": "sync.hello",
+                        "payload": {
+                            "platform": "linux",
+                            "version": "0.1.0",
+                            "console_model": "GLD",
+                        },
+                    }
+                )
+            )
+            assert _receive_until(ws, "sync.ready")["type"] == "sync.ready"
+
+
+def test_utility_websocket_rejects_bad_token() -> None:
+    with TestClient(app) as client:
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect(f"{BASE}/ws/sync-utilities?token=not-a-token"):
+                pass
+
+
+def test_utility_websocket_receives_pushed_assignment() -> None:
+    raw, headers = _seed_token()
+
+    async def seed_job_list() -> tuple[str, str, str]:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(
+            transport=transport, base_url="http://test", headers=headers
+        ) as client:
+            job_id, list_id = await _seed_job_list_channel(client)
+        async with db_mod.SessionLocal() as db:
+            rows = list(await service.list_utilities(db))
+        return str(rows[0].id), job_id, list_id
+
+    utility_id, job_id, list_id = asyncio.run(seed_job_list())
+
+    with TestClient(app) as client:
+        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}") as ws:
+            resp = client.post(
+                f"{BASE}/sync/assignments",
+                json={"utility_id": utility_id, "job_id": job_id, "list_id": list_id},
+                headers=headers,
+            )
+            assert resp.status_code == 200, resp.text
+            message = _receive_until(ws, "sync.assignment")
+            assert message["payload"]["snapshot"]["channels"][0]["name"] == "Kick"
+            # The socket is also in the job room, so job events arrive on it directly.
+            assert job_id in job_manager.rooms
+
+
+async def test_settings_are_stored_and_pushed_to_utility(auth_headers: dict) -> None:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(
+        transport=transport, base_url="http://test", headers=auth_headers
+    ) as client:
+        utility = (await client.post(f"{BASE}/sync/utilities", json={"name": "Settings"})).json()
+        first = await client.patch(
+            f"{BASE}/sync/utilities/{utility['id']}/settings",
+            json={
+                "ms_base_url": "http://127.0.0.1:8080",
+                "extra": {"scan_interval": 5},
+                "ms_api_user": "admin",
+                "ms_api_password": "secret",
+            },
+        )
+        assert first.status_code == 200
+        assert first.json()["settings_revision"] == 1
+        assert first.json()["settings"]["scan_interval"] == 5
+        assert first.json()["has_api_password"] is True
+        second = await client.patch(
+            f"{BASE}/sync/utilities/{utility['id']}/settings",
+            json={"ms_api_user": "operator"},
+        )
+        assert second.json()["settings_revision"] == 2
+        assert second.json()["ms_base_url"] == "http://127.0.0.1:8080"
+
+
+async def test_two_utilities_can_be_revoked(auth_headers: dict) -> None:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(
+        transport=transport, base_url="http://test", headers=auth_headers
+    ) as client:
+        first = await client.post(f"{BASE}/sync/utilities", json={"name": "Revoke one"})
+        second = await client.post(f"{BASE}/sync/utilities", json={"name": "Revoke two"})
+        assert (
+            await client.delete(f"{BASE}/sync/utilities/{first.json()['id']}")
+        ).status_code == 204
+        assert (
+            await client.delete(f"{BASE}/sync/utilities/{second.json()['id']}")
+        ).status_code == 204
+
+
+async def test_clear_stale_endpoint_publishes_event(auth_headers: dict, monkeypatch) -> None:
+    published: list[tuple[str, dict]] = []
+
+    async def capture(utility_id, message):
+        published.append((str(utility_id), message))
+
+    monkeypatch.setattr("app.domains.sync.router.publish_utility_event", capture)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(
+        transport=transport, base_url="http://test", headers=auth_headers
+    ) as client:
+        utility = (await client.post(f"{BASE}/sync/utilities", json={"name": "Clear"})).json()
+        response = await client.post(f"{BASE}/sync/utilities/{utility['id']}/clear-stale")
+        assert response.status_code == 200
+    assert published[0][1]["type"] == "sync.clear_stale"
+
+
+def test_utility_receives_settings_and_can_ack() -> None:
+    raw, _ = _seed_token()
+
+    async def settings() -> tuple[str, int]:
+        async with db_mod.SessionLocal() as db:
+            rows = list(await service.list_utilities(db))
+        return str(rows[0].id), rows[0].settings_revision
+
+    utility_id, revision = asyncio.run(settings())
+
+    async def set_password() -> int:
+        async with db_mod.SessionLocal() as db:
+            found = await service.get_utility(db, UUID(utility_id))
+            updated = await service.update_settings(db, found, ms_api_password="secret")
+        return updated.settings_revision
+
+    revision = asyncio.run(set_password())
+    with TestClient(app) as client:
+        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}") as ws:
+            message = _receive_until(ws, "sync.settings")
+            assert message["payload"]["revision"] == revision
+            assert "ms_base_url" in message["payload"]["settings"]
+            assert message["payload"]["settings"]["ms_api_password"] == "secret"
+            assert message["payload"]["settings"]["utility_name"]
+            ws.send_text(
+                json.dumps({"type": "sync.settings.ack", "payload": {"revision": revision}})
+            )
+            assert _receive_until(ws, "sync.settings.status")["payload"]["revision"] == revision
+
+    async def acked() -> int:
+        async with db_mod.SessionLocal() as db:
+            found = await service.get_utility(db, UUID(utility_id))
+        return found.settings_acked_revision
+
+    assert asyncio.run(acked()) == revision
+
+
+def test_assignment_is_replayed_to_a_reconnecting_utility() -> None:
+    raw, headers = _seed_token()
+
+    async def seed() -> tuple[str, str, str]:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(
+            transport=transport, base_url="http://test", headers=headers
+        ) as client:
+            job_id, list_id = await _seed_job_list_channel(client)
+            await client.post(
+                f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/outputs",
+                json={"name": "Mix 1", "position": 0},
+            )
+            async with db_mod.SessionLocal() as db:
+                rows = list(await service.list_utilities(db))
+            utility_id = str(rows[0].id)
+            pushed = await client.post(
+                f"{BASE}/sync/assignments",
+                json={"utility_id": utility_id, "job_id": job_id, "list_id": list_id},
+            )
+            assert pushed.status_code == 200
+        return utility_id, job_id, list_id
+
+    utility_id, job_id, list_id = asyncio.run(seed())
+    with TestClient(app) as client:
+        # A fresh socket connects after the push: the assignment must be replayed.
+        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}") as ws:
+            _receive_until(ws, "sync.settings")
+            assignment = _receive_until(ws, "sync.assignment")
+            assert assignment["payload"]["job_id"] == job_id
+            assert assignment["payload"]["list_id"] == list_id
+            assert assignment["payload"]["snapshot"]["channels"][0]["name"] == "Kick"
+            assert "phantom_power" in assignment["payload"]["snapshot"]["channels"][0]
+            assert assignment["payload"]["snapshot"]["outputs"][0]["role"] == ""
+
+            # A job edit (list.upsert) makes the utility ask for a fresh snapshot.
+            ws.send_text(json.dumps({"type": "sync.refresh", "payload": {}}))
+            refreshed = _receive_until(ws, "sync.assignment")
+            assert refreshed["payload"]["snapshot"]["channels"][0]["name"] == "Kick"
+
+
+def test_nanosecond_assignment_revision_can_be_acked() -> None:
+    raw, headers = _seed_token()
+
+    async def seed() -> tuple[str, str, str]:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(
+            transport=transport, base_url="http://test", headers=headers
+        ) as client:
+            job_id, list_id = await _seed_job_list_channel(client)
+            async with db_mod.SessionLocal() as db:
+                rows = list(await service.list_utilities(db))
+            utility_id = str(rows[0].id)
+            await client.post(
+                f"{BASE}/sync/assignments",
+                json={"utility_id": utility_id, "job_id": job_id, "list_id": list_id},
+            )
+        return utility_id, job_id, list_id
+
+    utility_id, _job_id, _list_id = asyncio.run(seed())
+    revision = time.time_ns()
+    with TestClient(app) as client:
+        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}") as ws:
+            _receive_until(ws, "sync.settings")
+            assignment = _receive_until(ws, "sync.assignment")
+            ws.send_text(
+                json.dumps(
+                    {
+                        "type": "sync.status",
+                        "payload": {
+                            "assignment_id": assignment["payload"]["assignment_id"],
+                            "applied_revision": revision,
+                            "last_error": "",
+                        },
+                    }
+                )
+            )
+            _receive_until(ws, "sync.status")
+
+    async def stored() -> int:
+        async with db_mod.SessionLocal() as db:
+            rows = await service.list_assignments(db, utility_id=UUID(utility_id))
+        return rows[0].applied_revision
+
+    assert asyncio.run(stored()) == revision
+
+
+def test_observer_sees_presence_and_pushed_assignment() -> None:
+    raw, headers = _seed_token()
+    jwt = headers["Authorization"].split(" ", 1)[1]
+
+    async def seed_job_list() -> tuple[str, str, str]:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(
+            transport=transport, base_url="http://test", headers=headers
+        ) as client:
+            job_id, list_id = await _seed_job_list_channel(client)
+        async with db_mod.SessionLocal() as db:
+            rows = list(await service.list_utilities(db))
+        return str(rows[0].id), job_id, list_id
+
+    utility_id, job_id, list_id = asyncio.run(seed_job_list())
+
+    with TestClient(app) as client:
+        # The observer connects first so it sees the utility's presence event.
+        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={jwt}") as observer:
+            with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}"):
+                presence = observer.receive_json()
+                assert presence["type"] == "sync.presence"
+                assert presence["payload"]["utility_id"] == utility_id
+                assert presence["payload"]["connected"] is True
+
+                resp = client.post(
+                    f"{BASE}/sync/assignments",
+                    json={"utility_id": utility_id, "job_id": job_id, "list_id": list_id},
+                    headers=headers,
+                )
+                assert resp.status_code == 200, resp.text
+                pushed = _receive_until(observer, "sync.assignment")
+                assert pushed["payload"]["snapshot"]["channels"][0]["name"] == "Kick"
+
+
+async def test_manager_broadcast_subscribes_utility_to_job_room() -> None:
+    class FakeSocket:
+        def __init__(self) -> None:
+            self.sent: list[str] = []
+
+        async def send_text(self, text: str) -> None:
+            self.sent.append(text)
+
+    utility_id = str(uuid.uuid4())
+    job_id = str(uuid.uuid4())
+    socket = FakeSocket()
+    await utility_manager.connect(utility_id, socket)  # type: ignore[arg-type]
+    try:
+        await utility_manager.broadcast(
+            utility_id,
+            {"type": "sync.assignment", "payload": {"job_id": job_id}},
+        )
+        assert json.loads(socket.sent[0])["type"] == "sync.assignment"
+        assert socket in job_manager.rooms[job_id]
+
+        await utility_manager.broadcast(
+            utility_id, {"type": "sync.unassign", "payload": {"job_id": job_id}}
+        )
+        assert socket not in job_manager.rooms.get(job_id, set())
+    finally:
+        utility_manager.disconnect(utility_id, socket)  # type: ignore[arg-type]
+
+
+async def test_cross_worker_delivery_ignores_own_and_other_scopes() -> None:
+    class FakeSocket:
+        def __init__(self) -> None:
+            self.sent: list[str] = []
+
+        async def send_text(self, text: str) -> None:
+            self.sent.append(text)
+
+    utility_id = str(uuid.uuid4())
+    socket = FakeSocket()
+    await utility_manager.connect(utility_id, socket)  # type: ignore[arg-type]
+    try:
+        await deliver_cross_worker(
+            {
+                "sender_id": SENDER_ID,
+                "scope": "sync_utility",
+                "scope_id": utility_id,
+                "message": {"type": "a"},
+            }
+        )
+        await deliver_cross_worker(
+            {"sender_id": "other", "scope": "job", "scope_id": utility_id, "message": {"type": "b"}}
+        )
+        assert socket.sent == []
+        await deliver_cross_worker(
+            {
+                "sender_id": "other",
+                "scope": "sync_utility",
+                "scope_id": utility_id,
+                "message": {"type": "sync.assignment", "payload": {}},
+            }
+        )
+        assert json.loads(socket.sent[0])["type"] == "sync.assignment"
+    finally:
+        utility_manager.disconnect(utility_id, socket)  # type: ignore[arg-type]

@@ -1,0 +1,352 @@
+"""WebSocket client and diff/apply engine."""
+
+import asyncio
+import json
+import logging
+from pathlib import Path
+
+import websockets
+
+from .colors import map_gld_colour
+from .config import Config
+from .ms_client import MixingStationClient
+from .settings_ui import load_settings, save_settings
+from . import status
+
+logger = logging.getLogger(__name__)
+
+HEARTBEAT_SECONDS = 30
+
+
+class SyncEngine:
+    def __init__(self, config: Config, dry_run: bool = False, once: bool = False) -> None:
+        self.config = config
+        self.dry_run = dry_run
+        self.once = once
+        self.desired: dict[int, dict] = {}
+        self.assignment_id: str | None = None
+        self.revision: int = -1
+        self.buses: list[dict] = []
+        self.dcas: list[dict] = []
+        self.fx: list[dict] = []
+        # Set when Mixing Station refuses writes (e.g. API write access disabled),
+        # so we do not hammer it with one failing POST per channel on every event.
+        self.write_blocked: str = ""
+
+    async def _send(self, websocket, event_type: str, payload: dict) -> None:
+        await websocket.send(json.dumps({"type": event_type, "payload": payload}))
+
+    async def run(self) -> None:
+        delay = 1
+        while True:
+            try:
+                async with websockets.connect(
+                    f"{self.config.stagewire_ws_url}?token={self.config.utility_token}"
+                ) as websocket:
+                    delay = 1
+                    status.update(stagewire="connected")
+                    # Ask Mixing Station which console is connected instead of
+                    # hardcoding or asking the user to configure a model.
+                    console_model = ""
+                    try:
+                        async with MixingStationClient(
+                            self.config.ms_base_url,
+                            password=self.config.ms_api_password,
+                            user=self.config.ms_api_user,
+                        ) as console:
+                            info = await console.console_info()
+                            model = info.get("currentModel") or info.get("name") or ""
+                            manufacturer = info.get("manufacturer") or ""
+                            console_model = (
+                                f"{manufacturer} {model}".strip() if manufacturer else str(model)
+                            )
+                            status.update(
+                                mixing_station="connected",
+                                console_model=console_model,
+                                last_error="",
+                            )
+                    except Exception as exc:  # noqa: BLE001 - informational only
+                        logger.warning("could not read console model from Mixing Station: %s", exc)
+                        status.update(mixing_station="disconnected", last_error=str(exc))
+                    await self._send(
+                        websocket,
+                        "sync.hello",
+                        {
+                            "platform": "python",
+                            "version": "0.1.0",
+                            "console_model": console_model,
+                            "capabilities": {"write": ["name", "color"]},
+                        },
+                    )
+                    heartbeat = asyncio.create_task(self._heartbeat(websocket))
+                    try:
+                        async for raw in websocket:
+                            try:
+                                message = json.loads(raw)
+                            except (TypeError, ValueError):
+                                continue
+                            if not isinstance(message, dict):
+                                continue
+                            stop = await self._handle(websocket, message)
+                            if stop:
+                                return
+                            if self.once and self.revision >= 0:
+                                return
+                    finally:
+                        heartbeat.cancel()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - reconnect on any transport error
+                logger.warning("disconnected from Stagewire; reconnecting in %ss", delay)
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 60)
+
+    async def _heartbeat(self, websocket) -> None:
+        while True:
+            await asyncio.sleep(HEARTBEAT_SECONDS)
+            await self._send(websocket, "sync.ping", {})
+
+    async def _handle(self, websocket, message: dict) -> bool:
+        event_type = message.get("type")
+        payload = message.get("payload") or {}
+        if event_type == "sync.ready":
+            return False
+        if event_type == "sync.revoked":
+            logger.error("utility revoked by Stagewire; stopping")
+            return True
+        if event_type == "sync.assignment":
+            snapshot = payload.get("snapshot") or {}
+            self.assignment_id = payload.get("assignment_id")
+            self.revision = int(snapshot.get("revision", -1))
+            self.desired = {
+                int(channel["channel_number"]): {
+                    "name": channel.get("name") or "",
+                    "color": channel.get("color") or "",
+                    "phantom_power": bool(channel.get("phantom_power")),
+                    "dca": [int(value) for value in channel.get("dca") or []],
+                    "patch": channel.get("patch") or "",
+                    "patch_label": channel.get("patch_label") or "",
+                    "patch_device": channel.get("patch_device") or "",
+                    "patch_family": channel.get("patch_family") or "",
+                    "patch_base": int(channel.get("patch_base") or 0),
+                    "tap_point": channel.get("tap_point") or "",
+                }
+                for channel in snapshot.get("channels", [])
+                if str(channel.get("channel_number", "")).isdigit()
+            }
+            self.buses = list(snapshot.get("outputs") or [])
+            self.dcas = list(snapshot.get("dcas") or [])
+            self.fx = list(snapshot.get("fx") or [])
+            error = await self.apply()
+            await self._send(
+                websocket,
+                "sync.status",
+                {
+                    "assignment_id": self.assignment_id,
+                    "applied_revision": self.revision,
+                    "last_error": error,
+                },
+            )
+            return False
+        if event_type == "list.upsert":
+            # Job edits (soft patch, DCA, channel changes) publish list.upsert;
+            # ask Stagewire for fresh snapshots instead of going stale.
+            await self._send(websocket, "sync.refresh", {})
+            return False
+        if event_type == "sync.clear_stale":
+            cleared = 0
+            try:
+                async with MixingStationClient(
+                    self.config.ms_base_url,
+                    password=self.config.ms_api_password,
+                    user=self.config.ms_api_user,
+                ) as console:
+                    cleared = await self.clear_stale(console)
+            except Exception as exc:  # noqa: BLE001
+                logger.error("clear stale labels failed: %s", exc)
+            await self._send(
+                websocket, "sync.clear_stale.result", {"utility_id": self.assignment_id, "cleared": cleared}
+            )
+            return False
+        if event_type == "sync.settings":
+            remote = payload.get("settings") or {}
+            revision = int(payload.get("revision", -1))
+            local = load_settings()
+            # Local-only values (WebSocket URL, token, API password) are never
+            # pushed from Stagewire, so they stay as the operator set them.
+            # Only Stagewire connection values stay local; Mixing Station API
+            # credentials are deliberately managed from the Stagewire settings UI.
+            local_keys = {"stagewire_ws_url", "utility_token"}
+            for key, value in remote.items():
+                if key not in local_keys:
+                    local[key] = value
+            save_settings(local)
+            if remote.get("utility_name"):
+                status.update(utility_name=str(remote["utility_name"]))
+            self.config = Config.load()
+            logger.info("applied Stagewire settings revision %s", revision)
+            await self._send(websocket, "sync.settings.ack", {"revision": revision})
+            return False
+        if event_type == "sync.unassign":
+            self.desired = {}
+            self.assignment_id = None
+            self.revision = -1
+            logger.info("assignment removed")
+            return False
+        if event_type == "channel.upsert":
+            number = payload.get("channel_number")
+            if number is not None and self.assignment_id:
+                self.desired[int(number)] = {
+                    "name": payload.get("source_label") or "",
+                    "color": payload.get("color_code") or "",
+                }
+                error = await self.apply()
+                await self._send(
+                    websocket,
+                    "sync.status",
+                    {
+                        "assignment_id": self.assignment_id,
+                        "applied_revision": self.revision,
+                        "last_error": error,
+                    },
+                )
+            return False
+        return False
+
+    async def _set(self, console, path, value, value_format, label, errors) -> bool:
+        """Write one parameter; return True if writes must stop (permission denied)."""
+        try:
+            await console.set_value(path, value, value_format)
+            return False
+        except PermissionError as exc:
+            self.write_blocked = str(exc)
+            logger.error("%s", exc)
+            return True
+        except Exception as exc:  # noqa: BLE001 - keep applying the other channels
+            errors.append(f"{label}: {exc}")
+            return False
+
+    async def clear_stale(self, console) -> int:
+        from .plugins import get_plugin
+
+        plugin = get_plugin("mixing_station")
+        if plugin is None:
+            return 0
+        from .plugins.base import PluginContext
+
+        return await plugin.clear_stale(PluginContext(engine=self, console=console))
+
+    def _route_id(self, console, routing: dict, wanted: dict) -> int | None:
+        """Resolve a Stagewire patch connector to a console routing enum id."""
+        for label in (wanted.get("patch"), wanted.get("patch_label")):
+            if label:
+                found = routing.get(console.normalise_socket(label))
+                if found is not None:
+                    return found
+        import re
+
+        match = re.search(r"\d+", f"{wanted.get('patch_label') or ''} {wanted.get('patch') or ''}")
+        if match:
+            number = int(match.group())
+            # The family comes from Stagewire's dSnake cabling where known,
+            # otherwise from the device name, otherwise from config.
+            family = str(wanted.get("patch_family") or "")
+            device = str(wanted.get("patch_device") or "").lower()
+            if family:
+                prefix = family
+                if prefix.lower().startswith("dsnake"):
+                    number += int(wanted.get("patch_base") or 0)
+            elif "ar84" in device:
+                prefix = "dSnakeExp"
+            elif any(token in device for token in ("ar2412", "ab168", "dsnake", "stagebox")):
+                prefix = "dSnake"
+            elif "local" in device:
+                prefix = "Local"
+            else:
+                prefix = self.config.routing_prefix or "dSnake"
+            offset = int(self.config.routing_local_offset or 0)
+            candidates = [
+                f"{prefix} {number}",
+                f"{prefix} {number:02d}",
+                f"Lcl {number + offset}",
+                f"Local {number + offset}",
+            ]
+            for candidate in candidates:
+                found = routing.get(console.normalise_socket(candidate))
+                if found is not None:
+                    return found
+        return None
+
+    async def _write_strip(self, console, index, name, color, label, errors) -> bool:
+        """Write name/colour on any console strip (bus, DCA, FX)."""
+        if name:
+            path = f"ch.{index}.cfg.name"
+            before = await console.get_value(path)
+            if before is not None and str(before) != name:
+                if await self._set(console, path, name, "string", f"{label} name", errors):
+                    return True
+        color_id = map_gld_colour(color)
+        if color_id is not None:
+            path = f"ch.{index}.cfg.color"
+            before = await console.get_value(path)
+            if before is not None and not self._same_color(before, color_id):
+                if await self._set(console, path, color_id, "int", f"{label} colour", errors):
+                    return True
+        return False
+
+    @staticmethod
+    def _same_color(before, color_id: int) -> bool:
+        # Mixing Station reports colours as floats (e.g. 2.0), the scene as ints.
+        try:
+            return abs(float(before) - float(color_id)) < 0.5
+        except (TypeError, ValueError):
+            return str(before) == str(color_id)
+
+    async def apply(self) -> str:
+        from .plugins import get_plugin
+        from .plugins.base import PluginContext
+
+        errors: list[str] = []
+        if self.write_blocked:
+            return self.write_blocked
+        async with MixingStationClient(
+            self.config.ms_base_url,
+            password=self.config.ms_api_password,
+            user=self.config.ms_api_user,
+        ) as console:
+            try:
+                await console.check()
+            except Exception as exc:  # noqa: BLE001
+                status.update(mixing_station="disconnected", last_error=str(exc))
+                return f"Mixing Station unreachable: {exc}"
+            current: dict[int, dict] = {}
+            for number in sorted(self.desired):
+                current[number] = await console.get_channel(number - 1)
+            self.current = current
+            self._snapshot(current)
+            status.update(mixing_station="connected", last_error="")
+
+            if self.dry_run:
+                for number, wanted in self.desired.items():
+                    logger.info("dry-run ch %s: %s -> %s", number, current.get(number), wanted)
+                return ""
+
+            for key in self.config.plugins or ["mixing_station"]:
+                plugin = get_plugin(key)
+                if plugin is None:
+                    errors.append(f"unknown plugin: {key}")
+                    continue
+                blocked = await plugin.apply(PluginContext(engine=self, console=console, errors=errors))
+                if blocked:
+                    return self.write_blocked
+        return "; ".join(errors)
+
+    def _snapshot(self, current: dict[int, dict]) -> None:
+        """Keep a local copy of previous console values before any write."""
+        path = Path("stagewire-sync-snapshot.json")
+        if path.exists():
+            return
+        try:
+            path.write_text(json.dumps(current, indent=2), encoding="utf-8")
+        except OSError:
+            logger.warning("could not write local snapshot")

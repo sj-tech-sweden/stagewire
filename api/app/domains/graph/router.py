@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.versioning import run_versioned_delete, run_versioned_write
-from app.domains.audio import wwb_store
+from app.domains.audio import base_file_store, wwb_store
 from app.domains.audio.console import (
     is_mixer_device,
     is_stagebox,
@@ -993,12 +993,85 @@ async def export_list(
     stored = await wwb_store.get_show_file(db, list_id)
     if stored is not None:
         view[0].wwb_show_file_content = stored
+    # Base scenes are imported per channel list from the UI (see /base-files below).
+    await base_file_store.attach_to_view(db, list_id, view)
     result = exporter.export(*view)
     return Response(
         content=result.content,
         media_type=result.media_type,
         headers={"Content-Disposition": f'attachment; filename="{result.filename}"'},
     )
+
+
+@router.get("/lists/{list_id}/base-files")
+async def list_base_files(
+    job_id: UUID, list_id: UUID, db: AsyncSession = Depends(get_db)
+) -> list[dict]:
+    await _require_job(db, job_id)
+    if await readers.load_channel_list(db, job_id, list_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
+    rows = await base_file_store.list_base_files(db, list_id)
+    return [
+        {
+            "kind": row.kind,
+            "filename": row.filename,
+            "size": len(row.content),
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        }
+        for row in rows
+    ]
+
+
+@router.post("/lists/{list_id}/base-files/{kind}")
+async def upload_base_file(
+    job_id: UUID,
+    list_id: UUID,
+    kind: str,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Import a user-supplied Qu .DAT or Mixing Station .msz base for this channel list.
+
+    The file is stored verbatim; the exporter patches only the fields it understands.
+    """
+    await _require_job(db, job_id)
+    if not base_file_store.is_known_kind(kind):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unknown base file kind")
+    if await readers.load_channel_list(db, job_id, list_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
+    content = await file.read()
+    if not content:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Empty file")
+    if len(content) > 50 * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File is too large")
+    row = await base_file_store.upsert_base_file(
+        db,
+        list_id,
+        kind,
+        content,
+        file.filename or "base.bin",
+        job_id=job_id,
+    )
+    await db.commit()
+    await publish_job_event(job_id, "list.upsert", {"id": str(list_id)})
+    return {"kind": row.kind, "filename": row.filename, "size": len(row.content)}
+
+
+@router.delete("/lists/{list_id}/base-files/{kind}")
+async def delete_base_file(
+    job_id: UUID, list_id: UUID, kind: str, db: AsyncSession = Depends(get_db)
+) -> dict:
+    await _require_job(db, job_id)
+    if not base_file_store.is_known_kind(kind):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unknown base file kind")
+    if await readers.load_channel_list(db, job_id, list_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
+    removed = await base_file_store.delete_base_file(db, list_id, kind)
+    if not removed:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Base file not found")
+    await db.commit()
+    await publish_job_event(job_id, "list.upsert", {"id": str(list_id)})
+    return {"kind": kind, "deleted": True}
 
 
 _WWB_WIRELESS_FIELDS = ("wireless_frequency_mhz", "wireless_group", "wireless_channel")

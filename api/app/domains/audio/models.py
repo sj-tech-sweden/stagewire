@@ -9,6 +9,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -83,6 +84,35 @@ class StockwireRequirementLink(Base):
     product_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     rental_requirement_id: Mapped[int] = mapped_column(Integer, nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now()
+    )
+
+
+class ConsoleBaseFile(Base):
+    """A user-supplied console base scene imported for a channel list.
+
+    Qu ``.DAT`` scenes and Mixing Station ``.msz`` presets are proprietary, so
+    Stagewire patches a copy supplied by the user rather than generating one from
+    scratch. One file per (list, kind); the bytes are stored verbatim so the
+    exporter can patch only the fields it understands.
+    """
+
+    __tablename__ = "console_base_files"
+    __table_args__ = (UniqueConstraint("list_node_id", "kind", name="uq_console_base_file"),)
+
+    list_node_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("graph_devices.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String(32), primary_key=True)
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("production_jobs.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    venue_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("venues.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    filename: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now()
     )

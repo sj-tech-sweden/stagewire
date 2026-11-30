@@ -252,6 +252,18 @@
           </q-item-section>
           <q-item-section>{{ t('settings.title') }}</q-item-section>
         </q-item>
+        <q-item
+          v-ripple
+          clickable
+          to="/sync-utilities"
+          data-testid="nav-sync-utilities"
+          @click="leftDrawerOpen = false"
+        >
+          <q-item-section avatar>
+            <q-icon name="cloud_done" />
+          </q-item-section>
+          <q-item-section>{{ t('syncUtilities.title') }}</q-item-section>
+        </q-item>
       </q-list>
     </q-drawer>
 

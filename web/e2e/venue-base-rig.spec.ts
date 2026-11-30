@@ -196,7 +196,9 @@ test('venue channel list reuses the editor and imports a Wireless Workbench file
   // The channel-list editor is reached via the "Channel lists" mode tab (the same editor the jobs use).
   await page.getByRole('tab', { name: 'Channel lists' }).click();
   await page.getByTestId('channel-list-editor').waitFor();
+  await page.getByRole('tab', { name: 'House RF' }).waitFor();
 
+  await page.getByTestId('venue-import-menu').click();
   await page.getByTestId('import-wwb').click();
   await page.getByTestId('wwb-file').setInputFiles(resolve(__dirname, 'fixtures/wwb_vox.shw'));
   const row = page.getByTestId('wwb-map-row').first();

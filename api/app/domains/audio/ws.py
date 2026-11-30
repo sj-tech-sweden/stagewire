@@ -120,6 +120,13 @@ async def deliver_cross_worker(envelope: dict) -> None:
         await manager.broadcast(str(scope_id), message)
     elif scope == "venue":
         await venue_manager.broadcast(str(scope_id), message)
+    elif scope == "sync_utility":
+        # Imported lazily: sync.ws imports this module's managers, so a module-level
+        # import here would create a cycle. The sync manager owns the utility sockets
+        # attached to this worker and joins them to job rooms as needed.
+        from app.domains.sync.ws import deliver_cross_worker as deliver_sync
+
+        await deliver_sync(envelope)
 
 
 async def start_realtime_bus() -> None:

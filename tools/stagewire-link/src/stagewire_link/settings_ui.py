@@ -1,0 +1,222 @@
+"""A tiny local settings UI served by the utility itself.
+
+The binary has no native GUI and no developer account for signing one, so it
+serves a one-page form on 127.0.0.1. Settings are saved as JSON next to the
+config file and read by ``Config.load()``; environment variables still override.
+"""
+
+import json
+import os
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs
+
+DEFAULTS = {
+    "stagewire_ws_url": "wss://your-stagewire-host/api/v1/ws/sync-utilities",
+    "utility_token": "",
+    "ms_base_url": "http://127.0.0.1:8080",
+    "ms_api_password": "",
+    "ms_api_user": "admin",
+    "sync_48v": False,
+    "sync_dca": False,
+    "sync_patch": False,
+    "sync_buses": True,
+    "sync_sends": False,
+    "plugins": ["mixing_station"],
+    "routing_prefix": "dSnake",
+    "routing_local_offset": 40,
+}
+
+PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stagewire sync utility settings</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:560px;margin:3rem auto;padding:0 1rem;background:#0c1114;color:#e6efea}
+h1{font-size:1.4rem}label{display:block;margin:1rem 0 .3rem;font-size:.9rem}
+input{width:100%;box-sizing:border-box;padding:.6rem;border-radius:6px;border:1px solid #355;background:#14201c;color:inherit}
+button{margin-top:1.4rem;padding:.7rem 1.2rem;border:0;border-radius:6px;background:#3f873f;color:#fff;cursor:pointer}
+.save{background:#26a69a}.msg{padding:.7rem;border-radius:6px;background:#1c3229;margin-bottom:1rem}
+small{color:#9ab}
+.status{padding:.7rem;border-radius:6px;background:#14201c;margin-bottom:1rem;line-height:1.6}
+.dot{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;margin-right:.35rem}
+.up{background:#3f873f}.down{background:#c0392b}.unknown{background:#888}
+</style></head>
+<body>
+<h1>Stagewire → Mixing Station settings</h1>
+<div id="status">@@status@@</div>
+<p><small>Saved locally as <code>@@path@@</code>. Keep the token secret.</small></p>
+@@msg@@
+<form method="post" action="/settings">
+<label>Stagewire WebSocket URL</label>
+<input name="stagewire_ws_url" value="@@stagewire_ws_url@@" required>
+<label>Utility token (from Stagewire → Sync utilities)</label>
+<input name="utility_token" value="@@utility_token@@" required>
+<label>Mixing Station REST URL</label>
+<input name="ms_base_url" value="@@ms_base_url@@" required>
+<label><input type="checkbox" name="sync_48v" value="true" @@sync_48v_checked@@> Sync 48V phantom power (opt-in)</label>
+<label><input type="checkbox" name="sync_dca" value="true" @@sync_dca_checked@@> Sync DCA assignments</label>
+<label><input type="checkbox" name="sync_patch" value="true" @@sync_patch_checked@@> Sync soft patch / input routing</label>
+<label><input type="checkbox" name="sync_buses" value="true" @@sync_buses_checked@@> Sync bus / DCA / FX names and colours</label>
+<label><input type="checkbox" name="sync_sends" value="true" @@sync_sends_checked@@> Sync send tap points (pre/post fader)</label>
+<label>Enabled plugins (comma-separated)</label>
+<input name="plugins" value="@@plugins@@">
+<label>Routing socket family (dSnake, Local, I/O)</label>
+<input name="routing_prefix" value="@@routing_prefix@@">
+<label>Local socket number offset (GLD uses 40)</label>
+<input name="routing_local_offset" value="@@routing_local_offset@@">
+<label>API write password (optional, from Global Settings → Permissions)</label>
+<input name="ms_api_password" type="password" value="@@ms_api_password@@">
+<label>API user (for Basic auth)</label>
+<input name="ms_api_user" value="@@ms_api_user@@">
+<button class="save" type="submit">Save settings</button>
+</form>
+<script>
+function render(s){
+  const badge=(name,v)=>`<span class="dot ${v==='connected'?'up':v==='unknown'?'unknown':'down'}"></span>${name}: ${v}`;
+  document.getElementById('status').innerHTML =
+    '<div class="status">' + (s.utility_name ? 'Utility: <b>' + s.utility_name + '</b><br>' : '') +
+    badge('Stagewire', s.stagewire) + '<br>' +
+    badge('Mixing Station', s.mixing_station) +
+    (s.console_model ? '<br>Console: ' + s.console_model : '') +
+    (s.last_error ? '<br><span style="color:#ff9d90">' + s.last_error + '</span>' : '') + '</div>';
+}
+async function poll(){ try { const r=await fetch('/status'); render(await r.json()); } catch(e){} }
+poll(); setInterval(poll, 3000);
+</script>
+</body></html>"""
+
+
+def settings_port() -> int:
+    try:
+        return int(os.getenv("STAGEWIRE_SETTINGS_PORT", "8787"))
+    except ValueError:
+        return 8787
+
+
+def settings_path() -> Path:
+    import os
+
+    override = os.getenv("STAGEWIRE_SYNC_SETTINGS")
+    return Path(override) if override else Path("stagewire-sync-settings.json")
+
+
+def load_settings(path: Path | None = None) -> dict:
+    path = path or settings_path()
+    data = dict(DEFAULTS)
+    if path.exists():
+        try:
+            data.update(json.loads(path.read_text(encoding="utf-8")))
+        except (ValueError, OSError):
+            pass
+    return data
+
+
+def save_settings(values: dict, path: Path | None = None) -> None:
+    path = path or settings_path()
+    path.write_text(json.dumps(values, indent=2), encoding="utf-8")
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+
+
+def build_server(port: int | None = None) -> ThreadingHTTPServer:
+    """Create the local settings server without starting it (used by the tray app)."""
+    if port is None:
+        port = settings_port()
+    path = settings_path()
+    state = {"message": ""}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args) -> None:
+            return
+
+        def _send(self, body: str, status: int = 200) -> None:
+            payload = body.encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def _page(self) -> str:
+            values = load_settings(path)
+            from .status import snapshot
+
+            current = snapshot()
+            initial = (
+                '<div class="status">'
+                + (
+                    f'Utility: <b>{current["utility_name"]}</b><br>'
+                    if current["utility_name"]
+                    else ""
+                )
+                + f'Stagewire: {current["stagewire"]}<br>'
+                + f'Mixing Station: {current["mixing_station"]}'
+                + (f'<br>Console: {current["console_model"]}' if current["console_model"] else "")
+                + "</div>"
+            )
+            page = (
+                PAGE.replace("@@path@@", str(path))
+                .replace("@@msg@@", state["message"])
+                .replace("@@status@@", initial)
+            )
+            for key, value in values.items():
+                page = page.replace(f"@@{key}@@", str(value))
+            for key in ("sync_48v", "sync_dca", "sync_patch", "sync_buses", "sync_sends"):
+                page = page.replace(
+                    f"@@{key}_checked@@", "checked" if values.get(key) else ""
+                )
+            return page
+
+        def do_GET(self) -> None:
+            if self.path == "/status":
+                from .status import snapshot
+
+                payload = json.dumps(snapshot()).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+            self._send(self._page())
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            fields = parse_qs(self.rfile.read(length).decode("utf-8"))
+            values = {key: fields.get(key, [""])[0].strip() for key in DEFAULTS}
+            values["plugins"] = [
+                p.strip() for p in str(values.get("plugins") or "").split(",") if p.strip()
+            ]
+            for key in ("sync_48v", "sync_dca", "sync_patch", "sync_buses", "sync_sends"):
+                values[key] = key in fields
+            if not values["stagewire_ws_url"] or not values["utility_token"]:
+                state["message"] = '<div class="msg">URL and token are required.</div>'
+                self._send(self._page(), 400)
+                return
+            save_settings(values, path)
+            state["message"] = '<div class="msg">Settings saved. You can close this page and run <code>run</code>.</div>'
+            self._send(self._page())
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
+def serve(open_browser: bool = True, port: int | None = None) -> None:
+    server = build_server(port)
+    url = f"http://127.0.0.1:{port}/"
+    print(f"Open {url} to edit the utility settings (Ctrl-C to stop).")
+    if open_browser:
+        try:
+            webbrowser.open(url)
+        except Exception:  # noqa: BLE001 - headless machines have no browser
+            pass
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()

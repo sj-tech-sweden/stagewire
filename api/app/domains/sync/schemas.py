@@ -1,0 +1,124 @@
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class SyncUtilityBase(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+
+
+class SyncUtilityCreate(SyncUtilityBase):
+    pass
+
+
+class SyncUtilityUpdate(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=255)
+
+
+class SyncUtilitySettingsUpdate(BaseModel):
+    # Known settings are validated; `extra` is a forward-compatible bag for the
+    # additional utility uses planned later.
+    ms_base_url: str | None = Field(None, max_length=512)
+    ms_api_user: str | None = Field(None, max_length=255)
+    # Leave blank to keep the currently stored password.
+    ms_api_password: str | None = Field(None, max_length=512)
+    extra: dict = Field(default_factory=dict)
+
+
+class SyncUtilityOut(SyncUtilityBase):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    platform: str
+    version: str
+    console_model: str
+    capabilities: dict
+    ms_base_url: str
+    has_api_password: bool = False
+    settings: dict
+    settings_revision: int
+    settings_acked_revision: int
+    last_seen_at: datetime | None
+    revoked_at: datetime | None
+    created_at: datetime
+    # Derived by the router from the in-process socket registry, not a stored column.
+    connected: bool = False
+
+    @field_validator("settings", "capabilities", mode="before")
+    @classmethod
+    def _empty_json_object(cls, value):
+        # Rows created before these JSON columns existed can still hold NULL.
+        return value or {}
+
+
+class SyncUtilityCreated(SyncUtilityOut):
+    """Registration result: the raw token is returned exactly once."""
+
+    token: str
+
+
+class UtilityTokenOut(BaseModel):
+    token: str
+
+
+class SyncAssignmentCreate(BaseModel):
+    utility_id: UUID
+    job_id: UUID
+    list_id: UUID
+
+
+class SyncAssignmentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    utility_id: UUID
+    job_id: UUID
+    list_id: UUID
+    enabled: bool
+    last_pushed_at: datetime | None
+    applied_revision: int
+    last_error: str
+    created_at: datetime
+
+
+class ChannelSnapshot(BaseModel):
+    channel_number: int
+    name: str
+    color: str
+    phantom_power: bool = False
+    # DCA indices this channel belongs to, and the first soft-patch connector
+    # (e.g. "dSnake 3") the Stagewire channel is patched to.
+    dca: list[int] = []
+    patch: str = ""
+    patch_label: str = ""
+    patch_device: str = ""
+    patch_family: str = ""
+    # First dSnake channel occupied by this patch device (0 for the main box,
+    # 24 for the first expansion, 32 for the second, ...).
+    patch_base: int = 0
+    tap_point: str = ""
+
+
+class DcaSnapshot(BaseModel):
+    index: int
+    name: str
+    color: str
+
+
+class FxSnapshot(BaseModel):
+    index: int
+    name: str
+
+
+class AssignmentSnapshot(BaseModel):
+    job_id: UUID
+    list_id: UUID
+    list_name: str
+    console_model: str
+    channels: list[ChannelSnapshot]
+    outputs: list[dict]
+    dcas: list[DcaSnapshot]
+    fx: list[FxSnapshot]
+    # Set by the router at push time; echoed back by the utility in sync.status.
+    revision: int

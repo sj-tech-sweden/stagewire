@@ -1,0 +1,94 @@
+"""Environment-only configuration, mirroring the 12-factor rule used by the API."""
+
+import os
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Config:
+    stagewire_ws_url: str
+    utility_token: str
+    ms_base_url: str = "http://127.0.0.1:8080"
+    # Optional API write password from Mixing Station -> Global Settings -> Permissions.
+    ms_api_password: str = ""
+    ms_api_user: str = "admin"
+    # Optional syncs. 48V is off until explicitly enabled for this utility.
+    sync_48v: bool = False
+    sync_dca: bool = False
+    sync_patch: bool = False
+    sync_buses: bool = True
+    sync_sends: bool = False
+    # Preferred socket family when Stagewire connectors are generic (xlr3 etc.).
+    plugins: list[str] = field(default_factory=lambda: ["mixing_station"])
+    routing_prefix: str = "dSnake"
+    # GLD local sockets are numbered from 41 in Mixing Station (Lcl 41...).
+    routing_local_offset: int = 40
+
+    @classmethod
+    def load(cls) -> "Config":
+        """Settings file first; environment variables override individual fields."""
+        from .settings_ui import load_settings
+
+        values = load_settings()
+        overrides = {
+            "stagewire_ws_url": "STAGEWIRE_WS_URL",
+            "utility_token": "STAGEWIRE_UTILITY_TOKEN",
+            "ms_base_url": "MS_BASE_URL",
+            "ms_api_password": "MS_API_PASSWORD",
+            "ms_api_user": "MS_API_USER",
+            "sync_48v": "SYNC_48V",
+            "sync_dca": "SYNC_DCA",
+            "sync_patch": "SYNC_PATCH",
+            "sync_buses": "SYNC_BUSES",
+            "sync_sends": "SYNC_SENDS",
+            "plugins": "PLUGINS",
+            "routing_prefix": "ROUTING_PREFIX",
+            "routing_local_offset": "ROUTING_LOCAL_OFFSET",
+        }
+        for field, variable in overrides.items():
+            env_value = os.getenv(variable)
+            if env_value:
+                values[field] = env_value
+        if isinstance(values.get("plugins"), str):
+            values["plugins"] = [p.strip() for p in values["plugins"].split(",") if p.strip()]
+        for field in ("sync_48v", "sync_dca", "sync_patch", "sync_buses", "sync_sends"):
+            value = values.get(field, False)
+            values[field] = str(value).lower() in ("1", "true", "yes", "on")
+        missing = [
+            name
+            for name, value in (
+                ("STAGEWIRE_WS_URL", values["stagewire_ws_url"]),
+                ("STAGEWIRE_UTILITY_TOKEN", values["utility_token"]),
+            )
+            if not value or value.startswith("wss://your-stagewire-host")
+        ]
+        if missing:
+            raise ValueError(f"Missing settings: {', '.join(missing)} (run `settings`)")
+        return cls(**{key: values[key] for key in cls.__dataclass_fields__})
+
+    @classmethod
+    def from_env(cls) -> "Config":
+        ws_url = os.getenv("STAGEWIRE_WS_URL", "")
+        token = os.getenv("STAGEWIRE_UTILITY_TOKEN", "")
+        missing = [
+            name
+            for name, value in (("STAGEWIRE_WS_URL", ws_url), ("STAGEWIRE_UTILITY_TOKEN", token))
+            if not value
+        ]
+        if missing:
+            raise ValueError(f"Missing configuration: {', '.join(missing)}")
+        return cls(
+            stagewire_ws_url=ws_url,
+            utility_token=token,
+            ms_base_url=os.getenv("MS_BASE_URL", "http://127.0.0.1:8080").rstrip("/"),
+            ms_api_password=os.getenv("MS_API_PASSWORD", ""),
+            ms_api_user=os.getenv("MS_API_USER", "admin"),
+            sync_48v=os.getenv("SYNC_48V", "").lower() in ("1", "true", "yes", "on"),
+            sync_dca=os.getenv("SYNC_DCA", "false").lower() in ("1", "true", "yes", "on"),
+            sync_patch=os.getenv("SYNC_PATCH", "false").lower() in ("1", "true", "yes", "on"),
+            sync_buses=os.getenv("SYNC_BUSES", "true").lower() in ("1", "true", "yes", "on"),
+            sync_sends=os.getenv("SYNC_SENDS", "false").lower() in ("1", "true", "yes", "on"),
+            plugins=[p.strip() for p in os.getenv("PLUGINS", "mixing_station").split(",") if p.strip()],
+            routing_prefix=os.getenv("ROUTING_PREFIX", "dSnake"),
+            routing_local_offset=int(os.getenv("ROUTING_LOCAL_OFFSET", "40") or 40),
+        )

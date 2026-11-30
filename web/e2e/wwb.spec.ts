@@ -69,7 +69,13 @@ test('wireless workbench file auto-matches by name and imports the frequency', a
   const { jobId, listId, channelId } = await seedListWithWirelessChannel(request, headers, 'Vox');
 
   await page.goto(`/jobs/${jobId}/workspace?view=lists`);
-  await page.getByTestId('import-wwb').waitFor();
+  await page.getByTestId('channel-list-editor').waitFor();
+  await page.getByTestId('import-menu').click();
+  await page.getByTestId('import-wwb').click();
+  // The job-level Import dropdown imports for a chosen channel list.
+  await expect(page.getByTestId('wwb-list-select')).toBeVisible();
+  await page.getByTestId('wwb-list-select').click();
+  await page.getByRole('option', { name: 'FOH' }).click();
 
   await page.getByTestId('wwb-file').setInputFiles(resolve(__dirname, 'fixtures/wwb_vox.shw'));
 
@@ -96,7 +102,13 @@ test('wireless workbench file can be mapped manually when names differ', async (
   const { jobId, listId, channelId } = await seedListWithWirelessChannel(request, headers, 'Vox');
 
   await page.goto(`/jobs/${jobId}/workspace?view=lists`);
-  await page.getByTestId('import-wwb').waitFor();
+  await page.getByTestId('channel-list-editor').waitFor();
+  await page.getByTestId('import-menu').click();
+  await page.getByTestId('import-wwb').click();
+  // The job-level Import dropdown imports for a chosen channel list.
+  await expect(page.getByTestId('wwb-list-select')).toBeVisible();
+  await page.getByTestId('wwb-list-select').click();
+  await page.getByRole('option', { name: 'FOH' }).click();
 
   await page.getByTestId('wwb-file').setInputFiles(resolve(__dirname, 'fixtures/wwb_mica.shw'));
 

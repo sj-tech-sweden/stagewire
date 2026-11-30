@@ -1,0 +1,198 @@
+"""HTTP surface for registering utilities and pushing channel lists to them."""
+
+import time
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_db
+from app.domains.audio.models import ProductionJob
+from app.domains.auth.deps import get_current_user
+from app.domains.graph import audio_native
+from app.domains.sync import service
+from app.domains.sync.schemas import (
+    SyncAssignmentCreate,
+    SyncAssignmentOut,
+    SyncUtilityCreate,
+    SyncUtilityCreated,
+    SyncUtilityOut,
+    SyncUtilitySettingsUpdate,
+    SyncUtilityUpdate,
+    UtilityTokenOut,
+)
+from app.domains.sync.ws import manager, publish_utility_event
+
+router = APIRouter(prefix="/sync", tags=["sync"], dependencies=[Depends(get_current_user)])
+
+
+def _utility_out(utility, connected: bool) -> SyncUtilityOut:
+    return SyncUtilityOut.model_validate(utility).model_copy(
+        update={"connected": connected, "has_api_password": bool(utility.ms_api_password_enc)}
+    )
+
+
+@router.post("/utilities", response_model=SyncUtilityCreated, status_code=status.HTTP_201_CREATED)
+async def register_utility(
+    payload: SyncUtilityCreate,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+) -> SyncUtilityCreated:
+    utility, raw = await service.create_utility(db, name=payload.name, created_by_user_id=user.id)
+    base = _utility_out(utility, False).model_dump()
+    return SyncUtilityCreated(**base, token=raw)
+
+
+@router.get("/utilities", response_model=list[SyncUtilityOut])
+async def list_utilities(db: AsyncSession = Depends(get_db)) -> list[SyncUtilityOut]:
+    utilities = await service.list_utilities(db)
+    return [_utility_out(utility, str(utility.id) in manager.connections) for utility in utilities]
+
+
+@router.patch("/utilities/{utility_id}", response_model=SyncUtilityOut)
+async def update_utility(
+    utility_id: UUID, payload: SyncUtilityUpdate, db: AsyncSession = Depends(get_db)
+) -> SyncUtilityOut:
+    utility = await service.get_utility(db, utility_id)
+    if utility is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
+    updated = await service.update_utility(db, utility, payload)
+    return _utility_out(updated, str(updated.id) in manager.connections)
+
+
+@router.delete("/utilities/{utility_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_utility(utility_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
+    utility = await service.get_utility(db, utility_id)
+    if utility is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
+    await service.revoke_utility(db, utility)
+    # Tell any live socket to stop; its token will be rejected on reconnect.
+    await publish_utility_event(
+        utility_id, {"type": "sync.revoked", "payload": {"utility_id": str(utility_id)}}
+    )
+
+
+@router.patch("/utilities/{utility_id}/settings", response_model=SyncUtilityOut)
+async def update_utility_settings(
+    utility_id: UUID,
+    payload: SyncUtilitySettingsUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> SyncUtilityOut:
+    utility = await service.get_utility(db, utility_id)
+    if utility is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
+    updated = await service.update_settings(
+        db,
+        utility,
+        ms_base_url=payload.ms_base_url,
+        ms_api_user=payload.ms_api_user,
+        ms_api_password=payload.ms_api_password,
+        extra=payload.extra,
+    )
+    await publish_utility_event(
+        utility_id,
+        {"type": "sync.settings", "payload": service.settings_payload(updated)},
+    )
+    return _utility_out(updated, str(updated.id) in manager.connections)
+
+
+@router.post("/utilities/{utility_id}/clear-stale")
+async def clear_stale_labels(utility_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """Ask a connected utility to clear console names it does not currently own.
+
+    Explicit, one-shot action: Mixing Station itself has no undo for labels.
+    """
+    utility = await service.get_utility(db, utility_id)
+    if utility is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
+    await publish_utility_event(
+        utility_id,
+        {"type": "sync.clear_stale", "payload": {"utility_id": str(utility_id)}},
+    )
+    return {"queued": True}
+
+
+@router.post("/utilities/{utility_id}/token", response_model=UtilityTokenOut)
+async def regenerate_token(utility_id: UUID, db: AsyncSession = Depends(get_db)) -> UtilityTokenOut:
+    utility = await service.get_utility(db, utility_id)
+    if utility is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
+    return UtilityTokenOut(token=await service.regenerate_token(db, utility))
+
+
+@router.post("/assignments", response_model=SyncAssignmentOut)
+async def push_assignment(
+    payload: SyncAssignmentCreate, db: AsyncSession = Depends(get_db)
+) -> SyncAssignmentOut:
+    utility = await service.get_utility(db, payload.utility_id)
+    if utility is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
+    if await db.get(ProductionJob, payload.job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    # Same lookup the console export uses: list_id is the public id of a graph-native
+    # channel-list node (an imported list keeps its legacy id as the public id).
+    if await audio_native.find_node(db, audio_native.LIST, payload.list_id, payload.job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
+
+    snapshot = await service.build_snapshot(
+        db, job_id=payload.job_id, list_id=payload.list_id, revision=time.time_ns()
+    )
+    if snapshot is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
+
+    assignment = await service.find_assignment(
+        db, payload.utility_id, payload.job_id, payload.list_id
+    )
+    if assignment is None:
+        assignment = await service.create_assignment(
+            db,
+            utility_id=payload.utility_id,
+            job_id=payload.job_id,
+            list_id=payload.list_id,
+        )
+    else:
+        await service.mark_pushed(db, assignment)
+
+    await publish_utility_event(
+        payload.utility_id,
+        {
+            "type": "sync.assignment",
+            "payload": {
+                "assignment_id": str(assignment.id),
+                "job_id": str(payload.job_id),
+                "list_id": str(payload.list_id),
+                "snapshot": snapshot.model_dump(mode="json"),
+            },
+        },
+    )
+    return SyncAssignmentOut.model_validate(assignment)
+
+
+@router.get("/assignments", response_model=list[SyncAssignmentOut])
+async def list_assignments(
+    utility_id: UUID | None = Query(None),
+    job_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> list[SyncAssignmentOut]:
+    rows = await service.list_assignments(db, utility_id=utility_id, job_id=job_id)
+    return [SyncAssignmentOut.model_validate(row) for row in rows]
+
+
+@router.delete("/assignments/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def unassign(assignment_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
+    assignment = await service.get_assignment(db, assignment_id)
+    if assignment is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Assignment not found")
+    utility_id = assignment.utility_id
+    job_id = assignment.job_id
+    await service.delete_assignment(db, assignment)
+    await publish_utility_event(
+        utility_id,
+        {
+            "type": "sync.unassign",
+            "payload": {
+                "assignment_id": str(assignment_id),
+                "job_id": str(job_id),
+            },
+        },
+    )

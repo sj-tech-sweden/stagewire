@@ -122,6 +122,45 @@
               </q-item-label>
             </q-item-section>
           </q-item>
+          <q-item
+            v-close-popup
+            clickable
+            data-testid="import-wwb"
+            @click="startWwbImport"
+          >
+            <q-item-section>
+              <q-item-label>{{ t('channels.importWirelessWorkbench') }}</q-item-label>
+              <q-item-label caption>
+                .shw — {{ t('workspace.importBaseHint') }}
+              </q-item-label>
+            </q-item-section>
+          </q-item>
+          <q-item
+            v-close-popup
+            clickable
+            data-testid="import-qu-base"
+            @click="startBaseImport('qu')"
+          >
+            <q-item-section>
+              <q-item-label>{{ t('workspace.importQuBase') }}</q-item-label>
+              <q-item-label caption>
+                .DAT — {{ t('workspace.importBaseHint') }}
+              </q-item-label>
+            </q-item-section>
+          </q-item>
+          <q-item
+            v-close-popup
+            clickable
+            data-testid="import-ms-base"
+            @click="startBaseImport('mixing_station')"
+          >
+            <q-item-section>
+              <q-item-label>{{ t('workspace.importMsBase') }}</q-item-label>
+              <q-item-label caption>
+                .msz — {{ t('workspace.importBaseHint') }}
+              </q-item-label>
+            </q-item-section>
+          </q-item>
         </q-list>
       </q-btn-dropdown>
       <input
@@ -131,6 +170,22 @@
         class="hidden"
         data-testid="header-import-file"
         @change="importFixturesFile"
+      >
+      <input
+        ref="baseFileInput"
+        type="file"
+        :accept="baseFileAccept"
+        class="hidden"
+        data-testid="base-file-input"
+        @change="onBaseFile"
+      >
+      <input
+        ref="wwbFileInput"
+        type="file"
+        accept=".shw,application/xml"
+        class="hidden"
+        data-testid="wwb-file"
+        @change="onWwbFile"
       >
       <q-btn-dropdown
         v-if="graph.channelLists.length"
@@ -780,6 +835,198 @@
       v-model="shareOpen"
       :job-id="jobId"
     />
+
+    <!-- Per-channel-list base scenes. The file is stored verbatim; the exporter
+         patches only channel names/colours into a copy of it. -->
+    <q-dialog v-model="baseImportOpen">
+      <q-card style="min-width: 320px; max-width: 95vw">
+        <q-card-section class="text-h6">
+          {{ baseImportKind === 'qu' ? t('workspace.importQuBase') : t('workspace.importMsBase') }}
+        </q-card-section>
+        <q-card-section>
+          <div class="text-caption text-grey-7 q-mb-sm">
+            {{ t('workspace.importBaseHelp') }}
+          </div>
+          <q-select
+            v-model="baseImportListId"
+            :options="channelListOptions"
+            emit-value
+            map-options
+            outlined
+            dense
+            :label="t('syncUtilities.channelList')"
+            data-testid="base-list-select"
+            @update:model-value="loadExistingBase"
+          />
+          <div class="q-mt-md row items-center q-gutter-sm">
+            <q-btn
+              outline
+              color="primary"
+              icon="attach_file"
+              :label="t('workspace.chooseFile')"
+              data-testid="base-choose-file"
+              @click="baseFileInput.click()"
+            />
+            <span
+              class="text-caption text-grey-7"
+              data-testid="base-file-name"
+            >
+              {{ baseImportFile?.name || t('workspace.noFile') }}
+            </span>
+          </div>
+          <div
+            v-if="existingBaseFiles.length"
+            class="q-mt-md"
+          >
+            <div class="text-caption text-grey-7">
+              {{ t('workspace.currentBase') }}
+            </div>
+            <q-chip
+              v-for="file in existingBaseFiles"
+              :key="file.kind"
+              color="secondary"
+              text-color="white"
+              :label="file.filename"
+              removable
+              data-testid="current-base-chip"
+              @remove="removeBaseFile(file.kind)"
+            />
+          </div>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn
+            v-close-popup
+            flat
+            :label="t('syncUtilities.cancel')"
+          />
+          <q-btn
+            color="primary"
+            :label="t('workspace.import')"
+            :disable="!baseImportListId || !baseImportFile || baseUploading"
+            :loading="baseUploading"
+            data-testid="base-upload"
+            @click="uploadBaseFile"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <!-- Pick the target channel list BEFORE parsing, so the backend suggests
+         channels from the right list. -->
+    <q-dialog v-model="wwbPickOpen">
+      <q-card style="min-width: 320px; max-width: 95vw">
+        <q-card-section class="text-h6">
+          {{ t('channels.importWirelessWorkbench') }}
+        </q-card-section>
+        <q-card-section>
+          <q-select
+            v-model="wwbListId"
+            :options="channelListOptions"
+            emit-value
+            map-options
+            outlined
+            dense
+            :label="t('syncUtilities.channelList')"
+            data-testid="wwb-list-select"
+          />
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn
+            v-close-popup
+            flat
+            :label="t('syncUtilities.cancel')"
+          />
+          <q-btn
+            color="primary"
+            icon="attach_file"
+            :label="t('workspace.chooseFile')"
+            data-testid="wwb-choose-file"
+            @click="chooseWwbFile"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <!-- Two-step Wireless Workbench import, now started from the job-level Import
+         dropdown rather than from inside a single channel list. -->
+    <q-dialog
+      v-model="wwbParseOpen"
+      persistent
+    >
+      <q-card style="width: 720px; max-width: 95vw">
+        <q-card-section class="row items-center q-pb-none">
+          <div class="text-h6">
+            {{ t('channels.wwbMapTitle') }}
+          </div>
+          <q-space />
+          <q-btn
+            icon="close"
+            flat
+            round
+            dense
+            @click="wwbParseOpen = false"
+          />
+        </q-card-section>
+        <q-card-section>
+          <div class="text-caption text-grey-7 q-mb-sm">
+            {{ t('channels.wwbMapHint') }}
+          </div>
+          <q-banner
+            v-if="wwbParseChannels.length === 0"
+            dense
+            class="bg-grey-2 text-grey-8 q-mb-sm"
+          >
+            {{ t('channels.wwbMapNoChannels') }}
+          </q-banner>
+          <q-list separator>
+            <q-item
+              v-for="(row, idx) in wwbParseRows"
+              :key="row.index"
+              data-testid="wwb-map-row"
+            >
+              <q-item-section>
+                <div class="text-subtitle2">
+                  {{ row.name || `row ${row.index + 1}` }}
+                </div>
+                <div class="text-caption text-grey-6">
+                  {{ wwbRowHint(row) }}<span v-if="wwbRowGroup(row)">· {{ wwbRowGroup(row) }}</span>
+                </div>
+              </q-item-section>
+              <q-item-section side>
+                <q-select
+                  :model-value="wwbMapping[idx]?.channelId"
+                  :options="wwbChannelOptions(idx)"
+                  :label="t('channels.wwbMapStagewireChannel')"
+                  outlined
+                  dense
+                  clearable
+                  emit-value
+                  map-options
+                  :data-testid="`wwb-map-select-${row.index}`"
+                  @update:model-value="(v) => (wwbMapping[idx].channelId = v)"
+                />
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn
+            flat
+            :label="t('channels.wwbMapCancel')"
+            color="primary"
+            @click="wwbParseOpen = false"
+          />
+          <q-btn
+            :loading="wwbImporting"
+            :label="t('channels.wwbMapConfirm')"
+            color="primary"
+            unelevated
+            data-testid="wwb-map-confirm"
+            @click="confirmWwbImport"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
   </q-page>
 </template>
 
@@ -1272,6 +1519,29 @@ async function exportList(list, plugin) {
 }
 
 const importInput = ref(null);
+// Import dropdown: per-channel-list base scenes and Wireless Workbench.
+const baseFileInput = ref(null);
+const baseImportOpen = ref(false);
+const baseImportKind = ref('qu');
+const baseImportListId = ref(null);
+const baseImportFile = ref(null);
+const baseUploading = ref(false);
+const existingBaseFiles = ref([]);
+const baseFileAccept = computed(() =>
+  baseImportKind.value === 'qu' ? '.dat' : '.msz,application/zip'
+);
+const channelListOptions = computed(() =>
+  graph.channelLists.map((list) => ({ label: list.name, value: list.id }))
+);
+const wwbFileInput = ref(null);
+const wwbPickOpen = ref(false);
+const wwbImporting = ref(false);
+const wwbParseOpen = ref(false);
+const wwbParseRows = ref([]);
+const wwbParseChannels = ref([]);
+const wwbListId = ref(null);
+const wwbParseFile = ref(null);
+const wwbMapping = ref([]);
 const reportDialog = ref(false);
 const shareOpen = ref(false);
 const stageVenueOpen = ref(false);
@@ -1587,6 +1857,136 @@ async function importFixturesFile(event) {
     $q.notify({ type: 'negative', message: errorText(err) });
   } finally {
     importing.value = false;
+  }
+}
+
+function startBaseImport(kind) {
+  baseImportKind.value = kind;
+  baseImportListId.value = channelListOptions.value[0]?.value || null;
+  baseImportFile.value = null;
+  existingBaseFiles.value = [];
+  baseImportOpen.value = true;
+  loadExistingBase();
+}
+
+function onBaseFile(event) {
+  baseImportFile.value = event.target.files?.[0] || null;
+  event.target.value = '';
+}
+
+async function loadExistingBase() {
+  if (!baseImportListId.value) {
+    existingBaseFiles.value = [];
+    return;
+  }
+  try {
+    existingBaseFiles.value = await graph.listBaseFiles(baseImportListId.value);
+  } catch {
+    existingBaseFiles.value = [];
+  }
+}
+
+async function uploadBaseFile() {
+  if (!baseImportListId.value || !baseImportFile.value) return;
+  baseUploading.value = true;
+  try {
+    await graph.uploadBaseFile(baseImportListId.value, baseImportKind.value, baseImportFile.value);
+    $q.notify({ type: 'positive', message: t('workspace.baseImported') });
+    baseImportOpen.value = false;
+    await loadExistingBase();
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  } finally {
+    baseUploading.value = false;
+  }
+}
+
+async function removeBaseFile(kind) {
+  if (!baseImportListId.value) return;
+  try {
+    await graph.deleteBaseFile(baseImportListId.value, kind);
+    await loadExistingBase();
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
+function startWwbImport() {
+  wwbListId.value = wwbListId.value || channelListOptions.value[0]?.value || null;
+  if (!wwbListId.value) {
+    $q.notify({ type: 'warning', message: t('workspace.noChannelList') });
+    return;
+  }
+  wwbPickOpen.value = true;
+}
+
+function chooseWwbFile() {
+  wwbFileInput.value?.click();
+}
+
+async function onWwbFile(event) {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file || !wwbListId.value) return;
+  wwbImporting.value = true;
+  try {
+    const data = await graph.parseWwb(wwbListId.value, file);
+    wwbParseRows.value = data.rows;
+    wwbParseChannels.value = data.channels;
+    wwbParseFile.value = file;
+    wwbMapping.value = data.rows.map((row) => ({
+      row: row.index,
+      channelId: row.suggested_channel_id || null,
+    }));
+    wwbPickOpen.value = false;
+    wwbParseOpen.value = true;
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err, t('channels.wwbParseFailed')) });
+  } finally {
+    wwbImporting.value = false;
+  }
+}
+
+function wwbChannelOptions(rowIndex) {
+  const taken = new Set(
+    wwbMapping.value.filter((item, i) => i !== rowIndex && item.channelId).map((item) => item.channelId)
+  );
+  return wwbParseChannels.value.map((channel) => ({
+    value: channel.id,
+    label: `#${channel.channel_number} ${channel.source_label || channel.wireless_pack || t('channels.channel')}`,
+    disable: taken.has(channel.id),
+  }));
+}
+
+const wwbRowHint = (row) =>
+  row.wireless_frequency_mhz != null
+    ? `${t('channels.wwbMapFrequency')} ${row.wireless_frequency_mhz} MHz`
+    : '';
+const wwbRowGroup = (row) =>
+  row.wireless_group && row.wireless_channel ? `${row.wireless_group}/${row.wireless_channel}` : '';
+
+async function confirmWwbImport() {
+  if (!wwbParseFile.value || !wwbListId.value) return;
+  wwbImporting.value = true;
+  try {
+    const mapping = wwbMapping.value
+      .filter((item) => item.channelId)
+      .map((item) => ({ row: item.row, channel_id: item.channelId }));
+    const data = await graph.importWwb(wwbListId.value, wwbParseFile.value, mapping);
+    const parts = [
+      t('channels.wwbImportedUpdated', { count: data.updated, total: data.rows }),
+    ];
+    if (data.unmatched?.length) {
+      parts.push(t('channels.wwbImportUnmatched', { count: data.unmatched.length }));
+    }
+    $q.notify({ type: 'positive', message: parts.join(' · ') });
+    wwbParseOpen.value = false;
+    graph.fetchGraph(jobId);
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  } finally {
+    wwbImporting.value = false;
+    wwbParseFile.value = null;
   }
 }
 

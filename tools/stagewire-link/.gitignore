@@ -1,0 +1,8 @@
+.venv/
+build/
+dist/
+*.spec
+stagewire-sync-settings.json
+stagewire-sync-snapshot.json
+__pycache__/
+.pytest_cache/

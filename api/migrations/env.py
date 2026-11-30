@@ -13,6 +13,7 @@ import app.domains.graph.models  # noqa: F401  (register models)
 import app.domains.history.models  # noqa: F401  (register models)
 import app.domains.lighting.models  # noqa: F401  (register models)
 import app.domains.reports.models  # noqa: F401  (register models)
+import app.domains.sync.models  # noqa: F401  (register models)
 import app.domains.venues.models  # noqa: F401  (register models)
 from app.core.config import get_settings
 from app.core.db import Base
