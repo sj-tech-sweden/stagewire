@@ -41,6 +41,7 @@ async def init_db() -> None:
     import app.domains.sync.models  # noqa: F401
     import app.domains.venues.models  # noqa: F401
     import app.domains.video.models  # noqa: F401  (register models)
+    import app.domains.video.sync_models  # noqa: F401  (video sync protocol)
 
     # Only create tables directly for the sqlite test suite. In every other
     # (containerised) environment the schema is owned by Alembic and applied

@@ -38,6 +38,7 @@ from app.domains.sync.ws import router as sync_ws_router
 from app.domains.uploads.router import router as uploads_router
 from app.domains.venues.router import router as venues_router
 from app.domains.video.router import router as video_router
+from app.domains.video.sync_router import router as video_sync_router
 
 
 @asynccontextmanager
@@ -93,6 +94,7 @@ def create_app() -> FastAPI:
     app.include_router(uploads_router, prefix="/api/v1")
     app.include_router(venues_router, prefix="/api/v1")
     app.include_router(video_router, prefix="/api/v1")
+    app.include_router(video_sync_router, prefix="/api/v1")
 
     settings = get_settings()
     try:

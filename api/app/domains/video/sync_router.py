@@ -1,0 +1,162 @@
+"""HTTP control surface for the video side of Stagewire Link.
+
+All endpoints require a logged-in user. Utility-targeted messages are marked
+``utility_only`` so the sync socket's UI observers never receive stream keys.
+"""
+
+import time
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_db
+from app.domains.audio.models import ProductionJob
+from app.domains.audio.ws import publish_job_event
+from app.domains.auth.deps import get_current_user
+from app.domains.sync import service as sync_service
+from app.domains.sync.ws import publish_utility_event
+from app.domains.video import sync_service as video_service
+from app.domains.video.sync_schemas import (
+    VideoAssignmentCreate,
+    VideoAssignmentOut,
+    VideoProposalOut,
+    VideoTelemetryOut,
+)
+
+router = APIRouter(
+    prefix="/sync/video", tags=["video", "sync"], dependencies=[Depends(get_current_user)]
+)
+
+
+def _assignment_out(assignment) -> VideoAssignmentOut:
+    return VideoAssignmentOut.model_validate(assignment).model_copy(
+        update={"device_count": len((assignment.last_snapshot or {}).get("devices", []))}
+    )
+
+
+@router.post("/assignments", response_model=VideoAssignmentOut)
+async def push_video_assignment(
+    payload: VideoAssignmentCreate, db: AsyncSession = Depends(get_db)
+) -> VideoAssignmentOut:
+    if await sync_service.get_utility(db, payload.utility_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
+    if await db.get(ProductionJob, payload.job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+
+    assignment = await video_service.find_assignment(db, payload.utility_id, payload.job_id)
+    if assignment is None:
+        assignment = video_service.VideoSyncAssignment(
+            utility_id=payload.utility_id, job_id=payload.job_id
+        )
+        db.add(assignment)
+        await db.flush()
+    snapshot = await video_service.build_snapshot(
+        db, job_id=payload.job_id, assignment_id=assignment.id, revision=time.time_ns()
+    )
+    await video_service.mark_pushed(db, assignment, snapshot)
+    await publish_utility_event(
+        payload.utility_id,
+        {
+            "type": "video.assignment",
+            "utility_only": True,
+            "payload": {
+                "assignment_id": str(assignment.id),
+                "job_id": str(payload.job_id),
+                "snapshot": snapshot.model_dump(mode="json"),
+            },
+        },
+    )
+    return _assignment_out(assignment)
+
+
+@router.get("/assignments", response_model=list[VideoAssignmentOut])
+async def list_video_assignments(
+    utility_id: UUID | None = Query(None),
+    job_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> list[VideoAssignmentOut]:
+    return [
+        _assignment_out(row)
+        for row in await video_service.list_assignments(db, utility_id=utility_id, job_id=job_id)
+    ]
+
+
+@router.delete("/assignments/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def unassign_video(assignment_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
+    assignment = await video_service.get_assignment(db, assignment_id)
+    if assignment is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Video sync assignment not found")
+    utility_id = assignment.utility_id
+    job_id = assignment.job_id
+    await video_service.delete_assignment(db, assignment)
+    await publish_utility_event(
+        utility_id,
+        {
+            "type": "video.unassign",
+            "payload": {"assignment_id": str(assignment_id), "job_id": str(job_id)},
+        },
+    )
+
+
+@router.get("/telemetry", response_model=list[VideoTelemetryOut])
+async def list_video_telemetry(
+    job_id: UUID | None = Query(None),
+    utility_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> list[VideoTelemetryOut]:
+    rows = await video_service.list_telemetry(db, job_id=job_id, utility_id=utility_id)
+    return [
+        VideoTelemetryOut(
+            identifier=row.identifier,
+            device_id=row.device_id,
+            payload=row.payload,
+            observed_at=row.observed_at,
+            received_at=row.received_at,
+        )
+        for row in rows
+    ]
+
+
+@router.get("/proposals", response_model=list[VideoProposalOut])
+async def list_video_proposals(
+    job_id: UUID | None = Query(None),
+    status_filter: str | None = Query(None, alias="status"),
+    db: AsyncSession = Depends(get_db),
+) -> list[VideoProposalOut]:
+    return [
+        VideoProposalOut.model_validate(row)
+        for row in await video_service.list_proposals(db, job_id=job_id, status=status_filter)
+    ]
+
+
+async def _resolve(assignment_id: UUID, approve: bool, db: AsyncSession) -> VideoProposalOut:
+    proposal = await db.get(video_service.VideoSyncProposal, assignment_id)
+    if proposal is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Video sync proposal not found")
+    try:
+        updated = await video_service.resolve_proposal(
+            db, proposal, proposal.utility_id, approve=approve
+        )
+    except (LookupError, ValueError) as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    await publish_job_event(
+        proposal.job_id,
+        "video.sync.proposal",
+        video_service.proposal_fingerprint(updated),
+    )
+    return VideoProposalOut.model_validate(updated)
+
+
+@router.post("/proposals/{proposal_id}/approve", response_model=VideoProposalOut)
+async def approve_video_proposal(
+    proposal_id: UUID, db: AsyncSession = Depends(get_db)
+) -> VideoProposalOut:
+    return await _resolve(proposal_id, True, db)
+
+
+@router.post("/proposals/{proposal_id}/reject", response_model=VideoProposalOut)
+async def reject_video_proposal(
+    proposal_id: UUID, db: AsyncSession = Depends(get_db)
+) -> VideoProposalOut:
+    return await _resolve(proposal_id, False, db)

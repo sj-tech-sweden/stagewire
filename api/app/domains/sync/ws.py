@@ -89,7 +89,11 @@ class SyncUtilityManager:
                 self.disconnect(str(utility_id), websocket)
 
         # Observers are UI tabs showing the utility list. They get every control
-        # message so connection status and last-applied state stay live.
+        # message so connection status and last-applied state stay live — except
+        # utility-only messages (a video assignment carries decrypted stream
+        # keys), which must never reach a browser.
+        if message.get("utility_only"):
+            return
         data = json.dumps(message)
         stale: list[WebSocket] = []
         for observer in list(self.observers):
@@ -302,6 +306,62 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                         "payload": {"utility_id": utility_id, "revision": revision},
                     },
                 )
+            elif event_type == "video.status":
+                # Mirrors sync.status but for the video assignment: a utility may
+                # only report on an assignment that belongs to it.
+                from app.domains.video import sync_service as video_sync
+                from app.domains.video.sync_schemas import VideoTelemetryIngest
+
+                try:
+                    video_assignment = await video_sync.get_assignment(
+                        db, UUID(str(payload.get("assignment_id")))
+                    )
+                except (TypeError, ValueError):
+                    video_assignment = None
+                if video_assignment is not None and str(video_assignment.utility_id) == utility_id:
+                    try:
+                        revision = int(payload.get("applied_revision", -1))
+                    except (TypeError, ValueError):
+                        revision = -1
+                    await video_sync.record_status(
+                        db,
+                        video_assignment,
+                        applied_revision=revision,
+                        last_error=str(payload.get("last_error") or "")[:1024],
+                    )
+                    await publish_utility_event(
+                        utility_id,
+                        {
+                            "type": "video.status",
+                            "payload": {
+                                "utility_id": utility_id,
+                                "assignment_id": str(video_assignment.id),
+                                "applied_revision": revision,
+                                "last_error": str(payload.get("last_error") or "")[:1024],
+                            },
+                        },
+                    )
+            elif event_type == "video.telemetry":
+                # Read-only device state. Proposals are surfaced to the job room
+                # so browser clients see a "sync back?" prompt without polling.
+                from app.domains.audio.ws import publish_job_event
+                from app.domains.video import sync_service as video_sync
+
+                try:
+                    ingest = VideoTelemetryIngest.model_validate(payload)
+                    proposals = await video_sync.ingest_telemetry(db, utility_id, ingest)
+                except (ValueError, TypeError) as exc:
+                    logger.warning("invalid video telemetry from %s: %s", utility_id, exc)
+                    proposals = []
+                except LookupError as exc:
+                    logger.warning("unauthorised video telemetry from %s: %s", utility_id, exc)
+                    proposals = []
+                for proposal in proposals:
+                    await publish_job_event(
+                        proposal.job_id,
+                        "video.sync.proposal",
+                        video_sync.proposal_fingerprint(proposal),
+                    )
             elif event_type == "sync.pong":
                 await service.touch_utility(db, utility)
     except WebSocketDisconnect:
