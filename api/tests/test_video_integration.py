@@ -215,3 +215,30 @@ def test_atem_multiview_presets_from_rental_specs() -> None:
         ("1+12", 7),  # an explicit window count wins over the layout default
         ("atem-16", 16),
     ]
+
+
+def test_multiview_window_label_follow_flag_roundtrips() -> None:
+    from app.domains.video.schemas import DeviceVideoConfig
+
+    config = DeviceVideoConfig.model_validate(
+        {
+            "multiviews": [
+                {
+                    "id": "1",
+                    "windows": [
+                        {"index": 0, "source": "cam1", "label": "Cam 1", "label_follow": True},
+                        {
+                            "index": 1,
+                            "source": "cam2",
+                            "label": "Operator label",
+                            "label_follow": False,
+                        },
+                    ],
+                }
+            ]
+        }
+    )
+    dumped = config.model_dump(mode="json")
+    windows = dumped["multiviews"][0]["windows"]
+    assert windows[0]["label_follow"] is True
+    assert windows[1]["label_follow"] is False

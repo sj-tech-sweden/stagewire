@@ -1905,6 +1905,7 @@ export default {
     sourceGroupOutputs: "Utgångar",
     noSourcesInGroup: "Inga källor i den här gruppen",
     clearSource: "Rensa källa",
+    followSource: "Följ källans namn",
     createMultiview: "Skapa MultiView",
     multiviewName: "MultiView-namn",
     defaultMultiviewName: "MultiView {n}",

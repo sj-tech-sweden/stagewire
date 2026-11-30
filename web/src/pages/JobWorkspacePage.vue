@@ -1425,6 +1425,10 @@ const socket = useJobSocket(jobId, (event) => {
     onHistoryRestore();
   } else if (event.type === 'job.update') {
     onJobChanged(event.payload);
+  } else if (event.type.startsWith('graph.')) {
+    // Graph edits (e.g. renaming an input another client uses as a MultiView
+    // source) must reach the store live, not only on the next manual refetch.
+    graph.applyRealtimeEvent(event);
   } else if (
     // Semantic list/channel/device events: apply them to the graph store so the channel-list
     // editor and the digital console follow co-editors live, not just the activity feed.

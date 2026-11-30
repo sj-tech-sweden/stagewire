@@ -272,6 +272,9 @@ class MultiViewWindow(BaseModel):
     index: int = Field(..., ge=0)
     source: str | None = None
     label: str = ""
+    # True when the label was derived from the source (autofill/picker) and
+    # should follow later renames of that source. A hand-typed label stays put.
+    label_follow: bool = False
     tally: bool = False
     audio_meter: bool = False
 

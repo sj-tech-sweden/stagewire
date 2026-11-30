@@ -525,6 +525,7 @@
                   clearable
                   :label="t('video.systemStandard')"
                   data-testid="video-system-standard"
+                  @update:model-value="scheduleConfigSave"
                 />
               </div>
               <div class="col-12 col-sm-3">
@@ -532,6 +533,7 @@
                   v-model="videoConfig.per_input_scalers"
                   :label="t('video.perInputScalers')"
                   data-testid="video-per-input-scalers"
+                  @update:model-value="scheduleConfigSave"
                 />
               </div>
               <div class="col-12 col-sm-auto row q-gutter-sm">
@@ -582,6 +584,7 @@
                     outlined
                     :label="t('video.busSource')"
                     :data-testid="`video-bus-source-${index}`"
+                    @change="scheduleConfigSave"
                   />
                 </q-item-section>
               </q-item>
@@ -773,12 +776,13 @@
                           {{ sourceLabel(window.source) }}
                         </div>
                         <q-input
-                          v-model="window.label"
+                          :model-value="window.label"
                           dense
                           outlined
                           class="q-mt-xs"
                           :label="t('video.windowLabel')"
                           :data-testid="`video-window-label-${vi}-${wi}`"
+                          @change="(value) => { window.label = value; window.label_follow = false; scheduleConfigSave(); }"
                         />
                       </q-card-section>
                     </q-card>
@@ -1041,13 +1045,22 @@
               <q-icon name="search" />
             </template>
           </q-input>
+          <q-checkbox
+            v-model="pickerFollow"
+            dense
+            :label="t('video.followSource')"
+            data-testid="video-picker-follow"
+            @update:model-value="onFollowChange"
+          />
           <q-input
             v-model="pickerLabel"
             dense
             outlined
             class="q-mt-sm"
             :label="t('video.windowLabel')"
+            :disable="pickerFollow"
             data-testid="video-picker-label"
+            @change="pickerFollow = false"
           />
           <q-tabs
             v-model="sourceTab"
@@ -1085,7 +1098,7 @@
                 clickable
                 :active="pickerSource === option.value"
                 :data-testid="index === 0 ? `video-pick-${option.value}` : `video-pick-${index}-${option.value}`"
-                @click="pickerSource = option.value"
+                @click="chooseSource(option.value)"
               >
                 <q-item-section
                   v-if="index === 0"
@@ -1110,7 +1123,7 @@
             no-caps
             :label="t('video.clearSource')"
             data-testid="video-picker-clear"
-            @click="pickerSource = null"
+            @click="chooseSource(null)"
           />
           <q-btn
             v-close-popup
@@ -1188,7 +1201,7 @@ import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { isRevisionConflict } from '@/utils/graph';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useGraphStore } from '@/stores/graph';
@@ -1265,6 +1278,7 @@ function setLayout(view, value) {
   view.layout = value;
   const preset = MULTIVIEW_PRESETS.find((item) => item.value === value);
   if (preset?.windows) setWindowCount(view, preset.windows);
+  scheduleConfigSave();
 }
 
 function onPresetPicked(value) {
@@ -1286,8 +1300,10 @@ const allSourceGroups = computed(() => {
     graph.devices
       .filter((device) => device.kind === kind && (device.attributes?.list_id || null) === listId.value)
       .map((device) => ({
+        // Stable id as the value: renaming the row changes the label, not the
+        // window's source, so derived labels can follow the rename.
         label: device.attributes?.source_label || device.name,
-        value: device.attributes?.source_label || device.name,
+        value: `device:${device.id}`,
       }));
   const buses = (videoConfig.value.buses || [])
     .filter((bus) => ['aux', 'me', 'program', 'preview', 'media'].includes(bus.kind))
@@ -1322,8 +1338,10 @@ function autofillSources(view) {
   view.windows.forEach((window, index) => {
     const source = index === 0 ? 'preview' : index === 1 ? 'program' : (inputs[index - 2]?.value || null);
     window.source = source;
-    if (!window.label) window.label = sourceLabel(source);
+    window.label = sourceLabel(source);
+    window.label_follow = true;
   });
+  scheduleConfigSave();
 }
 
 function sourceLabel(value) {
@@ -1332,7 +1350,7 @@ function sourceLabel(value) {
     const option = group.options.find((item) => item.value === value);
     if (option) return option.label;
   }
-  return String(value).replace(/^bus:/, '');
+  return String(value).replace(/^(bus|device):/, '');
 }
 
 // Map flat window indices onto the hardware's quadrants so the number shown in
@@ -1368,18 +1386,47 @@ function openWindowPicker(view, viewIndex, windowIndex) {
   selectedWindow.value = { view, viewIndex, windowIndex, window };
   pickerSource.value = window.source || null;
   pickerLabel.value = window.label || '';
+  pickerFollow.value = window.label_follow !== false;
   sourceSearch.value = '';
   sourceTab.value = 'special';
   windowPickerOpen.value = true;
+}
+
+function chooseSource(value) {
+  pickerSource.value = value;
+  if (pickerFollow.value) pickerLabel.value = sourceLabel(value);
+}
+
+function onFollowChange(follow) {
+  if (follow) pickerLabel.value = sourceLabel(pickerSource.value);
 }
 
 function saveWindowPicker() {
   const target = selectedWindow.value;
   if (!target) return;
   target.window.source = pickerSource.value || null;
-  target.window.label = pickerLabel.value || '';
+  target.window.label_follow = pickerFollow.value;
+  target.window.label = pickerFollow.value ? sourceLabel(pickerSource.value) : (pickerLabel.value || '');
   windowPickerOpen.value = false;
+  scheduleConfigSave();
 }
+
+// Derived labels follow the source, including renames made in the channel list.
+// Hand-typed labels are never touched. The graph store updates live over the job
+// socket, so this watcher keeps MultiView labels live as well.
+watch(allSourceGroups, () => {
+  for (const view of videoConfig.value.multiviews) {
+    for (const window of view.windows) {
+      if (window.label_follow && window.source) {
+        const derived = sourceLabel(window.source);
+        if (window.label !== derived) {
+          window.label = derived;
+          scheduleConfigSave();
+        }
+      }
+    }
+  }
+}, { deep: true });
 
 watch(
   listId,
@@ -1411,16 +1458,30 @@ async function loadVideoConfig() {
   }
 }
 
-async function saveVideoConfig() {
+// Like the rest of Stagewire, config edits save themselves. Debounce bursts
+// (typing a label, dragging a window count) and keep local state on autosave so
+// a response cannot overwrite an edit made while the request was in flight.
+let configSaveTimer = null;
+function scheduleConfigSave() {
   if (!configDeviceId.value || !props.jobId) return;
+  clearTimeout(configSaveTimer);
+  configSaveTimer = setTimeout(() => saveVideoConfig({ silent: true }), 400);
+}
+onBeforeUnmount(() => clearTimeout(configSaveTimer));
+
+async function saveVideoConfig(options = {}) {
+  if (!configDeviceId.value || !props.jobId) return;
+  clearTimeout(configSaveTimer);
   try {
     const { buses, multiviews, ports, role, system_standard, per_input_scalers } = videoConfig.value;
     const { data } = await api.patch(
       `/jobs/${props.jobId}/video/devices/${configDeviceId.value}/config`,
       { buses, multiviews, ports, role, system_standard, per_input_scalers },
     );
-    videoConfig.value = data;
-    $q.notify({ type: 'positive', message: t('video.configSaved') });
+    if (!options.silent) {
+      videoConfig.value = data;
+      $q.notify({ type: 'positive', message: t('video.configSaved') });
+    }
   } catch (err) {
     $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
@@ -1442,6 +1503,7 @@ const sourceTabs = [
 ];
 const pickerSource = ref(null);
 const pickerLabel = ref('');
+const pickerFollow = ref(true);
 
 function openAddMultiview() {
   multiviewForm.value = { name: '', layout: 'atem-4', windows: 4 };
@@ -1468,10 +1530,12 @@ function addMultiview() {
     })),
   });
   multiviewDialogOpen.value = false;
+  scheduleConfigSave();
 }
 
 function removeMultiview(index) {
   videoConfig.value.multiviews.splice(index, 1);
+  scheduleConfigSave();
 }
 
 function setWindowCount(view, value) {
@@ -1485,6 +1549,7 @@ function setWindowCount(view, value) {
     windows.length = count;
   }
   view.windows = windows;
+  scheduleConfigSave();
 }
 
 async function applySpecs() {

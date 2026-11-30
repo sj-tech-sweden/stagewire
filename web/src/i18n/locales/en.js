@@ -1903,6 +1903,7 @@ export default {
     sourceGroupOutputs: "Outputs",
     noSourcesInGroup: "No sources in this group",
     clearSource: "Clear source",
+    followSource: "Follow source name",
     createMultiview: "Create MultiView",
     multiviewName: "MultiView name",
     defaultMultiviewName: "MultiView {n}",

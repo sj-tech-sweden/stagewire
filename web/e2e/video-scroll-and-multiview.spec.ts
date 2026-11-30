@@ -92,7 +92,7 @@ test('a MultiView can be created manually and persisted', async ({ page, request
       },
     ],
   });
-  const device = (await deviceResponse.json())[0];
+  const [device, camOne, camTwo] = await deviceResponse.json();
 
   await page.goto(`/jobs/${job.id}/workspace?view=video`);
   await page.getByTestId('video-io-card').waitFor();
@@ -106,7 +106,13 @@ test('a MultiView can be created manually and persisted', async ({ page, request
   await page.getByRole('option', { name: 'ATEM 13 (1 large + 12)' }).click();
   // Selecting a real ATEM preset fills the window count automatically.
   await expect(page.getByTestId('video-new-multiview-windows')).toHaveValue('13');
-  await page.getByTestId('video-create-multiview').click();
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().includes('/video/devices/') && response.request().method() === 'PATCH',
+    ),
+    page.getByTestId('video-create-multiview').click(),
+  ]);
   await expect(page.getByTestId('video-multiview-card')).toHaveCount(1);
   await expect(page.getByTestId('video-multiview-preview-0')).toBeVisible();
   await expect(page.getByTestId('video-multiview-quadrant-0-0').locator('.mv-preview-cell')).toHaveCount(1);
@@ -121,6 +127,26 @@ test('a MultiView can be created manually and persisted', async ({ page, request
   await expect(page.getByTestId('video-window-source-label-0-1')).toHaveText('Program');
   await expect(page.getByTestId('video-window-source-label-0-2')).toHaveText('Cam 1');
 
+  // Derived labels follow renames in the channel list; hand-typed ones do not.
+  const camOneGraph = await (
+    await request.get(`${API_BASE}/api/v1/jobs/${job.id}/graph`, { headers })
+  ).json();
+  const camOneRevision = camOneGraph.devices.find((d) => d.id === camOne.id).revision;
+  const renameResponse = await request.patch(`${API_BASE}/api/v1/jobs/${job.id}/graph/devices/${camOne.id}`, {
+    headers,
+    data: { name: 'Cam 1 renamed', expected_revision: camOneRevision },
+  });
+  expect(renameResponse.ok()).toBeTruthy();
+  await expect(page.getByTestId('video-window-source-label-0-2')).toHaveText('Cam 1 renamed');
+  await page.getByTestId('video-window-label-0-3').fill('Operator label');
+  await page.getByTestId('video-window-label-0-3').press('Tab');
+  const camTwoRevision = camOneGraph.devices.find((d) => d.id === camTwo.id).revision;
+  await request.patch(`${API_BASE}/api/v1/jobs/${job.id}/graph/devices/${camTwo.id}`, {
+    headers,
+    data: { name: 'Cam 2 renamed', expected_revision: camTwoRevision },
+  });
+  await expect(page.getByTestId('video-window-label-0-3')).toHaveValue('Operator label');
+
   await page.getByTestId('video-preview-window-0-0').click();
   await expect(page.getByTestId('windowPickerDialog')).toBeVisible();
   await expect(page.getByTestId('video-pick-program')).toBeVisible();
@@ -129,15 +155,14 @@ test('a MultiView can be created manually and persisted', async ({ page, request
   await expect(page.getByText('Aux 1', { exact: true })).toBeVisible();
   await page.getByTestId('video-source-tab-special').click();
   await page.getByTestId('video-pick-program').click();
-  await page.getByTestId('video-picker-save').click();
-  await expect(page.getByTestId('video-window-source-label-0-0')).toHaveText('Program');
   await Promise.all([
     page.waitForResponse(
       (response) =>
         response.url().includes('/video/devices/') && response.request().method() === 'PATCH',
     ),
-    page.getByTestId('video-multiview-save').click(),
+    page.getByTestId('video-picker-save').click(),
   ]);
+  await expect(page.getByTestId('video-window-source-label-0-0')).toHaveText('Program');
 
   const config = await (
     await request.get(`${API_BASE}/api/v1/jobs/${job.id}/video/devices/${device.id}/config`, {
@@ -150,13 +175,25 @@ test('a MultiView can be created manually and persisted', async ({ page, request
   expect(config.multiviews[0].windows).toHaveLength(13);
   expect(config.multiviews[0].windows[0].source).toBe('program');
   expect(config.multiviews[0].windows[1].source).toBe('program');
-  expect(config.multiviews[0].windows[2].source).toBe('Cam 1');
+  expect(config.multiviews[0].windows[2].source).toBe(`device:${camOne.id}`);
 
   // Changing the preset on an existing MultiView resizes its window list.
   await page.getByTestId('video-layout-0').click();
-  await page.getByRole('option', { name: 'ATEM 4 (4 large)' }).click();
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().includes('/video/devices/') && response.request().method() === 'PATCH',
+    ),
+    page.getByRole('option', { name: 'ATEM 4 (4 large)' }).click(),
+  ]);
   await expect(page.getByTestId('video-window-count-0')).toHaveValue('4');
-  await page.getByTestId('video-multiview-save').click();
+
+  // A reload must not lose the auto-saved MultiView.
+  await page.reload();
+  await page.getByTestId('video-io-card').waitFor();
+  await page.getByTestId('video-tab-multiview').click();
+  await expect(page.getByTestId('video-multiview-card')).toHaveCount(1);
+  await expect(page.getByTestId('video-window-count-0')).toHaveValue('4');
 
   await request.delete(`${API_BASE}/api/v1/jobs/${job.id}`, { headers });
 });
