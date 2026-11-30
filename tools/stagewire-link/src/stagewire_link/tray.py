@@ -12,8 +12,8 @@ import time
 import webbrowser
 from collections.abc import Callable
 from importlib.resources import files
+from typing import Any
 
-import pystray
 from PIL import Image
 
 from .settings_ui import settings_port
@@ -40,9 +40,14 @@ def status_label(_item=None) -> str:
 
 
 
-def create_icon(on_quit: Callable[[], None]) -> pystray.Icon:
+def create_icon(on_quit: Callable[[], None]) -> Any:
     """Build the tray icon. Called before starting the sync loop so a failure
-    here falls back to headless mode cleanly."""
+    here falls back to headless mode cleanly.
+
+    pystray is imported lazily: on headless Linux it needs a DISPLAY at import
+    time, which must not break the non-tray client or its tests.
+    """
+    import pystray
 
     def open_settings(_icon=None, _item=None) -> None:
         webbrowser.open(f"http://127.0.0.1:{settings_port()}/")
@@ -78,6 +83,6 @@ def create_icon(on_quit: Callable[[], None]) -> pystray.Icon:
     return icon
 
 
-def run_tray(icon: pystray.Icon) -> None:
+def run_tray(icon: Any) -> None:
     """Block on the tray event loop. Must run on the main thread on macOS."""
     icon.run()
