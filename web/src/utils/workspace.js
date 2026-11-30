@@ -601,6 +601,13 @@ export function chainStepsWithLock(channel, steps, devices) {
 // The channel's selected source and explicit patch points define its input route. Other cables
 // connected to the channel remain separate branches; a physical device does not imply port routing.
 export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []) {
+  // A soft-patched channel can lose the hop edge that represents its dsp_source (e.g. a stale graph
+  // after a repatch). The chain editor already re-adds that hop with chainStepsWithLock; do the same
+  // here so the flow never jumps from the source straight to the mixer strip and skips the stagebox
+  // the channel is actually patched to. It is a no-op when the hop is already present.
+  if (channel?.attributes?.dsp_source?.device_id) {
+    steps = chainStepsWithLock(channel, steps, devices);
+  }
   const byId = new Map(devices.map((d) => [d.id, d]));
   const sourceId = channel.attributes?.source_device_id;
   const ownerMixer = mixerForChannel(channel, devices);
@@ -1556,8 +1563,14 @@ export function busFlowTree(bus, steps, devices, edges, isMixer = () => false) {
   const manual = base.filter((s) => !softIds.has(String(s.device_id)));
   const ordered = [...soft, ...manual];
   const newIndex = new Map(ordered.map((s, i) => [s, i]));
-  const lastSoftIndex = soft.length ? newIndex.get(soft[soft.length - 1]) : null;
+  const softIndices = soft.map((s) => newIndex.get(s));
+  const lastSoftIndex = softIndices.length ? softIndices[softIndices.length - 1] : null;
   const softLabel = busPatchLabel(bus);
+  // Manual hops with no explicit "Från steg" follow the soft outputs one-to-one: the first follows
+  // the first output, the second the second, and so on. Using the single lastSoftIndex for all of
+  // them stacked every device onto the last output (e.g. two speakers both under "Out 2"). When
+  // there are more hops than outputs, the extras repeat from the first output.
+  let autoParent = 0;
   for (const s of ordered) {
     if (softIds.has(String(s.device_id))) {
       s.parent_index = null;
@@ -1565,7 +1578,14 @@ export function busFlowTree(bus, steps, devices, edges, isMixer = () => false) {
       continue;
     }
     const oldParent = s.parent_index == null ? null : base[s.parent_index];
-    s.parent_index = oldParent && newIndex.has(oldParent) ? newIndex.get(oldParent) : lastSoftIndex;
+    if (oldParent && newIndex.has(oldParent)) {
+      s.parent_index = newIndex.get(oldParent);
+    } else if (softIndices.length) {
+      s.parent_index = softIndices[autoParent % softIndices.length];
+      autoParent += 1;
+    } else {
+      s.parent_index = lastSoftIndex; // null when the bus has no soft outputs
+    }
   }
   const tree = flowTree(bus.name, ordered, devices, { separateRoots: true });
   // Make the source node read "Bus" rather than the generic "Source".
