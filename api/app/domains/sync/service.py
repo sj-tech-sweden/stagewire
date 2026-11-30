@@ -83,6 +83,9 @@ async def update_settings(
     ms_api_user: str | None = None,
     ms_api_password: str | None = None,
     extra: dict | None = None,
+    domains: list[str] | None = None,
+    video_base_url: str | None = None,
+    video_token: str | None = None,
 ) -> SyncUtility:
     """Store Stagewire-side settings and bump the revision the utility must ack."""
     from app.domains.sync.secrets import encrypt
@@ -93,10 +96,23 @@ async def update_settings(
         utility.ms_api_user = ms_api_user
     if ms_api_password:
         utility.ms_api_password_enc = encrypt(ms_api_password)
+
+    merged = dict(utility.settings or {})
+    if domains is not None:
+        merged["domains"] = [value for value in domains if value in {"audio", "video", "lighting"}]
+    if video_base_url is not None:
+        merged["video_base_url"] = video_base_url
+    if video_token:
+        merged["video_token_enc"] = encrypt(video_token)
     if extra is not None:
-        merged = dict(utility.settings or {})
-        merged.update(extra)
-        utility.settings = merged
+        # Nested domain groups are merged rather than replaced so an Audio edit
+        # cannot erase the Video credentials, and vice versa.
+        for key, value in extra.items():
+            if isinstance(value, dict) and isinstance(merged.get(key), dict):
+                merged[key] = {**merged[key], **value}
+            else:
+                merged[key] = value
+    utility.settings = merged
     utility.settings_revision += 1
     await db.commit()
     await db.refresh(utility)
@@ -107,15 +123,22 @@ def settings_payload(utility: SyncUtility) -> dict:
     """The settings snapshot sent to (and applied by) a connected utility."""
     from app.domains.sync.secrets import decrypt
 
+    stored = dict(utility.settings or {})
+    token_enc = stored.pop("video_token_enc", "")
     settings = {
         "utility_name": utility.name,
         "ms_base_url": utility.ms_base_url,
         "ms_api_user": utility.ms_api_user,
-        **(utility.settings or {}),
+        **stored,
     }
     password = decrypt(utility.ms_api_password_enc)
     if password:
         settings["ms_api_password"] = password
+    # The token is secret: only the utility socket gets this payload (the
+    # router marks sync.settings as utility_only), never a browser observer.
+    token = decrypt(token_enc)
+    if token:
+        settings["video_token"] = token
     return {
         "utility_id": str(utility.id),
         "revision": utility.settings_revision,

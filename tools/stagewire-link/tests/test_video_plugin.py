@@ -509,7 +509,7 @@ def test_video_config_loads_from_settings_file_and_env(monkeypatch, tmp_path: Pa
     assert from_env.video_poll_seconds == 7
 
 
-async def test_sync_settings_cannot_overwrite_local_video_values(
+async def test_sync_settings_applies_domain_video_values_but_keeps_poll_local(
     config: Config, monkeypatch, tmp_path: Path
 ) -> None:
     from stagewire_link.settings_ui import load_settings, save_settings
@@ -542,8 +542,8 @@ async def test_sync_settings_cannot_overwrite_local_video_values(
         },
     )
     saved = load_settings()
-    assert saved["video_base_url"] == "http://local.test"
-    assert saved["video_token"] == "local-secret"
+    assert saved["video_base_url"] == "http://pushed.test"
+    assert saved["video_token"] == "pushed-secret"
     assert saved["video_poll_seconds"] == 12
     assert saved["ms_base_url"] == "http://console.test:8080"
-    assert engine.config.video_token == "local-secret"
+    assert engine.config.video_token == "pushed-secret"

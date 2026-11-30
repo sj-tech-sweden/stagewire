@@ -28,7 +28,11 @@ router = APIRouter(prefix="/sync", tags=["sync"], dependencies=[Depends(get_curr
 
 def _utility_out(utility, connected: bool) -> SyncUtilityOut:
     return SyncUtilityOut.model_validate(utility).model_copy(
-        update={"connected": connected, "has_api_password": bool(utility.ms_api_password_enc)}
+        update={
+            "connected": connected,
+            "has_api_password": bool(utility.ms_api_password_enc),
+            "video_has_token": bool((utility.settings or {}).get("video_token_enc")),
+        }
     )
 
 
@@ -88,10 +92,17 @@ async def update_utility_settings(
         ms_api_user=payload.ms_api_user,
         ms_api_password=payload.ms_api_password,
         extra=payload.extra,
+        domains=payload.domains,
+        video_base_url=payload.video_base_url,
+        video_token=payload.video_token,
     )
     await publish_utility_event(
         utility_id,
-        {"type": "sync.settings", "payload": service.settings_payload(updated)},
+        {
+            "type": "sync.settings",
+            "utility_only": True,
+            "payload": service.settings_payload(updated),
+        },
     )
     return _utility_out(updated, str(updated.id) in manager.connections)
 

@@ -196,13 +196,21 @@ class SyncEngine:
             local_keys = {
                 "stagewire_ws_url",
                 "utility_token",
-                "video_base_url",
-                "video_token",
                 "video_poll_seconds",
             }
             for key, value in remote.items():
                 if key not in local_keys:
                     local[key] = value
+            # A utility may serve audio, video, both (same machine) or neither.
+            # Lighting is reserved for a future plugin and is ignored for now.
+            if "domains" in remote:
+                domains = set(remote.get("domains") or [])
+                plugins = []
+                if "audio" in domains:
+                    plugins.append("mixing_station")
+                if "video" in domains:
+                    plugins.append("video")
+                local["plugins"] = plugins
             save_settings(local)
             if remote.get("utility_name"):
                 status.update(utility_name=str(remote["utility_name"]))
