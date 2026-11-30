@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.versioning import run_versioned_delete, run_versioned_write
-from app.domains.audio import console_service, schemas, service, wwb_store
+from app.domains.audio import base_file_store, console_service, schemas, service, wwb_store
 from app.domains.audio.camera_specs import resolve_camera_specs
 from app.domains.audio.coverage import coverage_grid, sector_for
 from app.domains.audio.device_specs import (
@@ -224,6 +224,7 @@ async def export_channel_list(
     stored = await wwb_store.get_show_file(db, container.id)
     if stored is not None:
         view[0].wwb_show_file_content = stored
+    await base_file_store.attach_to_view(db, container.id, view)
     result = exporter.export(*view)
     return Response(
         content=result.content,

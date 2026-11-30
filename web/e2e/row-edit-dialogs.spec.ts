@@ -72,6 +72,8 @@ test('the channel edit dialog exposes the full attribute set and saves it', asyn
   await expect(page.getByTestId('channel-edit-performer')).toBeVisible();
   await expect(page.getByTestId('channel-edit-phantom')).toBeVisible();
   await expect(page.getByTestId('channel-edit-stereo')).toBeVisible();
+  // The unset colour swatch must still be visible/clickable (palette icon + outline).
+  await expect(page.getByTestId('channel-edit-colour')).toBeVisible();
   // `channel-edit-notes` also exists as the inline edit-notes button in the
   // table row, so scope this assertion to the dialog to avoid a strict-mode
   // locator collision.

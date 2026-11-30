@@ -24,6 +24,37 @@
         :scope-id="venueId"
         @restored="load"
       />
+      <q-btn-dropdown
+        flat
+        no-caps
+        icon="file_upload"
+        :label="t('workspace.import')"
+        data-testid="venue-import-menu"
+      >
+        <q-list>
+          <q-item
+            v-close-popup
+            clickable
+            data-testid="import-wwb"
+            @click="startVenueWwb"
+          >
+            <q-item-section>
+              <q-item-label>{{ t('channels.importWirelessWorkbench') }}</q-item-label>
+              <q-item-label caption>
+                .shw
+              </q-item-label>
+            </q-item-section>
+          </q-item>
+        </q-list>
+      </q-btn-dropdown>
+      <input
+        ref="wwbFileInput"
+        type="file"
+        accept=".shw,application/xml"
+        class="hidden"
+        data-testid="wwb-file"
+        @change="onVenueWwbFile"
+      >
       <q-btn
         flat
         no-caps
@@ -616,6 +647,89 @@
       v-model="reportsOpen"
       :venue-id="venueId"
     />
+
+    <q-dialog
+      v-model="wwbParseOpen"
+      persistent
+    >
+      <q-card style="width: 720px; max-width: 95vw">
+        <q-card-section class="row items-center q-pb-none">
+          <div class="text-h6">
+            {{ t('channels.wwbMapTitle') }}
+          </div>
+          <q-space />
+          <q-btn
+            flat
+            round
+            dense
+            icon="close"
+            @click="wwbParseOpen = false"
+          />
+        </q-card-section>
+        <q-card-section>
+          <q-select
+            v-model="wwbListId"
+            :options="channelListOptions"
+            emit-value
+            map-options
+            outlined
+            dense
+            :label="t('syncUtilities.channelList')"
+            data-testid="wwb-list-select"
+            class="q-mb-sm"
+          />
+          <div class="text-caption text-grey-7 q-mb-sm">
+            {{ t('channels.wwbMapHint') }}
+          </div>
+          <q-list separator>
+            <q-item
+              v-for="(row, idx) in wwbParseRows"
+              :key="row.index"
+              data-testid="wwb-map-row"
+            >
+              <q-item-section>
+                <div class="text-subtitle2">
+                  {{ row.name || `row ${row.index + 1}` }}
+                </div>
+                <div class="text-caption text-grey-6">
+                  {{ wwbRowHint(row) }}<span v-if="wwbRowGroup(row)">· {{ wwbRowGroup(row) }}</span>
+                </div>
+              </q-item-section>
+              <q-item-section side>
+                <q-select
+                  :model-value="wwbMapping[idx]?.channelId"
+                  :options="wwbChannelOptions(idx)"
+                  :label="t('channels.wwbMapStagewireChannel')"
+                  outlined
+                  dense
+                  clearable
+                  emit-value
+                  map-options
+                  :data-testid="`wwb-map-select-${row.index}`"
+                  @update:model-value="(v) => (wwbMapping[idx].channelId = v)"
+                />
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn
+            flat
+            color="primary"
+            :label="t('channels.wwbMapCancel')"
+            @click="wwbParseOpen = false"
+          />
+          <q-btn
+            color="primary"
+            unelevated
+            :loading="wwbImporting"
+            :label="t('channels.wwbMapConfirm')"
+            data-testid="wwb-map-confirm"
+            @click="confirmVenueWwb"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
   </q-page>
 </template>
 
@@ -811,6 +925,91 @@ async function assignNetboxIp() {
 }
 
 const venueId = computed(() => route.params.venueId);
+
+// Wireless Workbench import is started from this page's Import dropdown rather
+// than from inside the channel-list editor.
+const wwbFileInput = ref(null);
+const wwbParseOpen = ref(false);
+const wwbImporting = ref(false);
+const wwbListId = ref(null);
+const wwbParseRows = ref([]);
+const wwbParseChannels = ref([]);
+const wwbParseFile = ref(null);
+const wwbMapping = ref([]);
+const channelListOptions = computed(() =>
+  graph.channelLists.map((list) => ({ label: list.name, value: list.id }))
+);
+
+function startVenueWwb() {
+  wwbListId.value = wwbListId.value || channelListOptions.value[0]?.value || null;
+  if (!wwbListId.value) {
+    $q.notify({ type: 'warning', message: t('workspace.noChannelList') });
+    return;
+  }
+  wwbFileInput.value?.click();
+}
+
+async function onVenueWwbFile(event) {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file || !wwbListId.value) return;
+  wwbImporting.value = true;
+  try {
+    const data = await graph.parseWwb(wwbListId.value, file);
+    wwbParseRows.value = data.rows;
+    wwbParseChannels.value = data.channels;
+    wwbParseFile.value = file;
+    wwbMapping.value = data.rows.map((row) => ({
+      row: row.index,
+      channelId: row.suggested_channel_id || null,
+    }));
+    wwbParseOpen.value = true;
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err, t('channels.wwbParseFailed')) });
+  } finally {
+    wwbImporting.value = false;
+  }
+}
+
+function wwbChannelOptions(rowIndex) {
+  const taken = new Set(
+    wwbMapping.value.filter((item, i) => i !== rowIndex && item.channelId).map((item) => item.channelId)
+  );
+  return wwbParseChannels.value.map((channel) => ({
+    value: channel.id,
+    label: `#${channel.channel_number} ${channel.source_label || channel.wireless_pack || t('channels.channel')}`,
+    disable: taken.has(channel.id),
+  }));
+}
+
+const wwbRowHint = (row) =>
+  row.wireless_frequency_mhz != null
+    ? `${t('channels.wwbMapFrequency')} ${row.wireless_frequency_mhz} MHz`
+    : '';
+const wwbRowGroup = (row) =>
+  row.wireless_group && row.wireless_channel ? `${row.wireless_group}/${row.wireless_channel}` : '';
+
+async function confirmVenueWwb() {
+  if (!wwbParseFile.value || !wwbListId.value) return;
+  wwbImporting.value = true;
+  try {
+    const mapping = wwbMapping.value
+      .filter((item) => item.channelId)
+      .map((item) => ({ row: item.row, channel_id: item.channelId }));
+    const data = await graph.importWwb(wwbListId.value, wwbParseFile.value, mapping);
+    $q.notify({
+      type: 'positive',
+      message: t('channels.wwbImportedUpdated', { count: data.updated, total: data.rows }),
+    });
+    wwbParseOpen.value = false;
+    await graph.fetchGraph(venueId.value);
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  } finally {
+    wwbImporting.value = false;
+    wwbParseFile.value = null;
+  }
+}
 // Realtime NetBox events (IP assigned / conflict resolved) for this venue's base rig. Declared here
 // (after `venueId`) because useVenueSocket reads venueId.value during setup and `const` is in the
 // temporal dead zone until this line — calling it earlier would throw and abort the whole component.

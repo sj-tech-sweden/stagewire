@@ -46,17 +46,28 @@ class AllenHeathQuExporter(ConsoleExporter):
     file_extension = ".dat"
 
     def export(self, channel_list, channels, outputs) -> ExportResult:
-        if _QU_BASE_SCENE_PATH and os.path.exists(_QU_BASE_SCENE_PATH):
+        # A base imported for this channel list wins over the global env fallback:
+        # different desks/lists need different base scenes.
+        base = getattr(channel_list, "qu_base_scene_content", None)
+        if not base and _QU_BASE_SCENE_PATH and os.path.exists(_QU_BASE_SCENE_PATH):
+            with open(_QU_BASE_SCENE_PATH, "rb") as fh:
+                base = fh.read()
+        if base:
             names = [
                 c.source_label or "" for c in sorted(channels, key=lambda x: x.channel_number or 0)
             ][:QU_MAX_INPUTS]
-            with open(_QU_BASE_SCENE_PATH, "rb") as fh:
-                data = patch_qu_scene(fh.read(), names)
-            return ExportResult(
-                content=data,
-                filename=f"{safe_filename(channel_list.name)}.dat",
-                media_type=self.media_type,
-            )
+            try:
+                data = patch_qu_scene(base, names)
+            except ValueError:
+                # An incompatible base must not fail the export; fall through to
+                # the patch sheet and tell the user why in the README.
+                data = None
+            if data is not None:
+                return ExportResult(
+                    content=data,
+                    filename=f"{safe_filename(channel_list.name)}.dat",
+                    media_type=self.media_type,
+                )
         content = build_patch_zip(channel_list, channels, outputs, _QU_README)
         return ExportResult(
             content=content,

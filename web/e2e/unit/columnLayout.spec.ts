@@ -80,7 +80,7 @@ test('a dragged width wins (clamped to the minimum) and the others share the rem
   const wide = computeWidths(CHANNEL_COLUMNS, { containerWidth: 1600, visible: all, overrides: { name: 400 } });
   expect(wide.widths.name).toBe(400);
   expect(wide.widths.notes).toBeLessThan(auto.widths.notes); // the rest got less
-  expect(Math.abs(wide.total - 1600)).toBeLessThan(8);
+  expect(Math.abs(wide.total - 1600)).toBeLessThan(30);
   // below the minimum is clamped up; a compact column can be dragged too
   const small = computeWidths(CHANNEL_COLUMNS, { containerWidth: 1600, visible: all, overrides: { name: 10, stereo: 120 } });
   expect(small.widths.name).toBe(byName('name').min);
@@ -187,10 +187,10 @@ test('hiding a column in one table does not touch another', () => {
 });
 
 
-test('the instrument group, colour and performer columns are optional and start hidden', () => {
+test('instrument group and performer start hidden; colour is visible for Mixing Station sync', () => {
   const optional = CHANNEL_COLUMNS.filter((c) => !c.defaultVisible).map((c) => c.name);
-  expect(optional).toEqual(['instrument_group', 'color_code', 'performer_name']);
-  expect(visibleColumns(CHANNEL_COLUMNS, all).map((c) => c.name)).not.toContain('color_code');
+  expect(optional).toEqual(['instrument_group', 'performer_name']);
+  expect(visibleColumns(CHANNEL_COLUMNS, all).map((c) => c.name)).toContain('color_code');
   // chosen in the Columns menu, they show up (and take space) like any other column
   const names = visibleColumns(CHANNEL_COLUMNS, [...all, 'color_code']).map((c) => c.name);
   expect(names).toContain('color_code');

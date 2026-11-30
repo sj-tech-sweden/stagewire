@@ -1,0 +1,214 @@
+# Stagewire Link — local integration host
+
+A small local program that connects **out** to Stagewire over WebSocket, receives the
+channel list you push to it, and drives local integrations through plugins. The
+bundled `mixing_station` plugin writes channel names/colours, DCA membership,
+phantom power, input routing, bus/DCA/FX strips and send taps into Mixing Station
+Desktop on the venue laptop. Nothing is written back to Stagewire.
+Fader levels, mute states and EQ are never touched.
+
+**No base scene file is involved.** Imported `.msz`/`.DAT` base scenes are only used
+by the file export path in the web app. The utility talks to the running Mixing
+Station app instead.
+
+## Requirements
+
+- Mixing Station **Desktop** on the same machine, connected to the console, with
+  **Global Settings → API → HTTP REST** enabled (default port `8080`). Without a Pro
+  licence the API stops after about 15 minutes.
+- Network access from the laptop to your Stagewire instance (outbound WebSocket only;
+  no inbound ports need opening at the venue).
+
+## Plugins
+
+Integrations live in `src/stagewire_link/plugins/` and implement the `UtilityPlugin`
+contract (`key`, `label`, `apply`, `clear_stale`). The `mixing_station` plugin is
+enabled by default; the `plugins` setting in Stagewire (or `PLUGINS` env var) is a
+comma-separated list. Future integrations — Shure RF units, Blackmagic ATEM,
+HyperDeck tooling, etc. — can be added as new plugin modules and enabled per
+utility without changing the WebSocket session engine, tray, or settings UI.
+
+## Install
+
+Download the unsigned binary for your platform from the GitHub release:
+
+| Platform | Asset |
+|---|---|
+| Windows x64 | `stagewire-link-windows-x64.exe` |
+| macOS Intel | `stagewire-link-macos-x86_64` |
+| macOS Apple Silicon | `stagewire-link-macos-arm64` |
+| Linux x64 | `stagewire-link-linux-x64` |
+
+The binaries are **unsigned** (no developer account), so the OS will warn on first run:
+
+- **macOS:** right-click → Open, or `xattr -d com.apple.quarantine ./stagewire-link-*`
+  then run it.
+- **Windows:** *More info* → *Run anyway* in the SmartScreen dialog.
+- **Linux:** `chmod +x ./stagewire-link-linux-x64`.
+
+## Register the utility in Stagewire
+
+1. In Stagewire, open **Sync utilities** from the navigation drawer.
+2. Click **Register utility** and give it a name, e.g. `FOH laptop`. Click **Create**.
+3. Stagewire shows a **token once** plus the exact **WebSocket URL** to use. Copy both
+   immediately (the token is not shown again).
+4. Put the token and URL into the utility's settings page (see below) and start it. The utility
+   connects out to Stagewire's `/api/v1/ws/sync-utilities` socket using this token,
+   sends a `sync.hello` with its name/platform/console, and appears as *Connected* in
+   Stagewire. If the token is revoked or regenerated in the UI, the utility is
+   disconnected and must be given the new token.
+
+You can also push a channel list directly from a job's **console card → Sync** tab,
+or from **Sync utilities** by choosing job → channel list → utility.
+
+## Configure and run
+
+The easiest way is the built-in settings page — no environment variables needed:
+
+```sh
+./stagewire-link settings
+```
+
+It opens `http://127.0.0.1:8787` in your browser with the Stagewire WebSocket URL, the
+token from Step 3, the Mixing Station REST URL, and — if you set one — the API write
+password and user. Saving writes `stagewire-sync-settings.json` next to where you run
+the binary (permissions `0600`). Use `--no-browser` on a headless machine and open
+the URL yourself.
+
+Environment variables still work and override individual saved fields — useful for
+scripted launches:
+
+```sh
+export STAGEWIRE_WS_URL="wss://your-stagewire-host/api/v1/ws/sync-utilities"
+export STAGEWIRE_UTILITY_TOKEN="<the token from the UI>"
+export MS_BASE_URL="http://127.0.0.1:8080"
+# Only if you protected API writes in Mixing Station -> Global Settings -> Permissions:
+export MS_API_PASSWORD="your-write-password"
+export MS_API_USER="admin"        # the user passed to /auth/login
+```
+
+Then:
+
+```sh
+./stagewire-link check              # verify both connections
+./stagewire-link --dry-run run      # show what would change, write nothing
+./stagewire-link run                # connect and stay live
+./stagewire-link --once run         # apply the first assignment then exit
+./stagewire-link shortcut            # create a desktop launcher that runs `run`
+```
+
+The launcher is a Start Menu shortcut on Windows, a `.command` file on the macOS
+Desktop, and a `.desktop` entry in the Linux applications menu. On macOS the first
+launch may still need Right-click → Open because the binary is unsigned.
+
+`run` also installs a **system-tray icon** (green check). Its menu has *Open settings*
+(opens the local browser page) and *Quit*. If the desktop has no tray support — for
+example a headless Linux server — the utility logs a warning and keeps running without
+one. Use `--no-tray` to force headless mode. The tray icon is the Stagewire favicon. If port 8787 is
+already taken (e.g. by an older utility process), set `STAGEWIRE_SETTINGS_PORT` to another port.
+
+## Settings from Stagewire
+
+You can also configure a registered utility from **Sync utilities → Settings** in
+Stagewire: Mixing Station REST URL, console model, API write credentials and an optional JSON bag of extra
+settings. Stagewire stores a revision, sends `sync.settings` over the same WebSocket,
+and the utility saves it locally, applies it, and replies with `sync.settings.ack`.
+The UI shows *Settings pending* until that acknowledgement arrives. On reconnect the
+utility is sent the stored settings again, so a restarted client never keeps stale
+configuration. Local-only secrets (WebSocket URL, utility token, API password) are
+Stagewire connection URL/token stay local; the Mixing Station password is encrypted at rest in Stagewire.
+
+## The utility name
+
+There is no name setting in the utility: the name shown in Stagewire is the one you
+entered when you registered the utility in **Sync utilities**. That name is the
+identity Stagewire uses for the connection, assignments and status. The utility
+reports platform, version and the console model it reads from Mixing Station's
+`/app/mixers/current` endpoint on connect — no manual model setting is needed.
+
+On each assignment the utility reads the current names/colours from Mixing Station,
+saves a local `stagewire-sync-snapshot.json` before the first write, POSTs only the
+differences, and reports the applied revision back to Stagewire. Live channel edits
+arrive as regular job events on the same socket and are applied the same way.
+
+## Troubleshooting
+
+- **"An unhandled error occurred" in Mixing Station / HTTP 500 in the utility log** —
+  an old build sent a bare JSON value. Rebuild with the current `build.py`; writes now
+  send `{"format":"string","value":"..."}` as Mixing Station expects.
+- **"Access Denied" / HTTP 400** — API write access is off. In Mixing Station open
+  Global Settings (gear icon) → **Permissions** and enable API write access. If a
+  password is set there, put it in the utility's settings. The utility calls
+  `POST /auth/login` and sends the returned token verbatim in the `Authorization`
+  header (as declared in Mixing Station's OpenAPI spec). It stops retrying until
+  restarted.
+
+## Additional console data
+
+Stagewire's settings page has three toggles:
+
+- **Sync DCA assignments** (off by default) writes `ch.N.grp.dca.<i>` from the list's DCA membership.
+- **Sync soft patch / routing** (off by default) maps the first Stagewire patch connector to a
+  Mixing Station input source. The enum labels are read from the console at runtime, so labels
+  such as "dSnake 3" resolve to the correct numeric id on that console.
+- **Sync bus / DCA / FX names and colours** (on by default) writes bus names/colours, DCA names/colours and FX return names. Console strip types, offsets, counts and mono/stereo flags are read from Mixing Station's `/console/information`, so they follow the connected desk. Outputs are allocated inside their own console type: if Stagewire has 20 mono mixes but the desk has four, the extras are skipped instead of overwriting FX sends or Main.
+- **Sync 48V phantom power** is **off by default**. Enable it only when you are certain the
+  connected microphones can take phantom power; Stagewire's `phantom_power` flag is then written to
+  `ch.N.headamp.+48v`.
+
+Each parameter is read first and only changed values are written.
+
+## Send tap points
+
+**Sync send tap points (pre/post fader)** is a separate opt-in toggle, off by default, because
+send levels and destinations are usually easier to set on the console. When enabled, Stagewire's
+channel `tap_point` is written to `ch.N.mix.sends.<i>.tap` on the sends that exist on that strip:
+`post_fade` → Post Fader, `pre_eq` / `post_eq` → Pre Fader. Send levels and send routing destinations
+are not synced.
+
+## Clearing stale labels
+
+**Sync utilities → Settings → Clear stale labels** (also available per utility in a channel
+list's Sync tab) sends a one-shot `sync.clear_stale` command. It clears channel **names** on every
+console strip the current Stagewire plan does not own (inputs, allocated buses, DCA and FX strips
+are kept). It asks for confirmation first and cannot be undone — Mixing Station has no undo for
+labels.
+
+**Offline mode:** Mixing Station accepts REST writes while running offline, so this works there
+too. However, offline changes only live in the app's simulated console state; when you connect to
+the real desk, it reads the desk's own data and those changes are lost. To persist labels to
+hardware, run the utility while Mixing Station is connected to the GLD.
+
+## GLD bus layout
+
+Allocation reads strip types, offsets, counts and mono/stereo flags from
+`/console/information`. A GLD80 configured with 20 mixes exposes those as Mix strips, so they are
+used automatically; a console with only four mono Mix strips can only receive four. Outputs that
+don't fit are skipped with a single summary warning — never spilled into FX sends or Main.
+
+## Colours
+
+Stagewire patch connectors such as `xlr3` are resolved through the patch label (`In 1`) against the console's routing enums. The socket family comes from Stagewire's dSnake cabling: a stagebox on the console's first dSnake port uses `dSnake`, a box on the second port or chained off another stagebox uses `dSnakeExp` (expansion). This covers an AR84 on the AR2412's expansion port even though the connector still shows `xlr3`. Each stagebox also gets a channel base from its position in the dSnake chain: the main AR2412 uses 1–24, the first expansion box 25–32, the second 33–40, so two AR84s never both write to `dSnakeExp 01`. Draw the dSnake cables in Stagewire for this to apply. Without a drawn cable the device name is the fallback (AR2412 → dSnake, AR84 → dSnakeExp), then the configured family (`dSnake` by default; `Local` + offset `40` gives GLD's `Lcl 41…`). Unmatched sockets are skipped with one concise warning.
+
+Stagewire colours are hex; Mixing Station uses console-specific numeric IDs. For GLD
+the confirmed IDs are `1` red, `3` yellow, `4` blue and `7` white. Colours that are
+not close to one of those are skipped, so the desk keeps its existing colour rather
+than getting a wrong one.
+
+## Development
+
+```sh
+uv venv .venv
+uv pip install --python .venv/bin/python -e ".[dev]"
+./.venv/bin/python -m pytest -q
+
+# Build the unsigned one-file binary for your current platform:
+./.venv/bin/python build.py --clean
+# → dist/stagewire-link (or stagewire-link.exe on Windows)
+```
+
+You can run the resulting binary directly, e.g.
+`./dist/stagewire-link settings` or `./dist/stagewire-link check`.
+
+CI runs the tests, and a release uses this same `build.py` on its Windows/macOS
+(x64 + arm64)/Linux matrix and uploads the unsigned binaries to the GitHub release.

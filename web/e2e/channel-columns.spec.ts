@@ -126,16 +126,16 @@ async function channelRows(request: APIRequestContext, page: Page, jobId: string
 
 async function showOptionalColumns(page: Page) {
   await page.getByTestId('channel-columns').click();
-  for (const name of ['instrument_group', 'color_code', 'performer_name']) {
+  for (const name of ['instrument_group', 'performer_name']) {
     await page.getByTestId(`channel-col-toggle-${name}`).click();
   }
   await page.keyboard.press('Escape');
 }
 
-test('instrument group, colour and performer are hidden by default and chosen in the Columns menu', async ({ page, request }) => {
+test('colour is visible by default; instrument group and performer are chosen in the Columns menu', async ({ page, request }) => {
   await open(page, request, 2000);
   await expect(header(page, 'Instrument group')).toHaveCount(0);
-  await expect(header(page, 'Colour')).toHaveCount(0);
+  await expect(header(page, 'Colour')).toBeVisible();
   await expect(header(page, 'Performer')).toHaveCount(0);
   await showOptionalColumns(page);
   await expect(header(page, 'Instrument group')).toBeVisible();

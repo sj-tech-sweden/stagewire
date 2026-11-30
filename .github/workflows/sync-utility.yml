@@ -1,0 +1,53 @@
+name: Sync Utility Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: tools/stagewire-link
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: stagewire-link-windows-x64.exe
+            binary: stagewire-link.exe
+          - os: macos-13
+            asset: stagewire-link-macos-x86_64
+            binary: stagewire-link
+          - os: macos-14
+            asset: stagewire-link-macos-arm64
+            binary: stagewire-link
+          - os: ubuntu-latest
+            asset: stagewire-link-linux-x64
+            binary: stagewire-link
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Install dependencies
+        run: uv pip install --system -e ".[dev]"
+      - name: Test
+        run: python -m pytest -q
+      - name: Build unsigned one-file binary
+        run: python build.py --clean
+      - name: Rename artifact
+        shell: bash
+        run: mv "dist/${{ matrix.binary }}" "dist/${{ matrix.asset }}"
+      - name: Upload to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.ref_name }}" "dist/${{ matrix.asset }}" --clobber

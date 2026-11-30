@@ -132,8 +132,10 @@
             class="channel-edit-swatch"
             :class="{ 'channel-swatch--unset': !form.color_code }"
             :style="swatchStyle(form.color_code)"
+            :icon="!form.color_code ? 'palette' : undefined"
             :disable="channel.attributes.stereo_link_role === 'secondary'"
             :aria-label="t('workspace.colourPick')"
+            data-testid="channel-edit-colour"
           >
             <q-popup-proxy v-if="channel.attributes.stereo_link_role !== 'secondary'">
               <q-card
@@ -432,5 +434,14 @@ function onSave() {
 .channel-edit-card {
   width: 720px;
   max-width: 100vw;
+}
+/* An unset swatch has no inline background, so give it a visible outline and a
+   palette icon — otherwise the colour picker looks like an empty gap. */
+.channel-edit-swatch {
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+.channel-edit-swatch.channel-swatch--unset {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ec-text, #cfd8d3);
 }
 </style>

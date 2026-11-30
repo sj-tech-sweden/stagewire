@@ -53,6 +53,22 @@ jobs:
       - name: Pytest
         run: pytest -q
 
+  sync-utility:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/stagewire-link
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Install dependencies
+        run: uv pip install --system -e ".[dev]"
+      - name: Utility tests
+        run: python -m pytest -q
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

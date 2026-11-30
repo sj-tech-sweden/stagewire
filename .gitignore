@@ -44,3 +44,10 @@ web/blob-report/
 .playwright/
 
 backups/
+
+# Stagewire Link local runtime state (contains credentials / console snapshot)
+stagewire-sync-settings.json
+stagewire-sync-snapshot.json
+
+# Local agent workspace
+.claude/

@@ -33,6 +33,8 @@ from app.domains.settings.router import router as settings_router
 from app.domains.share.router import router as share_router
 from app.domains.stockwire.router import public_router as stockwire_public_router
 from app.domains.stockwire.router import router as stockwire_router
+from app.domains.sync.router import router as sync_router
+from app.domains.sync.ws import router as sync_ws_router
 from app.domains.uploads.router import router as uploads_router
 from app.domains.venues.router import router as venues_router
 from app.domains.video.router import router as video_router
@@ -84,6 +86,8 @@ def create_app() -> FastAPI:
     app.include_router(share_router, prefix="/api/v1")
     app.include_router(stockwire_router, prefix="/api/v1")
     app.include_router(stockwire_public_router, prefix="/api/v1")
+    app.include_router(sync_router, prefix="/api/v1")
+    app.include_router(sync_ws_router, prefix="/api/v1")
     app.include_router(netbox_router, prefix="/api/v1")
     app.include_router(netbox_public_router, prefix="/api/v1")
     app.include_router(uploads_router, prefix="/api/v1")

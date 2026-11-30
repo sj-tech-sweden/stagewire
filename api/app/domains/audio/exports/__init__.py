@@ -4,6 +4,7 @@ from .allen_heath_qu import AllenHeathQuExporter
 from .base import ConsoleExporter
 from .generic_csv import GenericCsvExporter
 from .generic_xlsx import GenericXlsxExporter
+from .mixing_station import MixingStationSceneExporter
 from .wireless_workbench import WirelessWorkbenchExporter
 
 EXPORTERS: list[ConsoleExporter] = [
@@ -12,6 +13,7 @@ EXPORTERS: list[ConsoleExporter] = [
     AllenHeathQuExporter(),
     AllenHeathCqExporter(),
     AllenHeathGldExporter(),
+    MixingStationSceneExporter(),
     WirelessWorkbenchExporter(),
 ]
 

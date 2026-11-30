@@ -1,0 +1,175 @@
+"""Thin client for Mixing Station Desktop's REST API.
+
+Only channel names and colours are ever written. Faders, gains, mutes, routing
+and processing are deliberately outside this utility's reach.
+
+Authentication (from the API's own OpenAPI spec at /openapi.json): POST
+/auth/login with {"user", "password"} returns a token; that token is then sent
+as the raw value of the ``Authorization`` header (an apiKey scheme, *not*
+Basic/Bearer). Without a configured password the API is used unauthenticated.
+"""
+
+import logging
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
+
+class MixingStationClient:
+    def __init__(
+        self,
+        base_url: str,
+        client: httpx.AsyncClient | None = None,
+        *,
+        password: str = "",
+        user: str = "admin",
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self._password = password
+        self._user = user
+        self._headers: dict[str, str] = {}
+        self._token: str | None = None
+        self._client = client or httpx.AsyncClient(base_url=self.base_url, timeout=5.0)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args) -> None:
+        await self._client.aclose()
+
+    async def _authenticate(self) -> None:
+        if not self._password or self._token is not None:
+            return
+        response = await self._client.post(
+            "/auth/login", json={"user": self._user, "password": self._password}
+        )
+        if response.status_code >= 400:
+            raise PermissionError(
+                f"Mixing Station login failed (HTTP {response.status_code}). "
+                "Check the API user/password and Global Settings -> Permissions."
+            )
+        try:
+            token = response.json().get("token") or ""
+        except ValueError:
+            token = ""
+        if not token:
+            raise PermissionError("Mixing Station login returned no token")
+        self._token = token
+        # The OpenAPI spec declares an apiKey header named Authorization: the
+        # token goes in verbatim, with no "Bearer " prefix.
+        self._headers["Authorization"] = token
+        logger.info("authenticated with Mixing Station API")
+
+    @staticmethod
+    def _value(payload: httpx.Response):
+        try:
+            data = payload.json()
+        except ValueError:
+            return payload.text
+        if isinstance(data, dict):
+            for key in ("val", "value", "result"):
+                if key in data:
+                    return data[key]
+        return data
+
+    async def check(self) -> dict:
+        await self._authenticate()
+        response = await self._client.get("/app/state", headers=self._headers)
+        response.raise_for_status()
+        return self._value(response)
+
+    async def console_info(self) -> dict:
+        """Return the connected mixer description (name/manufacturer/model)."""
+        await self._authenticate()
+        response = await self._client.get("/app/mixers/current", headers=self._headers)
+        response.raise_for_status()
+        return self._value(response)
+
+    async def get_channel(self, index: int) -> dict:
+        """Return current name/colour for a 0-based channel index."""
+        await self._authenticate()
+        result: dict = {"name": "", "color": None}
+        for field, key in (("name", "cfg.name"), ("color", "cfg.color")):
+            response = await self._client.get(
+                f"/console/data/get/ch.{index}.{key}/val", headers=self._headers
+            )
+            if response.status_code == 200:
+                result[field] = self._value(response)
+        return result
+
+    async def get_value(self, path: str):
+        """Read any console parameter path (e.g. ch.0.headamp.+48v)."""
+        await self._authenticate()
+        response = await self._client.get(
+            f"/console/data/get/{path}/val", headers=self._headers
+        )
+        if response.status_code != 200:
+            return None
+        return self._value(response)
+
+    async def set_value(self, path: str, value, value_format: str) -> None:
+        await self._post(f"/console/data/set/{path}/val", value, value_format)
+
+    async def console_layout(self) -> list[dict]:
+        """Channel-type offsets from Mixing Station (Input, Aux, Mix, DCA, ...)."""
+        await self._authenticate()
+        response = await self._client.get("/console/information", headers=self._headers)
+        response.raise_for_status()
+        return response.json().get("channelTypes", [])
+
+    async def routing_enums(self) -> dict[str, int]:
+        """Map normalised socket labels to Mixing Station routing enum ids."""
+        await self._authenticate()
+        response = await self._client.get(
+            "/console/data/definitions2/ch.0.routing.srcCfg.0", headers=self._headers
+        )
+        response.raise_for_status()
+        data = response.json()["value"]["enums"]
+
+        def normalise(label: str) -> str:
+            label = label.split(" - ", 1)[-1]
+            return "".join(ch for ch in label.lower() if ch.isalnum())
+
+        return {
+            normalise(item["name"]): int(item["id"])
+            for item in data
+            if item.get("name") != "None - None"
+        }
+
+    @staticmethod
+    def normalise_socket(label: str) -> str:
+        return "".join(ch for ch in str(label).lower() if ch.isalnum())
+
+    async def set_name(self, index: int, name: str) -> None:
+        await self._post(f"/console/data/set/ch.{index}.cfg.name/val", name, "string")
+
+    async def set_color(self, index: int, color_id: int) -> None:
+        await self._post(f"/console/data/set/ch.{index}.cfg.color/val", color_id, "int")
+
+    async def _post(self, path: str, value, value_format: str) -> None:
+        await self._authenticate()
+        # Mixing Station expects an object body, e.g. {"format":"string","value":"Kick"}.
+        # A bare JSON value produces HTTP 500 "Expected group key or ({})" and the
+        # "An unhandled error occurred" popup in the app.
+        response = await self._client.post(
+            path,
+            json={"format": value_format, "value": value},
+            headers=self._headers,
+        )
+        if response.status_code in (400, 401, 403):
+            detail = ""
+            try:
+                detail = str(response.json().get("errorMsg") or "")
+            except ValueError:
+                detail = response.text
+            if "access denied" in detail.lower() or response.status_code in (401, 403):
+                raise PermissionError(
+                    f"Mixing Station refused the write ({response.status_code}: {detail}). "
+                    "Enable API write access in Global Settings -> Permissions."
+                )
+            # Validation failures (e.g. GLD's 6-character channel-name limit)
+            # are not permission problems: report the console's own message.
+            raise ValueError(f"Mixing Station rejected the value: {detail}")
+        response.raise_for_status()
+        logger.info("wrote %s = %s", path, value)

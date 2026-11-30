@@ -1,0 +1,322 @@
+"""WebSocket surface for local sync utilities and UI observers.
+
+A utility connects *out* to ``/ws/sync-utilities`` with its one-time-minted token,
+so no inbound port is needed on the venue LAN. Assignments are delivered on that
+socket; the same socket is also joined to the assigned job's existing room, so job
+events (``channel.upsert`` etc.) reach the utility through the same realtime path
+browsers use — including cross-worker delivery via the Valkey bridge.
+
+Logged-in users open the same URL with their JWT as read-only *observers*: they
+receive presence, assignment and status messages but cannot register as a utility
+or receive any job data unless they are separately viewing that job.
+"""
+
+import asyncio
+import json
+import logging
+import time
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from jwt import PyJWTError as JWTError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_db
+from app.domains.audio.ws import SENDER_ID, realtime_bus
+from app.domains.audio.ws import manager as job_manager
+from app.domains.auth.models import User
+from app.domains.auth.security import decode_token
+from app.domains.sync import service
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+HEARTBEAT_SECONDS = 30
+
+
+class SyncUtilityManager:
+    """In-process registry of utility sockets keyed by utility id, plus UI observers.
+
+    Cross-worker delivery is handled by ``RealtimeBus``; this class only owns the
+    sockets attached to *this* worker. Joining the job room here is what lets one
+    socket carry both control messages and live channel events.
+    """
+
+    def __init__(self) -> None:
+        self.connections: dict[str, WebSocket] = {}
+        self.job_rooms: dict[str, set[str]] = {}
+        self.observers: set[WebSocket] = set()
+
+    async def connect(self, utility_id: str, websocket: WebSocket) -> None:
+        previous = self.connections.get(utility_id)
+        if previous is not None and previous is not websocket:
+            # One live socket per utility: a reconnect replaces the old one so a
+            # stale process cannot keep receiving pushes and writing to the desk.
+            self._release(utility_id, previous)
+        self.connections[utility_id] = websocket
+        self.job_rooms.setdefault(utility_id, set())
+
+    def _release(self, utility_id: str, websocket: WebSocket) -> None:
+        for job_id in self.job_rooms.pop(utility_id, set()):
+            job_manager.disconnect(websocket, job_id)
+        if self.connections.get(utility_id) is websocket:
+            self.connections.pop(utility_id, None)
+
+    def disconnect(self, utility_id: str, websocket: WebSocket) -> None:
+        self._release(utility_id, websocket)
+
+    def add_observer(self, websocket: WebSocket) -> None:
+        self.observers.add(websocket)
+
+    def remove_observer(self, websocket: WebSocket) -> None:
+        self.observers.discard(websocket)
+
+    async def broadcast(self, utility_id: str, message: dict) -> None:
+        websocket = self.connections.get(str(utility_id))
+        if websocket is not None:
+            payload = message.get("payload") or {}
+            job_id = str(payload.get("job_id", ""))
+            if message.get("type") == "sync.assignment" and job_id:
+                await job_manager.connect(websocket, job_id)
+                self.job_rooms.setdefault(str(utility_id), set()).add(job_id)
+            elif message.get("type") == "sync.unassign" and job_id:
+                job_manager.disconnect(websocket, job_id)
+                self.job_rooms.get(str(utility_id), set()).discard(job_id)
+            try:
+                await websocket.send_text(json.dumps(message))
+            except Exception:  # noqa: BLE001 - a dead socket must not fail the push
+                self.disconnect(str(utility_id), websocket)
+
+        # Observers are UI tabs showing the utility list. They get every control
+        # message so connection status and last-applied state stay live.
+        data = json.dumps(message)
+        stale: list[WebSocket] = []
+        for observer in list(self.observers):
+            try:
+                await observer.send_text(data)
+            except Exception:  # noqa: BLE001
+                stale.append(observer)
+        for observer in stale:
+            self.remove_observer(observer)
+
+
+manager = SyncUtilityManager()
+
+
+async def publish_utility_event(utility_id: UUID | str, message: dict) -> None:
+    """Deliver to the local socket/observers and fan out to other workers."""
+    await manager.broadcast(str(utility_id), message)
+    await realtime_bus.publish("sync_utility", str(utility_id), message)
+
+
+async def deliver_cross_worker(envelope: dict) -> None:
+    """Forward a pub/sub envelope from another worker into our local sockets."""
+    if envelope.get("sender_id") == SENDER_ID:
+        return
+    scope = envelope.get("scope")
+    scope_id = envelope.get("scope_id")
+    message = envelope.get("message")
+    if scope != "sync_utility" or not scope_id or not isinstance(message, dict):
+        return
+    await manager.broadcast(str(scope_id), message)
+
+
+async def _authenticate(websocket: WebSocket, db: AsyncSession):
+    """Return (utility, is_observer); ``None, False`` means reject the socket."""
+    token = websocket.query_params.get("token")
+    utility = await service.verify_utility_token(db, token)
+    if utility is not None:
+        return utility, False
+    # Observer path mirrors get_current_user: a JWT is only accepted if the
+    # account still exists and is active.
+    if token:
+        try:
+            payload = decode_token(token)
+            user = await db.get(User, int(payload["sub"]))
+            if user is not None and user.is_active:
+                return None, True
+        except (JWTError, KeyError, ValueError):
+            pass
+    return None, False
+
+
+@router.websocket("/ws/sync-utilities")
+async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_db)) -> None:
+    utility, is_observer = await _authenticate(websocket, db)
+    if utility is None and not is_observer:
+        await websocket.close(code=1008)
+        return
+
+    await websocket.accept()
+
+    if is_observer:
+        manager.add_observer(websocket)
+        try:
+            while True:
+                await websocket.receive_text()
+        except WebSocketDisconnect:
+            pass
+        finally:
+            manager.remove_observer(websocket)
+        return
+
+    utility_id = str(utility.id)
+    await manager.connect(utility_id, websocket)
+    # Push stored settings on every connect: a restarted utility must not keep
+    # stale local configuration after someone changed it in Stagewire.
+    await websocket.send_text(
+        json.dumps({"type": "sync.settings", "payload": service.settings_payload(utility)})
+    )
+    # A reconnecting utility must also get its current channel lists: assignments
+    # are only broadcast at push time, so without this replay a client that was
+    # offline when the user pushed stays stale forever.
+    for assignment in await service.list_assignments(db, utility_id=utility.id):
+        snapshot = await service.build_snapshot(
+            db,
+            job_id=assignment.job_id,
+            list_id=assignment.list_id,
+            revision=time.time_ns(),
+        )
+        if snapshot is None:
+            continue
+        await websocket.send_text(
+            json.dumps(
+                {
+                    "type": "sync.assignment",
+                    "payload": {
+                        "assignment_id": str(assignment.id),
+                        "job_id": str(assignment.job_id),
+                        "list_id": str(assignment.list_id),
+                        "snapshot": snapshot.model_dump(mode="json"),
+                    },
+                }
+            )
+        )
+    await publish_utility_event(
+        utility_id,
+        {"type": "sync.presence", "payload": {"utility_id": utility_id, "connected": True}},
+    )
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            try:
+                message = json.loads(raw)
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(message, dict):
+                continue
+            event_type = message.get("type")
+            payload = message.get("payload") or {}
+            if event_type == "sync.hello":
+                await service.record_hello(db, utility, payload)
+                await websocket.send_text(
+                    json.dumps(
+                        {
+                            "type": "sync.ready",
+                            "payload": {
+                                "utility_id": utility_id,
+                                "heartbeat_seconds": HEARTBEAT_SECONDS,
+                            },
+                        }
+                    )
+                )
+                await publish_utility_event(
+                    utility_id,
+                    {
+                        "type": "sync.presence",
+                        "payload": {
+                            "utility_id": utility_id,
+                            "connected": True,
+                            "platform": utility.platform,
+                            "version": utility.version,
+                            "console_model": utility.console_model,
+                        },
+                    },
+                )
+            elif event_type == "sync.status":
+                assignment_id = payload.get("assignment_id")
+                try:
+                    assignment = await service.get_assignment(db, UUID(str(assignment_id)))
+                except (TypeError, ValueError):
+                    assignment = None
+                # A utility may only report on an assignment that actually belongs to it.
+                if assignment is not None and str(assignment.utility_id) == utility_id:
+                    try:
+                        revision = int(payload.get("applied_revision", -1))
+                    except (TypeError, ValueError):
+                        revision = -1
+                    await service.record_status(
+                        db,
+                        assignment,
+                        applied_revision=revision,
+                        last_error=str(payload.get("last_error") or "")[:1024],
+                    )
+                    await publish_utility_event(
+                        utility_id,
+                        {
+                            "type": "sync.status",
+                            "payload": {
+                                "utility_id": utility_id,
+                                "assignment_id": str(assignment.id),
+                                "applied_revision": revision,
+                                "last_error": str(payload.get("last_error") or "")[:1024],
+                            },
+                        },
+                    )
+            elif event_type == "sync.refresh":
+                # A job edit (e.g. list.upsert from a soft-patch change) asks
+                # for fresh snapshots. Re-send every current assignment.
+                for current in await service.list_assignments(db, utility_id=utility.id):
+                    snapshot = await service.build_snapshot(
+                        db,
+                        job_id=current.job_id,
+                        list_id=current.list_id,
+                        revision=time.time_ns(),
+                    )
+                    if snapshot is None:
+                        continue
+                    await websocket.send_text(
+                        json.dumps(
+                            {
+                                "type": "sync.assignment",
+                                "payload": {
+                                    "assignment_id": str(current.id),
+                                    "job_id": str(current.job_id),
+                                    "list_id": str(current.list_id),
+                                    "snapshot": snapshot.model_dump(mode="json"),
+                                },
+                            }
+                        )
+                    )
+            elif event_type == "sync.settings.ack":
+                try:
+                    revision = int(payload.get("revision", -1))
+                except (TypeError, ValueError):
+                    revision = -1
+                await service.record_settings_ack(db, utility, revision)
+                await publish_utility_event(
+                    utility_id,
+                    {
+                        "type": "sync.settings.status",
+                        "payload": {"utility_id": utility_id, "revision": revision},
+                    },
+                )
+            elif event_type == "sync.pong":
+                await service.touch_utility(db, utility)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        manager.disconnect(utility_id, websocket)
+        # Do not await here: TestClient (and a real shutdown) tears down the portal
+        # while this handler unwinds, and awaiting a DB-backed publish would surface
+        # as a CancelledError during disconnect. Fire-and-forget is fine for presence.
+        asyncio.create_task(
+            publish_utility_event(
+                utility_id,
+                {
+                    "type": "sync.presence",
+                    "payload": {"utility_id": utility_id, "connected": False},
+                },
+            )
+        )

@@ -483,6 +483,44 @@ export const useGraphStore = defineStore('graph', {
       const match = /filename="([^"]+)"/.exec(response.headers['content-disposition'] || '');
       return { blob: response.data, filename: match ? match[1] : `${plugin}.bin` };
     },
+    // Imported base scenes (Qu .DAT / Mixing Station .msz) are stored per channel list.
+    async listBaseFiles(listId) {
+      const { data } = await api.get(`${this.graphBase}/lists/${listId}/base-files`);
+      return data;
+    },
+    async uploadBaseFile(listId, kind, file) {
+      const body = new FormData();
+      body.append('file', file);
+      const { data } = await api.post(
+        `${this.graphBase}/lists/${listId}/base-files/${kind}`,
+        body,
+      );
+      return data;
+    },
+    async deleteBaseFile(listId, kind) {
+      await api.delete(`${this.graphBase}/lists/${listId}/base-files/${kind}`);
+    },
+    // Wireless Workbench import, moved here so it can be started from the job-level
+    // Import dropdown for any channel list.
+    async parseWwb(listId, file) {
+      const body = new FormData();
+      body.append('file', file);
+      const { data } = await api.post(
+        `${this.graphBase}/lists/${listId}/wireless-workbench/parse`,
+        body,
+      );
+      return data;
+    },
+    async importWwb(listId, file, mapping) {
+      const body = new FormData();
+      body.append('file', file);
+      body.append('mapping', JSON.stringify(mapping));
+      const { data } = await api.post(
+        `${this.graphBase}/lists/${listId}/wireless-workbench/import`,
+        body,
+      );
+      return data;
+    },
     setMode(mode) {
       this.mode = ['list', 'lists', 'devices', 'lights', 'video', 'power'].includes(mode) ? mode : 'canvas';
     },
