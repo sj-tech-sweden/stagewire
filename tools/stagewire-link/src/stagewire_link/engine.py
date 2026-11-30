@@ -7,12 +7,14 @@ from pathlib import Path
 
 import websockets
 
+from . import status
+from .atem_discovery import DEFAULT_TIMEOUT as DISCOVERY_TIMEOUT
+from .atem_discovery import discover as discover_atem
 from .colors import map_gld_colour
 from .config import Config
 from .ms_client import MixingStationClient
 from .settings_ui import load_settings, save_settings
 from .video_client import VideoClient
-from . import status
 
 logger = logging.getLogger(__name__)
 
@@ -239,6 +241,8 @@ class SyncEngine:
             status.update(video="unknown")
             logger.info("video assignment removed")
             return False
+        if event_type == "video.discover":
+            return await self._handle_video_discover(websocket, payload)
         if event_type == "channel.upsert":
             number = payload.get("channel_number")
             if number is not None and self.assignment_id:
@@ -257,6 +261,30 @@ class SyncEngine:
                     },
                 )
             return False
+        return False
+
+    async def _handle_video_discover(self, websocket, payload: dict) -> bool:
+        """Return on-demand discovery results on the very socket that asked.
+
+        Discovery is read-only and independent of hyperdeck-tools/assignments.
+        Always answer, even for an unsupported kind or a failed scan, so the
+        requester can match the request_id instead of waiting for a timeout.
+        """
+        request_id = str(payload.get("request_id") or "")
+        kind = str(payload.get("kind") or "")
+        devices: list[dict] = []
+        if kind == "atem":
+            try:
+                devices = await discover_atem(timeout=DISCOVERY_TIMEOUT)
+            except Exception as exc:  # noqa: BLE001 - still send a well-formed result
+                logger.warning("ATEM discovery failed: %s", exc)
+        elif kind:
+            logger.info("unsupported video discovery kind: %s", kind)
+        await self._send(
+            websocket,
+            "video.discover.result",
+            {"request_id": request_id, "kind": kind, "devices": devices},
+        )
         return False
 
     async def _handle_video_assignment(self, websocket, payload: dict) -> bool:

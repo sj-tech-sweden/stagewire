@@ -547,3 +547,86 @@ async def test_sync_settings_applies_domain_video_values_but_keeps_poll_local(
     assert saved["video_poll_seconds"] == 12
     assert saved["ms_base_url"] == "http://console.test:8080"
     assert engine.config.video_token == "pushed-secret"
+
+
+async def test_video_discover_round_trips_on_the_same_socket(
+    config: Config, monkeypatch
+) -> None:
+    calls: list[dict] = []
+
+    async def fake_discover(
+        timeout: float = 4.0, network: str | None = None
+    ) -> list[dict]:
+        calls.append({"timeout": timeout, "network": network})
+        return [
+            {
+                "identifier": "ser123",
+                "ip": "10.0.0.5",
+                "hostname": "switch.local",
+                "model": "ATEM Mini Pro",
+                "source": "udp_response",
+            }
+        ]
+
+    monkeypatch.setattr("stagewire_link.engine.discover_atem", fake_discover)
+    socket = FakeSocket()
+    engine = SyncEngine(config)
+
+    assert (
+        await engine._handle(
+            socket,
+            {
+                "type": "video.discover",
+                "payload": {"request_id": "req-7", "kind": "atem"},
+            },
+        )
+        is False
+    )
+
+    assert calls == [{"timeout": 4.0, "network": None}]
+    assert socket.events() == [
+        (
+            "video.discover.result",
+            {
+                "request_id": "req-7",
+                "kind": "atem",
+                "devices": [
+                    {
+                        "identifier": "ser123",
+                        "ip": "10.0.0.5",
+                        "hostname": "switch.local",
+                        "model": "ATEM Mini Pro",
+                        "source": "udp_response",
+                    }
+                ],
+            },
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "kind,side_effect",
+    [("hyperdeck", "unsupported"), ("atem", "boom")],
+)
+async def test_video_discover_always_answers_with_matching_request_id(
+    config: Config, monkeypatch, kind: str, side_effect: str
+) -> None:
+    async def fake_discover(
+        timeout: float = 4.0, network: str | None = None
+    ) -> list[dict]:
+        if side_effect == "boom":
+            raise RuntimeError("discovery unavailable")
+        raise AssertionError("unsupported kinds must not scan")
+
+    monkeypatch.setattr("stagewire_link.engine.discover_atem", fake_discover)
+    socket = FakeSocket()
+    engine = SyncEngine(config)
+
+    await engine._handle(
+        socket,
+        {"type": "video.discover", "payload": {"request_id": "req-9", "kind": kind}},
+    )
+
+    assert socket.events() == [
+        ("video.discover.result", {"request_id": "req-9", "kind": kind, "devices": []})
+    ]
