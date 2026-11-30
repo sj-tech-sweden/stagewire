@@ -104,6 +104,17 @@ class VideoTelemetryIngest(BaseModel):
     devices: list[TelemetryDevice] = Field(default_factory=list, max_length=256)
 
 
+class DiscoveryRequest(BaseModel):
+    utility_id: UUID
+    kind: str = Field("atem", pattern="^(atem)$")
+
+
+class DiscoveryResult(BaseModel):
+    request_id: str = Field(..., min_length=1, max_length=128)
+    kind: str = Field("atem", pattern="^(atem)$")
+    devices: list[dict] = Field(default_factory=list, max_length=256)
+
+
 class VideoTelemetryOut(BaseModel):
     identifier: str
     device_id: UUID | None

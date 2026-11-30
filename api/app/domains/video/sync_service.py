@@ -517,3 +517,61 @@ def proposal_fingerprint(proposal: VideoSyncProposal) -> dict:
         "identifier": proposal.identifier,
         "status": proposal.status,
     }
+
+
+async def save_discovery_results(
+    db: AsyncSession, utility_id: UUID, request_id: str, kind: str, devices: list[dict]
+) -> None:
+    """Stage Link's on-device discovery results for the setup dialog to pick from."""
+    for item in devices:
+        identifier = str(item.get("identifier") or item.get("ip") or "")
+        if not identifier:
+            continue
+        payload = {**item, "request_id": request_id, "utility_id": str(utility_id)}
+        row = (
+            await db.scalars(
+                select(VideoDiscoveredDevice).where(
+                    VideoDiscoveredDevice.job_id.is_(None),
+                    VideoDiscoveredDevice.kind == kind,
+                    VideoDiscoveredDevice.identifier == identifier,
+                )
+            )
+        ).first()
+        if row is None:
+            row = VideoDiscoveredDevice(
+                job_id=None,
+                kind=kind,
+                identifier=identifier,
+                name=str(item.get("hostname") or item.get("model") or identifier),
+                status="discovered",
+                payload=payload,
+            )
+            db.add(row)
+        else:
+            row.name = str(item.get("hostname") or item.get("model") or identifier)
+            row.payload = payload
+            # VideoDiscoveredDevice uses a naive DateTime column; mixing aware
+            # values breaks the asyncpg insert on Postgres.
+            row.last_seen_at = datetime.now()
+    await db.commit()
+
+
+async def list_discovery_results(
+    db: AsyncSession, utility_id: UUID, kind: str | None = None
+) -> list[dict]:
+    query = select(VideoDiscoveredDevice).where(VideoDiscoveredDevice.job_id.is_(None))
+    if kind is not None:
+        query = query.where(VideoDiscoveredDevice.kind == kind)
+    rows = (await db.scalars(query.order_by(VideoDiscoveredDevice.last_seen_at.desc()))).all()
+    return [
+        {
+            "identifier": row.identifier,
+            "kind": row.kind,
+            "name": row.name,
+            "status": row.status,
+            "payload": row.payload,
+            "last_seen_at": row.last_seen_at.isoformat(),
+        }
+        for row in rows
+        if str((row.payload or {}).get("utility_id")) == str(utility_id)
+    ]

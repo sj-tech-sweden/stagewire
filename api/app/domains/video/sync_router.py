@@ -5,6 +5,7 @@ All endpoints require a logged-in user. Utility-targeted messages are marked
 """
 
 import time
+import uuid
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -18,6 +19,7 @@ from app.domains.sync import service as sync_service
 from app.domains.sync.ws import publish_utility_event
 from app.domains.video import sync_service as video_service
 from app.domains.video.sync_schemas import (
+    DiscoveryRequest,
     VideoAssignmentCreate,
     VideoAssignmentOut,
     VideoProposalOut,
@@ -163,3 +165,31 @@ async def reject_video_proposal(
     proposal_id: UUID, db: AsyncSession = Depends(get_db)
 ) -> VideoProposalOut:
     return await _resolve(proposal_id, False, db)
+
+
+@router.post("/discover")
+async def request_video_discovery(
+    payload: DiscoveryRequest, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Ask a connected Link utility to discover devices directly on its LAN."""
+    if await sync_service.get_utility(db, payload.utility_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
+    request_id = str(uuid.uuid4())
+    await publish_utility_event(
+        payload.utility_id,
+        {
+            "type": "video.discover",
+            "utility_only": True,
+            "payload": {"request_id": request_id, "kind": payload.kind},
+        },
+    )
+    return {"request_id": request_id, "kind": payload.kind}
+
+
+@router.get("/discovery")
+async def list_video_discovery(
+    utility_id: UUID = Query(...),
+    kind: str | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    return await video_service.list_discovery_results(db, utility_id, kind)

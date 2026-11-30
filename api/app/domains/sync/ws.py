@@ -417,6 +417,27 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     # Same event on the utility socket: the sync-utilities page
                     # is an observer there and must not need to poll.
                     await publish_utility_event(utility_id, event)
+            elif event_type == "video.discover.result":
+                # Link performed discovery directly against the ATEM on its LAN.
+                # Results are plain metadata, safe for the setup UI observer.
+                from app.domains.video.sync_schemas import DiscoveryResult
+                from app.domains.video.sync_service import save_discovery_results
+
+                try:
+                    result = DiscoveryResult.model_validate(payload)
+                except (ValueError, TypeError):
+                    pass
+                else:
+                    await save_discovery_results(
+                        db, UUID(utility_id), result.request_id, result.kind, result.devices
+                    )
+                    await publish_utility_event(
+                        utility_id,
+                        {
+                            "type": "video.discovery.result",
+                            "payload": result.model_dump(mode="json"),
+                        },
+                    )
             elif event_type == "sync.pong":
                 await service.touch_utility(db, utility)
     except WebSocketDisconnect:

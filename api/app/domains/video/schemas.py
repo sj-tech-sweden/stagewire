@@ -324,6 +324,9 @@ class DeviceVideoConfig(BaseModel):
     tally_protocol: str | None = None
     sync_driver: str | None = None
     spec_source: str | None = None
+    # The ATEM mixer this device represents, chosen in the video setup dialog.
+    atem_host: str | None = None
+    atem_model: str | None = None
 
 
 class DeviceVideoConfigUpdate(BaseModel):
@@ -335,6 +338,8 @@ class DeviceVideoConfigUpdate(BaseModel):
     multiviews: list[MultiViewConfig] | None = None
     tally_protocol: str | None = None
     sync_driver: str | None = None
+    atem_host: str | None = None
+    atem_model: str | None = None
 
 
 class FormatIssue(BaseModel):

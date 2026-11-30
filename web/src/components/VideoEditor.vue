@@ -55,6 +55,14 @@
           data-testid="set-switcher"
           @click="switcherOpen = true"
         />
+        <q-btn
+          flat
+          no-caps
+          icon="router"
+          :label="t('video.setup')"
+          data-testid="video-setup-open"
+          @click="openSetup"
+        />
         <div
           v-if="listSwitchers.length || hasSwitcher"
           class="row q-gutter-xs items-center"
@@ -964,6 +972,30 @@
           </q-tab-panel>
 
           <q-tab-panel name="link">
+            <q-card
+              flat
+              bordered
+              class="q-mb-md"
+              data-testid="video-link-status"
+            >
+              <q-card-section class="row q-col-gutter-sm items-center">
+                <div class="col-12 col-sm-4 text-subtitle2">
+                  {{ linkUtilityName(linkUtilityId) || '—' }}
+                </div>
+                <div class="col-12 col-sm-4">
+                  <q-badge
+                    :color="linkedUtility?.connected ? 'positive' : 'grey'"
+                    :label="linkedUtility?.connected ? t('syncUtilities.connected') : t('syncUtilities.disconnected')"
+                    data-testid="video-link-status-badge"
+                  />
+                </div>
+                <div class="col-12 col-sm-4 text-caption text-grey-7">
+                  {{ linkedUtility?.platform || '—' }}
+                  <span v-if="linkedUtility?.version"> · {{ linkedUtility.version }}</span>
+                  <span v-if="linkedUtility?.last_seen_at"> · {{ t('syncUtilities.lastSeen') }}: {{ formatLinkDate(linkedUtility.last_seen_at) }}</span>
+                </div>
+              </q-card-section>
+            </q-card>
             <div class="row q-col-gutter-sm items-end wrap q-mb-md">
               <div class="col-12 col-sm-5">
                 <q-select
@@ -1191,6 +1223,193 @@
     </q-dialog>
 
     <q-dialog
+      v-model="setupOpen"
+      :maximized="$q.screen.lt.sm"
+    >
+      <q-card style="width: min(600px, 95vw)">
+        <q-card-section class="text-h6">
+          {{ t('video.setupTitle') }}
+        </q-card-section>
+        <q-card-section class="q-pt-none">
+          <div class="row q-col-gutter-sm items-center q-mb-sm">
+            <div class="col-12 col-sm-6">
+              <q-select
+                v-model="setupUtilityId"
+                :options="linkUtilityOptions"
+                emit-value
+                map-options
+                outlined
+                dense
+                clearable
+                :label="t('video.setupUtility')"
+                data-testid="video-setup-utility"
+              />
+            </div>
+            <div class="col-12 col-sm-6 text-caption text-grey-7">
+              {{ t('video.setupHint') }}
+            </div>
+          </div>
+          <q-tabs
+            v-model="setupTab"
+            dense
+            align="justify"
+            active-color="primary"
+            indicator-color="primary"
+            no-caps
+            data-testid="video-setup-tabs"
+          >
+            <q-tab
+              name="video"
+              :label="t('syncUtilities.domainVideo')"
+              data-testid="video-setup-tab-video"
+            />
+            <q-tab
+              name="hyperdeck"
+              :label="t('video.setupHyperdeckTab')"
+              data-testid="video-setup-tab-hyperdeck"
+            />
+            <q-tab
+              name="lighting"
+              :label="t('syncUtilities.domainLighting')"
+              data-testid="video-setup-tab-lighting"
+            />
+          </q-tabs>
+          <q-separator />
+          <q-tab-panels
+            v-model="setupTab"
+            animated
+            class="bg-transparent"
+          >
+            <q-tab-panel
+              name="video"
+              class="q-pa-none"
+            >
+              <q-input
+                v-model="setupHost"
+                outlined
+                dense
+                :label="t('video.atemHost')"
+                hint="192.168.1.50 or switcher.local"
+                data-testid="video-setup-host"
+                class="q-mb-sm"
+              />
+              <q-input
+                v-model="setupModel"
+                outlined
+                dense
+                :label="t('video.atemModel')"
+                data-testid="video-setup-model"
+              />
+              <div class="row items-center q-gutter-sm q-mt-md">
+                <q-btn
+                  flat
+                  no-caps
+                  icon="search"
+                  :label="t('video.setupDiscover')"
+                  :loading="setupDiscovering"
+                  :disable="!setupUtilityId"
+                  data-testid="video-setup-discover"
+                  @click="runDiscover"
+                />
+                <q-btn
+                  flat
+                  no-caps
+                  icon="refresh"
+                  :label="t('video.refresh')"
+                  :disable="!setupUtilityId"
+                  data-testid="video-setup-refresh"
+                  @click="loadDiscoveryResults"
+                />
+              </div>
+              <div
+                v-if="!setupResults.length"
+                class="text-caption text-grey-7 q-mt-sm"
+              >
+                {{ t('video.setupNoResults') }}
+              </div>
+              <q-list
+                v-else
+                separator
+                class="q-mt-sm"
+              >
+                <q-item
+                  v-for="device in setupResults"
+                  :key="device.identifier"
+                  clickable
+                  :data-testid="`video-setup-result-${device.identifier}`"
+                  @click="chooseDiscoveryResult(device)"
+                >
+                  <q-item-section>
+                    <q-item-label>{{ discoveryField(device, 'hostname') || device.identifier }}</q-item-label>
+                    <q-item-label caption>
+                      {{ discoveryField(device, 'model') || discoveryField(device, 'ip') || device.identifier }}
+                      <span v-if="discoveryField(device, 'source')"> · {{ discoveryField(device, 'source') }}</span>
+                    </q-item-label>
+                  </q-item-section>
+                  <q-item-section side>
+                    <q-icon
+                      name="check"
+                      color="primary"
+                    />
+                  </q-item-section>
+                </q-item>
+              </q-list>
+            </q-tab-panel>
+            <q-tab-panel
+              name="hyperdeck"
+              class="q-pa-none"
+            >
+              <q-input
+                v-model="setupHyperdeckUrl"
+                outlined
+                dense
+                :label="t('syncUtilities.videoBaseUrl')"
+                data-testid="video-setup-hyperdeck-url"
+                class="q-mb-sm"
+              />
+              <q-input
+                v-model="setupHyperdeckToken"
+                outlined
+                dense
+                type="password"
+                :label="t('syncUtilities.videoToken')"
+                hint="Leave blank to keep the stored token"
+                data-testid="video-setup-hyperdeck-token"
+              />
+              <div class="text-caption text-grey-7 q-mt-sm">
+                {{ t('video.setupHyperdeckHint') }}
+              </div>
+            </q-tab-panel>
+            <q-tab-panel
+              name="lighting"
+              class="q-pa-none"
+            >
+              <div class="text-caption text-grey-7">
+                {{ t('syncUtilities.lightingSoon') }}
+              </div>
+            </q-tab-panel>
+          </q-tab-panels>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn
+            v-close-popup
+            flat
+            no-caps
+            :label="t('syncUtilities.cancel')"
+          />
+          <q-btn
+            color="primary"
+            no-caps
+            :label="t('workspace.save')"
+            :disable="!setupUtilityId"
+            data-testid="video-setup-save"
+            @click="saveSetup"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <q-dialog
       v-model="windowPickerOpen"
       :maximized="$q.screen.lt.sm"
     >
@@ -1378,6 +1597,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useGraphStore } from '@/stores/graph';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
+import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import ChainDialog from '@/components/ChainDialog.vue';
 import ChainFlowDialog from '@/components/ChainFlowDialog.vue';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
@@ -1663,10 +1883,10 @@ async function saveVideoConfig(options = {}) {
   if (!configDeviceId.value || !props.jobId) return;
   clearTimeout(configSaveTimer);
   try {
-    const { buses, multiviews, ports, role, system_standard, per_input_scalers } = videoConfig.value;
+    const { buses, multiviews, ports, role, system_standard, per_input_scalers, atem_host, atem_model } = videoConfig.value;
     const { data } = await api.patch(
       `/jobs/${props.jobId}/video/devices/${configDeviceId.value}/config`,
-      { buses, multiviews, ports, role, system_standard, per_input_scalers },
+      { buses, multiviews, ports, role, system_standard, per_input_scalers, atem_host, atem_model },
     );
     if (!options.silent) {
       videoConfig.value = data;
@@ -1809,6 +2029,122 @@ async function deleteProfile(profile) {
 
 function linkUtilityName(id) {
   return syncStore.utilities.find((utility) => utility.id === id)?.name || id;
+}
+
+const linkedUtility = computed(
+  () => syncStore.utilities.find((utility) => utility.id === linkUtilityId.value) || null
+);
+
+function formatLinkDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+// The setup dialog listens on the utility observer socket for discovery replies;
+// the utility probes the ATEM directly on its own LAN.
+const setupSocket = useSyncUtilitiesSocket((event) => {
+  if (
+    event.type === 'video.discovery.result' &&
+    event.payload?.request_id === setupRequestId.value
+  ) {
+    setupResults.value = event.payload.devices || [];
+    setupDiscovering.value = false;
+  }
+  syncStore.applyEvent(event);
+});
+
+const setupOpen = ref(false);
+const setupTab = ref('video');
+const setupUtilityId = ref(null);
+const setupHost = ref('');
+const setupModel = ref('');
+const setupDiscovering = ref(false);
+const setupResults = ref([]);
+const setupRequestId = ref(null);
+const setupHyperdeckUrl = ref('');
+const setupHyperdeckToken = ref('');
+
+function openSetup() {
+  setupTab.value = 'video';
+  setupUtilityId.value = linkUtilityId.value || linkUtilityOptions.value[0]?.value || null;
+  setupHost.value = videoConfig.value.atem_host || '';
+  setupModel.value = videoConfig.value.atem_model || '';
+  const utility = syncStore.utilities.find((item) => item.id === setupUtilityId.value);
+  setupHyperdeckUrl.value = utility?.settings?.video_base_url || '';
+  setupHyperdeckToken.value = '';
+  setupRequestId.value = null;
+  setupResults.value = [];
+  setupOpen.value = true;
+  setupSocket.connect();
+}
+
+async function loadDiscoveryResults() {
+  if (!setupUtilityId.value) return;
+  try {
+    const { data } = await api.get('/sync/video/discovery', {
+      params: { utility_id: setupUtilityId.value, kind: 'atem' },
+    });
+    setupResults.value = data;
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
+async function runDiscover() {
+  if (!setupUtilityId.value) return;
+  setupDiscovering.value = true;
+  setupResults.value = [];
+  try {
+    const { data } = await api.post('/sync/video/discover', {
+      utility_id: setupUtilityId.value,
+      kind: 'atem',
+    });
+    setupRequestId.value = data.request_id;
+    await loadDiscoveryResults();
+    // The socket reply normally arrives in a couple of seconds; clear the busy
+    // state if the utility is offline so the dialog never sticks.
+    setTimeout(() => { setupDiscovering.value = false; }, 8000);
+  } catch (err) {
+    setupDiscovering.value = false;
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
+function discoveryField(device, key) {
+  return (device.payload || device)?.[key] || '';
+}
+
+function chooseDiscoveryResult(device) {
+  // Discovery results are stored as rows with the device fields in `payload`.
+  const details = device.payload || device;
+  setupHost.value = details.ip || device.identifier;
+  setupModel.value = details.model || details.hostname || device.name || '';
+}
+
+async function saveSetup() {
+  if (!setupUtilityId.value) return;
+  try {
+    if (props.jobId) {
+      if (!configDeviceId.value) configDeviceId.value = videoDeviceOptions.value[0]?.value || null;
+      if (configDeviceId.value) {
+        videoConfig.value.atem_host = setupHost.value || null;
+        videoConfig.value.atem_model = setupModel.value || null;
+        await saveVideoConfig();
+      }
+    }
+    const utility = syncStore.utilities.find((item) => item.id === setupUtilityId.value);
+    const domains = [...(utility?.settings?.domains || ['audio'])];
+    if (!domains.includes('video')) domains.push('video');
+    await syncStore.updateSettings(setupUtilityId.value, {
+      domains,
+      video_base_url: setupHyperdeckUrl.value,
+      video_token: setupHyperdeckToken.value,
+    });
+    setupOpen.value = false;
+    $q.notify({ type: 'positive', message: t('video.setupSaved') });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
 }
 
 async function loadVideoLink() {
