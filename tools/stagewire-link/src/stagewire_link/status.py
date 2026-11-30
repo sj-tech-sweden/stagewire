@@ -13,6 +13,7 @@ class UtilityStatus:
     utility_name: str = ""
     stagewire: str = "disconnected"
     mixing_station: str = "unknown"
+    video: str = "unknown"
     console_model: str = ""
     last_error: str = ""
 

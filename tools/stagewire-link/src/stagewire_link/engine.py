@@ -11,6 +11,7 @@ from .colors import map_gld_colour
 from .config import Config
 from .ms_client import MixingStationClient
 from .settings_ui import load_settings, save_settings
+from .video_client import VideoClient
 from . import status
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,16 @@ class SyncEngine:
         # Set when Mixing Station refuses writes (e.g. API write access disabled),
         # so we do not hammer it with one failing POST per channel on every event.
         self.write_blocked: str = ""
+        # Video assignments are independent of the audio path: they own a
+        # separate snapshot, error list and polling task (see _video_* below).
+        self.video_snapshot: dict = {}
+        self.video_assignment_id: str | None = None
+        self.video_revision: int = -1
+        self.video_errors: list[str] = []
+        # Slot -> SHA-256 of the key already applied. Fingerprints (never keys)
+        # let a replayed snapshot avoid re-sending unchanged secrets.
+        self.video_applied_keys: dict[int, str] = {}
+        self._video_poll: asyncio.Task | None = None
 
     async def _send(self, websocket, event_type: str, payload: dict) -> None:
         await websocket.send(json.dumps({"type": event_type, "payload": payload}))
@@ -94,6 +105,9 @@ class SyncEngine:
                                 return
                     finally:
                         heartbeat.cancel()
+                        # A poll task holds the old socket; it must not send on it
+                        # after a disconnect or keep running after a revoked token.
+                        self._cancel_video_poll()
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001 - reconnect on any transport error
@@ -113,6 +127,7 @@ class SyncEngine:
             return False
         if event_type == "sync.revoked":
             logger.error("utility revoked by Stagewire; stopping")
+            self._cancel_video_poll()
             return True
         if event_type == "sync.assignment":
             snapshot = payload.get("snapshot") or {}
@@ -176,7 +191,15 @@ class SyncEngine:
             # pushed from Stagewire, so they stay as the operator set them.
             # Only Stagewire connection values stay local; Mixing Station API
             # credentials are deliberately managed from the Stagewire settings UI.
-            local_keys = {"stagewire_ws_url", "utility_token"}
+            # hyperdeck-tools settings are operator-local secrets too: a Stagewire
+            # settings push must never replace the URL, token or poll interval.
+            local_keys = {
+                "stagewire_ws_url",
+                "utility_token",
+                "video_base_url",
+                "video_token",
+                "video_poll_seconds",
+            }
             for key, value in remote.items():
                 if key not in local_keys:
                     local[key] = value
@@ -192,6 +215,21 @@ class SyncEngine:
             self.assignment_id = None
             self.revision = -1
             logger.info("assignment removed")
+            return False
+        if event_type == "video.assignment":
+            return await self._handle_video_assignment(websocket, payload)
+        if event_type == "video.unassign":
+            requested = str(payload.get("assignment_id") or "")
+            if requested and self.video_assignment_id and requested != self.video_assignment_id:
+                return False
+            self._cancel_video_poll()
+            self.video_snapshot = {}
+            self.video_assignment_id = None
+            self.video_revision = -1
+            self.video_errors = []
+            self.video_applied_keys = {}
+            status.update(video="unknown")
+            logger.info("video assignment removed")
             return False
         if event_type == "channel.upsert":
             number = payload.get("channel_number")
@@ -212,6 +250,108 @@ class SyncEngine:
                 )
             return False
         return False
+
+    async def _handle_video_assignment(self, websocket, payload: dict) -> bool:
+        """Store a video snapshot, apply it once, then start telemetry polling."""
+        assignment_id = str(payload.get("assignment_id") or "")
+        if self.video_assignment_id and assignment_id and assignment_id != self.video_assignment_id:
+            self._cancel_video_poll()
+            self.video_applied_keys = {}
+        self.video_assignment_id = assignment_id or None
+        snapshot = payload.get("snapshot") or {}
+        self.video_snapshot = snapshot
+        try:
+            revision = int(snapshot.get("revision", -1))
+        except (TypeError, ValueError):
+            revision = -1
+        self.video_revision = revision
+        self.video_errors = []
+
+        error = await self._apply_video()
+        self.video_errors = [error] if error else []
+        # Only claim the revision when the whole snapshot was applied.
+        await self._send(
+            websocket,
+            "video.status",
+            {
+                "assignment_id": self.video_assignment_id,
+                "applied_revision": -1 if error else revision,
+                "last_error": error,
+            },
+        )
+        # Poll even after a failed apply: hyperdeck-tools may come back later.
+        self._cancel_video_poll()
+        self._video_poll = asyncio.create_task(self._video_telemetry_loop(websocket))
+        return False
+
+    async def _apply_video(self) -> str:
+        """Diff/push the current video snapshot; return an error string for status."""
+        from .plugins import get_plugin
+        from .plugins.base import PluginContext
+
+        errors: list[str] = []
+        if not self.config.video_base_url or not self.config.video_token:
+            errors.append("hyperdeck-tools URL/token not configured")
+            status.update(video="disconnected")
+            return "; ".join(errors)
+        plugin = get_plugin("video")
+        if plugin is None:
+            errors.append("video plugin unavailable")
+            status.update(video="disconnected")
+            return "; ".join(errors)
+        try:
+            async with VideoClient(
+                self.config.video_base_url, self.config.video_token
+            ) as client:
+                await plugin.apply(PluginContext(engine=self, console=client, errors=errors))
+        except Exception as exc:  # noqa: BLE001 - report and let telemetry retry
+            errors.append(f"hyperdeck-tools unreachable: {exc}")
+            status.update(video="disconnected")
+        else:
+            status.update(video="connected" if not errors else "degraded")
+        return "; ".join(errors)
+
+    async def _video_telemetry_loop(self, websocket) -> None:
+        """Send read-only device state on the same socket while assigned."""
+        from .plugins import get_plugin
+
+        plugin = get_plugin("video")
+        if plugin is None:
+            return
+        while True:
+            try:
+                await asyncio.sleep(max(1, int(self.config.video_poll_seconds or 10)))
+                assignment_id = self.video_assignment_id
+                if not assignment_id or not self.config.video_base_url or not self.config.video_token:
+                    continue
+                errors: list[str] = []
+                async with VideoClient(
+                    self.config.video_base_url, self.config.video_token
+                ) as client:
+                    devices = await plugin.collect_telemetry(client, self.video_snapshot, errors)
+                await self._send(
+                    websocket,
+                    "video.telemetry",
+                    {
+                        "assignment_id": assignment_id,
+                        "revision": self.video_revision,
+                        "devices": devices,
+                    },
+                )
+                self.video_errors = errors
+                status.update(video="degraded" if errors else "connected")
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - the next tick can recover
+                status.update(video="disconnected")
+                logger.warning("video telemetry poll failed: %s", exc)
+
+    def _cancel_video_poll(self) -> None:
+        """Stop any in-flight telemetry task before its socket goes away."""
+        task = self._video_poll
+        self._video_poll = None
+        if task is not None and not task.done():
+            task.cancel()
 
     async def _set(self, console, path, value, value_format, label, errors) -> bool:
         """Write one parameter; return True if writes must stop (permission denied)."""

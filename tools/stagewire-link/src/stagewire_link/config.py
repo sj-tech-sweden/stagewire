@@ -23,6 +23,18 @@ class Config:
     routing_prefix: str = "dSnake"
     # GLD local sockets are numbered from 41 in Mixing Station (Lcl 41...).
     routing_local_offset: int = 40
+    # hyperdeck-tools integration. These are operator-local settings: Stagewire
+    # must never push or overwrite them via sync.settings (see engine.py).
+    video_base_url: str = ""
+    video_token: str = ""
+    video_poll_seconds: int = 10
+
+    @staticmethod
+    def _poll_seconds(value) -> int:
+        try:
+            return max(1, int(value))
+        except (TypeError, ValueError):
+            return 10
 
     @classmethod
     def load(cls) -> "Config":
@@ -44,6 +56,9 @@ class Config:
             "plugins": "PLUGINS",
             "routing_prefix": "ROUTING_PREFIX",
             "routing_local_offset": "ROUTING_LOCAL_OFFSET",
+            "video_base_url": "VIDEO_BASE_URL",
+            "video_token": "VIDEO_TOKEN",
+            "video_poll_seconds": "VIDEO_POLL_SECONDS",
         }
         for field, variable in overrides.items():
             env_value = os.getenv(variable)
@@ -54,6 +69,9 @@ class Config:
         for field in ("sync_48v", "sync_dca", "sync_patch", "sync_buses", "sync_sends"):
             value = values.get(field, False)
             values[field] = str(value).lower() in ("1", "true", "yes", "on")
+        # Settings files and env vars both arrive as strings; keep a stable int.
+        values["video_poll_seconds"] = cls._poll_seconds(values.get("video_poll_seconds"))
+        values["video_base_url"] = str(values.get("video_base_url") or "").rstrip("/")
         missing = [
             name
             for name, value in (
@@ -91,4 +109,7 @@ class Config:
             plugins=[p.strip() for p in os.getenv("PLUGINS", "mixing_station").split(",") if p.strip()],
             routing_prefix=os.getenv("ROUTING_PREFIX", "dSnake"),
             routing_local_offset=int(os.getenv("ROUTING_LOCAL_OFFSET", "40") or 40),
+            video_base_url=os.getenv("VIDEO_BASE_URL", "").rstrip("/"),
+            video_token=os.getenv("VIDEO_TOKEN", ""),
+            video_poll_seconds=cls._poll_seconds(os.getenv("VIDEO_POLL_SECONDS", "10")),
         )

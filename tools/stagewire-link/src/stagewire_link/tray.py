@@ -36,6 +36,7 @@ def status_label(_item=None) -> str:
     model = f" · {current['console_model']}" if current["console_model"] else ""
     return (
         f"Stagewire: {current['stagewire']} · Mixer: {current['mixing_station']}{model}"
+        f" · Video: {current['video']}"
     )
 
 
@@ -76,7 +77,7 @@ def create_icon(on_quit: Callable[[], None]) -> Any:
             model = f" · {current['console_model']}" if current["console_model"] else ""
             icon.title = (
                 f"{name} — Stagewire: {current['stagewire']} · "
-                f"Mixer: {current['mixing_station']}{model}"
+                f"Mixer: {current['mixing_station']}{model} · Video: {current['video']}"
             )
 
     threading.Thread(target=refresh_title, daemon=True).start()
