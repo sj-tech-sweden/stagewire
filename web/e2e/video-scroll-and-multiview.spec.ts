@@ -62,13 +62,23 @@ test('a MultiView can be created manually and persisted', async ({ page, request
       data: { title: `Manual MultiView ${Date.now()}` },
     })
   ).json();
-  await request.post(`${API_BASE}/api/v1/jobs/${job.id}/graph/video-lists`, {
-    headers,
-    data: { name: 'Cams' },
-  });
+  const list = await (
+    await request.post(`${API_BASE}/api/v1/jobs/${job.id}/graph/video-lists`, {
+      headers,
+      data: { name: 'Cams' },
+    })
+  ).json();
   const deviceResponse = await request.post(`${API_BASE}/api/v1/jobs/${job.id}/graph/devices/batch`, {
     headers,
-    data: [{ domain: 'video', kind: 'switcher', name: 'ATEM' }],
+    data: [
+      { domain: 'video', kind: 'switcher', name: 'ATEM' },
+      {
+        domain: 'video',
+        kind: 'video_destination',
+        name: 'Aux 1',
+        attributes: { list_id: list.id, output_number: 1 },
+      },
+    ],
   });
   const device = (await deviceResponse.json())[0];
 
@@ -90,6 +100,17 @@ test('a MultiView can be created manually and persisted', async ({ page, request
   await expect(page.getByTestId('video-multiview-quadrant-0-0').locator('.mv-preview-cell')).toHaveCount(1);
   await expect(page.getByTestId('video-multiview-preview-0').locator('.mv-quad-split')).toHaveCount(3);
   await expect(page.getByTestId('video-multiview-preview-0').locator('.mv-preview-cell')).toHaveCount(13);
+
+  // The bigger preview cells are numbered and clickable; the source picker
+  // offers Program/Preview as well as every output on the job.
+  await page.getByTestId('video-preview-window-0-0').click();
+  await expect(page.getByTestId('windowPickerDialog')).toBeVisible();
+  await expect(page.getByTestId('video-pick-program')).toBeVisible();
+  await expect(page.getByTestId('video-pick-preview')).toBeVisible();
+  await expect(page.getByText('Aux 1', { exact: true })).toBeVisible();
+  await page.getByTestId('video-pick-program').click();
+  await page.getByTestId('video-picker-save').click();
+  await expect(page.getByTestId('video-window-source-label-0-0')).toHaveText('Program');
   await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -107,6 +128,7 @@ test('a MultiView can be created manually and persisted', async ({ page, request
   expect(config.multiviews[0].name).toBe('Program feed');
   expect(config.multiviews[0].layout).toBe('atem-13');
   expect(config.multiviews[0].windows).toHaveLength(13);
+  expect(config.multiviews[0].windows[0].source).toBe('program');
 
   // Changing the preset on an existing MultiView resizes its window list.
   await page.getByTestId('video-layout-0').click();

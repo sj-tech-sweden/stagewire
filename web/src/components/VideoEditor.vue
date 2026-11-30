@@ -710,17 +710,23 @@
                   :data-testid="`video-multiview-preview-${vi}`"
                 >
                   <div
-                    v-for="(mode, quadrant) in presetOf(view).quadrants"
+                    v-for="(indices, quadrant) in quadrantWindowIndices(view)"
                     :key="quadrant"
                     class="mv-quad"
-                    :class="{ 'mv-quad-split': mode === 'split' }"
+                    :class="{ 'mv-quad-split': indices.length > 1 }"
                     :data-testid="`video-multiview-quadrant-${vi}-${quadrant}`"
                   >
                     <div
-                      v-for="cell in mode === 'split' ? 4 : 1"
-                      :key="cell"
+                      v-for="windowIndex in quadrantWindowIndices(view)[quadrant] || []"
+                      :key="windowIndex"
                       class="mv-preview-cell"
-                    />
+                      :class="{ 'mv-preview-selected': selectedWindow?.viewIndex === vi && selectedWindow?.windowIndex === windowIndex }"
+                      :title="windowTitle(view, windowIndex)"
+                      :data-testid="`video-preview-window-${vi}-${windowIndex}`"
+                      @click="openWindowPicker(view, vi, windowIndex)"
+                    >
+                      <span class="mv-cell-number">{{ windowIndex + 1 }}</span>
+                    </div>
                   </div>
                 </div>
               </q-card-section>
@@ -737,20 +743,26 @@
                       data-testid="video-multiview-window"
                     >
                       <q-card-section class="q-pa-sm">
-                        <div class="text-caption">
-                          #{{ window.index + 1 }}
+                        <div class="text-caption row items-center justify-between">
+                          <span>#{{ window.index + 1 }}</span>
+                          <q-btn
+                            flat
+                            dense
+                            no-caps
+                            size="sm"
+                            icon="tune"
+                            :label="t('video.chooseSource')"
+                            :data-testid="`video-window-source-${vi}-${wi}`"
+                            @click="openWindowPicker(view, vi, window.index)"
+                          />
                         </div>
-                        <q-select
-                          v-model="window.source"
-                          :options="sourceOptions"
-                          emit-value
-                          map-options
-                          outlined
-                          dense
-                          clearable
-                          :label="t('video.windowSource')"
-                          :data-testid="`video-window-source-${vi}-${wi}`"
-                        />
+                        <div
+                          class="text-caption text-grey-7 q-mt-xs ellipsis"
+                          :title="sourceLabel(window.source)"
+                          :data-testid="`video-window-source-label-${vi}-${wi}`"
+                        >
+                          {{ sourceLabel(window.source) }}
+                        </div>
                         <q-input
                           v-model="window.label"
                           dense
@@ -993,6 +1005,109 @@
       </q-card>
     </q-dialog>
 
+    <q-dialog
+      v-model="windowPickerOpen"
+      :maximized="$q.screen.lt.sm"
+    >
+      <q-card
+        style="width: min(520px, 95vw)"
+        data-testid="windowPickerDialog"
+      >
+        <q-card-section class="text-h6">
+          {{ t('video.windowPickerTitle') }}
+          <div class="text-caption text-grey-7">
+            {{ t('video.windowPickerFor', { n: (selectedWindow?.windowIndex ?? 0) + 1 }) }}
+          </div>
+        </q-card-section>
+        <q-card-section class="q-pt-none">
+          <q-input
+            v-model="sourceSearch"
+            dense
+            outlined
+            clearable
+            :placeholder="t('video.searchSources')"
+            data-testid="video-source-search"
+          >
+            <template #prepend>
+              <q-icon name="search" />
+            </template>
+          </q-input>
+          <q-input
+            v-model="pickerLabel"
+            dense
+            outlined
+            class="q-mt-sm"
+            :label="t('video.windowLabel')"
+            data-testid="video-picker-label"
+          />
+          <div class="q-mt-sm">
+            <q-item-label header>
+              {{ t('video.sourceGroupSpecial') }}
+            </q-item-label>
+            <q-item
+              v-for="option in filteredSourceGroups[0]?.options || []"
+              :key="option.value"
+              clickable
+              :active="pickerSource === option.value"
+              :data-testid="`video-pick-${option.value}`"
+              @click="pickerSource = option.value"
+            >
+              <q-item-section avatar>
+                <q-icon :name="option.icon" />
+              </q-item-section>
+              <q-item-section>{{ option.label }}</q-item-section>
+            </q-item>
+          </div>
+          <div
+            v-for="(group, index) in filteredSourceGroups.slice(1)"
+            :key="group.label"
+          >
+            <q-item-label header>
+              {{ group.label }}
+            </q-item-label>
+            <q-item
+              v-for="option in group.options"
+              :key="option.value"
+              clickable
+              :active="pickerSource === option.value"
+              :data-testid="`video-pick-${index + 1}-${option.value}`"
+              @click="pickerSource = option.value"
+            >
+              <q-item-section>{{ option.label }}</q-item-section>
+            </q-item>
+            <div
+              v-if="!group.options.length"
+              class="text-caption text-grey-6 q-px-md q-pb-sm"
+            >
+              {{ t('video.noSourcesInGroup') }}
+            </div>
+          </div>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn
+            flat
+            no-caps
+            :label="t('video.clearSource')"
+            data-testid="video-picker-clear"
+            @click="pickerSource = null"
+          />
+          <q-btn
+            v-close-popup
+            flat
+            no-caps
+            :label="t('workspace.cancel')"
+          />
+          <q-btn
+            color="primary"
+            no-caps
+            :label="t('workspace.save')"
+            data-testid="video-picker-save"
+            @click="saveWindowPicker"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
     <ChainFlowDialog
       v-model="flowOpen"
       :title="`${t('workspace.showFlow')}: ${chainNode?.name || ''}`"
@@ -1142,15 +1257,96 @@ const videoDeviceOptions = computed(() =>
     .filter((device) => device.domain === 'video' && !String(device.kind || '').startsWith('video_'))
     .map((device) => ({ label: device.name, value: device.id }))
 );
-const sourceOptions = computed(() => {
-  const inputs = graph.devices
-    .filter((device) => device.kind === 'video_input' && (device.attributes?.list_id || null) === listId.value)
-    .map((device) => ({
-      label: device.attributes?.source_label || device.name,
-      value: device.attributes?.source_label || device.name,
+// A MultiView window can point at a camera, but also at Program/Preview or any
+// output on the job. The picker groups these so an operator never has to guess
+// what the switcher calls a given source.
+const allSourceGroups = computed(() => {
+  const ofRows = (kind) =>
+    graph.devices
+      .filter((device) => device.kind === kind && (device.attributes?.list_id || null) === listId.value)
+      .map((device) => ({
+        label: device.attributes?.source_label || device.name,
+        value: device.attributes?.source_label || device.name,
+      }));
+  const buses = (videoConfig.value.buses || [])
+    .filter((bus) => ['aux', 'me', 'program', 'preview', 'media'].includes(bus.kind))
+    .map((bus) => ({
+      label: bus.name || `${bus.kind.toUpperCase()} ${bus.index + 1}`,
+      value: `bus:${bus.id}`,
     }));
-  return [{ label: t('video.blankSource'), value: null }, ...inputs];
+  return [
+    {
+      label: t('video.sourceGroupSpecial'),
+      options: [
+        { label: 'Program', value: 'program', icon: 'live_tv' },
+        { label: 'Preview', value: 'preview', icon: 'visibility' },
+      ],
+    },
+    { label: t('video.sourceGroupInputs'), options: ofRows('video_input') },
+    { label: t('video.sourceGroupOutputs'), options: [...ofRows('video_destination'), ...buses] },
+  ];
 });
+const filteredSourceGroups = computed(() => {
+  const needle = String(sourceSearch.value || '').trim().toLowerCase();
+  if (!needle) return allSourceGroups.value;
+  return allSourceGroups.value
+    .map((group) => ({ ...group, options: group.options.filter((option) => option.label.toLowerCase().includes(needle)) }))
+    .filter((group) => group.options.length || group === allSourceGroups.value[0]);
+});
+
+function sourceLabel(value) {
+  if (!value) return t('video.blankSource');
+  for (const group of allSourceGroups.value) {
+    const option = group.options.find((item) => item.value === value);
+    if (option) return option.label;
+  }
+  return String(value).replace(/^bus:/, '');
+}
+
+// Map flat window indices onto the hardware's quadrants so the number shown in
+// each preview cell is the number used by the window editors below it.
+function quadrantWindowIndices(view) {
+  const preset = presetOf(view);
+  const groups = [];
+  if (preset.value === 'custom') {
+    for (let start = 0; start < view.windows.length; start += 4) {
+      groups.push(
+        Array.from({ length: Math.min(4, view.windows.length - start) }, (_, offset) => start + offset),
+      );
+    }
+    while (groups.length < 4) groups.push([]);
+    return groups.slice(0, 4);
+  }
+  let next = 0;
+  for (const mode of preset.quadrants) {
+    const count = mode === 'split' ? 4 : 1;
+    groups.push(Array.from({ length: count }, () => next++).filter((index) => index < view.windows.length));
+  }
+  return groups;
+}
+
+function windowTitle(view, index) {
+  const window = view.windows[index];
+  return `#${index + 1} · ${window ? sourceLabel(window.source) : t('video.blankSource')}`;
+}
+
+function openWindowPicker(view, viewIndex, windowIndex) {
+  const window = view.windows[windowIndex];
+  if (!window) return;
+  selectedWindow.value = { view, viewIndex, windowIndex, window };
+  pickerSource.value = window.source || null;
+  pickerLabel.value = window.label || '';
+  sourceSearch.value = '';
+  windowPickerOpen.value = true;
+}
+
+function saveWindowPicker() {
+  const target = selectedWindow.value;
+  if (!target) return;
+  target.window.source = pickerSource.value || null;
+  target.window.label = pickerLabel.value || '';
+  windowPickerOpen.value = false;
+}
 
 watch(
   listId,
@@ -1201,10 +1397,15 @@ async function saveVideoConfig() {
 // house setup with no catalog entry. Either way they are plain config on the
 // compound device, so the same Save button persists them.
 const multiviewDialogOpen = ref(false);
-const multiviewForm = ref({ name: '', layout: '2x2', windows: 4 });
+const multiviewForm = ref({ name: '', layout: 'atem-4', windows: 4 });
+const windowPickerOpen = ref(false);
+const selectedWindow = ref(null);
+const sourceSearch = ref('');
+const pickerSource = ref(null);
+const pickerLabel = ref('');
 
 function openAddMultiview() {
-  multiviewForm.value = { name: '', layout: '2x2', windows: 4 };
+  multiviewForm.value = { name: '', layout: 'atem-4', windows: 4 };
   multiviewDialogOpen.value = true;
 }
 
@@ -1649,23 +1850,46 @@ function removeNode(node) {
 .mv-preview {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 3px;
-  max-width: 280px;
+  gap: 4px;
+  max-width: 460px;
 }
 .mv-quad {
   display: grid;
-  gap: 2px;
+  gap: 3px;
 }
 .mv-quad-split {
   grid-template-columns: 1fr 1fr;
 }
 .mv-preview-cell {
-  height: 16px;
-  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  border-radius: 4px;
   background: var(--ec-primary, #3f873f);
+  cursor: pointer;
+  transition: outline-color 120ms ease;
+  outline: 2px solid transparent;
 }
 .mv-quad-split .mv-preview-cell {
-  height: 7px;
+  height: 20px;
   background: var(--ec-surface-500, #40574a);
+}
+.mv-preview-cell:hover {
+  filter: brightness(1.2);
+}
+.mv-preview-selected {
+  outline-color: var(--ec-accent, #35a853);
+}
+.mv-cell-number {
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  line-height: 1;
+}
+@media (max-width: 599px) {
+  .mv-preview { max-width: 100%; }
+  .mv-preview-cell { height: 52px; }
+  .mv-quad-split .mv-preview-cell { height: 30px; }
 }
 </style>
