@@ -665,12 +665,15 @@
                 </div>
                 <div class="col-12 col-sm-3">
                   <q-select
-                    v-model="view.layout"
+                    :model-value="view.layout"
                     :options="layoutOptions"
+                    emit-value
+                    map-options
                     outlined
                     dense
                     :label="t('video.layout')"
                     :data-testid="`video-layout-${vi}`"
+                    @update:model-value="setLayout(view, $event)"
                   />
                 </div>
                 <div class="col-8 col-sm-3">
@@ -698,6 +701,29 @@
                 </div>
               </q-card-section>
               <q-separator />
+              <q-card-section class="q-pb-none">
+                <div class="text-caption text-grey-7 q-mb-xs">
+                  {{ presetOf(view).label }}
+                </div>
+                <div
+                  class="mv-preview q-mb-sm"
+                  :data-testid="`video-multiview-preview-${vi}`"
+                >
+                  <div
+                    v-for="(mode, quadrant) in presetOf(view).quadrants"
+                    :key="quadrant"
+                    class="mv-quad"
+                    :class="{ 'mv-quad-split': mode === 'split' }"
+                    :data-testid="`video-multiview-quadrant-${vi}-${quadrant}`"
+                  >
+                    <div
+                      v-for="cell in mode === 'split' ? 4 : 1"
+                      :key="cell"
+                      class="mv-preview-cell"
+                    />
+                  </div>
+                </div>
+              </q-card-section>
               <q-card-section>
                 <div class="row q-col-gutter-sm">
                   <div
@@ -925,13 +951,16 @@
             data-testid="video-new-multiview-name"
           />
           <q-select
-            v-model="multiviewForm.layout"
+            :model-value="multiviewForm.layout"
             :options="layoutOptions"
+            emit-value
+            map-options
             dense
             outlined
             class="q-mt-sm"
             :label="t('video.layout')"
             data-testid="video-new-multiview-layout"
+            @update:model-value="onPresetPicked"
           />
           <q-input
             v-model.number="multiviewForm.windows"
@@ -1075,7 +1104,38 @@ const videoConfig = ref({
 const streamProfiles = ref([]);
 const validation = ref({ standard: null, per_input_scalers: false, issues: [] });
 const standardOptions = ['1080i50', '1080p50', '1080p59.94', '1080p60', '2160p50', '2160p59.94'];
-const layoutOptions = ['1+7', '1+15', '2x2', '3x3', 'custom'];
+// Real ATEM MultiView layouts (per the Blackmagic manual): the screen is a 2x2
+// grid of quadrants, and each quadrant is either one large view or four small
+// ones. So: 4 = 4 large, 7 = 3 large + 4 small, 10 = 2 large + 8 small
+// (the hardware default: two large on top, 4x2 small beneath), 13 = 1 large +
+// 12 small, 16 = all four quadrants split into four.
+const MULTIVIEW_PRESETS = [
+  { value: 'atem-4', label: t('video.layoutAtem4'), windows: 4, quadrants: ['large', 'large', 'large', 'large'] },
+  { value: 'atem-7', label: t('video.layoutAtem7'), windows: 7, quadrants: ['large', 'large', 'large', 'split'] },
+  { value: 'atem-10', label: t('video.layoutAtem10'), windows: 10, quadrants: ['large', 'large', 'split', 'split'] },
+  { value: 'atem-13', label: t('video.layoutAtem13'), windows: 13, quadrants: ['large', 'split', 'split', 'split'] },
+  { value: 'atem-16', label: t('video.layoutAtem16'), windows: 16, quadrants: ['split', 'split', 'split', 'split'] },
+  { value: 'custom', label: t('video.layoutCustom'), windows: null, quadrants: ['split', 'split', 'split', 'split'] },
+];
+const layoutOptions = MULTIVIEW_PRESETS.map((preset) => ({ label: preset.label, value: preset.value }));
+
+function presetOf(view) {
+  return MULTIVIEW_PRESETS.find((preset) => preset.value === view.layout) || MULTIVIEW_PRESETS[5];
+}
+
+
+
+function setLayout(view, value) {
+  view.layout = value;
+  const preset = MULTIVIEW_PRESETS.find((item) => item.value === value);
+  if (preset?.windows) setWindowCount(view, preset.windows);
+}
+
+function onPresetPicked(value) {
+  multiviewForm.value.layout = value;
+  const preset = MULTIVIEW_PRESETS.find((item) => item.value === value);
+  if (preset?.windows) multiviewForm.value.windows = preset.windows;
+}
 
 const videoDeviceOptions = computed(() =>
   graph.devices
@@ -1582,5 +1642,30 @@ function removeNode(node) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The hardware draws a 2x2 quadrant grid; each quadrant is either one large
+   view or a 2x2 of small ones. The preview mirrors that exactly. */
+.mv-preview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  max-width: 280px;
+}
+.mv-quad {
+  display: grid;
+  gap: 2px;
+}
+.mv-quad-split {
+  grid-template-columns: 1fr 1fr;
+}
+.mv-preview-cell {
+  height: 16px;
+  border-radius: 2px;
+  background: var(--ec-primary, #3f873f);
+}
+.mv-quad-split .mv-preview-cell {
+  height: 7px;
+  background: var(--ec-surface-500, #40574a);
 }
 </style>

@@ -16,11 +16,31 @@ from app.domains.video.schemas import (
     VideoSwitcherBus,
 )
 
+# Real ATEM MultiView presets; the number is the total window count. On hardware
+# the screen is a 2x2 quadrant grid and each quadrant is either one large view or
+# four small ones (4 = 4 large, 7 = 3+4, 10 = 2+8, 13 = 1+12, 16 = 16 small).
+# Aliases map legacy rental shorthand onto the hardware's own names.
 LAYOUT_WINDOWS = {
+    "atem-4": 4,
+    "atem-7": 7,
+    "atem-10": 10,
+    "atem-13": 13,
+    "atem-16": 16,
+    "2x2": 4,
+    "1+6": 7,
+    "1+9": 10,
+    "1+12": 13,
+    "4x4": 16,
     "1+7": 8,
     "1+15": 16,
-    "2x2": 4,
     "3x3": 9,
+}
+LAYOUT_ALIASES = {
+    "2x2": "atem-4",
+    "1+6": "atem-7",
+    "1+9": "atem-10",
+    "1+12": "atem-13",
+    "4x4": "atem-16",
 }
 
 
@@ -99,14 +119,26 @@ def from_rental(payload: dict | None) -> DeviceVideoConfig | None:
             continue
         identifier = str(raw.get("id") or index + 1)
         window_count = _count(raw.get("windows"), 64)
-        layout = str(raw.get("layout") or "2x2")
+        layout = str(raw.get("layout") or "")
+        if not layout:
+            # A rental entry often lists supported layouts without picking one.
+            # Prefer the first hardware preset it supports, then any other known layout.
+            supported = [str(value) for value in raw.get("supported_layouts") or []]
+            layout = next(
+                (value for value in supported if value in LAYOUT_ALIASES),
+                next((value for value in supported if value in LAYOUT_WINDOWS), "2x2"),
+            )
+        canonical = layout
         if window_count == 0:
+            # Only rename to the hardware preset when the count is derived from
+            # the layout; an explicit count wins and keeps its original label.
+            canonical = LAYOUT_ALIASES.get(layout, layout)
             window_count = LAYOUT_WINDOWS.get(layout, 4)
         multiviews.append(
             MultiViewConfig(
                 id=identifier,
                 name=str(raw.get("name") or f"MultiView {identifier}"),
-                layout=layout,
+                layout=canonical,
                 windows=[
                     MultiViewWindow(index=number, source=None, label="")
                     for number in range(window_count)

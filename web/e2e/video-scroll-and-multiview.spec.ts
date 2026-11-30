@@ -81,10 +81,15 @@ test('a MultiView can be created manually and persisted', async ({ page, request
   await page.getByTestId('video-multiview-add').click();
   await page.getByTestId('video-new-multiview-name').fill('Program feed');
   await page.getByTestId('video-new-multiview-layout').click();
-  await page.getByRole('option', { name: '1+7' }).click();
-  await page.getByTestId('video-new-multiview-windows').fill('8');
+  await page.getByRole('option', { name: 'ATEM 13 (1 large + 12)' }).click();
+  // Selecting a real ATEM preset fills the window count automatically.
+  await expect(page.getByTestId('video-new-multiview-windows')).toHaveValue('13');
   await page.getByTestId('video-create-multiview').click();
   await expect(page.getByTestId('video-multiview-card')).toHaveCount(1);
+  await expect(page.getByTestId('video-multiview-preview-0')).toBeVisible();
+  await expect(page.getByTestId('video-multiview-quadrant-0-0').locator('.mv-preview-cell')).toHaveCount(1);
+  await expect(page.getByTestId('video-multiview-preview-0').locator('.mv-quad-split')).toHaveCount(3);
+  await expect(page.getByTestId('video-multiview-preview-0').locator('.mv-preview-cell')).toHaveCount(13);
   await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -100,8 +105,14 @@ test('a MultiView can be created manually and persisted', async ({ page, request
   ).json();
   expect(config.multiviews).toHaveLength(1);
   expect(config.multiviews[0].name).toBe('Program feed');
-  expect(config.multiviews[0].layout).toBe('1+7');
-  expect(config.multiviews[0].windows).toHaveLength(8);
+  expect(config.multiviews[0].layout).toBe('atem-13');
+  expect(config.multiviews[0].windows).toHaveLength(13);
+
+  // Changing the preset on an existing MultiView resizes its window list.
+  await page.getByTestId('video-layout-0').click();
+  await page.getByRole('option', { name: 'ATEM 4 (4 large)' }).click();
+  await expect(page.getByTestId('video-window-count-0')).toHaveValue('4');
+  await page.getByTestId('video-multiview-save').click();
 
   await request.delete(`${API_BASE}/api/v1/jobs/${job.id}`, { headers });
 });

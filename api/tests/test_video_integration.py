@@ -191,3 +191,27 @@ async def test_format_validation_flags_mismatch_without_converter(auth_headers: 
         assert result.json()["issues"]
         assert result.json()["issues"][0]["severity"] == "warning"
         await client.delete(f"{BASE}/jobs/{job_id}")
+
+
+def test_atem_multiview_presets_from_rental_specs() -> None:
+    """Rental shorthand is normalised onto real ATEM hardware presets."""
+    payload = {
+        "video": {
+            "multiviews": [
+                {"id": 1, "windows": 0, "supported_layouts": ["2x2"]},
+                {"id": 2, "windows": 0, "supported_layouts": ["1+6"]},
+                {"id": 3, "windows": 0, "supported_layouts": ["1+9"]},
+                {"id": 4, "windows": 7, "supported_layouts": ["1+12"]},
+                {"id": 5, "windows": 0, "supported_layouts": ["4x4"]},
+            ]
+        }
+    }
+    config = capabilities.from_rental(payload)
+    assert config is not None
+    assert [(view.layout, len(view.windows)) for view in config.multiviews] == [
+        ("atem-4", 4),
+        ("atem-7", 7),
+        ("atem-10", 10),
+        ("1+12", 7),  # an explicit window count wins over the layout default
+        ("atem-16", 16),
+    ]
