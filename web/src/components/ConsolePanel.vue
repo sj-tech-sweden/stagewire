@@ -2147,67 +2147,6 @@
                 </q-item-section>
               </q-item>
             </q-list>
-            <q-separator class="q-mt-md q-mb-sm" />
-            <div class="text-subtitle2 q-mb-sm">
-              {{ t('console.videoSyncBack') }}
-              <q-btn
-                flat
-                dense
-                round
-                icon="refresh"
-                :aria-label="t('video.refresh')"
-                data-testid="console-video-proposal-refresh"
-                @click="loadVideoProposals"
-              />
-            </div>
-            <div
-              v-if="!videoProposalsForJob.length"
-              class="text-caption text-grey-7"
-              data-testid="console-video-no-proposals"
-            >
-              {{ t('console.videoSyncBackEmpty') }}
-            </div>
-            <q-list
-              v-else
-              separator
-            >
-              <q-item
-                v-for="proposal in videoProposalsForJob"
-                :key="proposal.id"
-                :data-testid="`console-video-proposal-${proposal.id}`"
-              >
-                <q-item-section>
-                  <q-item-label>
-                    {{ t('syncUtilities.videoProposalLabel', { kind: proposal.kind, path: proposal.path }) }}
-                  </q-item-label>
-                  <q-item-label caption>
-                    {{ proposal.identifier }}
-                  </q-item-label>
-                </q-item-section>
-                <q-item-section side>
-                  <div class="row q-gutter-sm">
-                    <q-btn
-                      flat
-                      dense
-                      color="positive"
-                      icon="check"
-                      :aria-label="t('syncUtilities.videoApprove')"
-                      :data-testid="`console-video-approve-${proposal.id}`"
-                      @click="resolveVideo(proposal, true)"
-                    />
-                    <q-btn
-                      flat
-                      dense
-                      color="negative"
-                      icon="close"
-                      :aria-label="t('syncUtilities.videoReject')"
-                      :data-testid="`console-video-reject-${proposal.id}`"
-                      @click="resolveVideo(proposal, false)"
-                    />
-                  </div>
-                </q-item-section>
-              </q-item>
-            </q-list>
             <q-btn
               flat
               no-caps
@@ -2995,25 +2934,6 @@ const syncStore = useSyncUtilitiesStore();
 const syncUtilityId = ref(null);
 const syncAssignments = ref([]);
 const syncSending = ref(false);
-const videoProposalsForJob = ref([]);
-
-async function loadVideoProposals() {
-  const { data } = await api.get('/sync/video/proposals', { params: { job_id: props.jobId, status: 'pending' } });
-  videoProposalsForJob.value = data;
-}
-
-async function resolveVideo(proposal, approve) {
-  try {
-    await syncStore.resolveVideoProposal(proposal.id, approve);
-    await loadVideoProposals();
-    $q.notify({
-      type: 'positive',
-      message: t(approve ? 'syncUtilities.videoApproved' : 'syncUtilities.videoRejected'),
-    });
-  } catch (err) {
-    $q.notify({ type: 'negative', message: apiErrorText(err) });
-  }
-}
 const syncUtilityOptions = computed(() =>
   syncStore.utilities.map((utility) => ({ label: utility.name, value: utility.id }))
 );
@@ -3124,7 +3044,6 @@ function syncUtilityName(id) {
 
 async function loadSync() {
   await syncStore.load();
-  await loadVideoProposals();
   if (!syncUtilityId.value) {
     syncUtilityId.value =
       (syncStore.utilities.find((utility) => utility.connected) || syncStore.utilities[0])?.id || null;

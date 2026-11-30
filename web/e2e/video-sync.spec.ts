@@ -96,6 +96,15 @@ test('video sync assignments, telemetry and approval prompts', async ({ page, re
     },
   );
   await expect(page.getByTestId(/^video-sync-proposal-/).first()).toBeVisible({ timeout: 15000 });
+  await expect
+    .poll(async () => {
+      const response = await request.get(
+        `${API_BASE}/api/v1/sync/video/proposals?job_id=${job.id}&status=pending`,
+        { headers },
+      );
+      return (await response.json()).length;
+    })
+    .toBe(1);
   const proposals = await (
     await request.get(`${API_BASE}/api/v1/sync/video/proposals?job_id=${job.id}&status=pending`, {
       headers,

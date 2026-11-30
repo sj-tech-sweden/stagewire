@@ -166,6 +166,14 @@
             data-testid="video-tab-validate"
             @click="loadValidation"
           />
+          <q-tab
+            name="link"
+            icon="cloud_sync"
+            :label="t('video.linkTab')"
+            no-caps
+            data-testid="video-tab-link"
+            @click="loadVideoLink"
+          />
         </q-tabs>
         <q-separator />
         <q-tab-panels
@@ -954,6 +962,170 @@
               </q-item>
             </q-list>
           </q-tab-panel>
+
+          <q-tab-panel name="link">
+            <div class="row q-col-gutter-sm items-end wrap q-mb-md">
+              <div class="col-12 col-sm-5">
+                <q-select
+                  v-model="linkUtilityId"
+                  :options="linkUtilityOptions"
+                  emit-value
+                  map-options
+                  outlined
+                  dense
+                  clearable
+                  :label="t('video.linkUtility')"
+                  data-testid="video-link-utility"
+                />
+              </div>
+              <div class="col-12 col-sm-auto row q-gutter-sm">
+                <q-btn
+                  color="primary"
+                  no-caps
+                  icon="cloud_upload"
+                  :label="t('video.linkPush')"
+                  :disable="!linkUtilityId || !props.jobId || linkPushing"
+                  :loading="linkPushing"
+                  data-testid="video-link-push"
+                  @click="pushVideoLink"
+                />
+                <q-btn
+                  flat
+                  no-caps
+                  icon="refresh"
+                  :label="t('video.refresh')"
+                  data-testid="video-link-refresh"
+                  @click="loadVideoLink"
+                />
+              </div>
+            </div>
+
+            <div class="text-subtitle2 q-mb-sm">
+              {{ t('video.linkAssignments') }}
+            </div>
+            <q-list
+              v-if="linkAssignments.length"
+              separator
+            >
+              <q-item
+                v-for="assignment in linkAssignments"
+                :key="assignment.id"
+                :data-testid="`video-link-assignment-${assignment.id}`"
+              >
+                <q-item-section>
+                  <q-item-label>{{ linkUtilityName(assignment.utility_id) }}</q-item-label>
+                  <q-item-label caption>
+                    {{ t('syncUtilities.videoDeviceCount', { n: assignment.device_count }) }} ·
+                    {{ t('syncUtilities.appliedRevision') }}: {{ assignment.applied_revision }}
+                    <span
+                      v-if="assignment.last_error"
+                      class="text-negative"
+                    > · {{ assignment.last_error }}</span>
+                  </q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    color="negative"
+                    icon="link_off"
+                    :aria-label="t('console.syncUnlink')"
+                    :data-testid="`video-link-unassign-${assignment.id}`"
+                    @click="unassignVideoLink(assignment.id)"
+                  />
+                </q-item-section>
+              </q-item>
+            </q-list>
+            <div
+              v-else
+              class="text-caption text-grey-7"
+              data-testid="video-link-no-assignments"
+            >
+              {{ t('video.linkNoAssignments') }}
+            </div>
+
+            <q-separator class="q-mt-md q-mb-sm" />
+            <div class="text-subtitle2 q-mb-sm">
+              {{ t('syncUtilities.videoTelemetry') }}
+            </div>
+            <div
+              v-if="!linkTelemetry.length"
+              class="text-caption text-grey-7"
+            >
+              {{ t('syncUtilities.videoNoTelemetry') }}
+            </div>
+            <q-list
+              v-else
+              separator
+            >
+              <q-item
+                v-for="item in linkTelemetry"
+                :key="`${item.utility_id}-${item.identifier}`"
+                :data-testid="`video-link-telemetry-${item.identifier}`"
+              >
+                <q-item-section>
+                  <q-item-label>{{ item.identifier }}</q-item-label>
+                  <q-item-label caption>
+                    {{ item.payload?.transport_state || item.payload?.stream_status || '—' }}
+                  </q-item-label>
+                </q-item-section>
+              </q-item>
+            </q-list>
+
+            <q-separator class="q-mt-md q-mb-sm" />
+            <div class="text-subtitle2 q-mb-sm">
+              {{ t('syncUtilities.videoProposals') }}
+            </div>
+            <div
+              v-if="!linkProposals.length"
+              class="text-caption text-positive"
+              data-testid="video-link-no-proposals"
+            >
+              {{ t('syncUtilities.videoNoProposals') }}
+            </div>
+            <q-list
+              v-else
+              separator
+            >
+              <q-item
+                v-for="proposal in linkProposals"
+                :key="proposal.id"
+                :data-testid="`video-link-proposal-${proposal.id}`"
+              >
+                <q-item-section>
+                  <q-item-label>
+                    {{ t('syncUtilities.videoProposalLabel', { kind: proposal.kind, path: proposal.path }) }}
+                  </q-item-label>
+                  <q-item-label caption>
+                    {{ proposal.identifier }}
+                  </q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <div class="row q-gutter-sm">
+                    <q-btn
+                      flat
+                      dense
+                      color="positive"
+                      icon="check"
+                      :aria-label="t('syncUtilities.videoApprove')"
+                      :data-testid="`video-link-approve-${proposal.id}`"
+                      @click="resolveVideoLink(proposal, true)"
+                    />
+                    <q-btn
+                      flat
+                      dense
+                      color="negative"
+                      icon="close"
+                      :aria-label="t('syncUtilities.videoReject')"
+                      :data-testid="`video-link-reject-${proposal.id}`"
+                      @click="resolveVideoLink(proposal, false)"
+                    />
+                  </div>
+                </q-item-section>
+              </q-item>
+            </q-list>
+          </q-tab-panel>
         </q-tab-panels>
       </q-card>
     </template>
@@ -1205,6 +1377,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useGraphStore } from '@/stores/graph';
+import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import ChainDialog from '@/components/ChainDialog.vue';
 import ChainFlowDialog from '@/components/ChainFlowDialog.vue';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
@@ -1232,6 +1405,23 @@ const scopeId = computed(() => props.venueId || props.jobId);
 const { t } = useI18n();
 const $q = useQuasar();
 const graph = useGraphStore();
+const syncStore = useSyncUtilitiesStore();
+const linkUtilityId = ref(null);
+const linkPushing = ref(false);
+const linkUtilityOptions = computed(() =>
+  syncStore.utilities.map((utility) => ({ label: utility.name, value: utility.id }))
+);
+const linkAssignments = computed(() =>
+  syncStore.videoAssignments.filter((assignment) => assignment.job_id === props.jobId)
+);
+const linkTelemetry = computed(() =>
+  syncStore.videoTelemetry.filter((item) => item.job_id === props.jobId)
+);
+const linkProposals = computed(() =>
+  syncStore.videoProposals.filter(
+    (proposal) => proposal.job_id === props.jobId && proposal.status === 'pending'
+  )
+);
 const listId = ref(null);
 // Inputs and outputs live on their own tabs (like the sound channel list), so only the active
 // section's rows are in the DOM — the bulk/add controls for each live in that tab's header.
@@ -1612,6 +1802,53 @@ async function deleteProfile(profile) {
       `/jobs/${props.jobId}/video/devices/${configDeviceId.value}/streaming/${encodeURIComponent(profile.slot)}`
     );
     await loadProfiles();
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
+function linkUtilityName(id) {
+  return syncStore.utilities.find((utility) => utility.id === id)?.name || id;
+}
+
+async function loadVideoLink() {
+  try {
+    await syncStore.load();
+    await syncStore.loadVideo(props.jobId);
+    if (!linkUtilityId.value) linkUtilityId.value = linkUtilityOptions.value[0]?.value || null;
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
+async function pushVideoLink() {
+  if (!linkUtilityId.value || !props.jobId) return;
+  linkPushing.value = true;
+  try {
+    await syncStore.pushVideo({ utilityId: linkUtilityId.value, jobId: props.jobId });
+    $q.notify({ type: 'positive', message: t('syncUtilities.videoPushed') });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  } finally {
+    linkPushing.value = false;
+  }
+}
+
+async function unassignVideoLink(assignmentId) {
+  try {
+    await syncStore.unassignVideo(assignmentId);
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
+async function resolveVideoLink(proposal, approve) {
+  try {
+    await syncStore.resolveVideoProposal(proposal.id, approve);
+    $q.notify({
+      type: 'positive',
+      message: t(approve ? 'syncUtilities.videoApproved' : 'syncUtilities.videoRejected'),
+    });
   } catch (err) {
     $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
