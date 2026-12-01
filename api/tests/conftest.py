@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import (  # noqa: E402
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool  # noqa: E402
 
 from app.core import db as db_mod  # noqa: E402
 from app.domains.auth.models import APIKey, User, UserRole, UserSession  # noqa: E402
@@ -37,7 +38,14 @@ async def _setup_db():
     import app.domains.video.models  # noqa: F401  (register models)
     import app.domains.video.sync_models  # noqa: F401  (video sync protocol)
 
-    db_mod.engine = create_async_engine(db_mod.settings.database_url, future=True)
+    # NullPool: every session opens (and closes) its own connection. The suite runs on several event
+    # loops (pytest-asyncio's per-test loop plus one per TestClient websocket test), and a pooled
+    # aiosqlite connection carried from one loop into another could leave a task unable to finish
+    # when the TestClient's loop was torn down, hanging the run (seen as the suite freezing at
+    # tests/test_sync.py::test_assignment_is_replayed_to_a_reconnecting_utility).
+    db_mod.engine = create_async_engine(
+        db_mod.settings.database_url, future=True, poolclass=NullPool
+    )
     db_mod.SessionLocal = async_sessionmaker(db_mod.engine, expire_on_commit=False)
 
     async with db_mod.engine.begin() as conn:

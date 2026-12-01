@@ -9,6 +9,8 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    # A stuck run must not hold a runner for the 6 h default.
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: api
@@ -51,7 +53,9 @@ jobs:
           done
           echo "Postgres did not become reachable"; exit 1
       - name: Pytest
-        run: pytest -q
+        # -v prints every test name as it starts, so a hang shows exactly which test it is in;
+        # pyproject sets a per-test timeout that fails the stuck test with a stack trace.
+        run: pytest -v
 
   sync-utility:
     runs-on: ubuntu-latest
@@ -86,6 +90,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: web
@@ -97,7 +102,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        # apt fetches Chromium's system packages from Ubuntu mirrors; a flaky mirror or a slow
+        # runner network makes that step time out (seen: "Connection timed out" on a font package)
+        # and fail the whole job before any test ran. Retry a few times before giving up.
+        run: |
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps chromium; then exit 0; fi
+            echo "Playwright install failed (attempt $attempt of 3); retrying in 20s"
+            sleep 20
+          done
+          echo "Playwright install failed 3 times"
+          exit 1
       - name: Run e2e tests
         run: npm run e2e
 

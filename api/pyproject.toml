@@ -31,6 +31,7 @@ dev = [
     "ruff>=0.6.0",
     "pytest>=8.3.0",
     "pytest-asyncio>=0.24.0",
+    "pytest-timeout>=2.3.1",
     "httpx>=0.27.0",
     "aiosqlite>=0.20.0",
 ]
@@ -57,3 +58,9 @@ known-first-party = ["app"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+# A hung test must fail loudly with the test's name and a stack, not stall CI for hours. The
+# slowest legitimate test takes a few seconds, so 120 s is generous. ``faulthandler_timeout`` is a
+# second net: if the timeout itself cannot interrupt the hang (a blocked event-loop teardown),
+# it still dumps every thread's stack so the cause is visible in the log.
+timeout = 120
+faulthandler_timeout = 150
