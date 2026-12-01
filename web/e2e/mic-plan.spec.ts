@@ -1,0 +1,678 @@
+import { test, expect, APIRequestContext, Page } from '@playwright/test';
+import { ADMIN, ensureAdmin, login, API_BASE } from './helpers';
+
+// The Mic plan tab reads a show rundown from Ontime through a Stagewire Link utility. These specs
+// play the part of Link: a real utility websocket answers ontime.watch / ontime.fetch with a
+// rundown and ontime.write like Link does (re-reading the field first and skipping a song someone
+// edited). That exercises the API, the realtime event and the UI end to end without Ontime.
+
+// Utilities made by a test. The utility dropdown only renders the first options of a long list, so
+// a database that accumulates "Venue Link ..." rows from earlier runs would push the new one out of
+// view. Each test therefore revokes what it created (a revoked utility is not offered any more).
+const createdUtilities: string[] = [];
+
+test.beforeEach(async ({ request }) => {
+  await ensureAdmin(request);
+});
+
+test.afterEach(async ({ request }) => {
+  const ids = createdUtilities.splice(0);
+  if (!ids.length) return;
+  const login = await request.post(`${API_BASE}/api/v1/auth/login`, { data: ADMIN });
+  const headers = { Authorization: `Bearer ${(await login.json()).access_token}` };
+  for (const id of ids) await request.delete(`${API_BASE}/api/v1/sync/utilities/${id}`, { headers });
+});
+
+const CUSTOM_FIELDS = {
+  Ljud: { type: 'text', label: 'Ljud' },
+  Solist: { type: 'text', label: 'Solist' },
+  Pianist: { type: 'text', label: 'Pianist' },
+};
+
+// Anna and Bo share song one, Bo and Cia song two, Dan sings alone: two mics are enough.
+const SHOW = [
+  { id: 's1', title: 'Song One', solist: 'Anna, Bo', ljud: 'Fiol' },
+  { id: 's2', title: 'Song Two', solist: 'Bo & Cia', ljud: '' },
+  { id: 's3', title: 'Song Three', solist: 'Dan', ljud: '' },
+];
+
+class FakeLink {
+  ws!: WebSocket;
+  ljud: Record<string, string> = Object.fromEntries(SHOW.map((s) => [s.id, s.ljud]));
+  writes: Array<{ event_id: string; expected: string; value: string }>[] = [];
+  revision = 1;
+  // The show as Ontime holds it can be edited by a test (a song's soloists), and Link's poll then
+  // pushes the new rundown to whatever it was asked to watch.
+  soloists: Record<string, string> = {};
+  watches: Array<{ job_id: string; list_id: string }> = [];
+
+  // `capabilities` is what Link advertises in its hello: an older build has no "ontime" flag.
+  // `silent` plays a Link that is connected but never answers an ontime request.
+  constructor(
+    private url: string,
+    private opts: { capabilities?: object; silent?: boolean } = { capabilities: { ontime: true } },
+  ) {}
+
+  connect(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.ws = new WebSocket(this.url);
+      this.ws.onopen = () => {
+        this.send('sync.hello', {
+          platform: 'e2e',
+          version: '0.0.0',
+          console_model: '',
+          capabilities: this.opts.capabilities ?? { write: ['name', 'color'] },
+        });
+        resolve();
+      };
+      this.ws.onerror = () => reject(new Error('fake Link socket failed'));
+      this.ws.onmessage = (event) => this.handle(JSON.parse(String(event.data)));
+    });
+  }
+
+  send(type: string, payload: object) {
+    this.ws.send(JSON.stringify({ type, payload }));
+  }
+
+  rundown(ref: { job_id: string; list_id: string; request_id?: string }) {
+    const entries = Object.fromEntries(
+      SHOW.map((s) => [
+        s.id,
+        {
+          id: s.id,
+          type: 'event',
+          title: s.title,
+          cue: '1',
+          custom: { Solist: this.soloists[s.id] ?? s.solist, ...(this.ljud[s.id] ? { Ljud: this.ljud[s.id] } : {}) },
+        },
+      ]),
+    );
+    return {
+      request_id: ref.request_id || '',
+      job_id: ref.job_id,
+      list_id: ref.list_id,
+      ok: true,
+      rundown_id: 'r1',
+      loaded: true,
+      rundowns: [{ id: 'r1', title: 'Default' }],
+      custom_fields: CUSTOM_FIELDS,
+      rundown: {
+        id: 'r1',
+        revision: this.revision,
+        order: SHOW.map((s) => s.id),
+        flatOrder: SHOW.map((s) => s.id),
+        entries,
+      },
+    };
+  }
+
+  handle(message: { type: string; payload: any }) {
+    if (this.opts.silent) return;
+    const p = message.payload;
+    if (message.type === 'ontime.watch') {
+      // The first pass after a watch always delivers the rundown, like Link's poll loop.
+      this.watches = p.watches;
+      for (const watch of p.watches) this.send('ontime.rundown', this.rundown(watch));
+    } else if (message.type === 'ontime.fetch') {
+      this.send('ontime.rundown', this.rundown(p));
+    } else if (message.type === 'ontime.write') {
+      this.writes.push(p.writes);
+      const results = p.writes.map((w: { event_id: string; expected: string; value: string }) => {
+        // Re-read and compare first: an edit made in Ontime meanwhile must not be overwritten.
+        if ((this.ljud[w.event_id] ?? '').trim() !== w.expected.trim()) {
+          return { event_id: w.event_id, status: 'stale' };
+        }
+        this.ljud[w.event_id] = w.value;
+        this.revision += 1;
+        return { event_id: w.event_id, status: 'written' };
+      });
+      this.send('ontime.write.result', {
+        request_id: p.request_id,
+        job_id: p.job_id,
+        list_id: p.list_id,
+        ok: true,
+        results,
+      });
+    }
+  }
+
+  // Ontime's revision moved: Link's poll sends the new rundown for every plan it watches.
+  pushUpdate() {
+    this.revision += 1;
+    for (const watch of this.watches) this.send('ontime.rundown', this.rundown(watch));
+  }
+
+  close() {
+    this.ws?.close();
+  }
+}
+
+async function authedHeaders(page: Page) {
+  const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  return { Authorization: `Bearer ${token}` };
+}
+
+async function post(
+  request: APIRequestContext,
+  headers: Record<string, string>,
+  path: string,
+  data: object,
+) {
+  const res = await request.post(`${API_BASE}/api/v1${path}`, { headers, data });
+  expect(res.status(), `${path}: ${await res.text()}`).toBeLessThan(300);
+  const body = await res.json();
+  if (path === '/sync/utilities') createdUtilities.push(body.id);
+  return body;
+}
+
+async function seed(request: APIRequestContext, headers: Record<string, string>) {
+  const job = await post(request, headers, '/jobs', { title: `Mic plan E2E ${Date.now()}` });
+  const list = await post(request, headers, `/jobs/${job.id}/graph/lists`, { name: 'FOH' });
+  const channels: string[] = [];
+  for (const n of [1, 2, 3]) {
+    const ch = await post(request, headers, `/jobs/${job.id}/graph/lists/${list.id}/channels`, {
+      source_label: `Mic ${n}`,
+    });
+    channels.push(ch.id);
+  }
+  const utility = await post(request, headers, '/sync/utilities', {
+    name: `Venue Link ${Date.now()}`,
+  });
+  const settings = await request.patch(`${API_BASE}/api/v1/sync/utilities/${utility.id}/settings`, {
+    headers,
+    data: { domains: ['audio', 'ontime'], ontime_base_url: 'http://ontime.test:4001' },
+  });
+  expect(settings.status()).toBe(200);
+  return { jobId: job.id as string, listId: list.id as string, channels, utility };
+}
+
+async function channelAttributes(
+  request: APIRequestContext,
+  headers: Record<string, string>,
+  jobId: string,
+  id: string,
+) {
+  const graph = await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/graph`, { headers })).json();
+  return graph.devices.find((d: { id: string }) => d.id === id).attributes;
+}
+
+async function openMicPlan(page: Page, jobId: string) {
+  await page.goto(`/jobs/${jobId}/workspace?view=lists`);
+  await expect(page.getByTestId('console-panel')).toBeVisible();
+  await page.getByTestId('console-tab-micplan').click();
+  await expect(page.getByTestId('micplan-panel')).toBeVisible();
+}
+
+async function chooseUtility(page: Page, name: string) {
+  await page.getByTestId('micplan-utility').click();
+  await page.getByRole('option', { name: new RegExp(name) }).click();
+}
+
+function wsUrl(token: string) {
+  return `${API_BASE.replace(/^http/, 'ws')}/api/v1/ws/sync-utilities?token=${encodeURIComponent(token)}`;
+}
+
+test('a mic plan is suggested from the rundown and written only after accept', async ({
+  page,
+  browser,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId, channels, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    // A second person has the same plan open and must see changes without reloading.
+    const other = await (await browser.newContext()).newPage();
+    await login(other);
+    await openMicPlan(other, jobId);
+
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    // The mic channels are tiles: a ticked one is pressed, an unticked one is not.
+    await expect(page.getByTestId('micplan-tick-1')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('micplan-tick-3')).toHaveAttribute('aria-pressed', 'false');
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+
+    // Link answers the watch with the rundown; both clients show it live.
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    await expect(other.getByTestId('micplan-status')).toContainText('3 songs read');
+    await expect(page.getByTestId('micplan-person-anna')).toBeVisible();
+    await expect(page.getByTestId('micplan-person-bo')).toBeVisible();
+
+    // The explicit fetch path works too.
+    await page.getByTestId('micplan-fetch').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+
+    await page.getByTestId('micplan-suggest').click();
+    // Suggest opens the review itself: pressing it must visibly do something.
+    await expect(page.getByTestId('micplan-dialog')).toBeVisible();
+    await expect(page.getByTestId('micplan-dialog')).toBeVisible();
+    await expect(page.getByTestId('micplan-infeasible')).toHaveCount(0);
+    await expect(page.getByTestId('micplan-assignments')).toContainText('Bo');
+    await expect(page.getByTestId('micplan-songs')).toContainText('Fiol');
+
+    // Nothing has been written anywhere yet: not to the channels, not to Ontime.
+    for (const id of channels) {
+      const attrs = await channelAttributes(request, headers, jobId, id);
+      expect(attrs.mic_plan_names ?? []).toEqual([]);
+      expect(attrs.performer_name ?? '').toBe('');
+    }
+    expect(link.writes).toHaveLength(0);
+
+    await page.getByTestId('micplan-accept').click();
+    await expect(page.getByTestId('micplan-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('micplan-write-status')).toContainText('Done');
+    await expect(other.getByTestId('micplan-write-status')).toContainText('Done');
+
+    // The channels now carry the plan's names...
+    const named: string[] = [];
+    for (const id of channels) {
+      const attrs = await channelAttributes(request, headers, jobId, id);
+      named.push(...(attrs.mic_plan_names ?? []));
+      if ((attrs.mic_plan_names ?? []).length) {
+        expect(attrs.performer_name).toBe(attrs.mic_plan_names.join(', '));
+      }
+    }
+    expect(named.sort()).toEqual(['Anna', 'Bo', 'Cia', 'Dan']);
+    // ...and Ontime got the tagged block appended after the existing text.
+    expect(link.ljud.s1).toMatch(/^Fiol \[Mic: Anna:Mic \d, Bo:Mic \d\]$/);
+    expect(link.ljud.s3).toMatch(/^\[Mic: Dan:Mic \d\]$/);
+    // Nothing is left to change, and pressing Suggest says so rather than doing nothing visible.
+    await page.getByTestId('micplan-suggest').click();
+    await expect(page.getByText('Nothing to change.').first()).toBeVisible();
+    await expect(page.getByTestId('micplan-dialog')).toHaveCount(0);
+    await other.context().close();
+  } finally {
+    link.close();
+  }
+  void listId;
+});
+
+test('a song edited in Ontime after the preview is skipped, not overwritten', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    await page.getByTestId('micplan-suggest').click();
+    // Suggest opens the review itself: pressing it must visibly do something.
+    await expect(page.getByTestId('micplan-dialog')).toBeVisible();
+
+    link.ljud.s1 = 'Fiol, Cello'; // someone edits the show in Ontime while the dialog is open
+    await page.getByTestId('micplan-accept').click();
+
+    await expect(page.getByTestId('micplan-write-status')).toContainText('Done');
+    await expect(page.getByTestId('micplan-write')).toContainText('Changed in Ontime, skipped');
+    expect(link.ljud.s1).toBe('Fiol, Cello'); // untouched
+    expect(link.ljud.s2).toMatch(/^\[Mic: /); // the others were written
+    await expect(page.getByTestId('micplan-retry-write')).toBeVisible();
+  } finally {
+    link.close();
+  }
+});
+
+test('declining leaves the channel list and Ontime untouched', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, channels, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    await page.getByTestId('micplan-suggest').click();
+    // Suggest opens the review itself: pressing it must visibly do something.
+    await expect(page.getByTestId('micplan-dialog')).toBeVisible();
+    await page.getByTestId('micplan-decline').click();
+    await expect(page.getByTestId('micplan-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('micplan-review')).toHaveCount(0);
+
+    expect(link.writes).toHaveLength(0);
+    for (const id of channels) {
+      const attrs = await channelAttributes(request, headers, jobId, id);
+      expect(attrs.mic_plan_names ?? []).toEqual([]);
+    }
+  } finally {
+    link.close();
+  }
+});
+
+test('too few ticked mics shows how many are needed and cannot be accepted', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click(); // only one mic for a show that needs two
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    await page.getByTestId('micplan-suggest').click();
+    // Suggest opens the review itself: pressing it must visibly do something.
+    await expect(page.getByTestId('micplan-dialog')).toBeVisible();
+    await expect(page.getByTestId('micplan-infeasible')).toContainText('2');
+    await expect(page.getByTestId('micplan-accept')).toBeDisabled();
+  } finally {
+    link.close();
+  }
+});
+
+test('the mic plan is usable on a phone without sideways scrolling', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await openMicPlan(page, jobId);
+    // Tiles sit side by side in a grid instead of one tall list (no long scrolling).
+    await expect(page.getByTestId('micplan-tick-2')).toBeVisible();
+    await expect
+      .poll(async () => {
+        const first = await page.getByTestId('micplan-tick-1').boundingBox();
+        const second = await page.getByTestId('micplan-tick-2').boundingBox();
+        return !!first && !!second && Math.abs(first.y - second.y) < 2 && second.x > first.x;
+      })
+      .toBe(true);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    await page.getByTestId('micplan-suggest').click();
+    // Suggest opens the review itself: pressing it must visibly do something.
+    await expect(page.getByTestId('micplan-dialog')).toBeVisible();
+    // The review dialog fills the phone and its Accept button is reachable by tap.
+    const accept = page.getByTestId('micplan-accept');
+    await accept.scrollIntoViewIfNeeded();
+    await expect(accept).toBeVisible();
+    const box = await accept.boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+  } finally {
+    link.close();
+  }
+});
+
+test('the Link utility settings dialog stores the Ontime URL', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const utility = await post(request, headers, '/sync/utilities', {
+    name: `Ontime settings ${Date.now()}`,
+  });
+  await page.goto('/sync-utilities');
+  await page.getByTestId(`sync-utility-menu-${utility.id}`).click();
+  await page.getByTestId(`sync-settings-${utility.id}`).click();
+  await page.getByTestId('sync-settings-tab-ontime').click();
+  await page.getByTestId('sync-settings-ontime-url').fill('http://127.0.0.1:4001');
+  await page.getByText('Ontime', { exact: true }).first().click(); // the domain checkbox
+  await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes(`/sync/utilities/${utility.id}/settings`) && r.request().method() === 'PATCH',
+    ),
+    page.getByTestId('sync-settings-save').click(),
+  ]);
+  const stored = (await (await request.get(`${API_BASE}/api/v1/sync/utilities`, { headers })).json()).find(
+    (u: { id: string }) => u.id === utility.id,
+  );
+  expect(stored.settings.ontime_base_url).toBe('http://127.0.0.1:4001');
+  expect(stored.settings.domains).toContain('ontime');
+});
+
+test('a utility whose Ontime was just enabled can be chosen without reloading the page', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId } = await seed(request, headers);
+  // a second utility that does not have Ontime yet
+  const late = await post(request, headers, '/sync/utilities', { name: `Late Link ${Date.now()}` });
+  await openMicPlan(page, jobId);
+
+  await page.getByTestId('micplan-utility').click();
+  await expect(page.getByRole('option', { name: new RegExp(late.name) })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Ontime is enabled in the utility's settings dialog (here: the same API call), not on this page.
+  const res = await request.patch(`${API_BASE}/api/v1/sync/utilities/${late.id}/settings`, {
+    headers,
+    data: { domains: ['audio', 'ontime'], ontime_base_url: 'http://ontime.test:4001' },
+  });
+  expect(res.status()).toBe(200);
+
+  // Opening the list re-reads the plan, so the new utility is offered with no page reload.
+  await page.getByTestId('micplan-utility').click();
+  await expect(page.getByRole('option', { name: new RegExp(late.name) })).toBeVisible();
+});
+
+test('a channel added to the list shows up in the instrument mic dropdown live', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId } = await seed(request, headers);
+  await openMicPlan(page, jobId);
+
+  await page.getByTestId('micplan-role-channel-0').click();
+  await expect(page.getByRole('option', { name: /Piano vocal/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Another client (here: the API) adds a channel; no reload and no re-opening of the tab.
+  await post(request, headers, `/jobs/${jobId}/graph/lists/${listId}/channels`, {
+    source_label: 'Piano vocal',
+  });
+  await page.getByTestId('micplan-role-channel-0').click();
+  await expect(page.getByRole('option', { name: /Piano vocal/ })).toBeVisible();
+});
+
+test('a Link build without Ontime support is called out instead of waiting forever', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  // an older Link: connected, but its hello carries no "ontime" capability
+  const link = new FakeLink(wsUrl(utility.token), { capabilities: undefined, silent: true });
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await chooseUtility(page, utility.name);
+    await expect(page.getByTestId('micplan-utility-outdated')).toBeVisible();
+  } finally {
+    link.close();
+  }
+});
+
+test('a fetch a connected Link never answers says so after a few seconds', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token), { capabilities: { ontime: true }, silent: true });
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await chooseUtility(page, utility.name);
+    await expect(page.getByTestId('micplan-utility-outdated')).toHaveCount(0);
+    await page.getByTestId('micplan-fetch').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('Waiting for the Link utility');
+    await expect(page.getByTestId('micplan-fetch-stalled')).toBeVisible({ timeout: 20_000 });
+  } finally {
+    link.close();
+  }
+});
+
+test('a utility that supports Ontime but is not connected right now is flagged', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId, utility } = await seed(request, headers);
+  // Link connects once (so its Ontime support is on record) and then goes away.
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  const utilityState = async () => {
+    const state = await (
+      await request.get(`${API_BASE}/api/v1/jobs/${jobId}/mic-plan/${listId}`, { headers })
+    ).json();
+    const mine = state.utilities.find((u: { id: string }) => u.id === utility.id);
+    return mine && { supports: mine.supports_ontime, connected: mine.connected };
+  };
+  // Let Link's hello land before it goes away (closing mid-handshake is a different situation),
+  // then wait until the API has noticed the socket closing, or the panel may read an earlier state.
+  await expect.poll(utilityState).toEqual({ supports: true, connected: true });
+  link.close();
+  await expect.poll(utilityState).toEqual({ supports: true, connected: false });
+  await openMicPlan(page, jobId);
+  await chooseUtility(page, utility.name);
+  await expect(page.getByTestId('micplan-utility-offline')).toBeVisible();
+  await expect(page.getByTestId('micplan-utility-outdated')).toHaveCount(0);
+});
+
+test('Suggest explains why it is disabled until a rundown has been read', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId } = await seed(request, headers);
+  await openMicPlan(page, jobId);
+  await expect(page.getByTestId('micplan-suggest')).toBeDisabled();
+  await expect(page.getByTestId('micplan-suggest-hint')).toContainText('Read the rundown');
+});
+
+test('the mic channel tiles show the source type and the source device', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId } = await seed(request, headers);
+  await post(request, headers, `/jobs/${jobId}/graph/lists/${listId}/channels`, {
+    source_label: 'Lead vox',
+    input_type: 'wireless',
+    device: 'Shure SM58',
+  });
+  await openMicPlan(page, jobId);
+  // channel 4 is the new one: its tile names what is plugged in, so every SM58 is easy to find
+  await expect(page.getByTestId('micplan-device-4')).toHaveText('Shure SM58');
+  await expect(page.getByTestId('micplan-type-4')).toHaveText('Wireless');
+  // a channel with no source set shows nothing there rather than a placeholder word
+  await expect(page.getByTestId('micplan-device-1')).toHaveText('');
+});
+
+test('a rundown change under an accepted plan is announced from any tab', async ({
+  page,
+  browser,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    // Accept a plan.
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    await page.getByTestId('micplan-suggest').click();
+    await page.getByTestId('micplan-accept').click();
+    await expect(page.getByTestId('micplan-write-status')).toContainText('Done');
+    await expect(page.getByTestId('micplan-rundown-changed')).toHaveCount(0);
+
+    // A second person is on a different tab (Inputs) of the same job.
+    const other = await (await browser.newContext()).newPage();
+    await login(other);
+    await other.goto(`/jobs/${jobId}/workspace?view=lists`);
+    await expect(other.getByTestId('console-panel')).toBeVisible();
+    await expect(other.getByTestId('micplan-tab-badge')).toHaveCount(0);
+
+    // The show changes in Ontime: a soloist is added to song three.
+    link.soloists.s3 = 'Dan, Eva';
+    link.pushUpdate();
+
+    // They are told, without being on the Mic plan tab: a toast and a badge on the tab.
+    await expect(other.getByText('The Ontime rundown changed.')).toBeVisible();
+    await expect(other.getByTestId('micplan-tab-badge')).toBeVisible();
+    // On the tab, a banner explains why and leads straight to the new suggestion.
+    await other.getByTestId('console-tab-micplan').click();
+    await expect(other.getByTestId('micplan-rundown-changed')).toBeVisible();
+    await other.getByTestId('micplan-rundown-changed-review').click();
+    await expect(other.getByTestId('micplan-dialog')).toBeVisible();
+    await expect(other.getByTestId('micplan-assignments')).toContainText('Eva');
+
+    // The first person sees the banner live too, and accepting clears it for everyone.
+    await expect(page.getByTestId('micplan-rundown-changed')).toBeVisible();
+    await other.getByTestId('micplan-accept').click();
+    await expect(other.getByTestId('micplan-rundown-changed')).toHaveCount(0);
+    await expect(page.getByTestId('micplan-rundown-changed')).toHaveCount(0);
+    await expect(other.getByTestId('micplan-tab-badge')).toHaveCount(0);
+    await other.context().close();
+  } finally {
+    link.close();
+  }
+});
+
+test('a rundown that did not really change raises no alarm', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    await page.getByTestId('micplan-suggest').click();
+    await page.getByTestId('micplan-accept').click();
+    await expect(page.getByTestId('micplan-write-status')).toContainText('Done');
+
+    link.pushUpdate(); // Ontime's revision moved (our own write does that), the songs did not
+    await page.waitForTimeout(1500);
+    await expect(page.getByTestId('micplan-rundown-changed')).toHaveCount(0);
+    await expect(page.getByTestId('micplan-tab-badge')).toHaveCount(0);
+    await expect(page.getByText('The Ontime rundown changed.')).toHaveCount(0);
+  } finally {
+    link.close();
+  }
+});

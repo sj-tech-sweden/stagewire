@@ -95,6 +95,7 @@ async def update_utility_settings(
         domains=payload.domains,
         video_base_url=payload.video_base_url,
         video_token=payload.video_token,
+        ontime_base_url=payload.ontime_base_url,
     )
     await publish_utility_event(
         utility_id,

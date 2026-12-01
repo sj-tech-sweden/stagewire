@@ -122,6 +122,23 @@
         no-caps
         data-testid="console-tab-sync"
       />
+      <q-tab
+        name="micplan"
+        icon="mic"
+        :label="t('console.tabMicPlan')"
+        no-caps
+        data-testid="console-tab-micplan"
+      >
+        <!-- The rundown changed under an accepted plan: visible from every other tab. -->
+        <q-badge
+          v-if="micplanAttention"
+          floating
+          rounded
+          color="warning"
+          :aria-label="t('micplan.attention')"
+          data-testid="micplan-tab-badge"
+        />
+      </q-tab>
     </q-tabs>
     <q-separator />
 
@@ -2031,6 +2048,14 @@
           :list-id="props.listId"
         />
       </q-tab-panel>
+
+      <!-- Mic plan ------------------------------------------------------------------------>
+      <q-tab-panel name="micplan">
+        <MicPlanPanel
+          :job-id="props.jobId"
+          :list-id="props.listId"
+        />
+      </q-tab-panel>
     </q-tab-panels>
 
     <!-- fader cell chooser -->
@@ -2670,6 +2695,8 @@ import ChainDialog from "@/components/ChainDialog.vue";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
 import { useGraphStore } from "@/stores/graph";
 import LinkPanel from "@/components/LinkPanel.vue";
+import MicPlanPanel from "@/components/MicPlanPanel.vue";
+import { useMicPlanStore } from "@/stores/micplan";
 import { combineStatus, createAutosaver } from "@/utils/autosave";
 import {
   applyFaderChoice,
@@ -2738,6 +2765,16 @@ const { t } = useI18n();
 const $q = useQuasar();
 
 const tab = ref("inputs");
+// The Mic plan tab shows a badge when the Ontime rundown changed under an accepted plan. Read the
+// plan once when the panel opens so that works from any tab, before Mic plan was ever visited
+// (a plain read never creates a database row for a list that was not set up).
+const micplan = useMicPlanStore();
+const micplanAttention = computed(
+  () => micplan.plans[props.listId]?.proposal?.reason === "rundown",
+);
+const loadMicPlan = () => micplan.load(props.jobId, props.listId).catch(() => {});
+onMounted(loadMicPlan);
+watch(() => props.listId, loadMicPlan);
 
 const summary = ref(null);
 const listData = ref(null);

@@ -24,6 +24,7 @@ from app.domains.graph.venue_graph import router as graph_venue_router
 from app.domains.history.middleware import HistoryMiddleware
 from app.domains.history.router import router as history_router
 from app.domains.lighting.router import router as lighting_router
+from app.domains.micplan.router import router as micplan_router
 from app.domains.netbox.router import public_router as netbox_public_router
 from app.domains.netbox.router import router as netbox_router
 from app.domains.reports.router import router as reports_router
@@ -88,6 +89,7 @@ def create_app() -> FastAPI:
     app.include_router(stockwire_router, prefix="/api/v1")
     app.include_router(stockwire_public_router, prefix="/api/v1")
     app.include_router(sync_router, prefix="/api/v1")
+    app.include_router(micplan_router, prefix="/api/v1")
     app.include_router(sync_ws_router, prefix="/api/v1")
     app.include_router(netbox_router, prefix="/api/v1")
     app.include_router(netbox_public_router, prefix="/api/v1")

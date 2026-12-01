@@ -2,10 +2,11 @@
 
 from .base import PluginContext, UtilityPlugin
 from .mixing_station import MixingStationPlugin
+from .ontime import OntimePlugin
 from .video import VideoPlugin
 
 PLUGINS: dict[str, UtilityPlugin] = {
-    plugin.key: plugin for plugin in (MixingStationPlugin(), VideoPlugin())
+    plugin.key: plugin for plugin in (MixingStationPlugin(), VideoPlugin(), OntimePlugin())
 }
 
 
@@ -20,6 +21,7 @@ def available_plugins() -> list[UtilityPlugin]:
 __all__ = [
     "PLUGINS",
     "MixingStationPlugin",
+    "OntimePlugin",
     "PluginContext",
     "UtilityPlugin",
     "VideoPlugin",

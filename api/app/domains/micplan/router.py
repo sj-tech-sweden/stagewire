@@ -1,0 +1,224 @@
+"""REST surface for the Mic plan tab (one plan per job + channel list).
+
+Reads and recompute never touch the channel list or Ontime; only ``accept`` does, and only for the
+exact proposal the caller names. Every mutation publishes ``micplan.upsert`` (ids only) so other
+people on the job re-read the plan.
+"""
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_db
+from app.domains.audio.models import ProductionJob
+from app.domains.auth.deps import get_current_user
+from app.domains.micplan import service
+from app.domains.micplan.models import MicPlan
+from app.domains.micplan.parsing import person_key
+from app.domains.micplan.schemas import FetchQueued, MicPlanConfigUpdate, ProposalDecision
+from app.domains.sync.ws import manager, publish_utility_event
+
+router = APIRouter(
+    prefix="/jobs/{job_id}/mic-plan/{list_id}",
+    tags=["micplan"],
+    dependencies=[Depends(get_current_user)],
+)
+
+
+async def _row(db: AsyncSession, job_id: UUID, list_id: UUID) -> MicPlan:
+    if await db.get(ProductionJob, job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    # load_channels (inside read_state) 404s on a list that is not in this job, but create the
+    # row only after confirming the list exists so a typo cannot litter the table.
+    await service.load_channels(db, job_id, list_id)
+    return await service.get_or_create(db, job_id, list_id)
+
+
+async def _state(db: AsyncSession, row: MicPlan) -> dict:
+    return await service.read_state(db, row, set(manager.connections))
+
+
+async def _send(utility_id: UUID | None, kind: str, payload: dict) -> bool:
+    """Publish a utility-only message; returns whether a live socket is on this worker."""
+    if utility_id is None:
+        return False
+    await publish_utility_event(
+        utility_id, {"type": kind, "utility_only": True, "payload": payload}
+    )
+    return str(utility_id) in manager.connections
+
+
+async def _push_watches(db: AsyncSession, *utility_ids: UUID | None) -> None:
+    for utility_id in {u for u in utility_ids if u is not None}:
+        await _send(utility_id, "ontime.watch", await service.watch_payload(db, utility_id))
+
+
+@router.get("")
+async def get_plan(job_id: UUID, list_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    if await db.get(ProductionJob, job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    await service.load_channels(db, job_id, list_id)  # 404s when the list is not in this job
+    # A read never creates a row: the tab reads every list it shows, and most are never set up.
+    row = await service.find_row(db, job_id, list_id) or service.blank_row(job_id, list_id)
+    return await _state(db, row)
+
+
+@router.put("/config")
+async def put_config(
+    job_id: UUID,
+    list_id: UUID,
+    payload: MicPlanConfigUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    row = await _row(db, job_id, list_id)
+    channel_ids = {c.id for c in await service.load_channels(db, job_id, list_id)}
+    for role in payload.roles:
+        if role.channel_id is not None and str(role.channel_id) not in channel_ids:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Role channel is not in this list"
+            )
+    if payload.utility_id is not None and payload.utility_id not in {
+        u.id for u in await service.ontime_utilities(db)
+    }:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "That utility has no Ontime integration enabled"
+        )
+
+    before = service.config_of(row)
+    old_utility = row.utility_id
+    config = {
+        "solist_field": payload.solist_field.strip(),
+        "write_field": payload.write_field.strip(),
+        "roles": [
+            {"field": r.field.strip(), "channel_id": str(r.channel_id) if r.channel_id else None}
+            for r in payload.roles
+        ],
+        # Stored as keys so matching never depends on how a name was typed.
+        "ignored": sorted({person_key(n) for n in payload.ignored if person_key(n)}),
+    }
+    # The stored rundown was parsed with the old field names, so a change of those (or of the
+    # utility / rundown) invalidates it: clear it and refetch rather than trust stale keys.
+    reparse = (
+        [r["field"] for r in before["roles"]] != [r["field"] for r in config["roles"]]
+        or before["solist_field"] != config["solist_field"]
+        or before["write_field"] != config["write_field"]
+        or old_utility != payload.utility_id
+        or row.rundown_id != payload.rundown_id
+    )
+    row.config = config
+    row.utility_id = payload.utility_id
+    row.rundown_id = payload.rundown_id
+    if reparse:
+        row.snapshot = {}
+        row.proposal = None
+        row.last_fetch = {}
+        await db.commit()
+    else:
+        await service.recompute(db, row, commit=False)
+        await db.commit()
+    await db.refresh(row)
+    # Link starts watching (and sends the rundown on its first pass); the old utility, if the
+    # plan moved, is told to stop.
+    await _push_watches(db, payload.utility_id, old_utility)
+    if reparse and row.utility_id is not None:
+        # Link only resends a rundown when its *revision* moves, and nothing changed in Ontime, so
+        # the watch alone would leave the cleared plan empty until the show is edited. Ask now.
+        request = service.fetch_request(row)
+        await _send(row.utility_id, "ontime.fetch", request)
+        row.last_fetch = {
+            "pending": True,
+            "request_id": request["request_id"],
+            "at": service._now(),
+        }
+        await db.commit()
+        await db.refresh(row)
+    await service.publish_changed(row)
+    return await _state(db, row)
+
+
+@router.post("/fetch", status_code=status.HTTP_202_ACCEPTED)
+async def fetch_rundown(
+    job_id: UUID, list_id: UUID, db: AsyncSession = Depends(get_db)
+) -> FetchQueued:
+    row = await _row(db, job_id, list_id)
+    if row.utility_id is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Choose a Link utility first")
+    request = service.fetch_request(row)
+    connected = await _send(row.utility_id, "ontime.fetch", request)
+    row.last_fetch = {"pending": True, "request_id": request["request_id"], "at": service._now()}
+    await db.commit()
+    await db.refresh(row)
+    await service.publish_changed(row)
+    return FetchQueued(request_id=request["request_id"], utility_connected=connected)
+
+
+@router.post("/suggest")
+async def suggest(job_id: UUID, list_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """Recompute from the stored rundown and the channels as they are now (writes nothing else)."""
+    row = await _row(db, job_id, list_id)
+    accepted = dict(row.accepted or {})
+    # An explicit request overrides an earlier "decline": the user wants to see it again.
+    accepted.pop("dismissed", None)
+    row.accepted = accepted
+    await service.recompute(db, row)
+    await service.publish_changed(row)
+    return await _state(db, row)
+
+
+@router.post("/accept")
+async def accept(
+    job_id: UUID,
+    list_id: UUID,
+    payload: ProposalDecision,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    row = await _row(db, job_id, list_id)
+    row, write_request = await service.accept(db, row, payload.proposal_id)
+    if write_request is not None:
+        connected = await _send(row.utility_id, "ontime.write", write_request)
+        if not connected:
+            # No live socket on *this* worker. With several workers the Valkey bridge may still
+            # deliver it, so this is "queued", not "failed"; the real result replaces it, and
+            # Retry stays available if Link never answers. Channel changes are already applied.
+            # Re-read first: with several workers Link's answer may already have landed (status
+            # "done"/"failed") and must not be overwritten by "queued".
+            await db.refresh(row)
+            if (row.last_write or {}).get("status") == "pending":
+                row.last_write = {**(row.last_write or {}), "status": "queued"}
+                await db.commit()
+                await db.refresh(row)
+    await service.publish_changed(row)
+    return await _state(db, row)
+
+
+@router.post("/decline")
+async def decline(
+    job_id: UUID,
+    list_id: UUID,
+    payload: ProposalDecision,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    row = await _row(db, job_id, list_id)
+    row = await service.decline(db, row, payload.proposal_id)
+    await service.publish_changed(row)
+    return await _state(db, row)
+
+
+@router.post("/retry-write")
+async def retry_write(job_id: UUID, list_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """Re-send the Ontime write of an accepted plan that was offline or failed."""
+    row = await _row(db, job_id, list_id)
+    request = service.retry_write_request(row)
+    if request is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Nothing left to write to Ontime")
+    row.last_write = {
+        **(row.last_write or {}),
+        "request_id": request["request_id"],
+        "status": "pending",
+    }
+    await db.commit()
+    await db.refresh(row)
+    await _send(row.utility_id, "ontime.write", request)
+    await service.publish_changed(row)
+    return await _state(db, row)

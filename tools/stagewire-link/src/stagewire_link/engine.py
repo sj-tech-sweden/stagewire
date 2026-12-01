@@ -13,6 +13,7 @@ from .atem_discovery import discover as discover_atem
 from .colors import map_gld_colour
 from .config import Config
 from .ms_client import MixingStationClient
+from .ontime_client import OntimeClient, OntimeClientError
 from .settings_ui import load_settings, save_settings
 from .video_client import VideoClient
 
@@ -45,6 +46,12 @@ class SyncEngine:
         # let a replayed snapshot avoid re-sending unchanged secrets.
         self.video_applied_keys: dict[int, str] = {}
         self._video_poll: asyncio.Task | None = None
+        # Ontime: the mic-plan lists Stagewire wants watched (one entry per channel list), the
+        # last rundown revision seen for each, and the task polling for changes. Like video, the
+        # task owns one socket and must be cancelled when that socket goes away.
+        self.ontime_watches: list[dict] = []
+        self.ontime_revisions: dict[str, object] = {}
+        self._ontime_poll: asyncio.Task | None = None
 
     async def _send(self, websocket, event_type: str, payload: dict) -> None:
         await websocket.send(json.dumps({"type": event_type, "payload": payload}))
@@ -88,7 +95,10 @@ class SyncEngine:
                             "platform": "python",
                             "version": "0.1.0",
                             "console_model": console_model,
-                            "capabilities": {"write": ["name", "color"]},
+                            # "ontime" tells Stagewire this build understands the ontime.* messages.
+                            # An older Link ignores them silently, so without this flag the Mic
+                            # plan tab could only wait forever; with it, the tab can say "update Link".
+                            "capabilities": {"write": ["name", "color"], "ontime": True},
                         },
                     )
                     heartbeat = asyncio.create_task(self._heartbeat(websocket))
@@ -110,6 +120,7 @@ class SyncEngine:
                         # A poll task holds the old socket; it must not send on it
                         # after a disconnect or keep running after a revoked token.
                         self._cancel_video_poll()
+                        self._cancel_ontime_poll()
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001 - reconnect on any transport error
@@ -130,6 +141,7 @@ class SyncEngine:
         if event_type == "sync.revoked":
             logger.error("utility revoked by Stagewire; stopping")
             self._cancel_video_poll()
+            self._cancel_ontime_poll()
             return True
         if event_type == "sync.assignment":
             snapshot = payload.get("snapshot") or {}
@@ -199,6 +211,7 @@ class SyncEngine:
                 "stagewire_ws_url",
                 "utility_token",
                 "video_poll_seconds",
+                "ontime_poll_seconds",
             }
             for key, value in remote.items():
                 if key not in local_keys:
@@ -212,6 +225,8 @@ class SyncEngine:
                     plugins.append("mixing_station")
                 if "video" in domains:
                     plugins.append("video")
+                if "ontime" in domains:
+                    plugins.append("ontime")
                 local["plugins"] = plugins
             save_settings(local)
             if remote.get("utility_name"):
@@ -243,6 +258,12 @@ class SyncEngine:
             return False
         if event_type == "video.discover":
             return await self._handle_video_discover(websocket, payload)
+        if event_type == "ontime.fetch":
+            return await self._handle_ontime_fetch(websocket, payload)
+        if event_type == "ontime.watch":
+            return await self._handle_ontime_watch(websocket, payload)
+        if event_type == "ontime.write":
+            return await self._handle_ontime_write(websocket, payload)
         if event_type == "channel.upsert":
             number = payload.get("channel_number")
             if number is not None and self.assignment_id:
@@ -262,6 +283,142 @@ class SyncEngine:
                 )
             return False
         return False
+
+    # --- Ontime (mic plan) ------------------------------------------------------------------
+    # Request/response over the one Stagewire socket, like video discovery: every reply carries
+    # the request's job/list ids so Stagewire can file it. Link never decides anything here; it
+    # reads the rundown, and writes one custom field only on an explicit ontime.write.
+
+    def _ontime_client(self) -> OntimeClient:
+        """Seam for tests: they swap in a client on an httpx MockTransport."""
+        return OntimeClient(self.config.ontime_base_url)
+
+    @staticmethod
+    def _ontime_ref(payload: dict) -> dict:
+        return {
+            "request_id": str(payload.get("request_id") or ""),
+            "job_id": str(payload.get("job_id") or ""),
+            "list_id": str(payload.get("list_id") or ""),
+        }
+
+    async def _ontime_collect(self, request: dict) -> dict:
+        """Read the rundown for one request; always returns a well-formed ``ontime.rundown``."""
+        from .plugins import get_plugin
+
+        ref = self._ontime_ref(request)
+        plugin = get_plugin("ontime")
+        if plugin is None or not self.config.ontime_base_url:
+            status.update(ontime="disconnected")
+            return {**ref, "ok": False, "error": "Ontime URL not configured"}
+        try:
+            async with self._ontime_client() as client:
+                data = await plugin.fetch(client, request)
+        except OntimeClientError as exc:
+            status.update(ontime="disconnected")
+            return {**ref, "ok": False, "error": str(exc)}
+        status.update(ontime="connected")
+        return {**ref, **data}
+
+    async def _handle_ontime_fetch(self, websocket, payload: dict) -> bool:
+        logger.info("ontime: fetch requested (request %s)", payload.get("request_id"))
+        result = await self._ontime_collect(payload)
+        if result.get("ok"):
+            logger.info("ontime: rundown read, sending to Stagewire")
+        else:
+            logger.warning("ontime: could not read rundown: %s", result.get("error"))
+        await self._send(websocket, "ontime.rundown", result)
+        return False
+
+    async def _handle_ontime_watch(self, websocket, payload: dict) -> bool:
+        """Replace the watch list; an empty list stops polling."""
+        self.ontime_watches = [w for w in payload.get("watches") or [] if isinstance(w, dict)]
+        logger.info("ontime: watching %d mic plan(s)", len(self.ontime_watches))
+        # Forget revisions of lists no longer watched so a re-added list refetches at once.
+        live = {self._ontime_key(w) for w in self.ontime_watches}
+        self.ontime_revisions = {k: v for k, v in self.ontime_revisions.items() if k in live}
+        self._cancel_ontime_poll()
+        if self.ontime_watches:
+            self._ontime_poll = asyncio.create_task(self._ontime_watch_loop(websocket))
+        return False
+
+    @staticmethod
+    def _ontime_key(watch: dict) -> str:
+        return f"{watch.get('job_id')}:{watch.get('list_id')}"
+
+    async def _ontime_watch_loop(self, websocket) -> None:
+        """Poll the cheap rundown listing and resend a rundown only when its revision moves.
+
+        The first pass after a (re)connect always sends, so Stagewire catches up on edits made
+        while Link was offline. Our own accepted write bumps the revision too; Stagewire then
+        recomputes, finds nothing to change and shows no new proposal.
+        """
+        from .plugins import get_plugin
+
+        plugin = get_plugin("ontime")
+        if plugin is None:
+            return
+        while True:
+            try:
+                for watch in list(self.ontime_watches):
+                    if not self.config.ontime_base_url:
+                        break
+                    key = self._ontime_key(watch)
+                    try:
+                        async with self._ontime_client() as client:
+                            _rid, revision = await plugin.revision(
+                                client, str(watch.get("rundown_id") or "") or None
+                            )
+                    except OntimeClientError as exc:
+                        status.update(ontime="disconnected")
+                        # Report the outage once; a repeating identical error stays quiet.
+                        if self.ontime_revisions.get(key) != ("error", str(exc)):
+                            self.ontime_revisions[key] = ("error", str(exc))
+                            await self._send(
+                                websocket,
+                                "ontime.rundown",
+                                {**self._ontime_ref(watch), "ok": False, "error": str(exc)},
+                            )
+                        continue
+                    if key in self.ontime_revisions and self.ontime_revisions[key] == revision:
+                        status.update(ontime="connected")
+                        continue
+                    result = await self._ontime_collect(watch)
+                    # Only remember the revision once it was actually delivered.
+                    self.ontime_revisions[key] = revision if result.get("ok") else None
+                    await self._send(websocket, "ontime.rundown", result)
+                await asyncio.sleep(max(1, int(self.config.ontime_poll_seconds or 10)))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - the next tick can recover
+                status.update(ontime="disconnected")
+                logger.warning("ontime watch poll failed: %s", exc)
+                await asyncio.sleep(max(1, int(self.config.ontime_poll_seconds or 10)))
+
+    async def _handle_ontime_write(self, websocket, payload: dict) -> bool:
+        """Write accepted values; always answers so Stagewire can show per-song outcomes."""
+        from .plugins import get_plugin
+
+        ref = self._ontime_ref(payload)
+        plugin = get_plugin("ontime")
+        logger.info("ontime: write requested for %d song(s)", len(payload.get("writes") or []))
+        if plugin is None or not self.config.ontime_base_url:
+            reply = {**ref, "ok": False, "error": "Ontime URL not configured", "results": []}
+        else:
+            try:
+                async with self._ontime_client() as client:
+                    results = await plugin.write(client, payload)
+                reply = {**ref, "ok": True, "results": results}
+            except OntimeClientError as exc:
+                reply = {**ref, "ok": False, "error": str(exc), "results": []}
+        await self._send(websocket, "ontime.write.result", reply)
+        return False
+
+    def _cancel_ontime_poll(self) -> None:
+        """Stop the watch task before its socket goes away."""
+        task = self._ontime_poll
+        self._ontime_poll = None
+        if task is not None and not task.done():
+            task.cancel()
 
     async def _handle_video_discover(self, websocket, payload: dict) -> bool:
         """Return on-demand discovery results on the very socket that asked.

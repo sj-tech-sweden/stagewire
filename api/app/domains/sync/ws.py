@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from jwt import PyJWTError as JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import db as db_mod
 from app.core.db import get_db
 from app.domains.audio.ws import SENDER_ID, realtime_bus
 from app.domains.audio.ws import manager as job_manager
@@ -168,68 +169,89 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
 
     utility_id = str(utility.id)
     await manager.connect(utility_id, websocket)
-    # Push stored settings on every connect: a restarted utility must not keep
-    # stale local configuration after someone changed it in Stagewire.
-    await websocket.send_text(
-        json.dumps({"type": "sync.settings", "payload": service.settings_payload(utility)})
-    )
-    # A reconnecting utility must also get its current channel lists: assignments
-    # are only broadcast at push time, so without this replay a client that was
-    # offline when the user pushed stays stale forever.
-    for assignment in await service.list_assignments(db, utility_id=utility.id):
-        snapshot = await service.build_snapshot(
-            db,
-            job_id=assignment.job_id,
-            list_id=assignment.list_id,
-            revision=time.time_ns(),
-        )
-        if snapshot is None:
-            continue
+    try:
+        # Push stored settings on every connect: a restarted utility must not keep
+        # stale local configuration after someone changed it in Stagewire.
         await websocket.send_text(
-            json.dumps(
-                {
-                    "type": "sync.assignment",
-                    "payload": {
-                        "assignment_id": str(assignment.id),
-                        "job_id": str(assignment.job_id),
-                        "list_id": str(assignment.list_id),
-                        "snapshot": snapshot.model_dump(mode="json"),
-                    },
-                }
-            )
+            json.dumps({"type": "sync.settings", "payload": service.settings_payload(utility)})
         )
-    # Same replay for video: a Link process restarted after the push must get
-    # its compound devices (and their stream keys) again, not sit idle forever.
-    # Sent directly to this socket — the snapshot's keys must never be broadcast
-    # to the sync page's UI observers.
-    from app.domains.video import sync_service as video_sync
+        # A reconnecting utility must also get its current channel lists: assignments
+        # are only broadcast at push time, so without this replay a client that was
+        # offline when the user pushed stays stale forever.
+        for assignment in await service.list_assignments(db, utility_id=utility.id):
+            snapshot = await service.build_snapshot(
+                db,
+                job_id=assignment.job_id,
+                list_id=assignment.list_id,
+                revision=time.time_ns(),
+            )
+            if snapshot is None:
+                continue
+            await websocket.send_text(
+                json.dumps(
+                    {
+                        "type": "sync.assignment",
+                        "payload": {
+                            "assignment_id": str(assignment.id),
+                            "job_id": str(assignment.job_id),
+                            "list_id": str(assignment.list_id),
+                            "snapshot": snapshot.model_dump(mode="json"),
+                        },
+                    }
+                )
+            )
+        # Same replay for video: a Link process restarted after the push must get
+        # its compound devices (and their stream keys) again, not sit idle forever.
+        # Sent directly to this socket — the snapshot's keys must never be broadcast
+        # to the sync page's UI observers.
+        from app.domains.video import sync_service as video_sync
 
-    for video_assignment in await video_sync.list_assignments(db, utility_id=utility.id):
-        video_snapshot = await video_sync.build_snapshot(
-            db,
-            job_id=video_assignment.job_id,
-            assignment_id=video_assignment.id,
-            revision=video_assignment.applied_revision
-            if video_assignment.applied_revision >= 0
-            else time.time_ns(),
-        )
+        for video_assignment in await video_sync.list_assignments(db, utility_id=utility.id):
+            video_snapshot = await video_sync.build_snapshot(
+                db,
+                job_id=video_assignment.job_id,
+                assignment_id=video_assignment.id,
+                revision=video_assignment.applied_revision
+                if video_assignment.applied_revision >= 0
+                else time.time_ns(),
+            )
+            await websocket.send_text(
+                json.dumps(
+                    {
+                        "type": "video.assignment",
+                        "utility_only": True,
+                        "payload": {
+                            "assignment_id": str(video_assignment.id),
+                            "job_id": str(video_assignment.job_id),
+                            "snapshot": video_snapshot.model_dump(mode="json"),
+                        },
+                    }
+                )
+            )
+        # Tell a (re)connecting Link which Ontime rundowns to watch. Sent straight to this socket:
+        # watches name jobs and lists, which UI observers have no business seeing.
+        from app.domains.micplan import service as micplan_service
+
         await websocket.send_text(
             json.dumps(
                 {
-                    "type": "video.assignment",
+                    "type": "ontime.watch",
                     "utility_only": True,
-                    "payload": {
-                        "assignment_id": str(video_assignment.id),
-                        "job_id": str(video_assignment.job_id),
-                        "snapshot": video_snapshot.model_dump(mode="json"),
-                    },
+                    "payload": await micplan_service.watch_payload(db, utility.id),
                 }
             )
         )
-    await publish_utility_event(
-        utility_id,
-        {"type": "sync.presence", "payload": {"utility_id": utility_id, "connected": True}},
-    )
+        await publish_utility_event(
+            utility_id,
+            {"type": "sync.presence", "payload": {"utility_id": utility_id, "connected": True}},
+        )
+    except BaseException:
+        # The greeting sends can fail if the utility closes during the handshake (or the task is
+        # cancelled). This runs before the receive loop's own try/finally, so without this the
+        # connection would stay registered and the utility would look connected until it
+        # reconnects and replaces the stale entry.
+        manager.disconnect(utility_id, websocket)
+        raise
     try:
         while True:
             raw = await websocket.receive_text()
@@ -438,6 +460,24 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                             "payload": result.model_dump(mode="json"),
                         },
                     )
+            elif event_type == "ontime.rundown":
+                # A rundown (or an error) Link read from Ontime: store it and recompute the
+                # pending proposal. Nothing is written to the channel list or back to Ontime.
+                # A fresh session per message, not this socket's long-lived ``db``: that session
+                # keeps every row it ever loaded in its identity map, so after the user edits
+                # the plan or a channel over REST it would still see the old values (a write
+                # result would not match its request, a recompute would use stale names).
+                async with db_mod.SessionLocal() as fresh:
+                    changed = await micplan_service.ingest_rundown(fresh, UUID(utility_id), payload)
+                if changed is not None:
+                    await micplan_service.publish_changed(changed)
+            elif event_type == "ontime.write.result":
+                async with db_mod.SessionLocal() as fresh:
+                    changed = await micplan_service.ingest_write_result(
+                        fresh, UUID(utility_id), payload
+                    )
+                if changed is not None:
+                    await micplan_service.publish_changed(changed)
             elif event_type == "sync.pong":
                 await service.touch_utility(db, utility)
     except WebSocketDisconnect:
