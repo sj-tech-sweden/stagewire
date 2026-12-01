@@ -16,6 +16,7 @@ from .config import Config
 from .console_names import fit_name
 from .live_names import effective_names, managed_channels
 from .ms_client import MixingStationClient
+from .presets import classify, differences, plan_actions, retarget
 from .ontime_client import OntimeClient, OntimeClientError
 from .settings_ui import load_settings, save_settings
 from .state import load_state, save_state
@@ -30,6 +31,10 @@ HEARTBEAT_SECONDS = 30
 # message or behaviour Stagewire relies on (2: live per-song mic names; 3: a per-write ``key`` so
 # one ontime.write can fill a second field, the mic-changes field; 4: person presets).
 LINK_PROTOCOL = 4
+
+# How long a recalled preset may take to show up when read back. The console answers in a few ms;
+# this only bounds a stuck recall (apply is asynchronous and reports nothing).
+PRESET_VERIFY_SECONDS = 3.0
 
 
 class SyncEngine:
@@ -77,6 +82,14 @@ class SyncEngine:
         # (channel number, name) pairs the console refused even after fitting: skipped from then
         # on (logged once) so a name it will never take does not turn into a retry loop.
         self._live_rejected: set[tuple[int, str]] = set()
+        # Person presets (docs/person-presets.md). The tables Stagewire pushed (blobs, scope, the
+        # on switch) are cached on disk like the live tables; ``preset_applied`` records which
+        # person's preset each mic carries so a restart mid-show can put mics back.
+        self.presets_tables: dict[str, dict] = {}
+        self.preset_applied: dict[int, str] = {}
+        self._preset_dirty = False
+        self._preset_retry_at = 0.0
+        self._preset_scopes: list[dict] = []
         # path -> (max length, ascii only) from the console's own definition, read once.
         self._name_limits: dict[str, tuple[int | None, bool]] = {}
         self._live_task: asyncio.Task | None = None
@@ -119,6 +132,10 @@ class SyncEngine:
                             console_model = (
                                 f"{manufacturer} {model}".strip() if manufacturer else str(model)
                             )
+                            try:  # which parts of a channel a preset can cover (the UI's checkboxes)
+                                self._preset_scopes = await console.preset_scopes()
+                            except Exception:  # noqa: BLE001 - presets are optional
+                                self._preset_scopes = []
                             status.update(
                                 mixing_station="connected",
                                 console_model=console_model,
@@ -143,6 +160,7 @@ class SyncEngine:
                                 # live per-song mic names, applied locally from a cached table
                                 "ontime_live": True,
                                 "protocol": LINK_PROTOCOL,
+                                "preset_scopes": self._preset_scopes,
                             },
                         },
                     )
@@ -270,6 +288,11 @@ class SyncEngine:
             restore = effective_names(self.default_names, None, None, self.live_touched)
             if restore:
                 await self._write_names(restore)
+            # Mics carrying a person's preset go back to their baseline too (needs the baselines,
+            # so before the tables are dropped below).
+            await self._apply_presets(disable=True)
+            self.presets_tables.pop(self.assignment_list_id or "", None)
+            self.preset_applied = {}
             self.live_touched = set()
             self.live_plans.pop(self.assignment_list_id or "", None)
             self.desired = {}
@@ -304,6 +327,10 @@ class SyncEngine:
             return await self._handle_ontime_watch(websocket, payload)
         if event_type == "ontime.live":
             return await self._handle_ontime_live(payload)
+        if event_type == "ontime.presets":
+            return await self._handle_ontime_presets(payload)
+        if event_type == "preset.capture":
+            return await self._handle_preset_capture(websocket, payload)
         if event_type == "ontime.write":
             return await self._handle_ontime_write(websocket, payload)
         if event_type == "channel.upsert":
@@ -412,6 +439,14 @@ class SyncEngine:
         if isinstance(plans, dict):
             self.live_plans = {str(k): v for k, v in plans.items() if isinstance(v, dict)}
         self.live_touched = {int(n) for n in cache.get("live_touched") or [] if str(n).isdigit()}
+        tables = cache.get("presets_tables")
+        if isinstance(tables, dict):
+            self.presets_tables = {str(k): v for k, v in tables.items() if isinstance(v, dict)}
+        applied = cache.get("preset_applied")
+        if isinstance(applied, dict):
+            self.preset_applied = {int(n): str(p) for n, p in applied.items() if str(n).isdigit()}
+        # A restart mid-show: reconcile what the console carries with who is on the mics now.
+        self._preset_dirty = bool(self.preset_applied)
         self._overlay_live()
         if self.live_plans or self.live_touched:
             logger.info("restored cached live-name tables for %d list(s)", len(self.live_plans))
@@ -424,6 +459,8 @@ class SyncEngine:
                 "assignment": self._cached_assignment,
                 "live_plans": self.live_plans,
                 "live_touched": sorted(self.live_touched),
+                "presets_tables": self.presets_tables,
+                "preset_applied": {str(n): p for n, p in self.preset_applied.items()},
             }
         )
 
@@ -439,6 +476,7 @@ class SyncEngine:
             self.live_touched |= managed_channels(payload)
             self._overlay_live()
             self._live_dirty = True
+            self._preset_dirty = True  # who is on which mic may have changed
         self._save_cache()
         logger.info(
             "ontime: live names %s for %d song(s)",
@@ -491,7 +529,7 @@ class SyncEngine:
 
     async def _live_tick(self, state: dict) -> None:
         plan = self._live_plan()
-        following = bool(managed_channels(plan) or self.live_touched)
+        following = bool(managed_channels(plan) or self.live_touched or self.preset_applied)
         base = self.config.ontime_base_url
         if following and base:
             try:
@@ -506,6 +544,7 @@ class SyncEngine:
                     self.live_event_id = event_id
                     self._overlay_live()
                     self._live_dirty = True
+                    self._preset_dirty = True  # a new cue: apply / restore presets
                     await self._report_now()
             except OntimeClientError as exc:
                 # Ontime unreachable is not "show stopped": keep the names as they are.
@@ -524,6 +563,14 @@ class SyncEngine:
                 self._live_retry_at = time.monotonic() + 5
             else:
                 self._live_retry_at = 0.0
+        if self._preset_dirty and time.monotonic() >= self._preset_retry_at:
+            # Same pattern as the names: clear first, so a change that arrives mid-write is kept.
+            self._preset_dirty = False
+            if not await self._apply_presets():
+                self._preset_dirty = True
+                self._preset_retry_at = time.monotonic() + 5
+            else:
+                self._preset_retry_at = 0.0
 
     async def _apply_live_names(self) -> bool:
         """Write only the managed strips whose console name differs. True when nothing is left.
@@ -590,6 +637,211 @@ class SyncEngine:
             logger.warning("live names: %s", "; ".join(errors))
         return not errors
 
+    # --- person presets ----------------------------------------------------------------------
+
+    async def _handle_ontime_presets(self, payload: dict) -> bool:
+        """Adopt the presets / baselines table Stagewire pushed; applied on the next tick."""
+        list_id = str(payload.get("list_id") or "")
+        if not list_id:
+            return False
+        self.presets_tables[list_id] = payload
+        self._preset_dirty = True
+        self._save_cache()
+        logger.info(
+            "presets: %s, %d person preset(s), %d baseline(s)",
+            "on" if payload.get("enabled") else "off",
+            len(payload.get("people") or {}),
+            len(payload.get("baselines") or {}),
+        )
+        return False
+
+    async def _handle_preset_capture(self, websocket, payload: dict) -> bool:
+        """Read one channel's settings from the console and send them to Stagewire.
+
+        Read only: ``create`` snapshots a channel and changes nothing. Always answers, so the tab
+        never waits on a Link that could not reach the console.
+        """
+        ref = {
+            "request_id": str(payload.get("request_id") or ""),
+            "job_id": str(payload.get("job_id") or ""),
+            "list_id": str(payload.get("list_id") or ""),
+        }
+        try:
+            number, scope = int(payload["channel_number"]), int(payload["scope"])
+            async with MixingStationClient(
+                self.config.ms_base_url,
+                password=self.config.ms_api_password,
+                user=self.config.ms_api_user,
+            ) as console:
+                blob = await console.create_channel_preset(number - 1, scope)
+            reply = {**ref, "ok": True, "blob": blob}
+            logger.info("presets: captured channel %s (scope %s)", number, scope)
+        except Exception as exc:  # noqa: BLE001 - reported to the tab instead
+            logger.warning("presets: capture failed: %s", exc)
+            reply = {**ref, "ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+        await self._send(websocket, "preset.captured", reply)
+        return False
+
+    async def _recall(self, console, number: int, blob: dict) -> str:
+        """Apply ``blob`` to mic ``number`` and read it back: ``ok`` | ``adjusted`` | ``failed``.
+
+        Recall is asynchronous and silent (HTTP 200 whether or not it took), so the channel is read
+        back until it matches or ``PRESET_VERIFY_SECONDS`` pass:
+
+        - already matching before the write: nothing to do (``ok``, no write at all);
+        - matches afterwards: ``ok``;
+        - changed but not all the way (the console clamped a value to its range): ``adjusted``;
+        - **unchanged from before** (the console ignored it) or a section missing: ``failed``,
+          retried once. An ignored recall leaves old values in place, which must not be mistaken
+          for a clamp.
+        """
+        index = number - 1
+        scope = int(blob.get("scope") or 0)
+        wanted = blob.get("data")
+        before = (await console.create_channel_preset(index, scope)).get("data")
+        if not differences(wanted, before):
+            return "ok"
+        status = "failed"
+        for _attempt in (1, 2):
+            await console.apply_channel_preset(retarget(blob, index))
+            deadline = time.monotonic() + PRESET_VERIFY_SECONDS
+            while True:
+                actual = (await console.create_channel_preset(index, scope)).get("data")
+                status = classify(differences(wanted, actual))
+                if status == "ok" or time.monotonic() >= deadline:
+                    break
+                await asyncio.sleep(0.05)
+            if status != "failed" and not differences(before, actual):
+                status = "failed"  # nothing changed at all: the console did not take it
+            if status != "failed":
+                return status
+        return "failed"
+
+    async def _apply_presets(self, disable: bool = False) -> bool:
+        """Apply / restore presets for the running song. True when nothing is left to retry.
+
+        ``disable=True`` treats presets as switched off (used before the tables are dropped on
+        unassign) so every mic carrying a preset is put back to its baseline.
+        """
+        table = self.presets_tables.get(self.assignment_list_id or "") or {}
+        plan = self._live_plan()
+        enabled = (
+            not disable and bool(table.get("enabled")) and bool(plan and plan.get("enabled"))
+        )
+        scope = int(table.get("scope") or 0)
+
+        def usable(blob) -> bool:
+            # a blob under another scope than the list's would apply different parameters than the
+            # baseline restores; Stagewire already withholds those, this is the second guard
+            return isinstance(blob, dict) and isinstance(blob.get("data"), dict) and (
+                not scope or blob.get("scope") == scope
+            )
+
+        people = {k: b for k, b in (table.get("people") or {}).items() if usable(b)}
+        own = {
+            int(k): b
+            for k, b in (table.get("baselines") or {}).items()
+            if str(k).isdigit() and usable(b)
+        }
+        # One shared baseline for all (``numbers`` None) or a selection of mics; a mic's own
+        # baseline always wins over it.
+        common = table.get("common") if isinstance(table.get("common"), dict) else {}
+        common_blob = common.get("blob") if usable(common.get("blob")) else None
+        common_numbers = common.get("numbers")
+
+        def baseline_for(number: int):
+            if number in own:
+                return own[number]
+            if common_blob is not None and (common_numbers is None or number in common_numbers):
+                return common_blob
+            return None
+
+        # Every mic that might need a baseline now: the plan's mics and any still carrying a preset.
+        candidates = set(managed_channels(plan)) | set(self.preset_applied) | set(own)
+        baselines = {n: b for n in sorted(candidates) if (b := baseline_for(n)) is not None}
+        desired: dict[int, list[str]] = {}
+        if enabled and self.live_event_id and plan:
+            for entry in (plan.get("songs") or {}).get(self.live_event_id) or []:
+                if str(entry.get("channel_number", "")).isdigit():
+                    desired[int(entry["channel_number"])] = [str(p) for p in entry.get("persons") or []]
+        actions = plan_actions(
+            enabled=enabled,
+            desired=desired,
+            applied=self.preset_applied,
+            people=set(people),
+            baselines=set(baselines),
+            reapply_same=bool(table.get("reapply_same")),
+        )
+        if not actions:
+            return True
+        if self.write_blocked:
+            return True  # Mixing Station refuses writes; nothing here can succeed
+        if self.dry_run:
+            logger.info("dry-run presets: %s", [(a.kind, a.number, a.person) for a in actions])
+            return True
+
+        report: dict = {"applied": [], "restored": [], "problems": []}
+        done = True
+        try:
+            async with MixingStationClient(
+                self.config.ms_base_url,
+                password=self.config.ms_api_password,
+                user=self.config.ms_api_user,
+            ) as console:
+                await console.check()
+                for action in actions:
+                    n = action.number
+                    if action.kind == "forget":
+                        # applied, but its baseline is gone: it cannot be put back
+                        self.preset_applied.pop(n, None)
+                        report["problems"].append({"mic": n, "what": "no baseline to restore"})
+                        continue
+                    if action.kind == "restore":
+                        status = await self._recall(console, n, baselines[n])
+                        if status == "failed":
+                            done = False  # a mic stuck on someone else's preset: keep retrying
+                            report["problems"].append({"mic": n, "what": "restore failed"})
+                            continue
+                        self.preset_applied.pop(n, None)
+                        report["restored"].append({"mic": n, "status": status})
+                    else:
+                        status = await self._recall(console, n, people[action.person])
+                        if status == "failed":
+                            report["problems"].append(
+                                {"mic": n, "person": action.person, "what": "apply failed"}
+                            )
+                            continue  # not marked applied; the next cue tries again
+                        self.preset_applied[n] = action.person
+                        report["applied"].append(
+                            {"mic": n, "person": action.person, "status": status}
+                        )
+                    self._save_cache()
+        except Exception as exc:  # noqa: BLE001 - the console may simply be off; retry the restores
+            logger.warning("presets: console unreachable: %s", exc)
+            return False
+        await self._report_presets(report)
+        return done
+
+    async def _report_presets(self, report: dict) -> None:
+        """Best-effort: tell Stagewire what happened, for the tab's log only."""
+        websocket = self._ws
+        if websocket is None:
+            return
+        plan = self._live_plan() or {}
+        try:
+            await self._send(
+                websocket,
+                "preset.report",
+                {
+                    "job_id": str(plan.get("job_id") or ""),
+                    "list_id": str(self.assignment_list_id or ""),
+                    "event_id": self.live_event_id,
+                    **report,
+                },
+            )
+        except Exception:  # noqa: BLE001 - a lost report only dims a log line
+            return
+
     # --- Ontime (mic plan) ------------------------------------------------------------------
     # Request/response over the one Stagewire socket, like video discovery: every reply carries
     # the request's job/list ids so Stagewire can file it. Link never decides anything here; it
@@ -645,6 +897,10 @@ class SyncEngine:
         # A plan that is no longer watched (moved to another Link, or removed) must stop naming
         # strips here; its cached table goes and the strips return to their default names.
         watched = {str(w.get("list_id")) for w in self.ontime_watches}
+        if self.assignment_list_id and self.assignment_list_id not in watched and self.preset_applied:
+            await self._apply_presets(disable=True)  # baselines are still cached at this point
+            self.preset_applied = {}
+        self.presets_tables = {k: v for k, v in self.presets_tables.items() if k in watched}
         if any(list_id not in watched for list_id in self.live_plans):
             self.live_plans = {k: v for k, v in self.live_plans.items() if k in watched}
             self._overlay_live()

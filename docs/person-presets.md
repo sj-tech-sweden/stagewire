@@ -11,8 +11,10 @@ changes), same local-first rule (Link does it with what it has cached, no intern
 
 - **One scope per list.** The list decides which parts of a channel presets may touch (default
   **EQ + Dyn**; never Main = faders, never Name). Every person's preset and every baseline uses it.
-- **Baseline per mic, captured explicitly.** A "Capture baseline" button per mic. A mic with no
-  baseline never gets a preset, so nothing is applied that cannot be undone.
+- **Baseline, captured explicitly.** A mic with no baseline never gets a preset, so nothing is
+  applied that cannot be undone. Two kinds, so nobody has to copy a baseline onto every channel:
+  a **common baseline** captured once (from any mic as a reference) that covers **all mics or a
+  selection**, and an optional **per-mic baseline** that overrides it for that mic.
 - **Person presets are captured from the console**: set the sound up while that person is on a mic,
   press Capture on their row.
 - Apply at **cue start** (Ontime's running song changes); restore when the **next cue triggers** and
@@ -43,10 +45,13 @@ changes), same local-first rule (Link does it with what it has cached, no intern
 
 ```
 { "people":    { "<person key>":   {"blob": {...}, "scope": 24, "captured_at", "source": "Mic 3"} },
-  "baselines": { "<channel id>":   {"blob": {...}, "scope": 24, "captured_at"} } }
+  "baselines": { "<channel id>":   {"blob": {...}, "scope": 24, "captured_at"} },
+  "common":      {"blob": {...}, "scope": 24, "captured_at", "source": "Mic 1"},
+  "pending": ..., "last_capture": ..., "report": ... }
 ```
 
-`config.presets = {enabled: false, scope: 24, reapply_same: false}` next to the other plan config.
+`config.presets = {enabled: false, scope: 24, reapply_same: false, common_channel_ids: null}` next
+to the other plan config (`common_channel_ids`: `null` = every mic in the plan, or a selection).
 The blobs are **never** put in the read model or on the job room (same rule as the plan itself):
 the tab gets metadata (who has a preset, which mic has a baseline, when, size); blobs go only to Link.
 
@@ -54,10 +59,10 @@ the tab gets metadata (who has a preset, which mic has a baseline, when, size); 
 
 | Direction | Type | Payload |
 |---|---|---|
-| Link → server | `sync.hello` | `capabilities.preset_scopes: [{name, bit}]` read from the console, so the UI offers the right checkboxes |
-| server → Link | `preset.capture` | `{request_id, job_id, list_id, kind: "person"\|"baseline", key, channel_number, scope}` |
+| Link → server | `sync.hello` | `capabilities.preset_scopes: [{name, bit}]` (`bit` is the mask value, 1 << position) read from the console, so the UI offers the right checkboxes |
+| server → Link | `preset.capture` | `{request_id, job_id, list_id, kind: "person"\|"baseline"\|"common", key, channel_number, scope}` (read only) |
 | Link → server | `preset.captured` | `{request_id, job_id, list_id, ok, error?, blob}` |
-| server → Link | `ontime.presets` | `{job_id, list_id, enabled, scope, reapply_same, people: {key: blob}, baselines: {channel_number: blob}}`, sent where `ontime.live` is |
+| server → Link | `ontime.presets` | `{job_id, list_id, enabled, scope, reapply_same, people: {key: blob}, baselines: {channel_number: blob}, common: {blob, numbers: null\|[n]}\|null}`, sent where `ontime.live` is. The common blob is sent **once** with the mics it covers, not copied per channel |
 | Link → server | `preset.report` | best effort, display only: what was applied / restored / adjusted for the last song |
 
 `ontime.live` entries gain `persons: [person keys]` (additive; an old Link ignores it). A preset is
@@ -74,8 +79,15 @@ currently applied there:
 2. else if `applied[n]` is set → **restore** `n`'s baseline, `applied[n] = None`.
 3. Restores run before applies, one mic at a time.
 
-Every apply/restore is **verified**: poll a read-back for up to ~3 s, compare with a small float
-tolerance, retry once, then report `ok` / `adjusted` (console clamped) / `failed`. `applied` is
+A mic's baseline is its own if it has one, else the common one if it covers that mic.
+
+Every apply/restore is **verified** by reading the channel back (a few ms normally, up to ~3 s):
+already matching before the write → nothing is written; matching after → `ok`; changed but not
+all the way → `adjusted` (the console clamped a value); **unchanged from before** (the console
+ignored it, which it does silently) or a section missing → `failed`, retried once. An ignored
+recall leaves old values in place, so "numbers differ" alone cannot tell a clamp from a failure.
+A failed apply is not marked applied and not retried in a loop (the next cue tries again); a failed
+restore is kept and retried every few seconds, because a mic must not stay on someone's preset. `applied` is
 cached on disk with the other state, so a Link that restarts mid-show can reconcile (restore mics
 whose person is no longer on them). Ontime stopping restores everything. Nothing is written when
 Mixing Station refuses writes (`write_blocked`) or in `dry_run` (logged only).
@@ -90,9 +102,18 @@ Phones: cards, not tables (AGENTS.md §10). `micplan.upsert` carries the realtim
 ## Slices
 
 1. API: `presets` column + migration, config, capture endpoints, `ontime.presets` push, protocol 4.
+   *(done)*
 2. Link: capture, the apply/restore engine with verification and the on-disk `applied` state.
+   *(done)*
 3. Web: the section above, en + sv.
 4. Tests throughout: fakes for the console in Link, API tests, Playwright with the fake Link.
+5. **Preset editor** (after the above): edit a captured preset instead of re-capturing it, at least
+   **EQ, compressor and gate**, later other sections. Open points to settle first: the blob is
+   opaque and console specific (a GLD's `eq.generic["bands.1.gain"]`), so the editor needs a
+   per-console description of the parameters (names, ranges, units; Mixing Station serves these at
+   `GET /console/data/definitions2/{path}`) rather than hard-coded fields; the console clamps
+   out-of-range values, so the editor should show the clamped result; the gate section was not
+   covered by the test channel (bit 2, `gate`), and must be captured and tried the same way first.
 
 ## Risks
 

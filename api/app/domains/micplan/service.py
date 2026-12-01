@@ -61,7 +61,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "live_names": True,
     # Person presets (docs/person-presets.md): off by default. ``scope`` is the console's own bit
     # mask; the default is EQ + Dyn on a GLD (bits 4 and 3), never faders.
-    "presets": {"enabled": False, "scope": (1 << 3) | (1 << 4), "reapply_same": False},
+    "presets": {
+        "enabled": False,
+        "scope": (1 << 3) | (1 << 4),
+        "reapply_same": False,
+        "common_channel_ids": None,
+    },
 }
 
 
@@ -858,7 +863,7 @@ def capture_request(
         if key not in (snapshot.get("display") or {}):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown person")
     else:
-        key = channel_id
+        key = "common" if kind == "common" else channel_id
     data = presets_of(row)
     pending = data.get("pending")
     if pending and _age_seconds(pending.get("at")) < CAPTURE_TIMEOUT_SECONDS:
@@ -930,9 +935,55 @@ async def ingest_captured(
             "captured_at": _now(),
             "source": pending["label"],
         }
-        slot = "people" if pending["kind"] == "person" else "baselines"
-        data[slot] = {**data[slot], pending["key"]: entry}
+        if pending["kind"] == "common":
+            data["common"] = entry
+        else:
+            slot = "people" if pending["kind"] == "person" else "baselines"
+            data[slot] = {**data[slot], pending["key"]: entry}
         data["last_capture"] = {**outcome, "ok": True}
+    row.presets = data
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+async def ingest_preset_report(
+    db: AsyncSession, utility_id: UUID, payload: dict[str, Any]
+) -> MicPlan | None:
+    """Keep Link's account of the last cue (what it applied, restored or could not do).
+
+    Display only, like ``ontime.now``: Link already acted on the console, so a lost or late report
+    changes nothing there. Only what the tab shows is kept, with sizes bounded, because the text
+    comes from the venue LAN.
+    """
+    try:
+        job_id, list_id = UUID(str(payload.get("job_id"))), UUID(str(payload.get("list_id")))
+    except ValueError:
+        return None
+    row = await find_row(db, job_id, list_id)
+    if row is None or row.utility_id != utility_id:
+        return None
+    event_id = str(payload.get("event_id") or "") or None
+    song = next(
+        (s for s in (row.snapshot or {}).get("songs") or [] if s.get("event_id") == event_id), None
+    )
+
+    def rows(key: str, fields: tuple[str, ...]) -> list[dict[str, Any]]:
+        out = []
+        for item in (payload.get(key) or [])[:50]:
+            if isinstance(item, dict):
+                out.append({f: str(item[f])[:80] for f in fields if f in item})
+        return out
+
+    data = presets_of(row)
+    data["report"] = {
+        "event_id": event_id,
+        "title": song.get("title") if song else None,
+        "at": _now(),
+        "applied": rows("applied", ("mic", "person", "status")),
+        "restored": rows("restored", ("mic", "status")),
+        "problems": rows("problems", ("mic", "person", "what")),
+    }
     row.presets = data
     await db.commit()
     await db.refresh(row)
@@ -942,6 +993,12 @@ async def ingest_captured(
 def delete_preset(row: MicPlan, kind: str, key: str) -> bool:
     """Forget a person's preset or a mic's baseline; False when there was none."""
     data = presets_of(row)
+    if kind == "common":
+        if not data.get("common"):
+            return False
+        data["common"] = None
+        row.presets = data
+        return True
     slot = "people" if kind == "person" else "baselines"
     if key not in data[slot]:
         return False
@@ -978,6 +1035,24 @@ def presets_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]
             for cid, entry in data["baselines"].items()
             if cid in number_of and entry.get("scope") == scope
         },
+        # One shared baseline: a single blob plus the mics it covers (``None`` = every mic in the
+        # plan), so it is not duplicated per channel. A mic's own baseline wins over it.
+        "common": _common_payload(data, cfg, number_of, scope),
+    }
+
+
+def _common_payload(
+    data: dict[str, Any], cfg: dict[str, Any], number_of: dict[str, int], scope: int
+) -> dict[str, Any] | None:
+    entry = data.get("common")
+    if not entry or entry.get("scope") != scope:
+        return None
+    selected = cfg.get("common_channel_ids")
+    return {
+        "blob": entry["blob"],
+        "numbers": None
+        if selected is None
+        else sorted(number_of[str(c)] for c in selected if str(c) in number_of),
     }
 
 
@@ -1017,6 +1092,7 @@ def _presets_view(row: MicPlan, channels: list[ChannelInfo], utility_caps: dict)
         "baselines": {
             k: meta(v) for k, v in data["baselines"].items() if k in {c.id for c in channels}
         },
+        "common": meta(data["common"]) if data.get("common") else None,
         "pending": ({k: pending[k] for k in ("kind", "key", "label", "at")} if pending else None),
         "last_capture": data.get("last_capture"),
         "report": data.get("report"),

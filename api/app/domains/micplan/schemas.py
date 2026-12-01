@@ -20,13 +20,17 @@ class PresetsConfig(BaseModel):
     scope: int = Field((1 << 3) | (1 << 4), ge=0, le=2**31 - 1)
     # Re-apply a person's preset even when they already had the mic in the previous song.
     reapply_same: bool = False
+    # Which mics the COMMON baseline restores: ``None`` = every mic in the plan, or a selection of
+    # channel ids. A mic's own baseline always wins over the common one.
+    common_channel_ids: list[UUID] | None = Field(None, max_length=500)
 
 
 class CaptureRequest(BaseModel):
     """Ask Link to read a channel's settings from the console and store them."""
 
-    kind: Literal["person", "baseline"]
-    # person: the person key; baseline: ignored (the mic is ``channel_id``)
+    kind: Literal["person", "baseline", "common"]
+    # person: the person key; baseline / common: ignored (``channel_id`` is the mic that is read;
+    # for "common" it is only the reference the shared baseline is taken from)
     key: str = Field("", max_length=200)
     # The console channel to read: the mic for a baseline, the mic the person is on for a preset.
     channel_id: UUID

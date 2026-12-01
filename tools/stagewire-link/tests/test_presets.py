@@ -1,0 +1,552 @@
+"""Person presets on the console: rules, verification and the full apply / restore flow.
+
+The console is a fake that behaves like the real Mixing Station recall measured on a GLD: apply is
+asynchronous and silent, values are clamped to the console's range, and a blob without a target
+channel is refused. No test opens a socket.
+"""
+
+import asyncio
+import copy
+import json
+
+import httpx
+import pytest
+from test_live_names import BASE, FakeConsole, FakeOntimeNow, _snapshot, _ticks
+
+from stagewire_link.config import Config
+from stagewire_link.engine import SyncEngine
+from stagewire_link.ms_client import MixingStationClient
+from stagewire_link.presets import Action, classify, differences, plan_actions, retarget
+
+SCOPE = 24  # EQ + Dyn
+
+
+def blob(attack=0.03, gain=0.0, scope=SCOPE):
+    return {
+        "data": {
+            "eq": {"generic": {"bands.1.gain": gain}},
+            "dyn": {"generic": {"attack": attack, "thr": -23.0}},
+        },
+        "scope": scope,
+        "channel": {"offset": 0, "type": 0},
+    }
+
+
+A, C = blob(gain=4.0), blob(gain=-3.0)  # Anna's and Cia's presets
+B1, B2, COMMON = blob(gain=0.1), blob(gain=0.2), blob(gain=0.5)
+
+PLAN = {
+    "job_id": "j1",
+    "list_id": "l1",
+    "enabled": True,
+    "songs": {
+        "s1": [
+            {"channel_number": 1, "name": "Anna", "persons": ["anna"]},
+            {"channel_number": 2, "name": "Bo", "persons": ["bo"]},
+        ],
+        "s2": [{"channel_number": 1, "name": "Cia", "persons": ["cia"]}],
+        "s3": [{"channel_number": 2, "name": "Bo", "persons": ["bo"]}],
+        "s4": [{"channel_number": 1, "name": "Anna", "persons": ["anna"]}],
+        "dbl": [{"channel_number": 1, "name": "Anna / Cia", "persons": ["anna", "cia"]}],
+    },
+}
+
+
+def table(**over):
+    base = {
+        "job_id": "j1",
+        "list_id": "l1",
+        "enabled": True,
+        "scope": SCOPE,
+        "reapply_same": False,
+        "people": {"anna": A, "cia": C},
+        "baselines": {"1": B1, "2": B2},
+        "common": None,
+    }
+    base.update(over)
+    return base
+
+
+# --- pure rules ----------------------------------------------------------------------------
+
+
+def acts(**kw):
+    args = {
+        "enabled": True,
+        "desired": {},
+        "applied": {},
+        "people": {"anna", "cia"},
+        "baselines": {1, 2},
+        "reapply_same": False,
+    }
+    args.update(kw)
+    return plan_actions(**args)
+
+
+def test_a_person_with_a_preset_on_a_mic_with_a_baseline_gets_it_applied():
+    assert acts(desired={1: ["anna"]}) == [Action("apply", 1, "anna")]
+
+
+def test_no_baseline_means_no_preset_because_it_could_not_be_undone():
+    assert acts(desired={1: ["anna"]}, baselines=set()) == []
+
+
+def test_a_person_without_a_preset_gets_nothing_and_a_mic_with_two_people_gets_nothing():
+    assert acts(desired={1: ["bo"]}) == []
+    assert acts(desired={1: ["anna", "cia"]}) == []
+
+
+def test_a_mic_whose_person_left_is_restored_before_the_new_applies_happen():
+    result = acts(desired={1: ["cia"], 2: []}, applied={1: "anna", 2: "anna"})
+    assert result == [Action("restore", 2), Action("apply", 1, "cia")]  # restores first
+
+
+def test_the_same_person_staying_on_a_mic_is_left_alone_unless_reapply_is_on():
+    assert acts(desired={1: ["anna"]}, applied={1: "anna"}) == []
+    assert acts(desired={1: ["anna"]}, applied={1: "anna"}, reapply_same=True) == [
+        Action("apply", 1, "anna")
+    ]
+
+
+def test_switching_presets_off_restores_everything_that_carries_one():
+    assert acts(enabled=False, desired={1: ["anna"]}, applied={1: "anna", 2: "cia"}) == [
+        Action("restore", 1),
+        Action("restore", 2),
+    ]
+
+
+def test_a_mic_whose_baseline_vanished_is_only_forgotten_not_restored():
+    assert acts(desired={}, applied={1: "anna"}, baselines=set()) == [Action("forget", 1)]
+
+
+def test_retarget_aims_a_copy_at_the_channel_and_always_sets_it():
+    moved = retarget(A, 7)
+    assert moved["channel"] == {"offset": 7, "type": 0} and A["channel"]["offset"] == 0
+    bare = copy.deepcopy(A)
+    del bare["channel"]
+    assert retarget(bare, 3)["channel"] == {"offset": 3, "type": 0}  # mandatory: no channel hangs
+
+
+def test_differences_use_a_tolerance_and_classify_tells_clamped_from_failed():
+    assert differences(A["data"], copy.deepcopy(A["data"])) == []
+    nearly = copy.deepcopy(A["data"])
+    nearly["eq"]["generic"]["bands.1.gain"] = 4.0001
+    assert differences(A["data"], nearly) == []  # float noise is not a difference
+    clamped = copy.deepcopy(A["data"])
+    clamped["dyn"]["generic"]["attack"] = 0.5
+    assert classify(differences(A["data"], clamped)) == "adjusted"
+    missing = copy.deepcopy(A["data"])
+    del missing["dyn"]
+    assert classify(differences(A["data"], missing)) == "failed"
+    assert classify([]) == "ok"
+
+
+# --- a console that behaves like the real one ----------------------------------------------
+
+
+class PresetConsole(FakeConsole):
+    """Recall is asynchronous (visible after ``delay`` reads), silent, and clamped."""
+
+    def __init__(self, channels=None, delay=0, clamp_attack=None, ignore=False, down=False):
+        super().__init__()
+        self.data = {i: copy.deepcopy(d["data"]) for i, d in (channels or {}).items()}
+        self.delay, self.clamp_attack, self.ignore, self.down = delay, clamp_attack, ignore, down
+        self.applies: list[tuple[int, dict]] = []
+        self.creates: list[int] = []
+        self._queue: list[list] = []
+
+    async def check(self):
+        if self.down:
+            raise ConnectionError("Mixing Station is off")
+        return {}
+
+    def _settle(self):
+        for item in list(self._queue):
+            item[0] -= 1
+            if item[0] <= 0:
+                _, index, data = item
+                if self.clamp_attack is not None:
+                    data["dyn"]["generic"]["attack"] = max(
+                        data["dyn"]["generic"]["attack"], self.clamp_attack
+                    )
+                self.data[index] = data
+                self._queue.remove(item)
+
+    async def create_channel_preset(self, index, scope):
+        self.creates.append(index)
+        self._settle()
+        return {
+            "data": copy.deepcopy(self.data.get(index, blob()["data"])),
+            "scope": scope,
+            "channel": {"offset": index, "type": 0},
+        }
+
+    async def apply_channel_preset(self, payload):
+        if "channel" not in payload:
+            raise ValueError("a channel preset needs the channel it applies to")
+        index = payload["channel"]["offset"]
+        self.applies.append((index, copy.deepcopy(payload["data"])))
+        if not self.ignore:
+            self._queue.append([self.delay, index, copy.deepcopy(payload["data"])])
+
+    async def preset_scopes(self):
+        return [{"name": "EQ", "bit": 16}, {"name": "Dyn", "bit": 8}]
+
+
+def gain(console, index):
+    return console.data[index]["eq"]["generic"]["bands.1.gain"]
+
+
+@pytest.fixture
+def ps(monkeypatch):
+    config = Config(
+        "ws://x", "t", ontime_base_url=BASE, ontime_now_poll_seconds=1, plugins=["mixing_station"]
+    )
+    engine = SyncEngine(config)
+    console = PresetConsole()
+    monkeypatch.setattr("stagewire_link.engine.MixingStationClient", lambda *_a, **_k: console)
+    monkeypatch.setattr("stagewire_link.engine.PRESET_VERIFY_SECONDS", 0.05)
+    real_sleep = asyncio.sleep
+
+    async def fast(_seconds):
+        await real_sleep(0)
+
+    monkeypatch.setattr("stagewire_link.engine.asyncio.sleep", fast)
+    engine._ingest_assignment(_snapshot())
+    engine.live_plans["l1"] = PLAN
+    return engine, console
+
+
+async def go(engine, event, **table_over):
+    """Run the presets pass for ``event`` with the table (as Stagewire would have pushed it)."""
+    if table_over or "l1" not in engine.presets_tables:
+        engine.presets_tables["l1"] = table(**table_over)
+    engine.live_event_id = event
+    return await engine._apply_presets()
+
+
+# --- apply, replace, restore ---------------------------------------------------------------
+
+
+async def test_a_song_start_applies_each_singers_preset_to_their_own_mic_only(ps):
+    engine, console = ps
+    assert await go(engine, "s1") is True
+    assert gain(console, 0) == 4.0  # Anna's EQ landed on mic 1 (channel index 0)
+    assert 1 not in console.data  # Bo has no preset: mic 2 was never written
+    assert engine.preset_applied == {1: "anna"}
+    assert [index for index, _ in console.applies] == [0]
+
+
+async def test_the_next_cue_replaces_the_preset_and_the_end_restores_the_baseline(ps):
+    engine, console = ps
+    await go(engine, "s1")
+    await go(engine, "s2")  # Cia takes Anna's mic: her preset replaces Anna's
+    assert gain(console, 0) == -3.0 and engine.preset_applied == {1: "cia"}
+    await go(engine, None)  # nothing is running: the mic goes back to its own baseline
+    assert gain(console, 0) == 0.1 and engine.preset_applied == {}
+
+
+async def test_a_mic_nobody_is_on_any_more_is_restored_at_the_next_cue(ps):
+    engine, console = ps
+    await go(engine, "s1")
+    await go(engine, "s3")  # only Bo, who has no preset: mic 1 is idle
+    assert gain(console, 0) == 0.1 and engine.preset_applied == {}
+
+
+async def test_the_same_person_on_the_same_mic_in_the_next_song_changes_nothing(ps):
+    engine, console = ps
+    await go(engine, "s1")
+    console.applies.clear()
+    await go(engine, "s4")  # Anna again on mic 1
+    assert console.applies == []
+    await go(engine, "s4", reapply_same=True)
+    assert console.applies == []  # already exactly what the console holds: nothing to write
+    # the option matters when the engineer has tweaked the mic meanwhile: the cue puts it back
+    console.data[0]["eq"]["generic"]["bands.1.gain"] = 9.0
+    await go(engine, "s4", reapply_same=True)
+    assert len(console.applies) == 1 and gain(console, 0) == 4.0
+
+
+async def test_a_mic_with_no_baseline_never_gets_a_preset(ps):
+    engine, console = ps
+    await go(engine, "s1", baselines={})
+    assert console.applies == [] and engine.preset_applied == {}
+
+
+async def test_two_people_on_one_mic_get_no_preset(ps):
+    engine, console = ps
+    await go(engine, "dbl")
+    assert console.applies == []
+
+
+async def test_switching_presets_off_restores_every_mic_that_carries_one(ps):
+    engine, console = ps
+    await go(engine, "s1")
+    await go(engine, "s1", enabled=False)
+    assert gain(console, 0) == 0.1 and engine.preset_applied == {}
+
+
+async def test_a_blob_captured_under_another_scope_is_never_used(ps):
+    engine, console = ps
+    await go(engine, "s1", people={"anna": blob(gain=4.0, scope=16)})  # list scope is 24
+    assert console.applies == []
+
+
+# --- one common baseline -------------------------------------------------------------------
+
+
+async def test_a_common_baseline_restores_every_mic_that_has_no_baseline_of_its_own(ps):
+    engine, console = ps
+    only_common = {"baselines": {}, "common": {"blob": COMMON, "numbers": None}}
+    await go(engine, "s1", **only_common)
+    assert gain(console, 0) == 4.0  # applicable without a per-mic baseline
+    await go(engine, None)
+    # restored from the ONE shared blob, retargeted onto mic 1 (not onto the channel it came from)
+    assert gain(console, 0) == 0.5
+    assert console.applies[-1][0] == 0
+
+
+async def test_a_common_baseline_can_cover_only_a_selection_of_mics(ps):
+    engine, console = ps
+    await go(engine, "s1", baselines={}, common={"blob": COMMON, "numbers": [2]})
+    assert console.applies == []  # mic 1 is outside the selection: no baseline, so no preset
+    await go(engine, "s1", baselines={}, common={"blob": COMMON, "numbers": [1, 2]})
+    assert gain(console, 0) == 4.0
+
+
+async def test_a_mics_own_baseline_wins_over_the_common_one(ps):
+    engine, console = ps
+    await go(engine, "s1", common={"blob": COMMON, "numbers": None})  # mic 1 also has B1
+    await go(engine, None)
+    assert gain(console, 0) == 0.1  # its own baseline, not the common 0.5
+
+
+# --- verification --------------------------------------------------------------------------
+
+
+async def test_a_recall_that_shows_up_a_few_reads_late_is_still_ok(ps):
+    engine, console = ps
+    console.delay = 3  # asynchronous: not visible on the first reads
+    await go(engine, "s1")
+    assert gain(console, 0) == 4.0 and engine.preset_applied == {1: "anna"}
+
+
+async def test_a_clamped_value_counts_as_applied_but_is_reported_as_adjusted(ps):
+    engine, console = ps
+    console.clamp_attack = 0.05  # the console will not take attack 0.03
+    sent = []
+
+    class Socket:
+        async def send(self, text):
+            sent.append(json.loads(text))
+
+    engine._ws = Socket()
+    await go(engine, "s1", people={"anna": blob(attack=0.001, gain=4.0)})
+    assert engine.preset_applied == {1: "anna"}
+    report = next(m["payload"] for m in sent if m["type"] == "preset.report")
+    assert report["applied"] == [{"mic": 1, "person": "anna", "status": "adjusted"}]
+    assert report["event_id"] == "s1" and report["list_id"] == "l1"
+
+
+async def test_a_recall_the_console_silently_ignores_is_failed_retried_once_and_not_marked(ps):
+    engine, console = ps
+    console.ignore = True
+    sent = []
+
+    class Socket:
+        async def send(self, text):
+            sent.append(json.loads(text))
+
+    engine._ws = Socket()
+    assert await go(engine, "s1") is True  # a failed apply is not retried in a loop
+    assert engine.preset_applied == {}  # never claimed to be applied
+    assert len(console.applies) == 2  # tried, then once more
+    report = next(m["payload"] for m in sent if m["type"] == "preset.report")
+    assert report["problems"] == [{"mic": 1, "person": "anna", "what": "apply failed"}]
+
+
+async def test_a_restore_that_fails_is_kept_for_retry_so_a_mic_is_not_left_on_someones_preset(ps):
+    engine, console = ps
+    await go(engine, "s1")
+    console.ignore = True  # the console stops taking recalls
+    assert await go(engine, None) is False  # asks to be retried
+    assert engine.preset_applied == {1: "anna"}  # still known to carry Anna's preset
+    console.ignore = False
+    assert await go(engine, None) is True
+    assert gain(console, 0) == 0.1 and engine.preset_applied == {}
+
+
+async def test_an_unreachable_console_is_retried_and_nothing_is_marked_applied(ps):
+    engine, console = ps
+    console.down = True
+    assert await go(engine, "s1") is False
+    assert engine.preset_applied == {}
+
+
+async def test_nothing_is_written_in_dry_run_or_when_the_console_refuses_writes(ps):
+    engine, console = ps
+    engine.dry_run = True
+    await go(engine, "s1")
+    assert console.applies == []
+    engine.dry_run, engine.write_blocked = False, "Access denied"
+    await go(engine, "s1")
+    assert console.applies == []
+
+
+# --- the live loop, restart and unassign ---------------------------------------------------
+
+
+async def test_the_live_loop_applies_on_the_cue_and_restores_when_the_show_stops(ps, monkeypatch):
+    engine, console = ps
+    ontime = FakeOntimeNow()
+    monkeypatch.setattr(engine, "_ontime_client", ontime.client)
+    await engine._handle_ontime_presets(table())
+    await engine._handle_ontime_live(PLAN)
+
+    async def run(event):
+        ontime.event = event
+        task = asyncio.create_task(engine._live_loop())
+        try:
+            await _ticks(60)
+        finally:
+            task.cancel()
+
+    await run("s1")
+    assert gain(console, 0) == 4.0 and engine.preset_applied == {1: "anna"}
+    await run(None)
+    assert gain(console, 0) == 0.1 and engine.preset_applied == {}
+
+
+async def test_a_restart_mid_show_puts_a_mic_back_when_its_person_is_no_longer_on_it(ps, monkeypatch):
+    engine, console = ps
+    ontime = FakeOntimeNow()
+    monkeypatch.setattr(engine, "_ontime_client", ontime.client)
+    await engine._handle_ontime_presets(table())
+    await engine._handle_ontime_live(PLAN)
+    await go(engine, "s1")
+    engine._save_cache()
+    # a new process: only the cache survives; the show has moved on to a song without Anna
+    again = SyncEngine(engine.config)
+    monkeypatch.setattr(again, "_ontime_client", ontime.client)
+    again._load_cache()
+    assert again.preset_applied == {1: "anna"} and again._preset_dirty is True
+    ontime.event = "s3"
+    task = asyncio.create_task(again._live_loop())
+    try:
+        await _ticks(60)
+    finally:
+        task.cancel()
+    assert gain(console, 0) == 0.1 and again.preset_applied == {}
+
+
+async def test_unassigning_the_list_restores_the_mics_before_the_baselines_are_dropped(ps):
+    engine, console = ps
+    await go(engine, "s1")
+
+    class Socket:
+        async def send(self, text):
+            pass
+
+    await engine._handle(Socket(), {"type": "sync.unassign", "payload": {}})
+    assert gain(console, 0) == 0.1
+    assert engine.preset_applied == {} and engine.presets_tables == {}
+
+
+# --- capture -------------------------------------------------------------------------------
+
+
+class Out:
+    def __init__(self):
+        self.sent = []
+
+    async def send(self, text):
+        self.sent.append(json.loads(text))
+
+
+async def test_a_capture_only_reads_the_channel_and_sends_the_blob_back(ps):
+    engine, console = ps
+    console.data[2] = copy.deepcopy(A["data"])  # mic 3 (index 2) is set up as Anna likes it
+    out = Out()
+    await engine._handle(
+        out,
+        {
+            "type": "preset.capture",
+            "payload": {
+                "request_id": "r1",
+                "job_id": "j1",
+                "list_id": "l1",
+                "kind": "person",
+                "key": "anna",
+                "channel_number": 3,
+                "scope": SCOPE,
+            },
+        },
+    )
+    (reply,) = out.sent
+    assert reply["type"] == "preset.captured" and reply["payload"]["request_id"] == "r1"
+    assert reply["payload"]["ok"] is True and reply["payload"]["blob"]["data"] == A["data"]
+    assert console.creates == [2] and console.applies == []  # read only: nothing was written
+
+
+async def test_a_capture_that_cannot_reach_the_console_still_answers(ps):
+    engine, console = ps
+    out = Out()
+
+    async def boom(*_a):
+        raise ConnectionError("no console")
+
+    console.create_channel_preset = boom
+    await engine._handle(
+        out,
+        {
+            "type": "preset.capture",
+            "payload": {"request_id": "r2", "job_id": "j1", "list_id": "l1", "channel_number": 1, "scope": 24},
+        },
+    )
+    assert out.sent[0]["payload"]["ok"] is False and "no console" in out.sent[0]["payload"]["error"]
+
+
+async def test_a_presets_table_is_cached_and_survives_a_restart(ps):
+    engine, _ = ps
+    await engine._handle_ontime_presets(table())
+    again = SyncEngine(engine.config)
+    again._load_cache()
+    assert again.presets_tables["l1"]["people"]["anna"] == A
+
+
+# --- the Mixing Station client -------------------------------------------------------------
+
+
+async def test_the_client_refuses_to_apply_a_blob_without_a_target_channel():
+    def handler(request):
+        raise AssertionError("must not reach the console")
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://console.test"
+    ) as http:
+        client = MixingStationClient("http://console.test", http)
+        with pytest.raises(ValueError):
+            await client.apply_channel_preset({"data": {}, "scope": 24})
+
+
+async def test_the_client_sends_create_and_apply_in_the_shape_mixing_station_expects():
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, json.loads(request.content) if request.content else None))
+        if request.url.path == "/app/presets/scopes":
+            return httpx.Response(
+                200, json={"channel": [{"name": "EQ", "bitPos": 4}, {"name": "Dyn", "bitPos": 3}]}
+            )
+        return httpx.Response(200, json={"data": {}, "scope": 24, "channel": {"offset": 5, "type": 0}})
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://console.test"
+    ) as http:
+        client = MixingStationClient("http://console.test", http)
+        await client.create_channel_preset(5, 24)
+        await client.apply_channel_preset({"data": {}, "scope": 24, "channel": {"offset": 5, "type": 0}})
+        scopes = await client.preset_scopes()
+    assert seen[0] == ("/app/presets/channel/create", {"src": {"offset": 5, "type": 0}, "scope": 24})
+    assert seen[1][0] == "/app/presets/channel/apply" and seen[1][1]["channel"]["offset"] == 5
+    assert scopes == [{"name": "EQ", "bit": 16}, {"name": "Dyn", "bit": 8}]  # masks, ready to OR

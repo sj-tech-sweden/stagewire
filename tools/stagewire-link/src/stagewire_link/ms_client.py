@@ -126,6 +126,48 @@ class MixingStationClient:
         except ValueError:
             return None, False
 
+    async def preset_scopes(self) -> list[dict]:
+        """The parts of a channel a preset can cover: ``[{"name": "EQ", "bit": 16}, ...]``.
+
+        ``bit`` is the mask value (1 << the console's bit position) so a scope is just an OR.
+        """
+        await self._authenticate()
+        response = await self._client.get("/app/presets/scopes", headers=self._headers)
+        if response.status_code != 200:
+            return []
+        try:
+            channel = response.json().get("channel") or []
+        except ValueError:
+            return []
+        return [
+            {"name": str(item["name"]), "bit": 1 << int(item["bitPos"])}
+            for item in channel
+            if "name" in item and "bitPos" in item
+        ]
+
+    async def create_channel_preset(self, index: int, scope: int) -> dict:
+        """Read one input channel's settings (``{data, scope, channel}``); changes nothing."""
+        await self._authenticate()
+        response = await self._client.post(
+            "/app/presets/channel/create",
+            json={"src": {"offset": int(index), "type": 0}, "scope": int(scope)},
+            headers=self._headers,
+        )
+        response.raise_for_status()
+        return response.json()
+
+    async def apply_channel_preset(self, blob: dict) -> None:
+        """Recall a channel preset. Asynchronous and silent: HTTP 200 does not mean it took, so the
+        caller must read the channel back (see presets.differences)."""
+        if not isinstance(blob.get("channel"), dict):
+            # without a target channel Mixing Station hangs the request until it times out
+            raise ValueError("a channel preset needs the channel it applies to")
+        await self._authenticate()
+        response = await self._client.post(
+            "/app/presets/channel/apply", json=blob, headers=self._headers
+        )
+        response.raise_for_status()
+
     async def console_layout(self) -> list[dict]:
         """Channel-type offsets from Mixing Station (Input, Aux, Mix, DCA, ...)."""
         await self._authenticate()

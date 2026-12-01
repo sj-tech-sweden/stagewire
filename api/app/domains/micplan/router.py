@@ -103,6 +103,11 @@ async def put_config(
     # The changes field is plan-owned and fully replaced on accept, so it must not be a field the
     # plan reads (the soloists, the roles) or also writes (the lineup): that would overwrite its own
     # input or write one field twice.
+    selected = payload.presets.common_channel_ids
+    if selected is not None and not {str(c) for c in selected} <= channel_ids:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "A common-baseline channel is not in this list"
+        )
     changes_name = payload.changes_field.strip().casefold()
     taken = {
         payload.solist_field.strip().casefold(),
@@ -129,7 +134,7 @@ async def put_config(
         # Stored as keys so matching never depends on how a name was typed.
         "ignored": sorted({person_key(n) for n in payload.ignored if person_key(n)}),
         "live_names": payload.live_names,
-        "presets": payload.presets.model_dump(),
+        "presets": payload.presets.model_dump(mode="json"),
     }
     # The stored rundown was parsed with the old field names, so a change of those (or of the
     # utility / rundown) invalidates it: clear it and refetch rather than trust stale keys.
@@ -230,6 +235,20 @@ async def delete_person_preset(
     row = await _row(db, job_id, list_id)
     if not service.delete_preset(row, "person", service.person_key(key)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No preset for that person")
+    await db.commit()
+    await db.refresh(row)
+    await _push_live(db, row.utility_id)
+    await service.publish_changed(row)
+    return await _state(db, row)
+
+
+@router.delete("/presets/common")
+async def delete_common_baseline(
+    job_id: UUID, list_id: UUID, db: AsyncSession = Depends(get_db)
+) -> dict:
+    row = await _row(db, job_id, list_id)
+    if not service.delete_preset(row, "common", "common"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No common baseline")
     await db.commit()
     await db.refresh(row)
     await _push_live(db, row.utility_id)

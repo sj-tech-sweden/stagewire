@@ -1670,7 +1670,12 @@ async def test_presets_are_only_enabled_for_an_accepted_plan_and_when_switched_o
 async def test_presets_are_off_by_default(client, sent):
     job_id, list_id, ids, utility = await _setup(client)
     state = await _configure(client, job_id, list_id, utility["id"])
-    assert state["config"]["presets"] == {"enabled": False, "scope": 24, "reapply_same": False}
+    assert state["config"]["presets"] == {
+        "enabled": False,
+        "scope": 24,
+        "reapply_same": False,
+        "common_channel_ids": None,  # the common baseline covers every mic until selected
+    }
 
 
 async def test_a_preset_and_a_baseline_can_be_deleted(client, sent):
@@ -1733,3 +1738,123 @@ async def test_live_entries_carry_the_person_keys_so_link_can_look_a_preset_up(c
     live = [p for k, p in sent if k == "ontime.live"][-1]
     people = {tuple(e["persons"]) for entries in live["songs"].values() for e in entries}
     assert people == {("anna",), ("bo",), ("cia",), ("dan",)}
+
+
+# --- one common baseline for all (or some) mics --------------------------------------------
+
+
+async def test_a_common_baseline_is_captured_once_and_sent_as_one_blob_for_all_mics(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="common", channel_id=ids[0])
+    request = _requested(sent)
+    assert request["kind"] == "common" and request["channel_number"] == 1  # the reference mic
+    await _answer(utility, job_id, list_id, request["request_id"])
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["presets"]["common"]["stale"] is False
+    assert "SECRET-EQ-MARKER" not in json.dumps(state)
+    async with db_mod.SessionLocal() as db:
+        (table,) = await service.presets_payloads(db, UUID(utility["id"]))
+    # one blob (not one copy per channel); ``numbers: None`` means every mic in the plan
+    assert table["common"] == {"blob": BLOB, "numbers": None}
+    assert table["baselines"] == {}
+
+
+async def test_the_common_baseline_can_be_limited_to_a_selection_of_mics(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="common", channel_id=ids[0])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"])
+    await _configure(
+        client,
+        job_id,
+        list_id,
+        utility["id"],
+        presets={**PRESETS_ON, "common_channel_ids": [ids[1], ids[0]]},
+    )
+    assert [p for k, p in sent if k == "ontime.presets"][-1]["common"]["numbers"] == [1, 2]
+    await _configure(
+        client,
+        job_id,
+        list_id,
+        utility["id"],
+        presets={**PRESETS_ON, "common_channel_ids": [ids[1]]},
+    )
+    assert [p for k, p in sent if k == "ontime.presets"][-1]["common"]["numbers"] == [2]
+
+
+async def test_a_selection_must_name_channels_of_this_list(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    body = {
+        "utility_id": utility["id"],
+        "solist_field": "Solist",
+        "write_field": "Ljud",
+        "roles": [],
+        "ignored": [],
+        "presets": {**PRESETS_ON, "common_channel_ids": ["00000000-0000-0000-0000-000000000001"]},
+    }
+    res = await client.put(f"{_plan(job_id, list_id)}/config", json=body)
+    assert res.status_code == 422 and "not in this list" in res.text
+
+
+async def test_a_mics_own_baseline_is_sent_next_to_the_common_one_so_link_can_prefer_it(
+    client, sent
+):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="common", channel_id=ids[0])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"])
+    own = {**BLOB, "data": {"eq": {"generic": {"marker": "OWN"}}}}
+    await _capture(client, job_id, list_id, kind="baseline", channel_id=ids[1])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"], blob=own)
+    async with db_mod.SessionLocal() as db:
+        (table,) = await service.presets_payloads(db, UUID(utility["id"]))
+    assert table["common"]["blob"] == BLOB and table["baselines"] == {"2": own}
+
+
+async def test_a_common_baseline_under_another_scope_is_withheld_and_it_can_be_deleted(
+    client, sent
+):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="common", channel_id=ids[0])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"])
+    await _configure(client, job_id, list_id, utility["id"], presets={**PRESETS_ON, "scope": 16})
+    assert (await client.get(_plan(job_id, list_id))).json()["presets"]["common"]["stale"] is True
+    assert [p for k, p in sent if k == "ontime.presets"][-1]["common"] is None
+    base = _plan(job_id, list_id)
+    assert (await client.delete(f"{base}/presets/common")).status_code == 200
+    assert (await client.delete(f"{base}/presets/common")).status_code == 404
+    assert (await client.get(base)).json()["presets"]["common"] is None
+
+
+# --- Link's account of the last cue ---------------------------------------------------------
+
+
+async def test_the_last_cues_preset_report_is_kept_for_the_tab_and_bounded(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    report = {
+        "job_id": job_id,
+        "list_id": list_id,
+        "event_id": "s2",
+        "applied": [{"mic": 1, "person": "cia", "status": "adjusted", "junk": "dropped"}],
+        "restored": [{"mic": 2, "status": "ok"}],
+        "problems": [{"mic": 3, "person": "dan", "what": "x" * 500}]
+        + [{"mic": i} for i in range(80)],
+    }
+    async with db_mod.SessionLocal() as db:
+        row = await service.ingest_preset_report(db, UUID(utility["id"]), report)
+    assert row is not None
+    shown = (await client.get(_plan(job_id, list_id))).json()["presets"]["report"]
+    assert shown["title"] == "Two" and shown["event_id"] == "s2"
+    assert shown["applied"] == [{"mic": "1", "person": "cia", "status": "adjusted"}]  # no extras
+    assert len(shown["problems"]) == 50 and len(shown["problems"][0]["what"]) == 80
+
+
+async def test_a_preset_report_from_a_utility_the_plan_is_not_bound_to_is_ignored(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    other = (await client.post(f"{BASE}/sync/utilities", json={"name": "Other"})).json()
+    async with db_mod.SessionLocal() as db:
+        assert (
+            await service.ingest_preset_report(
+                db, UUID(other["id"]), {"job_id": job_id, "list_id": list_id, "event_id": "s1"}
+            )
+            is None
+        )
+    assert (await client.get(_plan(job_id, list_id))).json()["presets"]["report"] is None
