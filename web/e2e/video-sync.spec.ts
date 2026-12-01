@@ -40,11 +40,20 @@ test('video sync assignments, telemetry and approval prompts', async ({ page, re
     { headers, data: { role: 'switcher', system_standard: '1080p50' } },
   );
 
+  // Earlier failed runs leave utilities behind; a long pick list virtualises
+  // options and hides the one we just created.
+  const existing = await (await request.get(`${API_BASE}/api/v1/sync/utilities`, { headers })).json();
+  for (const item of existing) {
+    if (String(item.name).startsWith('Stagewire Link video') && item.id !== utility.id) {
+      await request.delete(`${API_BASE}/api/v1/sync/utilities/${item.id}`, { headers });
+    }
+  }
   await page.goto('/sync-utilities');
   await page.getByTestId('video-sync-card').waitFor();
 
   // Push video devices to a utility via the UI.
   await page.getByTestId('video-sync-utility').click();
+  await expect(page.getByRole('option', { name: utility.name })).toBeVisible({ timeout: 15000 });
   await page.getByRole('option', { name: utility.name }).click();
   await page.getByTestId('video-sync-job').click();
   await page.getByRole('option', { name: job.title }).click();
