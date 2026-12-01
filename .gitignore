@@ -50,5 +50,8 @@ stagewire-sync-settings.json
 stagewire-sync-snapshot.json
 stagewire-link-state.json
 
+# pytest sqlite databases (created while the API suite runs)
+api/test_stagewire.db*
+
 # Local agent workspace
 .claude/
