@@ -1,0 +1,348 @@
+"""Assign singers to microphones.
+
+The model, in plain words:
+
+* Every singer keeps **one** shared mic for the whole show; a mic may serve several singers as long
+  as they never sing in the same song (that is the hard constraint - a graph colouring).
+* **Permanent pins** (a name typed on a channel) are fixed and *exclusive*: the mic is never lent.
+* **Role mics** are tied to an Ontime field such as ``Pianist``: in a song, a soloist who is also
+  that song's pianist sings on the piano mic and needs no shared mic *for that song*. In any other
+  song they use their normal shared mic.
+* Among valid answers we prefer (soft costs): a gap between different people on the same mic,
+  keeping the previously accepted assignment, and using fewer mics.
+
+The search is an exact backtracking with branch-and-bound, capped by a node budget so a very large
+show degrades to "best found" (``exact=False``) instead of hanging the API.
+"""
+
+from __future__ import annotations
+
+import itertools
+from dataclasses import dataclass, field
+
+from app.domains.micplan.parsing import Song
+
+# Soft-cost weights. Changing a previously accepted mic is expensive on purpose: people rehearse
+# with "their" mic, so the planner only moves someone when a hard conflict forces it or the gain
+# clearly outweighs it. Adjacent songs on one mic leave no time to hand it over.
+COST_CHANGED_MIC = 20
+COST_ADJACENT = 10  # different people on the same mic in back-to-back songs
+COST_ONE_BETWEEN = 3  # ... with a single song in between
+COST_NEW_MIC = 1  # opening another mic: prefer fewer when nothing else differs
+
+NODE_BUDGET = 300_000
+
+
+@dataclass(frozen=True)
+class Mic:
+    id: str  # channel id
+    label: str  # the channel's source label (or "Mic <n>")
+
+
+@dataclass
+class Use:
+    """One singer on one mic in one song. ``via`` says why that mic."""
+
+    song_id: str
+    person: str
+    mic_id: str
+    via: str  # "shared" | "pin" | "role"
+
+
+@dataclass
+class PlanWarning:
+    kind: str  # mic_double_booked | tight_changeover | unassigned | search_budget
+    detail: dict
+
+
+@dataclass
+class Plan:
+    feasible: bool
+    assignments: dict[str, str] = field(default_factory=dict)  # person -> shared mic id
+    uses: list[Use] = field(default_factory=list)
+    needed_mics: int | None = None  # set when infeasible: how many shared mics would suffice
+    unassigned: list[str] = field(default_factory=list)
+    warnings: list[PlanWarning] = field(default_factory=list)
+    cost: int = 0
+    exact: bool = True  # False when the node budget ran out before the search finished
+
+
+def solve(
+    songs: list[Song],
+    mics: list[Mic],
+    *,
+    pins: dict[str, str] | None = None,
+    role_mics: dict[str, str] | None = None,
+    ignored: set[str] | None = None,
+    previous: dict[str, str] | None = None,
+    node_budget: int = NODE_BUDGET,
+) -> Plan:
+    """Build a plan. ``pins`` maps person key -> mic id, ``role_mics`` role field -> mic id.
+
+    Pinned and role mics need not be in ``mics`` (a pinned channel counts even when it is not
+    ticked) but are always removed from the shared pool.
+    """
+    pins = pins or {}
+    role_mics = role_mics or {}
+    ignored = ignored or set()
+    previous = previous or {}
+
+    uses: list[Use] = []
+    warnings: list[PlanWarning] = []
+    # person -> positions of the songs where they still need a *shared* mic.
+    need: dict[str, set[int]] = {}
+    # Songs' co-singers that need shared mics - the hard conflict edges.
+    cliques: list[list[str]] = []
+
+    for song in songs:
+        shared_here: list[str] = []
+        role_taken: dict[str, str] = {}  # role mic id -> person already on it this song
+        for person in song.soloists:
+            if person in ignored:
+                continue
+            if person in pins:
+                uses.append(Use(song.event_id, person, pins[person], "pin"))
+                continue
+            role_mic = _role_mic_for(person, song, role_mics)
+            if role_mic is not None and role_mic not in role_taken:
+                role_taken[role_mic] = person
+                uses.append(Use(song.event_id, person, role_mic, "role"))
+                continue
+            # Either not on a role, or the role mic is already taken this song (two people
+            # at one piano): fall back to a shared mic; the double booking is not silent.
+            if role_mic is not None:
+                warnings.append(
+                    PlanWarning(
+                        "mic_double_booked",
+                        {"song_id": song.event_id, "mic_id": role_mic, "persons": [person]},
+                    )
+                )
+            need.setdefault(person, set()).add(song.position)
+            shared_here.append(person)
+        if len(shared_here) > 1:
+            cliques.append(shared_here)
+
+    warnings.extend(_double_booked(uses))
+
+    pooled_out = set(pins.values()) | set(role_mics.values())
+    pool = [mic for mic in mics if mic.id not in pooled_out]
+    people = list(need)
+    adjacency: dict[str, set[str]] = {person: set() for person in people}
+    for group in cliques:
+        for a, b in itertools.combinations(group, 2):
+            adjacency[a].add(b)
+            adjacency[b].add(a)
+
+    assignment, cost, exact = _search(
+        people, adjacency, need, [m.id for m in pool], previous, node_budget
+    )
+    if assignment is None:
+        return _infeasible(
+            songs, uses, warnings, people, adjacency, need, pool, previous, exact=exact
+        )
+
+    for song in songs:
+        for person in song.soloists:
+            if person in assignment and song.position in need.get(person, ()):
+                uses.append(Use(song.event_id, person, assignment[person], "shared"))
+    plan = Plan(
+        feasible=True,
+        assignments=assignment,
+        uses=uses,
+        warnings=warnings,
+        cost=cost,
+        exact=exact,
+    )
+    if not exact:
+        plan.warnings.append(PlanWarning("search_budget", {}))
+    plan.warnings.extend(_tight_changeovers(songs, uses))
+    return plan
+
+
+def _role_mic_for(person: str, song: Song, role_mics: dict[str, str]) -> str | None:
+    """The role mic this person plays at in this song (first matching role), if any."""
+    for role, mic_id in role_mics.items():
+        if person in song.roles.get(role, ()):
+            return mic_id
+    return None
+
+
+def _double_booked(uses: list[Use]) -> list[PlanWarning]:
+    """Two people on one pinned / role mic in the same song cannot both sing into it."""
+    seen: dict[tuple[str, str], list[str]] = {}
+    for use in uses:
+        seen.setdefault((use.song_id, use.mic_id), []).append(use.person)
+    return [
+        PlanWarning("mic_double_booked", {"song_id": song, "mic_id": mic, "persons": persons})
+        for (song, mic), persons in seen.items()
+        if len(persons) > 1
+    ]
+
+
+def _tight_changeovers(songs: list[Song], uses: list[Use]) -> list[PlanWarning]:
+    """Report back-to-back hand-overs on one mic (informational; they are only a soft cost)."""
+    position = {song.event_id: song.position for song in songs}
+    by_mic: dict[str, list[tuple[int, str]]] = {}
+    for use in uses:
+        by_mic.setdefault(use.mic_id, []).append((position[use.song_id], use.person))
+    out: list[PlanWarning] = []
+    for mic_id, entries in by_mic.items():
+        entries.sort()
+        for (pos_a, who_a), (pos_b, who_b) in itertools.pairwise(entries):
+            if who_a != who_b and pos_b - pos_a <= 1:
+                out.append(
+                    PlanWarning(
+                        "tight_changeover",
+                        {"mic_id": mic_id, "from": who_a, "to": who_b, "position": pos_b},
+                    )
+                )
+    return out
+
+
+def _gap_cost(a: set[int], b: set[int]) -> int:
+    """Soft cost of two people sharing a mic, from how close their songs get."""
+    closest = min(abs(i - j) for i in a for j in b)
+    if closest == 1:
+        return COST_ADJACENT
+    if closest == 2:
+        return COST_ONE_BETWEEN
+    return 0
+
+
+def _search(
+    people: list[str],
+    adjacency: dict[str, set[str]],
+    need: dict[str, set[int]],
+    pool: list[str],
+    previous: dict[str, str],
+    node_budget: int,
+) -> tuple[dict[str, str] | None, int, bool]:
+    """Exact DFS + branch-and-bound. Returns ``(assignment | None, cost, exact)``."""
+    if not people:
+        return {}, 0, True
+    if not pool:
+        return None, 0, True
+
+    # People with a remembered mic go first so they get it back before anyone else could take it;
+    # then the most constrained (highest degree, most songs) - the classic DSATUR-style order that
+    # makes dead ends show up early.
+    ordered = sorted(
+        people,
+        key=lambda p: (p not in previous, -len(adjacency[p]), -len(need[p]), p),
+    )
+    pair_cost: dict[tuple[str, str], int] = {}
+
+    def pair(a: str, b: str) -> int:
+        key = (a, b) if a < b else (b, a)
+        if key not in pair_cost:
+            pair_cost[key] = _gap_cost(need[a], need[b])
+        return pair_cost[key]
+
+    best: dict[str, str] | None = None
+    best_cost = 10**9
+    nodes = 0
+    exhausted = False
+    assigned: dict[str, str] = {}
+    members: dict[str, list[str]] = {mic: [] for mic in pool}
+
+    def go(index: int, cost: int) -> None:
+        nonlocal best, best_cost, nodes, exhausted
+        if exhausted or cost >= best_cost:
+            return
+        if index == len(ordered):
+            best, best_cost = dict(assigned), cost
+            return
+        nodes += 1
+        if nodes > node_budget:
+            exhausted = True
+            return
+        person = ordered[index]
+        options: list[tuple[int, int, str]] = []
+        first_unused_seen = False
+        for rank, mic in enumerate(pool):
+            holders = members[mic]
+            if any(other in adjacency[person] for other in holders):
+                continue  # a co-singer already holds this mic: hard conflict
+            if not holders:
+                # Unused mics are interchangeable unless a remembered mic says otherwise, so try
+                # only the first unused one (plus the person's own previous mic) - this prunes
+                # the symmetric branches that would otherwise explode the search.
+                if first_unused_seen and previous.get(person) != mic:
+                    continue
+                first_unused_seen = True
+            step = sum(pair(person, other) for other in holders)
+            if not holders:
+                step += COST_NEW_MIC
+            if person in previous and previous[person] != mic:
+                step += COST_CHANGED_MIC
+            options.append((step, rank, mic))
+        options.sort()
+        for step, _rank, mic in options:
+            assigned[person] = mic
+            members[mic].append(person)
+            go(index + 1, cost + step)
+            members[mic].pop()
+            del assigned[person]
+            if exhausted:
+                return
+
+    go(0, 0)
+    if best is None:
+        # Proven infeasible when the search finished; otherwise merely "none found in budget".
+        return None, 0, not exhausted
+    return best, best_cost, not exhausted
+
+
+def _infeasible(
+    songs: list[Song],
+    uses: list[Use],
+    warnings: list[PlanWarning],
+    people: list[str],
+    adjacency: dict[str, set[str]],
+    need: dict[str, set[int]],
+    pool: list[Mic],
+    previous: dict[str, str],
+    *,
+    exact: bool,
+) -> Plan:
+    """No full assignment fits the ticked mics: say how many would, and assign who we can."""
+    # Smallest number of shared mics that works (ignoring costs), found by growing the pool.
+    needed: int | None = None
+    synthetic = [mic.id for mic in pool]
+    for extra in range(1, len(people) + 1):
+        synthetic = [mic.id for mic in pool] + [f"__extra{n}" for n in range(extra)]
+        found, _cost, _ex = _search(people, adjacency, need, synthetic, {}, 50_000)
+        if found is not None:
+            needed = len(pool) + extra
+            break
+
+    # Greedy partial plan so the UI can still show what *would* work and who is left over.
+    assignment: dict[str, str] = {}
+    unassigned: list[str] = []
+    members: dict[str, list[str]] = {mic.id: [] for mic in pool}
+    for person in sorted(people, key=lambda p: (-len(adjacency[p]), p)):
+        for mic in pool:
+            if all(other not in adjacency[person] for other in members[mic.id]):
+                assignment[person] = mic.id
+                members[mic.id].append(person)
+                break
+        else:
+            unassigned.append(person)
+    if exact:
+        # Only a *proven* shortfall is reported as one; a spent budget is its own warning.
+        warnings.append(PlanWarning("unassigned", {"persons": unassigned, "needed_mics": needed}))
+    else:
+        warnings.append(PlanWarning("search_budget", {}))
+    for song in songs:
+        for person in song.soloists:
+            if person in assignment and song.position in need.get(person, ()):
+                uses.append(Use(song.event_id, person, assignment[person], "shared"))
+    return Plan(
+        feasible=False,
+        assignments=assignment,
+        uses=uses,
+        needed_mics=needed,
+        unassigned=unassigned,
+        warnings=warnings,
+        exact=exact,
+    )
