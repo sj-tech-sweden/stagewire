@@ -563,6 +563,106 @@ async def test_link_gets_its_watches_on_connect_and_reports_a_rundown_over_the_s
     assert all(not c["plan_names"] for c in state["channels"])
 
 
+async def test_a_write_result_over_a_long_lived_socket_still_matches_an_accept_made_over_rest(
+    client,
+):
+    # Regression: the utility socket's DB session lives as long as the socket, so rows it loaded
+    # for the rundown message were stale by the time the write result arrived (the accept ran in
+    # another session). The result was then dropped and the tab stayed on "waiting for Link".
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+
+    with TestClient(app) as test_client:
+        with test_client.websocket_connect(
+            f"/api/v1/ws/sync-utilities?token={utility['token']}"
+        ) as ws:
+            ws.send_json(
+                {"type": "ontime.rundown", "payload": _rundown_payload(job_id, list_id, SHOW)}
+            )
+            for _ in range(40):
+                proposal = await _proposal(client, job_id, list_id)
+                if proposal:
+                    break
+                time.sleep(0.05)
+            assert proposal is not None
+
+            # The accept goes over REST (a different session); Link is told to write.
+            res = await client.post(
+                f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
+            )
+            assert res.status_code == 200, res.text
+            write = None
+            for _ in range(20):
+                message = ws.receive_json()
+                if message["type"] == "ontime.write":
+                    write = message["payload"]
+                    break
+            assert write is not None
+
+            ws.send_json(
+                {
+                    "type": "ontime.write.result",
+                    "payload": {
+                        "request_id": write["request_id"],
+                        "job_id": job_id,
+                        "list_id": list_id,
+                        "ok": True,
+                        "results": [
+                            {"event_id": w["event_id"], "status": "written"}
+                            for w in write["writes"]
+                        ],
+                    },
+                }
+            )
+            for _ in range(40):
+                state = (await client.get(_plan(job_id, list_id))).json()
+                if state["last_write"]["status"] == "done":
+                    break
+                time.sleep(0.05)
+    assert state["last_write"]["status"] == "done"
+
+
+async def test_a_rundown_over_a_long_lived_socket_uses_the_current_config(client):
+    # Same staleness, config side: the plan was configured (and fetched once) over the socket,
+    # then the user renamed a field over REST. The next rundown must be parsed with the new name.
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    other_fields = {**CUSTOM_FIELDS, "Vokal": {"type": "text", "label": "Vokal"}}
+    renamed_show = [
+        {
+            "id": "s1",
+            "type": "event",
+            "title": "One",
+            "cue": "1",
+            "custom": {"Vokal": "Eva", "Solist": "Anna"},
+        }
+    ]
+
+    with TestClient(app) as test_client:
+        with test_client.websocket_connect(
+            f"/api/v1/ws/sync-utilities?token={utility['token']}"
+        ) as ws:
+            ws.send_json(
+                {"type": "ontime.rundown", "payload": _rundown_payload(job_id, list_id, SHOW)}
+            )
+            for _ in range(40):
+                state = (await client.get(_plan(job_id, list_id))).json()
+                if state["snapshot"]["song_count"]:
+                    break
+                time.sleep(0.05)
+
+            await _configure(client, job_id, list_id, utility["id"], solist_field="Vokal")
+            payload = _rundown_payload(job_id, list_id, renamed_show)
+            payload["custom_fields"] = other_fields
+            ws.send_json({"type": "ontime.rundown", "payload": payload})
+            for _ in range(40):
+                state = (await client.get(_plan(job_id, list_id))).json()
+                if [p["key"] for p in state["people"]] == ["eva"]:
+                    break
+                time.sleep(0.05)
+    assert [p["key"] for p in state["people"]] == ["eva"]
+
+
 async def test_every_mutation_publishes_an_ids_only_micplan_event(client, monkeypatch, sent):
     # The job room also reaches read-only crew sockets, so the realtime event must carry ids
     # only: the plan (singers, mics, songs) is served by the authenticated GET, never broadcast.

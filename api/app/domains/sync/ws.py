@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from jwt import PyJWTError as JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import db as db_mod
 from app.core.db import get_db
 from app.domains.audio.ws import SENDER_ID, realtime_bus
 from app.domains.audio.ws import manager as job_manager
@@ -454,11 +455,19 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
             elif event_type == "ontime.rundown":
                 # A rundown (or an error) Link read from Ontime: store it and recompute the
                 # pending proposal. Nothing is written to the channel list or back to Ontime.
-                changed = await micplan_service.ingest_rundown(db, UUID(utility_id), payload)
+                # A fresh session per message, not this socket's long-lived ``db``: that session
+                # keeps every row it ever loaded in its identity map, so after the user edits
+                # the plan or a channel over REST it would still see the old values (a write
+                # result would not match its request, a recompute would use stale names).
+                async with db_mod.SessionLocal() as fresh:
+                    changed = await micplan_service.ingest_rundown(fresh, UUID(utility_id), payload)
                 if changed is not None:
                     await micplan_service.publish_changed(changed)
             elif event_type == "ontime.write.result":
-                changed = await micplan_service.ingest_write_result(db, UUID(utility_id), payload)
+                async with db_mod.SessionLocal() as fresh:
+                    changed = await micplan_service.ingest_write_result(
+                        fresh, UUID(utility_id), payload
+                    )
                 if changed is not None:
                     await micplan_service.publish_changed(changed)
             elif event_type == "sync.pong":
