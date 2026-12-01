@@ -19,6 +19,8 @@ class MicPlanConfigUpdate(BaseModel):
     roles: list[RoleMapping] = Field(default_factory=list, max_length=12)
     # Names that take no mic (placeholders such as "X"); compared by trimmed, case-folded text.
     ignored: list[str] = Field(default_factory=list, max_length=200)
+    # Per-list switch for live per-song mic names on the console (see micplan/live.py).
+    live_names: bool = True
 
 
 class ProposalDecision(BaseModel):

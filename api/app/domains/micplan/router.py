@@ -54,6 +54,13 @@ async def _push_watches(db: AsyncSession, *utility_ids: UUID | None) -> None:
         await _send(utility_id, "ontime.watch", await service.watch_payload(db, utility_id))
 
 
+async def _push_live(db: AsyncSession, *utility_ids: UUID | None) -> None:
+    """Send Link the current live-name tables (it caches them and works offline from them)."""
+    for utility_id in {u for u in utility_ids if u is not None}:
+        for payload in await service.live_payloads(db, utility_id):
+            await _send(utility_id, "ontime.live", payload)
+
+
 @router.get("")
 async def get_plan(job_id: UUID, list_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
     if await db.get(ProductionJob, job_id) is None:
@@ -96,6 +103,7 @@ async def put_config(
         ],
         # Stored as keys so matching never depends on how a name was typed.
         "ignored": sorted({person_key(n) for n in payload.ignored if person_key(n)}),
+        "live_names": payload.live_names,
     }
     # The stored rundown was parsed with the old field names, so a change of those (or of the
     # utility / rundown) invalidates it: clear it and refetch rather than trust stale keys.
@@ -121,6 +129,7 @@ async def put_config(
     # Link starts watching (and sends the rundown on its first pass); the old utility, if the
     # plan moved, is told to stop.
     await _push_watches(db, payload.utility_id, old_utility)
+    await _push_live(db, payload.utility_id, old_utility)
     if reparse and row.utility_id is not None:
         # Link only resends a rundown when its *revision* moves, and nothing changed in Ontime, so
         # the watch alone would leave the cleared plan empty until the show is edited. Ask now.
@@ -175,6 +184,8 @@ async def accept(
 ) -> dict:
     row = await _row(db, job_id, list_id)
     row, write_request = await service.accept(db, row, payload.proposal_id)
+    # The accepted assignment is what live names follow, so Link needs the new table now.
+    await _push_live(db, row.utility_id)
     if write_request is not None:
         connected = await _send(row.utility_id, "ontime.write", write_request)
         if not connected:

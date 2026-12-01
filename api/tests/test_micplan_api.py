@@ -1051,3 +1051,189 @@ async def test_every_mutation_publishes_an_ids_only_micplan_event(client, monkey
     for payload in micplan_events:
         assert set(payload) == {"list_id", "updated_at"}
         assert payload["list_id"] == list_id
+
+
+# --- live names ----------------------------------------------------------------------------
+
+
+async def _accepted(client, sent, **configure):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"], **configure)
+    await _ingest(utility["id"], job_id, list_id)
+    proposal = await _proposal(client, job_id, list_id)
+    res = await client.post(
+        f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
+    )
+    assert res.status_code == 200, res.text
+    return job_id, list_id, utility, res.json()
+
+
+async def test_accepting_sends_link_the_per_song_live_names_table(client, sent):
+    job_id, list_id, utility, state = await _accepted(client, sent)
+    live = [p for k, p in sent if k == "ontime.live"][-1]
+    assert live["enabled"] is True and live["list_id"] == list_id
+    # Anna, Bo, Cia, Dan: every song of the show has exactly its singers named on channel numbers
+    by_song = {s: {e["name"] for e in entries} for s, entries in live["songs"].items()}
+    assert by_song == {"s1": {"Anna", "Bo"}, "s2": {"Bo", "Cia"}, "s3": {"Dan"}}
+    numbers = {e["channel_number"] for entries in live["songs"].values() for e in entries}
+    assert numbers <= {1, 2}
+    # the table is the *accepted* plan: it matches what the channels now say
+    on_channel = {c["number"]: c["plan_names"] for c in state["channels"]}
+    for entries in live["songs"].values():
+        for entry in entries:
+            assert entry["name"] in on_channel[entry["channel_number"]]
+
+
+async def test_a_pending_suggestion_never_renames_a_strip(client, sent):
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    assert await _proposal(client, job_id, list_id)  # a proposal exists, nothing accepted
+    async with db_mod.SessionLocal() as db:
+        (payload,) = await service.live_payloads(db, UUID(utility["id"]))
+    assert payload["enabled"] is False and payload["songs"] == {}
+
+
+async def test_live_names_can_be_switched_off_per_list(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    await _configure(client, job_id, list_id, utility["id"], live_names=False)
+    live = [p for k, p in sent if k == "ontime.live"][-1]
+    assert live["enabled"] is False and live["songs"] == {}
+    assert (await client.get(_plan(job_id, list_id))).json()["config"]["live_names"] is False
+
+
+async def test_link_gets_the_live_table_when_it_connects(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    with TestClient(app) as test_client:
+        with test_client.websocket_connect(
+            f"/api/v1/ws/sync-utilities?token={utility['token']}"
+        ) as ws:
+            live = None
+            for _ in range(12):
+                message = ws.receive_json()
+                if message["type"] == "ontime.live":
+                    live = message
+                    break
+    assert live is not None and live["utility_only"] is True
+    assert live["payload"]["enabled"] is True and "s1" in live["payload"]["songs"]
+
+
+async def test_link_reports_the_running_song_for_the_tab(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    now = {"job_id": job_id, "list_id": list_id, "event_id": "s2"}
+    async with db_mod.SessionLocal() as db:
+        row = await service.ingest_now(db, UUID(utility["id"]), now)
+    assert row is not None
+    live = (await client.get(_plan(job_id, list_id))).json()["live"]
+    assert live["event_id"] == "s2" and live["title"] == "Two" and live["in_plan"] is True
+    # who is on each mic right now, exactly what Link puts on the console (Bo and Cia sing song 2)
+    assert sorted(m["name"] for m in live["mics"]) == ["Bo", "Cia"]
+    assert all(m["label"].startswith("Mic ") and m["channel_id"] for m in live["mics"])
+    # the same song again changes nothing (no republish storm from a 1 s poll)
+    async with db_mod.SessionLocal() as db:
+        assert await service.ingest_now(db, UUID(utility["id"]), now) is None
+    # a stopped show clears it; a song that is not in the rundown is reported as such
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_now(db, UUID(utility["id"]), {**now, "event_id": None})
+    stopped = (await client.get(_plan(job_id, list_id))).json()["live"]
+    assert stopped["event_id"] is None and stopped["mics"] == []
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_now(db, UUID(utility["id"]), {**now, "event_id": "zzz"})
+    assert (await client.get(_plan(job_id, list_id))).json()["live"]["in_plan"] is False
+
+
+async def test_a_utility_cannot_report_the_running_song_of_a_plan_it_is_not_bound_to(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    other = (await client.post(f"{BASE}/sync/utilities", json={"name": "Other"})).json()
+    async with db_mod.SessionLocal() as db:
+        assert (
+            await service.ingest_now(
+                db, UUID(other["id"]), {"job_id": job_id, "list_id": list_id, "event_id": "s1"}
+            )
+            is None
+        )
+
+
+async def test_a_utility_is_outdated_until_its_hello_reports_the_latest_protocol(client):
+    from app.domains.sync import service as sync_service
+    from app.domains.sync.models import SyncUtility
+    from app.domains.sync.schemas import LATEST_LINK_PROTOCOL
+
+    utility = (await client.post(f"{BASE}/sync/utilities", json={"name": "Venue Link"})).json()
+    assert utility["outdated"] is False  # never connected: unknown, not outdated
+
+    async def hello(capabilities):
+        async with db_mod.SessionLocal() as db:
+            row = await db.get(SyncUtility, UUID(utility["id"]))
+            await sync_service.record_hello(db, row, {"capabilities": capabilities})
+        listed = (await client.get(f"{BASE}/sync/utilities")).json()
+        return next(u for u in listed if u["id"] == utility["id"])["outdated"]
+
+    assert await hello({"write": ["name"], "ontime": True}) is True  # an older build: no protocol
+    assert await hello({"protocol": LATEST_LINK_PROTOCOL - 1}) is True
+    assert await hello({"protocol": LATEST_LINK_PROTOCOL}) is False
+
+
+# --- crew link: next mic switch ------------------------------------------------------------
+
+
+async def _share_token(client, job_id):
+    res = await client.post(f"{BASE}/jobs/{job_id}/share")
+    assert res.status_code == 200, res.text
+    return res.json()["token"]
+
+
+async def test_the_crew_link_gets_only_the_running_and_next_songs_mic_changes(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    token = await _share_token(client, job_id)
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_now(
+            db, UUID(utility["id"]), {"job_id": job_id, "list_id": list_id, "event_id": "s1"}
+        )
+    # a crew member has only the token: a fresh client with no login
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+        res = await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
+    assert res.status_code == 200, res.text
+    (entry,) = res.json()["lists"]
+    assert entry["now"]["title"] == "One" and entry["next"]["title"] == "Two"
+    # Anna's mic passes to Cia in song two; Bo keeps his
+    assert [(c["from"], c["to"]) for c in entry["changes"]] == [("Anna", "Cia")]
+    # nothing beyond the running and next song leaves the server (Dan only sings song three)
+    assert "Dan" not in res.text and "Three" not in res.text
+
+
+async def test_the_crew_mic_switch_needs_a_share_token_for_that_job(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    other_job = (await client.post(f"{BASE}/jobs", json={"title": "Other"})).json()["id"]
+    wrong = await _share_token(client, other_job)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+        assert (await crew.get(f"{BASE}/jobs/{job_id}/mic-switch")).status_code == 422
+        for token in ("garbage", wrong):
+            res = await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
+            assert res.status_code == 401
+
+
+async def test_the_crew_mic_switch_is_empty_without_an_accepted_plan_or_with_live_names_off(
+    client, sent
+):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    token = await _share_token(client, job_id)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+        res = await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
+        assert res.json() == {"lists": []}  # a suggestion nobody accepted is not shown to crew
+        proposal = await _proposal(client, job_id, list_id)
+        await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+        assert (
+            len(
+                (
+                    await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
+                ).json()["lists"]
+            )
+            == 1
+        )
+        await _configure(client, job_id, list_id, utility["id"], live_names=False)
+        assert (
+            await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
+        ).json() == {"lists": []}

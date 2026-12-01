@@ -133,3 +133,50 @@ song edited in Ontime since, so it can never overwrite a later edit.
 **only**. The job room also reaches read-only crew sockets, so the plan itself (singers, mics, songs)
 is served only by the authenticated `GET`; clients re-read on the event. Channel changes made by
 accept go out as the normal `graph.device.upsert`.
+
+
+## Live mic names (local-first)
+
+While Ontime runs a song, Link names each mic after the person on it and puts the channel's own
+name back when the mic is idle. **Link does this on its own**: it reads the running song from
+Ontime (`GET /api/poll` → `eventNow.id`, polled every `ontime_now_poll_seconds`, default 1, on the
+LAN) and writes names to Mixing Station, so a show keeps working when the venue loses internet.
+
+```
+Stagewire ──ontime.live (per-song table)──▶ Link ──cache on disk──┐
+                                             │  ◀── restart, no internet ──┘
+Ontime /api/poll ─▶ running song id ─▶ effective names ─▶ Mixing Station (changed strips only)
+                                             └─ ontime.now (best effort) ─▶ Stagewire "Now playing"
+```
+
+- **The table** (`ontime.live`, `micplan/live.py`): `{job_id, list_id, enabled, rundown_id,
+  songs: {event_id: [{channel_number, name}]}}`. Built from the *accepted* assignment only, so a
+  pending suggestion never renames a strip. Precedence per song mirrors the solver: pin, then role
+  mic (only for a soloist who plays in that song; a pianist who never sings is not named), then the
+  accepted shared mic; two people on one mic show as
+  `Anna / Bo`. It is pushed on connect, on `sync.refresh` (a channel edit can move a mic), on accept,
+  on a config save and when the songs change. `enabled` is false until a plan is accepted and while
+  the per-list switch `config.live_names` (default on) is off.
+- **Link** (`live_names.py`, `engine.py`): the channel snapshot and the tables are cached in
+  `stagewire-link-state.json` (`STAGEWIRE_LINK_STATE`), so a restart without Stagewire still works.
+  Only the strips the plan names (plus any it renamed before, so they can be restored) are touched,
+  and only those whose console name differs, through a light writer (not a full `apply()`). Defaults
+  are the channel-list names from the snapshot. A full apply keeps the live names (`desired` is
+  overlaid), so a re-sync never flashes the defaults.
+- **Edge cases**: Ontime unreachable keeps the current names (unreachable is not "stopped"); nothing
+  running restores defaults; a song not in the plan shows defaults; a console that is off is retried
+  every 5 s; a plan no longer watched is dropped and its strips restored; a read-only console
+  (`write_blocked`) is not hammered.
+- **Names the console accepts** (`console_names.py`): Mixing Station validates names per console and
+  reports it in the parameter definition (the user's GLD: `ASCII text`, `Max length 8`). Every name
+  Link writes (live names, the full sync, bus/DCA/FX strips) is first transliterated (å→a, ö→o) and
+  cut to that limit, so "Björn" → "Bjorn" and "Voc Drums" → "Voc Drum". A name the console still
+  refuses is logged once and skipped, never retried in a loop.
+- **Out-of-date Link**: Link reports `protocol` (`LINK_PROTOCOL`) in `sync.hello`; Stagewire compares
+  it with `LATEST_LINK_PROTOCOL` (`sync/schemas.py`) and marks the utility `outdated` (a badge on the
+  Sync utilities page, a banner on the Mic plan tab). A utility that never connected is "unknown",
+  not outdated. Bump both constants together when Link gains something Stagewire relies on.
+- **Display only**: `ontime.now` → `mic_plans.live` → `GET` `live` (song title plus `mics`: who is on each mic right now, from the same
+  table Link follows) and the tab's "Now playing" line and mic chips,
+  refreshed through the existing `micplan.upsert` (ids only). Nothing reads it to drive the console.
+- **Presets per person** (later) will reuse this loop: same "running song changed" trigger.

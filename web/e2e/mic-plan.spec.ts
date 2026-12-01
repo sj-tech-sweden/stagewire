@@ -45,12 +45,16 @@ class FakeLink {
   // pushes the new rundown to whatever it was asked to watch.
   soloists: Record<string, string> = {};
   watches: Array<{ job_id: string; list_id: string }> = [];
+  // Every per-song live-name table Stagewire pushed (Link caches these and applies them itself).
+  lives: Array<{ list_id: string; enabled: boolean; songs: Record<string, Array<{ channel_number: number; name: string }>> }> = [];
 
   // `capabilities` is what Link advertises in its hello: an older build has no "ontime" flag.
   // `silent` plays a Link that is connected but never answers an ontime request.
   constructor(
     private url: string,
-    private opts: { capabilities?: object; silent?: boolean } = { capabilities: { ontime: true } },
+    private opts: { capabilities?: object; silent?: boolean } = {
+      capabilities: { ontime: true, protocol: 2 },
+    },
   ) {}
 
   connect(): Promise<void> {
@@ -113,6 +117,8 @@ class FakeLink {
       // The first pass after a watch always delivers the rundown, like Link's poll loop.
       this.watches = p.watches;
       for (const watch of p.watches) this.send('ontime.rundown', this.rundown(watch));
+    } else if (message.type === 'ontime.live') {
+      this.lives.push(p);
     } else if (message.type === 'ontime.fetch') {
       this.send('ontime.rundown', this.rundown(p));
     } else if (message.type === 'ontime.write') {
@@ -133,6 +139,13 @@ class FakeLink {
         ok: true,
         results,
       });
+    }
+  }
+
+  // Link saw Ontime start (or stop, with null) a song and tells Stagewire, for the tab's label.
+  nowPlaying(eventId: string | null) {
+    for (const watch of this.watches) {
+      this.send('ontime.now', { job_id: watch.job_id, list_id: watch.list_id, event_id: eventId });
     }
   }
 
@@ -672,6 +685,140 @@ test('a rundown that did not really change raises no alarm', async ({ page, requ
     await expect(page.getByTestId('micplan-rundown-changed')).toHaveCount(0);
     await expect(page.getByTestId('micplan-tab-badge')).toHaveCount(0);
     await expect(page.getByText('The Ontime rundown changed.')).toHaveCount(0);
+  } finally {
+    link.close();
+  }
+});
+
+
+test('live mic names: accepting sends Link the per-song table and the tab shows what is playing', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+
+    // Nothing accepted yet: a suggestion alone must never rename a strip.
+    expect(link.lives.at(-1)?.enabled).toBe(false);
+
+    await page.getByTestId('micplan-suggest').click();
+    await page.getByTestId('micplan-accept').click();
+    await expect(page.getByTestId('micplan-write-status')).toContainText('Done');
+
+    // The accepted plan reached Link as a table of song -> channel number -> name.
+    await expect.poll(() => link.lives.at(-1)?.enabled).toBe(true);
+    const table = link.lives.at(-1)!.songs;
+    expect(table.s1.map((e) => e.name).sort()).toEqual(['Anna', 'Bo']);
+    expect(table.s3.map((e) => e.name)).toEqual(['Dan']);
+
+    // Link reports what Ontime is running; the tab says so for everyone viewing the plan.
+    link.nowPlaying('s2');
+    await expect(page.getByTestId('micplan-live')).toContainText('Now playing: Song Two');
+    // ...and who is on each mic right now (Bo and Cia sing song two; Anna and Dan are idle).
+    const chips = page.getByTestId('micplan-live-mics');
+    await expect(chips).toContainText('Bo');
+    await expect(chips).toContainText('Cia');
+    await expect(chips).not.toContainText('Anna');
+    link.nowPlaying('not-in-the-plan');
+    await expect(page.getByTestId('micplan-live')).toContainText('not in this plan');
+    link.nowPlaying(null);
+    await expect(page.getByTestId('micplan-live')).toContainText('Nothing is running');
+    await expect(page.getByTestId('micplan-live-mics')).toHaveCount(0);
+
+    // The kill switch saves at once and Link is told to stop naming strips.
+    await page.getByTestId('micplan-live-names').click();
+    await expect.poll(() => link.lives.at(-1)?.enabled).toBe(false);
+    expect(Object.keys(link.lives.at(-1)!.songs)).toHaveLength(0);
+    await expect(page.getByTestId('micplan-live')).toHaveCount(0);
+  } finally {
+    link.close();
+  }
+});
+
+test('an out-of-date Link is flagged on the utilities page and in the mic plan tab', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  // An older build: it supports Ontime but reports no protocol number.
+  const link = new FakeLink(wsUrl(utility.token), { capabilities: { ontime: true } });
+  await link.connect();
+  try {
+    await page.goto('/sync-utilities');
+    await expect(page.getByTestId(`sync-utility-outdated-${utility.id}`)).toBeVisible();
+    await openMicPlan(page, jobId);
+    await chooseUtility(page, utility.name);
+    await expect(page.getByTestId('micplan-utility-old')).toBeVisible();
+  } finally {
+    link.close();
+  }
+  // A current Link carries no badge.
+  const current = await post(request, headers, '/sync/utilities', { name: `Fresh Link ${Date.now()}` });
+  const fresh = new FakeLink(wsUrl(current.token));
+  await fresh.connect();
+  try {
+    await page.goto('/sync-utilities');
+    await expect(page.getByTestId(`sync-utility-${current.id}`)).toBeVisible();
+    await expect(page.getByTestId(`sync-utility-outdated-${current.id}`)).toHaveCount(0);
+  } finally {
+    fresh.close();
+  }
+});
+
+test('the crew link shows the next mic switch and follows the running song live', async ({
+  page,
+  browser,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    await page.getByTestId('micplan-suggest').click();
+    await page.getByTestId('micplan-accept').click();
+    await expect(page.getByTestId('micplan-write-status')).toContainText('Done');
+    link.nowPlaying('s1');
+    await expect(page.getByTestId('micplan-live')).toContainText('Now playing: Song One');
+
+    // A crew member holds only the share link: no session, a phone-sized screen.
+    const share = await request.post(`${API_BASE}/api/v1/jobs/${jobId}/share`, { headers });
+    const { token } = await share.json();
+    const crew = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();
+    await crew.goto(`/jobs/${jobId}/view?token=${token}`);
+    const card = crew.locator('[data-testid^="share-mic-switch-"]').first();
+    await expect(card).toContainText('Now: Song One');
+    await expect(card).toContainText('Next: Song Two');
+    // Anna's mic passes to Cia; Bo keeps his, so only one mic is listed.
+    await expect(card).toContainText('Cia');
+    await expect(card.locator('[data-testid^="share-mic-change-"]')).toHaveCount(1);
+    // Only the running and next song are served: Dan only sings song three.
+    await expect(card).not.toContainText('Dan');
+
+    // The next song starts: the crew card follows without a reload.
+    link.nowPlaying('s2');
+    await expect(card).toContainText('Next: Song Three');
+    await expect(card).toContainText('Dan');
+    await crew.context().close();
   } finally {
     link.close();
   }

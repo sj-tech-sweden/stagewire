@@ -556,6 +556,9 @@ export default {
     },
     share: {
       title: "Crew view",
+      micNow: "Now: {title}",
+      micNext: "Next: {title}",
+      micNoChange: "No mic changes",
       readOnly: "Read-only · day-of-show reference",
       nothingHere: "Nothing here yet",
       tabSound: "Sound",
@@ -2576,6 +2579,12 @@ export default {
   micplan: {
     title: "Mic plan from the Ontime rundown",
     hint: "Reads who sings solo in each song from Ontime and suggests one microphone per person. Nothing is changed in this channel list or in Ontime until you accept a suggestion.",
+    liveNames: "Show who is on each mic live on the console",
+    liveNamesHint: "While Ontime runs a song, Link names each mic after the person using it, and puts the channel's own name back when the mic is idle. Needs an accepted plan. Link does this itself, so it keeps working if the internet drops.",
+    nowPlaying: "Now playing: {title}",
+    nowPlayingUnknown: "Ontime is running a song that is not in this plan. Mics show their normal names.",
+    nowIdle: "Nothing is running in Ontime. Mics show their normal names.",
+    utilityOld: "This Link utility is out of date. Update and restart Link to the latest version; until then live mic names and other newer features will not work.",
     connection: "Ontime connection",
     noUtility: "No Link utility has the Ontime integration enabled. Turn it on in the utility's settings (Sync utilities).",
     utility: "Link utility",
@@ -2651,6 +2660,8 @@ export default {
     title: "Link utilities",
     subtitle:
       "Local Mixing Station helpers. They connect out to Stagewire, so no ports need to be opened at the venue.",
+    outdated: "Update available",
+    outdatedHint: "This Link is older than the version Stagewire expects. Update and restart Link to get the latest features.",
     register: "Register utility",
     utilities: "Utilities",
     connected: "Connected",

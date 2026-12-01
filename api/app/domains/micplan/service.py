@@ -30,6 +30,7 @@ from app.domains.graph import readers as graph_readers
 from app.domains.graph.ids import public_id
 from app.domains.graph.models import GraphDevice
 from app.domains.micplan import ontime_block
+from app.domains.micplan.live import live_songs, next_switch
 from app.domains.micplan.models import MicPlan
 from app.domains.micplan.parsing import (
     ParsedRundown,
@@ -41,6 +42,7 @@ from app.domains.micplan.parsing import (
 )
 from app.domains.micplan.solver import Mic, solve
 from app.domains.sync.models import SyncUtility
+from app.domains.sync.schemas import link_is_outdated
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "solist_field": "Solist",
@@ -49,6 +51,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # picks which channel is, say, the piano mic. More roles are just more rows.
     "roles": [{"field": "Pianist", "channel_id": None}],
     "ignored": [],
+    # Live names: while Ontime runs a song, Link names each mic after who is on it and puts the
+    # default channel name back when the mic is idle. On by default (it only acts on an accepted
+    # plan); this is the per-list kill switch.
+    "live_names": True,
 }
 
 
@@ -713,6 +719,124 @@ def retry_write_request(row: MicPlan) -> dict[str, Any] | None:
     }
 
 
+# --- live names ----------------------------------------------------------------------------
+
+
+def live_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:
+    """The table Link follows while Ontime plays: per song, which channel number gets which name.
+
+    Built from the *accepted* assignment only (never the pending proposal), so a suggestion nobody
+    accepted can never rename a strip during a show. ``enabled`` is false until a plan was
+    accepted and while the user has live names switched off; Link then restores default names.
+    """
+    config = config_of(row)
+    snapshot = row.snapshot or {}
+    accepted = {p: cid for p, cid in (row.accepted or {}).get("assignments", {}).items() if cid}
+    pins, _roles, _mics, ignored = _plan_inputs(config, channels)
+    keys = (snapshot.get("keys") or {}).get("roles") or {}
+    channel_ids = {c.id for c in channels}
+    role_mics = {
+        keys[r["field"]]: str(r["channel_id"])
+        for r in config.get("roles") or []
+        if r.get("channel_id") and r["field"] in keys and str(r["channel_id"]) in channel_ids
+    }
+    songs = parsed_from_snapshot(snapshot).songs
+    enabled = bool(config.get("live_names")) and bool(accepted)
+    return {
+        "job_id": str(row.job_id),
+        "list_id": str(row.list_id),
+        "enabled": enabled,
+        "rundown_id": snapshot.get("rundown_id") or row.rundown_id,
+        "songs": live_songs(
+            songs,
+            pins=pins,
+            role_mics=role_mics,
+            assignments=accepted,
+            ignored=ignored,
+            display=snapshot.get("display") or {},
+            number_of={c.id: c.number for c in channels},
+        )
+        if enabled
+        else {},
+    }
+
+
+async def live_payloads(db: AsyncSession, utility_id: UUID) -> list[dict[str, Any]]:
+    """``ontime.live`` payloads for every plan bound to one utility (sent on connect/refresh)."""
+    rows = (await db.scalars(select(MicPlan).where(MicPlan.utility_id == utility_id))).all()
+    out = []
+    for row in rows:
+        try:
+            out.append(live_payload(row, await load_channels(db, row.job_id, row.list_id)))
+        except HTTPException:
+            continue  # the list was deleted; there is nothing to name
+    return out
+
+
+async def crew_switches(db: AsyncSession, job_id: UUID) -> list[dict[str, Any]]:
+    """The running and next song's mic changes for every live-enabled plan of a job.
+
+    Served to the crew (share-token) view, so it carries **only** the running and the next song:
+    titles, the mic labels that change and who they change to. Never the whole show, and never
+    anything the job room broadcasts (that room only announces ``micplan.upsert`` with ids).
+    """
+    rows = (await db.scalars(select(MicPlan).where(MicPlan.job_id == job_id))).all()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            channels = await load_channels(db, row.job_id, row.list_id)
+        except HTTPException:
+            continue
+        payload = live_payload(row, channels)
+        if not payload["enabled"]:
+            continue
+        songs = (row.snapshot or {}).get("songs") or []
+        titles = {s["event_id"]: s.get("title") or "" for s in songs}
+        switch = next_switch(
+            [s["event_id"] for s in songs],
+            payload["songs"],
+            (row.live or {}).get("event_id"),
+            {c.number: c.label for c in channels},
+        )
+        container = await audio_native.find_node(db, audio_native.LIST, row.list_id, row.job_id)
+        out.append(
+            {
+                "list_id": str(row.list_id),
+                "list_name": container.name if container is not None else "",
+                "now": {"event_id": switch["now"], "title": titles.get(switch["now"] or "")}
+                if switch["now"]
+                else None,
+                "next": {"event_id": switch["next"], "title": titles.get(switch["next"] or "")}
+                if switch["next"]
+                else None,
+                "changes": switch["changes"],
+            }
+        )
+    return out
+
+
+async def ingest_now(db: AsyncSession, utility_id: UUID, payload: dict[str, Any]) -> MicPlan | None:
+    """Record which song Link sees running, for the tab's "Now playing" line.
+
+    Informational only: Link already applied the names locally, so a lost or late report never
+    changes what is on the console. Returns the row only when the running song changed.
+    """
+    try:
+        job_id, list_id = UUID(str(payload.get("job_id"))), UUID(str(payload.get("list_id")))
+    except ValueError:
+        return None
+    row = await find_row(db, job_id, list_id)
+    if row is None or row.utility_id != utility_id:
+        return None
+    event_id = str(payload.get("event_id") or "") or None
+    if (row.live or {}).get("event_id") == event_id:
+        return None
+    row.live = {"event_id": event_id, "at": _now()}
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
 # --- utilities -----------------------------------------------------------------------------
 
 
@@ -784,6 +908,7 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
             # Unknown (never connected since the field existed) is treated as unsupported.
             "supports_ontime": bool((u.capabilities or {}).get("ontime")),
             "version": u.version or "",
+            "outdated": link_is_outdated(u.capabilities),
         }
         for u in await ontime_utilities(db)
     ]
@@ -820,8 +945,42 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
         "proposal": row.proposal,
         "last_fetch": row.last_fetch or {},
         "last_write": row.last_write,
+        "live": _live_view(row, channels),
         "utilities": utilities,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def _live_view(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:
+    """The running song as Link last reported it: its title and who is on each mic right now.
+
+    ``mics`` comes from the same per-song table Link follows (``live_payload``), so the tab shows
+    exactly what Link puts on the console, including the "only singers" rule.
+    """
+    event_id = (row.live or {}).get("event_id")
+    song = next(
+        (s for s in (row.snapshot or {}).get("songs") or [] if s.get("event_id") == event_id), None
+    )
+    mics: list[dict[str, Any]] = []
+    if song is not None:
+        by_number = {c.number: c for c in channels}
+        table = live_payload(row, channels)["songs"].get(event_id) or []
+        mics = [
+            {
+                "channel_id": by_number[e["channel_number"]].id,
+                "number": e["channel_number"],
+                "label": by_number[e["channel_number"]].label,
+                "name": e["name"],
+            }
+            for e in table
+            if e["channel_number"] in by_number
+        ]
+    return {
+        "event_id": event_id,
+        "title": song.get("title") if song else None,
+        "in_plan": song is not None,
+        "mics": mics,
+        "at": (row.live or {}).get("at"),
     }
 
 

@@ -48,6 +48,7 @@ backups/
 # Stagewire Link local runtime state (contains credentials / console snapshot)
 stagewire-sync-settings.json
 stagewire-sync-snapshot.json
+stagewire-link-state.json
 
 # Local agent workspace
 .claude/

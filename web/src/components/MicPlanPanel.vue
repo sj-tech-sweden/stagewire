@@ -64,6 +64,15 @@
         {{ t('micplan.utilityOutdated') }}
       </q-banner>
       <q-banner
+        v-else-if="selectedUtility && selectedUtility.outdated"
+        dense
+        rounded
+        class="bg-warning text-dark q-mb-sm"
+        data-testid="micplan-utility-old"
+      >
+        {{ t('micplan.utilityOld') }}
+      </q-banner>
+      <q-banner
         v-else-if="selectedUtility && !selectedUtility.connected"
         dense
         rounded
@@ -117,6 +126,20 @@
             data-testid="micplan-write-field"
           />
         </div>
+      </div>
+
+      <!-- Live names: Link renames each mic after who is on it while Ontime runs the song. The
+           switch saves at once (a kill switch should not wait for the Save button). -->
+      <q-toggle
+        v-model="form.live_names"
+        :label="t('micplan.liveNames')"
+        :disable="busy"
+        class="q-mb-xs"
+        data-testid="micplan-live-names"
+        @update:model-value="saveConfig"
+      />
+      <div class="text-caption text-grey-7 q-mb-md">
+        {{ t('micplan.liveNamesHint') }}
       </div>
 
       <!-- Roles: an Ontime field naming who plays an instrument, tied to that instrument's mic -->
@@ -192,6 +215,44 @@
           data-testid="micplan-fetch"
           @click="fetchRundown"
         />
+      </div>
+
+      <div
+        v-if="plan && plan.config.live_names && plan.live"
+        class="text-caption q-mb-xs"
+        data-testid="micplan-live"
+      >
+        <q-icon
+          name="graphic_eq"
+          size="xs"
+          class="q-mr-xs"
+        />
+        <span v-if="plan.live.event_id && plan.live.in_plan">
+          {{ t('micplan.nowPlaying', { title: plan.live.title }) }}
+        </span>
+        <span
+          v-else-if="plan.live.event_id"
+          class="text-warning"
+        >{{ t('micplan.nowPlayingUnknown') }}</span>
+        <span v-else>{{ t('micplan.nowIdle') }}</span>
+      </div>
+      <!-- Who is on each mic right now: the same table Link puts on the console. -->
+      <div
+        v-if="plan && plan.config.live_names && plan.live && plan.live.mics.length"
+        class="row q-gutter-xs q-mb-sm"
+        data-testid="micplan-live-mics"
+      >
+        <q-chip
+          v-for="mic in plan.live.mics"
+          :key="mic.channel_id"
+          dense
+          color="primary"
+          text-color="white"
+          icon="mic"
+          :data-testid="`micplan-live-mic-${mic.number}`"
+        >
+          {{ mic.label }} → {{ mic.name }}
+        </q-chip>
       </div>
 
       <div
@@ -628,6 +689,7 @@ const form = reactive({
   rundown_id: '',
   solist_field: 'Solist',
   write_field: 'Ljud',
+  live_names: true,
   roles: [],
 });
 function seedForm() {
@@ -636,6 +698,7 @@ function seedForm() {
   form.rundown_id = plan.value.rundown_id || '';
   form.solist_field = plan.value.config.solist_field;
   form.write_field = plan.value.config.write_field;
+  form.live_names = plan.value.config.live_names !== false;
   form.roles = plan.value.config.roles.map((r) => ({ ...r }));
 }
 watch(() => plan.value?.updated_at, seedForm);
@@ -732,6 +795,7 @@ function configBody(overrides = {}) {
     rundown_id: form.rundown_id || '',
     solist_field: form.solist_field.trim() || 'Solist',
     write_field: form.write_field.trim() || 'Ljud',
+    live_names: form.live_names,
     roles: form.roles
       .filter((r) => r.field.trim())
       .map((r) => ({ field: r.field.trim(), channel_id: r.channel_id || null })),

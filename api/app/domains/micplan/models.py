@@ -47,6 +47,9 @@ class MicPlan(Base):
     # Outcome of the last fetch / Ontime write, for the tab to show without polling Link.
     last_fetch: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     last_write: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # The song Link last reported as running (``{"event_id", "at"}``); display only, Link applies
+    # live names itself.
+    live: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
     )

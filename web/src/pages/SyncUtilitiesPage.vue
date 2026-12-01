@@ -120,6 +120,16 @@
                   <span v-if="utility.console_model"> · {{ utility.console_model }}</span>
                   <span v-if="utility.platform"> · {{ utility.platform }}</span>
                   <span v-if="utility.version"> · v{{ utility.version }}</span>
+                  <q-badge
+                    v-if="utility.outdated"
+                    color="warning"
+                    text-color="dark"
+                    class="q-ml-xs"
+                    :label="t('syncUtilities.outdated')"
+                    :data-testid="`sync-utility-outdated-${utility.id}`"
+                  >
+                    <q-tooltip>{{ t('syncUtilities.outdatedHint') }}</q-tooltip>
+                  </q-badge>
                   <span v-if="utility.settings_revision > utility.settings_acked_revision">
                     · {{ t('syncUtilities.settingsPending') }}
                   </span>

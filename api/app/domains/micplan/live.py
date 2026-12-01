@@ -1,0 +1,134 @@
+"""Who is on which mic in each song of an *accepted* plan: the table Link follows during a show.
+
+Link applies live names **locally**: it watches Ontime's running cue itself and writes the name
+for that cue to Mixing Station, so a show keeps working when the venue's internet drops. The API
+therefore does not decide "what is playing now"; it only precomputes, per song, which channel
+carries which name, and pushes that small table to Link (``ontime.live``). Link caches it on disk.
+
+The per-song rule mirrors ``solver.solve`` (same precedence: pin, then role mic, then the accepted
+shared mic) but works from the *accepted* assignment instead of searching, so a name change in
+Ontime never moves a singer to another mic behind the user's back.
+"""
+
+from __future__ import annotations
+
+from app.domains.micplan.parsing import Song
+
+
+def song_mics(
+    song: Song,
+    *,
+    pins: dict[str, str],
+    role_mics: dict[str, str],
+    assignments: dict[str, str],
+    ignored: set[str],
+) -> list[tuple[str, str]]:
+    """``[(person key, mic id)]`` for one song, in written order, each person at most once.
+
+    - A pinned person is on their own mic.
+    - A soloist who is also this song's player of a role is on the role mic (once per role mic;
+      a second person at the same piano falls through to their shared mic, like the solver).
+    - Other soloists are on the mic the user accepted for them; with no accepted mic they get
+      none (the default channel name stays).
+    - Only singers are named. Someone a role field lists who is not one of the song's soloists
+      (a pianist who never sings) is not named: their mic keeps its default name that song.
+    """
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    role_taken: set[str] = set()
+
+    def add(person: str, mic_id: str) -> None:
+        if person not in seen:
+            seen.add(person)
+            out.append((person, mic_id))
+
+    for person in song.soloists:
+        if person in ignored:
+            continue
+        if person in pins:
+            add(person, pins[person])
+            continue
+        role_mic = next(
+            (mic for role, mic in role_mics.items() if person in song.roles.get(role, ())), None
+        )
+        if role_mic is not None and role_mic not in role_taken:
+            role_taken.add(role_mic)
+            add(person, role_mic)
+            continue
+        shared = assignments.get(person)
+        if shared:
+            add(person, shared)
+    return out
+
+
+def live_songs(
+    songs: list[Song],
+    *,
+    pins: dict[str, str],
+    role_mics: dict[str, str],
+    assignments: dict[str, str],
+    ignored: set[str],
+    display: dict[str, str],
+    number_of: dict[str, int],
+) -> dict[str, list[dict]]:
+    """``{event_id: [{"channel_number": n, "name": "Anna / Bo"}]}``, songs with no mics omitted.
+
+    Two people on one mic in one song (a double-booked piano) are joined with " / " so the strip
+    shows both instead of one silently winning. A mic id that is no longer a channel of the list
+    is dropped: there is no strip to name.
+    """
+    table: dict[str, list[dict]] = {}
+    for song in songs:
+        by_number: dict[int, list[str]] = {}
+        for person, mic_id in song_mics(
+            song, pins=pins, role_mics=role_mics, assignments=assignments, ignored=ignored
+        ):
+            number = number_of.get(mic_id)
+            if not number:
+                continue
+            names = by_number.setdefault(number, [])
+            shown = display.get(person) or person
+            if shown not in names:
+                names.append(shown)
+        if by_number:
+            table[song.event_id] = [
+                {"channel_number": number, "name": " / ".join(names)}
+                for number, names in sorted(by_number.items())
+            ]
+    return table
+
+
+def next_switch(
+    order: list[str],
+    table: dict[str, list[dict]],
+    current_id: str | None,
+    label_of: dict[int, str],
+) -> dict:
+    """What the crew must change for the **next** song, given the running one.
+
+    ``order`` is every playable song id in running order and ``table`` the ``live_songs`` result.
+    Returns ``{"now": id|None, "next": id|None, "changes": [...]}`` where each change is a mic whose
+    person differs from the running song's: ``{number, label, from, to}`` (``from`` is None when the
+    mic was idle). Mics that merely go idle are not listed: the crew only needs to know whom to
+    hand a mic to. With nothing running, "next" is the first song; a running song the plan does
+    not know has no known next.
+    """
+    if current_id is None:
+        upcoming = order[0] if order else None
+    elif current_id in order:
+        position = order.index(current_id) + 1
+        upcoming = order[position] if position < len(order) else None
+    else:
+        upcoming = None
+    now_names = {e["channel_number"]: e["name"] for e in table.get(current_id or "", [])}
+    changes = [
+        {
+            "number": e["channel_number"],
+            "label": label_of.get(e["channel_number"], f"Ch {e['channel_number']}"),
+            "from": now_names.get(e["channel_number"]),
+            "to": e["name"],
+        }
+        for e in (table.get(upcoming or "", []))
+        if now_names.get(e["channel_number"]) != e["name"]
+    ]
+    return {"now": current_id, "next": upcoming, "changes": changes}

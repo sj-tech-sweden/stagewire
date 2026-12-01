@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 
 class SyncUtilityBase(BaseModel):
@@ -32,6 +32,23 @@ class SyncUtilitySettingsUpdate(BaseModel):
     extra: dict = Field(default_factory=dict)
 
 
+# The newest Link protocol this Stagewire knows (``LINK_PROTOCOL`` in tools/stagewire-link/.../
+# engine.py, reported in sync.hello). A Link that reported an older number, or none, is "outdated".
+# Bump both together when Link gains a message or behaviour Stagewire relies on.
+LATEST_LINK_PROTOCOL = 2
+
+
+def link_is_outdated(capabilities: dict | None) -> bool:
+    """True when a Link that has said hello reports an older protocol than this Stagewire.
+
+    A utility that never connected has no capabilities yet: that is "unknown", not outdated.
+    """
+    if not capabilities:
+        return False
+    protocol = capabilities.get("protocol")
+    return not isinstance(protocol, int) or protocol < LATEST_LINK_PROTOCOL
+
+
 class SyncUtilityOut(SyncUtilityBase):
     model_config = ConfigDict(from_attributes=True)
 
@@ -57,6 +74,11 @@ class SyncUtilityOut(SyncUtilityBase):
     def _empty_json_object(cls, value):
         # Rows created before these JSON columns existed can still hold NULL.
         return value or {}
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def outdated(self) -> bool:
+        return link_is_outdated(self.capabilities)
 
 
 class SyncUtilityCreated(SyncUtilityOut):
