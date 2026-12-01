@@ -30,6 +30,7 @@ from app.domains.graph import readers as graph_readers
 from app.domains.graph.ids import public_id
 from app.domains.graph.models import GraphDevice
 from app.domains.micplan import ontime_block
+from app.domains.micplan.live import format_changes, live_songs, next_switch, song_changes
 from app.domains.micplan.models import MicPlan
 from app.domains.micplan.parsing import (
     ParsedRundown,
@@ -41,14 +42,23 @@ from app.domains.micplan.parsing import (
 )
 from app.domains.micplan.solver import Mic, solve
 from app.domains.sync.models import SyncUtility
+from app.domains.sync.schemas import link_is_outdated
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "solist_field": "Solist",
     "write_field": "Ljud",
+    # Where the crew-facing mic *changes* go ("Mic 1: Anna → Cia; Mic 3: Dan", versus the previous
+    # song). Ljud keeps the full lineup for the sound technician; this field is plan-owned and
+    # fully replaced. Empty = do not write it.
+    "changes_field": "Mikbyten",
     # Roles tie an Ontime field to an instrument mic. ``channel_id`` stays None until the user
     # picks which channel is, say, the piano mic. More roles are just more rows.
     "roles": [{"field": "Pianist", "channel_id": None}],
     "ignored": [],
+    # Live names: while Ontime runs a song, Link names each mic after who is on it and puts the
+    # default channel name back when the mic is idle. On by default (it only acts on an accepted
+    # plan); this is the per-list kill switch.
+    "live_names": True,
 }
 
 
@@ -260,6 +270,25 @@ def build_proposal(
         )
 
     write_key = (snapshot.get("keys") or {}).get("write")
+    changes_key = (snapshot.get("keys") or {}).get("changes")
+    # What the plan makes of each song once accepted, as "who changes mic compared with the previous
+    # song". Built from this proposal's own assignment (the same one ``accept`` stores), not from
+    # ``row.accepted`` which still holds the old plan.
+    changes_text: dict[str, str] = {}
+    if changes_key:
+        table = live_songs(
+            parsed.songs,
+            pins=pins,
+            role_mics=role_mics,
+            assignments={p: cid for p, cid in plan.assignments.items() if cid},
+            ignored=ignored,
+            display=display,
+            number_of={c.id: c.number for c in channels},
+        )
+        per_song = song_changes(
+            [s.event_id for s in parsed.songs], table, {c.number: c.label for c in channels}
+        )
+        changes_text = {sid: format_changes(items) for sid, items in per_song.items()}
     songs_preview, ontime_writes = [], []
     uses_by_song: dict[str, list] = {}
     for use in plan.uses:
@@ -282,6 +311,8 @@ def build_proposal(
                 ],
                 "ljud_before": song.ljud,
                 "ljud_after": value,
+                "changes_before": song.changes,
+                "changes_after": changes_text.get(song.event_id, ""),
             }
         )
         if write_key and value != song.ljud.strip():
@@ -291,8 +322,25 @@ def build_proposal(
                     "title": song.title,
                     "expected": song.ljud,
                     "value": value,
+                    "key": write_key,
                 }
             )
+    if changes_key:
+        # Plan-owned field: its whole text is the changes line. A song with no changes gets an
+        # empty value so a stale line from an earlier plan is cleared, but an already-empty field
+        # is left alone (no pointless write). Each write is guarded by the text the preview saw.
+        for song in parsed.songs:
+            text = changes_text.get(song.event_id, "")
+            if text != song.changes.strip():
+                ontime_writes.append(
+                    {
+                        "event_id": song.event_id,
+                        "title": song.title,
+                        "expected": song.changes,
+                        "value": text,
+                        "key": changes_key,
+                    }
+                )
 
     if not channel_changes and not ontime_writes and plan.feasible:
         return None
@@ -406,6 +454,12 @@ def _resolve_keys(config: dict[str, Any], custom_fields: dict[str, Any]) -> tupl
     missing: list[str] = []
     solist = resolve_field_key(custom_fields, config["solist_field"])
     write = resolve_field_key(custom_fields, config["write_field"])
+    changes = None
+    if config.get("changes_field"):
+        changes = resolve_field_key(custom_fields, config["changes_field"])
+        if changes is None:
+            # Not fatal: Ljud still works. Reported so the user knows to create the field.
+            missing.append(config["changes_field"])
     if solist is None:
         missing.append(config["solist_field"])
     if write is None:
@@ -419,7 +473,14 @@ def _resolve_keys(config: dict[str, Any], custom_fields: dict[str, Any]) -> tupl
             missing.append(role["field"])
         else:
             roles[role["field"]] = resolved
-    return {"solist": solist, "write": write, "roles": roles}, missing
+    # The changes field is plan-owned and fully replaced, so it must never be a field the plan
+    # reads or writes elsewhere. The config is validated, but Ontime matches by key *or* label, so
+    # two different names can still resolve to one field: refuse that here too.
+    in_use = {solist, write, *roles.values()} - {None}
+    if changes is not None and changes in in_use:
+        missing.append(f"{config['changes_field']} (is already used for another field)")
+        changes = None
+    return {"solist": solist, "write": write, "changes": changes, "roles": roles}, missing
 
 
 async def ingest_rundown(
@@ -464,6 +525,7 @@ async def ingest_rundown(
         solist_key=keys["solist"],
         role_keys=list(keys["roles"].values()),
         write_key=keys["write"] or "",
+        changes_key=keys["changes"] or "",
     )
     rundown = payload.get("rundown") or {}
     # Did the songs actually change under a plan the user already accepted? Only then is a new
@@ -512,9 +574,17 @@ async def ingest_write_result(
     ):
         return None
     results = [r for r in payload.get("results") or [] if isinstance(r, dict)]
-    written = {r.get("event_id") for r in results if r.get("status") == "written"}
-    titles = {w["event_id"]: w["title"] for w in pending.get("writes") or []}
-    values = {w["event_id"]: w["value"] for w in pending.get("writes") or []}
+    keys = (row.snapshot or {}).get("keys") or {}
+    default_key = keys.get("write")
+
+    def slot(item: dict[str, Any]) -> tuple[str, str]:
+        # A song can carry two writes (Ljud and the changes field), so results are matched by
+        # event *and* field. Writes stored before the changes field existed have no key.
+        return str(item.get("event_id")), str(item.get("key") or default_key or "")
+
+    written = {slot(r) for r in results if r.get("status") == "written"}
+    titles = {slot(w): w["title"] for w in pending.get("writes") or []}
+    values = {slot(w): w["value"] for w in pending.get("writes") or []}
     row.last_write = {
         "request_id": pending.get("request_id"),
         "status": "done" if payload.get("ok") else "failed",
@@ -526,19 +596,23 @@ async def ingest_write_result(
         "results": [
             {
                 "event_id": r.get("event_id"),
-                "title": titles.get(r.get("event_id"), ""),
+                "key": slot(r)[1],
+                "field": "changes" if slot(r)[1] and slot(r)[1] == keys.get("changes") else "main",
+                "title": titles.get(slot(r), ""),
                 "status": r.get("status"),
             }
             for r in results
         ],
+        "skipped_for_old_link": pending.get("skipped_for_old_link", 0),
     }
     # Mirror what we just wrote into the stored rundown so an immediate recompute does not
     # propose the same write again before Link's next poll delivers the new revision.
     snapshot = dict(row.snapshot or {})
     songs = [dict(s) for s in snapshot.get("songs") or []]
     for song in songs:
-        if song["event_id"] in written:
-            song["ljud"] = values[song["event_id"]]
+        for attr, key in (("ljud", default_key), ("changes", keys.get("changes"))):
+            if key and (song["event_id"], key) in written:
+                song[attr] = values[(song["event_id"], key)]
     snapshot["songs"] = songs
     row.snapshot = snapshot
     await db.commit()
@@ -553,8 +627,13 @@ def _conflict(message: str) -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, message)
 
 
+# A Link older than this ignores the per-write ``key`` and would put every value into the single
+# ``write_key`` field (Ljud). Writes to any other field must therefore never reach it.
+MIN_LINK_PROTOCOL_FOR_FIELD_KEYS = 3
+
+
 async def accept(
-    db: AsyncSession, row: MicPlan, proposal_id: str
+    db: AsyncSession, row: MicPlan, proposal_id: str, *, link_protocol: int | None = None
 ) -> tuple[MicPlan, dict[str, Any] | None]:
     """Apply the pending proposal to the channel list, and return the Ontime write to send.
 
@@ -615,6 +694,18 @@ async def accept(
     row.proposal = None
     write_request = None
     writes = proposal.get("ontime_writes") or []
+    skipped_for_old_link = 0
+    if (
+        writes
+        and proposal.get("write_key")
+        and (link_protocol is None or link_protocol < MIN_LINK_PROTOCOL_FOR_FIELD_KEYS)
+    ):
+        # Keep only the main field; the changes field needs a newer Link (see the constant above).
+        kept = [
+            w for w in writes if (w.get("key") or proposal["write_key"]) == proposal["write_key"]
+        ]
+        skipped_for_old_link = len(writes) - len(kept)
+        writes = kept
     if writes and proposal.get("write_key"):
         request_id = uuid.uuid4().hex
         write_request = {
@@ -624,7 +715,12 @@ async def accept(
             "rundown_id": (row.snapshot or {}).get("rundown_id") or row.rundown_id,
             "write_key": proposal["write_key"],
             "writes": [
-                {"event_id": w["event_id"], "expected": w["expected"], "value": w["value"]}
+                {
+                    "event_id": w["event_id"],
+                    "expected": w["expected"],
+                    "value": w["value"],
+                    "key": w.get("key") or proposal["write_key"],
+                }
                 for w in writes
             ],
         }
@@ -640,9 +736,11 @@ async def accept(
                     "title": w["title"],
                     "expected": w["expected"],
                     "value": w["value"],
+                    "key": w.get("key") or proposal["write_key"],
                 }
                 for w in writes
             ],
+            "skipped_for_old_link": skipped_for_old_link,
         }
     await db.commit()
     for node in touched:
@@ -684,9 +782,12 @@ def retry_write_request(row: MicPlan) -> dict[str, Any] | None:
         return None
     request_id = uuid.uuid4().hex
     writes = []
+    changes_key = ((row.snapshot or {}).get("keys") or {}).get("changes")
     for item in last["writes"]:
         song = songs.get(item["event_id"])
-        current = (song or {}).get("ljud", "")
+        item_key = item.get("key") or write_key
+        # The text this write is judged against lives in a different song field per target field.
+        current = (song or {}).get("changes" if item_key == changes_key else "ljud", "")
         if song is None or current == item["value"]:
             continue  # gone, or already in place
         if "expected" in item and current.strip() != str(item["expected"]).strip():
@@ -699,6 +800,7 @@ def retry_write_request(row: MicPlan) -> dict[str, Any] | None:
                 # the text the user previewed, so Link's own stale check stays meaningful
                 "expected": item.get("expected", current),
                 "value": item["value"],
+                "key": item_key,
             }
         )
     if not writes:
@@ -711,6 +813,133 @@ def retry_write_request(row: MicPlan) -> dict[str, Any] | None:
         "write_key": write_key,
         "writes": writes,
     }
+
+
+# --- live names ----------------------------------------------------------------------------
+
+
+def live_payload(
+    row: MicPlan, channels: list[ChannelInfo], *, for_console: bool = True
+) -> dict[str, Any]:
+    """The table Link follows while Ontime plays: per song, which channel number gets which name.
+
+    Built from the *accepted* assignment only (never the pending proposal), so a suggestion nobody
+    accepted can never rename a strip during a show. ``enabled`` is false until a plan was
+    accepted and, for the console, while the user has live names switched off; Link then restores
+    default names. ``for_console=False`` is for readers that only need to know who is where (the
+    crew's next-switch card): turning off console renaming must not hide the plan from them.
+
+    "Accepted" is the recorded acceptance (``accepted["at"]``), not "has shared-mic assignments":
+    a show where every singer is pinned or on a role mic accepts a plan with no shared mics at all,
+    and its singers still take their mics' names.
+    """
+    config = config_of(row)
+    snapshot = row.snapshot or {}
+    accepted = {p: cid for p, cid in (row.accepted or {}).get("assignments", {}).items() if cid}
+    pins, _roles, _mics, ignored = _plan_inputs(config, channels)
+    keys = (snapshot.get("keys") or {}).get("roles") or {}
+    channel_ids = {c.id for c in channels}
+    role_mics = {
+        keys[r["field"]]: str(r["channel_id"])
+        for r in config.get("roles") or []
+        if r.get("channel_id") and r["field"] in keys and str(r["channel_id"]) in channel_ids
+    }
+    songs = parsed_from_snapshot(snapshot).songs
+    was_accepted = bool((row.accepted or {}).get("at"))
+    enabled = was_accepted and (bool(config.get("live_names")) or not for_console)
+    return {
+        "job_id": str(row.job_id),
+        "list_id": str(row.list_id),
+        "enabled": enabled,
+        "rundown_id": snapshot.get("rundown_id") or row.rundown_id,
+        "songs": live_songs(
+            songs,
+            pins=pins,
+            role_mics=role_mics,
+            assignments=accepted,
+            ignored=ignored,
+            display=snapshot.get("display") or {},
+            number_of={c.id: c.number for c in channels},
+        )
+        if enabled
+        else {},
+    }
+
+
+async def live_payloads(db: AsyncSession, utility_id: UUID) -> list[dict[str, Any]]:
+    """``ontime.live`` payloads for every plan bound to one utility (sent on connect/refresh)."""
+    rows = (await db.scalars(select(MicPlan).where(MicPlan.utility_id == utility_id))).all()
+    out = []
+    for row in rows:
+        try:
+            out.append(live_payload(row, await load_channels(db, row.job_id, row.list_id)))
+        except HTTPException:
+            continue  # the list was deleted; there is nothing to name
+    return out
+
+
+async def crew_switches(db: AsyncSession, job_id: UUID) -> list[dict[str, Any]]:
+    """The running and next song's mic changes for every live-enabled plan of a job.
+
+    Served to the crew (share-token) view, so it carries **only** the running and the next song:
+    titles, the mic labels that change and who they change to. Never the whole show, and never
+    anything the job room broadcasts (that room only announces ``micplan.upsert`` with ids).
+    """
+    rows = (await db.scalars(select(MicPlan).where(MicPlan.job_id == job_id))).all()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            channels = await load_channels(db, row.job_id, row.list_id)
+        except HTTPException:
+            continue
+        payload = live_payload(row, channels, for_console=False)
+        if not payload["enabled"]:
+            continue
+        songs = (row.snapshot or {}).get("songs") or []
+        titles = {s["event_id"]: s.get("title") or "" for s in songs}
+        switch = next_switch(
+            [s["event_id"] for s in songs],
+            payload["songs"],
+            (row.live or {}).get("event_id"),
+            {c.number: c.label for c in channels},
+        )
+        container = await audio_native.find_node(db, audio_native.LIST, row.list_id, row.job_id)
+        out.append(
+            {
+                "list_id": str(row.list_id),
+                "list_name": container.name if container is not None else "",
+                "now": {"event_id": switch["now"], "title": titles.get(switch["now"] or "")}
+                if switch["now"]
+                else None,
+                "next": {"event_id": switch["next"], "title": titles.get(switch["next"] or "")}
+                if switch["next"]
+                else None,
+                "changes": switch["changes"],
+            }
+        )
+    return out
+
+
+async def ingest_now(db: AsyncSession, utility_id: UUID, payload: dict[str, Any]) -> MicPlan | None:
+    """Record which song Link sees running, for the tab's "Now playing" line.
+
+    Informational only: Link already applied the names locally, so a lost or late report never
+    changes what is on the console. Returns the row only when the running song changed.
+    """
+    try:
+        job_id, list_id = UUID(str(payload.get("job_id"))), UUID(str(payload.get("list_id")))
+    except ValueError:
+        return None
+    row = await find_row(db, job_id, list_id)
+    if row is None or row.utility_id != utility_id:
+        return None
+    event_id = str(payload.get("event_id") or "") or None
+    if (row.live or {}).get("event_id") == event_id:
+        return None
+    row.live = {"event_id": event_id, "at": _now()}
+    await db.commit()
+    await db.refresh(row)
+    return row
 
 
 # --- utilities -----------------------------------------------------------------------------
@@ -784,6 +1013,7 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
             # Unknown (never connected since the field existed) is treated as unsupported.
             "supports_ontime": bool((u.capabilities or {}).get("ontime")),
             "version": u.version or "",
+            "outdated": link_is_outdated(u.capabilities),
         }
         for u in await ontime_utilities(db)
     ]
@@ -820,8 +1050,42 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
         "proposal": row.proposal,
         "last_fetch": row.last_fetch or {},
         "last_write": row.last_write,
+        "live": _live_view(row, channels),
         "utilities": utilities,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def _live_view(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:
+    """The running song as Link last reported it: its title and who is on each mic right now.
+
+    ``mics`` comes from the same per-song table Link follows (``live_payload``), so the tab shows
+    exactly what Link puts on the console, including the "only singers" rule.
+    """
+    event_id = (row.live or {}).get("event_id")
+    song = next(
+        (s for s in (row.snapshot or {}).get("songs") or [] if s.get("event_id") == event_id), None
+    )
+    mics: list[dict[str, Any]] = []
+    if song is not None:
+        by_number = {c.number: c for c in channels}
+        table = live_payload(row, channels)["songs"].get(event_id) or []
+        mics = [
+            {
+                "channel_id": by_number[e["channel_number"]].id,
+                "number": e["channel_number"],
+                "label": by_number[e["channel_number"]].label,
+                "name": e["name"],
+            }
+            for e in table
+            if e["channel_number"] in by_number
+        ]
+    return {
+        "event_id": event_id,
+        "title": song.get("title") if song else None,
+        "in_plan": song is not None,
+        "mics": mics,
+        "at": (row.live or {}).get("at"),
     }
 
 

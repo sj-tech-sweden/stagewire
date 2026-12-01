@@ -52,6 +52,56 @@
             />
           </div>
 
+          <!-- Next mic switch: who takes over which mic in the next song, so the crew can hand
+               mics over before the cue. Only the running and next song are ever sent here. -->
+          <q-card
+            v-for="entry in micSwitch"
+            :key="entry.list_id"
+            flat
+            bordered
+            class="bg-grey-9 text-white q-mb-sm"
+            :data-testid="`share-mic-switch-${entry.list_id}`"
+          >
+            <q-card-section class="q-pa-sm">
+              <div class="text-caption text-grey-5">
+                {{ entry.list_name }}
+                <span v-if="entry.now"> · {{ t('workspace.share.micNow', { title: entry.now.title }) }}</span>
+              </div>
+              <div
+                v-if="entry.next"
+                class="text-subtitle2"
+              >
+                {{
+                  entry.now
+                    ? t('workspace.share.micAfter', { title: entry.next.title })
+                    : t('workspace.share.micStart', { title: entry.next.title })
+                }}
+              </div>
+              <div
+                v-if="entry.next && !entry.changes.length"
+                class="text-caption text-grey-5"
+                data-testid="share-mic-switch-none"
+              >
+                {{ entry.now ? t('workspace.share.micNoChangeAfter') : t('workspace.share.micNoChange') }}
+              </div>
+              <div
+                v-for="change in entry.changes"
+                :key="change.number"
+                class="text-body1 q-mt-xs"
+                :data-testid="`share-mic-change-${change.number}`"
+              >
+                <q-icon
+                  name="mic"
+                  size="xs"
+                  class="q-mr-xs"
+                />
+                <strong>{{ change.label }}</strong>:
+                <span v-if="change.from">{{ change.from }} → </span>
+                <strong>{{ change.to }}</strong>
+              </div>
+            </q-card-section>
+          </q-card>
+
           <q-tabs
             v-model="tab"
             dense
@@ -403,7 +453,7 @@
 
 <script setup>
 import axios from 'axios';
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import { getApiBaseUrl } from '@/utils/runtime-config';
@@ -459,9 +509,27 @@ function scheduleSheets() {
 }
 const SHEET_EVENT = /^(list\.|channel\.|lighting\.|graph\.(device|edge)\.|device\.)/;
 
+// The next mic switch. The job room only announces `micplan.upsert` (ids), never singers or mics,
+// so the crew view re-reads this token-scoped endpoint when it hears it.
+const micSwitch = ref([]);
+let micTimer = null;
+async function loadMicSwitch() {
+  try {
+    const { data } = await shareApi.get(`/jobs/${jobId}/mic-switch`, { params: { token } });
+    micSwitch.value = data.lists || [];
+  } catch {
+    // keep the last good answer; the rest of the crew view does not depend on it
+  }
+}
+function scheduleMicSwitch() {
+  clearTimeout(micTimer);
+  micTimer = setTimeout(loadMicSwitch, 200);
+}
+
 function handleSocketEvent(event) {
   if (!event || !event.type) return;
   if (SHEET_EVENT.test(event.type)) scheduleSheets();
+  if (event.type === 'micplan.upsert') scheduleMicSwitch();
   if (event.type === 'graph.device.upsert' || event.type === 'device.upsert') {
     const payload = event.payload;
     const idx = devices.value.findIndex((d) => d.id === payload.id);
@@ -586,6 +654,7 @@ async function load() {
     if (data.locale) applyLocale(data.locale);
     loaded.value = true;
     loadSheets();
+    loadMicSwitch();
     // Now that we have a baseline, follow live graph updates (mixer channels/buses, map moves, …).
     connectSocket();
   } catch {
@@ -594,6 +663,13 @@ async function load() {
 }
 
 load();
+
+// A debounced reload must not fire after the crew member has left the page: it would send an
+// authenticated request and write to state nobody is looking at.
+onBeforeUnmount(() => {
+  clearTimeout(sheetsTimer);
+  clearTimeout(micTimer);
+});
 
 // Fit the stage frame to the panel once the map is shown or the job (and thus frame) arrives.
 watch([tab, frame], () => {

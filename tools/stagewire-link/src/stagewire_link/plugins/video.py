@@ -155,6 +155,9 @@ class VideoPlugin(UtilityPlugin):
     key = "video"
     label = "Video devices (hyperdeck-tools)"
     capabilities = ("streaming", "labels", "telemetry")
+    # Applied by ``SyncEngine._apply_video`` with a VideoClient. Run from the audio loop it would
+    # receive the Mixing Station client and fail with "no attribute 'labels'".
+    drives_console = False
 
     async def apply(self, context: PluginContext) -> bool:
         """Apply the engine's current video snapshot. Never blocks other plugins."""

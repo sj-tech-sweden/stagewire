@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import time
 from pathlib import Path
 
 import websockets
@@ -12,14 +13,23 @@ from .atem_discovery import DEFAULT_TIMEOUT as DISCOVERY_TIMEOUT
 from .atem_discovery import discover as discover_atem
 from .colors import map_gld_colour
 from .config import Config
+from .console_names import fit_name
+from .live_names import effective_names, managed_channels
 from .ms_client import MixingStationClient
 from .ontime_client import OntimeClient, OntimeClientError
 from .settings_ui import load_settings, save_settings
+from .state import load_state, save_state
 from .video_client import VideoClient
 
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_SECONDS = 30
+
+# Reported in sync.hello so Stagewire can tell an out-of-date Link from a current one. Bump it
+# together with ``LATEST_LINK_PROTOCOL`` in api/app/domains/sync/schemas.py whenever Link gains a
+# message or behaviour Stagewire relies on (2: live per-song mic names; 3: a per-write ``key`` so
+# one ontime.write can fill a second field, the mic-changes field).
+LINK_PROTOCOL = 3
 
 
 class SyncEngine:
@@ -52,11 +62,39 @@ class SyncEngine:
         self.ontime_watches: list[dict] = []
         self.ontime_revisions: dict[str, object] = {}
         self._ontime_poll: asyncio.Task | None = None
+        # Live mic names (see live_names.py). Everything here works without Stagewire: the plan
+        # tables and the channel snapshot are cached on disk, and the running song is read from
+        # Ontime on the LAN by a loop that outlives any one websocket.
+        self.assignment_list_id: str | None = None
+        self._cached_assignment: dict | None = None  # the last snapshot, as sent, for the cache
+        self.default_names: dict[int, str] = {}  # channel number -> channel-list name
+        self.live_plans: dict[str, dict] = {}  # list id -> ontime.live payload
+        self.live_touched: set[int] = set()  # strips we ever renamed: restored to default later
+        self.live_event_id: str | None = None
+        self._live_seen = False  # False until Ontime answered once
+        self._live_dirty = False  # names on the console may not match what they should be
+        self._live_retry_at = 0.0
+        # (channel number, name) pairs the console refused even after fitting: skipped from then
+        # on (logged once) so a name it will never take does not turn into a retry loop.
+        self._live_rejected: set[tuple[int, str]] = set()
+        # path -> (max length, ascii only) from the console's own definition, read once.
+        self._name_limits: dict[str, tuple[int | None, bool]] = {}
+        self._live_task: asyncio.Task | None = None
+        self._ws = None  # the current Stagewire socket, only for best-effort reports
 
     async def _send(self, websocket, event_type: str, payload: dict) -> None:
         await websocket.send(json.dumps({"type": event_type, "payload": payload}))
 
     async def run(self) -> None:
+        """Run the Stagewire connection plus the local live-names loop that outlives it."""
+        self._load_cache()
+        self._live_task = asyncio.create_task(self._live_loop())
+        try:
+            await self._run_socket()
+        finally:
+            self._live_task.cancel()
+
+    async def _run_socket(self) -> None:
         delay = 1
         while True:
             try:
@@ -64,6 +102,7 @@ class SyncEngine:
                     f"{self.config.stagewire_ws_url}?token={self.config.utility_token}"
                 ) as websocket:
                     delay = 1
+                    self._ws = websocket
                     status.update(stagewire="connected")
                     # Ask Mixing Station which console is connected instead of
                     # hardcoding or asking the user to configure a model.
@@ -98,7 +137,13 @@ class SyncEngine:
                             # "ontime" tells Stagewire this build understands the ontime.* messages.
                             # An older Link ignores them silently, so without this flag the Mic
                             # plan tab could only wait forever; with it, the tab can say "update Link".
-                            "capabilities": {"write": ["name", "color"], "ontime": True},
+                            "capabilities": {
+                                "write": ["name", "color"],
+                                "ontime": True,
+                                # live per-song mic names, applied locally from a cached table
+                                "ontime_live": True,
+                                "protocol": LINK_PROTOCOL,
+                            },
                         },
                     )
                     heartbeat = asyncio.create_task(self._heartbeat(websocket))
@@ -116,6 +161,7 @@ class SyncEngine:
                             if self.once and self.revision >= 0:
                                 return
                     finally:
+                        self._ws = None
                         heartbeat.cancel()
                         # A poll task holds the old socket; it must not send on it
                         # after a disconnect or keep running after a revoked token.
@@ -144,28 +190,9 @@ class SyncEngine:
             self._cancel_ontime_poll()
             return True
         if event_type == "sync.assignment":
-            snapshot = payload.get("snapshot") or {}
-            self.assignment_id = payload.get("assignment_id")
-            self.revision = int(snapshot.get("revision", -1))
-            self.desired = {
-                int(channel["channel_number"]): {
-                    "name": channel.get("name") or "",
-                    "color": channel.get("color") or "",
-                    "phantom_power": bool(channel.get("phantom_power")),
-                    "dca": [int(value) for value in channel.get("dca") or []],
-                    "patch": channel.get("patch") or "",
-                    "patch_label": channel.get("patch_label") or "",
-                    "patch_device": channel.get("patch_device") or "",
-                    "patch_family": channel.get("patch_family") or "",
-                    "patch_base": int(channel.get("patch_base") or 0),
-                    "tap_point": channel.get("tap_point") or "",
-                }
-                for channel in snapshot.get("channels", [])
-                if str(channel.get("channel_number", "")).isdigit()
-            }
-            self.buses = list(snapshot.get("outputs") or [])
-            self.dcas = list(snapshot.get("dcas") or [])
-            self.fx = list(snapshot.get("fx") or [])
+            self._ingest_assignment(payload)
+            self.revision = int((payload.get("snapshot") or {}).get("revision", -1))
+            self._save_cache()
             error = await self.apply()
             await self._send(
                 websocket,
@@ -212,6 +239,7 @@ class SyncEngine:
                 "utility_token",
                 "video_poll_seconds",
                 "ontime_poll_seconds",
+                "ontime_now_poll_seconds",
             }
             for key, value in remote.items():
                 if key not in local_keys:
@@ -236,9 +264,21 @@ class SyncEngine:
             await self._send(websocket, "sync.settings.ack", {"revision": revision})
             return False
         if event_type == "sync.unassign":
+            # Strips the live names renamed go back to their default BEFORE the defaults are
+            # forgotten; afterwards there would be nothing to restore them to and the singer's
+            # name would stay on the console for good.
+            restore = effective_names(self.default_names, None, None, self.live_touched)
+            if restore:
+                await self._write_names(restore)
+            self.live_touched = set()
+            self.live_plans.pop(self.assignment_list_id or "", None)
             self.desired = {}
+            self.default_names = {}
+            self._cached_assignment = None
+            self.assignment_list_id = None
             self.assignment_id = None
             self.revision = -1
+            self._save_cache()
             logger.info("assignment removed")
             return False
         if event_type == "video.assignment":
@@ -262,15 +302,25 @@ class SyncEngine:
             return await self._handle_ontime_fetch(websocket, payload)
         if event_type == "ontime.watch":
             return await self._handle_ontime_watch(websocket, payload)
+        if event_type == "ontime.live":
+            return await self._handle_ontime_live(payload)
         if event_type == "ontime.write":
             return await self._handle_ontime_write(websocket, payload)
         if event_type == "channel.upsert":
             number = payload.get("channel_number")
             if number is not None and self.assignment_id:
+                label = payload.get("source_label") or ""
+                self._set_default_name(int(number), label)
                 self.desired[int(number)] = {
-                    "name": payload.get("source_label") or "",
+                    "name": label,
                     "color": payload.get("color_code") or "",
                 }
+                # The edited label is the strip's new *default*. While a song names this mic the
+                # live name must still win, so overlay it before the full apply writes ``desired``
+                # (writing the bare default here replaced the singer until the next song).
+                self._overlay_live()
+                self._live_dirty = True
+                self._save_cache()
                 error = await self.apply()
                 await self._send(
                     websocket,
@@ -283,6 +333,262 @@ class SyncEngine:
                 )
             return False
         return False
+
+    # --- assignment + live-name state ---------------------------------------------------------
+
+    def _ingest_assignment(self, payload: dict) -> None:
+        """Adopt a channel snapshot (from Stagewire, or from the on-disk cache at startup)."""
+        snapshot = payload.get("snapshot") or {}
+        self._cached_assignment = {
+            key: payload.get(key) for key in ("assignment_id", "job_id", "list_id", "snapshot")
+        }
+        self.assignment_id = payload.get("assignment_id")
+        self.assignment_list_id = str(payload.get("list_id") or "") or None
+        self.desired = {
+            int(channel["channel_number"]): {
+                "name": channel.get("name") or "",
+                "color": channel.get("color") or "",
+                "phantom_power": bool(channel.get("phantom_power")),
+                "dca": [int(value) for value in channel.get("dca") or []],
+                "patch": channel.get("patch") or "",
+                "patch_label": channel.get("patch_label") or "",
+                "patch_device": channel.get("patch_device") or "",
+                "patch_family": channel.get("patch_family") or "",
+                "patch_base": int(channel.get("patch_base") or 0),
+                "tap_point": channel.get("tap_point") or "",
+            }
+            for channel in snapshot.get("channels", [])
+            if str(channel.get("channel_number", "")).isdigit()
+        }
+        self.buses = list(snapshot.get("outputs") or [])
+        self.dcas = list(snapshot.get("dcas") or [])
+        self.fx = list(snapshot.get("fx") or [])
+        # The snapshot's names are the channel-list defaults; remember them before any live
+        # overlay so an idle mic can always go back to its default name.
+        self.default_names = {n: str(c["name"]) for n, c in self.desired.items() if c["name"]}
+        self._overlay_live()
+        self._live_dirty = True
+
+    def _set_default_name(self, number: int, label: str) -> None:
+        """Record a strip's default (channel-list) name, in memory and in the cached snapshot."""
+        if label:
+            self.default_names[number] = label
+        else:
+            self.default_names.pop(number, None)
+        snapshot = (self._cached_assignment or {}).get("snapshot") or {}
+        for channel in snapshot.get("channels") or []:
+            if str(channel.get("channel_number")) == str(number):
+                channel["name"] = label
+
+    def _live_plan(self) -> dict | None:
+        return self.live_plans.get(self.assignment_list_id or "")
+
+    def _overlay_live(self) -> None:
+        """Put the running song's names (or the defaults) into ``desired``.
+
+        ``desired`` is what a full apply writes, so this keeps a full re-sync from briefly
+        resetting live names to the defaults.
+        """
+        for number, name in self.default_names.items():
+            if number in self.desired:
+                self.desired[number]["name"] = name
+        names = effective_names(
+            self.default_names, self._live_plan(), self.live_event_id, self.live_touched
+        )
+        for number, name in names.items():
+            if number in self.desired:
+                self.desired[number]["name"] = name
+
+    def _load_cache(self) -> None:
+        """Restore the last channel snapshot and live tables so a restart works offline."""
+        cache = load_state()
+        assignment = cache.get("assignment")
+        if isinstance(assignment, dict):
+            try:
+                self._ingest_assignment(assignment)
+            except (KeyError, TypeError, ValueError):
+                logger.warning("ignoring unreadable cached assignment")
+        plans = cache.get("live_plans")
+        if isinstance(plans, dict):
+            self.live_plans = {str(k): v for k, v in plans.items() if isinstance(v, dict)}
+        self.live_touched = {int(n) for n in cache.get("live_touched") or [] if str(n).isdigit()}
+        self._overlay_live()
+        if self.live_plans or self.live_touched:
+            logger.info("restored cached live-name tables for %d list(s)", len(self.live_plans))
+
+    def _save_cache(self) -> None:
+        # The snapshot is only cached for the channel-list defaults and numbers the live names
+        # need; it is the same data Stagewire sends on every connect.
+        save_state(
+            {
+                "assignment": self._cached_assignment,
+                "live_plans": self.live_plans,
+                "live_touched": sorted(self.live_touched),
+            }
+        )
+
+    # --- live mic names ----------------------------------------------------------------------
+
+    async def _handle_ontime_live(self, payload: dict) -> bool:
+        """Adopt a per-song names table from Stagewire; the live loop applies it within a tick."""
+        list_id = str(payload.get("list_id") or "")
+        if not list_id:
+            return False
+        self.live_plans[list_id] = payload
+        if list_id == self.assignment_list_id:
+            self.live_touched |= managed_channels(payload)
+            self._overlay_live()
+            self._live_dirty = True
+        self._save_cache()
+        logger.info(
+            "ontime: live names %s for %d song(s)",
+            "on" if payload.get("enabled") else "off",
+            len(payload.get("songs") or {}),
+        )
+        # Tell Stagewire which song we see right now (it cannot know after a reconnect).
+        await self._report_now()
+        return False
+
+    async def _report_now(self) -> None:
+        """Best-effort: tell Stagewire the running song, for its "Now playing" line only."""
+        websocket = self._ws
+        if websocket is None or not self._live_seen:
+            return
+        for plan in list(self.live_plans.values()):
+            try:
+                await self._send(
+                    websocket,
+                    "ontime.now",
+                    {
+                        "job_id": str(plan.get("job_id") or ""),
+                        "list_id": str(plan.get("list_id") or ""),
+                        "event_id": self.live_event_id,
+                    },
+                )
+            except Exception:  # noqa: BLE001 - a lost report only dims a label in the UI
+                return
+
+    async def _live_loop(self) -> None:
+        """Follow Ontime's running song and keep the console names in step, with no internet.
+
+        Runs for the life of the process (not per websocket): only Ontime and Mixing Station,
+        both on this LAN, are needed. Names are written only when the running song changes, when
+        a new table arrives, or after a failed write is retried. One bad iteration (a malformed
+        table, a cache oddity) is logged and skipped: this task must outlive any single error, as
+        nothing restarts it.
+        """
+        state: dict = {"client": None, "url": ""}
+        try:
+            while True:
+                try:
+                    await self._live_tick(state)
+                except Exception:  # noqa: BLE001 - keep following the show whatever went wrong
+                    logger.exception("live names: iteration failed; continuing")
+                await asyncio.sleep(max(1, int(self.config.ontime_now_poll_seconds or 1)))
+        finally:
+            if state["client"] is not None:
+                await state["client"].__aexit__()
+
+    async def _live_tick(self, state: dict) -> None:
+        plan = self._live_plan()
+        following = bool(managed_channels(plan) or self.live_touched)
+        base = self.config.ontime_base_url
+        if following and base:
+            try:
+                if state["client"] is None or state["url"] != base:
+                    if state["client"] is not None:
+                        await state["client"].__aexit__()
+                    state["client"], state["url"] = self._ontime_client(), base
+                event_id = await state["client"].running_event()
+                status.update(ontime="connected")
+                if not self._live_seen or event_id != self.live_event_id:
+                    self._live_seen = True
+                    self.live_event_id = event_id
+                    self._overlay_live()
+                    self._live_dirty = True
+                    await self._report_now()
+            except OntimeClientError as exc:
+                # Ontime unreachable is not "show stopped": keep the names as they are.
+                status.update(ontime="disconnected")
+                logger.warning("ontime: running song unavailable: %s", exc)
+                if state["client"] is not None:
+                    await state["client"].__aexit__()
+                state["client"] = None
+        if self._live_dirty and time.monotonic() >= self._live_retry_at:
+            # Clear the flag BEFORE writing: a table or song change that arrives while the write is
+            # in flight raises it again, and must not be wiped when the write finishes. Only a
+            # failed write puts it back (and backs off).
+            self._live_dirty = False
+            if not await self._apply_live_names():
+                self._live_dirty = True
+                self._live_retry_at = time.monotonic() + 5
+            else:
+                self._live_retry_at = 0.0
+
+    async def _apply_live_names(self) -> bool:
+        """Write only the managed strips whose console name differs. True when nothing is left.
+
+        Deliberately not a full ``apply()``: that reads every channel and rewrites colours, DCAs
+        and routing, far too heavy (and too invasive) to run at every song change.
+        """
+        plan = self._live_plan()
+        names = effective_names(self.default_names, plan, self.live_event_id, self.live_touched)
+        done = await self._write_names(names)
+        if done and not managed_channels(plan) and self.live_touched:
+            # Live names are off (or the plan is gone) and every strip is back on its default: stop
+            # following Ontime instead of polling it for the rest of the process.
+            self.live_touched = set()
+            self._save_cache()
+        return done
+
+    async def _write_names(self, names: dict[int, str]) -> bool:
+        """Write ``{channel number: name}`` where the console differs; True when none is left."""
+        if not names:
+            return True
+        if self.write_blocked:
+            return True  # Mixing Station refuses writes; retrying every second would only spam
+        if self.dry_run:
+            logger.info("dry-run live names: %s", names)
+            return True
+        errors: list[str] = []
+        try:
+            async with MixingStationClient(
+                self.config.ms_base_url,
+                password=self.config.ms_api_password,
+                user=self.config.ms_api_user,
+            ) as console:
+                await console.check()
+                for number, name in sorted(names.items()):
+                    path = f"ch.{number - 1}.cfg.name"
+                    name = await self._fit_name(console, path, name)
+                    if not name:
+                        # Nothing in it survives the console's rules (a Cyrillic name on an
+                        # ASCII-only desk): leave the strip as it is rather than blank it.
+                        if (number, "") not in self._live_rejected:
+                            self._live_rejected.add((number, ""))
+                            logger.warning("live names: ch %s: no usable characters, skipped", number)
+                        continue
+                    if (number, name) in self._live_rejected:
+                        continue
+                    if str(await console.get_value(path) or "") == name:
+                        continue
+                    problems: list[str] = []
+                    if await self._set(console, path, name, "string", f"ch {number} name", problems):
+                        return True
+                    if problems and "rejected the value" in problems[0]:
+                        # A refusal is permanent for this name: say so once and move on instead
+                        # of retrying it every few seconds for the rest of the show.
+                        self._live_rejected.add((number, name))
+                        logger.warning("live names: %s (skipping it from now on)", problems[0])
+                    else:
+                        errors.extend(problems)
+        except Exception as exc:  # noqa: BLE001 - Mixing Station may simply be off; retry later
+            status.update(mixing_station="disconnected", last_error=str(exc))
+            logger.warning("live names: Mixing Station unreachable: %s", exc)
+            return False
+        if errors:
+            logger.warning("live names: %s", "; ".join(errors))
+        return not errors
 
     # --- Ontime (mic plan) ------------------------------------------------------------------
     # Request/response over the one Stagewire socket, like video discovery: every reply carries
@@ -336,6 +642,14 @@ class SyncEngine:
         # Forget revisions of lists no longer watched so a re-added list refetches at once.
         live = {self._ontime_key(w) for w in self.ontime_watches}
         self.ontime_revisions = {k: v for k, v in self.ontime_revisions.items() if k in live}
+        # A plan that is no longer watched (moved to another Link, or removed) must stop naming
+        # strips here; its cached table goes and the strips return to their default names.
+        watched = {str(w.get("list_id")) for w in self.ontime_watches}
+        if any(list_id not in watched for list_id in self.live_plans):
+            self.live_plans = {k: v for k, v in self.live_plans.items() if k in watched}
+            self._overlay_live()
+            self._live_dirty = True
+            self._save_cache()
         self._cancel_ontime_poll()
         if self.ontime_watches:
             self._ontime_poll = asyncio.create_task(self._ontime_watch_loop(websocket))
@@ -548,6 +862,11 @@ class SyncEngine:
 
     async def _set(self, console, path, value, value_format, label, errors) -> bool:
         """Write one parameter; return True if writes must stop (permission denied)."""
+        if value_format == "string" and path.endswith(".cfg.name"):
+            value = await self._fit_name(console, path, str(value))
+            if not value:
+                errors.append(f"{label}: no characters the console accepts, skipped")
+                return False
         try:
             await console.set_value(path, value, value_format)
             return False
@@ -558,6 +877,20 @@ class SyncEngine:
         except Exception as exc:  # noqa: BLE001 - keep applying the other channels
             errors.append(f"{label}: {exc}")
             return False
+
+    async def _fit_name(self, console, path: str, name: str) -> str:
+        """The name as the console will accept it (ASCII, max length), read from its definition.
+
+        Falls back to the name unchanged when the console cannot say (the write is then judged by
+        Mixing Station itself, as before).
+        """
+        if path not in self._name_limits:
+            try:
+                self._name_limits[path] = await console.name_constraints(path)
+            except Exception:  # noqa: BLE001 - an unknown limit must never block a write
+                return name
+        max_len, ascii_only = self._name_limits[path]
+        return fit_name(name, max_len, ascii_only)
 
     async def clear_stale(self, console) -> int:
         from .plugins import get_plugin
@@ -614,8 +947,11 @@ class SyncEngine:
         """Write name/colour on any console strip (bus, DCA, FX)."""
         if name:
             path = f"ch.{index}.cfg.name"
+            # Compare what the console will actually hold, or a name it truncates would look
+            # different (and be rewritten) on every apply.
+            name = await self._fit_name(console, path, name)
             before = await console.get_value(path)
-            if before is not None and str(before) != name:
+            if name and before is not None and str(before) != name:
                 if await self._set(console, path, name, "string", f"{label} name", errors):
                     return True
         color_id = map_gld_colour(color)
@@ -669,6 +1005,8 @@ class SyncEngine:
                 if plugin is None:
                     errors.append(f"unknown plugin: {key}")
                     continue
+                if not plugin.drives_console:
+                    continue  # video / Ontime run on their own paths with their own clients
                 blocked = await plugin.apply(PluginContext(engine=self, console=console, errors=errors))
                 if blocked:
                     return self.write_blocked

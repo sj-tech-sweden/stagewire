@@ -37,6 +37,7 @@ class OntimePlugin(UtilityPlugin):
     key = "ontime"
     label = "Ontime rundown"
     capabilities = ("rundown", "custom-field-write")
+    drives_console = False  # request-driven (fetch/write), nothing to apply to the console
 
     async def apply(self, context: PluginContext) -> bool:
         """Ontime is request-driven (fetch/write), so there is no snapshot to apply."""
@@ -74,45 +75,57 @@ class OntimePlugin(UtilityPlugin):
     async def write(self, client: OntimeClient, request: dict) -> list[dict]:
         """Write accepted values, skipping anything that changed since the preview.
 
-        Each write is ``{event_id, expected, value}``. The event is re-read first; if its field is
-        no longer exactly ``expected`` someone edited it, so it is reported ``stale`` and left
-        alone. Results never include field text, only ids and a status.
+        Each write is ``{event_id, expected, value, key?}``; ``key`` names the custom field and
+        falls back to the request's ``write_key`` (Stagewire fills a second field this way). The
+        event is re-read first; if its field is no longer exactly ``expected`` someone edited it,
+        so it is reported ``stale`` and left alone. Results never include field text, only ids,
+        the field key and a status.
         """
-        key = str(request.get("write_key") or "")
+        default_key = str(request.get("write_key") or "")
         writes = [w for w in request.get("writes") or [] if isinstance(w, dict)]
-        if not key:
-            return [_result(w, "error", "no write field configured") for w in writes]
+        if not default_key and not all(w.get("key") for w in writes):
+            return [
+                _result(w, "error", "no write field configured", key=_key(w, default_key))
+                for w in writes
+            ]
         try:
             listing = await client.rundowns()
             rundown_id = str(request.get("rundown_id") or listing.get("loaded") or "")
             if rundown_id != str(listing.get("loaded") or ""):
                 # /api/change targets the loaded rundown only; writing would hit the wrong one.
-                return [_result(w, "not_loaded") for w in writes]
+                return [_result(w, "not_loaded", key=_key(w, default_key)) for w in writes]
             entries = (await client.rundown(rundown_id)).get("entries") or {}
         except OntimeClientError as exc:
-            return [_result(w, "error", str(exc)) for w in writes]
+            return [_result(w, "error", str(exc), key=_key(w, default_key)) for w in writes]
 
         results: list[dict] = []
         for item in writes:
+            key = str(item.get("key") or default_key)
             entry = entries.get(str(item.get("event_id")))
             if not isinstance(entry, dict):
-                results.append(_result(item, "missing"))
+                results.append(_result(item, "missing", key=key))
                 continue
             actual = str((entry.get("custom") or {}).get(key) or "")
             if actual.strip() != str(item.get("expected") or "").strip():
-                results.append(_result(item, "stale"))
+                results.append(_result(item, "stale", key=key))
                 continue
             try:
                 await client.set_custom(str(item["event_id"]), key, str(item.get("value") or ""))
             except OntimeClientError as exc:
-                results.append(_result(item, "error", str(exc)))
+                results.append(_result(item, "error", str(exc), key=key))
             else:
-                results.append(_result(item, "written"))
+                results.append(_result(item, "written", key=key))
         return results
 
 
-def _result(write: dict, status: str, message: str = "") -> dict:
+def _key(write: dict, default: str) -> str:
+    return str(write.get("key") or default)
+
+
+def _result(write: dict, status: str, message: str = "", *, key: str = "") -> dict:
     out = {"event_id": str(write.get("event_id") or ""), "status": status}
+    if key:
+        out["key"] = key
     if message:
         out["message"] = message
     return out

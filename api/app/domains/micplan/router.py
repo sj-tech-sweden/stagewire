@@ -17,6 +17,7 @@ from app.domains.micplan import service
 from app.domains.micplan.models import MicPlan
 from app.domains.micplan.parsing import person_key
 from app.domains.micplan.schemas import FetchQueued, MicPlanConfigUpdate, ProposalDecision
+from app.domains.sync.models import SyncUtility
 from app.domains.sync.ws import manager, publish_utility_event
 
 router = APIRouter(
@@ -54,6 +55,13 @@ async def _push_watches(db: AsyncSession, *utility_ids: UUID | None) -> None:
         await _send(utility_id, "ontime.watch", await service.watch_payload(db, utility_id))
 
 
+async def _push_live(db: AsyncSession, *utility_ids: UUID | None) -> None:
+    """Send Link the current live-name tables (it caches them and works offline from them)."""
+    for utility_id in {u for u in utility_ids if u is not None}:
+        for payload in await service.live_payloads(db, utility_id):
+            await _send(utility_id, "ontime.live", payload)
+
+
 @router.get("")
 async def get_plan(job_id: UUID, list_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
     if await db.get(ProductionJob, job_id) is None:
@@ -85,17 +93,35 @@ async def put_config(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "That utility has no Ontime integration enabled"
         )
 
+    # The changes field is plan-owned and fully replaced on accept, so it must not be a field the
+    # plan reads (the soloists, the roles) or also writes (the lineup): that would overwrite its own
+    # input or write one field twice.
+    changes_name = payload.changes_field.strip().casefold()
+    taken = {
+        payload.solist_field.strip().casefold(),
+        payload.write_field.strip().casefold(),
+        *(r.field.strip().casefold() for r in payload.roles),
+    }
+    if changes_name and changes_name in taken:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "The mic changes field must be a different field from the soloist, sound-notes "
+            "and role fields",
+        )
+
     before = service.config_of(row)
     old_utility = row.utility_id
     config = {
         "solist_field": payload.solist_field.strip(),
         "write_field": payload.write_field.strip(),
+        "changes_field": payload.changes_field.strip(),
         "roles": [
             {"field": r.field.strip(), "channel_id": str(r.channel_id) if r.channel_id else None}
             for r in payload.roles
         ],
         # Stored as keys so matching never depends on how a name was typed.
         "ignored": sorted({person_key(n) for n in payload.ignored if person_key(n)}),
+        "live_names": payload.live_names,
     }
     # The stored rundown was parsed with the old field names, so a change of those (or of the
     # utility / rundown) invalidates it: clear it and refetch rather than trust stale keys.
@@ -103,6 +129,7 @@ async def put_config(
         [r["field"] for r in before["roles"]] != [r["field"] for r in config["roles"]]
         or before["solist_field"] != config["solist_field"]
         or before["write_field"] != config["write_field"]
+        or before.get("changes_field") != config["changes_field"]
         or old_utility != payload.utility_id
         or row.rundown_id != payload.rundown_id
     )
@@ -118,20 +145,27 @@ async def put_config(
         await service.recompute(db, row, commit=False)
         await db.commit()
     await db.refresh(row)
-    # Link starts watching (and sends the rundown on its first pass); the old utility, if the
-    # plan moved, is told to stop.
-    await _push_watches(db, payload.utility_id, old_utility)
+    # Mark the fetch as pending BEFORE anything is sent. A Link on the LAN can answer within
+    # milliseconds, and its answer clears the flag; writing "pending" after the send let a fast
+    # answer be overwritten, leaving the tab waiting forever for a rundown it already had.
+    request = None
     if reparse and row.utility_id is not None:
-        # Link only resends a rundown when its *revision* moves, and nothing changed in Ontime, so
-        # the watch alone would leave the cleared plan empty until the show is edited. Ask now.
         request = service.fetch_request(row)
-        await _send(row.utility_id, "ontime.fetch", request)
         row.last_fetch = {
             "pending": True,
             "request_id": request["request_id"],
             "at": service._now(),
         }
         await db.commit()
+        await db.refresh(row)
+    # Link starts watching (and sends the rundown on its first pass); the old utility, if the
+    # plan moved, is told to stop.
+    await _push_watches(db, payload.utility_id, old_utility)
+    await _push_live(db, payload.utility_id, old_utility)
+    if request is not None:
+        # Link only resends a rundown when its *revision* moves, and nothing changed in Ontime, so
+        # the watch alone would leave the cleared plan empty until the show is edited. Ask now.
+        await _send(row.utility_id, "ontime.fetch", request)
         await db.refresh(row)
     await service.publish_changed(row)
     return await _state(db, row)
@@ -145,9 +179,11 @@ async def fetch_rundown(
     if row.utility_id is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Choose a Link utility first")
     request = service.fetch_request(row)
-    connected = await _send(row.utility_id, "ontime.fetch", request)
+    # Pending first, then send (see put_config): a fast Link's answer must land after the flag.
     row.last_fetch = {"pending": True, "request_id": request["request_id"], "at": service._now()}
     await db.commit()
+    await db.refresh(row)
+    connected = await _send(row.utility_id, "ontime.fetch", request)
     await db.refresh(row)
     await service.publish_changed(row)
     return FetchQueued(request_id=request["request_id"], utility_connected=connected)
@@ -174,7 +210,16 @@ async def accept(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     row = await _row(db, job_id, list_id)
-    row, write_request = await service.accept(db, row, payload.proposal_id)
+    utility = await db.get(SyncUtility, row.utility_id) if row.utility_id else None
+    protocol = (utility.capabilities or {}).get("protocol") if utility else None
+    row, write_request = await service.accept(
+        db,
+        row,
+        payload.proposal_id,
+        link_protocol=protocol if isinstance(protocol, int) else None,
+    )
+    # The accepted assignment is what live names follow, so Link needs the new table now.
+    await _push_live(db, row.utility_id)
     if write_request is not None:
         connected = await _send(row.utility_id, "ontime.write", write_request)
         if not connected:

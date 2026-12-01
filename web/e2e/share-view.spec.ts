@@ -817,3 +817,52 @@ test('a stale user session in the browser does not bounce the crew view to login
   await expect(page.getByTestId('share-device-list')).toBeVisible();
   await expect(page).not.toHaveURL(/login/);
 });
+
+// The lifetime is read straight from the token (a JWT) so the spec checks what the crew link
+// really carries, not just what the field shows.
+function tokenClaims(link: string): { iat: number; exp?: number } {
+  const token = decodeURIComponent(link.split('token=')[1]);
+  return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+}
+
+test('the share dialog sets how long the link lives, and 0 means it never expires', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const jobId = (await post(request, headers, '/jobs', { title: `Share E2E ${Date.now()}` })).id;
+
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('open-share').click();
+  await expect(page.getByTestId('share-qr')).toBeVisible();
+  const field = page.getByTestId('share-lifetime');
+  // The hint spells out what 0 means.
+  await expect(page.getByText('0 means it never expires.')).toBeVisible();
+
+  // Empty = the server default (a link with an expiry).
+  const first = tokenClaims(await page.getByTestId('share-link').inputValue());
+  expect(first.exp).toBeTruthy();
+
+  // 2 hours: a new link is minted with exactly that lifetime.
+  const before = await page.getByTestId('share-link').inputValue();
+  await field.fill('2');
+  await expect(page.getByTestId('share-link')).not.toHaveValue(before);
+  await expect(page.getByTestId('share-qr')).toBeVisible();
+  const two = tokenClaims(await page.getByTestId('share-link').inputValue());
+  expect(two.exp! - two.iat).toBe(2 * 3600);
+
+  // 0: never expires, and the dialog warns about it.
+  const withExpiry = await page.getByTestId('share-link').inputValue();
+  await field.fill('0');
+  await expect(page.getByTestId('share-link')).not.toHaveValue(withExpiry);
+  await expect(page.getByTestId('share-lifetime-never')).toBeVisible();
+  const never = tokenClaims(await page.getByTestId('share-link').inputValue());
+  expect(never.exp).toBeUndefined();
+
+  // Out of range: explained, and the current link is left alone.
+  const current = await page.getByTestId('share-link').inputValue();
+  await field.fill('9999');
+  await expect(page.getByText('Enter 0 to 720 hours, or leave empty.')).toBeVisible();
+  await expect(page.getByTestId('share-link')).toHaveValue(current);
+});

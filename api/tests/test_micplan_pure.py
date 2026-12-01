@@ -5,6 +5,7 @@ cues repeat, a group sits in ``flatOrder``, and names are separated by commas an
 """
 
 from app.domains.micplan import ontime_block
+from app.domains.micplan.live import live_songs, song_mics
 from app.domains.micplan.parsing import (
     Song,
     parse_rundown,
@@ -306,3 +307,166 @@ def test_search_budget_degrades_to_best_found_instead_of_hanging():
     songs = _songs(*([[f"p{n}" for n in range(6)]] + [[f"q{n}"] for n in range(30)]))
     plan = solve(songs, _mics(8), node_budget=5)
     assert any(w.kind == "search_budget" for w in plan.warnings) or plan.exact
+
+
+# --- live names ----------------------------------------------------------------------------
+
+
+def _live(songs, **kw):
+    kw.setdefault("pins", {})
+    kw.setdefault("role_mics", {})
+    kw.setdefault("assignments", {})
+    kw.setdefault("ignored", set())
+    return live_songs(
+        songs,
+        display=kw.pop("display", {"anna": "Anna", "bo": "Bo", "cia": "Cia"}),
+        number_of=kw.pop("number_of", {"m1": 1, "m2": 2, "piano": 9}),
+        **kw,
+    )
+
+
+def test_a_singer_is_named_on_their_accepted_mic_only_in_their_own_songs():
+    songs = _songs(["anna", "bo"], ["cia"])
+    table = _live(songs, assignments={"anna": "m1", "bo": "m2", "cia": "m1"})
+    assert table["s0"] == [
+        {"channel_number": 1, "name": "Anna"},
+        {"channel_number": 2, "name": "Bo"},
+    ]
+    # Cia shares Anna's mic but sings later: in song 1 the mic carries Cia, Bo's mic is idle.
+    assert table["s1"] == [{"channel_number": 1, "name": "Cia"}]
+
+
+def test_a_song_with_no_one_on_a_mic_has_no_entry_so_every_strip_keeps_its_default_name():
+    songs = _songs(["anna"], [])
+    assert "s1" not in _live(songs, assignments={"anna": "m1"})
+
+
+def test_a_singer_without_an_accepted_mic_gets_no_name_instead_of_a_guess():
+    assert _live(_songs(["anna"]), assignments={}) == {}
+
+
+def test_ignored_people_are_never_named():
+    songs = _songs(["anna", "x"])
+    table = _live(songs, assignments={"anna": "m1", "x": "m2"}, ignored={"x"})
+    assert table["s0"] == [{"channel_number": 1, "name": "Anna"}]
+
+
+def test_a_pin_wins_over_the_accepted_mic_and_a_role_mic_over_both():
+    songs = _songs(
+        ["anna", "bo"],
+        ["anna", "bo"],
+        roles={0: {"Pianist": ["bo"]}},
+    )
+    table = _live(
+        songs,
+        pins={"anna": "m2"},
+        role_mics={"Pianist": "piano"},
+        assignments={"anna": "m1", "bo": "m1"},
+    )
+    # song 0: Anna on her pin, Bo plays piano so he is on the piano mic
+    assert {e["channel_number"]: e["name"] for e in table["s0"]} == {2: "Anna", 9: "Bo"}
+    # song 1: Bo is not the pianist any more, so his shared mic applies
+    assert {e["channel_number"]: e["name"] for e in table["s1"]} == {2: "Anna", 1: "Bo"}
+
+
+def test_a_pianist_who_never_sings_is_not_named_so_the_piano_mic_keeps_its_default():
+    songs = _songs(["anna"], roles={0: {"Pianist": ["cia"]}})
+    table = _live(songs, role_mics={"Pianist": "piano"}, assignments={"anna": "m1"})
+    assert table["s0"] == [{"channel_number": 1, "name": "Anna"}]
+
+
+def test_a_soloist_who_also_plays_is_named_on_the_role_mic():
+    songs = _songs(["anna"], roles={0: {"Pianist": ["anna"]}})
+    table = _live(songs, role_mics={"Pianist": "piano"}, assignments={"anna": "m1"})
+    assert table["s0"] == [{"channel_number": 9, "name": "Anna"}]
+
+
+def test_two_people_on_one_mic_in_one_song_are_both_shown():
+    songs = _songs(["anna", "bo"])
+    table = _live(songs, pins={"anna": "m1", "bo": "m1"})
+    assert table["s0"] == [{"channel_number": 1, "name": "Anna / Bo"}]
+
+
+def test_a_mic_that_is_no_longer_a_channel_of_the_list_is_dropped():
+    songs = _songs(["anna"])
+    assert _live(songs, assignments={"anna": "gone"}) == {}
+
+
+def test_each_person_appears_once_per_song_even_if_listed_twice():
+    songs = _songs(["anna"], roles={0: {"Pianist": ["anna"]}})
+    assert song_mics(
+        songs[0],
+        pins={},
+        role_mics={"Pianist": "piano"},
+        assignments={"anna": "m1"},
+        ignored=set(),
+    ) == [("anna", "piano")]
+
+
+# --- the crew's "next mic switch" ----------------------------------------------------------
+
+from app.domains.micplan.live import next_switch  # noqa: E402
+
+ORDER = ["s1", "s2", "s3"]
+TABLE = {
+    "s1": [{"channel_number": 1, "name": "Anna"}, {"channel_number": 2, "name": "Bo"}],
+    "s2": [{"channel_number": 1, "name": "Cia"}, {"channel_number": 2, "name": "Bo"}],
+    "s3": [{"channel_number": 1, "name": "Dan"}],
+}
+LABELS = {1: "Mic 1", 2: "Mic 2"}
+
+
+def test_only_mics_whose_person_changes_are_listed_for_the_next_song():
+    switch = next_switch(ORDER, TABLE, "s1", LABELS)
+    assert switch["now"] == "s1" and switch["next"] == "s2"
+    # Bo keeps mic 2, so only mic 1 changes hands
+    assert switch["changes"] == [{"number": 1, "label": "Mic 1", "from": "Anna", "to": "Cia"}]
+
+
+def test_a_mic_that_is_idle_now_shows_no_from_and_a_mic_that_goes_idle_is_not_listed():
+    switch = next_switch(ORDER, TABLE, "s2", LABELS)
+    assert switch["next"] == "s3"
+    assert switch["changes"] == [{"number": 1, "label": "Mic 1", "from": "Cia", "to": "Dan"}]
+    idle = next_switch(ORDER, {**TABLE, "s2": [TABLE["s2"][1]]}, "s3", LABELS)
+    assert idle["next"] is None and idle["changes"] == []
+
+
+def test_with_nothing_running_the_next_song_is_the_first_and_every_mic_is_new():
+    switch = next_switch(ORDER, TABLE, None, LABELS)
+    assert switch["now"] is None and switch["next"] == "s1"
+    assert [c["from"] for c in switch["changes"]] == [None, None]
+
+
+def test_a_running_song_the_plan_does_not_know_has_no_known_next():
+    switch = next_switch(ORDER, TABLE, "zzz", LABELS)
+    assert switch["next"] is None and switch["changes"] == []
+
+
+from app.domains.micplan.live import format_changes, song_changes  # noqa: E402
+
+
+def test_song_changes_compare_each_song_with_the_previous_one():
+    changes = song_changes(ORDER, TABLE, LABELS)
+    # first song: everything is new; then only the mic that changed hands; then Dan replaces Cia
+    assert [c["to"] for c in changes["s1"]] == ["Anna", "Bo"] and all(
+        c["from"] is None for c in changes["s1"]
+    )
+    assert changes["s2"] == [{"number": 1, "label": "Mic 1", "from": "Anna", "to": "Cia"}]
+    assert changes["s3"] == [{"number": 1, "label": "Mic 1", "from": "Cia", "to": "Dan"}]
+
+
+def test_a_song_with_nobody_has_no_changes_and_the_next_one_starts_fresh():
+    table = {"s1": TABLE["s1"], "s3": TABLE["s3"]}  # s2 has no singers
+    changes = song_changes(ORDER, table, LABELS)
+    assert changes["s2"] == []
+    # s3 is compared with the empty s2, so its mic counts as new
+    assert changes["s3"] == [{"number": 1, "label": "Mic 1", "from": None, "to": "Dan"}]
+
+
+def test_changes_are_formatted_as_one_readable_line():
+    changes = song_changes(ORDER, TABLE, LABELS)
+    assert format_changes(changes["s1"]) == "Mic 1: Anna; Mic 2: Bo"
+    assert format_changes(changes["s2"]) == "Mic 1: Anna → Cia"
+    assert format_changes([]) == ""
+    messy = [{"number": 4, "label": " Mic   4 ", "from": None, "to": "Eva"}]
+    assert format_changes(messy) == "Mic 4: Eva"

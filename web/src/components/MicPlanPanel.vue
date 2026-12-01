@@ -64,6 +64,15 @@
         {{ t('micplan.utilityOutdated') }}
       </q-banner>
       <q-banner
+        v-else-if="selectedUtility && selectedUtility.outdated"
+        dense
+        rounded
+        class="bg-warning text-dark q-mb-sm"
+        data-testid="micplan-utility-old"
+      >
+        {{ t('micplan.utilityOld') }}
+      </q-banner>
+      <q-banner
         v-else-if="selectedUtility && !selectedUtility.connected"
         dense
         rounded
@@ -117,6 +126,30 @@
             data-testid="micplan-write-field"
           />
         </div>
+        <div class="col-12">
+          <q-input
+            v-model="form.changes_field"
+            outlined
+            dense
+            :label="t('micplan.changesField')"
+            :hint="t('micplan.changesFieldHint')"
+            data-testid="micplan-changes-field"
+          />
+        </div>
+      </div>
+
+      <!-- Live names: Link renames each mic after who is on it while Ontime runs the song. The
+           switch saves at once (a kill switch should not wait for the Save button). -->
+      <q-toggle
+        v-model="form.live_names"
+        :label="t('micplan.liveNames')"
+        :disable="busy"
+        class="q-mb-xs"
+        data-testid="micplan-live-names"
+        @update:model-value="saveLiveNames"
+      />
+      <div class="text-caption text-grey-7 q-mb-md">
+        {{ t('micplan.liveNamesHint') }}
       </div>
 
       <!-- Roles: an Ontime field naming who plays an instrument, tied to that instrument's mic -->
@@ -192,6 +225,45 @@
           data-testid="micplan-fetch"
           @click="fetchRundown"
         />
+      </div>
+
+      <div
+        v-if="plan && plan.config.live_names && plan.live"
+        class="text-caption q-mb-xs"
+        data-testid="micplan-live"
+      >
+        <q-icon
+          name="graphic_eq"
+          size="xs"
+          class="q-mr-xs"
+        />
+        <span v-if="plan.live.event_id && plan.live.in_plan">
+          {{ t('micplan.nowPlaying', { title: plan.live.title }) }}
+        </span>
+        <span
+          v-else-if="plan.live.event_id"
+          class="text-warning"
+        >{{ t('micplan.nowPlayingUnknown') }}</span>
+        <span v-else>{{ t('micplan.nowIdle') }}</span>
+      </div>
+      <!-- Who is on each mic right now: the same table Link puts on the console. -->
+      <div
+        v-if="plan && plan.config.live_names && plan.live && plan.live.mics.length"
+        class="row items-center q-gutter-xs q-mb-sm"
+        data-testid="micplan-live-mics"
+      >
+        <span class="text-caption text-grey-7">{{ t('micplan.liveMicsNow') }}</span>
+        <q-chip
+          v-for="mic in plan.live.mics"
+          :key="mic.channel_id"
+          dense
+          color="primary"
+          text-color="white"
+          icon="mic"
+          :data-testid="`micplan-live-mic-${mic.number}`"
+        >
+          {{ mic.label }} → {{ mic.name }}
+        </q-chip>
       </div>
 
       <div
@@ -425,10 +497,16 @@
         >
           <q-item
             v-for="result in plan.last_write.results"
-            :key="result.event_id"
+            :key="`${result.event_id}:${result.key}`"
           >
             <q-item-section>
-              <q-item-label>{{ result.title || result.event_id }}</q-item-label>
+              <q-item-label>
+                {{ result.title || result.event_id }}
+                <span
+                  v-if="result.field === 'changes'"
+                  class="text-caption text-grey-6"
+                > · {{ plan.config.changes_field }}</span>
+              </q-item-label>
             </q-item-section>
             <q-item-section side>
               <q-badge
@@ -438,6 +516,13 @@
             </q-item-section>
           </q-item>
         </q-list>
+        <div
+          v-if="plan.last_write.skipped_for_old_link"
+          class="text-caption text-warning q-mt-xs"
+          data-testid="micplan-skipped-old-link"
+        >
+          {{ t('micplan.skippedOldLink', { field: plan.config.changes_field }) }}
+        </div>
         <q-btn
           v-if="canRetry"
           flat
@@ -556,6 +641,14 @@
                 <q-item-label caption>
                   {{ song.ljud_before || '—' }} → {{ song.ljud_after || '—' }}
                 </q-item-label>
+                <q-item-label
+                  v-if="plan.config.changes_field && (song.changes_before || song.changes_after)"
+                  caption
+                  :data-testid="`micplan-song-changes-${song.event_id}`"
+                >
+                  {{ plan.config.changes_field }}: {{ song.changes_before || '—' }} →
+                  {{ song.changes_after || '—' }}
+                </q-item-label>
               </q-item-section>
             </q-item>
           </q-list>
@@ -594,6 +687,7 @@
 <script setup>
 import {
   computed,
+  nextTick,
   onActivated,
   onBeforeUnmount,
   onMounted,
@@ -628,6 +722,8 @@ const form = reactive({
   rundown_id: '',
   solist_field: 'Solist',
   write_field: 'Ljud',
+  changes_field: 'Mikbyten',
+  live_names: true,
   roles: [],
 });
 function seedForm() {
@@ -636,9 +732,23 @@ function seedForm() {
   form.rundown_id = plan.value.rundown_id || '';
   form.solist_field = plan.value.config.solist_field;
   form.write_field = plan.value.config.write_field;
+  form.changes_field = plan.value.config.changes_field ?? 'Mikbyten';
+  form.live_names = plan.value.config.live_names !== false;
   form.roles = plan.value.config.roles.map((r) => ({ ...r }));
 }
-watch(() => plan.value?.updated_at, seedForm);
+// The live-names switch saves by itself and must not drag other, still-unsaved form edits along
+// (or wipe them when the server's copy comes back): while it saves, only the switch is re-seeded.
+let keepFormEdits = false;
+watch(
+  () => plan.value?.updated_at,
+  () => {
+    if (keepFormEdits) {
+      form.live_names = plan.value.config.live_names !== false;
+      return;
+    }
+    seedForm();
+  },
+);
 
 const selectedUtility = computed(
   () => plan.value?.utilities.find((u) => u.id === form.utility_id) || null,
@@ -732,6 +842,8 @@ function configBody(overrides = {}) {
     rundown_id: form.rundown_id || '',
     solist_field: form.solist_field.trim() || 'Solist',
     write_field: form.write_field.trim() || 'Ljud',
+    changes_field: form.changes_field.trim(),
+    live_names: form.live_names,
     roles: form.roles
       .filter((r) => r.field.trim())
       .map((r) => ({ field: r.field.trim(), channel_id: r.channel_id || null })),
@@ -756,6 +868,28 @@ const saveConfig = () =>
   run(async () => {
     await store.saveConfig(props.jobId, props.listId, configBody());
     seedForm();
+  });
+const saveLiveNames = () =>
+  run(async () => {
+    // Send the STORED config with only the switch changed, not the form: a half-typed field name
+    // would otherwise be saved with it (and a changed field name re-parses the whole rundown).
+    const stored = plan.value.config;
+    keepFormEdits = true;
+    try {
+      await store.saveConfig(props.jobId, props.listId, {
+        utility_id: plan.value.utility_id || null,
+        rundown_id: plan.value.rundown_id || '',
+        solist_field: stored.solist_field,
+        write_field: stored.write_field,
+        changes_field: stored.changes_field ?? '',
+        roles: stored.roles.map((r) => ({ field: r.field, channel_id: r.channel_id || null })),
+        ignored: stored.ignored || [],
+        live_names: form.live_names,
+      });
+      await nextTick(); // let the watcher above see the new copy before edits are re-seeded again
+    } finally {
+      keepFormEdits = false;
+    }
   });
 const fetchRundown = () =>
   run(async () => {

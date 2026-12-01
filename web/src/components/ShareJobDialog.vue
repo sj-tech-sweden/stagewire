@@ -34,6 +34,33 @@
           {{ t('workspace.share.permissionLinkWarning') }}
         </div>
 
+        <!-- How long the link works. Empty = the server default; 0 = never expires. -->
+        <q-input
+          v-model="lifetimeHours"
+          type="number"
+          min="0"
+          :max="MAX_LIFETIME_HOURS"
+          step="1"
+          dense
+          outlined
+          debounce="500"
+          :label="t('workspace.share.lifetime')"
+          :placeholder="t('workspace.share.lifetimeDefault')"
+          :hint="t('workspace.share.lifetimeHint', { max: MAX_LIFETIME_HOURS })"
+          :error="lifetimeInvalid"
+          :error-message="t('workspace.share.lifetimeInvalid', { max: MAX_LIFETIME_HOURS })"
+          :disable="loading"
+          class="q-mb-md"
+          data-testid="share-lifetime"
+        />
+        <div
+          v-if="lifetimeNever"
+          class="text-caption text-warning q-mb-sm"
+          data-testid="share-lifetime-never"
+        >
+          {{ t('workspace.share.lifetimeNever') }}
+        </div>
+
         <div
           v-if="error"
           class="text-negative text-caption q-mb-sm"
@@ -86,7 +113,7 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import QRCode from 'qrcode';
@@ -107,10 +134,27 @@ const error = ref('');
 const link = ref('');
 const qrDataUrl = ref('');
 const allowAssetBinding = ref(false);
+// Link lifetime in hours as typed ('' = the server's default). The API takes minutes, 0 = never
+// expires, at most 30 days; mirror that limit here so an out-of-range value is explained instead
+// of failing as a generic error.
+const MAX_LIFETIME_HOURS = 720;
+const lifetimeHours = ref('');
+const lifetimeValue = computed(() => {
+  const raw = lifetimeHours.value;
+  if (raw === '' || raw === null || raw === undefined) return { ttl: undefined, valid: true };
+  const hours = Number(raw);
+  if (!Number.isFinite(hours) || hours < 0 || hours > MAX_LIFETIME_HOURS) {
+    return { ttl: undefined, valid: false };
+  }
+  return { ttl: Math.round(hours * 60), valid: true };
+});
+const lifetimeInvalid = computed(() => !lifetimeValue.value.valid);
+const lifetimeNever = computed(() => lifetimeValue.value.valid && lifetimeValue.value.ttl === 0);
 let mintGeneration = 0;
 let restoringPreference = false;
 
 const preferenceKey = () => `sw_share_asset_binding:${props.jobId}`;
+const lifetimeKey = () => `sw_share_lifetime:${props.jobId}`;
 
 watch(
   () => [props.modelValue, props.jobId],
@@ -124,6 +168,7 @@ watch(
     qrDataUrl.value = '';
     restoringPreference = true;
     allowAssetBinding.value = localStorage.getItem(preferenceKey()) === 'true';
+    lifetimeHours.value = localStorage.getItem(lifetimeKey()) ?? '';
     restoringPreference = false;
     await mint(allowAssetBinding.value);
   },
@@ -139,6 +184,13 @@ watch(
   { flush: 'sync' },
 );
 
+// A new lifetime makes a new link: the old one keeps its old expiry, so replace it right away.
+watch(lifetimeHours, (value) => {
+  if (restoringPreference) return;
+  localStorage.setItem(lifetimeKey(), String(value ?? ''));
+  if (props.modelValue && lifetimeValue.value.valid) void mint(allowAssetBinding.value);
+});
+
 async function mint(canBindAssets) {
   const generation = ++mintGeneration;
   loading.value = true;
@@ -152,6 +204,8 @@ async function mint(canBindAssets) {
       params: {
         locale: i18n.global.locale.value,
         allow_asset_binding: canBindAssets,
+        // Omitted when empty so the server's SHARE_TOKEN_TTL_MINUTES default applies.
+        ...(lifetimeValue.value.ttl === undefined ? {} : { ttl_minutes: lifetimeValue.value.ttl }),
       },
     });
     if (generation !== mintGeneration) return;

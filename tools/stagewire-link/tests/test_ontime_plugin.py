@@ -203,7 +203,7 @@ async def test_write_updates_only_the_requested_field_when_unchanged(ontime: Fak
     }
     async with ontime.client() as client:
         results = await plugin.write(client, request)
-    assert results == [{"event_id": "e1", "status": "written"}]
+    assert results == [{"event_id": "e1", "status": "written", "key": "Ljud"}]
     assert ontime.entries["e1"]["custom"]["Ljud"] == "Fiol [Mic: Lisa:Mic 3]"
     # the other custom field on the event is untouched
     assert ontime.entries["e1"]["custom"]["Solist"] == "Lisa, Mikael"
@@ -218,7 +218,7 @@ async def test_write_skips_an_event_edited_since_the_preview(ontime: FakeOntime)
     }
     async with ontime.client() as client:
         results = await plugin.write(client, request)
-    assert results == [{"event_id": "e1", "status": "stale"}]
+    assert results == [{"event_id": "e1", "status": "stale", "key": "Ljud"}]
     assert ontime.changes == []  # nothing was sent to Ontime
 
 
@@ -241,7 +241,7 @@ async def test_write_reports_missing_events_and_never_creates_them(ontime: FakeO
     }
     async with ontime.client() as client:
         results = await plugin.write(client, request)
-    assert results == [{"event_id": "gone", "status": "missing"}]
+    assert results == [{"event_id": "gone", "status": "missing", "key": "Ljud"}]
     assert ontime.changes == []
 
 
@@ -255,7 +255,7 @@ async def test_write_refuses_when_the_rundown_is_not_the_loaded_one(ontime: Fake
     }
     async with ontime.client() as client:
         results = await plugin.write(client, request)
-    assert results == [{"event_id": "e1", "status": "not_loaded"}]
+    assert results == [{"event_id": "e1", "status": "not_loaded", "key": "Ljud"}]
     assert ontime.changes == []
 
 
@@ -347,7 +347,7 @@ async def test_engine_write_returns_per_event_results(engine: SyncEngine, ontime
     )
     (kind, payload), = socket.events()
     assert kind == "ontime.write.result" and payload["ok"]
-    assert payload["results"] == [{"event_id": "e1", "status": "written"}]
+    assert payload["results"] == [{"event_id": "e1", "status": "written", "key": "Ljud"}]
     assert payload["request_id"] == "w1"
 
 
@@ -440,3 +440,38 @@ def test_ontime_poll_interval_is_operator_local(monkeypatch, tmp_path) -> None:
         )
     )
     assert engine.config.ontime_poll_seconds == 7  # a Stagewire push must not override it
+
+
+async def test_each_write_can_name_its_own_field_and_is_judged_against_that_field(
+    ontime: FakeOntime,
+) -> None:
+    """Stagewire fills a second field (the mic changes) in the same request as Ljud."""
+    plugin = get_plugin("ontime")
+    ontime.entries["e1"]["custom"]["Mikbyten"] = "old"
+    request = {
+        "write_key": "Ljud",
+        "writes": [
+            {"event_id": "e1", "expected": "Fiol", "value": "Fiol [Mic: A:Mic 1]"},
+            {"event_id": "e1", "expected": "old", "value": "Mic 1: A", "key": "Mikbyten"},
+            {"event_id": "e2", "expected": "stale text", "value": "x", "key": "Mikbyten"},
+        ],
+    }
+    async with ontime.client() as client:
+        results = await plugin.write(client, request)
+    assert results == [
+        {"event_id": "e1", "status": "written", "key": "Ljud"},
+        {"event_id": "e1", "status": "written", "key": "Mikbyten"},
+        {"event_id": "e2", "status": "stale", "key": "Mikbyten"},  # judged on its own field
+    ]
+    assert ontime.entries["e1"]["custom"]["Ljud"] == "Fiol [Mic: A:Mic 1]"
+    assert ontime.entries["e1"]["custom"]["Mikbyten"] == "Mic 1: A"
+    assert "Mikbyten" not in ontime.entries["e2"]["custom"]  # the stale one was left alone
+
+
+async def test_a_write_with_no_field_anywhere_is_refused_not_guessed(ontime: FakeOntime) -> None:
+    plugin = get_plugin("ontime")
+    async with ontime.client() as client:
+        results = await plugin.write(
+            client, {"writes": [{"event_id": "e1", "expected": "", "value": "x"}]}
+        )
+    assert results[0]["status"] == "error" and ontime.changes == []

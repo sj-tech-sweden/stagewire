@@ -45,6 +45,19 @@ class OntimeClient:
         data = await self._get("/api/version")
         return str((data or {}).get("payload") or "") if isinstance(data, dict) else ""
 
+    async def running_event(self) -> str | None:
+        """Id of the event Ontime is running right now, or ``None`` when nothing is.
+
+        ``GET /api/poll`` (verified on 4.16.0) carries ``eventNow`` (null while stopped) next to
+        the playback state. A paused event is still ``eventNow``, so a pause keeps its names.
+        """
+        data = await self._get("/api/poll")
+        payload = data.get("payload") if isinstance(data, dict) else None
+        event = payload.get("eventNow") if isinstance(payload, dict) else None
+        if isinstance(event, dict) and event.get("id"):
+            return str(event["id"])
+        return None
+
     async def rundowns(self) -> dict:
         """``{"loaded": id, "rundowns": [{id, title, numEntries, revision}, ...]}``."""
         data = await self._get("/data/rundowns")

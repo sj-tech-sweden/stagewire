@@ -168,6 +168,7 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
           utility.connected = payload.connected;
           if (payload.platform) utility.platform = payload.platform;
           if (payload.version) utility.version = payload.version;
+          if ('outdated' in payload) utility.outdated = payload.outdated;
           if (payload.console_model) utility.console_model = payload.console_model;
         }
       } else if (event.type === 'sync.settings.status') {

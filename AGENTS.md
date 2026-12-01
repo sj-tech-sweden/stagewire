@@ -259,3 +259,26 @@ first-class acceptance question, on the same level as "does the test pass?".
 When in doubt about whether something counts as "shared, user-facing, editable
 data" (rule 0), ask. The safe default is: if a human can see or change it in the UI
 and someone else could be looking at the same job/venue, it gets realtime sync.
+
+## 12. Stagewire Link compatibility (protocol bump)
+
+Stagewire Link (`tools/stagewire-link/`) is a binary people install on a venue laptop, so it is
+usually *older* than the server. Stagewire tells users when their Link is out of date, and that
+only works if the version number is kept honest.
+
+- Link reports an integer `protocol` in `sync.hello` (`LINK_PROTOCOL` in
+  `tools/stagewire-link/src/stagewire_link/engine.py`). Stagewire compares it with
+  `LATEST_LINK_PROTOCOL` in `api/app/domains/sync/schemas.py` and marks any utility that reported
+  a lower number (or none) as `outdated`: a badge on the Link utilities page and a banner on the
+  Mic plan tab. A utility that never connected is "unknown", not outdated.
+- **Bump both constants together, by one, in the same change** whenever a change needs a newer
+  Link than the one people already run. That means: a new or changed message on the
+  `/ws/sync-utilities` socket that Stagewire now relies on, a new Link capability the UI or API
+  expects (for example live mic names), or a behaviour fix a user must have to get correct results.
+  A server-only change, or a Link change older Links simply ignore, does not need a bump.
+- Add a short comment next to the new value saying what it introduced (see `LINK_PROTOCOL`).
+- `api/tests/test_link_protocol.py` fails if the two constants differ, so the bump cannot be
+  half-done. If you bump them, also check that the "outdated" wording in the UI still makes sense.
+- Remind the user to rebuild and restart Link (`python build.py` in `tools/stagewire-link/`) when
+  you bump it: an old binary keeps running until it is restarted.
+

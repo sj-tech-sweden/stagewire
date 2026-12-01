@@ -36,7 +36,7 @@ def _event(event_id, title, solist=None, pianist=None, ljud=None):
     return {"id": event_id, "type": "event", "title": title, "cue": "1", "custom": custom}
 
 
-def _rundown_payload(job_id, list_id, events, *, ok=True, revision=7):
+def _rundown_payload(job_id, list_id, events, *, ok=True, revision=7, custom_fields=None):
     return {
         "request_id": "",
         "job_id": str(job_id),
@@ -45,7 +45,7 @@ def _rundown_payload(job_id, list_id, events, *, ok=True, revision=7):
         "rundown_id": "r1",
         "loaded": True,
         "rundowns": [{"id": "r1", "title": "Default"}],
-        "custom_fields": CUSTOM_FIELDS,
+        "custom_fields": custom_fields or CUSTOM_FIELDS,
         "rundown": {
             "id": "r1",
             "revision": revision,
@@ -1051,3 +1051,439 @@ async def test_every_mutation_publishes_an_ids_only_micplan_event(client, monkey
     for payload in micplan_events:
         assert set(payload) == {"list_id", "updated_at"}
         assert payload["list_id"] == list_id
+
+
+# --- live names ----------------------------------------------------------------------------
+
+
+async def _accepted(client, sent, **configure):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"], **configure)
+    await _ingest(utility["id"], job_id, list_id)
+    proposal = await _proposal(client, job_id, list_id)
+    res = await client.post(
+        f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
+    )
+    assert res.status_code == 200, res.text
+    return job_id, list_id, utility, res.json()
+
+
+async def test_accepting_sends_link_the_per_song_live_names_table(client, sent):
+    job_id, list_id, utility, state = await _accepted(client, sent)
+    live = [p for k, p in sent if k == "ontime.live"][-1]
+    assert live["enabled"] is True and live["list_id"] == list_id
+    # Anna, Bo, Cia, Dan: every song of the show has exactly its singers named on channel numbers
+    by_song = {s: {e["name"] for e in entries} for s, entries in live["songs"].items()}
+    assert by_song == {"s1": {"Anna", "Bo"}, "s2": {"Bo", "Cia"}, "s3": {"Dan"}}
+    numbers = {e["channel_number"] for entries in live["songs"].values() for e in entries}
+    assert numbers <= {1, 2}
+    # the table is the *accepted* plan: it matches what the channels now say
+    on_channel = {c["number"]: c["plan_names"] for c in state["channels"]}
+    for entries in live["songs"].values():
+        for entry in entries:
+            assert entry["name"] in on_channel[entry["channel_number"]]
+
+
+async def test_a_pending_suggestion_never_renames_a_strip(client, sent):
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    assert await _proposal(client, job_id, list_id)  # a proposal exists, nothing accepted
+    async with db_mod.SessionLocal() as db:
+        (payload,) = await service.live_payloads(db, UUID(utility["id"]))
+    assert payload["enabled"] is False and payload["songs"] == {}
+
+
+async def test_live_names_can_be_switched_off_per_list(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    await _configure(client, job_id, list_id, utility["id"], live_names=False)
+    live = [p for k, p in sent if k == "ontime.live"][-1]
+    assert live["enabled"] is False and live["songs"] == {}
+    assert (await client.get(_plan(job_id, list_id))).json()["config"]["live_names"] is False
+
+
+async def test_link_gets_the_live_table_when_it_connects(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    with TestClient(app) as test_client:
+        with test_client.websocket_connect(
+            f"/api/v1/ws/sync-utilities?token={utility['token']}"
+        ) as ws:
+            live = None
+            for _ in range(12):
+                message = ws.receive_json()
+                if message["type"] == "ontime.live":
+                    live = message
+                    break
+    assert live is not None and live["utility_only"] is True
+    assert live["payload"]["enabled"] is True and "s1" in live["payload"]["songs"]
+
+
+async def test_link_reports_the_running_song_for_the_tab(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    now = {"job_id": job_id, "list_id": list_id, "event_id": "s2"}
+    async with db_mod.SessionLocal() as db:
+        row = await service.ingest_now(db, UUID(utility["id"]), now)
+    assert row is not None
+    live = (await client.get(_plan(job_id, list_id))).json()["live"]
+    assert live["event_id"] == "s2" and live["title"] == "Two" and live["in_plan"] is True
+    # who is on each mic right now, exactly what Link puts on the console (Bo and Cia sing song 2)
+    assert sorted(m["name"] for m in live["mics"]) == ["Bo", "Cia"]
+    assert all(m["label"].startswith("Mic ") and m["channel_id"] for m in live["mics"])
+    # the same song again changes nothing (no republish storm from a 1 s poll)
+    async with db_mod.SessionLocal() as db:
+        assert await service.ingest_now(db, UUID(utility["id"]), now) is None
+    # a stopped show clears it; a song that is not in the rundown is reported as such
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_now(db, UUID(utility["id"]), {**now, "event_id": None})
+    stopped = (await client.get(_plan(job_id, list_id))).json()["live"]
+    assert stopped["event_id"] is None and stopped["mics"] == []
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_now(db, UUID(utility["id"]), {**now, "event_id": "zzz"})
+    assert (await client.get(_plan(job_id, list_id))).json()["live"]["in_plan"] is False
+
+
+async def test_a_utility_cannot_report_the_running_song_of_a_plan_it_is_not_bound_to(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    other = (await client.post(f"{BASE}/sync/utilities", json={"name": "Other"})).json()
+    async with db_mod.SessionLocal() as db:
+        assert (
+            await service.ingest_now(
+                db, UUID(other["id"]), {"job_id": job_id, "list_id": list_id, "event_id": "s1"}
+            )
+            is None
+        )
+
+
+async def test_a_utility_is_outdated_until_its_hello_reports_the_latest_protocol(client):
+    from app.domains.sync import service as sync_service
+    from app.domains.sync.models import SyncUtility
+    from app.domains.sync.schemas import LATEST_LINK_PROTOCOL
+
+    utility = (await client.post(f"{BASE}/sync/utilities", json={"name": "Venue Link"})).json()
+    assert utility["outdated"] is False  # never connected: unknown, not outdated
+
+    async def hello(capabilities):
+        async with db_mod.SessionLocal() as db:
+            row = await db.get(SyncUtility, UUID(utility["id"]))
+            await sync_service.record_hello(db, row, {"capabilities": capabilities})
+        listed = (await client.get(f"{BASE}/sync/utilities")).json()
+        return next(u for u in listed if u["id"] == utility["id"])["outdated"]
+
+    assert await hello({"write": ["name"], "ontime": True}) is True  # an older build: no protocol
+    assert await hello({"protocol": LATEST_LINK_PROTOCOL - 1}) is True
+    assert await hello({"protocol": LATEST_LINK_PROTOCOL}) is False
+
+
+# --- crew link: next mic switch ------------------------------------------------------------
+
+
+async def _share_token(client, job_id):
+    res = await client.post(f"{BASE}/jobs/{job_id}/share")
+    assert res.status_code == 200, res.text
+    return res.json()["token"]
+
+
+async def test_the_crew_link_gets_only_the_running_and_next_songs_mic_changes(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    token = await _share_token(client, job_id)
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_now(
+            db, UUID(utility["id"]), {"job_id": job_id, "list_id": list_id, "event_id": "s1"}
+        )
+    # a crew member has only the token: a fresh client with no login
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+        res = await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
+    assert res.status_code == 200, res.text
+    (entry,) = res.json()["lists"]
+    assert entry["now"]["title"] == "One" and entry["next"]["title"] == "Two"
+    # Anna's mic passes to Cia in song two; Bo keeps his
+    assert [(c["from"], c["to"]) for c in entry["changes"]] == [("Anna", "Cia")]
+    # nothing beyond the running and next song leaves the server (Dan only sings song three)
+    assert "Dan" not in res.text and "Three" not in res.text
+
+
+async def test_the_crew_mic_switch_needs_a_share_token_for_that_job(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    other_job = (await client.post(f"{BASE}/jobs", json={"title": "Other"})).json()["id"]
+    wrong = await _share_token(client, other_job)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+        assert (await crew.get(f"{BASE}/jobs/{job_id}/mic-switch")).status_code == 422
+        for token in ("garbage", wrong):
+            res = await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
+            assert res.status_code == 401
+
+
+async def test_the_crew_mic_switch_needs_an_accepted_plan_but_not_console_renaming(client, sent):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    token = await _share_token(client, job_id)
+
+    async def lists():
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+            res = await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
+            return res.json()["lists"]
+
+    assert await lists() == []  # a suggestion nobody accepted is not shown to crew
+    proposal = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+    assert len(await lists()) == 1
+    # Regression: turning off console renaming used to hide the crew card as well, although the
+    # plan (and the Mikbyten field) stay active. Only Link's console table is switched off.
+    await _configure(client, job_id, list_id, utility["id"], live_names=False)
+    assert len(await lists()) == 1
+    async with db_mod.SessionLocal() as db:
+        (table,) = await service.live_payloads(db, UUID(utility["id"]))
+    assert table["enabled"] is False and table["songs"] == {}
+
+
+# --- the mic-changes field (Mikbyten) ------------------------------------------------------
+
+WITH_CHANGES = {**CUSTOM_FIELDS, "Mikbyten": {"type": "text", "label": "Mikbyten"}}
+
+
+async def _hello(utility_id, protocol):
+    from app.domains.sync import service as sync_service
+    from app.domains.sync.models import SyncUtility
+
+    async with db_mod.SessionLocal() as db:
+        row = await db.get(SyncUtility, UUID(utility_id))
+        caps = {"ontime": True, **({"protocol": protocol} if protocol else {})}
+        await sync_service.record_hello(db, row, {"capabilities": caps})
+
+
+async def _plan_with_changes(client, sent, *, protocol, events=SHOW, fields=WITH_CHANGES):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _hello(utility["id"], protocol)
+    await _configure(client, job_id, list_id, utility["id"])
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_rundown(
+            db,
+            UUID(utility["id"]),
+            _rundown_payload(job_id, list_id, events, custom_fields=fields),
+        )
+    return job_id, list_id, utility
+
+
+async def test_the_proposal_writes_changes_versus_the_previous_song_to_their_own_field(
+    client, sent
+):
+    import re
+
+    job_id, list_id, utility = await _plan_with_changes(client, sent, protocol=3)
+    proposal = await _proposal(client, job_id, list_id)
+    by_key: dict[str, dict] = {}
+    for w in proposal["ontime_writes"]:
+        by_key.setdefault(w["key"], {})[w["event_id"]] = w
+    # Ljud keeps the full lineup (unchanged behaviour) and Mikbyten gets only the changes
+    assert set(by_key) == {"Ljud", "Mikbyten"}
+    assert by_key["Ljud"]["s1"]["value"].startswith("Fiol [Mic: ")
+    first = by_key["Mikbyten"]["s1"]["value"]
+    assert "→" not in first and "Anna" in first and "Bo" in first  # first song: all new
+    assert re.fullmatch(r"Mic \d: Anna → Cia", by_key["Mikbyten"]["s2"]["value"])  # Bo keeps his
+    third = by_key["Mikbyten"]["s3"]["value"]
+    assert "Dan" in third and "→" in third
+    # the review shows what each song's changes field will say
+    song_one = next(s for s in proposal["songs"] if s["event_id"] == "s1")
+    assert song_one["changes_after"] == first
+
+
+async def test_accept_sends_both_fields_to_a_current_link_and_matches_results_by_field(
+    client, sent
+):
+    job_id, list_id, utility = await _plan_with_changes(client, sent, protocol=3)
+    proposal = await _proposal(client, job_id, list_id)
+    res = await client.post(
+        f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
+    )
+    assert res.status_code == 200, res.text
+    write = next(p for k, p in sent if k == "ontime.write")
+    assert {(w["event_id"], w["key"]) for w in write["writes"]} >= {
+        ("s1", "Ljud"),
+        ("s1", "Mikbyten"),
+    }
+    # Link answers per (song, field); both must be recorded, and the stored rundown follows so the
+    # next suggestion does not propose the same writes again.
+    results = [
+        {"event_id": w["event_id"], "key": w["key"], "status": "written"} for w in write["writes"]
+    ]
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_write_result(
+            db,
+            UUID(utility["id"]),
+            {
+                "request_id": write["request_id"],
+                "job_id": job_id,
+                "list_id": list_id,
+                "ok": True,
+                "results": results,
+            },
+        )
+    state = (await client.post(f"{_plan(job_id, list_id)}/suggest")).json()
+    assert state["proposal"] is None
+    assert {r["field"] for r in state["last_write"]["results"]} == {"main", "changes"}
+
+
+async def test_an_old_link_never_receives_the_changes_field_so_it_cannot_land_in_ljud(client, sent):
+    job_id, list_id, utility = await _plan_with_changes(client, sent, protocol=2)
+    proposal = await _proposal(client, job_id, list_id)
+    res = await client.post(
+        f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
+    )
+    assert res.status_code == 200, res.text
+    write = next(p for k, p in sent if k == "ontime.write")
+    # an old Link ignores per-write keys and would write everything into Ljud
+    assert {w["key"] for w in write["writes"]} == {"Ljud"}
+    assert res.json()["last_write"]["skipped_for_old_link"] == 3
+
+
+async def test_a_link_that_never_reported_a_protocol_is_treated_as_old(client, sent):
+    job_id, list_id, utility = await _plan_with_changes(client, sent, protocol=None)
+    proposal = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+    write = next(p for k, p in sent if k == "ontime.write")
+    assert {w["key"] for w in write["writes"]} == {"Ljud"}
+
+
+async def test_a_missing_changes_field_is_reported_and_only_ljud_is_written(client, sent):
+    job_id, list_id, utility = await _plan_with_changes(
+        client, sent, protocol=3, fields=CUSTOM_FIELDS
+    )
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert "Mikbyten" in state["snapshot"]["missing_fields"]
+    proposal = state["proposal"]
+    assert {w["key"] for w in proposal["ontime_writes"]} == {"Ljud"}
+
+
+async def test_the_changes_field_can_be_switched_off_by_clearing_its_name(client, sent):
+    job_id, list_id, utility = await _plan_with_changes(client, sent, protocol=3)
+    await _configure(client, job_id, list_id, utility["id"], changes_field="")
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_rundown(
+            db,
+            UUID(utility["id"]),
+            _rundown_payload(job_id, list_id, SHOW, custom_fields=WITH_CHANGES),
+        )
+    proposal = await _proposal(client, job_id, list_id)
+    assert {w["key"] for w in proposal["ontime_writes"]} == {"Ljud"}
+    assert (await client.get(_plan(job_id, list_id))).json()["config"]["changes_field"] == ""
+
+
+# --- a Link that answers before the API has finished its request ---------------------------
+
+
+@pytest.fixture
+def instant_link(monkeypatch):
+    """A Link so fast that its rundown arrives *while* the API is still handling the request.
+
+    The API used to send ``ontime.fetch`` and only then record the fetch as pending, so a fast
+    answer was overwritten by "pending" and the tab waited forever ("No answer yet"). This fake
+    answers inside the send itself, which is the worst case of that ordering.
+    """
+    ids: dict[str, str] = {}
+
+    async def answer(utility_id, message):
+        if message["type"] in ("ontime.watch", "ontime.fetch") and ids:
+            wants_rundown = message["type"] == "ontime.fetch" or message["payload"].get("watches")
+            if wants_rundown:
+                async with db_mod.SessionLocal() as db:
+                    await service.ingest_rundown(
+                        db,
+                        UUID(str(utility_id)),
+                        _rundown_payload(ids["job"], ids["list"], SHOW),
+                    )
+
+    monkeypatch.setattr("app.domains.micplan.router.publish_utility_event", answer)
+    return ids
+
+
+async def test_a_rundown_that_arrives_during_a_config_save_is_not_overwritten_by_pending(
+    client, instant_link
+):
+    job_id, list_id, ids, utility = await _setup(client)
+    instant_link.update(job=job_id, list=list_id)
+    state = await _configure(client, job_id, list_id, utility["id"])
+    assert state["last_fetch"].get("pending") is not True, state["last_fetch"]
+    assert state["last_fetch"].get("ok") is True
+    assert state["snapshot"]["song_count"] == 3
+
+
+async def test_a_rundown_that_arrives_during_a_manual_fetch_is_not_overwritten_by_pending(
+    client, instant_link
+):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])  # before the fast Link exists
+    instant_link.update(job=job_id, list=list_id)
+    res = await client.post(f"{_plan(job_id, list_id)}/fetch")
+    assert res.status_code == 202, res.text
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["last_fetch"].get("pending") is not True, state["last_fetch"]
+    assert state["snapshot"]["song_count"] == 3
+
+
+# --- review findings: acceptance, and the changes field's name ------------------------------
+
+
+async def test_a_plan_made_only_of_pinned_singers_still_names_the_mics_live(client, sent):
+    """Regression: "accepted" was tested as "has shared-mic assignments", so a show where every
+    singer is pinned (typed on a channel) got ``enabled: false`` and no mic took a name."""
+    job_id, list_id, ids, utility = await _setup(client, mics=4, tick=0)
+    for channel_id, name in zip(ids, ("Anna", "Bo", "Cia", "Dan"), strict=True):
+        await _patch_attrs(client, job_id, {"id": channel_id}, {"performer_name": name})
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    proposal = await _proposal(client, job_id, list_id)
+    assert proposal is not None
+    res = await client.post(
+        f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
+    )
+    assert res.status_code == 200, res.text
+    live = [p for k, p in sent if k == "ontime.live"][-1]
+    assert live["enabled"] is True
+    assert {e["name"] for e in live["songs"]["s1"]} == {"Anna", "Bo"}
+
+
+async def test_a_declined_plan_is_not_an_accepted_one(client, sent):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    proposal = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/decline", json={"proposal_id": proposal["id"]})
+    async with db_mod.SessionLocal() as db:
+        (table,) = await service.live_payloads(db, UUID(utility["id"]))
+    assert table["enabled"] is False
+
+
+@pytest.mark.parametrize("name", ["Solist", "solist", "Ljud", "LJUD", "Pianist"])
+async def test_the_changes_field_cannot_be_a_field_the_plan_reads_or_writes(client, name):
+    job_id, list_id, ids, utility = await _setup(client)
+    body = {
+        "utility_id": utility["id"],
+        "solist_field": "Solist",
+        "write_field": "Ljud",
+        "roles": [{"field": "Pianist", "channel_id": None}],
+        "ignored": [],
+        "changes_field": name,
+    }
+    res = await client.put(f"{_plan(job_id, list_id)}/config", json=body)
+    assert res.status_code == 422, res.text
+    assert "different field" in res.text
+    # a distinct name is fine
+    ok = await client.put(
+        f"{_plan(job_id, list_id)}/config", json={**body, "changes_field": "Mikbyten"}
+    )
+    assert ok.status_code == 200, ok.text
+
+
+def test_two_names_that_resolve_to_one_ontime_field_never_make_the_changes_field_a_duplicate():
+    """Ontime matches by key or label, so 'Mikbyten' could be the label of the Ljud field."""
+    config = {
+        "solist_field": "Solist",
+        "write_field": "Ljud",
+        "changes_field": "Mikbyten",
+        "roles": [],
+    }
+    fields = {"Ljud": {"label": "Mikbyten"}, "Solist": {"label": "Solist"}}
+    keys, missing = service._resolve_keys(config, fields)
+    assert keys["write"] == "Ljud" and keys["changes"] is None
+    assert any("already used" in m for m in missing)

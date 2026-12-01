@@ -111,6 +111,21 @@ class MixingStationClient:
     async def set_value(self, path: str, value, value_format: str) -> None:
         await self._post(f"/console/data/set/{path}/val", value, value_format)
 
+    async def name_constraints(self, path: str) -> tuple[int | None, bool]:
+        """``(max length, ascii only)`` the console enforces for the name at ``path``."""
+        from .console_names import parse_constraints
+
+        await self._authenticate()
+        response = await self._client.get(
+            f"/console/data/definitions2/{path}", headers=self._headers
+        )
+        if response.status_code != 200:
+            return None, False
+        try:
+            return parse_constraints((response.json().get("value") or {}).get("constraints"))
+        except ValueError:
+            return None, False
+
     async def console_layout(self) -> list[dict]:
         """Channel-type offsets from Mixing Station (Input, Aux, Mix, DCA, ...)."""
         await self._authenticate()

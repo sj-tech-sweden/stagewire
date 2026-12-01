@@ -28,6 +28,7 @@ from app.domains.audio.ws import manager as job_manager
 from app.domains.auth.models import User
 from app.domains.auth.security import decode_token
 from app.domains.sync import service
+from app.domains.sync.schemas import link_is_outdated
 from app.domains.video.sync_schemas import VideoTelemetryIngest
 
 logger = logging.getLogger(__name__)
@@ -241,6 +242,12 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                 }
             )
         )
+        # And the live-name tables it follows while Ontime plays. Link caches them on disk, so a
+        # show survives the venue losing internet; this replay only refreshes that cache.
+        for live in await micplan_service.live_payloads(db, utility.id):
+            await websocket.send_text(
+                json.dumps({"type": "ontime.live", "utility_only": True, "payload": live})
+            )
         await publish_utility_event(
             utility_id,
             {"type": "sync.presence", "payload": {"utility_id": utility_id, "connected": True}},
@@ -286,6 +293,8 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                             "platform": utility.platform,
                             "version": utility.version,
                             "console_model": utility.console_model,
+                            # So the registry page can flag an old Link the moment it connects.
+                            "outdated": link_is_outdated(utility.capabilities),
                         },
                     },
                 )
@@ -367,6 +376,15 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                                 },
                             }
                         )
+                    )
+                # A channel edit can move a mic or rename a pin, which changes the live names.
+                from app.domains.micplan import service as micplan_refresh
+
+                async with db_mod.SessionLocal() as fresh:
+                    live_tables = await micplan_refresh.live_payloads(fresh, utility.id)
+                for live in live_tables:
+                    await websocket.send_text(
+                        json.dumps({"type": "ontime.live", "utility_only": True, "payload": live})
                     )
             elif event_type == "sync.settings.ack":
                 try:
@@ -469,6 +487,22 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                 # result would not match its request, a recompute would use stale names).
                 async with db_mod.SessionLocal() as fresh:
                     changed = await micplan_service.ingest_rundown(fresh, UUID(utility_id), payload)
+                if changed is not None:
+                    await micplan_service.publish_changed(changed)
+                    # The songs may have changed under an accepted plan: refresh Link's table.
+                    async with db_mod.SessionLocal() as fresh:
+                        live_tables = await micplan_service.live_payloads(fresh, UUID(utility_id))
+                    for live in live_tables:
+                        await websocket.send_text(
+                            json.dumps(
+                                {"type": "ontime.live", "utility_only": True, "payload": live}
+                            )
+                        )
+            elif event_type == "ontime.now":
+                # Link's best-effort report of the running song (display only; Link has already
+                # applied the names locally).
+                async with db_mod.SessionLocal() as fresh:
+                    changed = await micplan_service.ingest_now(fresh, UUID(utility_id), payload)
                 if changed is not None:
                     await micplan_service.publish_changed(changed)
             elif event_type == "ontime.write.result":
