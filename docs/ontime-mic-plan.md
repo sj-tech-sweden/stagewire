@@ -99,6 +99,34 @@ serve stale rows (a write result would not match its request).
 or a channel edited since the preview, returns 409 and changes nothing. A declined suggestion is not
 offered again until it actually changes (or the user presses Suggest).
 
+## When the rundown changes
+
+Link polls Ontime's rundown revision and resends the rundown when it moves, and the proposal is
+rebuilt. If the **songs** changed under a plan that was already accepted and the new suggestion
+differs, the proposal is marked `reason: "rundown"` and people are told to look again, wherever they
+are on the job:
+
+- a toast (only when the update arrives live, never for old news on opening the page),
+- a warning badge on the **Mic plan** tab, visible from every other tab of the list,
+- a banner on the tab with a **Review** button.
+
+An identical rundown (Ontime's revision also moves after our own write) raises nothing. A rebuilt
+proposal that is identical to the pending one *keeps its id*, so a review dialog that is open stays
+valid when Link re-sends the same rundown. Saving a config change that invalidates the parsed
+rundown (field names, utility, rundown) asks Link to read again immediately, because Link only
+resends on a revision change.
+
+## Accept is checked against the whole list
+
+`accept` compares a fingerprint of **every** channel (ticked state, label, performer, plan names)
+with the one taken when the proposal was built, not just the channels the proposal changes. A mic
+unticked or relabelled after the preview, or a name typed by hand on another channel (a pin the plan
+never saw), returns 409 and writes nothing. The stage plot's performer labels follow the channel and
+are announced to other clients as normal `graph.device.upsert` events.
+
+A retry of an Ontime write keeps the text the user previewed as its `expected` guard, and skips a
+song edited in Ontime since, so it can never overwrite a later edit.
+
 ## Realtime
 
 `micplan.upsert` — published to the job room on every mutation, payload `{list_id, updated_at}`

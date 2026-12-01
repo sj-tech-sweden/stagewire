@@ -56,7 +56,12 @@ async def _push_watches(db: AsyncSession, *utility_ids: UUID | None) -> None:
 
 @router.get("")
 async def get_plan(job_id: UUID, list_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
-    return await _state(db, await _row(db, job_id, list_id))
+    if await db.get(ProductionJob, job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    await service.load_channels(db, job_id, list_id)  # 404s when the list is not in this job
+    # A read never creates a row: the tab reads every list it shows, and most are never set up.
+    row = await service.find_row(db, job_id, list_id) or service.blank_row(job_id, list_id)
+    return await _state(db, row)
 
 
 @router.put("/config")
@@ -116,6 +121,18 @@ async def put_config(
     # Link starts watching (and sends the rundown on its first pass); the old utility, if the
     # plan moved, is told to stop.
     await _push_watches(db, payload.utility_id, old_utility)
+    if reparse and row.utility_id is not None:
+        # Link only resends a rundown when its *revision* moves, and nothing changed in Ontime, so
+        # the watch alone would leave the cleared plan empty until the show is edited. Ask now.
+        request = service.fetch_request(row)
+        await _send(row.utility_id, "ontime.fetch", request)
+        row.last_fetch = {
+            "pending": True,
+            "request_id": request["request_id"],
+            "at": service._now(),
+        }
+        await db.commit()
+        await db.refresh(row)
     await service.publish_changed(row)
     return await _state(db, row)
 
@@ -164,9 +181,13 @@ async def accept(
             # No live socket on *this* worker. With several workers the Valkey bridge may still
             # deliver it, so this is "queued", not "failed"; the real result replaces it, and
             # Retry stays available if Link never answers. Channel changes are already applied.
-            row.last_write = {**(row.last_write or {}), "status": "queued"}
-            await db.commit()
+            # Re-read first: with several workers Link's answer may already have landed (status
+            # "done"/"failed") and must not be overwritten by "queued".
             await db.refresh(row)
+            if (row.last_write or {}).get("status") == "pending":
+                row.last_write = {**(row.last_write or {}), "status": "queued"}
+                await db.commit()
+                await db.refresh(row)
     await service.publish_changed(row)
     return await _state(db, row)
 

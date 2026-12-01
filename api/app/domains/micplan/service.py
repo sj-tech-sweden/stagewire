@@ -11,6 +11,7 @@ never lost, and a recompute only replaces the plan's share.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import uuid
@@ -24,8 +25,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.audio.ws import publish_job_event
-from app.domains.graph import audio_native
+from app.domains.graph import audio_native, plot_native
 from app.domains.graph import readers as graph_readers
+from app.domains.graph.ids import public_id
 from app.domains.graph.models import GraphDevice
 from app.domains.micplan import ontime_block
 from app.domains.micplan.models import MicPlan
@@ -74,6 +76,24 @@ async def get_or_create(db: AsyncSession, job_id: UUID, list_id: UUID) -> MicPla
         await db.commit()
         await db.refresh(row)
     return row
+
+
+def blank_row(job_id: UUID, list_id: UUID) -> MicPlan:
+    """An unsaved, default plan: what a list that was never set up looks like.
+
+    The tab (and its attention badge) reads every list it shows; creating a database row for each
+    list merely *viewed* would litter the table, so reads of an unconfigured list return this
+    transient object and only a real change (config, fetch, ...) persists a row.
+    """
+    return MicPlan(
+        id=uuid.uuid4(),
+        job_id=job_id,
+        list_id=list_id,
+        config=json.loads(json.dumps(DEFAULT_CONFIG)),
+        snapshot={},
+        accepted={},
+        last_fetch={},
+    )
 
 
 async def find_row(db: AsyncSession, job_id: UUID, list_id: UUID) -> MicPlan | None:
@@ -175,10 +195,15 @@ def build_proposal(
     pins, _roles_by_field, mics, ignored = _plan_inputs(config, channels)
     # The solver is keyed by the role's *stored* field key (what the songs carry), so map each
     # configured role onto its resolved Ontime key.
+    # A role whose channel was deleted since is ignored: its id would otherwise end up as the
+    # "mic label" in the text written to Ontime.
+    channel_ids = {c.id for c in channels}
     role_mics = {
         resolved_roles[r["field"]]: str(r["channel_id"])
         for r in config.get("roles") or []
-        if r.get("channel_id") and r["field"] in resolved_roles
+        if r.get("channel_id")
+        and r["field"] in resolved_roles
+        and str(r["channel_id"]) in channel_ids
     }
     previous = {p: cid for p, cid in (row.accepted or {}).get("assignments", {}).items() if cid}
     plan = solve(
@@ -307,7 +332,21 @@ def build_proposal(
         "ontime_writes": ontime_writes,
         "write_key": write_key,
         "accept_assignments": plan.assignments,
+        # What every channel looked like when this was built (see ``channels_fingerprint``).
+        "channels_fingerprint": channels_fingerprint(channels),
     }
+
+
+def channels_fingerprint(channels: list[ChannelInfo]) -> str:
+    """A hash of everything about the list's channels that the plan depends on.
+
+    ``accept`` compares it with the channels as they are *now*. Checking only the channels a
+    proposal changes would miss an edit elsewhere that invalidates it: a mic unticked or relabelled
+    after the preview (the names would go to a mic no longer in the pool, and the Ontime text would
+    carry the old label), or a name typed by hand on another channel (a pin the plan never saw).
+    """
+    state = sorted([c.id, c.applicable, c.label, c.performer, list(c.plan_names)] for c in channels)
+    return hashlib.sha1(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
 def _resolved_roles(config: dict[str, Any], keys: dict[str, Any]) -> dict[str, str]:
@@ -315,22 +354,43 @@ def _resolved_roles(config: dict[str, Any], keys: dict[str, Any]) -> dict[str, s
 
 
 async def recompute(
-    db: AsyncSession, row: MicPlan, *, commit: bool = True
+    db: AsyncSession, row: MicPlan, *, commit: bool = True, reason: str | None = None
 ) -> dict[str, Any] | None:
     """Rebuild the pending proposal from the stored rundown and the current channels.
 
     A proposal the user already declined is not re-offered until it actually changes
     (``dismissed`` holds its fingerprint), so a rundown poll never nags.
+
+    ``reason="rundown"`` marks a proposal that appeared because the rundown changed under an
+    already accepted plan: the tab uses it to ask the user to look again.
     """
     channels = await load_channels(db, row.job_id, row.list_id)
     config = config_of(row)
-    proposal = build_proposal(
+    # The solver is CPU-bound (up to a few hundred thousand search nodes on a large show with too
+    # few mics). Run it off the event loop so a big plan cannot freeze every realtime socket on
+    # this worker. It only reads plain, already-loaded data, never the database.
+    proposal = await asyncio.to_thread(
+        build_proposal,
         row,
         channels,
         resolved_roles=_resolved_roles(config, (row.snapshot or {}).get("keys") or {}),
     )
     if proposal and proposal["fingerprint"] == (row.accepted or {}).get("dismissed"):
         proposal = None
+    existing = row.proposal
+    if (
+        proposal
+        and existing
+        and existing.get("fingerprint") == proposal["fingerprint"]
+        and existing.get("channels_fingerprint") == proposal["channels_fingerprint"]
+        and existing.get("feasible") == proposal["feasible"]
+    ):
+        # Nothing the user would see has changed: keep the proposal they may be looking at. A fresh
+        # id on every recompute made an open review dialog fail its Accept with "out of date"
+        # whenever Link re-sent the same rundown, and dropped the reason the tab was flagged.
+        proposal = existing
+    if proposal and reason and not proposal.get("reason"):
+        proposal = {**proposal, "reason": reason}
     row.proposal = proposal
     if commit:
         await db.commit()
@@ -348,6 +408,10 @@ def _resolve_keys(config: dict[str, Any], custom_fields: dict[str, Any]) -> tupl
     write = resolve_field_key(custom_fields, config["write_field"])
     if solist is None:
         missing.append(config["solist_field"])
+    if write is None:
+        # Without it names still go to the channel list, but nothing can be written to Ontime;
+        # say so instead of silently proposing no Ontime changes.
+        missing.append(config["write_field"])
     roles: dict[str, str] = {}
     for role in config.get("roles") or []:
         resolved = resolve_field_key(custom_fields, role["field"])
@@ -377,6 +441,12 @@ async def ingest_rundown(
         await db.commit()
         await db.refresh(row)
         return row
+    # A reply that was already in flight when the user switched rundown must not be filed under the
+    # new one: it would be parsed with the new fields and later writes would target the old
+    # rundown. (An empty ``rundown_id`` on the plan means "whichever is loaded": accept any.)
+    reported = str(payload.get("rundown_id") or (payload.get("rundown") or {}).get("id") or "")
+    if row.rundown_id and reported != row.rundown_id:
+        return None
 
     config = config_of(row)
     keys, missing = _resolve_keys(config, payload.get("custom_fields") or {})
@@ -396,6 +466,16 @@ async def ingest_rundown(
         write_key=keys["write"] or "",
     )
     rundown = payload.get("rundown") or {}
+    # Did the songs actually change under a plan the user already accepted? Only then is a new
+    # suggestion worth flagging ("check the mic plan again"); a re-sent identical rundown, or a
+    # first read, is not.
+    previous_songs = (row.snapshot or {}).get("songs")
+    new_songs = [song.__dict__ for song in parsed.songs]
+    rundown_changed = (
+        bool((row.accepted or {}).get("assignments"))
+        and previous_songs is not None
+        and previous_songs != new_songs
+    )
     row.snapshot = {
         "fetched_at": _now(),
         "rundown_id": payload.get("rundown_id") or rundown.get("id") or "",
@@ -404,12 +484,12 @@ async def ingest_rundown(
         "rundowns": payload.get("rundowns") or [],
         "keys": keys,
         "missing_fields": missing,
-        "songs": [song.__dict__ for song in parsed.songs],
+        "songs": new_songs,
         "display": parsed.display,
     }
     row.last_fetch = {"ok": True, "at": _now()}
     await db.flush()
-    await recompute(db, row, commit=False)
+    await recompute(db, row, commit=False, reason="rundown" if rundown_changed else None)
     await db.commit()
     await db.refresh(row)
     return row
@@ -440,6 +520,9 @@ async def ingest_write_result(
         "status": "done" if payload.get("ok") else "failed",
         "error": str(payload.get("error") or "")[:500],
         "at": _now(),
+        # Keep what was accepted (with the text the user previewed) so a retry after a stale or
+        # failed result still has it; dropping it made Retry answer "nothing to write".
+        "writes": pending.get("writes") or [],
         "results": [
             {
                 "event_id": r.get("event_id"),
@@ -484,15 +567,21 @@ async def accept(
     if not proposal.get("feasible"):
         # A partial plan (someone left without a mic) is shown for information only.
         raise _conflict("Not enough microphones for this show; tick more channels first.")
-    channels = {c.id: c for c in await load_channels(db, row.job_id, row.list_id)}
-    for change in proposal["channel_changes"]:
-        current = channels.get(change["channel_id"])
-        if (
-            current is None
-            or current.performer != change["performer_before"]
-            or current.plan_names != change["plan_before"]
-        ):
-            raise _conflict("A channel changed since this suggestion was made; recompute it.")
+    loaded = await load_channels(db, row.job_id, row.list_id)
+    channels = {c.id: c for c in loaded}
+    # Compare *every* channel with what the preview saw, not just the ones it changes: a mic
+    # unticked or relabelled since, or a name typed by hand on another channel (a pin the plan
+    # never saw), would otherwise let a stale plan through. A proposal stored before this check
+    # existed has no fingerprint and is treated as stale too.
+    changed = [
+        c
+        for c in proposal["channel_changes"]
+        if (cur := channels.get(c["channel_id"])) is None
+        or cur.performer != c["performer_before"]
+        or cur.plan_names != c["plan_before"]
+    ]
+    if changed or proposal.get("channels_fingerprint") != channels_fingerprint(loaded):
+        raise _conflict("A channel changed since this suggestion was made; recompute it.")
 
     from app.domains.graph.router import _device_payload
 
@@ -512,8 +601,15 @@ async def accept(
         touched.append(node)
     await db.flush()
     for node in touched:
-        # The stage plot's performer elements follow a channel's performer name.
-        await audio_native.plot_native_performer(db, node)
+        # The stage plot's performer elements follow a channel's performer name. Pass the name
+        # explicitly (even an empty one): the helper used by plain edits skips a cleared name and
+        # would leave the old label on the plot.
+        await plot_native.performer_from_channel(
+            db,
+            node.job_id,
+            public_id(node),
+            (node.attributes or {}).get("performer_name") or "",
+        )
 
     row.accepted = {"assignments": proposal.get("accept_assignments") or {}, "at": _now()}
     row.proposal = None
@@ -536,8 +632,15 @@ async def accept(
             "request_id": request_id,
             "status": "pending",
             "at": _now(),
+            # ``expected`` is the text the user previewed: a retry must be guarded by that, not by
+            # whatever the field says later (which would defeat the stale check).
             "writes": [
-                {"event_id": w["event_id"], "title": w["title"], "value": w["value"]}
+                {
+                    "event_id": w["event_id"],
+                    "title": w["title"],
+                    "expected": w["expected"],
+                    "value": w["value"],
+                }
                 for w in writes
             ],
         }
@@ -545,6 +648,13 @@ async def accept(
     for node in touched:
         await db.refresh(node)
         await publish_job_event(row.job_id, "graph.device.upsert", _device_payload(node))
+    # The plot's performer elements were relabelled too; other clients must hear about them.
+    linked = {str(public_id(n)) for n in touched}
+    for element in await plot_native.element_nodes(db, row.job_id, None):
+        attrs = element.attributes or {}
+        if attrs.get("element_type") == "performer" and attrs.get("linked_channel_id") in linked:
+            await db.refresh(element)
+            await publish_job_event(row.job_id, "graph.device.upsert", _device_payload(element))
     await db.refresh(row)
     return row, write_request
 
@@ -576,10 +686,20 @@ def retry_write_request(row: MicPlan) -> dict[str, Any] | None:
     writes = []
     for item in last["writes"]:
         song = songs.get(item["event_id"])
-        if song is None or song.get("ljud") == item["value"]:
+        current = (song or {}).get("ljud", "")
+        if song is None or current == item["value"]:
             continue  # gone, or already in place
+        if "expected" in item and current.strip() != str(item["expected"]).strip():
+            # Edited in Ontime since the preview: sending the old text would overwrite that edit.
+            # Skip it; Link's next poll refreshes the song and a new suggestion replaces it.
+            continue
         writes.append(
-            {"event_id": item["event_id"], "expected": song.get("ljud", ""), "value": item["value"]}
+            {
+                "event_id": item["event_id"],
+                # the text the user previewed, so Link's own stale check stays meaningful
+                "expected": item.get("expected", current),
+                "value": item["value"],
+            }
         )
     if not writes:
         return None
@@ -667,10 +787,12 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
         }
         for u in await ontime_utilities(db)
     ]
+    container = await audio_native.find_node(db, audio_native.LIST, row.list_id, row.job_id)
     return {
         "id": str(row.id),
         "job_id": str(row.job_id),
         "list_id": str(row.list_id),
+        "list_name": container.name if container is not None else "",
         "utility_id": str(row.utility_id) if row.utility_id else None,
         "rundown_id": row.rundown_id,
         "config": config,
