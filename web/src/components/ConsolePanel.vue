@@ -2029,7 +2029,6 @@
           mode="audio"
           :job-id="props.jobId"
           :list-id="props.listId"
-          @settings="openSyncSettings"
         />
       </q-tab-panel>
     </q-tab-panels>
@@ -2647,140 +2646,6 @@
     />
 
     <!-- Direct settings for the utility selected on the Sync tab. -->
-    <q-dialog v-model="syncSettingsOpen">
-      <q-card style="min-width: 360px; max-width: 95vw">
-        <q-card-section class="text-h6">
-          {{ t('syncUtilities.settings') }} · {{ utilityFor(syncSettingsTargetId)?.name }}
-        </q-card-section>
-        <q-card-section>
-          <q-tabs
-            v-model="syncSettingsTab"
-            dense
-            align="justify"
-            active-color="primary"
-            indicator-color="primary"
-            no-caps
-            class="q-mb-sm"
-            data-testid="console-sync-settings-tabs"
-          >
-            <q-tab
-              name="audio"
-              :label="t('syncUtilities.domainAudio')"
-              data-testid="console-settings-tab-audio"
-            />
-            <q-tab
-              name="video"
-              :label="t('syncUtilities.domainVideo')"
-              data-testid="console-settings-tab-video"
-            />
-            <q-tab
-              name="lighting"
-              :label="t('syncUtilities.domainLighting')"
-              data-testid="console-settings-tab-lighting"
-            />
-          </q-tabs>
-          <q-tab-panels
-            v-model="syncSettingsTab"
-            animated
-            class="bg-transparent"
-          >
-            <q-tab-panel
-              name="audio"
-              class="q-pa-none"
-            >
-              <q-input
-                v-model="syncSettingsForm.ms_base_url"
-                outlined
-                dense
-                :label="t('syncUtilities.msUrl')"
-                data-testid="console-sync-settings-url"
-                class="q-mb-sm"
-              />
-              <q-input
-                v-model="syncSettingsForm.ms_api_user"
-                outlined
-                dense
-                :label="t('syncUtilities.apiUser')"
-                class="q-mb-sm"
-              />
-              <q-input
-                v-model="syncSettingsForm.ms_api_password"
-                outlined
-                dense
-                type="password"
-                :label="t('syncUtilities.apiPassword')"
-                class="q-mb-sm"
-              />
-              <q-toggle
-                v-model="syncSettingsForm.sync_buses"
-                :label="t('syncUtilities.syncBuses')"
-              />
-              <q-toggle
-                v-model="syncSettingsForm.sync_sends"
-                :label="t('syncUtilities.syncSends')"
-              />
-              <q-toggle
-                v-model="syncSettingsForm.sync_48v"
-                :label="t('syncUtilities.sync48v')"
-              />
-              <q-toggle
-                v-model="syncSettingsForm.sync_dca"
-                :label="t('syncUtilities.syncDca')"
-              />
-              <q-toggle
-                v-model="syncSettingsForm.sync_patch"
-                :label="t('syncUtilities.syncPatch')"
-              />
-            </q-tab-panel>
-            <q-tab-panel
-              name="video"
-              class="q-pa-none"
-            >
-              <q-input
-                v-model="syncSettingsForm.video_base_url"
-                outlined
-                dense
-                :label="t('syncUtilities.videoBaseUrl')"
-                data-testid="console-settings-video-url"
-                class="q-mb-sm"
-              />
-              <q-input
-                v-model="syncSettingsForm.video_token"
-                outlined
-                dense
-                type="password"
-                :label="t('syncUtilities.videoToken')"
-              />
-              <div class="text-caption text-grey-7 q-mt-sm">
-                {{ t('syncUtilities.videoSettingsHint') }}
-              </div>
-            </q-tab-panel>
-            <q-tab-panel
-              name="lighting"
-              class="q-pa-none"
-            >
-              <div class="text-caption text-grey-7">
-                {{ t('syncUtilities.lightingSoon') }}
-              </div>
-            </q-tab-panel>
-          </q-tab-panels>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            :label="t('syncUtilities.cancel')"
-          />
-          <q-btn
-            color="primary"
-            :label="t('syncUtilities.save')"
-            :loading="syncSettingsSaving"
-            data-testid="console-sync-settings-save"
-            @click="saveSyncSettings"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
   </q-card>
 </template>
 
@@ -2805,7 +2670,6 @@ import ChainDialog from "@/components/ChainDialog.vue";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
 import { useGraphStore } from "@/stores/graph";
 import LinkPanel from "@/components/LinkPanel.vue";
-import { useSyncUtilitiesStore } from "@/stores/syncUtilities";
 import { combineStatus, createAutosaver } from "@/utils/autosave";
 import {
   applyFaderChoice,
@@ -2872,80 +2736,6 @@ const props = defineProps({
 const emit = defineEmits(["changed"]);
 const { t } = useI18n();
 const $q = useQuasar();
-
-const syncStore = useSyncUtilitiesStore();
-function utilityFor(id) {
-  return syncStore.utilities.find((utility) => utility.id === id) || null;
-}
-
-const syncSettingsTargetId = ref(null);
-
-const syncSettingsOpen = ref(false);
-const syncSettingsSaving = ref(false);
-const syncSettingsForm = ref({
-  ms_base_url: '',
-  ms_api_user: '',
-  ms_api_password: '',
-  sync_buses: true,
-  sync_sends: false,
-  sync_48v: false,
-  sync_dca: false,
-  sync_patch: false,
-  video_base_url: '',
-  video_token: '',
-});
-const syncSettingsTab = ref('audio');
-
-function openSyncSettings(utility) {
-  if (!utility) return;
-  syncSettingsTargetId.value = utility.id;
-  syncSettingsForm.value = {
-    ms_base_url: utility.ms_base_url || '',
-    ms_api_user: utility.has_api_password ? 'admin' : '',
-    ms_api_password: '',
-    sync_buses: utility.settings?.sync_buses !== false,
-    sync_sends: !!utility.settings?.sync_sends,
-    sync_48v: !!utility.settings?.sync_48v,
-    sync_dca: !!utility.settings?.sync_dca,
-    sync_patch: !!utility.settings?.sync_patch,
-    video_base_url: utility.settings?.video_base_url || '',
-    video_token: '',
-  };
-  syncSettingsTab.value = 'audio';
-  syncSettingsOpen.value = true;
-}
-
-async function saveSyncSettings() {
-  const utility = utilityFor(syncSettingsTargetId.value);
-  if (!utility) return;
-  syncSettingsSaving.value = true;
-  try {
-    await syncStore.updateSettings(utility.id, {
-      ms_base_url: syncSettingsForm.value.ms_base_url,
-      ms_api_user: syncSettingsForm.value.ms_api_user,
-      ms_api_password: syncSettingsForm.value.ms_api_password,
-      video_base_url: syncSettingsForm.value.video_base_url,
-      video_token: syncSettingsForm.value.video_token,
-      extra: {
-        sync_buses: syncSettingsForm.value.sync_buses,
-        sync_sends: syncSettingsForm.value.sync_sends,
-        sync_48v: syncSettingsForm.value.sync_48v,
-        sync_dca: syncSettingsForm.value.sync_dca,
-        sync_patch: syncSettingsForm.value.sync_patch,
-      },
-    });
-    syncSettingsOpen.value = false;
-    $q.notify({ type: 'positive', message: t('console.syncSettingsSaved') });
-  } catch (err) {
-    $q.notify({ type: 'negative', message: apiErrorText(err) });
-  } finally {
-    syncSettingsSaving.value = false;
-  }
-}
-
-function syncUtilityName(id) {
-  return syncStore.utilities.find((utility) => utility.id === id)?.name || id;
-}
 
 const tab = ref("inputs");
 

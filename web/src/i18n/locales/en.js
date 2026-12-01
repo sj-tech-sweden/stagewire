@@ -2637,6 +2637,7 @@ export default {
     setupDeviceHint: "Only devices on jobs pushed to this utility are listed. Pick one to set its ATEM host or discover it from the utility.",
     linkedDevice: "Video device",
     videoApiTitle: "HyperDeck / Web Presenter API",
+    hyperdeckToolsHint: "HyperDeck / Web Presenter control is provided by ",
     domainVideo: "Video",
     domainLighting: "Lighting",
     videoBaseUrl: "Video device API URL",

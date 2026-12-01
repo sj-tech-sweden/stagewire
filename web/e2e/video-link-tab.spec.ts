@@ -55,13 +55,15 @@ test('video Link tab manages assignments, telemetry and sync-back prompts', asyn
   ]);
   await expect(page.getByTestId(/^video-link-assignment-/)).toHaveCount(1);
 
-  // Per-device settings deep-link into the utility settings with the Video tab open.
+  // Utility settings open in place (no navigation) on the Video tab.
   await page.getByTestId(`video-link-settings-${utility.id}`).click();
-  await expect(page).toHaveURL(new RegExp(`/sync-utilities\\?utility=${utility.id}&tab=video`));
+  await expect(page.getByTestId('sync-settings-video-url')).toBeVisible();
   await expect(page.getByTestId('sync-settings-tab-video')).toHaveClass(/q-tab--active/);
-  await page.goto(`/jobs/${job.id}/workspace?view=video`);
-  await page.getByTestId('video-io-card').waitFor();
-  await page.getByTestId('video-tab-link').click();
+  await expect(page.getByTestId('hyperdeck-tools-link')).toHaveAttribute(
+    'href',
+    'https://github.com/sj-tech-sweden/hyperdeck-tools',
+  );
+  await page.keyboard.press('Escape');
 
   const assignments = await (
     await request.get(`${API_BASE}/api/v1/sync/video/assignments?job_id=${job.id}`, { headers })

@@ -574,256 +574,12 @@
       </q-card>
     </q-dialog>
 
-    <q-dialog v-model="settingsOpen">
-      <q-card style="min-width: 360px; max-width: 95vw">
-        <q-card-section class="text-h6">
-          {{ t('syncUtilities.settings') }} · {{ settingsTarget?.name }}
-        </q-card-section>
-        <q-card-section>
-          <div class="text-caption text-grey-7 q-mb-sm">
-            {{ t('syncUtilities.settingsHint') }}
-          </div>
-          <q-option-group
-            v-model="settingsForm.domains"
-            :options="domainOptions"
-            type="checkbox"
-            inline
-            data-testid="sync-settings-domains"
-          />
-          <q-tabs
-            v-model="settingsTab"
-            dense
-            align="justify"
-            active-color="primary"
-            indicator-color="primary"
-            no-caps
-            class="q-mb-sm"
-            data-testid="sync-settings-tabs"
-          >
-            <q-tab
-              name="audio"
-              :label="t('syncUtilities.domainAudio')"
-              data-testid="sync-settings-tab-audio"
-            />
-            <q-tab
-              name="video"
-              :label="t('syncUtilities.domainVideo')"
-              data-testid="sync-settings-tab-video"
-            />
-            <q-tab
-              name="lighting"
-              :label="t('syncUtilities.domainLighting')"
-              data-testid="sync-settings-tab-lighting"
-            />
-          </q-tabs>
-          <q-tab-panels
-            v-model="settingsTab"
-            animated
-            class="bg-transparent"
-          >
-            <q-tab-panel
-              name="audio"
-              class="q-pa-none"
-            >
-              <q-input
-                v-model="settingsForm.ms_base_url"
-                outlined
-                dense
-                :label="t('syncUtilities.msUrl')"
-                data-testid="sync-settings-ms-url"
-                class="q-mb-sm"
-              />
-              <q-input
-                v-model="settingsForm.ms_api_user"
-                outlined
-                dense
-                :label="t('syncUtilities.apiUser')"
-                data-testid="sync-settings-api-user"
-                class="q-mb-sm"
-              />
-              <q-input
-                v-model="settingsForm.ms_api_password"
-                outlined
-                dense
-                type="password"
-                :label="t('syncUtilities.apiPassword')"
-                :hint="utilityHasPassword(settingsTarget) ? t('syncUtilities.passwordKeep') : ''"
-                data-testid="sync-settings-api-password"
-                class="q-mb-sm"
-              />
-              <q-toggle
-                v-model="settingsForm.sync_sends"
-                :label="t('syncUtilities.syncSends')"
-                data-testid="sync-settings-sends"
-              />
-              <q-toggle
-                v-model="settingsForm.sync_48v"
-                :label="t('syncUtilities.sync48v')"
-                data-testid="sync-settings-48v"
-              />
-              <q-toggle
-                v-model="settingsForm.sync_dca"
-                :label="t('syncUtilities.syncDca')"
-                data-testid="sync-settings-dca"
-              />
-              <q-toggle
-                v-model="settingsForm.sync_patch"
-                :label="t('syncUtilities.syncPatch')"
-                data-testid="sync-settings-patch"
-              />
-              <q-toggle
-                v-model="settingsForm.sync_buses"
-                :label="t('syncUtilities.syncBuses')"
-                data-testid="sync-settings-buses"
-              />
-              <q-input
-                v-model="settingsForm.routing_prefix"
-                outlined
-                dense
-                :label="t('syncUtilities.routingPrefix')"
-                data-testid="sync-settings-routing-prefix"
-                class="q-mb-sm"
-              />
-              <q-input
-                v-model.number="settingsForm.routing_local_offset"
-                outlined
-                dense
-                type="number"
-                :label="t('syncUtilities.routingOffset')"
-                class="q-mb-sm"
-              />
-            </q-tab-panel>
-            <q-tab-panel
-              name="video"
-              class="q-pa-none"
-            >
-              <div class="text-subtitle2 q-mb-xs">
-                {{ t('syncUtilities.setupDeviceTitle') }}
-              </div>
-              <div class="text-caption text-grey-7 q-mb-sm">
-                {{ t('syncUtilities.setupDeviceHint') }}
-              </div>
-              <q-select
-                v-model="settingsVideoDeviceId"
-                :options="videoDeviceOptions"
-                emit-value
-                map-options
-                outlined
-                dense
-                clearable
-                :label="t('syncUtilities.linkedDevice')"
-                data-testid="sync-settings-video-device"
-                @update:model-value="onVideoDeviceChange"
-              />
-              <q-input
-                v-model="settingsAtemHost"
-                outlined
-                dense
-                :label="t('video.atemHost')"
-                data-testid="sync-settings-atem-host"
-                class="q-mb-sm"
-              />
-              <q-input
-                v-model="settingsAtemModel"
-                outlined
-                dense
-                :label="t('video.atemModel')"
-                data-testid="sync-settings-atem-model"
-              />
-              <div class="row items-center q-gutter-sm q-mt-sm">
-                <q-btn
-                  flat
-                  no-caps
-                  icon="search"
-                  :label="t('video.setupDiscover')"
-                  :loading="settingsDiscovering"
-                  data-testid="sync-settings-discover"
-                  @click="runVideoDiscovery"
-                />
-              </div>
-              <q-list
-                v-if="settingsDiscoveryResults.length"
-                separator
-                class="q-mt-sm"
-              >
-                <q-item
-                  v-for="device in settingsDiscoveryResults"
-                  :key="device.identifier"
-                  clickable
-                  :data-testid="`sync-settings-discovery-${device.identifier}`"
-                  @click="chooseDiscovery(device)"
-                >
-                  <q-item-section>
-                    <q-item-label>{{ device.payload?.hostname || device.identifier }}</q-item-label>
-                    <q-item-label caption>
-                      {{ device.payload?.model || device.payload?.ip || device.identifier }}
-                    </q-item-label>
-                  </q-item-section>
-                </q-item>
-              </q-list>
-              <q-separator class="q-mt-md q-mb-md" />
-              <div class="text-subtitle2 q-mb-xs">
-                {{ t('syncUtilities.videoApiTitle') }}
-              </div>
-              <q-input
-                v-model="settingsForm.video_base_url"
-                outlined
-                dense
-                :label="t('syncUtilities.videoBaseUrl')"
-                data-testid="sync-settings-video-url"
-                class="q-mb-sm"
-              />
-              <q-input
-                v-model="settingsForm.video_token"
-                outlined
-                dense
-                type="password"
-                :label="t('syncUtilities.videoToken')"
-                :hint="utilityHasVideoToken(settingsTarget) ? t('syncUtilities.videoTokenKeep') : ''"
-                data-testid="sync-settings-video-token"
-              />
-              <div class="text-caption text-grey-7 q-mt-sm">
-                {{ t('syncUtilities.videoSettingsHint') }}
-              </div>
-            </q-tab-panel>
-            <q-tab-panel
-              name="lighting"
-              class="q-pa-none"
-            >
-              <div class="text-caption text-grey-7">
-                {{ t('syncUtilities.lightingSoon') }}
-              </div>
-            </q-tab-panel>
-          </q-tab-panels>
-          <q-input
-            v-model="settingsForm.extra"
-            outlined
-            dense
-            type="textarea"
-            rows="2"
-            :label="t('syncUtilities.extraSettings')"
-            data-testid="sync-settings-extra"
-            hint="JSON object"
-            class="q-mt-sm"
-          />
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            :label="t('syncUtilities.cancel')"
-          />
-          <q-btn
-            color="primary"
-            :label="t('syncUtilities.save')"
-            :disable="settingsSaving"
-            :loading="settingsSaving"
-            data-testid="sync-settings-save"
-            @click="saveSettings"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <LinkUtilitySettingsDialog
+      v-model="settingsOpen"
+      :utility="settingsTarget"
+      :default-tab="settingsDefaultTab"
+      @saved="store.load()"
+    />
   </q-page>
 </template>
 
@@ -833,6 +589,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useRoute } from 'vue-router';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
+import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vue';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import { api } from '@/boot/api';
 
@@ -848,38 +605,7 @@ const renameTarget = ref(null);
 const renameName = ref('');
 const settingsOpen = ref(false);
 const settingsTarget = ref(null);
-const settingsForm = ref({
-  ms_base_url: '',
-  ms_api_user: '',
-  ms_api_password: '',
-  sync_48v: false,
-  sync_dca: false,
-  sync_patch: false,
-  sync_buses: true,
-  sync_sends: false,
-  routing_prefix: "dSnake",
-  routing_local_offset: 40,
-  domains: ['audio'],
-  video_base_url: '',
-  video_token: '',
-  extra: '',
-});
-const settingsTab = ref('audio');
-const domainOptions = [
-  { label: t('syncUtilities.domainAudio'), value: 'audio' },
-  { label: t('syncUtilities.domainVideo'), value: 'video' },
-  { label: t('syncUtilities.domainLighting'), value: 'lighting', disable: true },
-];
-const settingsSaving = ref(false);
-const settingsVideoDeviceId = ref(null);
-const settingsAtemHost = ref('');
-const settingsAtemModel = ref('');
-const settingsDiscoveryResults = ref([]);
-const settingsDiscovering = ref(false);
-const settingsRequestId = ref(null);
-const videoDeviceOptions = computed(() =>
-  store.videoSetupDevices.map((device) => ({ label: device.label, value: device.value }))
-);
+const settingsDefaultTab = ref('audio');
 const selectedJobId = ref(null);
 const selectedListId = ref(null);
 const selectedUtilityId = ref(null);
@@ -937,13 +663,6 @@ const utilityOptions = computed(() =>
 
 function onSyncEvent(event) {
   store.applyEvent(event);
-  if (
-    event.type === 'video.discovery.result' &&
-    event.payload?.request_id === settingsRequestId.value
-  ) {
-    settingsDiscoveryResults.value = event.payload.devices || [];
-    settingsDiscovering.value = false;
-  }
 }
 
 const socket = useSyncUtilitiesSocket(onSyncEvent, (state) => {
@@ -1004,125 +723,12 @@ async function saveRename() {
   }
 }
 
-function openSettings(utility, tab = "audio") {
+function openSettings(utility, tab = 'audio') {
   settingsTarget.value = utility;
-  settingsVideoDeviceId.value = null;
-  settingsAtemHost.value = '';
-  settingsAtemModel.value = '';
-  settingsDiscoveryResults.value = [];
-  settingsRequestId.value = null;
-  store.loadVideoSetupDevices(utility.id).then(() => {
-    if (videoDeviceOptions.value.length) onVideoDeviceChange(videoDeviceOptions.value[0].value);
-  });
-  settingsForm.value = {
-    ms_base_url: utility.ms_base_url || '',
-    ms_api_user: utility.has_api_password ? 'admin' : '',
-    ms_api_password: '',
-    sync_48v: !!utility.settings?.sync_48v,
-    sync_dca: !!utility.settings?.sync_dca,
-    sync_patch: !!utility.settings?.sync_patch,
-    sync_buses: utility.settings?.sync_buses !== false,
-    sync_sends: !!utility.settings?.sync_sends,
-    routing_prefix: utility.settings?.routing_prefix || "dSnake",
-    routing_local_offset: Number(utility.settings?.routing_local_offset ?? 40),
-    domains: utility.settings?.domains || ['audio'],
-    video_base_url: utility.settings?.video_base_url || '',
-    video_token: '',
-    extra: '',
-  };
-  settingsTab.value = ['audio', 'video', 'lighting'].includes(tab) ? tab : 'audio';
+  settingsDefaultTab.value = ['audio', 'video', 'lighting'].includes(tab) ? tab : 'audio';
   settingsOpen.value = true;
 }
 
-function utilityHasPassword(utility) {
-  return !!utility?.has_api_password;
-}
-
-function utilityHasVideoToken(utility) {
-  return !!utility?.video_has_token;
-}
-
-function onVideoDeviceChange(id) {
-  const device = store.videoSetupDevices.find((item) => item.value === id);
-  settingsAtemHost.value = device?.host || '';
-  settingsAtemModel.value = device?.model || '';
-}
-
-async function runVideoDiscovery() {
-  if (!settingsTarget.value) return;
-  settingsDiscovering.value = true;
-  settingsDiscoveryResults.value = [];
-  try {
-    const { data } = await api.post('/sync/video/discover', {
-      utility_id: settingsTarget.value.id,
-      kind: 'atem',
-    });
-    settingsRequestId.value = data.request_id;
-    const { data: stored } = await api.get('/sync/video/discovery', {
-      params: { utility_id: settingsTarget.value.id, kind: 'atem' },
-    });
-    settingsDiscoveryResults.value = stored;
-    setTimeout(() => { settingsDiscovering.value = false; }, 8000);
-  } catch (err) {
-    settingsDiscovering.value = false;
-    $q.notify({ type: 'negative', message: err.message || t('syncUtilities.error') });
-  }
-}
-
-function chooseDiscovery(device) {
-  settingsAtemHost.value = device.payload?.ip || device.identifier;
-  settingsAtemModel.value = device.payload?.model || device.payload?.hostname || '';
-}
-
-async function saveSettings() {
-  if (!settingsTarget.value) return;
-  let extra = {};
-  try {
-    extra = JSON.parse(settingsForm.value.extra || '{}');
-    if (extra === null || typeof extra !== 'object' || Array.isArray(extra)) {
-      throw new Error('object required');
-    }
-  } catch {
-    $q.notify({ type: 'negative', message: t('syncUtilities.invalidJson') });
-    return;
-  }
-  settingsSaving.value = true;
-  try {
-    await store.updateSettings(settingsTarget.value.id, {
-      ms_base_url: settingsForm.value.ms_base_url,
-      ms_api_user: settingsForm.value.ms_api_user,
-      ms_api_password: settingsForm.value.ms_api_password,
-      domains: settingsForm.value.domains,
-      video_base_url: settingsForm.value.video_base_url,
-      video_token: settingsForm.value.video_token,
-      extra: {
-        ...extra,
-        sync_48v: settingsForm.value.sync_48v,
-        sync_dca: settingsForm.value.sync_dca,
-        sync_patch: settingsForm.value.sync_patch,
-        sync_buses: settingsForm.value.sync_buses,
-        routing_prefix: settingsForm.value.routing_prefix,
-        routing_local_offset: settingsForm.value.routing_local_offset,
-      },
-    });
-    if (settingsVideoDeviceId.value) {
-      const device = store.videoSetupDevices.find((item) => item.value === settingsVideoDeviceId.value);
-      if (device) {
-        await store.saveVideoDeviceSetup({
-          jobId: device.jobId,
-          deviceId: device.value,
-          atemHost: settingsAtemHost.value,
-          atemModel: settingsAtemModel.value,
-        });
-      }
-    }
-    settingsOpen.value = false;
-  } catch (err) {
-    $q.notify({ type: 'negative', message: err.message || t('syncUtilities.error') });
-  } finally {
-    settingsSaving.value = false;
-  }
-}
 
 function confirmClearStale(utility) {
   $q.dialog({

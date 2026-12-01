@@ -2643,6 +2643,7 @@ export default {
     setupDeviceHint: "Endast enheter på jobb som skickats till detta verktyg visas. Välj en för att ange ATEM-värd eller hitta den från verktyget.",
     linkedDevice: "Videoenhet",
     videoApiTitle: "API för HyperDeck / Web Presenter",
+    hyperdeckToolsHint: "Kontroll av HyperDeck / Web Presenter tillhandahålls av ",
     domainVideo: "Video",
     domainLighting: "Ljus",
     videoBaseUrl: "API-URL för videoenheter",

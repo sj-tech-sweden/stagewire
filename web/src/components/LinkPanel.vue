@@ -139,24 +139,13 @@
           <q-item-section side>
             <div class="row q-gutter-sm items-center">
               <q-btn
-                v-if="isVideo"
-                flat
-                dense
-                round
-                icon="settings"
-                :aria-label="t('syncUtilities.settings')"
-                :to="`/sync-utilities?utility=${assignment.utility_id}&tab=video`"
-                :data-testid="tid('settings', assignment.utility_id)"
-              />
-              <q-btn
-                v-else
                 flat
                 dense
                 round
                 icon="settings"
                 :aria-label="t('syncUtilities.settings')"
                 :data-testid="tid('settings', assignment.utility_id)"
-                @click="emit('settings', utilityFor(assignment.utility_id))"
+                @click="openSettings(utilityFor(assignment.utility_id))"
               />
               <q-btn
                 v-if="!isVideo"
@@ -289,6 +278,12 @@
     :utility-id="selectedUtilityId"
     @saved="load"
   />
+  <LinkUtilitySettingsDialog
+    v-model="settingsOpen"
+    :utility="settingsUtility"
+    :default-tab="isVideo ? 'video' : 'audio'"
+    @saved="load"
+  />
 </template>
 
 <script setup>
@@ -297,6 +292,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import VideoDeviceSetupDialog from '@/components/VideoDeviceSetupDialog.vue';
+import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vue';
 import { apiErrorText } from '@/utils/errors';
 
 const props = defineProps({
@@ -304,7 +300,6 @@ const props = defineProps({
   jobId: { type: String, default: null },
   listId: { type: String, default: null },
 });
-const emit = defineEmits(['settings']);
 const { t } = useI18n();
 const $q = useQuasar();
 const store = useSyncUtilitiesStore();
@@ -312,6 +307,8 @@ const isVideo = computed(() => props.mode === 'video');
 const selectedUtilityId = ref(null);
 const pushing = ref(false);
 const deviceSetupOpen = ref(false);
+const settingsOpen = ref(false);
+const settingsUtility = ref(null);
 
 // Keep the original test-id names per host so existing e2e specs keep working.
 const IDS = {
@@ -395,6 +392,12 @@ function settingsUpToDate(utilityId) {
   return (utility?.settings_acked_revision ?? -1) >= (utility?.settings_revision ?? 0)
     ? t('console.syncUpToDate')
     : t('syncUtilities.settingsPending');
+}
+
+function openSettings(utility) {
+  if (!utility) return;
+  settingsUtility.value = utility;
+  settingsOpen.value = true;
 }
 
 async function load() {
