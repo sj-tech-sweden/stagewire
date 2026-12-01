@@ -818,7 +818,8 @@ test('the crew link shows the next mic switch and follows the running song live'
     await crew.goto(`/jobs/${jobId}/view?token=${token}`);
     const card = crew.locator('[data-testid^="share-mic-switch-"]').first();
     await expect(card).toContainText('Now: Song One');
-    await expect(card).toContainText('Next: Song Two');
+    // The changes are explicitly for AFTER the running song, not before it.
+    await expect(card).toContainText('Mic changes after this song, for Song Two');
     // Anna's mic passes to Cia; Bo keeps his, so only one mic is listed.
     await expect(card).toContainText('Cia');
     await expect(card.locator('[data-testid^="share-mic-change-"]')).toHaveCount(1);
@@ -827,7 +828,7 @@ test('the crew link shows the next mic switch and follows the running song live'
 
     // The next song starts: the crew card follows without a reload.
     link.nowPlaying('s2');
-    await expect(card).toContainText('Next: Song Three');
+    await expect(card).toContainText('Mic changes after this song, for Song Three');
     await expect(card).toContainText('Dan');
     await crew.context().close();
   } finally {

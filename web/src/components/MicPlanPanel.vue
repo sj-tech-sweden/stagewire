@@ -249,9 +249,10 @@
       <!-- Who is on each mic right now: the same table Link puts on the console. -->
       <div
         v-if="plan && plan.config.live_names && plan.live && plan.live.mics.length"
-        class="row q-gutter-xs q-mb-sm"
+        class="row items-center q-gutter-xs q-mb-sm"
         data-testid="micplan-live-mics"
       >
+        <span class="text-caption text-grey-7">{{ t('micplan.liveMicsNow') }}</span>
         <q-chip
           v-for="mic in plan.live.mics"
           :key="mic.channel_id"

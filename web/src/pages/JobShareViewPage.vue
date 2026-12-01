@@ -71,14 +71,18 @@
                 v-if="entry.next"
                 class="text-subtitle2"
               >
-                {{ t('workspace.share.micNext', { title: entry.next.title }) }}
+                {{
+                  entry.now
+                    ? t('workspace.share.micAfter', { title: entry.next.title })
+                    : t('workspace.share.micStart', { title: entry.next.title })
+                }}
               </div>
               <div
                 v-if="entry.next && !entry.changes.length"
                 class="text-caption text-grey-5"
                 data-testid="share-mic-switch-none"
               >
-                {{ t('workspace.share.micNoChange') }}
+                {{ entry.now ? t('workspace.share.micNoChangeAfter') : t('workspace.share.micNoChange') }}
               </div>
               <div
                 v-for="change in entry.changes"

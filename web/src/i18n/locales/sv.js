@@ -559,7 +559,9 @@ export default {
     share: {
       title: "Personalvy",
       micNow: "Nu: {title}",
-      micNext: "Nästa: {title}",
+      micAfter: "Mikbyten efter den här låten, inför {title}:",
+      micStart: "Mikar för första låten, {title}:",
+      micNoChangeAfter: "Inga mikbyten efter den här låten",
       micNoChange: "Inga mikbyten",
       lifetime: "Länkens giltighetstid (timmar)",
       lifetimeDefault: "Serverns standard",
@@ -2599,6 +2601,7 @@ export default {
     changesField: "Fält för mikbyten (skrivs)",
     changesFieldHint: "Ontime-fält som bara får mikbytena jämfört med föregående låt, t.ex. 'Mic 1: Anna → Cia'. Ljud behåller hela uppsättningen. Fältet ersätts helt av planen. Lämna tomt för att stänga av.",
     skippedOldLink: "Fältet {field} skrevs inte eftersom Link är inaktuell. Uppdatera och starta om Link och godkänn sedan igen.",
+    liveMicsNow: "På mikarna just nu:",
     connection: "Anslutning till Ontime",
     noUtility: "Inget Link-verktyg har Ontime-integrationen aktiverad. Slå på den i verktygets inställningar (Synkverktyg).",
     utility: "Link-verktyg",

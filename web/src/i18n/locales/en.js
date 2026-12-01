@@ -557,7 +557,9 @@ export default {
     share: {
       title: "Crew view",
       micNow: "Now: {title}",
-      micNext: "Next: {title}",
+      micAfter: "Mic changes after this song, for {title}:",
+      micStart: "Mics for the first song, {title}:",
+      micNoChangeAfter: "No mic changes after this song",
       micNoChange: "No mic changes",
       lifetime: "Link lifetime (hours)",
       lifetimeDefault: "Server default",
@@ -2593,6 +2595,7 @@ export default {
     changesField: "Mic changes field (written)",
     changesFieldHint: "Ontime field that gets only the mic changes versus the previous song, e.g. 'Mic 1: Anna → Cia'. Ljud keeps the full lineup. This field is fully replaced by the plan. Leave empty to turn it off.",
     skippedOldLink: "The {field} field was not written because this Link is out of date. Update and restart Link, then accept again.",
+    liveMicsNow: "On the mics now:",
     connection: "Ontime connection",
     noUtility: "No Link utility has the Ontime integration enabled. Turn it on in the utility's settings (Sync utilities).",
     utility: "Link utility",
