@@ -734,8 +734,9 @@ function performerWith(channel, manual) {
 const setPin = (person, channelId) =>
   run(async () => {
     for (const channel of plan.value.channels) {
+      // Same identity as the server's person_key: trimmed, inner spaces collapsed, case-folded.
       const without = channel.manual_names.filter(
-        (n) => n.trim().toLowerCase() !== person.key,
+        (n) => n.trim().replace(/\s+/g, ' ').toLowerCase() !== person.key,
       );
       const hadIt = without.length !== channel.manual_names.length;
       const target = channel.id === channelId;

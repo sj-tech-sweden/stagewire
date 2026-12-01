@@ -53,7 +53,9 @@ Two channel attributes (plain JSON attributes, no schema change):
   exclusive and counts even when the channel is not ticked.
 - **Role mic** (e.g. `Pianist` → the piano channel): in a song, a soloist who is also that song's
   player sings on the role mic and needs no shared mic *for that song*; in other songs they use
-  their normal one. More roles are just more config rows.
+  their normal one. More roles are just more config rows. Everyone the role field names (the
+  pianists) is also written as a performer of that instrument's mic, whether or not they sing solo;
+  they are not added to the `Ljud` block, which lists only who sings in the song.
 - Soft preferences, in order: a gap between different people on one mic, keep the previously
   accepted mic, fewer mics. Past a node budget the result is "best found" (`exact: false`).
 - If the ticked mics are not enough the proposal reports `needed_mics`, assigns whom it can and

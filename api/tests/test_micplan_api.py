@@ -480,6 +480,52 @@ async def test_role_mic_is_used_only_where_the_person_is_that_songs_pianist(clie
     assert "Cissi:Mic 3" in one["ljud_after"]  # the piano mic's label, only in song one
 
 
+async def test_pianists_who_never_sing_are_still_the_performers_of_the_piano_mic(client, sent):
+    job_id, list_id, ids, utility = await _setup(client, mics=3, tick=2)
+    piano = ids[2]
+    await _configure(
+        client,
+        job_id,
+        list_id,
+        utility["id"],
+        roles=[{"field": "Pianist", "channel_id": piano}],
+        ignored=["Ghost"],
+    )
+    events = [
+        _event("s1", "One", solist="Anna", pianist="Julia"),  # Julia plays but does not sing
+        _event("s2", "Two", solist="Anna", pianist="Cissi/Julia"),
+        _event("s3", "Three", solist="Bo", pianist="Ghost"),  # a hidden name takes no mic
+    ]
+    await _ingest(utility["id"], job_id, list_id, events=events)
+    proposal = await _proposal(client, job_id, list_id)
+    change = next(c for c in proposal["channel_changes"] if c["channel_id"] == piano)
+    assert change["plan_after"] == ["Julia", "Cissi"]  # in order of first appearance, no Ghost
+    assert change["performer_after"] == "Julia, Cissi"
+    # the Ljud block still lists only who sings in the song, so the pianist is not in it
+    song = next(s for s in proposal["songs"] if s["event_id"] == "s1")
+    assert "Julia" not in song["ljud_after"]
+
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+    attrs = (await _device(client, job_id, piano))["attributes"]
+    assert attrs["performer_name"] == "Julia, Cissi"
+    assert attrs["mic_plan_names"] == ["Julia", "Cissi"]
+
+
+async def test_a_pianist_already_typed_on_the_piano_channel_is_not_listed_twice(client, sent):
+    job_id, list_id, ids, utility = await _setup(client, mics=3, tick=2)
+    piano = ids[2]
+    await _patch_attrs(client, job_id, {"id": piano}, {"performer_name": "Julia"})
+    await _configure(
+        client, job_id, list_id, utility["id"], roles=[{"field": "Pianist", "channel_id": piano}]
+    )
+    events = [_event("s1", "One", solist="Anna", pianist="Julia / Cissi")]
+    await _ingest(utility["id"], job_id, list_id, events=events)
+    proposal = await _proposal(client, job_id, list_id)
+    change = next(c for c in proposal["channel_changes"] if c["channel_id"] == piano)
+    assert change["plan_after"] == ["Cissi"]  # Julia is the user's own name there already
+    assert change["performer_after"] == "Julia, Cissi"
+
+
 # --- Ontime write outcome ------------------------------------------------------------------
 
 

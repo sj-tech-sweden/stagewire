@@ -201,10 +201,23 @@ def build_proposal(
         names = wanted.setdefault(use.mic_id, [])
         if shown(use.person) not in names:
             names.append(shown(use.person))
+    # Whoever an Ontime role field names (the pianists) is the performer of that instrument's mic,
+    # whether or not they also sing solo. A soloist who plays is already listed through the role
+    # use above; this adds the players who never sing, in order of first appearance in the show.
+    for song in parsed.songs:
+        for role_key, channel_id in role_mics.items():
+            for person in song.roles.get(role_key, []):
+                if person in ignored:
+                    continue
+                names = wanted.setdefault(channel_id, [])
+                if shown(person) not in names:
+                    names.append(shown(person))
 
     channel_changes = []
     for channel in channels:
-        after = wanted.get(channel.id, [])
+        # A name already typed by hand on this channel is not repeated by the plan.
+        manual_keys = {k for k, _d in channel.manual}
+        after = [n for n in wanted.get(channel.id, []) if person_key(n) not in manual_keys]
         if after == channel.plan_names:
             continue
         manual = [d for _k, d in channel.manual]
