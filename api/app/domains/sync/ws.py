@@ -226,6 +226,19 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                 }
             )
         )
+    # Tell a (re)connecting Link which Ontime rundowns to watch. Sent straight to this socket:
+    # watches name jobs and lists, which UI observers have no business seeing.
+    from app.domains.micplan import service as micplan_service
+
+    await websocket.send_text(
+        json.dumps(
+            {
+                "type": "ontime.watch",
+                "utility_only": True,
+                "payload": await micplan_service.watch_payload(db, utility.id),
+            }
+        )
+    )
     await publish_utility_event(
         utility_id,
         {"type": "sync.presence", "payload": {"utility_id": utility_id, "connected": True}},
@@ -438,6 +451,16 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                             "payload": result.model_dump(mode="json"),
                         },
                     )
+            elif event_type == "ontime.rundown":
+                # A rundown (or an error) Link read from Ontime: store it and recompute the
+                # pending proposal. Nothing is written to the channel list or back to Ontime.
+                changed = await micplan_service.ingest_rundown(db, UUID(utility_id), payload)
+                if changed is not None:
+                    await micplan_service.publish_changed(changed)
+            elif event_type == "ontime.write.result":
+                changed = await micplan_service.ingest_write_result(db, UUID(utility_id), payload)
+                if changed is not None:
+                    await micplan_service.publish_changed(changed)
             elif event_type == "sync.pong":
                 await service.touch_utility(db, utility)
     except WebSocketDisconnect:

@@ -27,6 +27,8 @@ class SyncUtilitySettingsUpdate(BaseModel):
     video_base_url: str | None = Field(None, max_length=512)
     # Leave blank to keep the currently stored key.
     video_token: str | None = Field(None, max_length=512)
+    # Ontime (show rundown) has no API auth, so there is only a URL to store.
+    ontime_base_url: str | None = Field(None, max_length=512)
     extra: dict = Field(default_factory=dict)
 
 

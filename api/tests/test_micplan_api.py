@@ -1,0 +1,586 @@
+"""Mic plan REST + Link-protocol tests.
+
+The invariant under test throughout: reading the rundown and recomputing never change the channel
+list or Ontime; only an explicit accept does, and only for the proposal the caller names.
+"""
+
+import time
+from uuid import UUID
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from starlette.testclient import TestClient
+
+from app.core import db as db_mod
+from app.domains.micplan import service
+from app.main import app
+
+BASE = "/api/v1"
+
+CUSTOM_FIELDS = {
+    "Ljud": {"type": "text", "label": "Ljud"},
+    "Solist": {"type": "text", "label": "Solist"},
+    "Pianist": {"type": "text", "label": "Pianist"},
+}
+
+
+def _event(event_id, title, solist=None, pianist=None, ljud=None):
+    custom = {}
+    if solist is not None:
+        custom["Solist"] = solist
+    if pianist is not None:
+        custom["Pianist"] = pianist
+    if ljud is not None:
+        custom["Ljud"] = ljud
+    return {"id": event_id, "type": "event", "title": title, "cue": "1", "custom": custom}
+
+
+def _rundown_payload(job_id, list_id, events, *, ok=True, revision=7):
+    return {
+        "request_id": "",
+        "job_id": str(job_id),
+        "list_id": str(list_id),
+        "ok": ok,
+        "rundown_id": "r1",
+        "loaded": True,
+        "rundowns": [{"id": "r1", "title": "Default"}],
+        "custom_fields": CUSTOM_FIELDS,
+        "rundown": {
+            "id": "r1",
+            "revision": revision,
+            "order": [e["id"] for e in events],
+            "flatOrder": [e["id"] for e in events],
+            "entries": {e["id"]: e for e in events},
+        },
+    }
+
+
+# Anna and Bo share song 1, Bo and Cia song 2: Bo needs a mic of their own, Anna and Cia can share.
+SHOW = [
+    _event("s1", "One", solist="Anna, Bo", ljud="Fiol"),
+    _event("s2", "Two", solist="Bo & Cia"),
+    _event("s3", "Three", solist="Dan"),
+]
+
+
+@pytest.fixture
+async def client(auth_headers):
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as c:
+        yield c
+
+
+async def _setup(client, *, mics=2, tick=2, ontime=True):
+    """A job with one channel list of ``mics`` channels, ``tick`` of them ticked, plus a utility."""
+    job_id = (await client.post(f"{BASE}/jobs", json={"title": "Mic plan"})).json()["id"]
+    g = f"{BASE}/jobs/{job_id}/graph"
+    list_id = (await client.post(f"{g}/lists", json={"name": "FOH"})).json()["id"]
+    channels = []
+    for n in range(1, mics + 1):
+        res = await client.post(f"{g}/lists/{list_id}/channels", json={"source_label": f"Mic {n}"})
+        assert res.status_code == 201, res.text
+        channels.append(res.json())
+    for channel in channels[:tick]:
+        await _patch_attrs(client, job_id, channel, {"mic_plan_applicable": True})
+    utility = (await client.post(f"{BASE}/sync/utilities", json={"name": "Venue Link"})).json()
+    if ontime:
+        res = await client.patch(
+            f"{BASE}/sync/utilities/{utility['id']}/settings",
+            json={"domains": ["audio", "ontime"], "ontime_base_url": "http://ontime:4001"},
+        )
+        assert res.status_code == 200, res.text
+    return job_id, list_id, [c["id"] for c in channels], utility
+
+
+async def _patch_attrs(client, job_id, channel, attributes):
+    current = await _device(client, job_id, channel["id"])
+    res = await client.patch(
+        f"{BASE}/jobs/{job_id}/graph/devices/{channel['id']}",
+        json={"attributes": attributes, "expected_revision": current["revision"]},
+    )
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+async def _device(client, job_id, device_id):
+    devices = (await client.get(f"{BASE}/jobs/{job_id}/graph")).json()["devices"]
+    return next(d for d in devices if d["id"] == device_id)
+
+
+async def _configure(client, job_id, list_id, utility_id, **overrides):
+    body = {
+        "utility_id": utility_id,
+        "solist_field": "Solist",
+        "write_field": "Ljud",
+        "roles": [],
+        "ignored": [],
+    }
+    body.update(overrides)
+    res = await client.put(f"{BASE}/jobs/{job_id}/mic-plan/{list_id}/config", json=body)
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+async def _ingest(utility_id, job_id, list_id, events=SHOW, **kw):
+    async with db_mod.SessionLocal() as db:
+        return await service.ingest_rundown(
+            db, UUID(utility_id), _rundown_payload(job_id, list_id, events, **kw)
+        )
+
+
+def _plan(job_id, list_id):
+    return f"{BASE}/jobs/{job_id}/mic-plan/{list_id}"
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    """Capture what the API would send to Link instead of needing a live socket."""
+    messages: list[tuple[str, dict]] = []
+
+    async def fake(utility_id, message):
+        messages.append((message["type"], message["payload"]))
+
+    monkeypatch.setattr("app.domains.micplan.router.publish_utility_event", fake)
+    return messages
+
+
+# --- read + config -------------------------------------------------------------------------
+
+
+async def test_get_lists_the_channels_with_their_tick_state_and_has_no_proposal(client):
+    job_id, list_id, ids, _ = await _setup(client, mics=3, tick=2)
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert [c["applicable"] for c in state["channels"]] == [True, True, False]
+    assert [c["label"] for c in state["channels"]] == ["Mic 1", "Mic 2", "Mic 3"]
+    assert state["proposal"] is None and state["people"] == []
+    assert state["config"]["solist_field"] == "Solist"
+    assert state["config"]["roles"] == [{"field": "Pianist", "channel_id": None}]
+
+
+async def test_plan_for_a_list_that_is_not_in_the_job_is_404(client):
+    job_id, *_ = await _setup(client)
+    res = await client.get(_plan(job_id, "00000000-0000-0000-0000-000000000000"))
+    assert res.status_code == 404
+
+
+async def test_only_utilities_with_ontime_enabled_can_be_chosen(client):
+    job_id, list_id, _, utility = await _setup(client, ontime=False)
+    res = await client.put(
+        f"{_plan(job_id, list_id)}/config",
+        json={"utility_id": utility["id"], "solist_field": "Solist", "write_field": "Ljud"},
+    )
+    assert res.status_code == 422
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert utility["id"] not in {u["id"] for u in state["utilities"]}
+
+
+async def test_a_role_channel_must_belong_to_the_list(client):
+    job_id, list_id, _, utility = await _setup(client)
+    res = await client.put(
+        f"{_plan(job_id, list_id)}/config",
+        json={
+            "utility_id": utility["id"],
+            "roles": [{"field": "Pianist", "channel_id": "00000000-0000-0000-0000-000000000001"}],
+        },
+    )
+    assert res.status_code == 422
+
+
+async def test_saving_config_tells_link_to_watch_and_normalises_ignored_names(client, sent):
+    job_id, list_id, _, utility = await _setup(client)
+    state = await _configure(client, job_id, list_id, utility["id"], ignored=["  X ", "x", "Y"])
+    assert state["config"]["ignored"] == ["x", "y"]
+    kinds = [kind for kind, _ in sent]
+    assert "ontime.watch" in kinds
+    watch = next(p for k, p in sent if k == "ontime.watch")
+    assert watch["watches"] == [{"job_id": job_id, "list_id": list_id, "rundown_id": ""}]
+
+
+async def test_fetch_needs_a_utility_and_then_publishes_the_request(client, sent):
+    job_id, list_id, _, utility = await _setup(client)
+    assert (await client.post(f"{_plan(job_id, list_id)}/fetch")).status_code == 409
+    await _configure(client, job_id, list_id, utility["id"])
+    res = await client.post(f"{_plan(job_id, list_id)}/fetch")
+    assert res.status_code == 202
+    request = next(p for k, p in sent if k == "ontime.fetch")
+    assert request["request_id"] == res.json()["request_id"]
+    assert request["job_id"] == job_id and request["list_id"] == list_id
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["last_fetch"]["pending"] is True
+
+
+# --- ingest builds a proposal but writes nothing --------------------------------------------
+
+
+async def test_a_rundown_produces_a_proposal_and_leaves_the_channels_untouched(client):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+
+    state = (await client.get(_plan(job_id, list_id))).json()
+    proposal = state["proposal"]
+    assert proposal and proposal["feasible"]
+    assert {p["key"] for p in state["people"]} == {"anna", "bo", "cia", "dan"}
+    by_person = {a["person"]: a["channel_id"] for a in proposal["assignments"]}
+    # nobody who sings with Bo shares Bo's mic
+    assert by_person["Bo"] != by_person["Anna"] and by_person["Bo"] != by_person["Cia"]
+
+    # the preview shows exactly what Ljud would become, keeping the existing text
+    song = next(s for s in proposal["songs"] if s["event_id"] == "s1")
+    assert song["ljud_before"] == "Fiol"
+    assert song["ljud_after"].startswith("Fiol [Mic: Anna:Mic ")
+    assert {w["event_id"] for w in proposal["ontime_writes"]} == {"s1", "s2", "s3"}
+
+    # nothing was written to any channel
+    for channel_id in ids:
+        attrs = (await _device(client, job_id, channel_id))["attributes"]
+        assert not attrs.get("performer_name") and not attrs.get("mic_plan_names")
+
+
+async def test_a_failed_read_is_recorded_and_keeps_the_last_good_rundown(client):
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    await _ingest(utility["id"], job_id, list_id, ok=False)
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["last_fetch"]["ok"] is False
+    assert state["snapshot"]["song_count"] == 3  # the previous rundown is still there
+    assert state["proposal"] is not None
+
+
+async def test_a_missing_solist_field_is_reported_not_guessed(client):
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"], solist_field="Vokalist")
+    await _ingest(utility["id"], job_id, list_id)
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["last_fetch"]["ok"] is False and "Vokalist" in state["last_fetch"]["error"]
+    assert state["proposal"] is None
+
+
+async def test_the_field_names_match_ontime_case_insensitively(client):
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(
+        client, job_id, list_id, utility["id"], solist_field="solist", write_field="ljud"
+    )
+    await _ingest(utility["id"], job_id, list_id)
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["proposal"]["write_key"] == "Ljud"
+
+
+async def test_another_utility_cannot_report_for_a_plan_it_is_not_bound_to(client):
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    other = (await client.post(f"{BASE}/sync/utilities", json={"name": "Other"})).json()
+    assert await _ingest(other["id"], job_id, list_id) is None
+    assert (await client.get(_plan(job_id, list_id))).json()["proposal"] is None
+
+
+async def test_ignored_names_take_no_mic(client):
+    job_id, list_id, _, utility = await _setup(client, mics=1, tick=1)
+    await _configure(client, job_id, list_id, utility["id"], ignored=["Bo", "Cia", "Dan"])
+    await _ingest(utility["id"], job_id, list_id, events=[_event("s1", "One", solist="Anna, Bo")])
+    proposal = (await client.get(_plan(job_id, list_id))).json()["proposal"]
+    assert [a["person"] for a in proposal["assignments"]] == ["Anna"]
+
+
+# --- accept / decline ----------------------------------------------------------------------
+
+
+async def _proposal(client, job_id, list_id):
+    return (await client.get(_plan(job_id, list_id))).json()["proposal"]
+
+
+async def test_accept_writes_names_to_the_channels_and_sends_the_ontime_write(client, sent):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    proposal = await _proposal(client, job_id, list_id)
+
+    res = await client.post(
+        f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
+    )
+    assert res.status_code == 200, res.text
+    state = res.json()
+    assert state["proposal"] is None
+
+    # the channels now carry the plan's names, in performer_name and as plan-owned names
+    shown = {c["id"]: c for c in state["channels"]}
+    named = [c for c in shown.values() if c["plan_names"]]
+    assert sorted(n for c in named for n in c["plan_names"]) == ["Anna", "Bo", "Cia", "Dan"]
+    for channel in named:
+        assert channel["performer_name"] == ", ".join(channel["plan_names"])
+        attrs = (await _device(client, job_id, channel["id"]))["attributes"]
+        assert attrs["mic_plan_names"] == channel["plan_names"]
+
+    # and Link got one write per song, guarded by the text the preview saw
+    write = next(p for k, p in sent if k == "ontime.write")
+    assert write["write_key"] == "Ljud"
+    by_event = {w["event_id"]: w for w in write["writes"]}
+    assert by_event["s1"]["expected"] == "Fiol"
+    assert by_event["s1"]["value"].startswith("Fiol [Mic: ")
+    assert by_event["s3"]["expected"] == ""
+    # no live Link socket in this test, so the write is queued (a real answer replaces this)
+    assert state["last_write"]["status"] == "queued"
+    assert state["last_write"]["request_id"] == write["request_id"]
+
+
+async def test_accept_keeps_a_manual_name_and_never_lends_a_pinned_mic(client, sent):
+    job_id, list_id, ids, utility = await _setup(client, mics=3, tick=3)
+    # Pelle plays an instrument with a mic of its own: a hand-typed name on channel 3
+    await _patch_attrs(client, job_id, {"id": ids[2]}, {"performer_name": "Pelle"})
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(
+        utility["id"],
+        job_id,
+        list_id,
+        events=[_event("s1", "One", solist="Anna, Pelle"), _event("s2", "Two", solist="Bo")],
+    )
+    proposal = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+
+    pinned = await _device(client, job_id, ids[2])
+    assert pinned["attributes"]["performer_name"] == "Pelle"  # untouched, nothing appended
+    assert not pinned["attributes"].get("mic_plan_names")
+    for other in ids[:2]:
+        assert "Pelle" not in (
+            (await _device(client, job_id, other))["attributes"].get("performer_name") or ""
+        )
+    write = next(p for k, p in sent if k == "ontime.write")
+    s1 = next(w for w in write["writes"] if w["event_id"] == "s1")
+    assert "Pelle:Mic 3" in s1["value"]  # the pin is a real mic, so it is in the block
+
+
+async def test_a_recompute_replaces_only_the_plans_own_names(client, sent):
+    job_id, list_id, ids, utility = await _setup(client, mics=2, tick=2)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    first = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": first["id"]})
+
+    # Dan leaves the show; Eva joins. Previously accepted mics are kept for the others.
+    events = [
+        _event("s1", "One", solist="Anna, Bo"),
+        _event("s2", "Two", solist="Bo & Cia"),
+        _event("s3", "Three", solist="Eva"),
+    ]
+    await _ingest(utility["id"], job_id, list_id, events=events, revision=8)
+    state = (await client.get(_plan(job_id, list_id))).json()
+    proposal = state["proposal"]
+    assert proposal is not None
+    kept = {a["person"]: a["channel_id"] for a in proposal["assignments"]}
+    old = {
+        p["display"]: p["accepted_channel_id"] for p in state["people"] if p["accepted_channel_id"]
+    }
+    for person in ("Anna", "Bo", "Cia"):
+        assert kept[person] == old[person]  # accepted mics are stable
+
+
+async def test_accept_is_refused_when_a_channel_was_edited_after_the_preview(client):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    proposal = await _proposal(client, job_id, list_id)
+    await _patch_attrs(client, job_id, {"id": ids[0]}, {"performer_name": "Someone typed this"})
+
+    res = await client.post(
+        f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
+    )
+    assert res.status_code == 409
+    attrs = (await _device(client, job_id, ids[0]))["attributes"]
+    assert attrs["performer_name"] == "Someone typed this"  # nothing was overwritten
+    assert not attrs.get("mic_plan_names")
+
+
+async def test_accept_names_the_proposal_so_a_stale_id_is_rejected(client):
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    res = await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": "nope"})
+    assert res.status_code == 409
+
+
+async def test_a_plan_that_cannot_give_everyone_a_mic_is_shown_but_not_acceptable(client):
+    job_id, list_id, ids, utility = await _setup(client, mics=1, tick=1)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    proposal = await _proposal(client, job_id, list_id)
+    assert proposal["feasible"] is False and proposal["needed_mics"] == 2
+    assert proposal["unassigned"]
+    res = await client.post(
+        f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
+    )
+    assert res.status_code == 409
+    assert not (await _device(client, job_id, ids[0]))["attributes"].get("mic_plan_names")
+
+
+async def test_decline_hides_the_same_suggestion_until_it_is_asked_for_again(client):
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    proposal = await _proposal(client, job_id, list_id)
+    res = await client.post(
+        f"{_plan(job_id, list_id)}/decline", json={"proposal_id": proposal["id"]}
+    )
+    assert res.json()["proposal"] is None
+    await _ingest(utility["id"], job_id, list_id, revision=9)  # a poll with no real change
+    assert await _proposal(client, job_id, list_id) is None
+    again = await client.post(f"{_plan(job_id, list_id)}/suggest")
+    assert again.json()["proposal"] is not None
+
+
+async def test_role_mic_is_used_only_where_the_person_is_that_songs_pianist(client, sent):
+    job_id, list_id, ids, utility = await _setup(client, mics=3, tick=2)
+    piano = ids[2]  # not ticked: a role mic does not have to be in the shared pool
+    await _configure(
+        client,
+        job_id,
+        list_id,
+        utility["id"],
+        roles=[{"field": "Pianist", "channel_id": piano}],
+    )
+    events = [
+        _event("s1", "One", solist="Cissi, Anna", pianist="Cissi"),
+        _event("s2", "Two", solist="Cissi, Anna", pianist="Julia"),
+    ]
+    await _ingest(utility["id"], job_id, list_id, events=events)
+    proposal = await _proposal(client, job_id, list_id)
+    one = next(s for s in proposal["songs"] if s["event_id"] == "s1")
+    two = next(s for s in proposal["songs"] if s["event_id"] == "s2")
+    assert {u["person"]: u["via"] for u in one["uses"]}["Cissi"] == "role"
+    assert {u["person"]: u["via"] for u in two["uses"]}["Cissi"] == "shared"
+    assert "Cissi:Mic 3" in one["ljud_after"]  # the piano mic's label, only in song one
+
+
+# --- Ontime write outcome ------------------------------------------------------------------
+
+
+async def test_a_write_result_is_recorded_per_song_and_the_stored_rundown_follows(client, sent):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    proposal = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+    write = next(p for k, p in sent if k == "ontime.write")
+
+    async with db_mod.SessionLocal() as db:
+        row = await service.ingest_write_result(
+            db,
+            UUID(utility["id"]),
+            {
+                "request_id": write["request_id"],
+                "job_id": job_id,
+                "list_id": list_id,
+                "ok": True,
+                "results": [
+                    {"event_id": "s1", "status": "written"},
+                    {"event_id": "s2", "status": "stale"},
+                    {"event_id": "s3", "status": "written"},
+                ],
+            },
+        )
+    assert row is not None
+    state = (await client.get(_plan(job_id, list_id))).json()
+    statuses = {r["event_id"]: r["status"] for r in state["last_write"]["results"]}
+    assert statuses == {"s1": "written", "s2": "stale", "s3": "written"}
+    assert state["last_write"]["status"] == "done"
+    # the song that was written is no longer proposed again; the stale one still is
+    pending = {
+        w["event_id"]
+        for w in (await _proposal(client, job_id, list_id) or {"ontime_writes": []})[
+            "ontime_writes"
+        ]
+    }
+    assert "s1" not in pending and "s3" not in pending
+
+
+async def test_a_write_result_for_an_unknown_request_is_ignored(client, sent):
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    async with db_mod.SessionLocal() as db:
+        row = await service.ingest_write_result(
+            db,
+            UUID(utility["id"]),
+            {
+                "request_id": "forged",
+                "job_id": job_id,
+                "list_id": list_id,
+                "ok": True,
+                "results": [],
+            },
+        )
+    assert row is None
+
+
+async def test_retry_resends_only_what_is_not_yet_in_ontime(client, sent):
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    proposal = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+    first = next(p for k, p in sent if k == "ontime.write")
+    sent.clear()
+
+    res = await client.post(f"{_plan(job_id, list_id)}/retry-write")
+    assert res.status_code == 200
+    retry = next(p for k, p in sent if k == "ontime.write")
+    assert retry["request_id"] != first["request_id"]
+    assert {w["event_id"] for w in retry["writes"]} == {"s1", "s2", "s3"}
+
+
+# --- the Link socket -----------------------------------------------------------------------
+
+
+async def test_link_gets_its_watches_on_connect_and_reports_a_rundown_over_the_socket(client):
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+
+    with TestClient(app) as test_client:
+        with test_client.websocket_connect(
+            f"/api/v1/ws/sync-utilities?token={utility['token']}"
+        ) as ws:
+            seen = []
+            for _ in range(10):
+                message = ws.receive_json()
+                seen.append(message["type"])
+                if message["type"] == "ontime.watch":
+                    watch = message["payload"]
+                    break
+            assert watch["watches"] == [{"job_id": job_id, "list_id": list_id, "rundown_id": ""}]
+
+            ws.send_json(
+                {"type": "ontime.rundown", "payload": _rundown_payload(job_id, list_id, SHOW)}
+            )
+            for _ in range(40):
+                state = (await client.get(_plan(job_id, list_id))).json()
+                if state["proposal"]:
+                    break
+                time.sleep(0.05)
+    assert state["proposal"] is not None
+    assert state["snapshot"]["song_count"] == 3
+    # a rundown message must not have touched any channel
+    assert all(not c["plan_names"] for c in state["channels"])
+
+
+async def test_every_mutation_publishes_an_ids_only_micplan_event(client, monkeypatch, sent):
+    # The job room also reaches read-only crew sockets, so the realtime event must carry ids
+    # only: the plan (singers, mics, songs) is served by the authenticated GET, never broadcast.
+    events: list[tuple[str, dict]] = []
+
+    async def capture(job_id, kind, payload):
+        events.append((kind, payload))
+
+    monkeypatch.setattr("app.domains.micplan.service.publish_job_event", capture)
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/suggest")
+    proposal = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+
+    micplan_events = [payload for kind, payload in events if kind == "micplan.upsert"]
+    assert len(micplan_events) >= 3  # config, suggest, accept all announce themselves
+    for payload in micplan_events:
+        assert set(payload) == {"list_id", "updated_at"}
+        assert payload["list_id"] == list_id

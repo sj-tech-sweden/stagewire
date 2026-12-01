@@ -86,6 +86,7 @@ async def update_settings(
     domains: list[str] | None = None,
     video_base_url: str | None = None,
     video_token: str | None = None,
+    ontime_base_url: str | None = None,
 ) -> SyncUtility:
     """Store Stagewire-side settings and bump the revision the utility must ack."""
     from app.domains.sync.secrets import encrypt
@@ -99,7 +100,11 @@ async def update_settings(
 
     merged = dict(utility.settings or {})
     if domains is not None:
-        merged["domains"] = [value for value in domains if value in {"audio", "video", "lighting"}]
+        merged["domains"] = [
+            value for value in domains if value in {"audio", "video", "lighting", "ontime"}
+        ]
+    if ontime_base_url is not None:
+        merged["ontime_base_url"] = ontime_base_url.strip().rstrip("/")
     if video_base_url is not None:
         merged["video_base_url"] = video_base_url
     if video_token:
