@@ -343,7 +343,6 @@
             <AdaptiveTable
               v-else
               :table-id="section.kind === 'video_input' ? 'video-inputs' : 'video-outputs'"
-              test-prefix="video"
               flat
               dense
               bordered
