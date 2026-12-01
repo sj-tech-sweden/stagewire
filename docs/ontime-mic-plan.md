@@ -97,6 +97,8 @@ song 3  Mic 1: Cia → Dan
 - The field is **plan-owned**: its whole text is replaced, and a song with no changes gets an empty
   value so a stale line is cleared (an already-empty field is not touched). Like `Ljud`, every write
   is guarded by the text the preview saw and skipped (`stale`) if it changed since.
+- The changes field must differ from the soloist, sound-notes and role fields (rejected with 422,
+  and refused again if Ontime resolves two names to one field).
 - It travels in the same `ontime.write`: each write carries `key` (the custom field) and falls back
   to the request's `write_key`. Link protocol **3** understands `key`. A Link that is older would
   ignore it and write every value into `Ljud`, so Stagewire sends such a Link only the `Ljud` writes
@@ -194,11 +196,23 @@ Ontime /api/poll ─▶ running song id ─▶ effective names ─▶ Mixing Sta
   running restores defaults; a song not in the plan shows defaults; a console that is off is retried
   every 5 s; a plan no longer watched is dropped and its strips restored; a read-only console
   (`write_blocked`) is not hammered.
+- **What "accepted" means**: a recorded acceptance (`accepted["at"]`), not "has shared-mic
+  assignments". A show where every singer is pinned or on a role mic accepts a plan with no shared
+  mics and still names its mics. The per-list `live_names` switch turns off *console renaming*
+  only; the crew link's next-switch card and the Mikbyten field follow the accepted plan.
+- **While a show runs** (Link): a channel edit (`channel.upsert`) updates the strip's *default*
+  name (and the cached snapshot) and the live name still wins until the song changes;
+  `sync.unassign` first restores every strip Link renamed, then forgets the plan; once live names
+  are off and the defaults are back, Link stops polling Ontime. A table or song change that arrives
+  while a write is in flight is never lost (the dirty flag is cleared before the write), and one
+  malformed table is logged and skipped instead of ending the loop.
 - **Names the console accepts** (`console_names.py`): Mixing Station validates names per console and
   reports it in the parameter definition (the user's GLD: `ASCII text`, `Max length 8`). Every name
   Link writes (live names, the full sync, bus/DCA/FX strips) is first transliterated (å→a, ö→o) and
   cut to that limit, so "Björn" → "Bjorn" and "Voc Drums" → "Voc Drum". A name the console still
-  refuses is logged once and skipped, never retried in a loop.
+  refuses is logged once and skipped, never retried in a loop. A name with no usable characters
+  (Cyrillic on an ASCII-only desk) fits to empty and is skipped, never written blank; the full sync
+  compares the fitted name, so a name the console shortens is not rewritten on every apply.
 - **Out-of-date Link**: Link reports `protocol` (`LINK_PROTOCOL`) in `sync.hello`; Stagewire compares
   it with `LATEST_LINK_PROTOCOL` (`sync/schemas.py`) and marks the utility `outdated` (a badge on the
   Sync utilities page, a banner on the Mic plan tab). A utility that never connected is "unknown",

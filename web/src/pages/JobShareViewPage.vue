@@ -453,7 +453,7 @@
 
 <script setup>
 import axios from 'axios';
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import { getApiBaseUrl } from '@/utils/runtime-config';
@@ -663,6 +663,13 @@ async function load() {
 }
 
 load();
+
+// A debounced reload must not fire after the crew member has left the page: it would send an
+// authenticated request and write to state nobody is looking at.
+onBeforeUnmount(() => {
+  clearTimeout(sheetsTimer);
+  clearTimeout(micTimer);
+});
 
 // Fit the stage frame to the panel once the map is shown or the job (and thus frame) arrives.
 watch([tab, frame], () => {

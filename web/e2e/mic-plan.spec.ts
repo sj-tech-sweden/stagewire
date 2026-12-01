@@ -900,3 +900,38 @@ test('an out-of-date Link is not sent the changes field, and the tab says why', 
     link.close();
   }
 });
+
+test('the live-names switch saves only itself and keeps what is still being typed', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  const stored = async () =>
+    (
+      await (
+        await request.get(`${API_BASE}/api/v1/jobs/${jobId}/mic-plan/${listId}`, { headers })
+      ).json()
+    ).config;
+  try {
+    await openMicPlan(page, jobId);
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+
+    // Start typing a new field name but do not save it, then flip the kill switch.
+    await page.getByTestId('micplan-changes-field').fill('Halvskriven');
+    await page.getByTestId('micplan-live-names').click();
+
+    // The switch was saved...
+    await expect.poll(async () => (await stored()).live_names).toBe(false);
+    // ...but the half-typed field was neither saved nor thrown away.
+    expect((await stored()).changes_field).toBe('Mikbyten');
+    await expect(page.getByTestId('micplan-changes-field')).toHaveValue('Halvskriven');
+  } finally {
+    link.close();
+  }
+});

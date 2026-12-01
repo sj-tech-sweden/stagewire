@@ -80,6 +80,7 @@ class FakeConsole:
         self.names = dict(names or {})
         self.writes: list[tuple[str, str]] = []
         self.fail = fail
+        self.on_get = None
 
     async def __aenter__(self):
         return self
@@ -93,7 +94,19 @@ class FakeConsole:
         return {}
 
     async def get_value(self, path):
+        if self.on_get is not None:  # a hook to act "while a write is in flight"
+            hook, self.on_get = self.on_get, None
+            hook()
         return self.names.get(path)
+
+    async def get_channel(self, index):  # what a full apply() reads first
+        return {"name": self.names.get(f"ch.{index}.cfg.name", ""), "color": None}
+
+    async def console_layout(self):
+        return []
+
+    async def routing_enums(self):
+        return {}
 
     async def set_value(self, path, value, value_format):
         self.writes.append((path, value))
@@ -106,8 +119,10 @@ class FakeOntimeNow:
     def __init__(self):
         self.event: str | None = None
         self.down = False
+        self.polls = 0
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        self.polls += 1
         if self.down:
             raise httpx.ConnectError("no route")
         assert request.url.path == "/api/poll"
@@ -415,3 +430,132 @@ async def test_a_name_the_console_still_refuses_is_logged_once_not_retried_forev
 
 def test_link_reports_a_protocol_number_for_the_outdated_check():
     assert isinstance(LINK_PROTOCOL, int) and LINK_PROTOCOL >= 2
+
+
+# --- review findings: edge cases around a running show ---------------------------------------
+
+
+class Socket:
+    def __init__(self):
+        self.sent = []
+
+    async def send(self, text):
+        self.sent.append(json.loads(text))
+
+
+async def test_editing_a_channel_during_a_song_keeps_the_singers_name_and_updates_the_default(setup):
+    """Regression: channel.upsert wrote the bare default over the live name until the next song."""
+    engine, ontime, console = setup
+    engine._ingest_assignment(_snapshot())
+    await engine._handle_ontime_live(PLAN)
+    await _live(engine, ontime, console, "s1")
+    assert console.names["ch.0.cfg.name"] == "Anna"
+    console.writes.clear()
+
+    await engine._handle(
+        Socket(),
+        {"type": "channel.upsert", "payload": {"channel_number": 1, "source_label": "Lead Voc"}},
+    )
+    assert ("ch.0.cfg.name", "Lead Voc") not in console.writes  # the singer was never replaced
+    assert console.names["ch.0.cfg.name"] == "Anna"
+    assert engine.default_names[1] == "Lead Voc"  # the edit is the strip's new default
+    # ...and the cached snapshot follows, so a restart without Stagewire restores the new default
+    cached = {c["channel_number"]: c["name"] for c in engine._cached_assignment["snapshot"]["channels"]}
+    assert cached[1] == "Lead Voc"
+
+    await _live(engine, ontime, console, None)  # the song ends: the NEW default comes back
+    assert console.names["ch.0.cfg.name"] == "Lead Voc"
+
+
+async def test_unassigning_a_list_puts_the_default_names_back_and_stops_following_ontime(setup):
+    """Regression: after sync.unassign the singer's name stayed on the strip for good."""
+    engine, ontime, console = setup
+    engine._ingest_assignment(_snapshot())
+    await engine._handle_ontime_live(PLAN)
+    await _live(engine, ontime, console, "s1")
+    assert console.names == {"ch.0.cfg.name": "Anna", "ch.1.cfg.name": "Bo"}
+
+    await engine._handle(Socket(), {"type": "sync.unassign", "payload": {}})
+    assert console.names == {"ch.0.cfg.name": "Mic 1", "ch.1.cfg.name": "Mic 2"}
+    assert engine.live_touched == set() and engine.live_plans == {}
+    # nothing left to follow, so the loop no longer polls Ontime
+    ontime.polls = 0
+    task = asyncio.create_task(engine._live_loop())
+    try:
+        await _ticks()
+    finally:
+        task.cancel()
+    assert ontime.polls == 0
+
+
+async def test_disabling_live_names_stops_the_polling_once_defaults_are_back(setup):
+    engine, ontime, console = setup
+    engine._ingest_assignment(_snapshot())
+    await engine._handle_ontime_live(PLAN)
+    await _live(engine, ontime, console, "s1")
+    await engine._handle_ontime_live({**PLAN, "enabled": False, "songs": {}})
+    await _live(engine, ontime, console, "s1")
+    assert console.names == {"ch.0.cfg.name": "Mic 1", "ch.1.cfg.name": "Mic 2"}
+    assert engine.live_touched == set()  # restored, so no reason to keep following Ontime
+
+
+async def test_a_table_that_arrives_during_a_write_is_not_lost(setup):
+    """Regression: the loop set the dirty flag to False after the write, wiping a newer request."""
+    engine, ontime, console = setup
+    engine._ingest_assignment(_snapshot())
+    await engine._handle_ontime_live(PLAN)
+    ontime.event = "s1"
+    # while the first write is in flight, Stagewire pushes a new table (the flag is raised again)
+    console.on_get = lambda: setattr(engine, "_live_dirty", True)
+    state = {"client": None, "url": ""}
+    await engine._live_tick(state)
+    assert engine._live_dirty is True  # still owed: the next tick applies the new table
+    await engine._live_tick(state)
+    assert engine._live_dirty is False
+
+
+async def test_one_malformed_table_does_not_kill_the_live_loop(setup):
+    """Regression: any error other than an Ontime error ended the task silently, for good."""
+    engine, ontime, console = setup
+    engine._ingest_assignment(_snapshot())
+    engine.live_plans["l1"] = {"enabled": True, "songs": {"s1": ["not a dict"]}}  # poisoned
+    ontime.event = "s1"
+    task = asyncio.create_task(engine._live_loop())
+    try:
+        await _ticks()
+        assert not task.done()  # survived the bad iteration
+        await engine._handle_ontime_live(PLAN)  # a good table arrives later
+        await _ticks()
+    finally:
+        task.cancel()
+    assert console.names == {"ch.0.cfg.name": "Anna", "ch.1.cfg.name": "Bo"}
+
+
+def test_a_name_with_no_usable_characters_fits_to_empty_so_callers_can_skip_it():
+    assert fit_name("Дмитрий", 8, True) == ""
+    assert fit_name("Дмитрий", 8, False) == "Дмитрий"
+
+
+async def test_a_name_the_console_cannot_show_is_skipped_not_written_blank(setup, monkeypatch):
+    engine, ontime, _ = setup
+    console = LimitedConsole()
+    monkeypatch.setattr("stagewire_link.engine.MixingStationClient", lambda *_a, **_k: console)
+    engine._ingest_assignment(_snapshot())
+    plan = {**PLAN, "songs": {"s1": [{"channel_number": 1, "name": "Дмитрий"}]}}
+    await engine._handle_ontime_live(plan)
+    await _live(engine, ontime, console, "s1")
+    assert "ch.0.cfg.name" not in console.names  # the strip was left alone, not blanked
+
+
+async def test_a_full_apply_does_not_rewrite_a_name_the_console_already_shortened(
+    setup, monkeypatch, tmp_path
+):
+    """Regression: 'Voc Drums' (9) never equalled the console's 'Voc Drum' (8), so every full apply
+    rewrote it."""
+    engine, ontime, _ = setup
+    monkeypatch.chdir(tmp_path)
+    console = LimitedConsole(names={"ch.0.cfg.name": "Voc Drum"})
+    monkeypatch.setattr("stagewire_link.engine.MixingStationClient", lambda *_a, **_k: console)
+    engine.desired = {1: {"name": "Voc Drums", "color": ""}}
+    assert await engine.apply() == ""
+    assert console.writes == []

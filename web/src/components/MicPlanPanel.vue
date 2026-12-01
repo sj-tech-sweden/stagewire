@@ -146,7 +146,7 @@
         :disable="busy"
         class="q-mb-xs"
         data-testid="micplan-live-names"
-        @update:model-value="saveConfig"
+        @update:model-value="saveLiveNames"
       />
       <div class="text-caption text-grey-7 q-mb-md">
         {{ t('micplan.liveNamesHint') }}
@@ -687,6 +687,7 @@
 <script setup>
 import {
   computed,
+  nextTick,
   onActivated,
   onBeforeUnmount,
   onMounted,
@@ -735,7 +736,19 @@ function seedForm() {
   form.live_names = plan.value.config.live_names !== false;
   form.roles = plan.value.config.roles.map((r) => ({ ...r }));
 }
-watch(() => plan.value?.updated_at, seedForm);
+// The live-names switch saves by itself and must not drag other, still-unsaved form edits along
+// (or wipe them when the server's copy comes back): while it saves, only the switch is re-seeded.
+let keepFormEdits = false;
+watch(
+  () => plan.value?.updated_at,
+  () => {
+    if (keepFormEdits) {
+      form.live_names = plan.value.config.live_names !== false;
+      return;
+    }
+    seedForm();
+  },
+);
 
 const selectedUtility = computed(
   () => plan.value?.utilities.find((u) => u.id === form.utility_id) || null,
@@ -855,6 +868,28 @@ const saveConfig = () =>
   run(async () => {
     await store.saveConfig(props.jobId, props.listId, configBody());
     seedForm();
+  });
+const saveLiveNames = () =>
+  run(async () => {
+    // Send the STORED config with only the switch changed, not the form: a half-typed field name
+    // would otherwise be saved with it (and a changed field name re-parses the whole rundown).
+    const stored = plan.value.config;
+    keepFormEdits = true;
+    try {
+      await store.saveConfig(props.jobId, props.listId, {
+        utility_id: plan.value.utility_id || null,
+        rundown_id: plan.value.rundown_id || '',
+        solist_field: stored.solist_field,
+        write_field: stored.write_field,
+        changes_field: stored.changes_field ?? '',
+        roles: stored.roles.map((r) => ({ field: r.field, channel_id: r.channel_id || null })),
+        ignored: stored.ignored || [],
+        live_names: form.live_names,
+      });
+      await nextTick(); // let the watcher above see the new copy before edits are re-seeded again
+    } finally {
+      keepFormEdits = false;
+    }
   });
 const fetchRundown = () =>
   run(async () => {

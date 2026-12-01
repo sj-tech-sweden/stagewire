@@ -264,6 +264,14 @@ class SyncEngine:
             await self._send(websocket, "sync.settings.ack", {"revision": revision})
             return False
         if event_type == "sync.unassign":
+            # Strips the live names renamed go back to their default BEFORE the defaults are
+            # forgotten; afterwards there would be nothing to restore them to and the singer's
+            # name would stay on the console for good.
+            restore = effective_names(self.default_names, None, None, self.live_touched)
+            if restore:
+                await self._write_names(restore)
+            self.live_touched = set()
+            self.live_plans.pop(self.assignment_list_id or "", None)
             self.desired = {}
             self.default_names = {}
             self._cached_assignment = None
@@ -301,10 +309,18 @@ class SyncEngine:
         if event_type == "channel.upsert":
             number = payload.get("channel_number")
             if number is not None and self.assignment_id:
+                label = payload.get("source_label") or ""
+                self._set_default_name(int(number), label)
                 self.desired[int(number)] = {
-                    "name": payload.get("source_label") or "",
+                    "name": label,
                     "color": payload.get("color_code") or "",
                 }
+                # The edited label is the strip's new *default*. While a song names this mic the
+                # live name must still win, so overlay it before the full apply writes ``desired``
+                # (writing the bare default here replaced the singer until the next song).
+                self._overlay_live()
+                self._live_dirty = True
+                self._save_cache()
                 error = await self.apply()
                 await self._send(
                     websocket,
@@ -352,6 +368,17 @@ class SyncEngine:
         self.default_names = {n: str(c["name"]) for n, c in self.desired.items() if c["name"]}
         self._overlay_live()
         self._live_dirty = True
+
+    def _set_default_name(self, number: int, label: str) -> None:
+        """Record a strip's default (channel-list) name, in memory and in the cached snapshot."""
+        if label:
+            self.default_names[number] = label
+        else:
+            self.default_names.pop(number, None)
+        snapshot = (self._cached_assignment or {}).get("snapshot") or {}
+        for channel in snapshot.get("channels") or []:
+            if str(channel.get("channel_number")) == str(number):
+                channel["name"] = label
 
     def _live_plan(self) -> dict | None:
         return self.live_plans.get(self.assignment_list_id or "")
@@ -446,44 +473,57 @@ class SyncEngine:
 
         Runs for the life of the process (not per websocket): only Ontime and Mixing Station,
         both on this LAN, are needed. Names are written only when the running song changes, when
-        a new table arrives, or after a failed write is retried.
+        a new table arrives, or after a failed write is retried. One bad iteration (a malformed
+        table, a cache oddity) is logged and skipped: this task must outlive any single error, as
+        nothing restarts it.
         """
-        client: OntimeClient | None = None
-        client_url = ""
+        state: dict = {"client": None, "url": ""}
         try:
             while True:
-                interval = max(1, int(self.config.ontime_now_poll_seconds or 1))
-                plan = self._live_plan()
-                following = bool(managed_channels(plan) or self.live_touched)
-                base = self.config.ontime_base_url
-                if following and base:
-                    try:
-                        if client is None or client_url != base:
-                            if client is not None:
-                                await client.__aexit__()
-                            client, client_url = self._ontime_client(), base
-                        event_id = await client.running_event()
-                        status.update(ontime="connected")
-                        if not self._live_seen or event_id != self.live_event_id:
-                            self._live_seen = True
-                            self.live_event_id = event_id
-                            self._overlay_live()
-                            self._live_dirty = True
-                            await self._report_now()
-                    except OntimeClientError as exc:
-                        # Ontime unreachable is not "show stopped": keep the names as they are.
-                        status.update(ontime="disconnected")
-                        logger.warning("ontime: running song unavailable: %s", exc)
-                        if client is not None:
-                            await client.__aexit__()
-                        client = None
-                if self._live_dirty and time.monotonic() >= self._live_retry_at:
-                    self._live_dirty = not await self._apply_live_names()
-                    self._live_retry_at = 0.0 if not self._live_dirty else time.monotonic() + 5
-                await asyncio.sleep(interval)
+                try:
+                    await self._live_tick(state)
+                except Exception:  # noqa: BLE001 - keep following the show whatever went wrong
+                    logger.exception("live names: iteration failed; continuing")
+                await asyncio.sleep(max(1, int(self.config.ontime_now_poll_seconds or 1)))
         finally:
-            if client is not None:
-                await client.__aexit__()
+            if state["client"] is not None:
+                await state["client"].__aexit__()
+
+    async def _live_tick(self, state: dict) -> None:
+        plan = self._live_plan()
+        following = bool(managed_channels(plan) or self.live_touched)
+        base = self.config.ontime_base_url
+        if following and base:
+            try:
+                if state["client"] is None or state["url"] != base:
+                    if state["client"] is not None:
+                        await state["client"].__aexit__()
+                    state["client"], state["url"] = self._ontime_client(), base
+                event_id = await state["client"].running_event()
+                status.update(ontime="connected")
+                if not self._live_seen or event_id != self.live_event_id:
+                    self._live_seen = True
+                    self.live_event_id = event_id
+                    self._overlay_live()
+                    self._live_dirty = True
+                    await self._report_now()
+            except OntimeClientError as exc:
+                # Ontime unreachable is not "show stopped": keep the names as they are.
+                status.update(ontime="disconnected")
+                logger.warning("ontime: running song unavailable: %s", exc)
+                if state["client"] is not None:
+                    await state["client"].__aexit__()
+                state["client"] = None
+        if self._live_dirty and time.monotonic() >= self._live_retry_at:
+            # Clear the flag BEFORE writing: a table or song change that arrives while the write is
+            # in flight raises it again, and must not be wiped when the write finishes. Only a
+            # failed write puts it back (and backs off).
+            self._live_dirty = False
+            if not await self._apply_live_names():
+                self._live_dirty = True
+                self._live_retry_at = time.monotonic() + 5
+            else:
+                self._live_retry_at = 0.0
 
     async def _apply_live_names(self) -> bool:
         """Write only the managed strips whose console name differs. True when nothing is left.
@@ -491,9 +531,18 @@ class SyncEngine:
         Deliberately not a full ``apply()``: that reads every channel and rewrites colours, DCAs
         and routing, far too heavy (and too invasive) to run at every song change.
         """
-        names = effective_names(
-            self.default_names, self._live_plan(), self.live_event_id, self.live_touched
-        )
+        plan = self._live_plan()
+        names = effective_names(self.default_names, plan, self.live_event_id, self.live_touched)
+        done = await self._write_names(names)
+        if done and not managed_channels(plan) and self.live_touched:
+            # Live names are off (or the plan is gone) and every strip is back on its default: stop
+            # following Ontime instead of polling it for the rest of the process.
+            self.live_touched = set()
+            self._save_cache()
+        return done
+
+    async def _write_names(self, names: dict[int, str]) -> bool:
+        """Write ``{channel number: name}`` where the console differs; True when none is left."""
         if not names:
             return True
         if self.write_blocked:
@@ -512,6 +561,13 @@ class SyncEngine:
                 for number, name in sorted(names.items()):
                     path = f"ch.{number - 1}.cfg.name"
                     name = await self._fit_name(console, path, name)
+                    if not name:
+                        # Nothing in it survives the console's rules (a Cyrillic name on an
+                        # ASCII-only desk): leave the strip as it is rather than blank it.
+                        if (number, "") not in self._live_rejected:
+                            self._live_rejected.add((number, ""))
+                            logger.warning("live names: ch %s: no usable characters, skipped", number)
+                        continue
                     if (number, name) in self._live_rejected:
                         continue
                     if str(await console.get_value(path) or "") == name:
@@ -808,6 +864,9 @@ class SyncEngine:
         """Write one parameter; return True if writes must stop (permission denied)."""
         if value_format == "string" and path.endswith(".cfg.name"):
             value = await self._fit_name(console, path, str(value))
+            if not value:
+                errors.append(f"{label}: no characters the console accepts, skipped")
+                return False
         try:
             await console.set_value(path, value, value_format)
             return False
@@ -888,8 +947,11 @@ class SyncEngine:
         """Write name/colour on any console strip (bus, DCA, FX)."""
         if name:
             path = f"ch.{index}.cfg.name"
+            # Compare what the console will actually hold, or a name it truncates would look
+            # different (and be rewritten) on every apply.
+            name = await self._fit_name(console, path, name)
             before = await console.get_value(path)
-            if before is not None and str(before) != name:
+            if name and before is not None and str(before) != name:
                 if await self._set(console, path, name, "string", f"{label} name", errors):
                     return True
         color_id = map_gld_colour(color)

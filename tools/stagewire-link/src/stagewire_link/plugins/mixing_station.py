@@ -90,8 +90,15 @@ async def apply(engine, console, errors) -> bool:
     for number, wanted in engine.desired.items():
         index = number - 1
         before = engine.current.get(number, {}) if hasattr(engine, "current") else {}
-        if wanted.get("name") and str(before.get("name") or "") != wanted["name"]:
-            if await engine._set(console, f"ch.{index}.cfg.name", wanted["name"], "string", f"ch {number} name", errors):
+        # Compare the name as the console will hold it (ASCII, max length), or one it truncates
+        # would look different and be rewritten on every apply.
+        wanted_name = (
+            await engine._fit_name(console, f"ch.{index}.cfg.name", wanted["name"])
+            if wanted.get("name")
+            else ""
+        )
+        if wanted_name and str(before.get("name") or "") != wanted_name:
+            if await engine._set(console, f"ch.{index}.cfg.name", wanted_name, "string", f"ch {number} name", errors):
                 return True
         color_id = map_gld_colour(wanted.get("color"))
         if color_id is not None and not engine._same_color(before.get("color"), color_id):

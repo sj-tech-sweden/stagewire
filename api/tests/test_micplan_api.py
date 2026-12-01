@@ -1213,30 +1213,28 @@ async def test_the_crew_mic_switch_needs_a_share_token_for_that_job(client, sent
             assert res.status_code == 401
 
 
-async def test_the_crew_mic_switch_is_empty_without_an_accepted_plan_or_with_live_names_off(
-    client, sent
-):
+async def test_the_crew_mic_switch_needs_an_accepted_plan_but_not_console_renaming(client, sent):
     job_id, list_id, ids, utility = await _setup(client)
     await _configure(client, job_id, list_id, utility["id"])
     await _ingest(utility["id"], job_id, list_id)
     token = await _share_token(client, job_id)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
-        res = await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
-        assert res.json() == {"lists": []}  # a suggestion nobody accepted is not shown to crew
-        proposal = await _proposal(client, job_id, list_id)
-        await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
-        assert (
-            len(
-                (
-                    await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
-                ).json()["lists"]
-            )
-            == 1
-        )
-        await _configure(client, job_id, list_id, utility["id"], live_names=False)
-        assert (
-            await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
-        ).json() == {"lists": []}
+
+    async def lists():
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+            res = await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
+            return res.json()["lists"]
+
+    assert await lists() == []  # a suggestion nobody accepted is not shown to crew
+    proposal = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+    assert len(await lists()) == 1
+    # Regression: turning off console renaming used to hide the crew card as well, although the
+    # plan (and the Mikbyten field) stay active. Only Link's console table is switched off.
+    await _configure(client, job_id, list_id, utility["id"], live_names=False)
+    assert len(await lists()) == 1
+    async with db_mod.SessionLocal() as db:
+        (table,) = await service.live_payloads(db, UUID(utility["id"]))
+    assert table["enabled"] is False and table["songs"] == {}
 
 
 # --- the mic-changes field (Mikbyten) ------------------------------------------------------
@@ -1421,3 +1419,71 @@ async def test_a_rundown_that_arrives_during_a_manual_fetch_is_not_overwritten_b
     state = (await client.get(_plan(job_id, list_id))).json()
     assert state["last_fetch"].get("pending") is not True, state["last_fetch"]
     assert state["snapshot"]["song_count"] == 3
+
+
+# --- review findings: acceptance, and the changes field's name ------------------------------
+
+
+async def test_a_plan_made_only_of_pinned_singers_still_names_the_mics_live(client, sent):
+    """Regression: "accepted" was tested as "has shared-mic assignments", so a show where every
+    singer is pinned (typed on a channel) got ``enabled: false`` and no mic took a name."""
+    job_id, list_id, ids, utility = await _setup(client, mics=4, tick=0)
+    for channel_id, name in zip(ids, ("Anna", "Bo", "Cia", "Dan"), strict=True):
+        await _patch_attrs(client, job_id, {"id": channel_id}, {"performer_name": name})
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    proposal = await _proposal(client, job_id, list_id)
+    assert proposal is not None
+    res = await client.post(
+        f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
+    )
+    assert res.status_code == 200, res.text
+    live = [p for k, p in sent if k == "ontime.live"][-1]
+    assert live["enabled"] is True
+    assert {e["name"] for e in live["songs"]["s1"]} == {"Anna", "Bo"}
+
+
+async def test_a_declined_plan_is_not_an_accepted_one(client, sent):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    proposal = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/decline", json={"proposal_id": proposal["id"]})
+    async with db_mod.SessionLocal() as db:
+        (table,) = await service.live_payloads(db, UUID(utility["id"]))
+    assert table["enabled"] is False
+
+
+@pytest.mark.parametrize("name", ["Solist", "solist", "Ljud", "LJUD", "Pianist"])
+async def test_the_changes_field_cannot_be_a_field_the_plan_reads_or_writes(client, name):
+    job_id, list_id, ids, utility = await _setup(client)
+    body = {
+        "utility_id": utility["id"],
+        "solist_field": "Solist",
+        "write_field": "Ljud",
+        "roles": [{"field": "Pianist", "channel_id": None}],
+        "ignored": [],
+        "changes_field": name,
+    }
+    res = await client.put(f"{_plan(job_id, list_id)}/config", json=body)
+    assert res.status_code == 422, res.text
+    assert "different field" in res.text
+    # a distinct name is fine
+    ok = await client.put(
+        f"{_plan(job_id, list_id)}/config", json={**body, "changes_field": "Mikbyten"}
+    )
+    assert ok.status_code == 200, ok.text
+
+
+def test_two_names_that_resolve_to_one_ontime_field_never_make_the_changes_field_a_duplicate():
+    """Ontime matches by key or label, so 'Mikbyten' could be the label of the Ljud field."""
+    config = {
+        "solist_field": "Solist",
+        "write_field": "Ljud",
+        "changes_field": "Mikbyten",
+        "roles": [],
+    }
+    fields = {"Ljud": {"label": "Mikbyten"}, "Solist": {"label": "Solist"}}
+    keys, missing = service._resolve_keys(config, fields)
+    assert keys["write"] == "Ljud" and keys["changes"] is None
+    assert any("already used" in m for m in missing)

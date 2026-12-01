@@ -473,6 +473,13 @@ def _resolve_keys(config: dict[str, Any], custom_fields: dict[str, Any]) -> tupl
             missing.append(role["field"])
         else:
             roles[role["field"]] = resolved
+    # The changes field is plan-owned and fully replaced, so it must never be a field the plan
+    # reads or writes elsewhere. The config is validated, but Ontime matches by key *or* label, so
+    # two different names can still resolve to one field: refuse that here too.
+    in_use = {solist, write, *roles.values()} - {None}
+    if changes is not None and changes in in_use:
+        missing.append(f"{config['changes_field']} (is already used for another field)")
+        changes = None
     return {"solist": solist, "write": write, "changes": changes, "roles": roles}, missing
 
 
@@ -811,12 +818,20 @@ def retry_write_request(row: MicPlan) -> dict[str, Any] | None:
 # --- live names ----------------------------------------------------------------------------
 
 
-def live_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:
+def live_payload(
+    row: MicPlan, channels: list[ChannelInfo], *, for_console: bool = True
+) -> dict[str, Any]:
     """The table Link follows while Ontime plays: per song, which channel number gets which name.
 
     Built from the *accepted* assignment only (never the pending proposal), so a suggestion nobody
     accepted can never rename a strip during a show. ``enabled`` is false until a plan was
-    accepted and while the user has live names switched off; Link then restores default names.
+    accepted and, for the console, while the user has live names switched off; Link then restores
+    default names. ``for_console=False`` is for readers that only need to know who is where (the
+    crew's next-switch card): turning off console renaming must not hide the plan from them.
+
+    "Accepted" is the recorded acceptance (``accepted["at"]``), not "has shared-mic assignments":
+    a show where every singer is pinned or on a role mic accepts a plan with no shared mics at all,
+    and its singers still take their mics' names.
     """
     config = config_of(row)
     snapshot = row.snapshot or {}
@@ -830,7 +845,8 @@ def live_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:
         if r.get("channel_id") and r["field"] in keys and str(r["channel_id"]) in channel_ids
     }
     songs = parsed_from_snapshot(snapshot).songs
-    enabled = bool(config.get("live_names")) and bool(accepted)
+    was_accepted = bool((row.accepted or {}).get("at"))
+    enabled = was_accepted and (bool(config.get("live_names")) or not for_console)
     return {
         "job_id": str(row.job_id),
         "list_id": str(row.list_id),
@@ -876,7 +892,7 @@ async def crew_switches(db: AsyncSession, job_id: UUID) -> list[dict[str, Any]]:
             channels = await load_channels(db, row.job_id, row.list_id)
         except HTTPException:
             continue
-        payload = live_payload(row, channels)
+        payload = live_payload(row, channels, for_console=False)
         if not payload["enabled"]:
             continue
         songs = (row.snapshot or {}).get("songs") or []

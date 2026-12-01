@@ -33,7 +33,11 @@ def parse_constraints(constraints: list | None) -> tuple[int | None, bool]:
 
 
 def fit_name(name: str, max_len: int | None, ascii_only: bool) -> str:
-    """Transliterate to ASCII (å→a, ö→o) when required, then cut to ``max_len``."""
+    """Transliterate to ASCII (å→a, ö→o) when required, then cut to ``max_len``.
+
+    May return ``""`` when nothing survives (a name in Cyrillic or CJK on an ASCII-only console);
+    callers must skip the write instead of blanking the strip.
+    """
     if ascii_only:
         folded = unicodedata.normalize("NFKD", name.translate(_EXTRA))
         name = "".join(ch for ch in folded if ord(ch) < 128 and not unicodedata.combining(ch))

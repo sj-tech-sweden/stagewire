@@ -93,6 +93,22 @@ async def put_config(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "That utility has no Ontime integration enabled"
         )
 
+    # The changes field is plan-owned and fully replaced on accept, so it must not be a field the
+    # plan reads (the soloists, the roles) or also writes (the lineup): that would overwrite its own
+    # input or write one field twice.
+    changes_name = payload.changes_field.strip().casefold()
+    taken = {
+        payload.solist_field.strip().casefold(),
+        payload.write_field.strip().casefold(),
+        *(r.field.strip().casefold() for r in payload.roles),
+    }
+    if changes_name and changes_name in taken:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "The mic changes field must be a different field from the soloist, sound-notes "
+            "and role fields",
+        )
+
     before = service.config_of(row)
     old_utility = row.utility_id
     config = {
