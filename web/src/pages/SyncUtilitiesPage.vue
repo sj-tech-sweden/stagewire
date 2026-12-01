@@ -697,6 +697,74 @@
               name="video"
               class="q-pa-none"
             >
+              <div class="text-subtitle2 q-mb-xs">
+                {{ t('syncUtilities.setupDeviceTitle') }}
+              </div>
+              <div class="text-caption text-grey-7 q-mb-sm">
+                {{ t('syncUtilities.setupDeviceHint') }}
+              </div>
+              <q-select
+                v-model="settingsVideoDeviceId"
+                :options="videoDeviceOptions"
+                emit-value
+                map-options
+                outlined
+                dense
+                clearable
+                :label="t('syncUtilities.linkedDevice')"
+                data-testid="sync-settings-video-device"
+                @update:model-value="onVideoDeviceChange"
+              />
+              <q-input
+                v-model="settingsAtemHost"
+                outlined
+                dense
+                :label="t('video.atemHost')"
+                data-testid="sync-settings-atem-host"
+                class="q-mb-sm"
+              />
+              <q-input
+                v-model="settingsAtemModel"
+                outlined
+                dense
+                :label="t('video.atemModel')"
+                data-testid="sync-settings-atem-model"
+              />
+              <div class="row items-center q-gutter-sm q-mt-sm">
+                <q-btn
+                  flat
+                  no-caps
+                  icon="search"
+                  :label="t('video.setupDiscover')"
+                  :loading="settingsDiscovering"
+                  data-testid="sync-settings-discover"
+                  @click="runVideoDiscovery"
+                />
+              </div>
+              <q-list
+                v-if="settingsDiscoveryResults.length"
+                separator
+                class="q-mt-sm"
+              >
+                <q-item
+                  v-for="device in settingsDiscoveryResults"
+                  :key="device.identifier"
+                  clickable
+                  :data-testid="`sync-settings-discovery-${device.identifier}`"
+                  @click="chooseDiscovery(device)"
+                >
+                  <q-item-section>
+                    <q-item-label>{{ device.payload?.hostname || device.identifier }}</q-item-label>
+                    <q-item-label caption>
+                      {{ device.payload?.model || device.payload?.ip || device.identifier }}
+                    </q-item-label>
+                  </q-item-section>
+                </q-item>
+              </q-list>
+              <q-separator class="q-mt-md q-mb-md" />
+              <div class="text-subtitle2 q-mb-xs">
+                {{ t('syncUtilities.videoApiTitle') }}
+              </div>
               <q-input
                 v-model="settingsForm.video_base_url"
                 outlined
@@ -803,6 +871,15 @@ const domainOptions = [
   { label: t('syncUtilities.domainLighting'), value: 'lighting', disable: true },
 ];
 const settingsSaving = ref(false);
+const settingsVideoDeviceId = ref(null);
+const settingsAtemHost = ref('');
+const settingsAtemModel = ref('');
+const settingsDiscoveryResults = ref([]);
+const settingsDiscovering = ref(false);
+const settingsRequestId = ref(null);
+const videoDeviceOptions = computed(() =>
+  store.videoSetupDevices.map((device) => ({ label: device.label, value: device.value }))
+);
 const selectedJobId = ref(null);
 const selectedListId = ref(null);
 const selectedUtilityId = ref(null);
@@ -858,7 +935,18 @@ const utilityOptions = computed(() =>
   store.utilities.map((utility) => ({ label: utility.name, value: utility.id }))
 );
 
-const socket = useSyncUtilitiesSocket((event) => store.applyEvent(event), (state) => {
+function onSyncEvent(event) {
+  store.applyEvent(event);
+  if (
+    event.type === 'video.discovery.result' &&
+    event.payload?.request_id === settingsRequestId.value
+  ) {
+    settingsDiscoveryResults.value = event.payload.devices || [];
+    settingsDiscovering.value = false;
+  }
+}
+
+const socket = useSyncUtilitiesSocket(onSyncEvent, (state) => {
   socketState.value = state;
 });
 
@@ -916,8 +1004,16 @@ async function saveRename() {
   }
 }
 
-function openSettings(utility) {
+function openSettings(utility, tab = "audio") {
   settingsTarget.value = utility;
+  settingsVideoDeviceId.value = null;
+  settingsAtemHost.value = '';
+  settingsAtemModel.value = '';
+  settingsDiscoveryResults.value = [];
+  settingsRequestId.value = null;
+  store.loadVideoSetupDevices(utility.id).then(() => {
+    if (videoDeviceOptions.value.length) onVideoDeviceChange(videoDeviceOptions.value[0].value);
+  });
   settingsForm.value = {
     ms_base_url: utility.ms_base_url || '',
     ms_api_user: utility.has_api_password ? 'admin' : '',
@@ -934,7 +1030,7 @@ function openSettings(utility) {
     video_token: '',
     extra: '',
   };
-  settingsTab.value = 'audio';
+  settingsTab.value = ['audio', 'video', 'lighting'].includes(tab) ? tab : 'audio';
   settingsOpen.value = true;
 }
 
@@ -944,6 +1040,38 @@ function utilityHasPassword(utility) {
 
 function utilityHasVideoToken(utility) {
   return !!utility?.video_has_token;
+}
+
+function onVideoDeviceChange(id) {
+  const device = store.videoSetupDevices.find((item) => item.value === id);
+  settingsAtemHost.value = device?.host || '';
+  settingsAtemModel.value = device?.model || '';
+}
+
+async function runVideoDiscovery() {
+  if (!settingsTarget.value) return;
+  settingsDiscovering.value = true;
+  settingsDiscoveryResults.value = [];
+  try {
+    const { data } = await api.post('/sync/video/discover', {
+      utility_id: settingsTarget.value.id,
+      kind: 'atem',
+    });
+    settingsRequestId.value = data.request_id;
+    const { data: stored } = await api.get('/sync/video/discovery', {
+      params: { utility_id: settingsTarget.value.id, kind: 'atem' },
+    });
+    settingsDiscoveryResults.value = stored;
+    setTimeout(() => { settingsDiscovering.value = false; }, 8000);
+  } catch (err) {
+    settingsDiscovering.value = false;
+    $q.notify({ type: 'negative', message: err.message || t('syncUtilities.error') });
+  }
+}
+
+function chooseDiscovery(device) {
+  settingsAtemHost.value = device.payload?.ip || device.identifier;
+  settingsAtemModel.value = device.payload?.model || device.payload?.hostname || '';
 }
 
 async function saveSettings() {
@@ -977,6 +1105,17 @@ async function saveSettings() {
         routing_local_offset: settingsForm.value.routing_local_offset,
       },
     });
+    if (settingsVideoDeviceId.value) {
+      const device = store.videoSetupDevices.find((item) => item.value === settingsVideoDeviceId.value);
+      if (device) {
+        await store.saveVideoDeviceSetup({
+          jobId: device.jobId,
+          deviceId: device.value,
+          atemHost: settingsAtemHost.value,
+          atemModel: settingsAtemModel.value,
+        });
+      }
+    }
     settingsOpen.value = false;
   } catch (err) {
     $q.notify({ type: 'negative', message: err.message || t('syncUtilities.error') });
@@ -1061,7 +1200,7 @@ onMounted(async () => {
   const utilityId = route.query.utility;
   if (typeof utilityId === 'string') {
     const target = store.utilities.find((utility) => utility.id === utilityId);
-    if (target) openSettings(target);
+    if (target) openSettings(target, typeof route.query.tab === "string" ? route.query.tab : "audio");
   }
 });
 </script>

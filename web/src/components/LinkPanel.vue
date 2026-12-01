@@ -61,6 +61,16 @@
             @click="push"
           />
           <q-btn
+            v-if="isVideo"
+            flat
+            no-caps
+            icon="router"
+            :label="t('video.setup')"
+            :disable="!selectedUtilityId"
+            data-testid="video-link-device-setup"
+            @click="deviceSetupOpen = true"
+          />
+          <q-btn
             flat
             dense
             round
@@ -129,7 +139,17 @@
           <q-item-section side>
             <div class="row q-gutter-sm items-center">
               <q-btn
-                v-if="!isVideo"
+                v-if="isVideo"
+                flat
+                dense
+                round
+                icon="settings"
+                :aria-label="t('syncUtilities.settings')"
+                :to="`/sync-utilities?utility=${assignment.utility_id}&tab=video`"
+                :data-testid="tid('settings', assignment.utility_id)"
+              />
+              <q-btn
+                v-else
                 flat
                 dense
                 round
@@ -263,6 +283,12 @@
       />
     </q-card-section>
   </q-card>
+  <VideoDeviceSetupDialog
+    v-if="isVideo"
+    v-model="deviceSetupOpen"
+    :utility-id="selectedUtilityId"
+    @saved="load"
+  />
 </template>
 
 <script setup>
@@ -270,6 +296,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
+import VideoDeviceSetupDialog from '@/components/VideoDeviceSetupDialog.vue';
 import { apiErrorText } from '@/utils/errors';
 
 const props = defineProps({
@@ -284,6 +311,7 @@ const store = useSyncUtilitiesStore();
 const isVideo = computed(() => props.mode === 'video');
 const selectedUtilityId = ref(null);
 const pushing = ref(false);
+const deviceSetupOpen = ref(false);
 
 // Keep the original test-id names per host so existing e2e specs keep working.
 const IDS = {

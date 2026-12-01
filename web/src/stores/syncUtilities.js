@@ -10,6 +10,9 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
     videoAssignments: [],
     videoTelemetry: [],
     videoProposals: [],
+    // Video devices belonging to jobs this utility is linked to. Populated on
+    // demand for the setup form so unrelated job devices never appear.
+    videoSetupDevices: [],
     loading: false,
     error: null,
     // The raw token is shown once after registration / regeneration and is never
@@ -115,6 +118,40 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
     async unassignVideo(assignmentId) {
       await api.delete(`/sync/video/assignments/${assignmentId}`);
       await this.loadVideo();
+    },
+    async loadVideoSetupDevices(utilityId) {
+      const jobIds = [
+        ...new Set(
+          this.videoAssignments
+            .filter((assignment) => assignment.utility_id === utilityId)
+            .map((assignment) => assignment.job_id),
+        ),
+      ];
+      const graphs = await Promise.all(jobIds.map((jobId) => api.get(`/jobs/${jobId}/graph`)));
+      this.videoSetupDevices = graphs.flatMap((response, index) =>
+        (response.data.devices || [])
+          .filter(
+            (device) =>
+              device.domain === 'video' &&
+              device.kind !== 'plot_element' &&
+              !String(device.kind || '').startsWith('video_'),
+          )
+          .map((device) => ({
+            label: `${device.name} · ${this.jobs.find((job) => job.id === jobIds[index])?.title || jobIds[index]}`,
+            value: device.id,
+            jobId: jobIds[index],
+            host: device.attributes?.video?.atem_host || '',
+            model: device.attributes?.video?.atem_model || '',
+          })),
+      );
+      return this.videoSetupDevices;
+    },
+    async saveVideoDeviceSetup({ jobId, deviceId, atemHost, atemModel }) {
+      const { data } = await api.patch(
+        `/jobs/${jobId}/video/devices/${deviceId}/config`,
+        { atem_host: atemHost || null, atem_model: atemModel || null },
+      );
+      return data;
     },
     async resolveVideoProposal(proposalId, approve) {
       const { data } = await api.post(`/sync/video/proposals/${proposalId}/${approve ? 'approve' : 'reject'}`);
