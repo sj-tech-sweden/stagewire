@@ -122,6 +122,13 @@
         no-caps
         data-testid="console-tab-sync"
       />
+      <q-tab
+        name="micplan"
+        icon="mic"
+        :label="t('console.tabMicPlan')"
+        no-caps
+        data-testid="console-tab-micplan"
+      />
     </q-tabs>
     <q-separator />
 
@@ -2031,6 +2038,14 @@
           :list-id="props.listId"
         />
       </q-tab-panel>
+
+      <!-- Mic plan ------------------------------------------------------------------------>
+      <q-tab-panel name="micplan">
+        <MicPlanPanel
+          :job-id="props.jobId"
+          :list-id="props.listId"
+        />
+      </q-tab-panel>
     </q-tab-panels>
 
     <!-- fader cell chooser -->
@@ -2670,6 +2685,7 @@ import ChainDialog from "@/components/ChainDialog.vue";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
 import { useGraphStore } from "@/stores/graph";
 import LinkPanel from "@/components/LinkPanel.vue";
+import MicPlanPanel from "@/components/MicPlanPanel.vue";
 import { combineStatus, createAutosaver } from "@/utils/autosave";
 import {
   applyFaderChoice,

@@ -1174,6 +1174,7 @@ import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { useGraphStore } from '@/stores/graph';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
+import { useMicPlanStore } from '@/stores/micplan';
 import { useHistoryStore } from '@/stores/history';
 import { useJobSocket } from '@/composables/useJobSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
@@ -1426,6 +1427,10 @@ const socket = useJobSocket(jobId, (event) => {
     onHistoryRestore();
   } else if (event.type === 'job.update') {
     onJobChanged(event.payload);
+  } else if (event.type === 'micplan.upsert') {
+    // A co-editor (or Link) changed a mic plan. The event carries ids only; the store re-reads
+    // the plan through the authenticated GET if this client has that list open.
+    useMicPlanStore().onRealtime(event.payload);
   } else if (event.type === 'video.sync.proposal') {
     // The video Link tab reads the shared store; keep its approval prompts live.
     useSyncUtilitiesStore().loadVideo(jobId);

@@ -1,0 +1,725 @@
+<template>
+  <q-card
+    flat
+    bordered
+    data-testid="micplan-panel"
+  >
+    <q-card-section>
+      <div class="text-subtitle2 q-mb-xs">
+        {{ t('micplan.title') }}
+      </div>
+      <div class="text-caption text-grey-7 q-mb-md">
+        {{ t('micplan.hint') }}
+      </div>
+
+      <q-banner
+        v-if="store.errors[listId]"
+        dense
+        rounded
+        class="bg-negative text-white q-mb-md"
+        data-testid="micplan-error"
+      >
+        {{ store.errors[listId] }}
+      </q-banner>
+
+      <!-- 1. Connection to Ontime through a Link utility ------------------------------------>
+      <div class="text-subtitle2 q-mb-sm">
+        {{ t('micplan.connection') }}
+      </div>
+      <div
+        v-if="plan && !plan.utilities.length"
+        class="text-caption text-grey-7 q-mb-sm"
+        data-testid="micplan-no-utility"
+      >
+        {{ t('micplan.noUtility') }}
+      </div>
+      <div class="row q-col-gutter-sm items-center q-mb-sm">
+        <div class="col-12 col-sm-6">
+          <q-select
+            v-model="form.utility_id"
+            :options="utilityOptions"
+            emit-value
+            map-options
+            outlined
+            dense
+            clearable
+            :label="t('micplan.utility')"
+            data-testid="micplan-utility"
+          />
+        </div>
+        <div class="col-12 col-sm-6">
+          <q-select
+            v-model="form.rundown_id"
+            :options="rundownOptions"
+            emit-value
+            map-options
+            outlined
+            dense
+            :label="t('micplan.rundown')"
+            data-testid="micplan-rundown"
+          />
+        </div>
+        <div class="col-6">
+          <q-input
+            v-model="form.solist_field"
+            outlined
+            dense
+            :label="t('micplan.solistField')"
+            data-testid="micplan-solist-field"
+          />
+        </div>
+        <div class="col-6">
+          <q-input
+            v-model="form.write_field"
+            outlined
+            dense
+            :label="t('micplan.writeField')"
+            data-testid="micplan-write-field"
+          />
+        </div>
+      </div>
+
+      <!-- Roles: an Ontime field naming who plays an instrument, tied to that instrument's mic -->
+      <div class="text-caption text-grey-7 q-mb-xs">
+        {{ t('micplan.rolesHint') }}
+      </div>
+      <div
+        v-for="(role, index) in form.roles"
+        :key="index"
+        class="row q-col-gutter-sm items-center q-mb-xs"
+        :data-testid="`micplan-role-${index}`"
+      >
+        <div class="col-5">
+          <q-input
+            v-model="role.field"
+            outlined
+            dense
+            :label="t('micplan.roleField')"
+            :data-testid="`micplan-role-field-${index}`"
+          />
+        </div>
+        <div class="col">
+          <q-select
+            v-model="role.channel_id"
+            :options="channelOptions"
+            emit-value
+            map-options
+            outlined
+            dense
+            clearable
+            :label="t('micplan.roleChannel')"
+            :data-testid="`micplan-role-channel-${index}`"
+          />
+        </div>
+        <div class="col-auto">
+          <q-btn
+            flat
+            round
+            dense
+            icon="close"
+            :aria-label="t('micplan.removeRole')"
+            @click="form.roles.splice(index, 1)"
+          />
+        </div>
+      </div>
+      <q-btn
+        flat
+        dense
+        no-caps
+        icon="add"
+        :label="t('micplan.addRole')"
+        data-testid="micplan-add-role"
+        @click="form.roles.push({ field: '', channel_id: null })"
+      />
+
+      <div class="row q-gutter-sm q-mt-sm q-mb-md">
+        <q-btn
+          color="primary"
+          no-caps
+          icon="save"
+          :label="t('micplan.save')"
+          :disable="busy"
+          data-testid="micplan-save"
+          @click="saveConfig"
+        />
+        <q-btn
+          outline
+          color="primary"
+          no-caps
+          icon="cloud_download"
+          :label="t('micplan.fetch')"
+          :disable="busy || !plan?.utility_id"
+          data-testid="micplan-fetch"
+          @click="fetchRundown"
+        />
+      </div>
+
+      <div
+        v-if="plan"
+        class="text-caption q-mb-md"
+        data-testid="micplan-status"
+      >
+        <span v-if="plan.last_fetch.pending">{{ t('micplan.fetching') }}</span>
+        <span
+          v-else-if="plan.last_fetch.ok === false"
+          class="text-negative"
+        >{{ t('micplan.fetchFailed') }}: {{ plan.last_fetch.error }}</span>
+        <span v-else-if="plan.snapshot.song_count">
+          {{ t('micplan.songsRead', { n: plan.snapshot.song_count }) }}
+        </span>
+        <span
+          v-else
+          class="text-grey-7"
+        >{{ t('micplan.noRundown') }}</span>
+        <div
+          v-if="plan.snapshot.loaded === false"
+          class="text-warning"
+        >
+          {{ t('micplan.notLoaded') }}
+        </div>
+        <div
+          v-if="plan.snapshot.missing_fields?.length"
+          class="text-warning"
+        >
+          {{ t('micplan.missingFields', { names: plan.snapshot.missing_fields.join(', ') }) }}
+        </div>
+      </div>
+
+      <!-- 2. Which channels are microphones for this list ------------------------------------>
+      <q-separator class="q-mb-md" />
+      <div class="text-subtitle2 q-mb-xs">
+        {{ t('micplan.mics') }}
+      </div>
+      <div class="text-caption text-grey-7 q-mb-sm">
+        {{ t('micplan.micsHint') }}
+      </div>
+      <q-list
+        v-if="plan"
+        dense
+        separator
+        class="q-mb-md"
+        data-testid="micplan-channels"
+      >
+        <q-item
+          v-for="channel in plan.channels"
+          :key="channel.id"
+          v-ripple
+          tag="label"
+          :data-testid="`micplan-channel-${channel.number}`"
+        >
+          <q-item-section avatar>
+            <q-checkbox
+              :model-value="channel.applicable"
+              :disable="busy"
+              :data-testid="`micplan-tick-${channel.number}`"
+              @update:model-value="(v) => setApplicable(channel, v)"
+            />
+          </q-item-section>
+          <q-item-section>
+            <q-item-label>{{ channel.number }} · {{ channel.label }}</q-item-label>
+            <q-item-label
+              v-if="channel.performer_name"
+              caption
+            >
+              {{ channel.performer_name }}
+            </q-item-label>
+          </q-item-section>
+        </q-item>
+      </q-list>
+
+      <!-- 3. People found in the rundown ----------------------------------------------------->
+      <q-separator class="q-mb-md" />
+      <div class="text-subtitle2 q-mb-xs">
+        {{ t('micplan.people') }}
+      </div>
+      <div class="text-caption text-grey-7 q-mb-sm">
+        {{ t('micplan.peopleHint') }}
+      </div>
+      <div
+        v-if="plan && !plan.people.length"
+        class="text-caption text-grey-7 q-mb-md"
+      >
+        {{ t('micplan.noPeople') }}
+      </div>
+      <q-list
+        v-else-if="plan"
+        separator
+        class="q-mb-md"
+        data-testid="micplan-people"
+      >
+        <q-item
+          v-for="person in plan.people"
+          :key="person.key"
+          :data-testid="`micplan-person-${person.key}`"
+        >
+          <q-item-section>
+            <q-item-label :class="{ 'text-strike text-grey-6': person.ignored }">
+              {{ person.display }}
+            </q-item-label>
+            <q-item-label caption>
+              {{ t('micplan.songsCount', { n: person.songs }) }}
+              <span v-if="person.accepted_channel_id">
+                · {{ channelLabel(person.accepted_channel_id) }}
+              </span>
+            </q-item-label>
+          </q-item-section>
+          <q-item-section
+            side
+            style="min-width: 150px"
+          >
+            <q-select
+              :model-value="person.pin_channel_id"
+              :options="channelOptions"
+              emit-value
+              map-options
+              outlined
+              dense
+              clearable
+              :disable="busy || person.ignored"
+              :label="t('micplan.pin')"
+              :data-testid="`micplan-pin-${person.key}`"
+              @update:model-value="(v) => setPin(person, v)"
+            />
+          </q-item-section>
+          <q-item-section side>
+            <q-btn
+              flat
+              round
+              dense
+              :icon="person.ignored ? 'visibility_off' : 'visibility'"
+              :aria-label="t('micplan.toggleIgnore')"
+              :disable="busy"
+              :data-testid="`micplan-ignore-${person.key}`"
+              @click="toggleIgnore(person)"
+            />
+          </q-item-section>
+        </q-item>
+      </q-list>
+
+      <!-- 4. The suggestion ------------------------------------------------------------------>
+      <q-separator class="q-mb-md" />
+      <div class="row items-center q-gutter-sm q-mb-sm">
+        <q-btn
+          color="primary"
+          no-caps
+          icon="auto_fix_high"
+          :label="t('micplan.suggest')"
+          :disable="busy || !plan?.snapshot.song_count"
+          data-testid="micplan-suggest"
+          @click="suggest"
+        />
+        <q-btn
+          v-if="proposal"
+          color="positive"
+          no-caps
+          icon="rate_review"
+          :label="t('micplan.review')"
+          data-testid="micplan-review"
+          @click="reviewOpen = true"
+        />
+        <span
+          v-else-if="plan?.snapshot.song_count"
+          class="text-caption text-grey-7"
+          data-testid="micplan-uptodate"
+        >{{ t('micplan.upToDate') }}</span>
+      </div>
+
+      <!-- 5. Outcome of the last Ontime write -------------------------------------------------->
+      <div
+        v-if="plan?.last_write"
+        class="q-mt-md"
+        data-testid="micplan-write"
+      >
+        <div class="text-subtitle2 q-mb-xs">
+          {{ t('micplan.lastWrite') }}
+          <q-badge
+            :color="writeColor"
+            :label="t(`micplan.write.${plan.last_write.status}`)"
+            data-testid="micplan-write-status"
+          />
+        </div>
+        <q-list
+          v-if="plan.last_write.results?.length"
+          dense
+        >
+          <q-item
+            v-for="result in plan.last_write.results"
+            :key="result.event_id"
+          >
+            <q-item-section>
+              <q-item-label>{{ result.title || result.event_id }}</q-item-label>
+            </q-item-section>
+            <q-item-section side>
+              <q-badge
+                :color="result.status === 'written' ? 'positive' : 'warning'"
+                :label="t(`micplan.result.${result.status}`)"
+              />
+            </q-item-section>
+          </q-item>
+        </q-list>
+        <q-btn
+          v-if="canRetry"
+          flat
+          no-caps
+          icon="refresh"
+          :label="t('micplan.retryWrite')"
+          :disable="busy"
+          data-testid="micplan-retry-write"
+          @click="retryWrite"
+        />
+      </div>
+    </q-card-section>
+
+    <!-- Review dialog: exactly what accepting would change, nothing applied before ----------->
+    <q-dialog
+      v-model="reviewOpen"
+      :maximized="$q.screen.lt.sm"
+    >
+      <q-card
+        v-if="proposal"
+        style="min-width: 340px; width: 720px; max-width: 98vw"
+        data-testid="micplan-dialog"
+      >
+        <q-card-section class="text-h6">
+          {{ t('micplan.reviewTitle') }}
+        </q-card-section>
+        <q-card-section class="scroll q-pt-none">
+          <q-banner
+            v-if="!proposal.feasible"
+            dense
+            rounded
+            class="bg-negative text-white q-mb-md"
+            data-testid="micplan-infeasible"
+          >
+            {{ t('micplan.infeasible', { n: proposal.needed_mics ?? '?' }) }}
+          </q-banner>
+          <q-banner
+            v-for="(warning, index) in proposal.warnings"
+            :key="index"
+            dense
+            rounded
+            class="bg-grey-3 text-dark q-mb-xs"
+            data-testid="micplan-warning"
+          >
+            {{ warningText(warning) }}
+          </q-banner>
+
+          <div class="text-subtitle2 q-mt-md q-mb-xs">
+            {{ t('micplan.assignments') }}
+          </div>
+          <q-list
+            dense
+            separator
+            data-testid="micplan-assignments"
+          >
+            <q-item
+              v-for="group in assignmentsByMic"
+              :key="group.mic"
+            >
+              <q-item-section>
+                <q-item-label>{{ group.mic }}</q-item-label>
+                <q-item-label caption>
+                  {{ group.people.join(', ') }}
+                </q-item-label>
+              </q-item-section>
+            </q-item>
+          </q-list>
+
+          <div class="text-subtitle2 q-mt-md q-mb-xs">
+            {{ t('micplan.channelChanges') }}
+          </div>
+          <div
+            v-if="!proposal.channel_changes.length"
+            class="text-caption text-grey-7"
+          >
+            {{ t('micplan.noChannelChanges') }}
+          </div>
+          <q-list
+            dense
+            separator
+            data-testid="micplan-channel-changes"
+          >
+            <q-item
+              v-for="change in proposal.channel_changes"
+              :key="change.channel_id"
+            >
+              <q-item-section>
+                <q-item-label>{{ change.number }} · {{ change.label }}</q-item-label>
+                <q-item-label caption>
+                  {{ change.performer_before || '—' }} → {{ change.performer_after || '—' }}
+                </q-item-label>
+              </q-item-section>
+            </q-item>
+          </q-list>
+
+          <div class="text-subtitle2 q-mt-md q-mb-xs">
+            {{ t('micplan.ontimeChanges') }}
+          </div>
+          <div
+            v-if="!proposal.ontime_writes.length"
+            class="text-caption text-grey-7"
+          >
+            {{ t('micplan.noOntimeChanges') }}
+          </div>
+          <q-list
+            dense
+            separator
+            data-testid="micplan-songs"
+          >
+            <q-item
+              v-for="song in changedSongs"
+              :key="song.event_id"
+            >
+              <q-item-section>
+                <q-item-label>{{ song.cue }} {{ song.title }}</q-item-label>
+                <q-item-label caption>
+                  {{ song.ljud_before || '—' }} → {{ song.ljud_after || '—' }}
+                </q-item-label>
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn
+            flat
+            no-caps
+            :label="t('micplan.close')"
+            data-testid="micplan-close"
+            @click="reviewOpen = false"
+          />
+          <q-btn
+            flat
+            no-caps
+            color="negative"
+            :label="t('micplan.decline')"
+            :disable="busy"
+            data-testid="micplan-decline"
+            @click="decline"
+          />
+          <q-btn
+            color="positive"
+            no-caps
+            :label="t('micplan.accept')"
+            :disable="busy || !proposal.feasible"
+            data-testid="micplan-accept"
+            @click="accept"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+  </q-card>
+</template>
+
+<script setup>
+import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { useQuasar } from 'quasar';
+import { useMicPlanStore } from '@/stores/micplan';
+import { useGraphStore } from '@/stores/graph';
+
+const props = defineProps({
+  jobId: { type: String, required: true },
+  listId: { type: String, required: true },
+});
+
+const { t } = useI18n();
+const $q = useQuasar();
+const store = useMicPlanStore();
+const graph = useGraphStore();
+
+const plan = computed(() => store.plans[props.listId] || null);
+const proposal = computed(() => plan.value?.proposal || null);
+const busy = computed(() => !!store.busy[props.listId]);
+const reviewOpen = ref(false);
+
+// The editable copy of the config. It is re-seeded whenever the server's copy changes (a
+// co-editor saved, or this client did), so the form never drifts from the stored plan.
+const form = reactive({
+  utility_id: null,
+  rundown_id: '',
+  solist_field: 'Solist',
+  write_field: 'Ljud',
+  roles: [],
+});
+function seedForm() {
+  if (!plan.value) return;
+  form.utility_id = plan.value.utility_id;
+  form.rundown_id = plan.value.rundown_id || '';
+  form.solist_field = plan.value.config.solist_field;
+  form.write_field = plan.value.config.write_field;
+  form.roles = plan.value.config.roles.map((r) => ({ ...r }));
+}
+watch(() => plan.value?.updated_at, seedForm);
+
+const utilityOptions = computed(() =>
+  (plan.value?.utilities || []).map((u) => ({
+    label: `${u.name} ${u.connected ? '●' : '○'}`,
+    value: u.id,
+  })),
+);
+const rundownOptions = computed(() => [
+  { label: t('micplan.loadedRundown'), value: '' },
+  ...(plan.value?.snapshot.rundowns || []).map((r) => ({ label: r.title || r.id, value: r.id })),
+]);
+const channelOptions = computed(() =>
+  (plan.value?.channels || []).map((c) => ({ label: `${c.number} · ${c.label}`, value: c.id })),
+);
+const channelLabel = (id) => plan.value?.channels.find((c) => c.id === id)?.label || '';
+
+function configBody(overrides = {}) {
+  return {
+    utility_id: form.utility_id || null,
+    rundown_id: form.rundown_id || '',
+    solist_field: form.solist_field.trim() || 'Solist',
+    write_field: form.write_field.trim() || 'Ljud',
+    roles: form.roles
+      .filter((r) => r.field.trim())
+      .map((r) => ({ field: r.field.trim(), channel_id: r.channel_id || null })),
+    ignored: plan.value?.config.ignored || [],
+    ...overrides,
+  };
+}
+
+function failed(err) {
+  // The store already shows the server's message inline; the toast covers the dialog case.
+  $q.notify({ type: 'negative', message: store.errors[props.listId] || err.message });
+}
+async function run(fn) {
+  try {
+    await fn();
+  } catch (err) {
+    failed(err);
+  }
+}
+
+const saveConfig = () =>
+  run(async () => {
+    await store.saveConfig(props.jobId, props.listId, configBody());
+    seedForm();
+  });
+const fetchRundown = () =>
+  run(async () => {
+    await store.saveConfig(props.jobId, props.listId, configBody());
+    await store.fetchRundown(props.jobId, props.listId);
+  });
+const suggest = () => run(() => store.suggest(props.jobId, props.listId));
+const retryWrite = () => run(() => store.retryWrite(props.jobId, props.listId));
+
+// Anything that changes the inputs of the plan (ticks, pins, ignored names) recomputes the
+// suggestion straight away: a stale suggestion could otherwise be accepted for a mic that was
+// just unticked. Recomputing writes nothing but the plan row.
+async function refreshSuggestion() {
+  if (plan.value?.snapshot.song_count) await store.suggest(props.jobId, props.listId);
+  else await store.load(props.jobId, props.listId);
+}
+
+const setApplicable = (channel, value) =>
+  run(async () => {
+    await graph.updateDevice(props.jobId, channel.id, {
+      attributes: { mic_plan_applicable: !!value },
+    });
+    await refreshSuggestion();
+  });
+
+// A pin is a hand-typed name on the channel (the Performer field), so it is a plain channel edit
+// the user triggers themselves - not something the plan applies. The plan's own names stay put.
+function performerWith(channel, manual) {
+  return [...manual, ...channel.plan_names].join(', ');
+}
+const setPin = (person, channelId) =>
+  run(async () => {
+    for (const channel of plan.value.channels) {
+      const without = channel.manual_names.filter(
+        (n) => n.trim().toLowerCase() !== person.key,
+      );
+      const hadIt = without.length !== channel.manual_names.length;
+      const target = channel.id === channelId;
+      if (!hadIt && !target) continue;
+      const manual = target && !hadIt ? [...without, person.display] : without;
+      await graph.updateDevice(props.jobId, channel.id, {
+        attributes: { performer_name: performerWith(channel, manual) || null },
+      });
+    }
+    await refreshSuggestion();
+  });
+
+const toggleIgnore = (person) =>
+  run(async () => {
+    const ignored = new Set(plan.value.config.ignored);
+    if (person.ignored) ignored.delete(person.key);
+    else ignored.add(person.key);
+    await store.saveConfig(props.jobId, props.listId, configBody({ ignored: [...ignored] }));
+  });
+
+const accept = () =>
+  run(async () => {
+    await store.accept(props.jobId, props.listId, proposal.value.id);
+    reviewOpen.value = false;
+    $q.notify({ type: 'positive', message: t('micplan.accepted') });
+  });
+const decline = () =>
+  run(async () => {
+    await store.decline(props.jobId, props.listId, proposal.value.id);
+    reviewOpen.value = false;
+  });
+
+const assignmentsByMic = computed(() => {
+  const groups = new Map();
+  for (const a of proposal.value?.assignments || []) {
+    if (!groups.has(a.mic)) groups.set(a.mic, []);
+    groups.get(a.mic).push(a.person);
+  }
+  return [...groups].map(([mic, people]) => ({ mic, people }));
+});
+const changedSongs = computed(() =>
+  (proposal.value?.songs || []).filter((s) =>
+    proposal.value.ontime_writes.some((w) => w.event_id === s.event_id),
+  ),
+);
+
+function warningText(warning) {
+  const d = warning.detail || {};
+  return t(`micplan.warning.${warning.kind}`, {
+    persons: (d.persons || []).join(', '),
+    mic: d.mic || '',
+    from: d.from || '',
+    to: d.to || '',
+    n: d.needed_mics ?? '?',
+  });
+}
+
+const writeColor = computed(
+  () =>
+    ({ done: 'positive', failed: 'negative', pending: 'info', queued: 'warning' })[
+      plan.value?.last_write?.status
+    ] || 'grey',
+);
+// Retry is offered when nothing has answered yet (queued / failed) or when a finished write left
+// songs unwritten (edited in Ontime meanwhile, rundown not loaded, ...).
+const canRetry = computed(() => {
+  const last = plan.value?.last_write;
+  if (!last) return false;
+  if (last.status === 'queued' || last.status === 'failed') return true;
+  return last.status === 'done' && (last.results || []).some((r) => r.status !== 'written');
+});
+
+onMounted(async () => {
+  try {
+    await store.load(props.jobId, props.listId);
+    seedForm();
+  } catch (err) {
+    failed(err);
+  }
+});
+watch(
+  () => props.listId,
+  async () => {
+    try {
+      await store.load(props.jobId, props.listId);
+      seedForm();
+    } catch (err) {
+      failed(err);
+    }
+  },
+);
+</script>

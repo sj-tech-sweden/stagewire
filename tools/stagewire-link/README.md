@@ -24,7 +24,10 @@ Station app instead.
 Integrations live in `src/stagewire_link/plugins/` and implement the `UtilityPlugin`
 contract (`key`, `label`, `apply`, `clear_stale`). The `mixing_station` plugin is
 enabled by default; the `plugins` setting in Stagewire (or `PLUGINS` env var) is a
-comma-separated list. Future integrations — Shure RF units, Blackmagic ATEM,
+comma-separated list. The `ontime` plugin (enable the **Ontime** domain in the utility's
+Stagewire settings and give it the Ontime URL, e.g. `http://127.0.0.1:4001`) reads the show
+rundown for the **Mic plan** tab and writes one custom field back only after a plan is accepted in
+Stagewire; see [`docs/ontime-mic-plan.md`](../../docs/ontime-mic-plan.md). Future integrations — Shure RF units, Blackmagic ATEM,
 HyperDeck tooling, etc. — can be added as new plugin modules and enabled per
 utility without changing the WebSocket session engine, tray, or settings UI.
 

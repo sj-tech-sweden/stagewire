@@ -39,6 +39,11 @@
             data-testid="sync-settings-tab-video"
           />
           <q-tab
+            name="ontime"
+            :label="t('syncUtilities.domainOntime')"
+            data-testid="sync-settings-tab-ontime"
+          />
+          <q-tab
             name="lighting"
             :label="t('syncUtilities.domainLighting')"
             data-testid="sync-settings-tab-lighting"
@@ -223,6 +228,24 @@
             </div>
           </q-tab-panel>
           <q-tab-panel
+            name="ontime"
+            class="q-pa-none"
+          >
+            <!-- Ontime has no API authentication, so the connection is just its URL. The utility
+                 reads the show rundown from here; planning stays in Stagewire. -->
+            <q-input
+              v-model="settingsForm.ontime_base_url"
+              outlined
+              dense
+              :label="t('syncUtilities.ontimeBaseUrl')"
+              data-testid="sync-settings-ontime-url"
+              class="q-mb-sm"
+            />
+            <div class="text-caption text-grey-7">
+              {{ t('syncUtilities.ontimeHint') }}
+            </div>
+          </q-tab-panel>
+          <q-tab-panel
             name="lighting"
             class="q-pa-none"
           >
@@ -295,12 +318,14 @@ const settingsForm = ref({
   domains: ['audio'],
   video_base_url: '',
   video_token: '',
+  ontime_base_url: '',
   extra: '',
 });
 const settingsTab = ref(props.defaultTab);
 const domainOptions = [
   { label: t('syncUtilities.domainAudio'), value: 'audio' },
   { label: t('syncUtilities.domainVideo'), value: 'video' },
+  { label: t('syncUtilities.domainOntime'), value: 'ontime' },
   { label: t('syncUtilities.domainLighting'), value: 'lighting', disable: true },
 ];
 const settingsSaving = ref(false);
@@ -387,6 +412,7 @@ watch(
       domains: item.settings?.domains || ['audio'],
       video_base_url: item.settings?.video_base_url || '',
       video_token: '',
+      ontime_base_url: item.settings?.ontime_base_url || '',
       extra: '',
     };
     await store.loadVideoSetupDevices(item.id);
@@ -414,6 +440,7 @@ async function saveSettings() {
       domains: settingsForm.value.domains,
       video_base_url: settingsForm.value.video_base_url,
       video_token: settingsForm.value.video_token,
+      ontime_base_url: settingsForm.value.ontime_base_url,
       extra: {
         ...extra,
         sync_48v: settingsForm.value.sync_48v,
