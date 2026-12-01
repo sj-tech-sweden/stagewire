@@ -29,6 +29,8 @@ DEFAULTS = {
     "video_base_url": "",
     "video_token": "",
     "video_poll_seconds": 10,
+    "ontime_base_url": "",
+    "ontime_poll_seconds": 10,
 }
 
 PAGE = """<!doctype html>
@@ -80,6 +82,10 @@ small{color:#9ab}
 <input name="video_token" type="password" value="@@video_token@@">
 <label>Video telemetry poll interval (seconds)</label>
 <input name="video_poll_seconds" type="number" min="1" value="@@video_poll_seconds@@">
+<label>Ontime URL (e.g. http://127.0.0.1:4001)</label>
+<input name="ontime_base_url" value="@@ontime_base_url@@">
+<label>Ontime rundown poll interval (seconds)</label>
+<input name="ontime_poll_seconds" type="number" min="1" value="@@ontime_poll_seconds@@">
 <button class="save" type="submit">Save settings</button>
 </form>
 <script>
@@ -89,7 +95,8 @@ function render(s){
     '<div class="status">' + (s.utility_name ? 'Utility: <b>' + s.utility_name + '</b><br>' : '') +
     badge('Stagewire', s.stagewire) + '<br>' +
     badge('Mixing Station', s.mixing_station) + '<br>' +
-    badge('Video', s.video) +
+    badge('Video', s.video) + '<br>' +
+    badge('Ontime', s.ontime) +
     (s.console_model ? '<br>Console: ' + s.console_model : '') +
     (s.last_error ? '<br><span style="color:#ff9d90">' + s.last_error + '</span>' : '') + '</div>';
 }
@@ -166,7 +173,8 @@ def build_server(port: int | None = None) -> ThreadingHTTPServer:
                 )
                 + f'Stagewire: {current["stagewire"]}<br>'
                 + f'Mixing Station: {current["mixing_station"]}<br>'
-                + f'Video: {current["video"]}'
+                + f'Video: {current["video"]}<br>'
+                + f'Ontime: {current["ontime"]}'
                 + (f'<br>Console: {current["console_model"]}' if current["console_model"] else "")
                 + "</div>"
             )
@@ -212,6 +220,11 @@ def build_server(port: int | None = None) -> ThreadingHTTPServer:
             except ValueError:
                 values["video_poll_seconds"] = 10
             values["video_base_url"] = values["video_base_url"].rstrip("/")
+            try:
+                values["ontime_poll_seconds"] = max(1, int(values["ontime_poll_seconds"] or 10))
+            except ValueError:
+                values["ontime_poll_seconds"] = 10
+            values["ontime_base_url"] = values["ontime_base_url"].rstrip("/")
             if not values["stagewire_ws_url"] or not values["utility_token"]:
                 state["message"] = '<div class="msg">URL and token are required.</div>'
                 self._send(self._page(), 400)

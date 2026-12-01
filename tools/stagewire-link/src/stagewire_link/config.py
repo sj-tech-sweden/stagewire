@@ -28,6 +28,10 @@ class Config:
     video_base_url: str = ""
     video_token: str = ""
     video_poll_seconds: int = 10
+    # Ontime (show rundown) integration. The base URL is pushed from the Stagewire settings
+    # dialog like the other plugins; the poll interval stays operator-local (engine.py).
+    ontime_base_url: str = ""
+    ontime_poll_seconds: int = 10
 
     @staticmethod
     def _poll_seconds(value) -> int:
@@ -59,6 +63,8 @@ class Config:
             "video_base_url": "VIDEO_BASE_URL",
             "video_token": "VIDEO_TOKEN",
             "video_poll_seconds": "VIDEO_POLL_SECONDS",
+            "ontime_base_url": "ONTIME_BASE_URL",
+            "ontime_poll_seconds": "ONTIME_POLL_SECONDS",
         }
         for field, variable in overrides.items():
             env_value = os.getenv(variable)
@@ -72,6 +78,8 @@ class Config:
         # Settings files and env vars both arrive as strings; keep a stable int.
         values["video_poll_seconds"] = cls._poll_seconds(values.get("video_poll_seconds"))
         values["video_base_url"] = str(values.get("video_base_url") or "").rstrip("/")
+        values["ontime_poll_seconds"] = cls._poll_seconds(values.get("ontime_poll_seconds"))
+        values["ontime_base_url"] = str(values.get("ontime_base_url") or "").rstrip("/")
         missing = [
             name
             for name, value in (
@@ -112,4 +120,6 @@ class Config:
             video_base_url=os.getenv("VIDEO_BASE_URL", "").rstrip("/"),
             video_token=os.getenv("VIDEO_TOKEN", ""),
             video_poll_seconds=cls._poll_seconds(os.getenv("VIDEO_POLL_SECONDS", "10")),
+            ontime_base_url=os.getenv("ONTIME_BASE_URL", "").rstrip("/"),
+            ontime_poll_seconds=cls._poll_seconds(os.getenv("ONTIME_POLL_SECONDS", "10")),
         )

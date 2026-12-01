@@ -14,6 +14,7 @@ class UtilityStatus:
     stagewire: str = "disconnected"
     mixing_station: str = "unknown"
     video: str = "unknown"
+    ontime: str = "unknown"
     console_model: str = ""
     last_error: str = ""
 

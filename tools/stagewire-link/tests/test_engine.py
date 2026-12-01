@@ -107,6 +107,7 @@ async def test_settings_page_exposes_status_json(monkeypatch, tmp_path: Path) ->
             "stagewire",
             "mixing_station",
             "video",
+            "ontime",
             "console_model",
             "last_error",
         }
