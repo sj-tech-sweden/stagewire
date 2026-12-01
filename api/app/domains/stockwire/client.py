@@ -63,6 +63,24 @@ class StockwireClient:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
 
+    async def get_video_specs(self, product_id: str | int) -> dict | None:
+        """Best-effort lookup of structured ``specs.video`` for a product.
+
+        Returns None when the rental instance is older than the video-spec
+        endpoint or the product has no video spec; local/manual config still works.
+        """
+        try:
+            async with httpx.AsyncClient(
+                base_url=self.base_url, headers=self._headers(), timeout=10.0
+            ) as client:
+                response = await client.get(f"/api/v1/public/products/{product_id}/video-specs")
+                if response.status_code == 404:
+                    return None
+                response.raise_for_status()
+                return response.json()
+        except (httpx.HTTPError, ValueError):
+            return None
+
     async def get_job(self, job_id: str) -> dict:
         async with httpx.AsyncClient(
             base_url=self.base_url, headers=self._headers(), timeout=15.0

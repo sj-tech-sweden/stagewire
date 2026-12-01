@@ -313,6 +313,203 @@
       </div>
     </div>
 
+    <q-card
+      flat
+      bordered
+      class="ec-card q-mt-md"
+      data-testid="video-sync-card"
+    >
+      <q-card-section>
+        <div class="text-subtitle1 q-mb-sm">
+          {{ t('syncUtilities.videoTitle') }}
+        </div>
+        <div class="text-caption text-grey-7 q-mb-md">
+          {{ t('syncUtilities.videoHint') }}
+        </div>
+        <div class="row q-col-gutter-sm items-end">
+          <div class="col-12 col-sm-4">
+            <q-select
+              v-model="videoUtilityId"
+              :options="utilityOptions"
+              emit-value
+              map-options
+              outlined
+              dense
+              clearable
+              :label="t('syncUtilities.utility')"
+              data-testid="video-sync-utility"
+            />
+          </div>
+          <div class="col-12 col-sm-4">
+            <q-select
+              v-model="videoJobId"
+              :options="jobOptions"
+              emit-value
+              map-options
+              outlined
+              dense
+              clearable
+              :label="t('syncUtilities.job')"
+              data-testid="video-sync-job"
+            />
+          </div>
+          <div class="col-12 col-sm-auto">
+            <q-btn
+              color="primary"
+              icon="smart_display"
+              :label="t('syncUtilities.videoPush')"
+              :disable="!videoUtilityId || !videoJobId || videoSending"
+              :loading="videoSending"
+              data-testid="video-sync-push"
+              @click="pushVideo"
+            />
+          </div>
+        </div>
+      </q-card-section>
+
+      <q-separator />
+
+      <q-card-section>
+        <div class="text-subtitle2 q-mb-sm">
+          {{ t('syncUtilities.videoAssignments') }}
+        </div>
+        <q-list
+          v-if="store.videoAssignments.length"
+          separator
+        >
+          <q-item
+            v-for="assignment in store.videoAssignments"
+            :key="assignment.id"
+            :data-testid="`video-sync-assignment-${assignment.id}`"
+          >
+            <q-item-section>
+              <q-item-label>
+                {{ utilityName(assignment.utility_id) }} ·
+                {{ jobTitle(assignment.job_id) }}
+              </q-item-label>
+              <q-item-label caption>
+                {{ t('syncUtilities.videoDeviceCount', { n: assignment.device_count }) }} ·
+                {{ t('syncUtilities.appliedRevision') }}: {{ assignment.applied_revision }}
+                <span
+                  v-if="assignment.last_error"
+                  class="text-negative"
+                > · {{ assignment.last_error }}</span>
+              </q-item-label>
+            </q-item-section>
+            <q-item-section side>
+              <q-btn
+                flat
+                dense
+                color="negative"
+                icon="link_off"
+                :aria-label="t('console.syncUnlink')"
+                :data-testid="`video-sync-unassign-${assignment.id}`"
+                @click="store.unassignVideo(assignment.id)"
+              />
+            </q-item-section>
+          </q-item>
+        </q-list>
+        <div
+          v-else
+          class="text-caption text-grey-7"
+          data-testid="video-sync-no-assignments"
+        >
+          {{ t('syncUtilities.videoNoAssignments') }}
+        </div>
+      </q-card-section>
+
+      <q-separator />
+
+      <q-card-section>
+        <div class="text-subtitle2 q-mb-sm">
+          {{ t('syncUtilities.videoTelemetry') }}
+        </div>
+        <q-list
+          v-if="store.videoTelemetry.length"
+          separator
+        >
+          <q-item
+            v-for="item in store.videoTelemetry"
+            :key="`${item.utility_id}-${item.identifier}`"
+            :data-testid="`video-sync-telemetry-${item.identifier}`"
+          >
+            <q-item-section>
+              <q-item-label>{{ item.identifier }}</q-item-label>
+              <q-item-label caption>
+                {{ item.payload?.transport_state || item.payload?.stream_status || '—' }}
+                <span v-if="item.payload?.bitrate_kbps">
+                  · {{ item.payload.bitrate_kbps }} kbps
+                </span>
+                <span v-if="item.observed_at"> · {{ formatDate(item.observed_at) }}</span>
+              </q-item-label>
+            </q-item-section>
+          </q-item>
+        </q-list>
+        <div
+          v-else
+          class="text-caption text-grey-7"
+        >
+          {{ t('syncUtilities.videoNoTelemetry') }}
+        </div>
+      </q-card-section>
+
+      <q-separator />
+
+      <q-card-section>
+        <div class="text-subtitle2 q-mb-sm">
+          {{ t('syncUtilities.videoProposals') }}
+        </div>
+        <q-list
+          v-if="pendingVideoProposals.length"
+          separator
+        >
+          <q-item
+            v-for="proposal in pendingVideoProposals"
+            :key="proposal.id"
+            :data-testid="`video-sync-proposal-${proposal.id}`"
+          >
+            <q-item-section>
+              <q-item-label>
+                {{ t('syncUtilities.videoProposalLabel', { kind: proposal.kind, path: proposal.path }) }}
+              </q-item-label>
+              <q-item-label caption>
+                {{ proposal.identifier }}
+              </q-item-label>
+            </q-item-section>
+            <q-item-section side>
+              <div class="row q-gutter-sm">
+                <q-btn
+                  flat
+                  dense
+                  color="positive"
+                  icon="check"
+                  :label="t('syncUtilities.videoApprove')"
+                  :data-testid="`video-proposal-approve-${proposal.id}`"
+                  @click="resolveProposal(proposal, true)"
+                />
+                <q-btn
+                  flat
+                  dense
+                  color="negative"
+                  icon="close"
+                  :label="t('syncUtilities.videoReject')"
+                  :data-testid="`video-proposal-reject-${proposal.id}`"
+                  @click="resolveProposal(proposal, false)"
+                />
+              </div>
+            </q-item-section>
+          </q-item>
+        </q-list>
+        <div
+          v-else
+          class="text-caption text-positive"
+          data-testid="video-sync-no-proposals"
+        >
+          {{ t('syncUtilities.videoNoProposals') }}
+        </div>
+      </q-card-section>
+    </q-card>
+
     <q-dialog v-model="registerOpen">
       <q-card style="min-width: 300px">
         <q-card-section class="text-h6">
@@ -377,110 +574,12 @@
       </q-card>
     </q-dialog>
 
-    <q-dialog v-model="settingsOpen">
-      <q-card style="min-width: 360px; max-width: 95vw">
-        <q-card-section class="text-h6">
-          {{ t('syncUtilities.settings') }} · {{ settingsTarget?.name }}
-        </q-card-section>
-        <q-card-section>
-          <div class="text-caption text-grey-7 q-mb-sm">
-            {{ t('syncUtilities.settingsHint') }}
-          </div>
-          <q-input
-            v-model="settingsForm.ms_base_url"
-            outlined
-            dense
-            :label="t('syncUtilities.msUrl')"
-            data-testid="sync-settings-ms-url"
-            class="q-mb-sm"
-          />
-          <q-input
-            v-model="settingsForm.ms_api_user"
-            outlined
-            dense
-            :label="t('syncUtilities.apiUser')"
-            data-testid="sync-settings-api-user"
-            class="q-mb-sm"
-          />
-          <q-input
-            v-model="settingsForm.ms_api_password"
-            outlined
-            dense
-            type="password"
-            :label="t('syncUtilities.apiPassword')"
-            :hint="utilityHasPassword(settingsTarget) ? t('syncUtilities.passwordKeep') : ''"
-            data-testid="sync-settings-api-password"
-            class="q-mb-sm"
-          />
-          <q-toggle
-            v-model="settingsForm.sync_sends"
-            :label="t('syncUtilities.syncSends')"
-            data-testid="sync-settings-sends"
-          />
-          <q-toggle
-            v-model="settingsForm.sync_48v"
-            :label="t('syncUtilities.sync48v')"
-            data-testid="sync-settings-48v"
-          />
-          <q-toggle
-            v-model="settingsForm.sync_dca"
-            :label="t('syncUtilities.syncDca')"
-            data-testid="sync-settings-dca"
-          />
-          <q-toggle
-            v-model="settingsForm.sync_patch"
-            :label="t('syncUtilities.syncPatch')"
-            data-testid="sync-settings-patch"
-          />
-          <q-toggle
-            v-model="settingsForm.sync_buses"
-            :label="t('syncUtilities.syncBuses')"
-            data-testid="sync-settings-buses"
-          />
-          <q-input
-            v-model="settingsForm.routing_prefix"
-            outlined
-            dense
-            :label="t('syncUtilities.routingPrefix')"
-            data-testid="sync-settings-routing-prefix"
-            class="q-mb-sm"
-          />
-          <q-input
-            v-model.number="settingsForm.routing_local_offset"
-            outlined
-            dense
-            type="number"
-            :label="t('syncUtilities.routingOffset')"
-            class="q-mb-sm"
-          />
-          <q-input
-            v-model="settingsForm.extra"
-            outlined
-            dense
-            type="textarea"
-            rows="3"
-            :label="t('syncUtilities.extraSettings')"
-            data-testid="sync-settings-extra"
-            hint="JSON object"
-          />
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            :label="t('syncUtilities.cancel')"
-          />
-          <q-btn
-            color="primary"
-            :label="t('syncUtilities.save')"
-            :disable="settingsSaving"
-            :loading="settingsSaving"
-            data-testid="sync-settings-save"
-            @click="saveSettings"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <LinkUtilitySettingsDialog
+      v-model="settingsOpen"
+      :utility="settingsTarget"
+      :default-tab="settingsDefaultTab"
+      @saved="store.load()"
+    />
   </q-page>
 </template>
 
@@ -490,6 +589,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useRoute } from 'vue-router';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
+import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vue';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import { api } from '@/boot/api';
 
@@ -505,25 +605,51 @@ const renameTarget = ref(null);
 const renameName = ref('');
 const settingsOpen = ref(false);
 const settingsTarget = ref(null);
-const settingsForm = ref({
-  ms_base_url: '',
-  ms_api_user: '',
-  ms_api_password: '',
-  sync_48v: false,
-  sync_dca: false,
-  sync_patch: false,
-  sync_buses: true,
-  sync_sends: false,
-  routing_prefix: "dSnake",
-  routing_local_offset: 40,
-  extra: '',
-});
-const settingsSaving = ref(false);
+const settingsDefaultTab = ref('audio');
 const selectedJobId = ref(null);
 const selectedListId = ref(null);
 const selectedUtilityId = ref(null);
 const sending = ref(false);
 const socketState = ref('closed');
+const videoUtilityId = ref(null);
+const videoJobId = ref(null);
+const videoSending = ref(false);
+const pendingVideoProposals = computed(() =>
+  store.videoProposals.filter((proposal) => proposal.status === 'pending')
+);
+
+function utilityName(id) {
+  return store.utilities.find((utility) => utility.id === id)?.name || id;
+}
+
+function jobTitle(id) {
+  return store.jobs.find((job) => job.id === id)?.title || id;
+}
+
+async function pushVideo() {
+  if (!videoUtilityId.value || !videoJobId.value) return;
+  videoSending.value = true;
+  try {
+    await store.pushVideo({ utilityId: videoUtilityId.value, jobId: videoJobId.value });
+    $q.notify({ type: 'positive', message: t('syncUtilities.videoPushed') });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: err.message || t('syncUtilities.error') });
+  } finally {
+    videoSending.value = false;
+  }
+}
+
+async function resolveProposal(proposal, approve) {
+  try {
+    await store.resolveVideoProposal(proposal.id, approve);
+    $q.notify({
+      type: 'positive',
+      message: t(approve ? 'syncUtilities.videoApproved' : 'syncUtilities.videoRejected'),
+    });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: err.message || t('syncUtilities.error') });
+  }
+}
 
 const jobOptions = computed(() =>
   store.jobs.map((job) => ({ label: job.title, value: job.id }))
@@ -535,7 +661,11 @@ const utilityOptions = computed(() =>
   store.utilities.map((utility) => ({ label: utility.name, value: utility.id }))
 );
 
-const socket = useSyncUtilitiesSocket((event) => store.applyEvent(event), (state) => {
+function onSyncEvent(event) {
+  store.applyEvent(event);
+}
+
+const socket = useSyncUtilitiesSocket(onSyncEvent, (state) => {
   socketState.value = state;
 });
 
@@ -593,63 +723,12 @@ async function saveRename() {
   }
 }
 
-function openSettings(utility) {
+function openSettings(utility, tab = 'audio') {
   settingsTarget.value = utility;
-  settingsForm.value = {
-    ms_base_url: utility.ms_base_url || '',
-    ms_api_user: utility.has_api_password ? 'admin' : '',
-    ms_api_password: '',
-    sync_48v: !!utility.settings?.sync_48v,
-    sync_dca: !!utility.settings?.sync_dca,
-    sync_patch: !!utility.settings?.sync_patch,
-    sync_buses: utility.settings?.sync_buses !== false,
-    sync_sends: !!utility.settings?.sync_sends,
-    routing_prefix: utility.settings?.routing_prefix || "dSnake",
-    routing_local_offset: Number(utility.settings?.routing_local_offset ?? 40),
-    extra: '',
-  };
+  settingsDefaultTab.value = ['audio', 'video', 'lighting'].includes(tab) ? tab : 'audio';
   settingsOpen.value = true;
 }
 
-function utilityHasPassword(utility) {
-  return !!utility?.has_api_password;
-}
-
-async function saveSettings() {
-  if (!settingsTarget.value) return;
-  let extra = {};
-  try {
-    extra = JSON.parse(settingsForm.value.extra || '{}');
-    if (extra === null || typeof extra !== 'object' || Array.isArray(extra)) {
-      throw new Error('object required');
-    }
-  } catch {
-    $q.notify({ type: 'negative', message: t('syncUtilities.invalidJson') });
-    return;
-  }
-  settingsSaving.value = true;
-  try {
-    await store.updateSettings(settingsTarget.value.id, {
-      ms_base_url: settingsForm.value.ms_base_url,
-      ms_api_user: settingsForm.value.ms_api_user,
-      ms_api_password: settingsForm.value.ms_api_password,
-      extra: {
-        ...extra,
-        sync_48v: settingsForm.value.sync_48v,
-        sync_dca: settingsForm.value.sync_dca,
-        sync_patch: settingsForm.value.sync_patch,
-        sync_buses: settingsForm.value.sync_buses,
-        routing_prefix: settingsForm.value.routing_prefix,
-        routing_local_offset: settingsForm.value.routing_local_offset,
-      },
-    });
-    settingsOpen.value = false;
-  } catch (err) {
-    $q.notify({ type: 'negative', message: err.message || t('syncUtilities.error') });
-  } finally {
-    settingsSaving.value = false;
-  }
-}
 
 function confirmClearStale(utility) {
   $q.dialog({
@@ -727,7 +806,7 @@ onMounted(async () => {
   const utilityId = route.query.utility;
   if (typeof utilityId === 'string') {
     const target = store.utilities.find((utility) => utility.id === utilityId);
-    if (target) openSettings(target);
+    if (target) openSettings(target, typeof route.query.tab === "string" ? route.query.tab : "audio");
   }
 });
 </script>

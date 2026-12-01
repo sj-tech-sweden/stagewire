@@ -172,15 +172,14 @@ test('the video table floating header follows a table scrolled past its header',
   await expect(table.locator('thead')).toBeVisible();
 });
 
-test('the video table header stays put when only the table itself is scrolled', async ({ page, request }) => {
-  // The floating header covers page scroll; the real header must also stay stuck when the table is
-  // scrolled on its own (its own max-height scroller). A Quasar q-th's own position:relative would
-  // otherwise win over the sticky rule, so assert the cell is actually sticky and stuck to the top
-  // of its scroll container rather than scrolled out of view.
+test('the video table grows with the page instead of scrolling in its own window', async ({ page, request }) => {
+  // The video list now follows the sound channel list: the table grows with the
+  // page and the floating header covers page scroll. There is no independent
+  // 70vh scroller whose header could stick inside it.
   await page.setViewportSize({ width: 1500, height: 900 });
   await login(page);
   const headers = await authedHeaders(page);
-  const job = await post(request, headers, '/jobs', { title: `Video sticky ${Date.now()}` });
+  const job = await post(request, headers, '/jobs', { title: `Video page scroll ${Date.now()}` });
   const list = await post(request, headers, `/jobs/${job.id}/graph/video-lists`, { name: 'Cams' });
   await post(
     request,
@@ -191,23 +190,18 @@ test('the video table header stays put when only the table itself is scrolled', 
   await page.goto(`/jobs/${job.id}/workspace?view=video`);
   const table = page.getByTestId('video-video_input-table');
   await expect(table).toBeVisible();
-  const middle = table.locator('.q-table__middle');
-  await expect(middle).toBeVisible();
-  await middle.evaluate((el) => {
-    el.scrollTop = 500;
+  await expect(table.locator('tbody tr')).toHaveCount(80);
+  const box = (await table.boundingBox())!;
+  expect(box.height).toBeGreaterThan(900);
+  const hasInnerScroll = await table.evaluate((element) => {
+    const middle = element
+      .closest('.q-table__container')
+      ?.querySelector('.q-table__middle') as HTMLElement | null;
+    return middle ? middle.scrollHeight > middle.clientHeight : false;
   });
-  await page.waitForTimeout(150);
-  const res = await page.evaluate(() => {
-    const t = document.querySelector('[data-testid="video-video_input-table"]') as HTMLElement;
-    const m = t?.closest('.q-table__container')?.querySelector('.q-table__middle') as HTMLElement;
-    const th = t?.querySelector('thead tr th') as HTMLElement;
-    return {
-      thPosition: th ? getComputedStyle(th).position : null,
-      thTop: th?.getBoundingClientRect().top,
-      middleTop: m?.getBoundingClientRect().top,
-    };
-  });
-  expect(res.thPosition).toBe('sticky');
-  // stuck to the top of its own scroll container, not scrolled away with the rows
-  expect(Math.abs((res.thTop ?? 0) - (res.middleTop ?? 0))).toBeLessThan(2);
+  expect(hasInnerScroll).toBe(false);
+  const pageScrolls = await page.evaluate(
+    () => document.documentElement.scrollHeight > window.innerHeight,
+  );
+  expect(pageScrolls).toBe(true);
 });

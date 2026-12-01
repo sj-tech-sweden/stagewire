@@ -26,6 +26,9 @@ DEFAULTS = {
     "plugins": ["mixing_station"],
     "routing_prefix": "dSnake",
     "routing_local_offset": 40,
+    "video_base_url": "",
+    "video_token": "",
+    "video_poll_seconds": 10,
 }
 
 PAGE = """<!doctype html>
@@ -45,7 +48,7 @@ small{color:#9ab}
 .up{background:#3f873f}.down{background:#c0392b}.unknown{background:#888}
 </style></head>
 <body>
-<h1>Stagewire → Mixing Station settings</h1>
+<h1>Stagewire → Mixing Station &amp; video settings</h1>
 <div id="status">@@status@@</div>
 <p><small>Saved locally as <code>@@path@@</code>. Keep the token secret.</small></p>
 @@msg@@
@@ -71,6 +74,12 @@ small{color:#9ab}
 <input name="ms_api_password" type="password" value="@@ms_api_password@@">
 <label>API user (for Basic auth)</label>
 <input name="ms_api_user" value="@@ms_api_user@@">
+<label>hyperdeck-tools REST URL (e.g. http://127.0.0.1:8008)</label>
+<input name="video_base_url" value="@@video_base_url@@">
+<label>hyperdeck-tools Stagewire integration token</label>
+<input name="video_token" type="password" value="@@video_token@@">
+<label>Video telemetry poll interval (seconds)</label>
+<input name="video_poll_seconds" type="number" min="1" value="@@video_poll_seconds@@">
 <button class="save" type="submit">Save settings</button>
 </form>
 <script>
@@ -79,7 +88,8 @@ function render(s){
   document.getElementById('status').innerHTML =
     '<div class="status">' + (s.utility_name ? 'Utility: <b>' + s.utility_name + '</b><br>' : '') +
     badge('Stagewire', s.stagewire) + '<br>' +
-    badge('Mixing Station', s.mixing_station) +
+    badge('Mixing Station', s.mixing_station) + '<br>' +
+    badge('Video', s.video) +
     (s.console_model ? '<br>Console: ' + s.console_model : '') +
     (s.last_error ? '<br><span style="color:#ff9d90">' + s.last_error + '</span>' : '') + '</div>';
 }
@@ -155,7 +165,8 @@ def build_server(port: int | None = None) -> ThreadingHTTPServer:
                     else ""
                 )
                 + f'Stagewire: {current["stagewire"]}<br>'
-                + f'Mixing Station: {current["mixing_station"]}'
+                + f'Mixing Station: {current["mixing_station"]}<br>'
+                + f'Video: {current["video"]}'
                 + (f'<br>Console: {current["console_model"]}' if current["console_model"] else "")
                 + "</div>"
             )
@@ -194,6 +205,13 @@ def build_server(port: int | None = None) -> ThreadingHTTPServer:
             ]
             for key in ("sync_48v", "sync_dca", "sync_patch", "sync_buses", "sync_sends"):
                 values[key] = key in fields
+            # Keep the poll interval an int in the settings file; a bad value
+            # falls back to the default rather than breaking the telemetry loop.
+            try:
+                values["video_poll_seconds"] = max(1, int(values["video_poll_seconds"] or 10))
+            except ValueError:
+                values["video_poll_seconds"] = 10
+            values["video_base_url"] = values["video_base_url"].rstrip("/")
             if not values["stagewire_ws_url"] or not values["utility_token"]:
                 state["message"] = '<div class="msg">URL and token are required.</div>'
                 self._send(self._page(), 400)

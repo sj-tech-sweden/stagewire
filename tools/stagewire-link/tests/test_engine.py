@@ -106,6 +106,7 @@ async def test_settings_page_exposes_status_json(monkeypatch, tmp_path: Path) ->
             "utility_name",
             "stagewire",
             "mixing_station",
+            "video",
             "console_model",
             "last_error",
         }
@@ -189,10 +190,14 @@ def test_tray_labels_reflect_current_status() -> None:
         utility_name="FOH laptop",
         stagewire="connected",
         mixing_station="connected",
+        video="connected",
         console_model="GLD",
     )
     assert tray.utility_label() == "Utility: FOH laptop"
-    assert tray.status_label() == "Stagewire: connected · Mixer: connected · GLD"
+    assert (
+        tray.status_label()
+        == "Stagewire: connected · Mixer: connected · GLD · Video: connected"
+    )
 
 
 def test_color_mapping(config: Config) -> None:

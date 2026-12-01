@@ -27,6 +27,7 @@ from app.domains.audio.ws import manager as job_manager
 from app.domains.auth.models import User
 from app.domains.auth.security import decode_token
 from app.domains.sync import service
+from app.domains.video.sync_schemas import VideoTelemetryIngest
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +90,11 @@ class SyncUtilityManager:
                 self.disconnect(str(utility_id), websocket)
 
         # Observers are UI tabs showing the utility list. They get every control
-        # message so connection status and last-applied state stay live.
+        # message so connection status and last-applied state stay live — except
+        # utility-only messages (a video assignment carries decrypted stream
+        # keys), which must never reach a browser.
+        if message.get("utility_only"):
+            return
         data = json.dumps(message)
         stale: list[WebSocket] = []
         for observer in list(self.observers):
@@ -193,6 +198,34 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                 }
             )
         )
+    # Same replay for video: a Link process restarted after the push must get
+    # its compound devices (and their stream keys) again, not sit idle forever.
+    # Sent directly to this socket — the snapshot's keys must never be broadcast
+    # to the sync page's UI observers.
+    from app.domains.video import sync_service as video_sync
+
+    for video_assignment in await video_sync.list_assignments(db, utility_id=utility.id):
+        video_snapshot = await video_sync.build_snapshot(
+            db,
+            job_id=video_assignment.job_id,
+            assignment_id=video_assignment.id,
+            revision=video_assignment.applied_revision
+            if video_assignment.applied_revision >= 0
+            else time.time_ns(),
+        )
+        await websocket.send_text(
+            json.dumps(
+                {
+                    "type": "video.assignment",
+                    "utility_only": True,
+                    "payload": {
+                        "assignment_id": str(video_assignment.id),
+                        "job_id": str(video_assignment.job_id),
+                        "snapshot": video_snapshot.model_dump(mode="json"),
+                    },
+                }
+            )
+        )
     await publish_utility_event(
         utility_id,
         {"type": "sync.presence", "payload": {"utility_id": utility_id, "connected": True}},
@@ -265,8 +298,32 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                         },
                     )
             elif event_type == "sync.refresh":
-                # A job edit (e.g. list.upsert from a soft-patch change) asks
-                # for fresh snapshots. Re-send every current assignment.
+                # A job edit asks for fresh snapshots. Re-send both audio and
+                # video assignments so either side of a shared job stays live.
+                from app.domains.video import sync_service as video_sync
+
+                for video_assignment in await video_sync.list_assignments(
+                    db, utility_id=utility.id
+                ):
+                    video_snapshot = await video_sync.build_snapshot(
+                        db,
+                        job_id=video_assignment.job_id,
+                        assignment_id=video_assignment.id,
+                        revision=time.time_ns(),
+                    )
+                    await websocket.send_text(
+                        json.dumps(
+                            {
+                                "type": "video.assignment",
+                                "utility_only": True,
+                                "payload": {
+                                    "assignment_id": str(video_assignment.id),
+                                    "job_id": str(video_assignment.job_id),
+                                    "snapshot": video_snapshot.model_dump(mode="json"),
+                                },
+                            }
+                        )
+                    )
                 for current in await service.list_assignments(db, utility_id=utility.id):
                     snapshot = await service.build_snapshot(
                         db,
@@ -302,6 +359,85 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                         "payload": {"utility_id": utility_id, "revision": revision},
                     },
                 )
+            elif event_type == "video.status":
+                # Mirrors sync.status but for the video assignment: a utility may
+                # only report on an assignment that belongs to it.
+                from app.domains.video import sync_service as video_sync
+
+                try:
+                    video_assignment = await video_sync.get_assignment(
+                        db, UUID(str(payload.get("assignment_id")))
+                    )
+                except (TypeError, ValueError):
+                    video_assignment = None
+                if video_assignment is not None and str(video_assignment.utility_id) == utility_id:
+                    try:
+                        revision = int(payload.get("applied_revision", -1))
+                    except (TypeError, ValueError):
+                        revision = -1
+                    await video_sync.record_status(
+                        db,
+                        video_assignment,
+                        applied_revision=revision,
+                        last_error=str(payload.get("last_error") or "")[:1024],
+                    )
+                    await publish_utility_event(
+                        utility_id,
+                        {
+                            "type": "video.status",
+                            "payload": {
+                                "utility_id": utility_id,
+                                "assignment_id": str(video_assignment.id),
+                                "applied_revision": revision,
+                                "last_error": str(payload.get("last_error") or "")[:1024],
+                            },
+                        },
+                    )
+            elif event_type == "video.telemetry":
+                # Read-only device state. Proposals are surfaced to the job room
+                # so browser clients see a "sync back?" prompt without polling.
+                from app.domains.audio.ws import publish_job_event
+                from app.domains.video import sync_service as video_sync
+
+                try:
+                    ingest = VideoTelemetryIngest.model_validate(payload)
+                    proposals = await video_sync.ingest_telemetry(db, utility_id, ingest)
+                except (ValueError, TypeError) as exc:
+                    logger.warning("invalid video telemetry from %s: %s", utility_id, exc)
+                    proposals = []
+                except LookupError as exc:
+                    logger.warning("unauthorised video telemetry from %s: %s", utility_id, exc)
+                    proposals = []
+                for proposal in proposals:
+                    event = {
+                        "type": "video.sync.proposal",
+                        "payload": video_sync.proposal_fingerprint(proposal),
+                    }
+                    await publish_job_event(proposal.job_id, event["type"], event["payload"])
+                    # Same event on the utility socket: the sync-utilities page
+                    # is an observer there and must not need to poll.
+                    await publish_utility_event(utility_id, event)
+            elif event_type == "video.discover.result":
+                # Link performed discovery directly against the ATEM on its LAN.
+                # Results are plain metadata, safe for the setup UI observer.
+                from app.domains.video.sync_schemas import DiscoveryResult
+                from app.domains.video.sync_service import save_discovery_results
+
+                try:
+                    result = DiscoveryResult.model_validate(payload)
+                except (ValueError, TypeError):
+                    pass
+                else:
+                    await save_discovery_results(
+                        db, UUID(utility_id), result.request_id, result.kind, result.devices
+                    )
+                    await publish_utility_event(
+                        utility_id,
+                        {
+                            "type": "video.discovery.result",
+                            "payload": result.model_dump(mode="json"),
+                        },
+                    )
             elif event_type == "sync.pong":
                 await service.touch_utility(db, utility)
     except WebSocketDisconnect:

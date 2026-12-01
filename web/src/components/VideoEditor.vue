@@ -134,6 +134,45 @@
             no-caps
             data-testid="video-tab-outputs"
           />
+          <q-tab
+            name="switcher"
+            icon="tune"
+            :label="t('video.switcherTab')"
+            no-caps
+            data-testid="video-tab-switcher"
+            @click="loadVideoConfig"
+          />
+          <q-tab
+            name="multiview"
+            icon="grid_view"
+            :label="t('video.multiviewTab')"
+            no-caps
+            data-testid="video-tab-multiview"
+            @click="loadVideoConfig"
+          />
+          <q-tab
+            name="streaming"
+            icon="live_tv"
+            :label="t('video.streamingTab')"
+            no-caps
+            data-testid="video-tab-streaming"
+            @click="loadVideoConfig"
+          />
+          <q-tab
+            name="validate"
+            icon="rule"
+            :label="t('video.validateTab')"
+            no-caps
+            data-testid="video-tab-validate"
+            @click="loadValidation"
+          />
+          <q-tab
+            name="link"
+            icon="cloud_sync"
+            :label="t('video.linkTab')"
+            no-caps
+            data-testid="video-tab-link"
+          />
         </q-tabs>
         <q-separator />
         <q-tab-panels
@@ -171,8 +210,10 @@
             </div>
             <!-- Phones get one card per row with the same editors as the table: number, name and the
              chain actions in the header, a summary line, and the rest under "Details". -->
+            <!-- Match the sound channel list: below 1180px the table's minimum column widths
+                 no longer fit, so cards replace it instead of forcing sideways scrolling. -->
             <div
-              v-if="$q.screen.lt.sm"
+              v-if="$q.screen.width < 1180"
               class="column q-gutter-sm"
               :data-testid="`video-${section.kind}-cards`"
             >
@@ -305,15 +346,12 @@
               flat
               dense
               bordered
-              virtual-scroll
-              :virtual-scroll-item-size="80"
               :rows="section.rows"
               :columns="section.columns"
               row-key="id"
               :rows-per-page-options="[0]"
               hide-bottom
-              class="sticky-header-table"
-              style="max-height: 70vh"
+              class="channel-table"
               :data-testid="`video-${section.kind}-table`"
             >
               <template #body-cell-number="slot">
@@ -468,9 +506,654 @@
               </template>
             </AdaptiveTable>
           </q-tab-panel>
+
+          <q-tab-panel name="switcher">
+            <div class="row q-col-gutter-sm items-center">
+              <div class="col-12 col-sm-4">
+                <q-select
+                  v-model="configDeviceId"
+                  :options="videoDeviceOptions"
+                  emit-value
+                  map-options
+                  outlined
+                  dense
+                  :label="t('video.configDevice')"
+                  data-testid="video-config-device"
+                  @update:model-value="loadVideoConfig"
+                />
+              </div>
+              <div class="col-12 col-sm-3">
+                <q-select
+                  v-model="videoConfig.system_standard"
+                  :options="standardOptions"
+                  outlined
+                  dense
+                  clearable
+                  :label="t('video.systemStandard')"
+                  data-testid="video-system-standard"
+                  @update:model-value="scheduleConfigSave"
+                />
+              </div>
+              <div class="col-12 col-sm-3">
+                <q-toggle
+                  v-model="videoConfig.per_input_scalers"
+                  :label="t('video.perInputScalers')"
+                  data-testid="video-per-input-scalers"
+                  @update:model-value="scheduleConfigSave"
+                />
+              </div>
+              <div class="col-12 col-sm-auto row q-gutter-sm">
+                <q-btn
+                  flat
+                  no-caps
+                  icon="download"
+                  :label="t('video.applySpecs')"
+                  :disable="!configDeviceId"
+                  data-testid="video-apply-specs"
+                  @click="applySpecs"
+                />
+                <q-btn
+                  color="primary"
+                  no-caps
+                  icon="save"
+                  :label="t('workspace.save')"
+                  :disable="!configDeviceId"
+                  data-testid="video-config-save"
+                  @click="saveVideoConfig"
+                />
+              </div>
+            </div>
+            <div class="text-caption text-grey-7 q-mt-sm">
+              {{ t('video.portCount', { n: videoConfig.ports.length }) }} ·
+              {{ t('video.busCount', { n: videoConfig.buses.length }) }}
+            </div>
+            <q-list
+              v-if="videoConfig.buses.length"
+              separator
+              class="q-mt-sm"
+            >
+              <q-item
+                v-for="(bus, index) in videoConfig.buses"
+                :key="bus.id"
+                data-testid="video-bus-row"
+              >
+                <q-item-section>
+                  <q-item-label>{{ bus.name || `${bus.kind} ${bus.index}` }}</q-item-label>
+                  <q-item-label caption>
+                    {{ bus.kind }}
+                  </q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <q-input
+                    v-model="bus.source"
+                    dense
+                    outlined
+                    :label="t('video.busSource')"
+                    :data-testid="`video-bus-source-${index}`"
+                    @change="scheduleConfigSave"
+                  />
+                </q-item-section>
+              </q-item>
+            </q-list>
+            <div
+              v-else
+              class="text-caption text-grey-6 q-mt-sm"
+            >
+              {{ t('video.noBuses') }}
+            </div>
+          </q-tab-panel>
+
+          <q-tab-panel name="multiview">
+            <div class="row q-col-gutter-sm items-center q-mb-md wrap">
+              <div class="col-12 col-sm-5">
+                <q-select
+                  v-model="configDeviceId"
+                  :options="videoDeviceOptions"
+                  emit-value
+                  map-options
+                  outlined
+                  dense
+                  :label="t('video.configDevice')"
+                  data-testid="video-multiview-device"
+                  @update:model-value="loadVideoConfig"
+                />
+              </div>
+              <div class="col-12 col-sm-auto row q-gutter-sm">
+                <q-btn
+                  flat
+                  no-caps
+                  icon="download"
+                  :label="t('video.applySpecs')"
+                  :disable="!configDeviceId"
+                  data-testid="video-multiview-apply-specs"
+                  @click="applySpecs"
+                />
+                <q-btn
+                  flat
+                  no-caps
+                  icon="add"
+                  :label="t('video.addMultiview')"
+                  :disable="!configDeviceId"
+                  data-testid="video-multiview-add"
+                  @click="openAddMultiview"
+                />
+                <q-btn
+                  color="primary"
+                  no-caps
+                  icon="save"
+                  :label="t('workspace.save')"
+                  :disable="!configDeviceId"
+                  data-testid="video-multiview-save"
+                  @click="saveVideoConfig"
+                />
+              </div>
+            </div>
+            <div
+              v-if="!videoConfig.multiviews.length"
+              class="text-caption text-grey-6"
+            >
+              {{ t('video.noMultiviews') }}
+            </div>
+            <q-card
+              v-for="(view, vi) in videoConfig.multiviews"
+              :key="view.id"
+              flat
+              bordered
+              class="q-mb-md"
+              data-testid="video-multiview-card"
+            >
+              <q-card-section class="row q-col-gutter-sm items-center wrap">
+                <div class="col-12 col-sm-4">
+                  <q-input
+                    v-model="view.name"
+                    dense
+                    outlined
+                    :label="t('video.multiviewName')"
+                    :data-testid="`video-multiview-name-${vi}`"
+                  />
+                </div>
+                <div class="col-12 col-sm-3">
+                  <q-select
+                    :model-value="view.layout"
+                    :options="layoutOptions"
+                    emit-value
+                    map-options
+                    outlined
+                    dense
+                    :label="t('video.layout')"
+                    :data-testid="`video-layout-${vi}`"
+                    @update:model-value="setLayout(view, $event)"
+                  />
+                </div>
+                <div class="col-8 col-sm-3">
+                  <q-input
+                    :model-value="view.windows.length"
+                    type="number"
+                    dense
+                    outlined
+                    :label="t('video.windows')"
+                    :data-testid="`video-window-count-${vi}`"
+                    @change="(v) => setWindowCount(view, v)"
+                  />
+                </div>
+                <div class="col-4 col-sm-2 row justify-end q-gutter-sm">
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    icon="auto_fix_high"
+                    :aria-label="t('video.autofillSources')"
+                    :data-testid="`video-multiview-autofill-${vi}`"
+                    @click="autofillSources(view)"
+                  />
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    color="negative"
+                    icon="delete"
+                    :aria-label="t('workspace.remove')"
+                    :data-testid="`video-multiview-delete-${vi}`"
+                    @click="removeMultiview(vi)"
+                  />
+                </div>
+              </q-card-section>
+              <q-separator />
+              <q-card-section class="q-pb-none">
+                <div class="text-caption text-grey-7 q-mb-xs">
+                  {{ presetOf(view).label }}
+                </div>
+                <div
+                  class="mv-preview q-mb-sm"
+                  :data-testid="`video-multiview-preview-${vi}`"
+                >
+                  <div
+                    v-for="(indices, quadrant) in quadrantWindowIndices(view)"
+                    :key="quadrant"
+                    class="mv-quad"
+                    :class="{ 'mv-quad-split': indices.length > 1 }"
+                    :data-testid="`video-multiview-quadrant-${vi}-${quadrant}`"
+                  >
+                    <div
+                      v-for="windowIndex in quadrantWindowIndices(view)[quadrant] || []"
+                      :key="windowIndex"
+                      class="mv-preview-cell"
+                      :class="{ 'mv-preview-selected': selectedWindow?.viewIndex === vi && selectedWindow?.windowIndex === windowIndex }"
+                      :title="windowTitle(view, windowIndex)"
+                      :data-testid="`video-preview-window-${vi}-${windowIndex}`"
+                      @click="openWindowPicker(view, vi, windowIndex)"
+                    >
+                      <span class="mv-cell-number">{{ windowIndex + 1 }}</span>
+                    </div>
+                  </div>
+                </div>
+              </q-card-section>
+              <q-card-section>
+                <div class="row q-col-gutter-sm">
+                  <div
+                    v-for="(window, wi) in view.windows"
+                    :key="window.index"
+                    class="col-12 col-sm-6 col-md-3"
+                  >
+                    <q-card
+                      flat
+                      bordered
+                      data-testid="video-multiview-window"
+                    >
+                      <q-card-section class="q-pa-sm">
+                        <div class="text-caption row items-center justify-between">
+                          <span>#{{ window.index + 1 }}</span>
+                          <q-btn
+                            flat
+                            dense
+                            no-caps
+                            size="sm"
+                            icon="tune"
+                            :label="t('video.chooseSource')"
+                            :data-testid="`video-window-source-${vi}-${wi}`"
+                            @click="openWindowPicker(view, vi, window.index)"
+                          />
+                        </div>
+                        <div
+                          class="text-caption text-grey-7 q-mt-xs ellipsis"
+                          :title="sourceLabel(window.source)"
+                          :data-testid="`video-window-source-label-${vi}-${wi}`"
+                        >
+                          {{ sourceLabel(window.source) }}
+                        </div>
+                        <q-input
+                          :model-value="window.label"
+                          dense
+                          outlined
+                          class="q-mt-xs"
+                          :label="t('video.windowLabel')"
+                          :data-testid="`video-window-label-${vi}-${wi}`"
+                          @change="(value) => { window.label = value; window.label_follow = false; scheduleConfigSave(); }"
+                        />
+                      </q-card-section>
+                    </q-card>
+                  </div>
+                </div>
+              </q-card-section>
+            </q-card>
+          </q-tab-panel>
+
+          <q-tab-panel name="streaming">
+            <div class="row q-col-gutter-sm items-center q-mb-md">
+              <div class="col-12 col-sm-6">
+                <q-select
+                  v-model="configDeviceId"
+                  :options="videoDeviceOptions"
+                  emit-value
+                  map-options
+                  outlined
+                  dense
+                  :label="t('video.configDevice')"
+                  @update:model-value="loadVideoConfig"
+                />
+              </div>
+              <q-btn
+                flat
+                no-caps
+                icon="add"
+                :label="t('video.addProfile')"
+                :disable="!configDeviceId"
+                data-testid="video-add-profile"
+                @click="addProfile"
+              />
+            </div>
+            <q-card
+              v-for="(profile, pi) in streamProfiles"
+              :key="profile.slot"
+              flat
+              bordered
+              class="q-mb-md"
+              data-testid="video-stream-profile"
+            >
+              <q-card-section class="row q-col-gutter-sm">
+                <div class="col-12 col-sm-3">
+                  <q-input
+                    v-model="profile.slot"
+                    dense
+                    outlined
+                    :label="t('video.slot')"
+                  />
+                </div>
+                <div class="col-12 col-sm-3">
+                  <q-input
+                    v-model="profile.platform"
+                    dense
+                    outlined
+                    :label="t('video.platform')"
+                  />
+                </div>
+                <div class="col-12 col-sm-3">
+                  <q-select
+                    v-model="profile.protocol"
+                    :options="['rtmp', 'rtmps', 'srt']"
+                    dense
+                    outlined
+                    :label="t('video.protocol')"
+                  />
+                </div>
+                <div class="col-12 col-sm-3">
+                  <q-toggle
+                    v-model="profile.active"
+                    :label="t('video.active')"
+                  />
+                </div>
+                <div class="col-12 col-sm-6">
+                  <q-input
+                    v-model="profile.primary_url"
+                    dense
+                    outlined
+                    :label="t('video.primaryUrl')"
+                  />
+                </div>
+                <div class="col-12 col-sm-6">
+                  <q-input
+                    v-model="profile.backup_url"
+                    dense
+                    outlined
+                    :label="t('video.backupUrl')"
+                  />
+                </div>
+                <div class="col-12 col-sm-6">
+                  <q-input
+                    v-model="profile.secret"
+                    dense
+                    outlined
+                    type="password"
+                    :label="profile.has_secret ? t('video.secretKeep') : t('video.secret')"
+                    :data-testid="`video-profile-secret-${pi}`"
+                  />
+                </div>
+                <div class="col-12 col-sm-6 row q-gutter-sm items-center">
+                  <q-btn
+                    color="primary"
+                    no-caps
+                    :label="t('workspace.save')"
+                    :data-testid="`video-profile-save-${pi}`"
+                    @click="saveProfile(profile)"
+                  />
+                  <q-btn
+                    flat
+                    color="negative"
+                    icon="delete"
+                    :aria-label="t('workspace.remove')"
+                    :data-testid="`video-profile-delete-${pi}`"
+                    @click="deleteProfile(profile)"
+                  />
+                </div>
+              </q-card-section>
+            </q-card>
+            <div
+              v-if="!streamProfiles.length"
+              class="text-caption text-grey-6"
+            >
+              {{ t('video.noProfiles') }}
+            </div>
+          </q-tab-panel>
+
+          <q-tab-panel name="validate">
+            <div class="row items-center q-gutter-sm q-mb-md">
+              <div class="text-subtitle1">
+                {{ t('video.validation') }}
+              </div>
+              <q-space />
+              <q-btn
+                flat
+                no-caps
+                icon="refresh"
+                :label="t('video.refresh')"
+                data-testid="video-validate-refresh"
+                @click="loadValidation"
+              />
+            </div>
+            <div
+              v-if="!validation.issues.length"
+              class="text-caption text-positive"
+            >
+              {{ t('video.noIssues') }}
+            </div>
+            <q-list
+              v-else
+              separator
+            >
+              <q-item
+                v-for="(issue, index) in validation.issues"
+                :key="index"
+                data-testid="video-format-issue"
+              >
+                <q-item-section avatar>
+                  <q-icon
+                    :name="issue.severity === 'warning' ? 'warning' : 'info'"
+                    :color="issue.severity === 'warning' ? 'warning' : 'info'"
+                  />
+                </q-item-section>
+                <q-item-section>
+                  <q-item-label>{{ issue.message }}</q-item-label>
+                  <q-item-label caption>
+                    {{ issue.actual || '–' }} → {{ issue.expected || '–' }}
+                  </q-item-label>
+                </q-item-section>
+              </q-item>
+            </q-list>
+          </q-tab-panel>
+
+          <q-tab-panel name="link">
+            <LinkPanel
+              mode="video"
+              :job-id="props.jobId"
+            />
+          </q-tab-panel>
         </q-tab-panels>
       </q-card>
     </template>
+
+    <q-dialog
+      v-model="multiviewDialogOpen"
+      :maximized="$q.screen.lt.sm"
+    >
+      <q-card style="min-width: min(360px, 90vw)">
+        <q-card-section class="text-h6">
+          {{ t('video.addMultiview') }}
+        </q-card-section>
+        <q-card-section class="q-pt-none">
+          <q-input
+            v-model="multiviewForm.name"
+            dense
+            outlined
+            autofocus
+            :label="t('video.multiviewName')"
+            data-testid="video-new-multiview-name"
+          />
+          <q-select
+            :model-value="multiviewForm.layout"
+            :options="layoutOptions"
+            emit-value
+            map-options
+            dense
+            outlined
+            class="q-mt-sm"
+            :label="t('video.layout')"
+            data-testid="video-new-multiview-layout"
+            @update:model-value="onPresetPicked"
+          />
+          <q-input
+            v-model.number="multiviewForm.windows"
+            type="number"
+            dense
+            outlined
+            class="q-mt-sm"
+            :label="t('video.windows')"
+            data-testid="video-new-multiview-windows"
+          />
+          <div class="text-caption text-grey-7 q-mt-sm">
+            {{ t('video.multiviewHint') }}
+          </div>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn
+            v-close-popup
+            flat
+            no-caps
+            :label="t('workspace.cancel')"
+          />
+          <q-btn
+            color="primary"
+            no-caps
+            :label="t('video.createMultiview')"
+            data-testid="video-create-multiview"
+            @click="addMultiview"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <q-dialog
+      v-model="windowPickerOpen"
+      :maximized="$q.screen.lt.sm"
+    >
+      <q-card
+        style="width: min(520px, 95vw)"
+        data-testid="windowPickerDialog"
+      >
+        <q-card-section class="text-h6">
+          {{ t('video.windowPickerTitle') }}
+          <div class="text-caption text-grey-7">
+            {{ t('video.windowPickerFor', { n: (selectedWindow?.windowIndex ?? 0) + 1 }) }}
+          </div>
+        </q-card-section>
+        <q-card-section class="q-pt-none">
+          <q-input
+            v-model="sourceSearch"
+            dense
+            outlined
+            clearable
+            :placeholder="t('video.searchSources')"
+            data-testid="video-source-search"
+          >
+            <template #prepend>
+              <q-icon name="search" />
+            </template>
+          </q-input>
+          <q-checkbox
+            v-model="pickerFollow"
+            dense
+            :label="t('video.followSource')"
+            data-testid="video-picker-follow"
+            @update:model-value="onFollowChange"
+          />
+          <q-input
+            v-model="pickerLabel"
+            dense
+            outlined
+            class="q-mt-sm"
+            :label="t('video.windowLabel')"
+            :disable="pickerFollow"
+            data-testid="video-picker-label"
+            @change="pickerFollow = false"
+          />
+          <q-tabs
+            v-model="sourceTab"
+            dense
+            align="justify"
+            active-color="primary"
+            indicator-color="primary"
+            no-caps
+            class="q-mt-sm"
+            data-testid="video-source-tabs"
+          >
+            <q-tab
+              v-for="tab in sourceTabs"
+              :key="tab.name"
+              :name="tab.name"
+              :label="tab.label"
+              :data-testid="`video-source-tab-${tab.name}`"
+            />
+          </q-tabs>
+          <q-separator />
+          <q-tab-panels
+            v-model="sourceTab"
+            animated
+            class="bg-transparent"
+          >
+            <q-tab-panel
+              v-for="(tab, index) in sourceTabs"
+              :key="tab.name"
+              :name="tab.name"
+              class="q-pa-none"
+            >
+              <q-item
+                v-for="option in filteredSourceGroups[index]?.options || []"
+                :key="option.value"
+                clickable
+                :active="pickerSource === option.value"
+                :data-testid="index === 0 ? `video-pick-${option.value}` : `video-pick-${index}-${option.value}`"
+                @click="chooseSource(option.value)"
+              >
+                <q-item-section
+                  v-if="index === 0"
+                  avatar
+                >
+                  <q-icon :name="option.icon" />
+                </q-item-section>
+                <q-item-section>{{ option.label }}</q-item-section>
+              </q-item>
+              <div
+                v-if="!(filteredSourceGroups[index]?.options || []).length"
+                class="text-caption text-grey-6 q-pa-md"
+              >
+                {{ t('video.noSourcesInGroup') }}
+              </div>
+            </q-tab-panel>
+          </q-tab-panels>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn
+            flat
+            no-caps
+            :label="t('video.clearSource')"
+            data-testid="video-picker-clear"
+            @click="chooseSource(null)"
+          />
+          <q-btn
+            v-close-popup
+            flat
+            no-caps
+            :label="t('workspace.cancel')"
+          />
+          <q-btn
+            color="primary"
+            no-caps
+            :label="t('workspace.save')"
+            data-testid="video-picker-save"
+            @click="saveWindowPicker"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
 
     <ChainFlowDialog
       v-model="flowOpen"
@@ -528,12 +1211,14 @@
 import AdaptiveTable from '@/components/AdaptiveTable.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
+import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { isRevisionConflict } from '@/utils/graph';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useGraphStore } from '@/stores/graph';
+import LinkPanel from '@/components/LinkPanel.vue';
 import ChainDialog from '@/components/ChainDialog.vue';
 import ChainFlowDialog from '@/components/ChainFlowDialog.vue';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
@@ -565,6 +1250,397 @@ const listId = ref(null);
 // Inputs and outputs live on their own tabs (like the sound channel list), so only the active
 // section's rows are in the DOM — the bulk/add controls for each live in that tab's header.
 const videoTab = ref('video_input');
+
+// Switcher / MultiView / streaming settings live on the video card alongside the
+// input/output tabs, mirroring the sound channel list's console card without
+// pretending video and audio have the same internals.
+const configDeviceId = ref(null);
+const videoConfig = ref({
+  role: 'switcher',
+  system_standard: null,
+  per_input_scalers: false,
+  ports: [],
+  buses: [],
+  multiviews: [],
+  streaming: [],
+});
+const streamProfiles = ref([]);
+const validation = ref({ standard: null, per_input_scalers: false, issues: [] });
+const standardOptions = ['1080i50', '1080p50', '1080p59.94', '1080p60', '2160p50', '2160p59.94'];
+// Real ATEM MultiView layouts (per the Blackmagic manual): the screen is a 2x2
+// grid of quadrants, and each quadrant is either one large view or four small
+// ones. So: 4 = 4 large, 7 = 3 large + 4 small, 10 = 2 large + 8 small
+// (the hardware default: two large on top, 4x2 small beneath), 13 = 1 large +
+// 12 small, 16 = all four quadrants split into four.
+const MULTIVIEW_PRESETS = [
+  { value: 'atem-4', label: t('video.layoutAtem4'), windows: 4, quadrants: ['large', 'large', 'large', 'large'] },
+  { value: 'atem-7', label: t('video.layoutAtem7'), windows: 7, quadrants: ['large', 'large', 'large', 'split'] },
+  { value: 'atem-10', label: t('video.layoutAtem10'), windows: 10, quadrants: ['large', 'large', 'split', 'split'] },
+  { value: 'atem-13', label: t('video.layoutAtem13'), windows: 13, quadrants: ['large', 'split', 'split', 'split'] },
+  { value: 'atem-16', label: t('video.layoutAtem16'), windows: 16, quadrants: ['split', 'split', 'split', 'split'] },
+  { value: 'custom', label: t('video.layoutCustom'), windows: null, quadrants: ['split', 'split', 'split', 'split'] },
+];
+const layoutOptions = MULTIVIEW_PRESETS.map((preset) => ({ label: preset.label, value: preset.value }));
+
+function presetOf(view) {
+  return MULTIVIEW_PRESETS.find((preset) => preset.value === view.layout) || MULTIVIEW_PRESETS[5];
+}
+
+
+
+function setLayout(view, value) {
+  view.layout = value;
+  const preset = MULTIVIEW_PRESETS.find((item) => item.value === value);
+  if (preset?.windows) setWindowCount(view, preset.windows);
+  scheduleConfigSave();
+}
+
+function onPresetPicked(value) {
+  multiviewForm.value.layout = value;
+  const preset = MULTIVIEW_PRESETS.find((item) => item.value === value);
+  if (preset?.windows) multiviewForm.value.windows = preset.windows;
+}
+
+const videoDeviceOptions = computed(() =>
+  graph.devices
+    .filter((device) => device.domain === 'video' && !String(device.kind || '').startsWith('video_'))
+    .map((device) => ({ label: device.name, value: device.id }))
+);
+// A MultiView window can point at a camera, but also at Program/Preview or any
+// output on the job. The picker groups these so an operator never has to guess
+// what the switcher calls a given source.
+const allSourceGroups = computed(() => {
+  const ofRows = (kind) =>
+    graph.devices
+      .filter((device) => device.kind === kind && (device.attributes?.list_id || null) === listId.value)
+      .map((device) => ({
+        // Stable id as the value: renaming the row changes the label, not the
+        // window's source, so derived labels can follow the rename.
+        label: device.attributes?.source_label || device.name,
+        value: `device:${device.id}`,
+      }));
+  const buses = (videoConfig.value.buses || [])
+    .filter((bus) => ['aux', 'me', 'program', 'preview', 'media'].includes(bus.kind))
+    .map((bus) => ({
+      label: bus.name || `${bus.kind.toUpperCase()} ${bus.index + 1}`,
+      value: `bus:${bus.id}`,
+    }));
+  return [
+    {
+      label: t('video.sourceGroupSpecial'),
+      options: [
+        { label: 'Program', value: 'program', icon: 'live_tv' },
+        { label: 'Preview', value: 'preview', icon: 'visibility' },
+      ],
+    },
+    { label: t('video.sourceGroupInputs'), options: ofRows('video_input') },
+    { label: t('video.sourceGroupOutputs'), options: [...ofRows('video_destination'), ...buses] },
+  ];
+});
+const filteredSourceGroups = computed(() => {
+  const needle = String(sourceSearch.value || '').trim().toLowerCase();
+  if (!needle) return allSourceGroups.value;
+  return allSourceGroups.value
+    .map((group) => ({ ...group, options: group.options.filter((option) => option.label.toLowerCase().includes(needle)) }))
+    .filter((group) => group.options.length || group === allSourceGroups.value[0]);
+});
+
+// ATEM's default: window 1 Preview, window 2 Program, then the job's inputs in
+// order. It is a starting point, not a lock — every cell stays editable.
+function autofillSources(view) {
+  const inputs = allSourceGroups.value[1]?.options || [];
+  view.windows.forEach((window, index) => {
+    const source = index === 0 ? 'preview' : index === 1 ? 'program' : (inputs[index - 2]?.value || null);
+    window.source = source;
+    window.label = sourceLabel(source);
+    window.label_follow = true;
+  });
+  scheduleConfigSave();
+}
+
+function sourceLabel(value) {
+  if (!value) return t('video.blankSource');
+  for (const group of allSourceGroups.value) {
+    const option = group.options.find((item) => item.value === value);
+    if (option) return option.label;
+  }
+  return String(value).replace(/^(bus|device):/, '');
+}
+
+// Map flat window indices onto the hardware's quadrants so the number shown in
+// each preview cell is the number used by the window editors below it.
+function quadrantWindowIndices(view) {
+  const preset = presetOf(view);
+  const groups = [];
+  if (preset.value === 'custom') {
+    for (let start = 0; start < view.windows.length; start += 4) {
+      groups.push(
+        Array.from({ length: Math.min(4, view.windows.length - start) }, (_, offset) => start + offset),
+      );
+    }
+    while (groups.length < 4) groups.push([]);
+    return groups.slice(0, 4);
+  }
+  let next = 0;
+  for (const mode of preset.quadrants) {
+    const count = mode === 'split' ? 4 : 1;
+    groups.push(Array.from({ length: count }, () => next++).filter((index) => index < view.windows.length));
+  }
+  return groups;
+}
+
+function windowTitle(view, index) {
+  const window = view.windows[index];
+  return `#${index + 1} · ${window ? sourceLabel(window.source) : t('video.blankSource')}`;
+}
+
+function openWindowPicker(view, viewIndex, windowIndex) {
+  const window = view.windows[windowIndex];
+  if (!window) return;
+  selectedWindow.value = { view, viewIndex, windowIndex, window };
+  pickerSource.value = window.source || null;
+  pickerLabel.value = window.label || '';
+  pickerFollow.value = window.label_follow !== false;
+  sourceSearch.value = '';
+  sourceTab.value = 'special';
+  windowPickerOpen.value = true;
+}
+
+function chooseSource(value) {
+  pickerSource.value = value;
+  if (pickerFollow.value) pickerLabel.value = sourceLabel(value);
+}
+
+function onFollowChange(follow) {
+  if (follow) pickerLabel.value = sourceLabel(pickerSource.value);
+}
+
+function saveWindowPicker() {
+  const target = selectedWindow.value;
+  if (!target) return;
+  target.window.source = pickerSource.value || null;
+  target.window.label_follow = pickerFollow.value;
+  target.window.label = pickerFollow.value ? sourceLabel(pickerSource.value) : (pickerLabel.value || '');
+  windowPickerOpen.value = false;
+  scheduleConfigSave();
+}
+
+// Derived labels follow the source, including renames made in the channel list.
+// Hand-typed labels are never touched. The graph store updates live over the job
+// socket, so this watcher keeps MultiView labels live as well.
+watch(allSourceGroups, () => {
+  for (const view of videoConfig.value.multiviews) {
+    for (const window of view.windows) {
+      if (window.label_follow && window.source) {
+        const derived = sourceLabel(window.source);
+        if (window.label !== derived) {
+          window.label = derived;
+          scheduleConfigSave();
+        }
+      }
+    }
+  }
+}, { deep: true });
+
+watch(
+  listId,
+  (id) => {
+    if (!id || !videoDeviceOptions.value.length) return;
+    if (!configDeviceId.value) {
+      // Prefer the switcher when the job has one; cameras rarely carry a config.
+      const switcher = videoDeviceOptions.value.find((option) => {
+        const device = graph.devices.find((entry) => entry.id === option.value);
+        return device?.attributes?.video?.role === 'switcher' || device?.kind === 'switcher';
+      });
+      configDeviceId.value = (switcher || videoDeviceOptions.value[0]).value;
+    }
+    loadVideoConfig();
+  },
+  { immediate: true },
+);
+
+async function loadVideoConfig() {
+  if (!configDeviceId.value || !props.jobId) return;
+  try {
+    const { data } = await api.get(
+      `/jobs/${props.jobId}/video/devices/${configDeviceId.value}/config`
+    );
+    videoConfig.value = data;
+    await loadProfiles();
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
+// Like the rest of Stagewire, config edits save themselves. Debounce bursts
+// (typing a label, dragging a window count) and keep local state on autosave so
+// a response cannot overwrite an edit made while the request was in flight.
+let configSaveTimer = null;
+function scheduleConfigSave() {
+  if (!configDeviceId.value || !props.jobId) return;
+  clearTimeout(configSaveTimer);
+  configSaveTimer = setTimeout(() => saveVideoConfig({ silent: true }), 400);
+}
+onBeforeUnmount(() => clearTimeout(configSaveTimer));
+
+async function saveVideoConfig(options = {}) {
+  if (!configDeviceId.value || !props.jobId) return;
+  clearTimeout(configSaveTimer);
+  try {
+    const { buses, multiviews, ports, role, system_standard, per_input_scalers, atem_host, atem_model } = videoConfig.value;
+    const { data } = await api.patch(
+      `/jobs/${props.jobId}/video/devices/${configDeviceId.value}/config`,
+      { buses, multiviews, ports, role, system_standard, per_input_scalers, atem_host, atem_model },
+    );
+    if (!options.silent) {
+      videoConfig.value = data;
+      $q.notify({ type: 'positive', message: t('video.configSaved') });
+    }
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
+// MultiViews can come from the rental product spec, or be created here for a
+// house setup with no catalog entry. Either way they are plain config on the
+// compound device, so the same Save button persists them.
+const multiviewDialogOpen = ref(false);
+const multiviewForm = ref({ name: '', layout: 'atem-4', windows: 4 });
+const windowPickerOpen = ref(false);
+const selectedWindow = ref(null);
+const sourceSearch = ref('');
+const sourceTab = ref('special');
+const sourceTabs = [
+  { name: 'special', label: t('video.sourceGroupSpecial') },
+  { name: 'inputs', label: t('video.sourceGroupInputs') },
+  { name: 'outputs', label: t('video.sourceGroupOutputs') },
+];
+const pickerSource = ref(null);
+const pickerLabel = ref('');
+const pickerFollow = ref(true);
+
+function openAddMultiview() {
+  multiviewForm.value = { name: '', layout: 'atem-4', windows: 4 };
+  multiviewDialogOpen.value = true;
+}
+
+function addMultiview() {
+  const used = videoConfig.value.multiviews
+    .map((view) => Number(view.id))
+    .filter((value) => Number.isFinite(value));
+  const id = String(used.length ? Math.max(...used) + 1 : videoConfig.value.multiviews.length + 1);
+  const count = Math.max(1, Math.min(64, Number(multiviewForm.value.windows) || 4));
+  videoConfig.value.multiviews.push({
+    id,
+    name: String(multiviewForm.value.name || t('video.defaultMultiviewName', { n: id })),
+    layout: String(multiviewForm.value.layout || '2x2'),
+    configurable_layout: true,
+    windows: Array.from({ length: count }, (_, index) => ({
+      index,
+      source: null,
+      label: '',
+      tally: false,
+      audio_meter: false,
+    })),
+  });
+  multiviewDialogOpen.value = false;
+  scheduleConfigSave();
+}
+
+function removeMultiview(index) {
+  videoConfig.value.multiviews.splice(index, 1);
+  scheduleConfigSave();
+}
+
+function setWindowCount(view, value) {
+  const count = Math.max(0, Math.min(64, Number(value) || 0));
+  const windows = [...view.windows];
+  if (count > windows.length) {
+    for (let index = windows.length; index < count; index += 1) {
+      windows.push({ index, source: null, label: '', tally: false, audio_meter: false });
+    }
+  } else {
+    windows.length = count;
+  }
+  view.windows = windows;
+  scheduleConfigSave();
+}
+
+async function applySpecs() {
+  if (!configDeviceId.value || !props.jobId) return;
+  try {
+    const { data } = await api.post(
+      `/jobs/${props.jobId}/video/devices/${configDeviceId.value}/specs`
+    );
+    videoConfig.value = data;
+    $q.notify({ type: 'positive', message: t('video.specsApplied') });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
+async function loadProfiles() {
+  if (!configDeviceId.value || !props.jobId) return;
+  try {
+    const { data } = await api.get(
+      `/jobs/${props.jobId}/video/devices/${configDeviceId.value}/streaming`
+    );
+    streamProfiles.value = data.map((profile) => ({ ...profile, secret: '' }));
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
+function addProfile() {
+  streamProfiles.value.push({
+    slot: `slot-${streamProfiles.value.length + 1}`,
+    platform: '',
+    protocol: 'rtmp',
+    primary_url: '',
+    backup_url: '',
+    active: false,
+    has_secret: false,
+    secret: '',
+  });
+}
+
+async function saveProfile(profile) {
+  if (!configDeviceId.value || !props.jobId) return;
+  try {
+    const { slot, platform, protocol, primary_url, backup_url, active, secret } = profile;
+    await api.put(
+      `/jobs/${props.jobId}/video/devices/${configDeviceId.value}/streaming/${encodeURIComponent(slot)}`,
+      { platform, protocol, primary_url, backup_url, active, secret: secret || null },
+    );
+    await loadProfiles();
+    $q.notify({ type: 'positive', message: t('video.profileSaved') });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
+async function deleteProfile(profile) {
+  if (!configDeviceId.value || !props.jobId) return;
+  try {
+    await api.delete(
+      `/jobs/${props.jobId}/video/devices/${configDeviceId.value}/streaming/${encodeURIComponent(profile.slot)}`
+    );
+    await loadProfiles();
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
+async function loadValidation() {
+  if (!props.jobId) return;
+  try {
+    const { data } = await api.get(`/jobs/${props.jobId}/video/validate`);
+    validation.value = data;
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
 const chainOpen = ref(false);
 const chainNode = ref(null);
 const chainKind = ref('video_input');
@@ -620,7 +1696,9 @@ const number = { name: 'number', label: '#', field: () => '', align: 'left', min
 const col = (name, label, meta = {}) => ({ name, label, field: () => '', align: 'left', min: 120, width: 180, grow: 1.5, ...meta });
 const tail = [
   col('notes', t('workspace.colNotes'), { min: 120, width: 180, grow: 1.5 }),
-  col('chain', t('workspace.chain'), { min: 200, width: 260, grow: 2 }),
+  // Like the sound channel list, the chain cell only holds the edit/flow actions;
+  // its label ellipsizes, so it must not reserve a wide column.
+  col('chain', t('workspace.chain'), { min: 140, width: 180, grow: 1 }),
   { name: 'actions', label: '', field: () => '', align: 'right', min: 96, width: 96, grow: 0 },
 ];
 const sections = computed(() => [
@@ -883,5 +1961,53 @@ function removeNode(node) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The hardware draws a 2x2 quadrant grid; each quadrant is either one large
+   view or a 2x2 of small ones. The preview mirrors that exactly. */
+.mv-preview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  max-width: 460px;
+}
+.mv-quad {
+  display: grid;
+  gap: 3px;
+}
+.mv-quad-split {
+  grid-template-columns: 1fr 1fr;
+}
+.mv-preview-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  border-radius: 4px;
+  background: var(--ec-primary, #3f873f);
+  cursor: pointer;
+  transition: outline-color 120ms ease;
+  outline: 2px solid transparent;
+}
+.mv-quad-split .mv-preview-cell {
+  height: 20px;
+  background: var(--ec-surface-500, #40574a);
+}
+.mv-preview-cell:hover {
+  filter: brightness(1.2);
+}
+.mv-preview-selected {
+  outline-color: var(--ec-accent, #35a853);
+}
+.mv-cell-number {
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  line-height: 1;
+}
+@media (max-width: 599px) {
+  .mv-preview { max-width: 100%; }
+  .mv-preview-cell { height: 52px; }
+  .mv-quad-split .mv-preview-cell { height: 30px; }
 }
 </style>

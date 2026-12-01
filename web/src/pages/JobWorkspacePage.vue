@@ -1173,6 +1173,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { useGraphStore } from '@/stores/graph';
+import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useHistoryStore } from '@/stores/history';
 import { useJobSocket } from '@/composables/useJobSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
@@ -1425,6 +1426,13 @@ const socket = useJobSocket(jobId, (event) => {
     onHistoryRestore();
   } else if (event.type === 'job.update') {
     onJobChanged(event.payload);
+  } else if (event.type === 'video.sync.proposal') {
+    // The video Link tab reads the shared store; keep its approval prompts live.
+    useSyncUtilitiesStore().loadVideo(jobId);
+  } else if (event.type.startsWith('graph.')) {
+    // Graph edits (e.g. renaming an input another client uses as a MultiView
+    // source) must reach the store live, not only on the next manual refetch.
+    graph.applyRealtimeEvent(event);
   } else if (
     // Semantic list/channel/device events: apply them to the graph store so the channel-list
     // editor and the digital console follow co-editors live, not just the activity feed.

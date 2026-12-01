@@ -45,10 +45,10 @@ test('Sync tab shows per-utility stats and settings for pushed lists', async ({ 
   ).toBeEnabled();
 
   await page.getByTestId(`console-sync-settings-${utility.id}`).click();
-  await expect(page.getByTestId('console-sync-settings-url')).toBeVisible();
-  await page.getByTestId('console-sync-settings-url').fill('http://127.0.0.1:8080');
-  await page.getByTestId('console-sync-settings-save').click();
-  await expect(page.getByTestId('console-sync-settings-url')).toBeHidden();
+  await expect(page.getByTestId('sync-settings-ms-url')).toBeVisible();
+  await page.getByTestId('sync-settings-ms-url').fill('http://127.0.0.1:8080');
+  await page.getByTestId('sync-settings-save').click();
+  await expect(page.getByTestId('sync-settings-ms-url')).toBeHidden();
 
   await page.getByTestId('console-sync-manage').click();
   await expect(page).toHaveURL(new RegExp(`/sync-utilities\\?utility=${utility.id}`));

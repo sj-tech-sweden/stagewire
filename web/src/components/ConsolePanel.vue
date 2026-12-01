@@ -117,7 +117,7 @@
       />
       <q-tab
         name="sync"
-        icon="cloud_done"
+        icon="cloud_sync"
         :label="t('console.tabSync')"
         no-caps
         data-testid="console-tab-sync"
@@ -2023,140 +2023,13 @@
         </q-card>
       </q-tab-panel>
 
-      <!-- Send this channel list to a connected sync utility ------------------------------>
+      <!-- Shared Link panel: audio pushes this channel list; video uses the same component. -->
       <q-tab-panel name="sync">
-        <q-card
-          flat
-          bordered
-        >
-          <q-card-section>
-            <div class="text-subtitle2">
-              {{ t('console.syncTitle') }}
-            </div>
-            <div class="text-caption text-grey-7 q-mb-md">
-              {{ t('console.syncHint') }}
-            </div>
-            <div class="row q-col-gutter-sm items-center">
-              <div class="col-12 col-sm">
-                <q-select
-                  v-model="syncUtilityId"
-                  :options="syncUtilityOptions"
-                  emit-value
-                  map-options
-                  outlined
-                  dense
-                  clearable
-                  :label="t('console.syncUtility')"
-                  data-testid="console-sync-utility"
-                />
-              </div>
-              <div class="col-12 col-sm-auto">
-                <q-btn
-                  color="primary"
-                  icon="send"
-                  :label="t('console.syncSend')"
-                  :disable="!syncUtilityId || syncSending"
-                  :loading="syncSending"
-                  data-testid="console-sync-send"
-                  @click="sendToUtility"
-                />
-              </div>
-            </div>
-            <div
-              v-if="!syncUtilityOptions.length"
-              class="text-caption text-grey-7 q-mt-sm"
-            >
-              {{ t('console.syncNoUtilities') }}
-            </div>
-          </q-card-section>
-          <q-separator />
-          <q-card-section>
-            <div class="text-caption text-grey-7 q-mb-sm">
-              {{ t('console.syncAssignments') }}
-            </div>
-            <div
-              v-if="!syncAssignments.length"
-              class="text-caption text-grey-7"
-              data-testid="console-sync-empty"
-            >
-              {{ t('console.syncNoAssignments') }}
-            </div>
-            <q-list v-else>
-              <q-item
-                v-for="assignment in syncAssignments"
-                :key="assignment.id"
-                data-testid="console-sync-assignment"
-              >
-                <q-item-section>
-                  <q-item-label class="row items-center q-gutter-sm">
-                    {{ utilityFor(assignment.utility_id)?.name || syncUtilityName(assignment.utility_id) }}
-                    <q-badge
-                      :color="utilityFor(assignment.utility_id)?.connected ? 'positive' : 'grey'"
-                      :label="utilityFor(assignment.utility_id)?.connected ? t('syncUtilities.connected') : t('syncUtilities.disconnected')"
-                      data-testid="console-sync-status-badge"
-                    />
-                  </q-item-label>
-                  <q-item-label
-                    caption
-                    data-testid="console-sync-stats"
-                  >
-                    {{ t('console.syncApplied') }}: {{ assignment.applied_revision }}
-                    · {{ t('console.syncSettings') }}:
-                    {{ (utilityFor(assignment.utility_id)?.settings_acked_revision ?? -1) >= (utilityFor(assignment.utility_id)?.settings_revision ?? 0) ? t('console.syncUpToDate') : t('syncUtilities.settingsPending') }}
-                    <span v-if="utilityFor(assignment.utility_id)?.last_seen_at">
-                      · {{ t('syncUtilities.lastSeen') }}: {{ formatSyncDate(utilityFor(assignment.utility_id).last_seen_at) }}
-                    </span>
-                    <div class="q-mt-xs text-grey-7">
-                      48V: {{ utilityFor(assignment.utility_id)?.settings?.sync_48v ? t('console.enabled') : t('console.disabled') }} ·
-                      DCA: {{ utilityFor(assignment.utility_id)?.settings?.sync_dca ? t('console.enabled') : t('console.disabled') }} ·
-                      {{ t('console.syncPatch') }}: {{ utilityFor(assignment.utility_id)?.settings?.sync_patch ? t('console.enabled') : t('console.disabled') }} ·
-                      {{ t('syncUtilities.syncBuses') }}: {{ utilityFor(assignment.utility_id)?.settings?.sync_buses !== false ? t('console.enabled') : t('console.disabled') }}
-                    </div>
-                    <span
-                      v-if="assignment.last_error"
-                      class="text-negative"
-                    > · {{ assignment.last_error }}</span>
-                  </q-item-label>
-                </q-item-section>
-                <q-item-section side>
-                  <q-btn
-                    flat
-                    dense
-                    icon="settings"
-                    :aria-label="t('syncUtilities.settings')"
-                    :data-testid="`console-sync-settings-${assignment.utility_id}`"
-                    @click="openSyncSettings(utilityFor(assignment.utility_id))"
-                  />
-                  <q-btn
-                    flat
-                    dense
-                    icon="cleaning_services"
-                    :aria-label="t('syncUtilities.clearStale')"
-                    :data-testid="`console-sync-clear-${assignment.utility_id}`"
-                    @click="confirmClearStale(utilityFor(assignment.utility_id))"
-                  />
-                  <q-btn
-                    flat
-                    dense
-                    color="negative"
-                    icon="link_off"
-                    :aria-label="t('console.syncUnlink')"
-                    :data-testid="`console-sync-unlink-${assignment.id}`"
-                    @click="unlinkUtility(assignment)"
-                  />
-                </q-item-section>
-              </q-item>
-            </q-list>
-            <q-btn
-              flat
-              no-caps
-              size="sm"
-              :label="t('console.syncManage')"
-              :to="syncAssignments.length ? `/sync-utilities?utility=${syncAssignments[0].utility_id}` : '/sync-utilities'"
-              data-testid="console-sync-manage"
-            />
-          </q-card-section>
-        </q-card>
+        <LinkPanel
+          mode="audio"
+          :job-id="props.jobId"
+          :list-id="props.listId"
+        />
       </q-tab-panel>
     </q-tab-panels>
 
@@ -2773,72 +2646,6 @@
     />
 
     <!-- Direct settings for the utility selected on the Sync tab. -->
-    <q-dialog v-model="syncSettingsOpen">
-      <q-card style="min-width: 360px; max-width: 95vw">
-        <q-card-section class="text-h6">
-          {{ t('syncUtilities.settings') }} · {{ utilityFor(syncSettingsTargetId)?.name }}
-        </q-card-section>
-        <q-card-section>
-          <q-input
-            v-model="syncSettingsForm.ms_base_url"
-            outlined
-            dense
-            :label="t('syncUtilities.msUrl')"
-            data-testid="console-sync-settings-url"
-            class="q-mb-sm"
-          />
-          <q-input
-            v-model="syncSettingsForm.ms_api_user"
-            outlined
-            dense
-            :label="t('syncUtilities.apiUser')"
-            class="q-mb-sm"
-          />
-          <q-input
-            v-model="syncSettingsForm.ms_api_password"
-            outlined
-            dense
-            type="password"
-            :label="t('syncUtilities.apiPassword')"
-            class="q-mb-sm"
-          />
-          <q-toggle
-            v-model="syncSettingsForm.sync_buses"
-            :label="t('syncUtilities.syncBuses')"
-          />
-          <q-toggle
-            v-model="syncSettingsForm.sync_sends"
-            :label="t('syncUtilities.syncSends')"
-          />
-          <q-toggle
-            v-model="syncSettingsForm.sync_48v"
-            :label="t('syncUtilities.sync48v')"
-          />
-          <q-toggle
-            v-model="syncSettingsForm.sync_dca"
-            :label="t('syncUtilities.syncDca')"
-          />
-          <q-toggle
-            v-model="syncSettingsForm.sync_patch"
-            :label="t('syncUtilities.syncPatch')"
-          />
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            :label="t('syncUtilities.cancel')"
-          />
-          <q-btn
-            color="primary"
-            :label="t('syncUtilities.save')"
-            :loading="syncSettingsSaving"
-            data-testid="console-sync-settings-save"
-            @click="saveSyncSettings"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
   </q-card>
 </template>
 
@@ -2862,7 +2669,7 @@ import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import ChainDialog from "@/components/ChainDialog.vue";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
 import { useGraphStore } from "@/stores/graph";
-import { useSyncUtilitiesStore } from "@/stores/syncUtilities";
+import LinkPanel from "@/components/LinkPanel.vue";
 import { combineStatus, createAutosaver } from "@/utils/autosave";
 import {
   applyFaderChoice,
@@ -2930,152 +2737,8 @@ const emit = defineEmits(["changed"]);
 const { t } = useI18n();
 const $q = useQuasar();
 
-const syncStore = useSyncUtilitiesStore();
-const syncUtilityId = ref(null);
-const syncAssignments = ref([]);
-const syncSending = ref(false);
-const syncUtilityOptions = computed(() =>
-  syncStore.utilities.map((utility) => ({ label: utility.name, value: utility.id }))
-);
-function formatSyncDate(value) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
-}
-
-function utilityFor(id) {
-  return syncStore.utilities.find((utility) => utility.id === id) || null;
-}
-
-const syncSettingsTargetId = ref(null);
-
-const syncSettingsOpen = ref(false);
-const syncSettingsSaving = ref(false);
-const syncSettingsForm = ref({
-  ms_base_url: '',
-  ms_api_user: '',
-  ms_api_password: '',
-  sync_buses: true,
-  sync_sends: false,
-  sync_48v: false,
-  sync_dca: false,
-  sync_patch: false,
-});
-
-function unlinkUtility(assignment) {
-  $q.dialog({
-    title: t('console.syncUnlink'),
-    message: t('console.syncUnlinkConfirm', { name: syncUtilityName(assignment.utility_id) }),
-    cancel: true,
-    persistent: true,
-  }).onOk(async () => {
-    try {
-      await syncStore.unassign(assignment.id);
-      await loadSync();
-      $q.notify({ type: 'positive', message: t('console.syncUnlinked') });
-    } catch (err) {
-      $q.notify({ type: 'negative', message: apiErrorText(err) });
-    }
-  });
-}
-
-function confirmClearStale(utility) {
-  if (!utility) return;
-  $q.dialog({
-    title: t('syncUtilities.clearStale'),
-    message: t('syncUtilities.clearStaleConfirm', { name: utility.name }),
-    cancel: true,
-    persistent: true,
-  }).onOk(async () => {
-    try {
-      await syncStore.clearStale(utility.id);
-      $q.notify({ type: 'positive', message: t('syncUtilities.clearStaleQueued') });
-    } catch (err) {
-      $q.notify({ type: 'negative', message: apiErrorText(err) });
-    }
-  });
-}
-
-function openSyncSettings(utility) {
-  if (!utility) return;
-  syncSettingsTargetId.value = utility.id;
-  syncSettingsForm.value = {
-    ms_base_url: utility.ms_base_url || '',
-    ms_api_user: utility.has_api_password ? 'admin' : '',
-    ms_api_password: '',
-    sync_buses: utility.settings?.sync_buses !== false,
-    sync_sends: !!utility.settings?.sync_sends,
-    sync_48v: !!utility.settings?.sync_48v,
-    sync_dca: !!utility.settings?.sync_dca,
-    sync_patch: !!utility.settings?.sync_patch,
-  };
-  syncSettingsOpen.value = true;
-}
-
-async function saveSyncSettings() {
-  const utility = utilityFor(syncSettingsTargetId.value);
-  if (!utility) return;
-  syncSettingsSaving.value = true;
-  try {
-    await syncStore.updateSettings(utility.id, {
-      ms_base_url: syncSettingsForm.value.ms_base_url,
-      ms_api_user: syncSettingsForm.value.ms_api_user,
-      ms_api_password: syncSettingsForm.value.ms_api_password,
-      extra: {
-        sync_buses: syncSettingsForm.value.sync_buses,
-        sync_sends: syncSettingsForm.value.sync_sends,
-        sync_48v: syncSettingsForm.value.sync_48v,
-        sync_dca: syncSettingsForm.value.sync_dca,
-        sync_patch: syncSettingsForm.value.sync_patch,
-      },
-    });
-    syncSettingsOpen.value = false;
-    await loadSync();
-    $q.notify({ type: 'positive', message: t('console.syncSettingsSaved') });
-  } catch (err) {
-    $q.notify({ type: 'negative', message: apiErrorText(err) });
-  } finally {
-    syncSettingsSaving.value = false;
-  }
-}
-
-function syncUtilityName(id) {
-  return syncStore.utilities.find((utility) => utility.id === id)?.name || id;
-}
-
-async function loadSync() {
-  await syncStore.load();
-  if (!syncUtilityId.value) {
-    syncUtilityId.value =
-      (syncStore.utilities.find((utility) => utility.connected) || syncStore.utilities[0])?.id || null;
-  }
-  syncAssignments.value = syncStore.assignments.filter(
-    (assignment) => assignment.job_id === props.jobId && assignment.list_id === props.listId
-  );
-}
-
-async function sendToUtility() {
-  if (!syncUtilityId.value) return;
-  syncSending.value = true;
-  try {
-    await syncStore.push({
-      utilityId: syncUtilityId.value,
-      jobId: props.jobId,
-      listId: props.listId,
-    });
-    $q.notify({ type: "positive", message: t("console.syncSent") });
-    await loadSync();
-  } catch (err) {
-    $q.notify({ type: "negative", message: apiErrorText(err) });
-  } finally {
-    syncSending.value = false;
-  }
-}
-
 const tab = ref("inputs");
 
-watch(tab, (value) => {
-  if (value === "sync") loadSync();
-});
 const summary = ref(null);
 const listData = ref(null);
 const presets = ref([]);

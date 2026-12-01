@@ -17,12 +17,16 @@ class SyncUtilityUpdate(BaseModel):
 
 
 class SyncUtilitySettingsUpdate(BaseModel):
-    # Known settings are validated; `extra` is a forward-compatible bag for the
-    # additional utility uses planned later.
+    # Settings are grouped by domain: one utility can serve audio, video, both,
+    # or lighting later. `extra` stays as the forward-compatible bag.
     ms_base_url: str | None = Field(None, max_length=512)
     ms_api_user: str | None = Field(None, max_length=255)
     # Leave blank to keep the currently stored password.
     ms_api_password: str | None = Field(None, max_length=512)
+    domains: list[str] | None = None
+    video_base_url: str | None = Field(None, max_length=512)
+    # Leave blank to keep the currently stored key.
+    video_token: str | None = Field(None, max_length=512)
     extra: dict = Field(default_factory=dict)
 
 
@@ -36,6 +40,7 @@ class SyncUtilityOut(SyncUtilityBase):
     capabilities: dict
     ms_base_url: str
     has_api_password: bool = False
+    video_has_token: bool = False
     settings: dict
     settings_revision: int
     settings_acked_revision: int

@@ -260,7 +260,7 @@
           @click="leftDrawerOpen = false"
         >
           <q-item-section avatar>
-            <q-icon name="cloud_done" />
+            <q-icon name="cloud_sync" />
           </q-item-section>
           <q-item-section>{{ t('syncUtilities.title') }}</q-item-section>
         </q-item>
