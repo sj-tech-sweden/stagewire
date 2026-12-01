@@ -1369,3 +1369,55 @@ async def test_the_changes_field_can_be_switched_off_by_clearing_its_name(client
     proposal = await _proposal(client, job_id, list_id)
     assert {w["key"] for w in proposal["ontime_writes"]} == {"Ljud"}
     assert (await client.get(_plan(job_id, list_id))).json()["config"]["changes_field"] == ""
+
+
+# --- a Link that answers before the API has finished its request ---------------------------
+
+
+@pytest.fixture
+def instant_link(monkeypatch):
+    """A Link so fast that its rundown arrives *while* the API is still handling the request.
+
+    The API used to send ``ontime.fetch`` and only then record the fetch as pending, so a fast
+    answer was overwritten by "pending" and the tab waited forever ("No answer yet"). This fake
+    answers inside the send itself, which is the worst case of that ordering.
+    """
+    ids: dict[str, str] = {}
+
+    async def answer(utility_id, message):
+        if message["type"] in ("ontime.watch", "ontime.fetch") and ids:
+            wants_rundown = message["type"] == "ontime.fetch" or message["payload"].get("watches")
+            if wants_rundown:
+                async with db_mod.SessionLocal() as db:
+                    await service.ingest_rundown(
+                        db,
+                        UUID(str(utility_id)),
+                        _rundown_payload(ids["job"], ids["list"], SHOW),
+                    )
+
+    monkeypatch.setattr("app.domains.micplan.router.publish_utility_event", answer)
+    return ids
+
+
+async def test_a_rundown_that_arrives_during_a_config_save_is_not_overwritten_by_pending(
+    client, instant_link
+):
+    job_id, list_id, ids, utility = await _setup(client)
+    instant_link.update(job=job_id, list=list_id)
+    state = await _configure(client, job_id, list_id, utility["id"])
+    assert state["last_fetch"].get("pending") is not True, state["last_fetch"]
+    assert state["last_fetch"].get("ok") is True
+    assert state["snapshot"]["song_count"] == 3
+
+
+async def test_a_rundown_that_arrives_during_a_manual_fetch_is_not_overwritten_by_pending(
+    client, instant_link
+):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])  # before the fast Link exists
+    instant_link.update(job=job_id, list=list_id)
+    res = await client.post(f"{_plan(job_id, list_id)}/fetch")
+    assert res.status_code == 202, res.text
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["last_fetch"].get("pending") is not True, state["last_fetch"]
+    assert state["snapshot"]["song_count"] == 3

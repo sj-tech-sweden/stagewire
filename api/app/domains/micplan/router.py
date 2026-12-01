@@ -129,21 +129,27 @@ async def put_config(
         await service.recompute(db, row, commit=False)
         await db.commit()
     await db.refresh(row)
-    # Link starts watching (and sends the rundown on its first pass); the old utility, if the
-    # plan moved, is told to stop.
-    await _push_watches(db, payload.utility_id, old_utility)
-    await _push_live(db, payload.utility_id, old_utility)
+    # Mark the fetch as pending BEFORE anything is sent. A Link on the LAN can answer within
+    # milliseconds, and its answer clears the flag; writing "pending" after the send let a fast
+    # answer be overwritten, leaving the tab waiting forever for a rundown it already had.
+    request = None
     if reparse and row.utility_id is not None:
-        # Link only resends a rundown when its *revision* moves, and nothing changed in Ontime, so
-        # the watch alone would leave the cleared plan empty until the show is edited. Ask now.
         request = service.fetch_request(row)
-        await _send(row.utility_id, "ontime.fetch", request)
         row.last_fetch = {
             "pending": True,
             "request_id": request["request_id"],
             "at": service._now(),
         }
         await db.commit()
+        await db.refresh(row)
+    # Link starts watching (and sends the rundown on its first pass); the old utility, if the
+    # plan moved, is told to stop.
+    await _push_watches(db, payload.utility_id, old_utility)
+    await _push_live(db, payload.utility_id, old_utility)
+    if request is not None:
+        # Link only resends a rundown when its *revision* moves, and nothing changed in Ontime, so
+        # the watch alone would leave the cleared plan empty until the show is edited. Ask now.
+        await _send(row.utility_id, "ontime.fetch", request)
         await db.refresh(row)
     await service.publish_changed(row)
     return await _state(db, row)
@@ -157,9 +163,11 @@ async def fetch_rundown(
     if row.utility_id is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Choose a Link utility first")
     request = service.fetch_request(row)
-    connected = await _send(row.utility_id, "ontime.fetch", request)
+    # Pending first, then send (see put_config): a fast Link's answer must land after the flag.
     row.last_fetch = {"pending": True, "request_id": request["request_id"], "at": service._now()}
     await db.commit()
+    await db.refresh(row)
+    connected = await _send(row.utility_id, "ontime.fetch", request)
     await db.refresh(row)
     await service.publish_changed(row)
     return FetchQueued(request_id=request["request_id"], utility_connected=connected)
