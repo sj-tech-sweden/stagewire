@@ -2610,6 +2610,7 @@ export default {
     suggest: "Suggest mics",
     review: "Review suggestion",
     upToDate: "Nothing to change.",
+    suggestNeedsRundown: "Read the rundown from Ontime first (choose a utility, then Fetch rundown). Suggesting needs the songs.",
     reviewTitle: "Suggested microphones",
     infeasible: "Not enough microphones ticked: {n} are needed for this show. Tick more channels, then suggest again.",
     assignments: "Who uses which mic",

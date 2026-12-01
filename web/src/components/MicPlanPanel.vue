@@ -331,6 +331,7 @@
           no-caps
           icon="auto_fix_high"
           :label="t('micplan.suggest')"
+          :loading="busy"
           :disable="busy || !plan?.snapshot.song_count"
           data-testid="micplan-suggest"
           @click="suggest"
@@ -349,6 +350,14 @@
           class="text-caption text-grey-7"
           data-testid="micplan-uptodate"
         >{{ t('micplan.upToDate') }}</span>
+      </div>
+      <!-- A greyed-out button with no reason looks broken: say what it is waiting for. -->
+      <div
+        v-if="plan && !plan.snapshot.song_count"
+        class="text-caption text-grey-7 q-mb-sm"
+        data-testid="micplan-suggest-hint"
+      >
+        {{ t('micplan.suggestNeedsRundown') }}
       </div>
 
       <!-- 5. Outcome of the last Ontime write -------------------------------------------------->
@@ -690,7 +699,15 @@ const fetchRundown = () =>
     await store.saveConfig(props.jobId, props.listId, configBody());
     await store.fetchRundown(props.jobId, props.listId);
   });
-const suggest = () => run(() => store.suggest(props.jobId, props.listId));
+// Pressing Suggest must visibly do something. A suggestion is also built automatically whenever a
+// rundown arrives, so the result may equal what is already pending: open it for review when there
+// is one, and say so when there is nothing to change, instead of leaving the screen as it was.
+const suggest = () =>
+  run(async () => {
+    await store.suggest(props.jobId, props.listId);
+    if (proposal.value) reviewOpen.value = true;
+    else $q.notify({ type: 'info', message: t('micplan.upToDate') });
+  });
 const retryWrite = () => run(() => store.retryWrite(props.jobId, props.listId));
 
 // Anything that changes the inputs of the plan (ticks, pins, ignored names) recomputes the

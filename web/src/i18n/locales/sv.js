@@ -2616,6 +2616,7 @@ export default {
     suggest: "Föreslå mikar",
     review: "Granska förslag",
     upToDate: "Inget att ändra.",
+    suggestNeedsRundown: "Läs körschemat från Ontime först (välj ett verktyg och tryck Hämta körschema). Förslag behöver låtarna.",
     reviewTitle: "Föreslagna mikrofoner",
     infeasible: "För få mikrofoner är ikryssade: {n} behövs för den här showen. Kryssa fler kanaler och föreslå igen.",
     assignments: "Vem använder vilken mik",

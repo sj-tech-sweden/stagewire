@@ -234,7 +234,8 @@ test('a mic plan is suggested from the rundown and written only after accept', a
     await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
 
     await page.getByTestId('micplan-suggest').click();
-    await page.getByTestId('micplan-review').click();
+    // Suggest opens the review itself: pressing it must visibly do something.
+    await expect(page.getByTestId('micplan-dialog')).toBeVisible();
     await expect(page.getByTestId('micplan-dialog')).toBeVisible();
     await expect(page.getByTestId('micplan-infeasible')).toHaveCount(0);
     await expect(page.getByTestId('micplan-assignments')).toContainText('Bo');
@@ -266,6 +267,10 @@ test('a mic plan is suggested from the rundown and written only after accept', a
     // ...and Ontime got the tagged block appended after the existing text.
     expect(link.ljud.s1).toMatch(/^Fiol \[Mic: Anna:Mic \d, Bo:Mic \d\]$/);
     expect(link.ljud.s3).toMatch(/^\[Mic: Dan:Mic \d\]$/);
+    // Nothing is left to change, and pressing Suggest says so rather than doing nothing visible.
+    await page.getByTestId('micplan-suggest').click();
+    await expect(page.getByText('Nothing to change.').first()).toBeVisible();
+    await expect(page.getByTestId('micplan-dialog')).toHaveCount(0);
     await other.context().close();
   } finally {
     link.close();
@@ -290,7 +295,8 @@ test('a song edited in Ontime after the preview is skipped, not overwritten', as
     await page.getByTestId('micplan-save').click();
     await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
     await page.getByTestId('micplan-suggest').click();
-    await page.getByTestId('micplan-review').click();
+    // Suggest opens the review itself: pressing it must visibly do something.
+    await expect(page.getByTestId('micplan-dialog')).toBeVisible();
 
     link.ljud.s1 = 'Fiol, Cello'; // someone edits the show in Ontime while the dialog is open
     await page.getByTestId('micplan-accept').click();
@@ -319,7 +325,8 @@ test('declining leaves the channel list and Ontime untouched', async ({ page, re
     await page.getByTestId('micplan-save').click();
     await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
     await page.getByTestId('micplan-suggest').click();
-    await page.getByTestId('micplan-review').click();
+    // Suggest opens the review itself: pressing it must visibly do something.
+    await expect(page.getByTestId('micplan-dialog')).toBeVisible();
     await page.getByTestId('micplan-decline').click();
     await expect(page.getByTestId('micplan-dialog')).toHaveCount(0);
     await expect(page.getByTestId('micplan-review')).toHaveCount(0);
@@ -350,7 +357,8 @@ test('too few ticked mics shows how many are needed and cannot be accepted', asy
     await page.getByTestId('micplan-save').click();
     await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
     await page.getByTestId('micplan-suggest').click();
-    await page.getByTestId('micplan-review').click();
+    // Suggest opens the review itself: pressing it must visibly do something.
+    await expect(page.getByTestId('micplan-dialog')).toBeVisible();
     await expect(page.getByTestId('micplan-infeasible')).toContainText('2');
     await expect(page.getByTestId('micplan-accept')).toBeDisabled();
   } finally {
@@ -373,7 +381,8 @@ test('the mic plan is usable on a phone without sideways scrolling', async ({ pa
     await page.getByTestId('micplan-save').click();
     await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
     await page.getByTestId('micplan-suggest').click();
-    await page.getByTestId('micplan-review').click();
+    // Suggest opens the review itself: pressing it must visibly do something.
+    await expect(page.getByTestId('micplan-dialog')).toBeVisible();
     // The review dialog fills the phone and its Accept button is reachable by tap.
     const accept = page.getByTestId('micplan-accept');
     await accept.scrollIntoViewIfNeeded();
@@ -528,4 +537,16 @@ test('a utility that supports Ontime but is not connected right now is flagged',
   await chooseUtility(page, utility.name);
   await expect(page.getByTestId('micplan-utility-offline')).toBeVisible();
   await expect(page.getByTestId('micplan-utility-outdated')).toHaveCount(0);
+});
+
+test('Suggest explains why it is disabled until a rundown has been read', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId } = await seed(request, headers);
+  await openMicPlan(page, jobId);
+  await expect(page.getByTestId('micplan-suggest')).toBeDisabled();
+  await expect(page.getByTestId('micplan-suggest-hint')).toContainText('Read the rundown');
 });
