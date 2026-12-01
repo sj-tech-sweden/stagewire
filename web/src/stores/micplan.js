@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia';
+import { Notify } from 'quasar';
 import { api } from '@/boot/api';
+import { i18n } from '@/i18n';
 
 // One plan per channel list. The state is read through the authenticated GET only: the realtime
 // `micplan.upsert` event carries ids, never plan data (the job room also reaches read-only crew
@@ -17,6 +19,8 @@ export const useMicPlanStore = defineStore('micplan', {
     // listId -> job id it was loaded for; a realtime event only reloads lists we hold
     jobs: {},
     timers: {},
+    // proposal ids already announced, so one suggestion raises one toast however often it reloads
+    announced: {},
   }),
   actions: {
     _path(jobId, listId) {
@@ -35,9 +39,26 @@ export const useMicPlanStore = defineStore('micplan', {
         this.busy[listId] = false;
       }
     },
-    async load(jobId, listId) {
+    // `announce` is true only for a reload caused by a realtime event: a plan that changed while
+    // the user was elsewhere on the job. A plain load (opening the page or the tab) shows the same
+    // state through the banner and the tab badge but must not pop a toast for old news.
+    async load(jobId, listId, { announce = false } = {}) {
       this.jobs[listId] = jobId;
       const { data } = await api.get(this._path(jobId, listId));
+      const proposal = data.proposal;
+      if (proposal?.reason === 'rundown' && !this.announced[proposal.id]) {
+        this.announced[proposal.id] = true;
+        if (announce) {
+          // The rundown changed under a plan that was already accepted: ask for another look.
+          Notify.create({
+            type: 'warning',
+            icon: 'mic',
+            timeout: 15000,
+            message: i18n.global.t('micplan.rundownChanged', { list: data.list_name || '' }),
+            actions: [{ label: i18n.global.t('micplan.close'), color: 'white' }],
+          });
+        }
+      }
       this.plans[listId] = data;
       return data;
     },
@@ -80,12 +101,15 @@ export const useMicPlanStore = defineStore('micplan', {
       );
     },
     // A co-editor (or Link) changed a plan: re-read it, coalescing a burst into one request.
-    onRealtime(payload) {
+    // `jobId` lets a list this client has not opened yet be read too: the toast and the tab badge
+    // must work from anywhere on the job, not only after the Mic plan tab was visited.
+    onRealtime(payload, jobId) {
       const listId = payload?.list_id;
-      if (!listId || !this.jobs[listId]) return;
+      const job = this.jobs[listId] || jobId;
+      if (!listId || !job) return;
       clearTimeout(this.timers[listId]);
       this.timers[listId] = setTimeout(() => {
-        this.load(this.jobs[listId], listId).catch(() => {});
+        this.load(job, listId, { announce: true }).catch(() => {});
       }, RELOAD_MS);
     },
   },

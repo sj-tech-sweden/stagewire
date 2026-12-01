@@ -22,6 +22,26 @@
         {{ store.errors[listId] }}
       </q-banner>
 
+      <!-- The rundown changed in Ontime under a plan that was already accepted. -->
+      <q-banner
+        v-if="proposal?.reason === 'rundown'"
+        dense
+        rounded
+        class="bg-warning text-dark q-mb-md"
+        data-testid="micplan-rundown-changed"
+      >
+        {{ t('micplan.rundownChangedBanner') }}
+        <template #action>
+          <q-btn
+            flat
+            no-caps
+            :label="t('micplan.review')"
+            data-testid="micplan-rundown-changed-review"
+            @click="reviewOpen = true"
+          />
+        </template>
+      </q-banner>
+
       <!-- 1. Connection to Ontime through a Link utility ------------------------------------>
       <div class="text-subtitle2 q-mb-sm">
         {{ t('micplan.connection') }}
@@ -220,39 +240,64 @@
       <div class="text-caption text-grey-7 q-mb-sm">
         {{ t('micplan.micsHint') }}
       </div>
-      <q-list
+      <!-- One tile per channel, like the stereo-link tiles: tap to tick it as a shared mic. The tile is
+           the whole control (a big touch target, no hover needed) and ticked ones are filled. -->
+      <div
         v-if="plan"
-        dense
-        separator
-        class="q-mb-md"
+        class="mic-grid q-mb-md"
+        role="group"
+        :aria-label="t('micplan.mics')"
         data-testid="micplan-channels"
       >
-        <q-item
+        <button
           v-for="channel in plan.channels"
           :key="channel.id"
-          v-ripple
-          tag="label"
-          :data-testid="`micplan-channel-${channel.number}`"
+          type="button"
+          :class="['mic-tile', { 'is-ticked': channel.applicable }]"
+          :disabled="busy"
+          :aria-pressed="channel.applicable ? 'true' : 'false'"
+          :data-testid="`micplan-tick-${channel.number}`"
+          @click="setApplicable(channel, !channel.applicable)"
         >
-          <q-item-section avatar>
-            <q-checkbox
-              :model-value="channel.applicable"
-              :disable="busy"
-              :data-testid="`micplan-tick-${channel.number}`"
-              @update:model-value="(v) => setApplicable(channel, v)"
+          <span class="mic-top">
+            <q-icon
+              :name="channel.applicable ? 'mic' : 'mic_off'"
+              size="14px"
             />
-          </q-item-section>
-          <q-item-section>
-            <q-item-label>{{ channel.number }} · {{ channel.label }}</q-item-label>
-            <q-item-label
+            <span class="mic-num">{{ channel.number }}</span>
+            <span
+              class="mic-type"
+              :data-testid="`micplan-type-${channel.number}`"
+            >{{ sourceInfo[channel.id]?.type }}</span>
+          </span>
+          <span class="mic-label">{{ channel.label }}</span>
+          <!-- What is plugged in (the source device), so every SM58 is easy to spot and tick. -->
+          <span
+            class="mic-device"
+            :data-testid="`micplan-device-${channel.number}`"
+          >{{ sourceInfo[channel.id]?.device || '\u00a0' }}</span>
+          <span class="mic-names">{{ channel.performer_name || '\u00a0' }}</span>
+          <q-tooltip
+            :delay="400"
+            anchor="top middle"
+            self="bottom middle"
+          >
+            {{ channel.number }} · {{ channel.label }}
+            <div
+              v-if="sourceInfo[channel.id]?.device || sourceInfo[channel.id]?.type"
+              class="text-caption"
+            >
+              {{ [sourceInfo[channel.id]?.device, sourceInfo[channel.id]?.type].filter(Boolean).join(' · ') }}
+            </div>
+            <div
               v-if="channel.performer_name"
-              caption
+              class="text-caption"
             >
               {{ channel.performer_name }}
-            </q-item-label>
-          </q-item-section>
-        </q-item>
-      </q-list>
+            </div>
+          </q-tooltip>
+        </button>
+      </div>
 
       <!-- 3. People found in the rundown ----------------------------------------------------->
       <q-separator class="q-mb-md" />
@@ -268,47 +313,33 @@
       >
         {{ t('micplan.noPeople') }}
       </div>
-      <q-list
+      <!-- One card per person, in a grid like the stereo-link tiles: the name and what they sing,
+           their own-mic picker and the hide toggle all in reach without scrolling a long list. -->
+      <div
         v-else-if="plan"
-        separator
-        class="q-mb-md"
+        class="person-grid q-mb-md"
         data-testid="micplan-people"
       >
-        <q-item
+        <q-card
           v-for="person in plan.people"
           :key="person.key"
+          flat
+          bordered
+          :class="['person-card', { 'is-ignored': person.ignored }]"
           :data-testid="`micplan-person-${person.key}`"
         >
-          <q-item-section>
-            <q-item-label :class="{ 'text-strike text-grey-6': person.ignored }">
-              {{ person.display }}
-            </q-item-label>
-            <q-item-label caption>
-              {{ t('micplan.songsCount', { n: person.songs }) }}
-              <span v-if="person.accepted_channel_id">
-                · {{ channelLabel(person.accepted_channel_id) }}
-              </span>
-            </q-item-label>
-          </q-item-section>
-          <q-item-section
-            side
-            style="min-width: 150px"
-          >
-            <q-select
-              :model-value="person.pin_channel_id"
-              :options="channelOptions"
-              emit-value
-              map-options
-              outlined
-              dense
-              clearable
-              :disable="busy || person.ignored"
-              :label="t('micplan.pin')"
-              :data-testid="`micplan-pin-${person.key}`"
-              @update:model-value="(v) => setPin(person, v)"
-            />
-          </q-item-section>
-          <q-item-section side>
+          <div class="row items-start no-wrap">
+            <div class="col ellipsis">
+              <div :class="['person-name ellipsis', { 'text-strike': person.ignored }]">
+                {{ person.display }}
+              </div>
+              <div class="text-caption text-grey-6 ellipsis">
+                {{ t('micplan.songsCount', { n: person.songs }) }}
+                <span v-if="person.accepted_channel_id">
+                  · {{ channelLabel(person.accepted_channel_id) }}
+                </span>
+              </div>
+            </div>
             <q-btn
               flat
               round
@@ -319,9 +350,23 @@
               :data-testid="`micplan-ignore-${person.key}`"
               @click="toggleIgnore(person)"
             />
-          </q-item-section>
-        </q-item>
-      </q-list>
+          </div>
+          <q-select
+            :model-value="person.pin_channel_id"
+            :options="channelOptions"
+            emit-value
+            map-options
+            outlined
+            dense
+            clearable
+            class="q-mt-xs"
+            :disable="busy || person.ignored"
+            :label="t('micplan.pin')"
+            :data-testid="`micplan-pin-${person.key}`"
+            @update:model-value="(v) => setPin(person, v)"
+          />
+        </q-card>
+      </div>
 
       <!-- 4. The suggestion ------------------------------------------------------------------>
       <q-separator class="q-mb-md" />
@@ -566,7 +611,7 @@ const props = defineProps({
   listId: { type: String, required: true },
 });
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const $q = useQuasar();
 const store = useMicPlanStore();
 const graph = useGraphStore();
@@ -661,6 +706,24 @@ const rundownOptions = computed(() => [
 const channelOptions = computed(() =>
   (plan.value?.channels || []).map((c) => ({ label: `${c.number} · ${c.label}`, value: c.id })),
 );
+// What each channel is and what is plugged into it, read live from the graph store (the same
+// rule as the channel list: the linked source device, else the channel's own device, else its
+// Stockwire product). The plan read model does not carry it, so edits show without a reload.
+const sourceInfo = computed(() => {
+  const byId = new Map(graph.devices.map((d) => [d.id, d]));
+  const info = {};
+  for (const channel of plan.value?.channels || []) {
+    const node = byId.get(channel.id);
+    if (!node) continue;
+    const a = node.attributes || {};
+    const kind = a.input_type;
+    info[channel.id] = {
+      type: kind ? (te(`channels.type.${kind}`) ? t(`channels.type.${kind}`) : String(kind)) : '',
+      device: byId.get(a.source_device_id)?.name || a.device || node.stockwire_product_name || '',
+    };
+  }
+  return info;
+});
 const channelLabel = (id) => plan.value?.channels.find((c) => c.id === id)?.label || '';
 
 function configBody(overrides = {}) {
@@ -829,3 +892,96 @@ watch(
   },
 );
 </script>
+
+<style scoped>
+/* Tile and card grids, the same idea as the stereo-link tiles in the console panel. */
+.mic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 6px;
+}
+.mic-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 64px;
+  padding: 6px 9px;
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  border-radius: 6px;
+  background: rgba(128, 128, 128, 0.07);
+  color: inherit;
+  font: inherit;
+  line-height: 1.15;
+  text-align: left;
+  cursor: pointer;
+}
+.mic-tile:focus-visible {
+  outline: 2px solid var(--q-primary);
+  outline-offset: 1px;
+}
+.mic-tile:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.mic-tile.is-ticked {
+  background: var(--q-primary);
+  border-color: var(--q-primary);
+  color: #fff;
+}
+.mic-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.mic-num {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.mic-type {
+  margin-left: auto;
+  font-size: 0.68rem;
+  opacity: 0.8;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.mic-device {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.mic-label,
+.mic-names {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mic-label {
+  font-size: 0.85rem;
+}
+.mic-names {
+  font-size: 0.72rem;
+  opacity: 0.85;
+}
+
+.person-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+.person-card {
+  padding: 8px 10px;
+}
+.person-card.is-ignored {
+  opacity: 0.6;
+}
+.person-name {
+  font-weight: 600;
+}
+</style>

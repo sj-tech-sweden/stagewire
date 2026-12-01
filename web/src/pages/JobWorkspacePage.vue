@@ -1430,7 +1430,7 @@ const socket = useJobSocket(jobId, (event) => {
   } else if (event.type === 'micplan.upsert') {
     // A co-editor (or Link) changed a mic plan. The event carries ids only; the store re-reads
     // the plan through the authenticated GET if this client has that list open.
-    useMicPlanStore().onRealtime(event.payload);
+    useMicPlanStore().onRealtime(event.payload, jobId);
   } else if (event.type === 'video.sync.proposal') {
     // The video Link tab reads the shared store; keep its approval prompts live.
     useSyncUtilitiesStore().loadVideo(jobId);
