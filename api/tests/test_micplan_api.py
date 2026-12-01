@@ -36,7 +36,7 @@ def _event(event_id, title, solist=None, pianist=None, ljud=None):
     return {"id": event_id, "type": "event", "title": title, "cue": "1", "custom": custom}
 
 
-def _rundown_payload(job_id, list_id, events, *, ok=True, revision=7):
+def _rundown_payload(job_id, list_id, events, *, ok=True, revision=7, custom_fields=None):
     return {
         "request_id": "",
         "job_id": str(job_id),
@@ -45,7 +45,7 @@ def _rundown_payload(job_id, list_id, events, *, ok=True, revision=7):
         "rundown_id": "r1",
         "loaded": True,
         "rundowns": [{"id": "r1", "title": "Default"}],
-        "custom_fields": CUSTOM_FIELDS,
+        "custom_fields": custom_fields or CUSTOM_FIELDS,
         "rundown": {
             "id": "r1",
             "revision": revision,
@@ -1237,3 +1237,135 @@ async def test_the_crew_mic_switch_is_empty_without_an_accepted_plan_or_with_liv
         assert (
             await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
         ).json() == {"lists": []}
+
+
+# --- the mic-changes field (Mikbyten) ------------------------------------------------------
+
+WITH_CHANGES = {**CUSTOM_FIELDS, "Mikbyten": {"type": "text", "label": "Mikbyten"}}
+
+
+async def _hello(utility_id, protocol):
+    from app.domains.sync import service as sync_service
+    from app.domains.sync.models import SyncUtility
+
+    async with db_mod.SessionLocal() as db:
+        row = await db.get(SyncUtility, UUID(utility_id))
+        caps = {"ontime": True, **({"protocol": protocol} if protocol else {})}
+        await sync_service.record_hello(db, row, {"capabilities": caps})
+
+
+async def _plan_with_changes(client, sent, *, protocol, events=SHOW, fields=WITH_CHANGES):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _hello(utility["id"], protocol)
+    await _configure(client, job_id, list_id, utility["id"])
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_rundown(
+            db,
+            UUID(utility["id"]),
+            _rundown_payload(job_id, list_id, events, custom_fields=fields),
+        )
+    return job_id, list_id, utility
+
+
+async def test_the_proposal_writes_changes_versus_the_previous_song_to_their_own_field(
+    client, sent
+):
+    import re
+
+    job_id, list_id, utility = await _plan_with_changes(client, sent, protocol=3)
+    proposal = await _proposal(client, job_id, list_id)
+    by_key: dict[str, dict] = {}
+    for w in proposal["ontime_writes"]:
+        by_key.setdefault(w["key"], {})[w["event_id"]] = w
+    # Ljud keeps the full lineup (unchanged behaviour) and Mikbyten gets only the changes
+    assert set(by_key) == {"Ljud", "Mikbyten"}
+    assert by_key["Ljud"]["s1"]["value"].startswith("Fiol [Mic: ")
+    first = by_key["Mikbyten"]["s1"]["value"]
+    assert "→" not in first and "Anna" in first and "Bo" in first  # first song: all new
+    assert re.fullmatch(r"Mic \d: Anna → Cia", by_key["Mikbyten"]["s2"]["value"])  # Bo keeps his
+    third = by_key["Mikbyten"]["s3"]["value"]
+    assert "Dan" in third and "→" in third
+    # the review shows what each song's changes field will say
+    song_one = next(s for s in proposal["songs"] if s["event_id"] == "s1")
+    assert song_one["changes_after"] == first
+
+
+async def test_accept_sends_both_fields_to_a_current_link_and_matches_results_by_field(
+    client, sent
+):
+    job_id, list_id, utility = await _plan_with_changes(client, sent, protocol=3)
+    proposal = await _proposal(client, job_id, list_id)
+    res = await client.post(
+        f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
+    )
+    assert res.status_code == 200, res.text
+    write = next(p for k, p in sent if k == "ontime.write")
+    assert {(w["event_id"], w["key"]) for w in write["writes"]} >= {
+        ("s1", "Ljud"),
+        ("s1", "Mikbyten"),
+    }
+    # Link answers per (song, field); both must be recorded, and the stored rundown follows so the
+    # next suggestion does not propose the same writes again.
+    results = [
+        {"event_id": w["event_id"], "key": w["key"], "status": "written"} for w in write["writes"]
+    ]
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_write_result(
+            db,
+            UUID(utility["id"]),
+            {
+                "request_id": write["request_id"],
+                "job_id": job_id,
+                "list_id": list_id,
+                "ok": True,
+                "results": results,
+            },
+        )
+    state = (await client.post(f"{_plan(job_id, list_id)}/suggest")).json()
+    assert state["proposal"] is None
+    assert {r["field"] for r in state["last_write"]["results"]} == {"main", "changes"}
+
+
+async def test_an_old_link_never_receives_the_changes_field_so_it_cannot_land_in_ljud(client, sent):
+    job_id, list_id, utility = await _plan_with_changes(client, sent, protocol=2)
+    proposal = await _proposal(client, job_id, list_id)
+    res = await client.post(
+        f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
+    )
+    assert res.status_code == 200, res.text
+    write = next(p for k, p in sent if k == "ontime.write")
+    # an old Link ignores per-write keys and would write everything into Ljud
+    assert {w["key"] for w in write["writes"]} == {"Ljud"}
+    assert res.json()["last_write"]["skipped_for_old_link"] == 3
+
+
+async def test_a_link_that_never_reported_a_protocol_is_treated_as_old(client, sent):
+    job_id, list_id, utility = await _plan_with_changes(client, sent, protocol=None)
+    proposal = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+    write = next(p for k, p in sent if k == "ontime.write")
+    assert {w["key"] for w in write["writes"]} == {"Ljud"}
+
+
+async def test_a_missing_changes_field_is_reported_and_only_ljud_is_written(client, sent):
+    job_id, list_id, utility = await _plan_with_changes(
+        client, sent, protocol=3, fields=CUSTOM_FIELDS
+    )
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert "Mikbyten" in state["snapshot"]["missing_fields"]
+    proposal = state["proposal"]
+    assert {w["key"] for w in proposal["ontime_writes"]} == {"Ljud"}
+
+
+async def test_the_changes_field_can_be_switched_off_by_clearing_its_name(client, sent):
+    job_id, list_id, utility = await _plan_with_changes(client, sent, protocol=3)
+    await _configure(client, job_id, list_id, utility["id"], changes_field="")
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_rundown(
+            db,
+            UUID(utility["id"]),
+            _rundown_payload(job_id, list_id, SHOW, custom_fields=WITH_CHANGES),
+        )
+    proposal = await _proposal(client, job_id, list_id)
+    assert {w["key"] for w in proposal["ontime_writes"]} == {"Ljud"}
+    assert (await client.get(_plan(job_id, list_id))).json()["config"]["changes_field"] == ""

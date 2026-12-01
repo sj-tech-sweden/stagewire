@@ -16,6 +16,8 @@ class MicPlanConfigUpdate(BaseModel):
     rundown_id: str = Field("", max_length=64)
     solist_field: str = Field("Solist", min_length=1, max_length=64)
     write_field: str = Field("Ljud", min_length=1, max_length=64)
+    # Plan-owned field for "who changes mic vs the previous song"; empty turns it off.
+    changes_field: str = Field("Mikbyten", max_length=64)
     roles: list[RoleMapping] = Field(default_factory=list, max_length=12)
     # Names that take no mic (placeholders such as "X"); compared by trimmed, case-folded text.
     ignored: list[str] = Field(default_factory=list, max_length=200)

@@ -70,6 +70,7 @@ class Song:
     soloists: list[str] = field(default_factory=list)  # person keys, in written order
     roles: dict[str, list[str]] = field(default_factory=dict)  # role field key -> person keys
     ljud: str = ""  # current text of the write-back field
+    changes: str = ""  # current text of the mic-changes field (Mikbyten), "" if not configured
 
 
 @dataclass
@@ -85,6 +86,7 @@ def parse_rundown(
     solist_key: str,
     role_keys: list[str],
     write_key: str,
+    changes_key: str = "",
 ) -> ParsedRundown:
     """Walk ``flatOrder`` and keep real, non-skipped events.
 
@@ -120,6 +122,7 @@ def parse_rundown(
                 soloists=soloists,
                 roles=roles,
                 ljud=str(custom.get(write_key) or ""),
+                changes=str(custom.get(changes_key) or "") if changes_key else "",
             )
         )
         position += 1

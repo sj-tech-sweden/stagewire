@@ -77,6 +77,33 @@ re-reads the event and skips it (`stale`) if its field is no longer what the pre
 refuses (`not_loaded`) when the plan's rundown is not the one Ontime has loaded, because
 `/api/change` only targets the loaded rundown.
 
+## The `Mikbyten` field (mic changes)
+
+`Ljud` keeps the **full** lineup for the sound technician. A second, separate Ontime custom field
+(default name `Mikbyten`, configurable per list, empty = off) holds only what **changes hands**
+compared with the previous song, so the crew sees the handovers on Ontime's own screens:
+
+```
+song 1  Mic 1: Anna; Mic 2: Bo           (first song: everything is new)
+song 2  Mic 1: Anna → Cia                (Bo keeps mic 2, so it is not listed)
+song 3  Mic 1: Cia → Dan
+```
+
+- Built by `live.song_changes` / `format_changes` from the *proposal's own* assignment (the one
+  `accept` stores), so it is exactly what the live names and the crew link's "next mic switch" will
+  show. A mic that merely goes idle is not listed; only singers appear.
+- The field must exist in Ontime (the API reads custom fields but this code never creates one).
+  A configured name that Ontime does not have is listed in `missing_fields`; `Ljud` still works.
+- The field is **plan-owned**: its whole text is replaced, and a song with no changes gets an empty
+  value so a stale line is cleared (an already-empty field is not touched). Like `Ljud`, every write
+  is guarded by the text the preview saw and skipped (`stale`) if it changed since.
+- It travels in the same `ontime.write`: each write carries `key` (the custom field) and falls back
+  to the request's `write_key`. Link protocol **3** understands `key`. A Link that is older would
+  ignore it and write every value into `Ljud`, so Stagewire sends such a Link only the `Ljud` writes
+  and records `last_write.skipped_for_old_link`; the tab asks the user to update Link and accept
+  again. A Link that never reported a protocol is treated as old.
+- Results are matched by `(event_id, key)`, because one song now has two writes.
+
 ## Protocol (utility ↔ Stagewire, on `/ws/sync-utilities`)
 
 | Direction | Type | Payload |
@@ -84,8 +111,8 @@ refuses (`not_loaded`) when the plan's rundown is not the one Ontime has loaded,
 | server → utility | `ontime.watch` | `{watches: [{job_id, list_id, rundown_id}]}` — sent on connect and when a plan is configured; empty list stops polling |
 | server → utility | `ontime.fetch` | `{request_id, job_id, list_id, rundown_id}` |
 | utility → server | `ontime.rundown` | `{request_id, job_id, list_id, ok, error?, rundown_id, loaded, rundowns, custom_fields, rundown}` — sent for a fetch, on the first watch pass and whenever the rundown revision changes |
-| server → utility | `ontime.write` | `{request_id, job_id, list_id, rundown_id, write_key, writes: [{event_id, expected, value}]}` |
-| utility → server | `ontime.write.result` | `{request_id, job_id, list_id, ok, error?, results: [{event_id, status}]}`; status is `written`, `stale`, `missing`, `not_loaded` or `error` |
+| server → utility | `ontime.write` | `{request_id, job_id, list_id, rundown_id, write_key, writes: [{event_id, expected, value, key?}]}` (`key` needs protocol ≥ 3) |
+| utility → server | `ontime.write.result` | `{request_id, job_id, list_id, ok, error?, results: [{event_id, key?, status}]}`; status is `written`, `stale`, `missing`, `not_loaded` or `error` |
 
 A utility may only report for a plan bound to it. Only ids, titles, cues, `skip` and `custom`
 leave the venue LAN — no timing or notes. The socket handler processes each Ontime message in a

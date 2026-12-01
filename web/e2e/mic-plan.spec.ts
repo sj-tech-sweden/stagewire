@@ -27,6 +27,7 @@ const CUSTOM_FIELDS = {
   Ljud: { type: 'text', label: 'Ljud' },
   Solist: { type: 'text', label: 'Solist' },
   Pianist: { type: 'text', label: 'Pianist' },
+  Mikbyten: { type: 'text', label: 'Mikbyten' },
 };
 
 // Anna and Bo share song one, Bo and Cia song two, Dan sings alone: two mics are enough.
@@ -39,6 +40,8 @@ const SHOW = [
 class FakeLink {
   ws!: WebSocket;
   ljud: Record<string, string> = Object.fromEntries(SHOW.map((s) => [s.id, s.ljud]));
+  // The plan-owned mic-changes field. A write names its field in `key`; without one it is Ljud.
+  mikbyten: Record<string, string> = {};
   writes: Array<{ event_id: string; expected: string; value: string }>[] = [];
   revision = 1;
   // The show as Ontime holds it can be edited by a test (a song's soloists), and Link's poll then
@@ -53,7 +56,7 @@ class FakeLink {
   constructor(
     private url: string,
     private opts: { capabilities?: object; silent?: boolean } = {
-      capabilities: { ontime: true, protocol: 2 },
+      capabilities: { ontime: true, protocol: 3 },
     },
   ) {}
 
@@ -87,7 +90,11 @@ class FakeLink {
           type: 'event',
           title: s.title,
           cue: '1',
-          custom: { Solist: this.soloists[s.id] ?? s.solist, ...(this.ljud[s.id] ? { Ljud: this.ljud[s.id] } : {}) },
+          custom: {
+            Solist: this.soloists[s.id] ?? s.solist,
+            ...(this.ljud[s.id] ? { Ljud: this.ljud[s.id] } : {}),
+            ...(this.mikbyten[s.id] ? { Mikbyten: this.mikbyten[s.id] } : {}),
+          },
         },
       ]),
     );
@@ -123,15 +130,19 @@ class FakeLink {
       this.send('ontime.rundown', this.rundown(p));
     } else if (message.type === 'ontime.write') {
       this.writes.push(p.writes);
-      const results = p.writes.map((w: { event_id: string; expected: string; value: string }) => {
-        // Re-read and compare first: an edit made in Ontime meanwhile must not be overwritten.
-        if ((this.ljud[w.event_id] ?? '').trim() !== w.expected.trim()) {
-          return { event_id: w.event_id, status: 'stale' };
-        }
-        this.ljud[w.event_id] = w.value;
-        this.revision += 1;
-        return { event_id: w.event_id, status: 'written' };
-      });
+      const results = p.writes.map(
+        (w: { event_id: string; expected: string; value: string; key?: string }) => {
+          const key = w.key ?? p.write_key;
+          const store = key === 'Mikbyten' ? this.mikbyten : this.ljud;
+          // Re-read and compare first: an edit made in Ontime meanwhile must not be overwritten.
+          if ((store[w.event_id] ?? '').trim() !== w.expected.trim()) {
+            return { event_id: w.event_id, key, status: 'stale' };
+          }
+          store[w.event_id] = w.value;
+          this.revision += 1;
+          return { event_id: w.event_id, key, status: 'written' };
+        },
+      );
       this.send('ontime.write.result', {
         request_id: p.request_id,
         job_id: p.job_id,
@@ -819,6 +830,71 @@ test('the crew link shows the next mic switch and follows the running song live'
     await expect(card).toContainText('Next: Song Three');
     await expect(card).toContainText('Dan');
     await crew.context().close();
+  } finally {
+    link.close();
+  }
+});
+
+
+test('the mic changes go to their own Ontime field while Ljud keeps the full lineup', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    // The field name has a sensible default and can be changed (empty turns it off).
+    await expect(page.getByTestId('micplan-changes-field')).toHaveValue('Mikbyten');
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    await page.getByTestId('micplan-suggest').click();
+    // The review shows the changes line next to the Ljud text.
+    await expect(page.getByTestId('micplan-song-changes-s2')).toContainText('Anna → Cia');
+    await page.getByTestId('micplan-accept').click();
+    await expect(page.getByTestId('micplan-write-status')).toContainText('Done');
+
+    // Ljud: the full lineup, as before.
+    expect(link.ljud.s2).toMatch(/^\[Mic: Bo:Mic \d, Cia:Mic \d\]$/);
+    // Mikbyten: only what changes versus the previous song.
+    expect(link.mikbyten.s1).toMatch(/^Mic \d: Anna; Mic \d: Bo$|^Mic \d: Bo; Mic \d: Anna$/);
+    expect(link.mikbyten.s2).toMatch(/^Mic \d: Anna → Cia$/);
+    expect(link.mikbyten.s3).toContain('Dan');
+    await expect(page.getByTestId('micplan-skipped-old-link')).toHaveCount(0);
+  } finally {
+    link.close();
+  }
+});
+
+test('an out-of-date Link is not sent the changes field, and the tab says why', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  // protocol 2 predates per-write fields: it would put every value into Ljud.
+  const link = new FakeLink(wsUrl(utility.token), { capabilities: { ontime: true, protocol: 2 } });
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    await page.getByTestId('micplan-suggest').click();
+    await page.getByTestId('micplan-accept').click();
+    await expect(page.getByTestId('micplan-write-status')).toContainText('Done');
+    expect(link.ljud.s1).toMatch(/^Fiol \[Mic: /); // Ljud still works
+    expect(Object.keys(link.mikbyten)).toHaveLength(0); // and the changes field was never sent
+    await expect(page.getByTestId('micplan-skipped-old-link')).toBeVisible();
   } finally {
     link.close();
   }

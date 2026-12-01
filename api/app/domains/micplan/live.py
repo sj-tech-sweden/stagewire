@@ -98,6 +98,50 @@ def live_songs(
     return table
 
 
+def _changes(
+    now_names: dict[int, str], upcoming: list[dict], label_of: dict[int, str]
+) -> list[dict]:
+    """Mics in ``upcoming`` whose person differs from ``now_names`` (``from`` None = was idle)."""
+    return [
+        {
+            "number": e["channel_number"],
+            "label": label_of.get(e["channel_number"], f"Ch {e['channel_number']}"),
+            "from": now_names.get(e["channel_number"]),
+            "to": e["name"],
+        }
+        for e in upcoming
+        if now_names.get(e["channel_number"]) != e["name"]
+    ]
+
+
+def song_changes(
+    order: list[str], table: dict[str, list[dict]], label_of: dict[int, str]
+) -> dict[str, list[dict]]:
+    """For every song, the mics that change hands compared with the **previous** song.
+
+    The first song compares with nothing, so all its mics are new. Mics that merely go idle are
+    not listed: the crew needs to know whom to hand a mic to. This is what the ``Mikbyten`` field
+    in Ontime holds, so the sound crew sees the handovers on Ontime's own screens.
+    """
+    out: dict[str, list[dict]] = {}
+    previous: dict[int, str] = {}
+    for song_id in order:
+        entries = table.get(song_id, [])
+        out[song_id] = _changes(previous, entries, label_of)
+        previous = {e["channel_number"]: e["name"] for e in entries}
+    return out
+
+
+def format_changes(changes: list[dict]) -> str:
+    """``Mic 1: Anna → Cia; Mic 3: Dan`` (a mic that was idle shows only the new person)."""
+    parts = []
+    for change in changes:
+        label = " ".join(str(change["label"]).split()) or f"Ch {change['number']}"
+        who = f"{change['from']} → {change['to']}" if change["from"] else str(change["to"])
+        parts.append(f"{label}: {who}")
+    return "; ".join(parts)
+
+
 def next_switch(
     order: list[str],
     table: dict[str, list[dict]],
@@ -121,14 +165,5 @@ def next_switch(
     else:
         upcoming = None
     now_names = {e["channel_number"]: e["name"] for e in table.get(current_id or "", [])}
-    changes = [
-        {
-            "number": e["channel_number"],
-            "label": label_of.get(e["channel_number"], f"Ch {e['channel_number']}"),
-            "from": now_names.get(e["channel_number"]),
-            "to": e["name"],
-        }
-        for e in (table.get(upcoming or "", []))
-        if now_names.get(e["channel_number"]) != e["name"]
-    ]
+    changes = _changes(now_names, table.get(upcoming or "", []), label_of)
     return {"now": current_id, "next": upcoming, "changes": changes}

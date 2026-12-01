@@ -440,3 +440,33 @@ def test_with_nothing_running_the_next_song_is_the_first_and_every_mic_is_new():
 def test_a_running_song_the_plan_does_not_know_has_no_known_next():
     switch = next_switch(ORDER, TABLE, "zzz", LABELS)
     assert switch["next"] is None and switch["changes"] == []
+
+
+from app.domains.micplan.live import format_changes, song_changes  # noqa: E402
+
+
+def test_song_changes_compare_each_song_with_the_previous_one():
+    changes = song_changes(ORDER, TABLE, LABELS)
+    # first song: everything is new; then only the mic that changed hands; then Dan replaces Cia
+    assert [c["to"] for c in changes["s1"]] == ["Anna", "Bo"] and all(
+        c["from"] is None for c in changes["s1"]
+    )
+    assert changes["s2"] == [{"number": 1, "label": "Mic 1", "from": "Anna", "to": "Cia"}]
+    assert changes["s3"] == [{"number": 1, "label": "Mic 1", "from": "Cia", "to": "Dan"}]
+
+
+def test_a_song_with_nobody_has_no_changes_and_the_next_one_starts_fresh():
+    table = {"s1": TABLE["s1"], "s3": TABLE["s3"]}  # s2 has no singers
+    changes = song_changes(ORDER, table, LABELS)
+    assert changes["s2"] == []
+    # s3 is compared with the empty s2, so its mic counts as new
+    assert changes["s3"] == [{"number": 1, "label": "Mic 1", "from": None, "to": "Dan"}]
+
+
+def test_changes_are_formatted_as_one_readable_line():
+    changes = song_changes(ORDER, TABLE, LABELS)
+    assert format_changes(changes["s1"]) == "Mic 1: Anna; Mic 2: Bo"
+    assert format_changes(changes["s2"]) == "Mic 1: Anna → Cia"
+    assert format_changes([]) == ""
+    messy = [{"number": 4, "label": " Mic   4 ", "from": None, "to": "Eva"}]
+    assert format_changes(messy) == "Mic 4: Eva"

@@ -27,8 +27,9 @@ HEARTBEAT_SECONDS = 30
 
 # Reported in sync.hello so Stagewire can tell an out-of-date Link from a current one. Bump it
 # together with ``LATEST_LINK_PROTOCOL`` in api/app/domains/sync/schemas.py whenever Link gains a
-# message or behaviour Stagewire relies on (2: live per-song mic names).
-LINK_PROTOCOL = 2
+# message or behaviour Stagewire relies on (2: live per-song mic names; 3: a per-write ``key`` so
+# one ontime.write can fill a second field, the mic-changes field).
+LINK_PROTOCOL = 3
 
 
 class SyncEngine:

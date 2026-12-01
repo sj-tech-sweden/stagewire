@@ -17,6 +17,7 @@ from app.domains.micplan import service
 from app.domains.micplan.models import MicPlan
 from app.domains.micplan.parsing import person_key
 from app.domains.micplan.schemas import FetchQueued, MicPlanConfigUpdate, ProposalDecision
+from app.domains.sync.models import SyncUtility
 from app.domains.sync.ws import manager, publish_utility_event
 
 router = APIRouter(
@@ -97,6 +98,7 @@ async def put_config(
     config = {
         "solist_field": payload.solist_field.strip(),
         "write_field": payload.write_field.strip(),
+        "changes_field": payload.changes_field.strip(),
         "roles": [
             {"field": r.field.strip(), "channel_id": str(r.channel_id) if r.channel_id else None}
             for r in payload.roles
@@ -111,6 +113,7 @@ async def put_config(
         [r["field"] for r in before["roles"]] != [r["field"] for r in config["roles"]]
         or before["solist_field"] != config["solist_field"]
         or before["write_field"] != config["write_field"]
+        or before.get("changes_field") != config["changes_field"]
         or old_utility != payload.utility_id
         or row.rundown_id != payload.rundown_id
     )
@@ -183,7 +186,14 @@ async def accept(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     row = await _row(db, job_id, list_id)
-    row, write_request = await service.accept(db, row, payload.proposal_id)
+    utility = await db.get(SyncUtility, row.utility_id) if row.utility_id else None
+    protocol = (utility.capabilities or {}).get("protocol") if utility else None
+    row, write_request = await service.accept(
+        db,
+        row,
+        payload.proposal_id,
+        link_protocol=protocol if isinstance(protocol, int) else None,
+    )
     # The accepted assignment is what live names follow, so Link needs the new table now.
     await _push_live(db, row.utility_id)
     if write_request is not None:

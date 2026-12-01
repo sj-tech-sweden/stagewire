@@ -35,7 +35,8 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # The newest Link protocol this Stagewire knows (``LINK_PROTOCOL`` in tools/stagewire-link/.../
 # engine.py, reported in sync.hello). A Link that reported an older number, or none, is "outdated".
 # Bump both together when Link gains a message or behaviour Stagewire relies on.
-LATEST_LINK_PROTOCOL = 2
+# 3: per-write ``key`` so Link can write a second Ontime field (the mic-changes field).
+LATEST_LINK_PROTOCOL = 3
 
 
 def link_is_outdated(capabilities: dict | None) -> bool:

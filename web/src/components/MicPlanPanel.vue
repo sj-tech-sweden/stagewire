@@ -126,6 +126,16 @@
             data-testid="micplan-write-field"
           />
         </div>
+        <div class="col-12">
+          <q-input
+            v-model="form.changes_field"
+            outlined
+            dense
+            :label="t('micplan.changesField')"
+            :hint="t('micplan.changesFieldHint')"
+            data-testid="micplan-changes-field"
+          />
+        </div>
       </div>
 
       <!-- Live names: Link renames each mic after who is on it while Ontime runs the song. The
@@ -486,10 +496,16 @@
         >
           <q-item
             v-for="result in plan.last_write.results"
-            :key="result.event_id"
+            :key="`${result.event_id}:${result.key}`"
           >
             <q-item-section>
-              <q-item-label>{{ result.title || result.event_id }}</q-item-label>
+              <q-item-label>
+                {{ result.title || result.event_id }}
+                <span
+                  v-if="result.field === 'changes'"
+                  class="text-caption text-grey-6"
+                > · {{ plan.config.changes_field }}</span>
+              </q-item-label>
             </q-item-section>
             <q-item-section side>
               <q-badge
@@ -499,6 +515,13 @@
             </q-item-section>
           </q-item>
         </q-list>
+        <div
+          v-if="plan.last_write.skipped_for_old_link"
+          class="text-caption text-warning q-mt-xs"
+          data-testid="micplan-skipped-old-link"
+        >
+          {{ t('micplan.skippedOldLink', { field: plan.config.changes_field }) }}
+        </div>
         <q-btn
           v-if="canRetry"
           flat
@@ -617,6 +640,14 @@
                 <q-item-label caption>
                   {{ song.ljud_before || '—' }} → {{ song.ljud_after || '—' }}
                 </q-item-label>
+                <q-item-label
+                  v-if="plan.config.changes_field && (song.changes_before || song.changes_after)"
+                  caption
+                  :data-testid="`micplan-song-changes-${song.event_id}`"
+                >
+                  {{ plan.config.changes_field }}: {{ song.changes_before || '—' }} →
+                  {{ song.changes_after || '—' }}
+                </q-item-label>
               </q-item-section>
             </q-item>
           </q-list>
@@ -689,6 +720,7 @@ const form = reactive({
   rundown_id: '',
   solist_field: 'Solist',
   write_field: 'Ljud',
+  changes_field: 'Mikbyten',
   live_names: true,
   roles: [],
 });
@@ -698,6 +730,7 @@ function seedForm() {
   form.rundown_id = plan.value.rundown_id || '';
   form.solist_field = plan.value.config.solist_field;
   form.write_field = plan.value.config.write_field;
+  form.changes_field = plan.value.config.changes_field ?? 'Mikbyten';
   form.live_names = plan.value.config.live_names !== false;
   form.roles = plan.value.config.roles.map((r) => ({ ...r }));
 }
@@ -795,6 +828,7 @@ function configBody(overrides = {}) {
     rundown_id: form.rundown_id || '',
     solist_field: form.solist_field.trim() || 'Solist',
     write_field: form.write_field.trim() || 'Ljud',
+    changes_field: form.changes_field.trim(),
     live_names: form.live_names,
     roles: form.roles
       .filter((r) => r.field.trim())
