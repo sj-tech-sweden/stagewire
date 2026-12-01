@@ -272,3 +272,39 @@ async def test_crew_sheets_are_read_only_and_scoped_by_the_share_token(auth_head
         assert bad.status_code == 401
         other = await client.get(f"{BASE}/jobs/{other_job}/crew-sheets", params={"token": token})
         assert other.status_code == 401
+
+
+async def test_share_link_lifetime_default_custom_and_never(auth_headers):
+    """``ttl_minutes``: omitted = server default, 0 = never expires, at most 30 days."""
+    import jwt
+
+    from app.core.config import get_settings
+
+    def claims(token):
+        return jwt.decode(token, options={"verify_signature": False})
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job_id = await _make_job(client, auth_headers)
+        url = f"{BASE}/jobs/{job_id}/share"
+
+        default = claims((await client.post(url, headers=auth_headers)).json()["token"])
+        assert default["exp"] - default["iat"] == get_settings().share_token_ttl_minutes * 60
+
+        custom = claims(
+            (await client.post(url, params={"ttl_minutes": 90}, headers=auth_headers)).json()[
+                "token"
+            ]
+        )
+        assert custom["exp"] - custom["iat"] == 90 * 60
+
+        never = claims(
+            (await client.post(url, params={"ttl_minutes": 0}, headers=auth_headers)).json()[
+                "token"
+            ]
+        )
+        assert "exp" not in never  # 0 means the link never expires
+
+        too_long = await client.post(
+            url, params={"ttl_minutes": 60 * 24 * 30 + 1}, headers=auth_headers
+        )
+        assert too_long.status_code == 422
