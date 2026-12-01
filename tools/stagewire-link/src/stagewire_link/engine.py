@@ -95,7 +95,10 @@ class SyncEngine:
                             "platform": "python",
                             "version": "0.1.0",
                             "console_model": console_model,
-                            "capabilities": {"write": ["name", "color"]},
+                            # "ontime" tells Stagewire this build understands the ontime.* messages.
+                            # An older Link ignores them silently, so without this flag the Mic
+                            # plan tab could only wait forever; with it, the tab can say "update Link".
+                            "capabilities": {"write": ["name", "color"], "ontime": True},
                         },
                     )
                     heartbeat = asyncio.create_task(self._heartbeat(websocket))
@@ -317,12 +320,19 @@ class SyncEngine:
         return {**ref, **data}
 
     async def _handle_ontime_fetch(self, websocket, payload: dict) -> bool:
-        await self._send(websocket, "ontime.rundown", await self._ontime_collect(payload))
+        logger.info("ontime: fetch requested (request %s)", payload.get("request_id"))
+        result = await self._ontime_collect(payload)
+        if result.get("ok"):
+            logger.info("ontime: rundown read, sending to Stagewire")
+        else:
+            logger.warning("ontime: could not read rundown: %s", result.get("error"))
+        await self._send(websocket, "ontime.rundown", result)
         return False
 
     async def _handle_ontime_watch(self, websocket, payload: dict) -> bool:
         """Replace the watch list; an empty list stops polling."""
         self.ontime_watches = [w for w in payload.get("watches") or [] if isinstance(w, dict)]
+        logger.info("ontime: watching %d mic plan(s)", len(self.ontime_watches))
         # Forget revisions of lists no longer watched so a re-added list refetches at once.
         live = {self._ontime_key(w) for w in self.ontime_watches}
         self.ontime_revisions = {k: v for k, v in self.ontime_revisions.items() if k in live}
@@ -390,6 +400,7 @@ class SyncEngine:
 
         ref = self._ontime_ref(payload)
         plugin = get_plugin("ontime")
+        logger.info("ontime: write requested for %d song(s)", len(payload.get("writes") or []))
         if plugin is None or not self.config.ontime_base_url:
             reply = {**ref, "ok": False, "error": "Ontime URL not configured", "results": []}
         else:

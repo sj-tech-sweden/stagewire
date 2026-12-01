@@ -642,7 +642,16 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
         for key in sorted(counts, key=lambda k: (-counts[k], k))
     ]
     utilities = [
-        {"id": str(u.id), "name": u.name, "connected": str(u.id) in connected}
+        {
+            "id": str(u.id),
+            "name": u.name,
+            "connected": str(u.id) in connected,
+            # Link advertises "ontime" in its hello. A build without it silently ignores every
+            # ontime.* message, so the tab uses this to say "update Link" instead of waiting.
+            # Unknown (never connected since the field existed) is treated as unsupported.
+            "supports_ontime": bool((u.capabilities or {}).get("ontime")),
+            "version": u.version or "",
+        }
         for u in await ontime_utilities(db)
     ]
     return {

@@ -33,6 +33,25 @@
       >
         {{ t('micplan.noUtility') }}
       </div>
+      <!-- Say why nothing will happen instead of letting a fetch wait forever. -->
+      <q-banner
+        v-if="selectedUtility && !selectedUtility.supports_ontime"
+        dense
+        rounded
+        class="bg-warning text-dark q-mb-sm"
+        data-testid="micplan-utility-outdated"
+      >
+        {{ t('micplan.utilityOutdated') }}
+      </q-banner>
+      <q-banner
+        v-else-if="selectedUtility && !selectedUtility.connected"
+        dense
+        rounded
+        class="bg-warning text-dark q-mb-sm"
+        data-testid="micplan-utility-offline"
+      >
+        {{ t('micplan.utilityOffline') }}
+      </q-banner>
       <div class="row q-col-gutter-sm items-center q-mb-sm">
         <div class="col-12 col-sm-6">
           <q-select
@@ -45,6 +64,7 @@
             clearable
             :label="t('micplan.utility')"
             data-testid="micplan-utility"
+            @popup-show="refresh"
           />
         </div>
         <div class="col-12 col-sm-6">
@@ -148,7 +168,7 @@
           no-caps
           icon="cloud_download"
           :label="t('micplan.fetch')"
-          :disable="busy || !plan?.utility_id"
+          :disable="busy || !form.utility_id"
           data-testid="micplan-fetch"
           @click="fetchRundown"
         />
@@ -159,7 +179,14 @@
         class="text-caption q-mb-md"
         data-testid="micplan-status"
       >
-        <span v-if="plan.last_fetch.pending">{{ t('micplan.fetching') }}</span>
+        <span v-if="plan.last_fetch.pending">
+          {{ t('micplan.fetching') }}
+          <span
+            v-if="fetchStalled"
+            class="text-warning"
+            data-testid="micplan-fetch-stalled"
+          >{{ t('micplan.fetchStalled') }}</span>
+        </span>
         <span
           v-else-if="plan.last_fetch.ok === false"
           class="text-negative"
@@ -511,7 +538,15 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import {
+  computed,
+  onActivated,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  watch,
+} from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
@@ -550,6 +585,59 @@ function seedForm() {
   form.roles = plan.value.config.roles.map((r) => ({ ...r }));
 }
 watch(() => plan.value?.updated_at, seedForm);
+
+const selectedUtility = computed(
+  () => plan.value?.utilities.find((u) => u.id === form.utility_id) || null,
+);
+
+// The plan is a server read model, so it only knows what it was last told. Re-read it whenever
+// the answer could have changed without this component hearing about it: the tab being shown
+// again (it is kept alive between visits), the utility list opening (Ontime may just have been
+// enabled in another dialog) and any channel edit (ticks, names, a new channel). A plain reload
+// never rewrites the form, so unsaved settings are not lost.
+async function refresh() {
+  try {
+    await store.load(props.jobId, props.listId);
+  } catch {
+    /* the next trigger retries; the inline error covers explicit actions */
+  }
+}
+onActivated(refresh);
+const channelSignature = computed(() =>
+  graph.devices
+    .filter((d) => d.kind === 'channel')
+    .map((d) =>
+      [
+        d.id,
+        d.name,
+        d.attributes?.channel_number,
+        d.attributes?.performer_name,
+        d.attributes?.mic_plan_applicable,
+        (d.attributes?.mic_plan_names || []).join(','),
+      ].join('|'),
+    )
+    .join(';'),
+);
+let channelTimer = null;
+watch(channelSignature, () => {
+  clearTimeout(channelTimer);
+  channelTimer = setTimeout(refresh, 300);
+});
+
+// A fetch the utility never answers (offline, or a Link build without Ontime support) leaves the
+// plan "pending" forever; after a few seconds say so rather than keep waiting silently.
+const now = ref(Date.now());
+const clock = setInterval(() => {
+  now.value = Date.now();
+}, 1000);
+onBeforeUnmount(() => {
+  clearInterval(clock);
+  clearTimeout(channelTimer);
+});
+const fetchStalled = computed(() => {
+  const last = plan.value?.last_fetch;
+  return !!last?.pending && now.value - Date.parse(last.at) > 8000;
+});
 
 const utilityOptions = computed(() =>
   (plan.value?.utilities || []).map((u) => ({

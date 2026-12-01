@@ -1,13 +1,26 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
-import { ensureAdmin, login, API_BASE } from './helpers';
+import { ADMIN, ensureAdmin, login, API_BASE } from './helpers';
 
 // The Mic plan tab reads a show rundown from Ontime through a Stagewire Link utility. These specs
 // play the part of Link: a real utility websocket answers ontime.watch / ontime.fetch with a
 // rundown and ontime.write like Link does (re-reading the field first and skipping a song someone
 // edited). That exercises the API, the realtime event and the UI end to end without Ontime.
 
+// Utilities made by a test. The utility dropdown only renders the first options of a long list, so
+// a database that accumulates "Venue Link ..." rows from earlier runs would push the new one out of
+// view. Each test therefore revokes what it created (a revoked utility is not offered any more).
+const createdUtilities: string[] = [];
+
 test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
+});
+
+test.afterEach(async ({ request }) => {
+  const ids = createdUtilities.splice(0);
+  if (!ids.length) return;
+  const login = await request.post(`${API_BASE}/api/v1/auth/login`, { data: ADMIN });
+  const headers = { Authorization: `Bearer ${(await login.json()).access_token}` };
+  for (const id of ids) await request.delete(`${API_BASE}/api/v1/sync/utilities/${id}`, { headers });
 });
 
 const CUSTOM_FIELDS = {
@@ -29,13 +42,23 @@ class FakeLink {
   writes: Array<{ event_id: string; expected: string; value: string }>[] = [];
   revision = 1;
 
-  constructor(private url: string) {}
+  // `capabilities` is what Link advertises in its hello: an older build has no "ontime" flag.
+  // `silent` plays a Link that is connected but never answers an ontime request.
+  constructor(
+    private url: string,
+    private opts: { capabilities?: object; silent?: boolean } = { capabilities: { ontime: true } },
+  ) {}
 
   connect(): Promise<void> {
     return new Promise((resolve, reject) => {
       this.ws = new WebSocket(this.url);
       this.ws.onopen = () => {
-        this.send('sync.hello', { platform: 'e2e', version: '0.0.0', console_model: '' });
+        this.send('sync.hello', {
+          platform: 'e2e',
+          version: '0.0.0',
+          console_model: '',
+          capabilities: this.opts.capabilities ?? { write: ['name', 'color'] },
+        });
         resolve();
       };
       this.ws.onerror = () => reject(new Error('fake Link socket failed'));
@@ -80,6 +103,7 @@ class FakeLink {
   }
 
   handle(message: { type: string; payload: any }) {
+    if (this.opts.silent) return;
     const p = message.payload;
     if (message.type === 'ontime.watch') {
       // The first pass after a watch always delivers the rundown, like Link's poll loop.
@@ -125,7 +149,9 @@ async function post(
 ) {
   const res = await request.post(`${API_BASE}/api/v1${path}`, { headers, data });
   expect(res.status(), `${path}: ${await res.text()}`).toBeLessThan(300);
-  return res.json();
+  const body = await res.json();
+  if (path === '/sync/utilities') createdUtilities.push(body.id);
+  return body;
 }
 
 async function seed(request: APIRequestContext, headers: Record<string, string>) {
@@ -386,4 +412,120 @@ test('the Link utility settings dialog stores the Ontime URL', async ({ page, re
   );
   expect(stored.settings.ontime_base_url).toBe('http://127.0.0.1:4001');
   expect(stored.settings.domains).toContain('ontime');
+});
+
+test('a utility whose Ontime was just enabled can be chosen without reloading the page', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId } = await seed(request, headers);
+  // a second utility that does not have Ontime yet
+  const late = await post(request, headers, '/sync/utilities', { name: `Late Link ${Date.now()}` });
+  await openMicPlan(page, jobId);
+
+  await page.getByTestId('micplan-utility').click();
+  await expect(page.getByRole('option', { name: new RegExp(late.name) })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Ontime is enabled in the utility's settings dialog (here: the same API call), not on this page.
+  const res = await request.patch(`${API_BASE}/api/v1/sync/utilities/${late.id}/settings`, {
+    headers,
+    data: { domains: ['audio', 'ontime'], ontime_base_url: 'http://ontime.test:4001' },
+  });
+  expect(res.status()).toBe(200);
+
+  // Opening the list re-reads the plan, so the new utility is offered with no page reload.
+  await page.getByTestId('micplan-utility').click();
+  await expect(page.getByRole('option', { name: new RegExp(late.name) })).toBeVisible();
+});
+
+test('a channel added to the list shows up in the instrument mic dropdown live', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId } = await seed(request, headers);
+  await openMicPlan(page, jobId);
+
+  await page.getByTestId('micplan-role-channel-0').click();
+  await expect(page.getByRole('option', { name: /Piano vocal/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Another client (here: the API) adds a channel; no reload and no re-opening of the tab.
+  await post(request, headers, `/jobs/${jobId}/graph/lists/${listId}/channels`, {
+    source_label: 'Piano vocal',
+  });
+  await page.getByTestId('micplan-role-channel-0').click();
+  await expect(page.getByRole('option', { name: /Piano vocal/ })).toBeVisible();
+});
+
+test('a Link build without Ontime support is called out instead of waiting forever', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  // an older Link: connected, but its hello carries no "ontime" capability
+  const link = new FakeLink(wsUrl(utility.token), { capabilities: undefined, silent: true });
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await chooseUtility(page, utility.name);
+    await expect(page.getByTestId('micplan-utility-outdated')).toBeVisible();
+  } finally {
+    link.close();
+  }
+});
+
+test('a fetch a connected Link never answers says so after a few seconds', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token), { capabilities: { ontime: true }, silent: true });
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await chooseUtility(page, utility.name);
+    await expect(page.getByTestId('micplan-utility-outdated')).toHaveCount(0);
+    await page.getByTestId('micplan-fetch').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('Waiting for the Link utility');
+    await expect(page.getByTestId('micplan-fetch-stalled')).toBeVisible({ timeout: 20_000 });
+  } finally {
+    link.close();
+  }
+});
+
+test('a utility that supports Ontime but is not connected right now is flagged', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId, utility } = await seed(request, headers);
+  // Link connects once (so its Ontime support is on record) and then goes away.
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  const utilityState = async () => {
+    const state = await (
+      await request.get(`${API_BASE}/api/v1/jobs/${jobId}/mic-plan/${listId}`, { headers })
+    ).json();
+    const mine = state.utilities.find((u: { id: string }) => u.id === utility.id);
+    return mine && { supports: mine.supports_ontime, connected: mine.connected };
+  };
+  // Let Link's hello land before it goes away (closing mid-handshake is a different situation),
+  // then wait until the API has noticed the socket closing, or the panel may read an earlier state.
+  await expect.poll(utilityState).toEqual({ supports: true, connected: true });
+  link.close();
+  await expect.poll(utilityState).toEqual({ supports: true, connected: false });
+  await openMicPlan(page, jobId);
+  await chooseUtility(page, utility.name);
+  await expect(page.getByTestId('micplan-utility-offline')).toBeVisible();
+  await expect(page.getByTestId('micplan-utility-outdated')).toHaveCount(0);
 });
