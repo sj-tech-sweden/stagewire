@@ -1896,6 +1896,7 @@ export default {
     multiviewTab: "MultiView",
     addMultiview: "Lägg till MultiView",
     linkTab: "Link",
+    linkHint: "Skicka jobbets videoenheter till ett Link-verktyg och godkänn ändringar som rapporteras tillbaka från lokalen.",
     setup: "Inställningar",
     setupTitle: "Inställningar för videoenhet",
     setupUtility: "Link-verktyg",

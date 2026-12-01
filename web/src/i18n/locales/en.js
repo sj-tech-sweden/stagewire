@@ -1894,6 +1894,7 @@ export default {
     multiviewTab: "MultiView",
     addMultiview: "Add MultiView",
     linkTab: "Link",
+    linkHint: "Push this job's video devices to a Link utility and approve changes reported back from the venue.",
     setup: "Setup",
     setupTitle: "Video device setup",
     setupUtility: "Link utility",
