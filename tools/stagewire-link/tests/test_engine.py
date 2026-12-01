@@ -522,3 +522,22 @@ async def test_assignment_event_pushes_status(config: Config, monkeypatch, tmp_p
     status = json.loads(socket.sent[0])
     assert status["type"] == "sync.status"
     assert status["payload"]["applied_revision"] == 42
+
+
+async def test_the_audio_apply_never_hands_the_console_to_the_video_plugin(
+    config: Config, monkeypatch, tmp_path: Path
+) -> None:
+    """Regression: with the video plugin enabled the audio pass ran it against the Mixing Station
+    client and reported "video labels: 'MixingStationClient' object has no attribute 'labels'",
+    even when no video device was set up."""
+    from dataclasses import replace
+
+    monkeypatch.chdir(tmp_path)
+    console = FakeConsole()  # has no .labels(): exactly what a video plugin must never be given
+    monkeypatch.setattr("stagewire_link.engine.MixingStationClient", lambda *_a, **_k: console)
+    engine = SyncEngine(replace(config, plugins=["mixing_station", "video", "ontime"]))
+    engine.desired = {1: {"name": "Kick", "color": ""}}
+    # a video snapshot that carries labels would make the plugin call client.labels()
+    engine.video_snapshot = {"devices": [{"labels": {"input1": "Cam 1"}}]}
+    assert await engine.apply() == ""  # no "video labels" error
+    assert ("param", "ch.0.cfg.name", "Kick") in console.writes  # audio still applied

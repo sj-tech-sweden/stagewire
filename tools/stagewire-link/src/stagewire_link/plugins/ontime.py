@@ -37,6 +37,7 @@ class OntimePlugin(UtilityPlugin):
     key = "ontime"
     label = "Ontime rundown"
     capabilities = ("rundown", "custom-field-write")
+    drives_console = False  # request-driven (fetch/write), nothing to apply to the console
 
     async def apply(self, context: PluginContext) -> bool:
         """Ontime is request-driven (fetch/write), so there is no snapshot to apply."""

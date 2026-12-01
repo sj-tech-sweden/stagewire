@@ -25,6 +25,10 @@ class UtilityPlugin:
     key: str = ""
     label: str = ""
     capabilities: tuple[str, ...] = ()
+    # True when ``apply`` drives the *mixing console* through ``context.console``. The audio
+    # apply loop hands every plugin that client, so a plugin for another device (video, Ontime)
+    # must set this False and is run only by its own code path with its own client.
+    drives_console: bool = True
 
     async def apply(self, context: PluginContext) -> bool:
         """Apply the current snapshot. Return True to stop other plugins."""

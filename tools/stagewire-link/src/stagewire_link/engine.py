@@ -943,6 +943,8 @@ class SyncEngine:
                 if plugin is None:
                     errors.append(f"unknown plugin: {key}")
                     continue
+                if not plugin.drives_console:
+                    continue  # video / Ontime run on their own paths with their own clients
                 blocked = await plugin.apply(PluginContext(engine=self, console=console, errors=errors))
                 if blocked:
                     return self.write_blocked
