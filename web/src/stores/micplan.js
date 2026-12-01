@@ -95,6 +95,23 @@ export const useMicPlanStore = defineStore('micplan', {
         api.post(`${this._path(jobId, listId)}/decline`, { proposal_id: proposalId }),
       );
     },
+    // Person presets: ask Link to READ a channel from the console (kind: person | baseline |
+    // common), and forget a captured preset / baseline. The answer arrives over the Link socket and
+    // reaches every client through the usual micplan.upsert re-read.
+    capturePreset(jobId, listId, body) {
+      return this._mutate(jobId, listId, () =>
+        api.post(`${this._path(jobId, listId)}/presets/capture`, body),
+      );
+    },
+    deletePreset(jobId, listId, kind, key) {
+      const path =
+        kind === 'common'
+          ? '/presets/common'
+          : kind === 'baseline'
+            ? `/presets/baselines/${key}`
+            : `/presets/people/${encodeURIComponent(key)}`;
+      return this._mutate(jobId, listId, () => api.delete(`${this._path(jobId, listId)}${path}`));
+    },
     retryWrite(jobId, listId) {
       return this._mutate(jobId, listId, () =>
         api.post(`${this._path(jobId, listId)}/retry-write`),

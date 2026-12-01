@@ -536,6 +536,14 @@
       </div>
     </q-card-section>
 
+    <!-- 6. Person presets: EQ / compressor that follow the singer from mic to mic --------------->
+    <q-card-section class="q-pt-none">
+      <MicPlanPresets
+        :job-id="jobId"
+        :list-id="listId"
+      />
+    </q-card-section>
+
     <!-- Review dialog: exactly what accepting would change, nothing applied before ----------->
     <q-dialog
       v-model="reviewOpen"
@@ -698,6 +706,7 @@ import {
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
+import MicPlanPresets from '@/components/MicPlanPresets.vue';
 import { useGraphStore } from '@/stores/graph';
 
 const props = defineProps({
@@ -739,8 +748,24 @@ function seedForm() {
 // The live-names switch saves by itself and must not drag other, still-unsaved form edits along
 // (or wipe them when the server's copy comes back): while it saves, only the switch is re-seeded.
 let keepFormEdits = false;
+// Re-seed only when something THIS form edits changed on the server. Other saves (the person-presets
+// controls below save their own block) bump updated_at too and must not wipe what is being typed.
+const formSignature = computed(() => {
+  const p = plan.value;
+  if (!p) return '';
+  const c = p.config;
+  return JSON.stringify([
+    p.utility_id,
+    p.rundown_id,
+    c.solist_field,
+    c.write_field,
+    c.changes_field,
+    c.live_names,
+    c.roles,
+  ]);
+});
 watch(
-  () => plan.value?.updated_at,
+  formSignature,
   () => {
     if (keepFormEdits) {
       form.live_names = plan.value.config.live_names !== false;

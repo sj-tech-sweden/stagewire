@@ -48,6 +48,17 @@ class FakeLink {
   // pushes the new rundown to whatever it was asked to watch.
   soloists: Record<string, string> = {};
   watches: Array<{ job_id: string; list_id: string }> = [];
+  // Person presets: every ontime.presets table pushed, the capture requests received, and what a
+  // capture answers (set `captureError` to play a console that cannot be read).
+  presetTables: Array<{
+    enabled: boolean;
+    scope: number;
+    people: Record<string, unknown>;
+    baselines: Record<string, unknown>;
+    common: { blob: unknown; numbers: number[] | null } | null;
+  }> = [];
+  captures: Array<{ kind: string; key: string; channel_number: number; scope: number }> = [];
+  captureError = '';
   // Every per-song live-name table Stagewire pushed (Link caches these and applies them itself).
   lives: Array<{ list_id: string; enabled: boolean; songs: Record<string, Array<{ channel_number: number; name: string }>> }> = [];
 
@@ -56,7 +67,16 @@ class FakeLink {
   constructor(
     private url: string,
     private opts: { capabilities?: object; silent?: boolean } = {
-      capabilities: { ontime: true, protocol: 3 },
+      capabilities: {
+        ontime: true,
+        protocol: 4,
+        // what a GLD reports for the parts of a channel a preset can cover
+        preset_scopes: [
+          { name: 'EQ', bit: 16 },
+          { name: 'Dyn', bit: 8 },
+          { name: 'Main', bit: 256 },
+        ],
+      },
     },
   ) {}
 
@@ -126,6 +146,27 @@ class FakeLink {
       for (const watch of p.watches) this.send('ontime.rundown', this.rundown(watch));
     } else if (message.type === 'ontime.live') {
       this.lives.push(p);
+    } else if (message.type === 'ontime.presets') {
+      this.presetTables.push(p);
+    } else if (message.type === 'preset.capture') {
+      this.captures.push(p);
+      // Like Link: read the channel from the console (here: a made-up blob) and answer. The marker
+      // proves the blob reaches the utility only, never the browser.
+      this.send('preset.captured', {
+        request_id: p.request_id,
+        job_id: p.job_id,
+        list_id: p.list_id,
+        ...(this.captureError
+          ? { ok: false, error: this.captureError }
+          : {
+              ok: true,
+              blob: {
+                data: { eq: { generic: { marker: `SECRET-E2E-${p.kind}-${p.channel_number}` } } },
+                scope: p.scope,
+                channel: { offset: p.channel_number - 1, type: 0 },
+              },
+            }),
+      });
     } else if (message.type === 'ontime.fetch') {
       this.send('ontime.rundown', this.rundown(p));
     } else if (message.type === 'ontime.write') {
@@ -150,6 +191,13 @@ class FakeLink {
         ok: true,
         results,
       });
+    }
+  }
+
+  // Link's account of the last cue (what it applied / restored / could not do).
+  report(event_id: string, body: object) {
+    for (const watch of this.watches) {
+      this.send('preset.report', { job_id: watch.job_id, list_id: watch.list_id, event_id, ...body });
     }
   }
 
@@ -931,6 +979,207 @@ test('the live-names switch saves only itself and keeps what is still being type
     // ...but the half-typed field was neither saved nor thrown away.
     expect((await stored()).changes_field).toBe('Mikbyten');
     await expect(page.getByTestId('micplan-changes-field')).toHaveValue('Halvskriven');
+  } finally {
+    link.close();
+  }
+});
+
+// --- person presets ------------------------------------------------------------------------
+
+async function presetsSetup(
+  page: Page,
+  request: APIRequestContext,
+  opts: { accept?: boolean } = {},
+) {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const seeded = await seed(request, headers);
+  const link = new FakeLink(wsUrl(seeded.utility.token));
+  await link.connect();
+  await openMicPlan(page, seeded.jobId);
+  await page.getByTestId('micplan-tick-1').click();
+  await page.getByTestId('micplan-tick-2').click();
+  await chooseUtility(page, seeded.utility.name);
+  await page.getByTestId('micplan-save').click();
+  await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+  if (opts.accept) {
+    await page.getByTestId('micplan-suggest').click();
+    await page.getByTestId('micplan-accept').click();
+    await expect(page.getByTestId('micplan-write-status')).toContainText('Done');
+  }
+  return { ...seeded, link, headers };
+}
+
+test('person presets are off by default and the scope comes from the console', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request);
+  try {
+    const panel = page.getByTestId('micplan-presets');
+    await expect(panel).toBeVisible();
+    // Off by default, and never touching faders unless asked: EQ + Dyn ticked, Main not.
+    await expect(page.getByTestId('presets-enabled')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByTestId('presets-scope-EQ')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('presets-scope-Dyn')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('presets-scope-Main')).toHaveAttribute('aria-checked', 'false');
+    // A mic with no baseline says it will never be touched.
+    await expect(page.getByTestId('presets-mic-1')).toContainText('No baseline');
+  } finally {
+    link.close();
+  }
+});
+
+test('one common baseline is captured once for all mics, and the blob never reaches the browser', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request);
+  try {
+    await page.getByTestId('presets-capture-common').click();
+    await expect(page.getByTestId('presets-common-status')).toContainText('Captured from Mic 1');
+    // Link was asked to READ mic 1 (channel number 1) under the list's scope (EQ + Dyn = 24).
+    expect(link.captures.at(-1)).toMatchObject({ kind: 'common', channel_number: 1, scope: 24 });
+    // Every mic uses it without a copy per channel...
+    await expect(page.getByTestId('presets-mic-1')).toContainText('Uses the common baseline');
+    await expect(page.getByTestId('presets-mic-2')).toContainText('Uses the common baseline');
+    // ...and Link got ONE blob that covers all mics (numbers null).
+    await expect.poll(() => link.presetTables.at(-1)?.common?.numbers).toBeNull();
+    expect(link.presetTables.at(-1)?.common?.blob).toBeTruthy();
+    expect(link.presetTables.at(-1)?.baselines).toEqual({});
+    // The browser only ever sees metadata, never the console settings themselves.
+    expect(await page.content()).not.toContain('SECRET-E2E');
+
+    // Limit it to a selection of mics.
+    await page.getByTestId('presets-common-mode').getByText('Only selected mics').click();
+    await page.getByTestId('presets-common-which').click();
+    await page.getByRole('option', { name: 'Mic 2 (#2)' }).click();
+    await page.keyboard.press('Escape');
+    await page.getByTestId('presets-save-common').click();
+    await expect.poll(() => link.presetTables.at(-1)?.common?.numbers).toEqual([2]);
+    await expect(page.getByTestId('presets-mic-1')).toContainText('No baseline');
+    await expect(page.getByTestId('presets-mic-2')).toContainText('Uses the common baseline');
+  } finally {
+    link.close();
+  }
+});
+
+test("a mic's own baseline is kept next to the common one and can be removed", async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request);
+  try {
+    await page.getByTestId('presets-capture-common').click();
+    await expect(page.getByTestId('presets-common-status')).toContainText('Captured from');
+    await page.getByTestId('presets-capture-mic-2').click();
+    await expect(page.getByTestId('presets-mic-2')).toContainText('Own baseline');
+    expect(link.captures.at(-1)).toMatchObject({ kind: 'baseline', channel_number: 2 });
+    await expect.poll(() => Object.keys(link.presetTables.at(-1)?.baselines ?? {})).toEqual(['2']);
+    await expect(page.getByTestId('presets-mic-1')).toContainText('Uses the common baseline');
+
+    await page.getByTestId('presets-delete-mic-2').click();
+    await expect(page.getByTestId('presets-mic-2')).toContainText('Uses the common baseline');
+    await expect.poll(() => Object.keys(link.presetTables.at(-1)?.baselines ?? {})).toEqual([]);
+  } finally {
+    link.close();
+  }
+});
+
+test('a person preset is captured from the mic they are on and can be deleted', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await expect(page.getByTestId('presets-person-anna')).toContainText('Nothing captured yet');
+    await page.getByTestId('presets-capture-person-anna').click();
+    await expect(page.getByTestId('presets-person-anna')).toContainText('Captured from Mic');
+    expect(link.captures.at(-1)).toMatchObject({ kind: 'person', key: 'anna', scope: 24 });
+    await expect
+      .poll(() => Object.keys(link.presetTables.at(-1)?.people ?? {}))
+      .toEqual(['anna']);
+    await page.getByTestId('presets-delete-person-anna').click();
+    await expect(page.getByTestId('presets-person-anna')).toContainText('Nothing captured yet');
+    await expect.poll(() => Object.keys(link.presetTables.at(-1)?.people ?? {})).toEqual([]);
+  } finally {
+    link.close();
+  }
+});
+
+test('the master switch saves at once and only applies to an accepted plan', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await page.getByTestId('presets-enabled').click();
+    await expect(page.getByTestId('presets-enabled')).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => link.presetTables.at(-1)?.enabled).toBe(true);
+    await page.getByTestId('presets-enabled').click();
+    await expect.poll(() => link.presetTables.at(-1)?.enabled).toBe(false);
+  } finally {
+    link.close();
+  }
+});
+
+test('changing the scope makes earlier captures out of date and withholds them from Link', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request);
+  try {
+    await page.getByTestId('presets-capture-common').click();
+    await expect.poll(() => link.presetTables.at(-1)?.common).not.toBeNull();
+    await page.getByTestId('presets-scope-Dyn').click(); // EQ only from now on
+    await page.getByTestId('presets-save-scope').click();
+    await expect(page.getByTestId('presets-common-stale')).toBeVisible();
+    await expect.poll(() => link.presetTables.at(-1)?.scope).toBe(16);
+    expect(link.presetTables.at(-1)?.common).toBeNull();
+  } finally {
+    link.close();
+  }
+});
+
+test('a capture that fails says why, and what Link did on the last cue is shown', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request);
+  try {
+    link.captureError = 'Mixing Station is not connected';
+    await page.getByTestId('presets-capture-common').click();
+    await expect(page.getByTestId('presets-last-capture')).toContainText(
+      'Mixing Station is not connected',
+    );
+    await expect(page.getByTestId('presets-common-status')).toContainText('Nothing captured yet');
+
+    link.report('s2', {
+      applied: [{ mic: 1, person: 'cia', status: 'adjusted' }],
+      restored: [{ mic: 2, status: 'ok' }],
+      problems: [{ mic: 3, what: 'restore failed' }],
+    });
+    const report = page.getByTestId('presets-report');
+    await expect(report).toContainText("Last cue: Song Two");
+    await expect(report).toContainText("Mic 1: cia's preset applied (adjusted)");
+    await expect(report).toContainText('Mic 2: back to its baseline (ok)');
+    await expect(report).toContainText('Mic 3: restore failed');
+  } finally {
+    link.close();
+  }
+});
+
+test('person presets work on a phone without sideways scrolling', async ({ page, request }) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.getByTestId('micplan-presets').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('presets-person-anna')).toBeVisible();
+    await expect(page.getByTestId('presets-capture-person-anna')).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
   } finally {
     link.close();
   }
