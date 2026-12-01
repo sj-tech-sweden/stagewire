@@ -59,6 +59,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # default channel name back when the mic is idle. On by default (it only acts on an accepted
     # plan); this is the per-list kill switch.
     "live_names": True,
+    # Person presets (docs/person-presets.md): off by default. ``scope`` is the console's own bit
+    # mask; the default is EQ + Dyn on a GLD (bits 4 and 3), never faders.
+    "presets": {"enabled": False, "scope": (1 << 3) | (1 << 4), "reapply_same": False},
 }
 
 
@@ -815,6 +818,211 @@ def retry_write_request(row: MicPlan) -> dict[str, Any] | None:
     }
 
 
+# --- person presets ------------------------------------------------------------------------
+
+# A GLD channel blob (EQ + Dyn) is a few KB; refuse anything absurd rather than store it.
+MAX_BLOB_BYTES = 512 * 1024
+# One capture at a time per plan; a request older than this is treated as lost (Link was off).
+CAPTURE_TIMEOUT_SECONDS = 30
+
+
+def presets_of(row: MicPlan) -> dict[str, Any]:
+    """The stored presets with every key present (the column is NULL until the first capture)."""
+    data = dict(row.presets or {})
+    data.setdefault("people", {})
+    data.setdefault("baselines", {})
+    return data
+
+
+def _age_seconds(iso: str | None) -> float:
+    try:
+        return (datetime.now(UTC) - datetime.fromisoformat(str(iso))).total_seconds()
+    except (TypeError, ValueError):
+        return float("inf")
+
+
+def capture_request(
+    row: MicPlan, channels: list[ChannelInfo], kind: str, key: str, channel_id: str
+) -> dict[str, Any]:
+    """Validate a capture request, record it as pending and return the message for Link.
+
+    Raises 404 / 409 / 422 for a channel that is not in the list, a person the rundown does not
+    name, or a capture already running. Writes nothing to the console: Link only *reads* it.
+    """
+    channel = next((c for c in channels if c.id == channel_id), None)
+    if channel is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That channel is not in this list")
+    snapshot = row.snapshot or {}
+    if kind == "person":
+        key = person_key(key)
+        if key not in (snapshot.get("display") or {}):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown person")
+    else:
+        key = channel_id
+    data = presets_of(row)
+    pending = data.get("pending")
+    if pending and _age_seconds(pending.get("at")) < CAPTURE_TIMEOUT_SECONDS:
+        raise _conflict("A capture is already running; wait for it to finish.")
+    scope = int(config_of(row)["presets"]["scope"])
+    request = {
+        "request_id": uuid.uuid4().hex,
+        "job_id": str(row.job_id),
+        "list_id": str(row.list_id),
+        "kind": kind,
+        "key": key,
+        "channel_number": channel.number,
+        "scope": scope,
+    }
+    data["pending"] = {
+        "request_id": request["request_id"],
+        "kind": kind,
+        "key": key,
+        "channel_id": channel_id,
+        "label": channel.label,
+        "number": channel.number,
+        "scope": scope,
+        "at": _now(),
+    }
+    row.presets = data
+    return request
+
+
+async def ingest_captured(
+    db: AsyncSession, utility_id: UUID, payload: dict[str, Any]
+) -> MicPlan | None:
+    """Store the blob Link read from the console (or the error), for the pending request only."""
+    try:
+        job_id, list_id = UUID(str(payload.get("job_id"))), UUID(str(payload.get("list_id")))
+    except ValueError:
+        return None
+    row = await find_row(db, job_id, list_id)
+    if row is None or row.utility_id != utility_id:
+        return None
+    data = presets_of(row)
+    pending = data.get("pending")
+    if not pending or pending.get("request_id") != payload.get("request_id"):
+        return None  # an answer to a request we no longer wait for
+    data["pending"] = None
+    outcome: dict[str, Any] = {
+        "kind": pending["kind"],
+        "key": pending["key"],
+        "label": pending["label"],
+        "at": _now(),
+    }
+    blob = payload.get("blob")
+    problem = None
+    if not payload.get("ok"):
+        problem = str(payload.get("error") or "Link could not read the console")[:300]
+    elif (
+        not isinstance(blob, dict)
+        or not isinstance(blob.get("data"), dict)
+        or not isinstance(blob.get("scope"), int)
+    ):
+        problem = "Link sent something that is not a channel preset"
+    elif len(json.dumps(blob)) > MAX_BLOB_BYTES:
+        problem = "The captured preset is unreasonably large"
+    if problem:
+        data["last_capture"] = {**outcome, "ok": False, "error": problem}
+    else:
+        entry = {
+            "blob": blob,
+            "scope": blob["scope"],
+            "captured_at": _now(),
+            "source": pending["label"],
+        }
+        slot = "people" if pending["kind"] == "person" else "baselines"
+        data[slot] = {**data[slot], pending["key"]: entry}
+        data["last_capture"] = {**outcome, "ok": True}
+    row.presets = data
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+def delete_preset(row: MicPlan, kind: str, key: str) -> bool:
+    """Forget a person's preset or a mic's baseline; False when there was none."""
+    data = presets_of(row)
+    slot = "people" if kind == "person" else "baselines"
+    if key not in data[slot]:
+        return False
+    data[slot] = {k: v for k, v in data[slot].items() if k != key}
+    row.presets = data
+    return True
+
+
+def presets_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:
+    """What Link needs to apply and restore presets on its own (cached on its disk).
+
+    Only blobs captured with the list's **current** scope are sent: one captured under another
+    scope would apply a different set of parameters than the baseline restores, so it is withheld
+    (the tab shows it as out of date until it is captured again). ``enabled`` also requires an
+    accepted plan: with no plan there is no one to apply a preset for.
+    """
+    cfg = config_of(row)["presets"]
+    scope = int(cfg["scope"])
+    data = presets_of(row)
+    number_of = {c.id: c.number for c in channels}
+    return {
+        "job_id": str(row.job_id),
+        "list_id": str(row.list_id),
+        "enabled": bool(cfg["enabled"]) and bool((row.accepted or {}).get("at")),
+        "scope": scope,
+        "reapply_same": bool(cfg["reapply_same"]),
+        "people": {
+            key: entry["blob"]
+            for key, entry in data["people"].items()
+            if entry.get("scope") == scope
+        },
+        "baselines": {
+            str(number_of[cid]): entry["blob"]
+            for cid, entry in data["baselines"].items()
+            if cid in number_of and entry.get("scope") == scope
+        },
+    }
+
+
+async def presets_payloads(db: AsyncSession, utility_id: UUID) -> list[dict[str, Any]]:
+    """``ontime.presets`` payloads for every plan bound to one utility."""
+    rows = (await db.scalars(select(MicPlan).where(MicPlan.utility_id == utility_id))).all()
+    out = []
+    for row in rows:
+        try:
+            out.append(presets_payload(row, await load_channels(db, row.job_id, row.list_id)))
+        except HTTPException:
+            continue
+    return out
+
+
+def _presets_view(row: MicPlan, channels: list[ChannelInfo], utility_caps: dict) -> dict[str, Any]:
+    """Metadata for the tab: who has a preset, which mic a baseline, when. **Never the blobs.**"""
+    cfg = config_of(row)["presets"]
+    scope = int(cfg["scope"])
+    data = presets_of(row)
+
+    def meta(entry: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "captured_at": entry.get("captured_at"),
+            "source": entry.get("source"),
+            "bytes": len(json.dumps(entry.get("blob") or {})),
+            # captured under another scope than the list's current one: withheld from Link
+            "stale": entry.get("scope") != scope,
+        }
+
+    pending = data.get("pending")
+    if pending and _age_seconds(pending.get("at")) >= CAPTURE_TIMEOUT_SECONDS:
+        pending = None
+    return {
+        "scopes": list((utility_caps or {}).get("preset_scopes") or []),
+        "people": {k: meta(v) for k, v in data["people"].items()},
+        "baselines": {
+            k: meta(v) for k, v in data["baselines"].items() if k in {c.id for c in channels}
+        },
+        "pending": ({k: pending[k] for k in ("kind", "key", "label", "at")} if pending else None),
+        "last_capture": data.get("last_capture"),
+        "report": data.get("report"),
+    }
+
+
 # --- live names ----------------------------------------------------------------------------
 
 
@@ -1051,6 +1259,18 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
         "last_fetch": row.last_fetch or {},
         "last_write": row.last_write,
         "live": _live_view(row, channels),
+        "presets": _presets_view(
+            row,
+            channels,
+            next(
+                (
+                    u.capabilities or {}
+                    for u in await ontime_utilities(db)
+                    if u.id == row.utility_id
+                ),
+                {},
+            ),
+        ),
         "utilities": utilities,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }

@@ -1487,3 +1487,249 @@ def test_two_names_that_resolve_to_one_ontime_field_never_make_the_changes_field
     keys, missing = service._resolve_keys(config, fields)
     assert keys["write"] == "Ljud" and keys["changes"] is None
     assert any("already used" in m for m in missing)
+
+
+# --- person presets: capture, storage, push ------------------------------------------------
+
+PRESETS_ON = {"enabled": True, "scope": 24, "reapply_same": False}
+# What Link reads from the console: an opaque blob. The marker proves it never leaks into the read
+# model (the tab only gets metadata) or onto any socket but the utility's own.
+BLOB = {
+    "data": {"eq": {"generic": {"bands.1.gain": 4.0, "marker": "SECRET-EQ-MARKER"}}},
+    "scope": 24,
+    "channel": {"offset": 0, "type": 0},
+}
+
+
+async def _presets_plan(client, *, presets=None, hello=True):
+    job_id, list_id, ids, utility = await _setup(client)
+    if hello:
+        await _hello(utility["id"], 4)
+    await _configure(client, job_id, list_id, utility["id"], presets=presets or PRESETS_ON)
+    await _ingest(utility["id"], job_id, list_id)
+    return job_id, list_id, ids, utility
+
+
+async def _capture(client, job_id, list_id, **body):
+    return await client.post(f"{_plan(job_id, list_id)}/presets/capture", json=body)
+
+
+async def _answer(utility, job_id, list_id, request_id, **kw):
+    """Play Link: reply to a ``preset.capture`` request."""
+    payload = {
+        "request_id": request_id,
+        "job_id": job_id,
+        "list_id": list_id,
+        "ok": True,
+        "blob": BLOB,
+    }
+    payload.update(kw)
+    async with db_mod.SessionLocal() as db:
+        return await service.ingest_captured(db, UUID(utility["id"]), payload)
+
+
+def _requested(sent):
+    return [p for k, p in sent if k == "preset.capture"][-1]
+
+
+async def test_a_capture_asks_link_to_read_one_channel_and_writes_nothing(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    res = await _capture(client, job_id, list_id, kind="person", key="Anna", channel_id=ids[0])
+    assert res.status_code == 202, res.text
+    request = _requested(sent)
+    # the person key is normalised, the console channel is the mic's number, the scope the list's
+    assert (request["kind"], request["key"], request["channel_number"], request["scope"]) == (
+        "person",
+        "anna",
+        1,
+        24,
+    )
+    assert res.json()["presets"]["pending"]["key"] == "anna"
+    assert not [k for k, _ in sent if k == "ontime.write"]  # reading the console, nothing else
+
+
+async def test_the_captured_blob_is_stored_for_link_but_never_shown_to_the_tab(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="person", key="anna", channel_id=ids[0])
+    row = await _answer(utility, job_id, list_id, _requested(sent)["request_id"])
+    assert row is not None
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert "SECRET-EQ-MARKER" not in json.dumps(state)  # metadata only in the read model
+    meta = state["presets"]["people"]["anna"]
+    assert meta["stale"] is False and meta["bytes"] > 0 and meta["source"] == "Mic 1"
+    assert state["presets"]["pending"] is None
+    assert state["presets"]["last_capture"]["ok"] is True
+    # ...but it is what Link is sent, so it can apply it without the internet
+    async with db_mod.SessionLocal() as db:
+        (table,) = await service.presets_payloads(db, UUID(utility["id"]))
+    assert table["people"]["anna"] == BLOB and table["scope"] == 24
+
+
+async def test_a_baseline_is_stored_per_mic_and_sent_under_its_channel_number(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="baseline", channel_id=ids[1])
+    request = _requested(sent)
+    assert request["kind"] == "baseline" and request["channel_number"] == 2
+    await _answer(utility, job_id, list_id, request["request_id"])
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert ids[1] in state["presets"]["baselines"]
+    async with db_mod.SessionLocal() as db:
+        (table,) = await service.presets_payloads(db, UUID(utility["id"]))
+    assert table["baselines"] == {"2": BLOB}
+
+
+async def test_a_failed_or_malformed_capture_is_reported_and_stores_nothing(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="person", key="anna", channel_id=ids[0])
+    await _answer(
+        utility, job_id, list_id, _requested(sent)["request_id"], ok=False, error="console is off"
+    )
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["presets"]["last_capture"] == {
+        **state["presets"]["last_capture"],
+        "ok": False,
+        "error": "console is off",
+    }
+    assert state["presets"]["people"] == {} and state["presets"]["pending"] is None
+
+    await _capture(client, job_id, list_id, kind="person", key="anna", channel_id=ids[0])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"], blob={"nonsense": 1})
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["presets"]["last_capture"]["ok"] is False and state["presets"]["people"] == {}
+
+
+async def test_capture_requests_are_validated(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    unknown = await _capture(
+        client, job_id, list_id, kind="person", key="Nobody", channel_id=ids[0]
+    )
+    assert unknown.status_code == 422
+    elsewhere = await _capture(
+        client,
+        job_id,
+        list_id,
+        kind="person",
+        key="anna",
+        channel_id="00000000-0000-0000-0000-000000000001",
+    )
+    assert elsewhere.status_code == 404
+    assert (
+        await _capture(client, job_id, list_id, kind="baseline", channel_id=ids[0])
+    ).status_code == 202
+    # one capture at a time: a second request while the first is unanswered is refused
+    busy = await _capture(client, job_id, list_id, kind="baseline", channel_id=ids[1])
+    assert busy.status_code == 409
+
+
+async def test_a_capture_needs_a_link_utility(client, sent):
+    job_id, list_id, ids, utility = await _setup(client)
+    res = await _capture(client, job_id, list_id, kind="baseline", channel_id=ids[0])
+    assert res.status_code == 409
+
+
+async def test_only_the_plans_own_utility_can_answer_a_capture(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="baseline", channel_id=ids[0])
+    request_id = _requested(sent)["request_id"]
+    other = (await client.post(f"{BASE}/sync/utilities", json={"name": "Other"})).json()
+    assert await _answer(other, job_id, list_id, request_id) is None  # not bound to this plan
+    assert await _answer(utility, job_id, list_id, "an-old-request") is None  # not waited for
+    assert (await client.get(_plan(job_id, list_id))).json()["presets"]["pending"] is not None
+
+
+async def test_presets_captured_under_another_scope_are_withheld_until_captured_again(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="person", key="anna", channel_id=ids[0])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"])
+    # the list now allows EQ only: Anna's EQ+Dyn blob would not match the baseline's scope
+    await _configure(
+        client, job_id, list_id, utility["id"], presets={**PRESETS_ON, "scope": 1 << 4}
+    )
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["presets"]["people"]["anna"]["stale"] is True
+    live = [p for k, p in sent if k == "ontime.presets"][-1]
+    assert live["people"] == {} and live["scope"] == 16  # withheld from Link
+    await _configure(client, job_id, list_id, utility["id"], presets=PRESETS_ON)
+    assert "anna" in [p for k, p in sent if k == "ontime.presets"][-1]["people"]
+
+
+async def test_presets_are_only_enabled_for_an_accepted_plan_and_when_switched_on(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    async with db_mod.SessionLocal() as db:
+        (before,) = await service.presets_payloads(db, UUID(utility["id"]))
+    assert before["enabled"] is False  # switched on, but nothing accepted yet
+    proposal = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+    assert [p for k, p in sent if k == "ontime.presets"][-1]["enabled"] is True
+    await _configure(
+        client, job_id, list_id, utility["id"], presets={**PRESETS_ON, "enabled": False}
+    )
+    assert [p for k, p in sent if k == "ontime.presets"][-1]["enabled"] is False
+
+
+async def test_presets_are_off_by_default(client, sent):
+    job_id, list_id, ids, utility = await _setup(client)
+    state = await _configure(client, job_id, list_id, utility["id"])
+    assert state["config"]["presets"] == {"enabled": False, "scope": 24, "reapply_same": False}
+
+
+async def test_a_preset_and_a_baseline_can_be_deleted(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    for body in (
+        {"kind": "person", "key": "anna", "channel_id": ids[0]},
+        {"kind": "baseline", "channel_id": ids[1]},
+    ):
+        await _capture(client, job_id, list_id, **body)
+        await _answer(utility, job_id, list_id, _requested(sent)["request_id"])
+    base = _plan(job_id, list_id)
+    assert (await client.delete(f"{base}/presets/people/anna")).status_code == 200
+    assert (await client.delete(f"{base}/presets/people/anna")).status_code == 404
+    assert (await client.delete(f"{base}/presets/baselines/{ids[1]}")).status_code == 200
+    assert (await client.delete(f"{base}/presets/baselines/{ids[1]}")).status_code == 404
+    last = [p for k, p in sent if k == "ontime.presets"][-1]
+    assert last["people"] == {} and last["baselines"] == {}  # Link is told to forget them
+
+
+async def test_link_gets_the_preset_tables_when_it_connects_and_after_a_capture(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="baseline", channel_id=ids[0])
+    request_id = _requested(sent)["request_id"]
+    with TestClient(app) as test_client:
+        with test_client.websocket_connect(
+            f"/api/v1/ws/sync-utilities?token={utility['token']}"
+        ) as ws:
+            first = None
+            for _ in range(14):
+                message = ws.receive_json()
+                if message["type"] == "ontime.presets":
+                    first = message
+                    break
+            assert first is not None and first["utility_only"] is True
+            assert first["payload"]["baselines"] == {}  # nothing captured yet
+            # Link answers the pending capture over the socket; it gets the new table straight back
+            ws.send_json(
+                {
+                    "type": "preset.captured",
+                    "payload": {
+                        "request_id": request_id,
+                        "job_id": job_id,
+                        "list_id": list_id,
+                        "ok": True,
+                        "blob": BLOB,
+                    },
+                }
+            )
+            second = None
+            for _ in range(20):
+                message = ws.receive_json()
+                if message["type"] == "ontime.presets":
+                    second = message
+                    break
+    assert second is not None and second["payload"]["baselines"] == {"1": BLOB}
+
+
+async def test_live_entries_carry_the_person_keys_so_link_can_look_a_preset_up(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    live = [p for k, p in sent if k == "ontime.live"][-1]
+    people = {tuple(e["persons"]) for entries in live["songs"].values() for e in entries}
+    assert people == {("anna",), ("bo",), ("cia",), ("dan",)}

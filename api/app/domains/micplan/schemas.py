@@ -1,3 +1,4 @@
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -9,6 +10,26 @@ class RoleMapping(BaseModel):
     field: str = Field(..., min_length=1, max_length=64)
     # None until the user picks which channel is (for example) the piano mic.
     channel_id: UUID | None = None
+
+
+class PresetsConfig(BaseModel):
+    """Person presets: off by default; ``scope`` is the console's bit mask of what they touch."""
+
+    enabled: bool = False
+    # Default EQ + Dyn on a GLD (bits 4 and 3). Never faders: Main is a different bit.
+    scope: int = Field((1 << 3) | (1 << 4), ge=0, le=2**31 - 1)
+    # Re-apply a person's preset even when they already had the mic in the previous song.
+    reapply_same: bool = False
+
+
+class CaptureRequest(BaseModel):
+    """Ask Link to read a channel's settings from the console and store them."""
+
+    kind: Literal["person", "baseline"]
+    # person: the person key; baseline: ignored (the mic is ``channel_id``)
+    key: str = Field("", max_length=200)
+    # The console channel to read: the mic for a baseline, the mic the person is on for a preset.
+    channel_id: UUID
 
 
 class MicPlanConfigUpdate(BaseModel):
@@ -23,6 +44,7 @@ class MicPlanConfigUpdate(BaseModel):
     ignored: list[str] = Field(default_factory=list, max_length=200)
     # Per-list switch for live per-song mic names on the console (see micplan/live.py).
     live_names: bool = True
+    presets: PresetsConfig = Field(default_factory=PresetsConfig)
 
 
 class ProposalDecision(BaseModel):

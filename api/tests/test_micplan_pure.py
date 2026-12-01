@@ -329,11 +329,11 @@ def test_a_singer_is_named_on_their_accepted_mic_only_in_their_own_songs():
     songs = _songs(["anna", "bo"], ["cia"])
     table = _live(songs, assignments={"anna": "m1", "bo": "m2", "cia": "m1"})
     assert table["s0"] == [
-        {"channel_number": 1, "name": "Anna"},
-        {"channel_number": 2, "name": "Bo"},
+        {"channel_number": 1, "name": "Anna", "persons": ["anna"]},
+        {"channel_number": 2, "name": "Bo", "persons": ["bo"]},
     ]
     # Cia shares Anna's mic but sings later: in song 1 the mic carries Cia, Bo's mic is idle.
-    assert table["s1"] == [{"channel_number": 1, "name": "Cia"}]
+    assert table["s1"] == [{"channel_number": 1, "name": "Cia", "persons": ["cia"]}]
 
 
 def test_a_song_with_no_one_on_a_mic_has_no_entry_so_every_strip_keeps_its_default_name():
@@ -348,7 +348,7 @@ def test_a_singer_without_an_accepted_mic_gets_no_name_instead_of_a_guess():
 def test_ignored_people_are_never_named():
     songs = _songs(["anna", "x"])
     table = _live(songs, assignments={"anna": "m1", "x": "m2"}, ignored={"x"})
-    assert table["s0"] == [{"channel_number": 1, "name": "Anna"}]
+    assert table["s0"] == [{"channel_number": 1, "name": "Anna", "persons": ["anna"]}]
 
 
 def test_a_pin_wins_over_the_accepted_mic_and_a_role_mic_over_both():
@@ -372,19 +372,20 @@ def test_a_pin_wins_over_the_accepted_mic_and_a_role_mic_over_both():
 def test_a_pianist_who_never_sings_is_not_named_so_the_piano_mic_keeps_its_default():
     songs = _songs(["anna"], roles={0: {"Pianist": ["cia"]}})
     table = _live(songs, role_mics={"Pianist": "piano"}, assignments={"anna": "m1"})
-    assert table["s0"] == [{"channel_number": 1, "name": "Anna"}]
+    assert table["s0"] == [{"channel_number": 1, "name": "Anna", "persons": ["anna"]}]
 
 
 def test_a_soloist_who_also_plays_is_named_on_the_role_mic():
     songs = _songs(["anna"], roles={0: {"Pianist": ["anna"]}})
     table = _live(songs, role_mics={"Pianist": "piano"}, assignments={"anna": "m1"})
-    assert table["s0"] == [{"channel_number": 9, "name": "Anna"}]
+    assert table["s0"] == [{"channel_number": 9, "name": "Anna", "persons": ["anna"]}]
 
 
 def test_two_people_on_one_mic_in_one_song_are_both_shown():
     songs = _songs(["anna", "bo"])
     table = _live(songs, pins={"anna": "m1", "bo": "m1"})
-    assert table["s0"] == [{"channel_number": 1, "name": "Anna / Bo"}]
+    # both people are named, and both keys are reported so a preset is withheld (not exactly one)
+    assert table["s0"] == [{"channel_number": 1, "name": "Anna / Bo", "persons": ["anna", "bo"]}]
 
 
 def test_a_mic_that_is_no_longer_a_channel_of_the_list_is_dropped():

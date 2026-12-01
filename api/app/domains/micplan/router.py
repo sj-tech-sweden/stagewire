@@ -16,7 +16,12 @@ from app.domains.auth.deps import get_current_user
 from app.domains.micplan import service
 from app.domains.micplan.models import MicPlan
 from app.domains.micplan.parsing import person_key
-from app.domains.micplan.schemas import FetchQueued, MicPlanConfigUpdate, ProposalDecision
+from app.domains.micplan.schemas import (
+    CaptureRequest,
+    FetchQueued,
+    MicPlanConfigUpdate,
+    ProposalDecision,
+)
 from app.domains.sync.models import SyncUtility
 from app.domains.sync.ws import manager, publish_utility_event
 
@@ -56,10 +61,12 @@ async def _push_watches(db: AsyncSession, *utility_ids: UUID | None) -> None:
 
 
 async def _push_live(db: AsyncSession, *utility_ids: UUID | None) -> None:
-    """Send Link the current live-name tables (it caches them and works offline from them)."""
+    """Send Link the current live-name and preset tables (it caches them and works offline)."""
     for utility_id in {u for u in utility_ids if u is not None}:
         for payload in await service.live_payloads(db, utility_id):
             await _send(utility_id, "ontime.live", payload)
+        for payload in await service.presets_payloads(db, utility_id):
+            await _send(utility_id, "ontime.presets", payload)
 
 
 @router.get("")
@@ -122,6 +129,7 @@ async def put_config(
         # Stored as keys so matching never depends on how a name was typed.
         "ignored": sorted({person_key(n) for n in payload.ignored if person_key(n)}),
         "live_names": payload.live_names,
+        "presets": payload.presets.model_dump(),
     }
     # The stored rundown was parsed with the old field names, so a change of those (or of the
     # utility / rundown) invalidates it: clear it and refetch rather than trust stale keys.
@@ -187,6 +195,60 @@ async def fetch_rundown(
     await db.refresh(row)
     await service.publish_changed(row)
     return FetchQueued(request_id=request["request_id"], utility_connected=connected)
+
+
+@router.post("/presets/capture", status_code=status.HTTP_202_ACCEPTED)
+async def capture_preset(
+    job_id: UUID,
+    list_id: UUID,
+    payload: CaptureRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Ask Link to **read** a channel's settings from the console and store them.
+
+    A person's preset is read from the mic they are on; a baseline from the mic itself. Link
+    answers with ``preset.captured``; nothing is written to the console by a capture.
+    """
+    row = await _row(db, job_id, list_id)
+    if row.utility_id is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Choose a Link utility first")
+    channels = await service.load_channels(db, job_id, list_id)
+    request = service.capture_request(
+        row, channels, payload.kind, payload.key, str(payload.channel_id)
+    )
+    await db.commit()
+    await db.refresh(row)
+    await _send(row.utility_id, "preset.capture", request)
+    await service.publish_changed(row)
+    return await _state(db, row)
+
+
+@router.delete("/presets/people/{key}")
+async def delete_person_preset(
+    job_id: UUID, list_id: UUID, key: str, db: AsyncSession = Depends(get_db)
+) -> dict:
+    row = await _row(db, job_id, list_id)
+    if not service.delete_preset(row, "person", service.person_key(key)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No preset for that person")
+    await db.commit()
+    await db.refresh(row)
+    await _push_live(db, row.utility_id)
+    await service.publish_changed(row)
+    return await _state(db, row)
+
+
+@router.delete("/presets/baselines/{channel_id}")
+async def delete_baseline(
+    job_id: UUID, list_id: UUID, channel_id: UUID, db: AsyncSession = Depends(get_db)
+) -> dict:
+    row = await _row(db, job_id, list_id)
+    if not service.delete_preset(row, "baseline", str(channel_id)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No baseline for that mic")
+    await db.commit()
+    await db.refresh(row)
+    await _push_live(db, row.utility_id)
+    await service.publish_changed(row)
+    return await _state(db, row)
 
 
 @router.post("/suggest")
