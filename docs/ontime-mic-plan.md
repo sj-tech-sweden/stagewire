@@ -173,11 +173,7 @@ Buses / Patch / Console. It shows the **accepted** plan of the channel list sele
   mic* in that song; a song with no solo mic says so, so the list stays complete.
 - **By mic**: one card per mic that carries someone, with each person and the songs they sing on it.
 
-The running song is marked **Now** (green) and the next **Next** (amber). A small floating control
-(bottom right, always visible, song view only) has a **Follow** toggle and a round **jump to now**
-button. The jump button shows only while the running song is out of view, and never while Follow is on;
-Follow keeps the running song in view as the show moves on. Without Follow the view scrolls to the running
-song once when opened and never by itself afterwards. View and Follow are remembered per device. It is mobile-first: one column of cards on a phone, a responsive grid on a
+The running song is marked **Now** (green) and the next **Next** (amber). A **Follow** switch sits at the top next to the view toggle (a setting, set once, not always on screen). A small round **jump to now** button floats at the bottom right, always reachable while scrolling, but shows only while the running song is out of view and Follow is off. Follow keeps the running song in view as the show moves on. Without Follow the view scrolls to the running song once when opened and never by itself afterwards. View and Follow are remembered per device. It is mobile-first: one column of cards on a phone, a responsive grid on a
 tablet or laptop, 16px+ text and 44px+ tap targets, no sideways scrolling.
 
 Data: `GET /jobs/{job_id}/mic-plan?token=...` (`micplan.service.crew_plan`), built from the same

@@ -39,15 +39,29 @@
             ]"
           />
         </div>
+        <!-- Follow lives up here, out of the way: it is a setting, set once, not a control to reach
+             while scrolling. Only the song view has a running song to follow. -->
+        <div
+          v-if="view === 'song'"
+          class="col-auto"
+        >
+          <q-toggle
+            v-model="follow"
+            dark
+            color="positive"
+            class="crew-follow"
+            :label="t('workspace.share.micPlanFollow')"
+            data-testid="crew-micplan-follow"
+          />
+        </div>
       </div>
 
-      <!-- Always-visible controls, song view only. Teleported to <body>: the tab panels around this
-           clip their overflow and may be mid-transition, either of which would break a fixed or
-           sticky element inside them. "Follow" keeps the running song in view by itself (and then the
-           jump button is pointless, so it hides); without it, the jump button shows only while the
-           running song is out of view. -->
+      <!-- The jump button floats (always reachable while scrolling) but only while it is useful: the
+           running song is out of view and Follow is off. Song view only. Teleported to <body>: the tab
+           panels around this clip their overflow and may be mid-transition, either of which would break
+           a fixed element inside them. -->
       <Teleport
-        v-if="view === 'song'"
+        v-if="view === 'song' && nowSong && !follow && !nowInView"
         to="body"
       >
         <div
@@ -55,25 +69,14 @@
           data-testid="crew-micplan-float"
         >
           <q-btn
-            v-if="nowSong && !follow && !nowInView"
             round
             unelevated
             color="positive"
             icon="my_location"
             size="lg"
-            class="crew-jump"
             :aria-label="t('workspace.share.micPlanJump', { title: nowSong.title })"
             data-testid="crew-micplan-jump"
             @click="jumpToNow"
-          />
-          <q-toggle
-            v-model="follow"
-            dark
-            color="positive"
-            size="lg"
-            class="crew-follow"
-            :label="t('workspace.share.micPlanFollow')"
-            data-testid="crew-micplan-follow"
           />
         </div>
       </Teleport>
@@ -342,7 +345,7 @@ onBeforeUnmount(() => observer?.disconnect());
   gap: 10px;
   align-items: start;
   /* room under the last card for the floating jump/follow control */
-  padding-bottom: 88px;
+  padding-bottom: 80px;
 }
 .crew-card {
   border-color: rgba(255, 255, 255, 0.16);
@@ -364,6 +367,9 @@ onBeforeUnmount(() => observer?.disconnect());
 }
 .crew-toggle :deep(.q-btn) {
   padding: 0 20px;
+}
+.crew-follow {
+  min-height: 48px;
 }
 .crew-pos {
   min-width: 2ch;
@@ -426,20 +432,9 @@ onBeforeUnmount(() => observer?.disconnect());
 /* Not scoped: the control is teleported to <body>. Bottom-right, clear of the phone's home bar. */
 .crew-float {
   position: fixed;
-  right: 12px;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   z-index: 1000;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 8px 4px 12px;
-  color: #fff;
-  background: rgba(30, 30, 30, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 32px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
-}
-.crew-float .crew-follow {
-  min-height: 48px;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
 }
 </style>

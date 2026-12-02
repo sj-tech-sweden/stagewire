@@ -1155,7 +1155,7 @@ test('the crew mic plan has an always-visible jump-to-now button and a follow to
         return mid > 0 && mid < window.innerHeight;
       });
 
-    // in the right place: no jump button, but the follow toggle is always there
+    // in the right place: no jump button; Follow is a setting at the top, not part of the floating control
     await expect(crew.getByTestId('crew-micplan-song-s1')).toHaveAttribute('data-state', 'now');
     await expect(jump).toHaveCount(0);
     await expect(follow).toBeVisible();
@@ -1164,6 +1164,7 @@ test('the crew mic plan has an always-visible jump-to-now button and a follow to
     link.nowPlaying('s3');
     await expect(crew.getByTestId('crew-micplan-song-s3')).toHaveAttribute('data-state', 'now');
     await expect(jump).toBeVisible();
+    await expect(crew.getByTestId('crew-micplan-float').getByTestId('crew-micplan-follow')).toHaveCount(0);
     // (the banner above may change height and nudge scrollY; what matters is that s3 was not scrolled to)
     expect(await onScreen('s3')).toBe(false);
     // and it stays visible while scrolling around (it is not part of the page)
@@ -1195,9 +1196,10 @@ test('the crew mic plan has an always-visible jump-to-now button and a follow to
     link.nowPlaying('s3');
     await expect(crew.getByTestId('crew-micplan-song-s3')).toHaveAttribute('data-state', 'now');
     expect(await onScreen('s3')).toBe(false);
-    // the by-mic view has no cue list to jump in, so the controls are not shown there
+    // the by-mic view has no cue list to follow or jump in, so neither is shown there
     await crew.getByTestId('crew-micplan-view-mic').click();
     await expect(crew.getByTestId('crew-micplan-float')).toHaveCount(0);
+    await expect(crew.getByTestId('crew-micplan-follow')).toHaveCount(0);
     await crew.context().close();
   } finally {
     link.close();
