@@ -1031,6 +1031,251 @@ test('the crew link shows the next mic switch and follows the running song live'
 });
 
 
+test('the crew link has the whole mic plan under Sound: by song and by mic, live-marked, any screen size', async ({
+  page,
+  browser,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    const share = await request.post(`${API_BASE}/api/v1/jobs/${jobId}/share`, { headers });
+    const { token } = await share.json();
+
+    const crew = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();
+    await crew.goto(`/jobs/${jobId}/view?token=${token}`);
+    await crew.getByTestId('share-tab-sound').click();
+    await crew.getByTestId('crew-sound-tab-micplan').click();
+    // a suggestion nobody accepted is not the plan
+    await expect(crew.getByTestId('crew-micplan-empty')).toBeVisible();
+
+    // accepting publishes it; the open crew view picks it up without a reload
+    await page.getByTestId('micplan-suggest').click();
+    await page.getByTestId('micplan-accept').click();
+    await expect(page.getByTestId('micplan-write-status')).toContainText('Done');
+    const songs = crew.getByTestId('crew-micplan-songs');
+    await expect(songs).toBeVisible();
+    await expect(songs.locator('[data-testid^="crew-micplan-song-"]')).toHaveCount(3);
+    // the cue list: only who is on which mic in that song
+    const one = crew.getByTestId('crew-micplan-song-s1');
+    await expect(one).toContainText('Song One');
+    await expect(one).toContainText('Anna');
+    await expect(one).toContainText('Bo');
+    await expect(one).not.toContainText('Cia');
+    await expect(crew.getByTestId('crew-micplan-song-s3')).toContainText('Dan');
+
+    // the running song is marked, the next one too, and a jump button names the running song
+    link.nowPlaying('s1');
+    await expect(one).toHaveAttribute('data-state', 'now');
+    await expect(crew.getByTestId('crew-micplan-song-s2')).toHaveAttribute('data-state', 'next');
+    link.nowPlaying('s2');
+    await expect(crew.getByTestId('crew-micplan-song-s2')).toHaveAttribute('data-state', 'now');
+    await expect(one).toHaveAttribute('data-state', 'idle');
+
+    // by mic: who has each mic, with the songs they sing on it, the running one marked
+    await crew.getByTestId('crew-micplan-view-mic').click();
+    const mics = crew.getByTestId('crew-micplan-mics');
+    await expect(mics.locator('[data-testid^="crew-micplan-mic-"][data-testid$="-person"]').first()).toBeVisible();
+    await expect(mics).toContainText('Anna');
+    await expect(mics).toContainText('Cia');
+    await expect(mics.locator('[data-state="now"]').first()).toContainText('Song Two');
+
+    // a phone: nothing scrolls sideways, tap targets are big
+    const sideways = () =>
+      crew.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+    expect(await sideways()).toBe(false);
+    const toggle = (await crew.getByTestId('crew-micplan-view-song').boundingBox())!;
+    expect(toggle.height).toBeGreaterThanOrEqual(44);
+    // the choice of view is remembered on this device
+    await crew.reload();
+    await crew.getByTestId('share-tab-sound').click();
+    await crew.getByTestId('crew-sound-tab-micplan').click();
+    await expect(crew.getByTestId('crew-micplan-mics')).toBeVisible();
+
+    // a tablet: the cards use the width (several columns) and still nothing scrolls sideways
+    await crew.getByTestId('crew-micplan-view-song').click();
+    await crew.setViewportSize({ width: 1024, height: 768 });
+    const tops = await crew
+      .locator('[data-testid^="crew-micplan-song-"]')
+      .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBeLessThan(tops.length); // at least two cards share a row
+    expect(await sideways()).toBe(false);
+    await crew.context().close();
+  } finally {
+    link.close();
+  }
+});
+
+
+test('the crew mic plan has an always-visible jump-to-now button and a follow toggle', async ({
+  page,
+  browser,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    await page.getByTestId('micplan-suggest').click();
+    await page.getByTestId('micplan-accept').click();
+    await expect(page.getByTestId('micplan-write-status')).toContainText('Done');
+    link.nowPlaying('s1');
+    await expect(page.getByTestId('micplan-live')).toContainText('Now playing: Song One');
+    const share = await request.post(`${API_BASE}/api/v1/jobs/${jobId}/share`, { headers });
+    const { token } = await share.json();
+
+    // a short phone screen, so the cards do not all fit and the running song can be out of view
+    const crew = await (await browser.newContext({ viewport: { width: 390, height: 420 } })).newPage();
+    await crew.goto(`/jobs/${jobId}/view?token=${token}`);
+    await crew.getByTestId('share-tab-sound').click();
+    await crew.getByTestId('crew-sound-tab-micplan').click();
+    const jump = crew.getByTestId('crew-micplan-jump');
+    const follow = crew.getByTestId('crew-micplan-follow');
+    const onScreen = (id: string) =>
+      crew.getByTestId(`crew-micplan-song-${id}`).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const mid = (r.top + r.bottom) / 2;
+        return mid > 0 && mid < window.innerHeight;
+      });
+
+    // in the right place: no jump button; Follow is a setting at the top, not part of the floating control
+    await expect(crew.getByTestId('crew-micplan-song-s1')).toHaveAttribute('data-state', 'now');
+    await expect(jump).toHaveCount(0);
+    await expect(follow).toBeVisible();
+
+    // the show moves on out of sight: the page does not move by itself, the jump button appears
+    link.nowPlaying('s3');
+    await expect(crew.getByTestId('crew-micplan-song-s3')).toHaveAttribute('data-state', 'now');
+    await expect(jump).toBeVisible();
+    await expect(crew.getByTestId('crew-micplan-float').getByTestId('crew-micplan-follow')).toHaveCount(0);
+    // (the banner above may change height and nudge scrollY; what matters is that s3 was not scrolled to)
+    expect(await onScreen('s3')).toBe(false);
+    // and it stays visible while scrolling around (it is not part of the page)
+    await crew.evaluate(() => window.scrollTo(0, 40));
+    await expect(jump).toBeVisible();
+    // tapping it brings the song into view, and the button goes away again
+    await jump.click();
+    await expect.poll(() => onScreen('s3')).toBe(true);
+    await expect(jump).toHaveCount(0);
+    // scroll away again: it comes back
+    await crew.evaluate(() => window.scrollTo(0, 0));
+    await expect(jump).toBeVisible();
+
+    // follow on: the song is brought into view at once and the jump button is not needed
+    await follow.click();
+    await expect.poll(() => onScreen('s3')).toBe(true);
+    await expect(jump).toHaveCount(0);
+    // the show moves back: the page follows it, the jump button stays hidden
+    link.nowPlaying('s1');
+    await expect.poll(() => onScreen('s1')).toBe(true);
+    await expect(jump).toHaveCount(0);
+    // the choice is remembered on this device
+    await crew.reload();
+    await crew.getByTestId('share-tab-sound').click();
+    await crew.getByTestId('crew-sound-tab-micplan').click();
+    await expect(crew.getByTestId('crew-micplan-follow').locator('[aria-checked="true"], .q-toggle__inner--truthy')).toHaveCount(1);
+    // follow off again: moving on does not move the page
+    await crew.getByTestId('crew-micplan-follow').click();
+    link.nowPlaying('s3');
+    await expect(crew.getByTestId('crew-micplan-song-s3')).toHaveAttribute('data-state', 'now');
+    expect(await onScreen('s3')).toBe(false);
+    // the by-mic view has no cue list to follow or jump in, so neither is shown there
+    await crew.getByTestId('crew-micplan-view-mic').click();
+    await expect(crew.getByTestId('crew-micplan-float')).toHaveCount(0);
+    await expect(crew.getByTestId('crew-micplan-follow')).toHaveCount(0);
+    await crew.context().close();
+  } finally {
+    link.close();
+  }
+});
+
+
+test('the crew mic plan says who sits at an instrument mic and that they only play', async ({
+  page,
+  browser,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId } = await seed(request, headers);
+  const share = await request.post(`${API_BASE}/api/v1/jobs/${jobId}/share`, { headers });
+  const { token } = await share.json();
+  const songs = [
+    {
+      event_id: 'p1',
+      title: 'Piano Song',
+      cue: '',
+      mics: [
+        { number: 1, label: 'Mic 1', name: 'Anna', plays_only: false },
+        { number: 9, label: 'Piano', name: 'Julia', plays_only: true },
+      ],
+    },
+    {
+      event_id: 'p2',
+      title: 'Second Song',
+      cue: '',
+      mics: [{ number: 9, label: 'Piano', name: 'Julia', plays_only: false }],
+    },
+  ];
+  const crew = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();
+  // The fake Link in these specs has no roles; the API shape is pinned by the API tests, so the
+  // crew view is given a plan with an instrument mic directly.
+  await crew.route('**/mic-plan?*', (route) =>
+    route.fulfill({
+      json: {
+        lists: [
+          {
+            list_id: listId,
+            list_name: 'FOH',
+            mics: [
+              { number: 1, label: 'Mic 1' },
+              { number: 9, label: 'Piano' },
+            ],
+            songs,
+          },
+        ],
+      },
+    }),
+  );
+  await crew.goto(`/jobs/${jobId}/view?token=${token}`);
+  await crew.getByTestId('share-tab-sound').click();
+  await crew.getByTestId('crew-sound-tab-micplan').click();
+  // song view: Julia is at the piano in both songs; only in the first does she not sing
+  const first = crew.getByTestId('crew-micplan-song-p1');
+  await expect(first).toContainText('Julia');
+  await expect(first.getByTestId('crew-micplan-plays-only')).toHaveCount(1);
+  await expect(crew.getByTestId('crew-micplan-song-p2')).toContainText('Julia');
+  await expect(crew.getByTestId('crew-micplan-song-p2').getByTestId('crew-micplan-plays-only')).toHaveCount(0);
+  await expect(first.locator('[data-testid^="crew-micplan-row-"]', { hasText: 'Anna' })).not.toContainText(
+    'Plays only',
+  );
+  // mic view: she is two lines on the piano mic, so the note is true for every song under it
+  await crew.getByTestId('crew-micplan-view-mic').click();
+  const piano = crew.getByTestId('crew-micplan-mic-9');
+  await expect(piano).toContainText('Julia');
+  await expect(piano.getByTestId('crew-micplan-plays-only')).toHaveCount(1);
+  await expect(piano.locator('[data-testid="crew-micplan-mic-9-person"]')).toHaveCount(2);
+  await crew.context().close();
+});
+
+
 test('the mic changes go to their own Ontime field while Ljud keeps the full lineup', async ({
   page,
   request,

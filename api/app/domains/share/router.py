@@ -195,6 +195,25 @@ async def mic_switch(
     return {"lists": await micplan_service.crew_switches(db, job_id)}
 
 
+@router.get("/mic-plan")
+async def mic_plan(
+    job_id: UUID,
+    token: str = Query(..., description="Share token from POST /jobs/{job_id}/share"),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The accepted mic plan (who is on which mic, per song) for the crew's Mic plan tab.
+
+    Read-only and token-scoped like ``/mic-switch``. The job socket reaches crew too and only ever
+    announces ``micplan.upsert`` (ids), so the crew view re-reads this endpoint when it hears that.
+    """
+    _verify_view_token(token, job_id)
+    if await db.get(ProductionJob, job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    from app.domains.micplan import service as micplan_service
+
+    return {"lists": await micplan_service.crew_plan(db, job_id)}
+
+
 def _authorize_asset_binding(token: str, job_id: UUID) -> None:
     try:
         claims = verify_share_token(token)

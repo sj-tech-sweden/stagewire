@@ -36,6 +36,11 @@
           data-testid="crew-sound-tab-inputs"
         />
         <q-tab
+          name="micplan"
+          :label="t('workspace.share.micPlan')"
+          data-testid="crew-sound-tab-micplan"
+        />
+        <q-tab
           name="buses"
           :label="t('workspace.share.buses')"
           data-testid="crew-sound-tab-buses"
@@ -100,6 +105,15 @@
           </q-item-section>
         </q-item>
       </q-list>
+
+      <!-- The accepted mic plan of the selected channel list (read-only), live-marked. -->
+      <CrewMicPlan
+        v-else-if="soundTab === 'micplan'"
+        :plan="listMicPlan"
+        :loaded="micPlanLoaded"
+        :now="listSwitch?.now?.event_id || null"
+        :next="listSwitch?.next?.event_id || null"
+      />
 
       <q-list
         v-else-if="soundTab === 'buses'"
@@ -370,6 +384,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import CrewMicPlan from '@/components/CrewMicPlan.vue';
 import { crewBusRows, crewConsole, crewInputRows, crewSocketRows, crewUniverses, crewVideo } from '@/utils/crewSheets';
 
 const props = defineProps({
@@ -377,6 +392,10 @@ const props = defineProps({
   section: { type: String, required: true },
   // the crew-sheets payload ({sound, lights, video})
   sheets: { type: Object, default: () => ({}) },
+  // GET /mic-plan lists (the accepted plans) and GET /mic-switch lists (which song is running/next)
+  micPlan: { type: Array, default: () => [] },
+  micPlanLoaded: { type: Boolean, default: true },
+  micSwitch: { type: Array, default: () => [] },
 });
 const { t } = useI18n();
 
@@ -384,6 +403,13 @@ const sound = computed(() => props.sheets.sound || []);
 const listIdx = ref(0);
 const entry = computed(() => sound.value[listIdx.value] || sound.value[0] || null);
 const soundTab = ref('inputs');
+// The mic plan and the running song of the channel list the selector shows (they share the list id).
+const listMicPlan = computed(
+  () => props.micPlan.find((p) => p.list_id === entry.value?.list?.id) || null,
+);
+const listSwitch = computed(
+  () => props.micSwitch.find((p) => p.list_id === entry.value?.list?.id) || null,
+);
 const inputRows = computed(() => crewInputRows(entry.value));
 const busRows = computed(() => crewBusRows(entry.value, { out: t('console.outWord') }));
 const socketRows = computed(() => crewSocketRows(entry.value));

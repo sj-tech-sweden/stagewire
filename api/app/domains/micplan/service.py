@@ -31,7 +31,12 @@ from app.domains.graph import readers as graph_readers
 from app.domains.graph.ids import public_id
 from app.domains.graph.models import GraphDevice
 from app.domains.micplan import ontime_block
-from app.domains.micplan.live import format_changes, live_songs, next_switch, song_changes
+from app.domains.micplan.live import (
+    format_changes,
+    live_tables,
+    next_switch,
+    song_changes,
+)
 from app.domains.micplan.models import MicPlan
 from app.domains.micplan.parsing import (
     ParsedRundown,
@@ -298,7 +303,7 @@ def build_proposal(
     # ``row.accepted`` which still holds the old plan.
     changes_text: dict[str, str] = {}
     if changes_key:
-        table = live_songs(
+        table, own, _plays_only = live_tables(
             parsed.songs,
             pins=pins,
             role_mics=role_mics,
@@ -307,8 +312,13 @@ def build_proposal(
             display=display,
             number_of={c.id: c.number for c in channels},
         )
+        # People on their own mic (pinned, or a role like the piano) are not mic changes: they keep
+        # their mic, so the Mikbyten field leaves them out. They stay in the Ljud block and table.
         per_song = song_changes(
-            [s.event_id for s in parsed.songs], table, {c.number: c.label for c in channels}
+            [s.event_id for s in parsed.songs],
+            table,
+            {c.number: c.label for c in channels},
+            own,
         )
         changes_text = {sid: format_changes(items) for sid, items in per_song.items()}
     songs_preview, ontime_writes = [], []
@@ -1409,7 +1419,12 @@ def _presets_view(row: MicPlan, channels: list[ChannelInfo], utility_caps: dict)
 # --- live names ----------------------------------------------------------------------------
 
 
-def live_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:
+def live_payload(
+    row: MicPlan,
+    channels: list[ChannelInfo],
+    own_out: dict[str, set[int]] | None = None,
+    plays_only_out: dict[str, set[int]] | None = None,
+) -> dict[str, Any]:
     """The table Link follows while Ontime plays: per song, who is on which channel number.
 
     Built from the *accepted* assignment only (never the pending proposal), so a suggestion nobody
@@ -1436,13 +1451,9 @@ def live_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:
     songs = parsed_from_snapshot(snapshot).songs
     was_accepted = bool((row.accepted or {}).get("at"))
     enabled = was_accepted
-    return {
-        "job_id": str(row.job_id),
-        "list_id": str(row.list_id),
-        "enabled": enabled,
-        "names": bool(config.get("live_names")),
-        "rundown_id": snapshot.get("rundown_id") or row.rundown_id,
-        "songs": live_songs(
+    table: dict[str, list[dict[str, Any]]] = {}
+    if enabled:
+        table, own, plays_only = live_tables(
             songs,
             pins=pins,
             role_mics=role_mics,
@@ -1451,8 +1462,18 @@ def live_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:
             display=snapshot.get("display") or {},
             number_of={c.id: c.number for c in channels},
         )
-        if enabled
-        else {},
+        if own_out is not None:
+            # For the crew's change lists only; never part of what Link receives.
+            own_out.update(own)
+        if plays_only_out is not None:
+            plays_only_out.update(plays_only)
+    return {
+        "job_id": str(row.job_id),
+        "list_id": str(row.list_id),
+        "enabled": enabled,
+        "names": bool(config.get("live_names")),
+        "rundown_id": snapshot.get("rundown_id") or row.rundown_id,
+        "songs": table,
     }
 
 
@@ -1465,6 +1486,68 @@ async def live_payloads(db: AsyncSession, utility_id: UUID) -> list[dict[str, An
             out.append(live_payload(row, await load_channels(db, row.job_id, row.list_id)))
         except HTTPException:
             continue  # the list was deleted; there is nothing to name
+    return out
+
+
+async def crew_plan(db: AsyncSession, job_id: UUID) -> list[dict[str, Any]]:
+    """The accepted mic plan of every plan of a job, for the crew's read-only Mic plan tab.
+
+    Unlike ``crew_switches`` (only the running and next song) this is the **whole show**: every song
+    in running order with who is on which mic. That is deliberate: it is what the crew reads to know
+    their mics, and the crew link is for them. What it still never carries: suggestions nobody
+    accepted, presets, Ontime connection details or which utility is bound. ``mics`` lists the mics
+    that carry someone in at least one song (idle spares would only be noise); ``songs`` lists every
+    playable song, also those with no solo mic, so the cue list stays complete and a running song
+    can always be found in it. Which song is running comes from ``crew_switches``, which already
+    serves it.
+
+    Built from the same ``live_payload`` table Link follows, so what the crew reads is exactly what
+    the console shows, including two singers sharing one mic in one song (joined with " / ").
+    """
+    rows = (await db.scalars(select(MicPlan).where(MicPlan.job_id == job_id))).all()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            channels = await load_channels(db, row.job_id, row.list_id)
+        except HTTPException:
+            continue
+        plays_only: dict[str, set[int]] = {}
+        payload = live_payload(row, channels, plays_only_out=plays_only)
+        if not payload["enabled"]:
+            continue  # only an accepted plan is the plan; a suggestion is nobody's mic
+        label_of = {c.number: c.label for c in channels}
+        table = payload["songs"]
+        songs = parsed_from_snapshot(row.snapshot or {}).songs
+        used = sorted({e["channel_number"] for entries in table.values() for e in entries})
+        container = await audio_native.find_node(db, audio_native.LIST, row.list_id, row.job_id)
+        out.append(
+            {
+                "list_id": str(row.list_id),
+                "list_name": container.name if container is not None else "",
+                "mics": [{"number": n, "label": label_of.get(n, f"Mic {n}")} for n in used],
+                "songs": [
+                    {
+                        "event_id": song.event_id,
+                        "title": song.title,
+                        "cue": song.cue,
+                        "mics": [
+                            {
+                                "number": e["channel_number"],
+                                "label": label_of.get(
+                                    e["channel_number"], f"Mic {e['channel_number']}"
+                                ),
+                                "name": e["name"],
+                                # sits there but does not sing (a pianist): the crew plan says so
+                                "plays_only": e["channel_number"]
+                                in plays_only.get(song.event_id, set()),
+                            }
+                            for e in table.get(song.event_id, [])
+                        ],
+                    }
+                    for song in songs
+                ],
+            }
+        )
     return out
 
 
@@ -1482,7 +1565,8 @@ async def crew_switches(db: AsyncSession, job_id: UUID) -> list[dict[str, Any]]:
             channels = await load_channels(db, row.job_id, row.list_id)
         except HTTPException:
             continue
-        payload = live_payload(row, channels)
+        own: dict[str, set[int]] = {}
+        payload = live_payload(row, channels, own)
         if not payload["enabled"]:
             continue
         songs = (row.snapshot or {}).get("songs") or []
@@ -1492,6 +1576,7 @@ async def crew_switches(db: AsyncSession, job_id: UUID) -> list[dict[str, Any]]:
             payload["songs"],
             (row.live or {}).get("event_id"),
             {c.number: c.label for c in channels},
+            own,
         )
         container = await audio_native.find_node(db, audio_native.LIST, row.list_id, row.job_id)
         out.append(

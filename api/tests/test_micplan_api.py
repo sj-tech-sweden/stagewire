@@ -513,6 +513,30 @@ async def test_pianists_who_never_sing_are_still_the_performers_of_the_piano_mic
     await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
     attrs = (await _device(client, job_id, piano))["attributes"]
     assert attrs["performer_name"] == "Julia, Cissi"
+
+    # The console and the crew both learn who sits at the piano, singing or not. Mic 3 is the piano.
+    async with db_mod.SessionLocal() as db:
+        (live,) = await service.live_payloads(db, UUID(utility["id"]))
+    assert {e["channel_number"]: e["name"] for e in live["songs"]["s1"]}[3] == "Julia"
+    assert [
+        e["name"] for e in live["songs"]["s3"] if e["channel_number"] == 3
+    ] == []  # hidden Ghost
+    token = await _share_token(client, job_id)
+    plan = (await _crew_plan(job_id, token)).json()["lists"][0]
+    one = next(sg for sg in plan["songs"] if sg["event_id"] == "s1")
+    piano_row = next(m for m in one["mics"] if m["label"] == "Mic 3")
+    anna_row = next(m for m in one["mics"] if m["name"] == "Anna")
+    assert piano_row["name"] == "Julia" and piano_row["plays_only"] is True
+    assert anna_row["plays_only"] is False
+    # and nobody has to hand the piano mic over, so it is never in the next-switch card
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_now(
+            db, UUID(utility["id"]), {"job_id": job_id, "list_id": list_id, "event_id": "s1"}
+        )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+        res = await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
+    (entry,) = res.json()["lists"]
+    assert all(c["label"] != "Mic 3" for c in entry["changes"])
     assert attrs["mic_plan_names"] == ["Julia", "Cissi"]
 
 
@@ -1267,6 +1291,58 @@ async def test_the_crew_mic_switch_needs_a_share_token_for_that_job(client, sent
             assert res.status_code == 401
 
 
+# --- crew link: the whole accepted plan (read-only Mic plan tab) ---------------------------
+
+
+async def _crew_plan(job_id, token):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+        return await crew.get(f"{BASE}/jobs/{job_id}/mic-plan", params={"token": token})
+
+
+async def test_the_crew_link_gets_the_whole_accepted_plan_song_by_song(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    token = await _share_token(client, job_id)
+    res = await _crew_plan(job_id, token)
+    assert res.status_code == 200, res.text
+    (entry,) = res.json()["lists"]
+    assert entry["list_id"] == list_id
+    # every song, in running order, with who is on which mic (unlike /mic-switch: not just now+next)
+    assert [s["title"] for s in entry["songs"]] == ["One", "Two", "Three"]
+    by_song = {s["title"]: {m["label"]: m["name"] for m in s["mics"]} for s in entry["songs"]}
+    assert sorted(by_song["One"].values()) == ["Anna", "Bo"]
+    assert sorted(by_song["Two"].values()) == ["Bo", "Cia"]
+    assert list(by_song["Three"].values()) == ["Dan"]
+    # the mics that carry someone, numbered, for the by-mic view
+    assert [m["number"] for m in entry["mics"]] == sorted(m["number"] for m in entry["mics"])
+    used = {m["number"] for s in entry["songs"] for m in s["mics"]}
+    assert {m["number"] for m in entry["mics"]} == used
+    # what must never reach the crew: presets, the bound utility, Ontime details
+    for secret in ("preset", "utility", "token", "rundown_id", "baseline"):
+        assert secret not in res.text.lower()
+
+
+async def test_the_crew_plan_is_only_the_accepted_plan_and_needs_a_token_for_that_job(client, sent):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    token = await _share_token(client, job_id)
+    assert (await _crew_plan(job_id, token)).json()["lists"] == []  # a suggestion is nobody's mic
+    proposal = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+    assert len((await _crew_plan(job_id, token)).json()["lists"]) == 1
+    # still shown with console renaming switched off: it is the plan, not Link's table
+    await _configure(client, job_id, list_id, utility["id"], live_names=False)
+    assert len((await _crew_plan(job_id, token)).json()["lists"]) == 1
+
+    other_job = (await client.post(f"{BASE}/jobs", json={"title": "Other"})).json()["id"]
+    wrong = await _share_token(client, other_job)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+        assert (await crew.get(f"{BASE}/jobs/{job_id}/mic-plan")).status_code == 422
+        for bad in ("garbage", wrong):
+            res = await crew.get(f"{BASE}/jobs/{job_id}/mic-plan", params={"token": bad})
+            assert res.status_code == 401
+
+
 async def test_the_crew_mic_switch_needs_an_accepted_plan_but_not_console_renaming(client, sent):
     job_id, list_id, ids, utility = await _setup(client)
     await _configure(client, job_id, list_id, utility["id"])
@@ -1340,6 +1416,56 @@ async def test_the_proposal_writes_changes_versus_the_previous_song_to_their_own
     # the review shows what each song's changes field will say
     song_one = next(s for s in proposal["songs"] if s["event_id"] == "s1")
     assert song_one["changes_after"] == first
+
+
+async def test_people_on_their_own_mic_are_active_but_never_listed_as_mic_changes(client, sent):
+    # Pelle has a mic of his own (a hand-typed name on channel 3, a pin). He is an active mic in his
+    # songs everywhere, but nobody has to hand him a mic, so he is left out of the change lists.
+    job_id, list_id, ids, utility = await _setup(client, mics=3, tick=3)
+    await _patch_attrs(client, job_id, {"id": ids[2]}, {"performer_name": "Pelle"})
+    await _hello(utility["id"], 3)
+    await _configure(client, job_id, list_id, utility["id"])
+    events = [
+        _event("s1", "One", solist="Anna, Pelle"),
+        _event("s2", "Two", solist="Bo"),
+        _event("s3", "Three", solist="Pelle, Bo"),
+    ]
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_rundown(
+            db,
+            UUID(utility["id"]),
+            _rundown_payload(job_id, list_id, events, custom_fields=WITH_CHANGES),
+        )
+    proposal = await _proposal(client, job_id, list_id)
+    writes = {(w["event_id"], w["key"]): w["value"] for w in proposal["ontime_writes"]}
+    # Mikbyten (the changes field) never mentions him; Ljud (the full lineup) still does
+    assert not any("Pelle" in v for (_e, k), v in writes.items() if k == "Mikbyten")
+    assert "Pelle:Mic 3" in writes[("s1", "Ljud")] and "Pelle" in writes[("s3", "Ljud")]
+    assert "Anna" in writes[("s1", "Mikbyten")]  # a shared mic is still a change
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+
+    # Link's table is unchanged by this: his mic is still named for his songs
+    async with db_mod.SessionLocal() as db:
+        (live,) = await service.live_payloads(db, UUID(utility["id"]))
+    assert [e["name"] for e in live["songs"]["s3"] if e["channel_number"] == 3] == ["Pelle"]
+
+    # the crew card for song two -> three: nothing hands Pelle a mic, he has his own
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_now(
+            db, UUID(utility["id"]), {"job_id": job_id, "list_id": list_id, "event_id": "s2"}
+        )
+    token = await _share_token(client, job_id)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+        switch = (
+            await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
+        ).json()
+    (entry,) = switch["lists"]
+    assert entry["next"]["title"] == "Three"
+    assert all(c["to"] != "Pelle" for c in entry["changes"])
+    # ...but the crew's Mic plan still shows him on his mic in his songs
+    plan = (await _crew_plan(job_id, token)).json()["lists"][0]
+    song_three = next(s for s in plan["songs"] if s["event_id"] == "s3")
+    assert "Pelle" in [m["name"] for m in song_three["mics"]]
 
 
 async def test_accept_sends_both_fields_to_a_current_link_and_matches_results_by_field(

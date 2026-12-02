@@ -164,6 +164,36 @@ is served only by the authenticated `GET`; clients re-read on the event. Channel
 accept go out as the normal `graph.device.upsert`.
 
 
+## Crew link: the Mic plan tab (read-only)
+
+The crew (share-token) view has a **Mic plan** sub-tab under **Sound** (issue #193), next to Inputs /
+Buses / Patch / Console. It shows the **accepted** plan of the channel list selected there, in two views:
+
+- **By song** (default): the cue list. One card per song in running order with only *who is on which
+  mic* in that song; a song with no solo mic says so, so the list stays complete.
+- **By mic**: one card per mic that carries someone, with each person and the songs they sing on it.
+
+The running song is marked **Now** (green) and the next **Next** (amber). A **Follow** switch sits at the top next to the view toggle (a setting, set once, not always on screen). A small round **jump to now** button floats at the bottom right, always reachable while scrolling, but shows only while the running song is out of view and Follow is off. Follow keeps the running song in view as the show moves on. Without Follow the view scrolls to the running song once when opened and never by itself afterwards. View and Follow are remembered per device. It is mobile-first: one column of cards on a phone, a responsive grid on a
+tablet or laptop, 16px+ text and 44px+ tap targets, no sideways scrolling.
+
+Data: `GET /jobs/{job_id}/mic-plan?token=...` (`micplan.service.crew_plan`), built from the same
+`live_payload` table Link follows, so the crew reads exactly what the console shows. Which song is
+running comes from the existing `/mic-switch`. Both are re-read on `micplan.upsert`, and the plan also
+on channel/list changes (the mic labels are the channels' own). Unlike `/mic-switch` (running + next
+only) this serves the **whole show** to anyone holding the link, by decision: it is what the crew
+needs. It never carries suggestions, presets, Ontime details or the bound utility, and a plan that was
+not accepted yields nothing. It does not depend on "Show who is on each mic live".
+
+### People on their own mic are not mic changes
+
+A person pinned to a mic of their own, or playing a role that has one (the piano), always has that
+mic, so nobody has to hand it to them. Such a mic is left out of the **mic-change lists**: the
+`Mikbyten` field in Ontime and the crew link's "next mic switch" card. A role mic stays at its
+instrument even when a different player sits there song by song, so that is no hand-over either. Everything else is unchanged: they are
+active mics in the plan, in the crew's Mic plan tab (a player who does not sing is marked "plays only"; `Ljud` still lists singers only), and in the table Link follows, so their
+strips are still named and their presets still recalled on the console.
+(`live.live_tables` returns the table and, separately, the set of own mics per song.)
+
 ## Live mic names (local-first)
 
 While Ontime runs a song, Link names each mic after the person on it and puts the channel's own
@@ -181,8 +211,8 @@ Ontime /api/poll ─▶ running song id ─▶ effective names ─▶ Mixing Sta
 - **The table** (`ontime.live`, `micplan/live.py`): `{job_id, list_id, enabled, rundown_id,
   songs: {event_id: [{channel_number, name}]}}`. Built from the *accepted* assignment only, so a
   pending suggestion never renames a strip. Precedence per song mirrors the solver: pin, then role
-  mic (only for a soloist who plays in that song; a pianist who never sings is not named), then the
-  accepted shared mic; two people on one mic show as
+  mic (a soloist who plays takes it; otherwise the listed player who does not sing is still named
+  there, so the console and the crew know who sits at the piano), then the accepted shared mic; two people on one mic show as
   `Anna / Bo`. It is pushed on connect, on `sync.refresh` (a channel edit can move a mic), on accept,
   on a config save and when the songs change. `enabled` is false until a plan is accepted and while
   the per-list switch `config.live_names` (default on) is off.

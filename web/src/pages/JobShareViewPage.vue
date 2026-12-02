@@ -374,11 +374,14 @@
               v-for="section in ['sound', 'lights', 'video']"
               :key="section"
               :name="section"
-              class="q-pa-sm"
+              class="q-pa-sm bg-grey-10 text-white"
             >
               <CrewSheets
                 :section="section"
                 :sheets="crewSheets"
+                :mic-plan="micPlan"
+                :mic-plan-loaded="micPlanLoaded"
+                :mic-switch="micSwitch"
               />
             </q-tab-panel>
             <!-- Patch-list view: the full multi-domain patch table, read-only. Tapping a
@@ -523,12 +526,39 @@ async function loadMicSwitch() {
 }
 function scheduleMicSwitch() {
   clearTimeout(micTimer);
-  micTimer = setTimeout(loadMicSwitch, 200);
+  micTimer = setTimeout(() => {
+    loadMicSwitch();
+    loadMicPlan();
+  }, 200);
+}
+
+// The whole accepted plan for the Mic plan tab under Sound. Re-read on the same `micplan.upsert`
+// (accept, edit, the running song changing) and when a channel or list changes, since the mic
+// labels it shows are the channels' own.
+const micPlan = ref([]);
+const micPlanLoaded = ref(false);
+let planTimer = null;
+async function loadMicPlan() {
+  try {
+    const { data } = await shareApi.get(`/jobs/${jobId}/mic-plan`, { params: { token } });
+    micPlan.value = data.lists || [];
+  } catch {
+    // keep the last good answer; a missing plan is shown as "no plan yet", not as an error page
+  } finally {
+    micPlanLoaded.value = true;
+  }
+}
+function scheduleMicPlan() {
+  clearTimeout(planTimer);
+  planTimer = setTimeout(loadMicPlan, 400);
 }
 
 function handleSocketEvent(event) {
   if (!event || !event.type) return;
-  if (SHEET_EVENT.test(event.type)) scheduleSheets();
+  if (SHEET_EVENT.test(event.type)) {
+    scheduleSheets();
+    scheduleMicPlan();
+  }
   if (event.type === 'micplan.upsert') scheduleMicSwitch();
   if (event.type === 'graph.device.upsert' || event.type === 'device.upsert') {
     const payload = event.payload;
@@ -655,6 +685,7 @@ async function load() {
     loaded.value = true;
     loadSheets();
     loadMicSwitch();
+    loadMicPlan();
     // Now that we have a baseline, follow live graph updates (mixer channels/buses, map moves, …).
     connectSocket();
   } catch {
@@ -669,6 +700,7 @@ load();
 onBeforeUnmount(() => {
   clearTimeout(sheetsTimer);
   clearTimeout(micTimer);
+  clearTimeout(planTimer);
 });
 
 // Fit the stage frame to the panel once the map is shown or the job (and thus frame) arrives.
