@@ -619,6 +619,104 @@ test('a device is created and edited in the device editor, with ports and camera
   await expect.poll(async () => (await legacy()).max_distance_m).toBe(40);
 });
 
+test('dSnake links are added in plain words: what the link is for, not direction and connector', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const jobId = (await post(request, headers, '/jobs', { title: `E2E dSnake ${Date.now()}` })).id as string;
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('mode-toggle').getByText(/^(devices|enheter)$/i).click();
+
+  await page.getByTestId('new-device').click();
+  await page.getByTestId('device-name').fill('AR2412');
+  await page.getByTestId('device-type').click();
+  await page.locator('.q-menu .q-item', { hasText: /^Digital stagebox$/ }).click();
+
+  // there is no generic "dSnake" chip any more: the dSnake section is where links are made
+  await expect(page.getByTestId('connector-preset').filter({ hasText: /^dSnake$/ })).toHaveCount(0);
+  const section = page.getByTestId('dsnake-links');
+  await expect(section).toBeVisible();
+  await section.getByTestId('dsnake-add-uplink').click();
+  await section.getByTestId('dsnake-add-downlink').click();
+  await expect(section.getByTestId('dsnake-link')).toHaveCount(2);
+  // each link says in words what it is for, and what to cable to it
+  await expect(section.getByTestId('dsnake-link').first()).toContainText('Goes to the console or the box before it');
+  await expect(section.getByTestId('dsnake-link').nth(1)).toContainText('Expander: for the next box in the chain');
+  await expect(section.getByTestId('dsnake-link').nth(1)).toContainText("Its sockets continue after this box's");
+  await expect(section.getByTestId('dsnake-name').first()).toHaveValue('dSnake');
+  await expect(section.getByTestId('dsnake-name').nth(1)).toHaveValue('dSnake Expander');
+  await section.getByTestId('dsnake-max-cable').first().fill('100');
+  // the channel counts are always there, per direction as seen from the console, never hidden
+  await expect(section.getByTestId('dsnake-count-in').first()).toBeVisible();
+  await expect(section.getByTestId('dsnake-count-out').first()).toBeVisible();
+  await expect(section.getByTestId('dsnake-link').first()).toContainText('Inputs: stage to console');
+  await expect(section.getByTestId('dsnake-link').first()).toContainText('Outputs: console to stage');
+  await section.getByTestId('dsnake-count-in').first().fill('24');
+  await section.getByTestId('dsnake-count-out').first().fill('12');
+  // the links are not repeated as generic connector rows
+  await expect(page.getByTestId('port-connector')).toHaveCount(0);
+  await page.getByTestId('connector-preset').filter({ hasText: /XLR ×8 in$/ }).click();
+  await expect(page.getByTestId('port-connector')).toHaveCount(1);
+  await page.getByTestId('device-save').click();
+
+  type Port = { id: string; direction: string; connector: string | null; label: string; role?: string; max_cable_m?: number };
+  const ports = async () => {
+    const graph = (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/graph`, { headers })).json()) as {
+      devices: { name: string; ports: Port[] }[];
+    };
+    return graph.devices.find((d) => d.name === 'AR2412')?.ports ?? [];
+  };
+  await expect.poll(async () => (await ports()).length).toBeGreaterThan(0);
+  const dsnake = (await ports()).filter((p) => p.connector === 'dsnake');
+  // each link is an in and an out port carrying its name and role
+  expect(dsnake.map((p) => [p.direction, p.label, p.role])).toEqual(
+    expect.arrayContaining([
+      ['in', 'dSnake', 'uplink'],
+      ['out', 'dSnake', 'uplink'],
+      ['in', 'dSnake Expander', 'downlink'],
+      ['out', 'dSnake Expander', 'downlink'],
+    ]),
+  );
+  expect(dsnake.find((p) => p.label === 'dSnake')?.max_cable_m).toBe(100);
+  // inputs and outputs are counted separately: 24 in, 12 out
+  const upIn = dsnake.find((p) => p.label === 'dSnake' && p.direction === 'in');
+  const upOut = dsnake.find((p) => p.label === 'dSnake' && p.direction === 'out');
+  expect([upIn?.channels, upOut?.channels]).toEqual([24, 12]);
+
+  // editing again shows the links as the same two cards, not as four rows
+  await page.getByTestId('edit-device').click();
+  await expect(page.getByTestId('dsnake-links').getByTestId('dsnake-link')).toHaveCount(2);
+  await expect(page.getByTestId('dsnake-links').getByTestId('dsnake-max-cable').first()).toHaveValue('100');
+  // the counts come back as they were typed
+  await expect(page.getByTestId('dsnake-links').getByTestId('dsnake-count-in').first()).toHaveValue('24');
+  await expect(page.getByTestId('dsnake-links').getByTestId('dsnake-count-out').first()).toHaveValue('12');
+});
+
+test('a console offers dSnake ports for stagebox chains, not uplinks', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const jobId = (await post(request, headers, '/jobs', { title: `E2E dSnake mixer ${Date.now()}` })).id as string;
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('mode-toggle').getByText(/^(devices|enheter)$/i).click();
+  await page.getByTestId('new-device').click();
+  await page.getByTestId('device-name').fill('GLD-80');
+  await page.getByTestId('device-type').click();
+  await page.locator('.q-menu .q-item', { hasText: /^Mixer$/ }).click();
+  const section = page.getByTestId('dsnake-links');
+  await expect(section.getByTestId('dsnake-add-uplink')).toHaveCount(0);
+  await expect(section.getByTestId('dsnake-add-downlink')).toContainText('dSnake port');
+  await section.getByTestId('dsnake-add-downlink').click();
+  await expect(section.getByTestId('dsnake-link')).toContainText('Port for a stagebox chain');
+  // the first dSnake port of a console is plain "dSnake": it has no expander until it has a dSnake
+  await expect(section.getByTestId('dsnake-name').first()).toHaveValue('dSnake');
+  // the channel counts are there from the start, not hidden until something is typed
+  await expect(section.getByTestId('dsnake-count-in').first()).toBeVisible();
+  await section.getByTestId('dsnake-add-downlink').click();
+  await expect(section.getByTestId('dsnake-name').nth(1)).toHaveValue('dSnake Expander');
+});
+
 test('fixtures are patched in the lights editor and DMX overlaps are flagged', async ({ page, request }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await login(page);

@@ -11,7 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.versioning import run_versioned_delete, run_versioned_write
-from app.domains.audio import base_file_store, wwb_store
+from app.domains.audio import base_file_store, dsnake, wwb_store
+from app.domains.audio import service as audio_service
 from app.domains.audio.console import (
     is_mixer_device,
     is_stagebox,
@@ -429,6 +430,165 @@ async def delete_device(
     )
 
 
+async def _dsnake_limits(
+    db: AsyncSession, job_id: UUID, devices: list[GraphDevice]
+) -> dict[str, tuple[int, int, str]]:
+    """Each console's dSnake input/output limit: its own profile's, else the A&H default 40/20.
+
+    A console is tied to its channel list by ``attributes.sound_list_id``; that list's stored mixer
+    profile carries ``expansion_ports`` (see ``audio/console.py``).
+    """
+    from app.domains.audio import console_service
+
+    mixers = [d for d in devices if dsnake.is_mixer(d)]
+    if not mixers:
+        return {}
+    rows = {str(r.id): r for r in await audio_service.list_channel_lists(db, job_id)}
+    limits: dict[str, tuple[int, int, str]] = {}
+    for mixer in mixers:
+        row = rows.get(str((mixer.attributes or {}).get("sound_list_id") or ""))
+        profile = console_service.profile_of(row) if row is not None else None
+        limits[str(mixer.id)] = dsnake.limits_for(profile.expansion_ports if profile else None)
+    return limits
+
+
+@router.get("/dsnake")
+async def get_dsnake(job_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """The job's dSnake chains with each box's slice of the stream, and every problem found.
+
+    ``chains``: per console dSnake port, the boxes in chain order with ``in_range`` / ``out_range``
+    (1-based dSnake channels) and the personal monitors on it. ``issues``: ``error`` (invalid
+    topology) and ``warning`` (capacity, cable length) entries. ``limits`` says which limit each
+    console was checked against and where it came from. Read-only; the UI re-reads it on graph
+    events.
+    """
+    await _require_job(db, job_id)
+    devices = await _all_devices(db, job_id)
+    edges = await _all_edges(db, job_id)
+    limits = await _dsnake_limits(db, job_id, devices)
+    chains = dsnake.resolve_chains(devices, edges)
+    return {
+        "chains": [c.as_dict() for c in chains],
+        "issues": [i.as_dict() for i in dsnake.validate(devices, edges, limits)],
+        "limits": {
+            device_id: {"max_in": lim[0], "max_out": lim[1], "source": lim[2]}
+            for device_id, lim in limits.items()
+        },
+        "cable_warn_m": dsnake.CABLE_WARN_METERS,
+    }
+
+
+@router.post("/dsnake/refresh-from-stockwire")
+async def refresh_dsnake_from_stockwire(
+    job_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    client: StockwireClient = Depends(get_stockwire_client),
+) -> dict:
+    """Fill dSnake capabilities (port role, longest cable) from each device's Stockwire product.
+
+    For every device on the job that came from a catalog product, re-read the product's digital
+    links and set ``role`` / ``max_cable_m`` on the matching ports (same direction, connector and
+    interface name). **Only blanks are filled**: a role or limit someone set by hand is never
+    overwritten, and no port is added, removed or renamed. Devices whose product cannot be read are
+    skipped and reported, so one unreachable product does not fail the rest.
+    """
+    from app.domains.audio.device_specs import product_io_specs
+
+    await _require_job(db, job_id)
+    devices = [d for d in await _all_devices(db, job_id) if d.stockwire_product_id]
+    if not devices:
+        return {"updated": [], "skipped": [], "unchanged": 0}
+    updated: list[str] = []
+    skipped: list[dict] = []
+    unchanged = 0
+    for device in devices:
+        try:
+            product = await client.get_product(device.stockwire_product_id)
+        except Exception as exc:  # noqa: BLE001 - one unreachable product must not stop the rest
+            skipped.append({"device_id": str(device.id), "reason": type(exc).__name__})
+            continue
+        groups = product_io_specs(product)["connector_groups"]
+        ports = [dict(p) for p in (device.ports or [])]
+        changed = False
+        for group in groups:
+            for port in ports:
+                if (
+                    port.get("direction") == group["direction"]
+                    and (port.get("connector") or "") == str(group["connector"]).lower()
+                    and (port.get("label") or "") == (group.get("name") or "")
+                ):
+                    for key in ("role", "max_cable_m"):
+                        if group.get(key) is not None and port.get(key) is None:
+                            port[key] = group[key]
+                            changed = True
+        if changed:
+            device.ports = ports
+            await db.flush()
+            updated.append(str(device.id))
+        else:
+            unchanged += 1
+    await db.commit()
+    for device_id in updated:
+        row = next(d for d in devices if str(d.id) == device_id)
+        await db.refresh(row)
+        await publish_job_event(
+            job_id,
+            "graph.device.upsert",
+            schemas.GraphDeviceRead.model_validate(row).model_dump(mode="json"),
+        )
+    return {"updated": updated, "skipped": skipped, "unchanged": unchanged}
+
+
+def _check_cable_length(attributes: dict | None) -> None:
+    """A typed cable length must be a number of metres (or null to clear it): 422 otherwise."""
+    if not attributes or attributes.get("length_m") is None:
+        return
+    raw = attributes["length_m"]
+    if (
+        isinstance(raw, bool)
+        or not isinstance(raw, (int, float))
+        or not 0 <= raw <= dsnake.CABLE_MAX_METERS
+    ):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"length_m must be a number of metres between 0 and {dsnake.CABLE_MAX_METERS:g}",
+        )
+
+
+def _block_on_dsnake_errors(
+    devices: list[GraphDevice],
+    existing: list[ConnectionEdge],
+    candidate: dict,
+    limits: dict[str, tuple[int, int, str]],
+) -> None:
+    """Refuse a cable that would break the dSnake topology (warnings never block).
+
+    "Connect anyway" does not override these: a loop, a second cable on a point-to-point port, a
+    switch in the path or an impossible role pairing is not a judgement call.
+    """
+    errors = [
+        i
+        for i in dsnake.new_edge_issues(devices, [_as_dict(e) for e in existing], candidate, limits)
+        if i.severity == "error"
+    ]
+    if errors:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": "invalid_connection",
+                "issues": [
+                    {
+                        "code": i.code,
+                        "message": i.message,
+                        "edge_id": i.edge_id,
+                        "device_id": i.device_id,
+                    }
+                    for i in errors
+                ],
+            },
+        )
+
+
 @router.post("/edges", response_model=schemas.ConnectionEdgeRead, status_code=201)
 async def create_edge(
     job_id: UUID,
@@ -470,6 +630,14 @@ async def create_edge(
                 "issues": [schemas.IssueRead(**vars(i)).model_dump() for i in issues],
             },
         )
+    if payload.signal in ("data", "audio"):
+        devices = await _all_devices(db, job_id)
+        _block_on_dsnake_errors(
+            devices,
+            existing,
+            {**payload.model_dump(mode="json"), "attributes": payload.attributes},
+            await _dsnake_limits(db, job_id, devices),
+        )
     edge = ConnectionEdge(job_id=job_id, **payload.model_dump())
     if link_attrs:
         edge.attributes = {**(edge.attributes or {}), **link_attrs}
@@ -498,7 +666,9 @@ class NetworkJoinBody(BaseModel):
     name: str | None = None
 
 
-def _pick_network_port(device: Any, side: str | None, prefer: str | None = None) -> str | None:
+def _pick_network_port(
+    device: Any, side: str | None, prefer: str | None = None, role: str | None = None
+) -> str | None:
     """First network-connector port on ``device`` usable as ``side`` ('in'/'out').
 
     When ``prefer`` names a connector (e.g. ``dsnake``) we pick a matching port of that side
@@ -509,6 +679,12 @@ def _pick_network_port(device: Any, side: str | None, prefer: str | None = None)
     if not ports:
         return None
     side_ports = [p for p in ports if not side or p.get("direction") == side]
+    if role:
+        # an explicit dSnake role wins over order: a stagebox links by its uplink and a box is
+        # chained behind a parent's downlink, whichever way the ports happen to be listed
+        with_role = [p for p in side_ports if p.get("role") == role]
+        if with_role:
+            side_ports = with_role
     if prefer:
         pref = prefer.lower()
         hit = next(
@@ -700,7 +876,9 @@ async def connect_stagebox(
             )
         src_port = sport.get("id")
     else:
-        src_port = _pick_network_port(stagebox, "out") or _pick_network_port(stagebox, None)
+        src_port = _pick_network_port(stagebox, "out", role="uplink") or _pick_network_port(
+            stagebox, None
+        )
     # Destination: an explicit target port (a network input) wins, else prefer a target port whose
     # connector matches the stagebox's (dSnake stagebox -> dSnake target port, not a Dante one it
     # also carries), so a compatible link is chosen automatically.
@@ -714,9 +892,9 @@ async def connect_stagebox(
             )
         dst_port = dport.get("id")
     else:
-        dst_port = _pick_network_port(target, "in", prefer=_port_connector(stagebox, src_port)) or (
-            _pick_network_port(target, None)
-        )
+        dst_port = _pick_network_port(
+            target, "in", prefer=_port_connector(stagebox, src_port), role="downlink"
+        ) or (_pick_network_port(target, None))
     edge_dict = {
         "signal": "data",
         "src_device_id": stagebox.id,
@@ -744,6 +922,12 @@ async def connect_stagebox(
                 "issues": [schemas.IssueRead(**vars(i)).model_dump() for i in blocking],
             },
         )
+    _block_on_dsnake_errors(
+        devices,
+        existing,
+        {**edge_dict, "src_device_id": str(stagebox.id), "dst_device_id": str(target.id)},
+        await _dsnake_limits(db, job_id, devices),
+    )
     edge = ConnectionEdge(job_id=job_id, **edge_dict)
     db.add(edge)
     await db.commit()
@@ -762,6 +946,7 @@ async def update_edge(
 ) -> ConnectionEdge:
     edge = await _edge(db, job_id, edge_id)
     data = payload.model_dump(exclude={"expected_revision"}, exclude_unset=True)
+    _check_cable_length(data.get("attributes"))
 
     async def apply() -> ConnectionEdge:
         protect = mirror.edge_needs_protection(edge, data)

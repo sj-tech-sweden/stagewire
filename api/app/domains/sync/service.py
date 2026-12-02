@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domains.audio import dsnake
 from app.domains.graph import audio_native
 from app.domains.graph import readers as graph_readers
 from app.domains.sync import token
@@ -356,6 +357,15 @@ async def build_snapshot(
         for device_id in expansions:
             base_by_device[device_id] = cursor
             cursor += input_capacity(await db.get(GraphDevice, uuid.UUID(device_id)))
+
+    # The chain resolver (audio/dsnake.py) knows the true cable order, so a box behind another
+    # box's expander port continues after it; where it resolves a box it wins over the flat
+    # estimate above.
+    all_devices = (await db.scalars(select(GraphDevice).where(GraphDevice.job_id == job_id))).all()
+    all_edges = (await db.scalars(select(ConnectionEdge).where(edge_scope))).all()
+    for chain in dsnake.resolve_chains(all_devices, all_edges):
+        for hop in chain.hops:
+            base_by_device[hop.device_id] = hop.in_offset
 
     def channel_keys(channel) -> list[str]:
         node = nodes.get(str(channel.id))

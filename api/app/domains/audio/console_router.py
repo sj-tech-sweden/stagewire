@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
-from app.domains.audio import console, console_service, schemas, service
+from app.domains.audio import console, console_service, dsnake, schemas, service
 from app.domains.audio.ws import publish_job_event
 from app.domains.auth.deps import get_current_user
 from app.domains.graph import audio_native
@@ -487,6 +487,8 @@ async def get_soft_patch(job_id: UUID, list_id: UUID, db: AsyncSession = Depends
     )
     domain = console.console_input_devices(hardware, edges, mixer)
     sockets = console.audio_sockets(domain)
+    # where each box's sockets land on the dSnake stream (the boxes are chained: offsets add up)
+    dsnake.annotate_sockets(sockets, dsnake.resolve_chains(hardware, edges))
     by_key = {s["key"]: s for s in sockets}
     channel_nodes = await console_service.job_channel_nodes(db, job_id)
     nodes = {str(audio_native.public_id(n)): n for n in channel_nodes}

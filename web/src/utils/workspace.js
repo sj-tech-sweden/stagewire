@@ -1001,6 +1001,52 @@ export const CONNECTOR_CHOICES = [
 // route Dante/network flows as `data` edges and still be treated as a feed signal by the stagebox
 // walk. Adding `signal` here means a device built from a preset gets the right port signal without a
 // manual step.
+// --- dSnake links in the device editor -------------------------------------------------------------
+// A dSnake port is edited in its own section in plain words instead of as a generic connector row
+// (direction / connector / name / count). Each kind is one physical link; its role is what the
+// chain model needs (api/app/domains/audio/dsnake.py): an uplink attaches the box to the console or
+// to the box before it, a downlink offers a chain to the next box, a monitor feeds a personal
+// monitor (ME). The three kinds below are what the editor offers; `forMixer` is the one a console
+// has.
+export const DSNAKE_KINDS = [
+  { role: 'uplink', name: 'dSnake', forMixer: false },
+  { role: 'downlink', name: 'dSnake Expander', forMixer: true },
+  { role: 'monitor', name: 'Monitor', forMixer: false },
+];
+export const isDsnakeGroup = (g) => String(g?.connector || '').toLowerCase() === 'dsnake';
+
+// The link a "kind" adds: a two-way link (the editor folds the in/out pair into one row) with no
+// patchable sockets of its own, named for what it is.
+export const dsnakeLinkGroup = (role, name) => ({
+  direction: 'both',
+  connector: 'dsnake',
+  count: null,
+  signal: 'data',
+  name: name || DSNAKE_KINDS.find((k) => k.role === role)?.name || 'dSnake',
+  role,
+  // inputs (stage to console) and outputs (console to stage) are counted separately
+  count_in: null,
+  count_out: null,
+});
+
+// The name a new link gets, from what the device already has. A console's first dSnake port is just
+// "dSnake" and the second is its "dSnake Expander" (the console has no expander until it has a
+// dSnake); a box names its links by kind (dSnake to the console, dSnake Expander for the next box,
+// Monitor). Further links of a kind are numbered. ``existing`` is the device's current dSnake links.
+export function dsnakeDefaultName(role, { mixer = false, existing = [] } = {}) {
+  if (role === 'monitor') {
+    const n = existing.filter((g) => g.role === 'monitor').length;
+    return n ? `Monitor ${n + 1}` : 'Monitor';
+  }
+  if (mixer) {
+    const n = existing.filter((g) => g.role !== 'monitor').length;
+    return n === 0 ? 'dSnake' : n === 1 ? 'dSnake Expander' : `dSnake ${n + 1}`;
+  }
+  const base = role === 'downlink' ? 'dSnake Expander' : 'dSnake';
+  const n = existing.filter((g) => g.role === role).length;
+  return n ? `${base} ${n + 1}` : base;
+}
+
 export const CONNECTOR_PRESETS = [
   { label: 'XLR ×8 in', connector: 'xlr3', direction: 'in', count: 8 },
   { label: 'XLR ×8 out', connector: 'xlr3', direction: 'out', count: 8 },
@@ -1009,7 +1055,6 @@ export const CONNECTOR_PRESETS = [
   // as an unconfigured link (count null) with no patchable socket. The user sets the channel count
   // (and an optional name like "dSnake" / "dSnake Expander") so the per-channel sockets appear.
   { label: 'Dante', connector: 'dante', direction: 'both', count: null, signal: 'data' },
-  { label: 'dSnake', connector: 'dsnake', direction: 'both', count: null, signal: 'data' },
   { label: 'AES50', connector: 'aes50', direction: 'both', count: null, signal: 'data' },
   { label: 'AVB', connector: 'avb', direction: 'both', count: null, signal: 'data' },
   { label: 'MADI', connector: 'madi', direction: 'both', count: null, signal: 'data' },
@@ -1037,7 +1082,9 @@ export function addConnector(groups, preset) {
       String(g.connector).toLowerCase() === key &&
       g.direction === preset.direction &&
       !g.name &&
-      !preset.name,
+      !g.role &&
+      !preset.name &&
+      !preset.role,
   );
   if (!hit)
     return [
@@ -1048,6 +1095,9 @@ export function addConnector(groups, preset) {
         count: preset.count,
         signal: preset.signal,
         name: preset.name || undefined,
+        // dSnake chain capabilities (see api/app/domains/audio/dsnake.py), only when given
+        ...(preset.role ? { role: preset.role } : {}),
+        ...(preset.max_cable_m ? { max_cable_m: preset.max_cable_m } : {}),
       },
     ];
   return groups.map((g) => (g === hit ? { ...g, count: (g.count || 0) + (preset.count || 0) } : g));
@@ -1056,7 +1106,24 @@ export function addConnector(groups, preset) {
 // Connector groups the editor shows: the ports that carry a connector or a channel count, with a
 // matching in/out pair folded into one 'both' group.
 export function portGroups(ports) {
-  const groups = (ports || [])
+  // dSnake links are folded apart from the rest: a link keeps its inputs and its outputs as two
+  // separate counts (they are rarely equal: a box has 24 mic inputs and 12 returns)
+  const all = ports || [];
+  const dsnake = foldDsnakeLinks(
+    all
+      .filter((p) => String(p.connector || '').toLowerCase() === 'dsnake')
+      .map((p) => ({
+        direction: p.direction,
+        connector: 'dsnake',
+        count: p.channels || 0,
+        name: p.label || null,
+        signal: p.signal || null,
+        ...(p.role ? { role: p.role } : {}),
+        ...(p.max_cable_m ? { max_cable_m: p.max_cable_m } : {}),
+      })),
+  );
+  const groups = all
+    .filter((p) => String(p.connector || '').toLowerCase() !== 'dsnake')
     .filter((p) => p.connector || p.channels)
     .map((p) => ({
       direction: p.direction,
@@ -1064,6 +1131,8 @@ export function portGroups(ports) {
       count: p.channels || 0,
       name: p.label || null,
       signal: p.signal || null,
+      ...(p.role ? { role: p.role } : {}),
+      ...(p.max_cable_m ? { max_cable_m: p.max_cable_m } : {}),
     }));
   const folded = [];
   const used = new Set();
@@ -1075,7 +1144,9 @@ export function portGroups(ports) {
         !used.has(j) &&
         o.direction !== g.direction &&
         o.connector === g.connector &&
-        o.count === g.count,
+        o.count === g.count &&
+        (o.name || null) === (g.name || null) &&
+        (o.role || null) === (g.role || null),
     );
     if (mate === -1) {
       folded.push(g);
@@ -1084,14 +1155,46 @@ export function portGroups(ports) {
       folded.push({ ...g, direction: 'both' });
     }
   });
-  return folded;
+  return [...folded, ...dsnake];
+}
+
+// dSnake groups as links: an in and an out group with the same name and role become one 'both' link
+// carrying `count_in` (inputs: stage to console) and `count_out` (outputs: console to stage). A
+// lone in or out group becomes a link with just that side, so every link has both ports and a
+// stagebox can always be cabled by its out port (the quick-connect needs one).
+export function foldDsnakeLinks(groups) {
+  const links = new Map();
+  for (const g of groups) {
+    const key = `${g.name || ''}|${g.role || ''}`;
+    const link = links.get(key) || {
+      direction: 'both',
+      connector: 'dsnake',
+      count: null,
+      signal: g.signal || 'data',
+      name: g.name || null,
+      count_in: null,
+      count_out: null,
+      ...(g.role ? { role: g.role } : {}),
+    };
+    if (g.max_cable_m && !link.max_cable_m) link.max_cable_m = g.max_cable_m;
+    // 'both' (an older link with one shared count) fills both sides
+    if (g.direction === 'in' || g.direction === 'both') link.count_in = (link.count_in || 0) + (g.count || 0) || null;
+    if (g.direction === 'out' || g.direction === 'both') link.count_out = (link.count_out || 0) + (g.count || 0) || null;
+    links.set(key, link);
+  }
+  return [...links.values()];
 }
 
 // Groups as plain in/out groups (a 'both' group becomes two), the form the create endpoint takes.
 // The interface `name` is carried as `label` so the resulting ports/soft-patch sockets are named.
 export const expandGroups = (groups) =>
   groups.flatMap((g) =>
-    g.direction === 'both'
+    g.direction === 'both' && ('count_in' in g || 'count_out' in g)
+      ? [
+          { ...g, direction: 'in', count: g.count_in ?? null, label: g.name || '' },
+          { ...g, direction: 'out', count: g.count_out ?? null, label: g.name || '' },
+        ]
+      : g.direction === 'both'
       ? [
           { ...g, direction: 'in', label: g.name || '' },
           { ...g, direction: 'out', label: g.name || '' },
@@ -1116,6 +1219,8 @@ export function portsFromGroups(groups, existing, type) {
       connector: g.connector ? g.connector.toLowerCase() : null,
       channels: g.count || null,
       label: g.label || '',
+      ...(g.role ? { role: g.role } : {}),
+      ...(g.max_cable_m ? { max_cable_m: g.max_cable_m } : {}),
     };
   });
   return [...fromGroups, ...generic];
@@ -1451,6 +1556,20 @@ export function longFeeds(nodes, outlets, thresholdM = 5) {
 // Fill a device form from /stockwire/products/{id}/device-specs and the picked product: name, the
 // connectors (added to what is there with the usual "same connector raises the count" rule), the
 // power inlet, weight, power and plot footprint. Fields the product does not give are left as they are.
+// What the catalog's ``device_class`` means as a device type here. A stagebox is digital when it
+// carries a digital transport (dSnake, Dante, ...), otherwise analog; a mixer is a mixer; a personal
+// monitor has no type of its own (it stays what the category guessed, usually "other"), what makes
+// it work in a dSnake chain is its uplink port. Unknown or absent: no opinion.
+export function deviceTypeFromDeviceClass(deviceClass, groups) {
+  if (deviceClass === 'mixer') return 'mixer';
+  if (deviceClass === 'stagebox') {
+    const digital = (groups || []).some((g) => DIGITAL_TRANSPORT_CONNECTORS.has(String(g.connector || '').toLowerCase()));
+    return digital ? 'digital_stagebox' : 'analog_stagebox';
+  }
+  return null;
+}
+const DIGITAL_TRANSPORT_CONNECTORS = new Set(['dsnake', 'dante', 'aes50', 'avb', 'madi']);
+
 export function fillFormFromSpecs(form, product, specs) {
   form.name = form.name || product.name || specs.name || '';
   form.stockwire_product_id = product.id != null ? String(product.id) : null;
@@ -1461,8 +1580,19 @@ export function fillFormFromSpecs(form, product, specs) {
       direction: group.direction,
       count: group.count,
       name: group.name || undefined,
+      signal: group.signal || undefined,
+      role: group.role || undefined,
+      max_cable_m: group.max_cable_m || undefined,
     });
   }
+  // A catalog link arrives as an in and an out group; the editor shows it as one link with its own
+  // input and output counts.
+  if (form.ports.some(isDsnakeGroup)) {
+    form.ports = [...form.ports.filter((g) => !isDsnakeGroup(g)), ...foldDsnakeLinks(form.ports.filter(isDsnakeGroup))];
+  }
+  // The catalog can say what kind of device a product is, which beats guessing from its name.
+  const byClass = deviceTypeFromDeviceClass(specs.device_class, specs.connector_groups);
+  if (byClass) form.device_type = byClass;
   if (specs.power_inlet) form.power_inlet = specs.power_inlet;
   if (specs.weight_kg) form.weight_kg = specs.weight_kg;
   if (specs.power_watts) form.power_w = specs.power_watts;

@@ -3110,34 +3110,82 @@ def test_audio_sockets_excludes_unconfigured_network_port_but_keeps_channels():
     assert {("xlr-in", n) for n in range(1, 5)} <= keys
 
 
-def test_audio_sockets_channelises_configured_network_port():
+def _link(pid, direction, connector, channels, label="dSnake", **extra):
+    return {
+        "id": pid,
+        "direction": direction,
+        "connector": connector,
+        "channels": channels,
+        "label": label,
+        **extra,
+    }
+
+
+def test_a_consoles_dsnake_channels_are_never_soft_patch_sockets():
+    # you patch to a stagebox's inputs and outputs, not to a dSnake channel of the console
     dev = SimpleNamespace(
         id="gld",
         kind="mixer",
         name="GLD-80",
         attributes={},
+        ports=[_link("dsnake-in", "in", "dsnake", 32), _link("dsnake-out", "out", "dsnake", 16)],
+    )
+    assert console.audio_sockets([dev]) == []
+
+
+def test_a_boxs_dsnake_channels_are_internal_when_it_has_sockets_of_its_own():
+    box = SimpleNamespace(
+        id="ar",
+        kind="digital_stagebox",
+        name="AR2412",
+        attributes={},
         ports=[
             {
-                "id": "dsnake-in",
+                "id": "xlr-in",
                 "direction": "in",
-                "connector": "dsnake",
-                "channels": 32,
-                "label": "dSnake",
+                "signal": "audio",
+                "connector": "xlr3",
+                "channels": 24,
             },
             {
-                "id": "dsnake-out",
+                "id": "xlr-out",
                 "direction": "out",
-                "connector": "dsnake",
-                "channels": 16,
-                "label": "dSnake",
+                "signal": "audio",
+                "connector": "xlr3",
+                "channels": 12,
             },
+            _link("dsnake-in", "in", "dsnake", 24),
+            _link("dsnake-out", "out", "dsnake", 12),
         ],
     )
-    sockets = console.audio_sockets([dev])
-    ins = [s for s in sockets if s["direction"] == "in"]
-    outs = [s for s in sockets if s["direction"] == "out"]
-    assert len(ins) == 32 and len(outs) == 16
-    assert all(s["port_label"] == "dSnake" for s in sockets)
+    sockets = console.audio_sockets([box])
+    assert {s["port_id"] for s in sockets} == {"xlr-in", "xlr-out"}
+    assert len([s for s in sockets if s["direction"] == "in"]) == 24
+    assert len([s for s in sockets if s["direction"] == "out"]) == 12
+
+
+def test_a_box_defined_only_by_its_dsnake_counts_uses_them_as_its_inputs_and_outputs():
+    box = SimpleNamespace(
+        id="ar",
+        kind="digital_stagebox",
+        name="AR2412",
+        attributes={},
+        ports=[_link("dsnake-in", "in", "dsnake", 24), _link("dsnake-out", "out", "dsnake", 12)],
+    )
+    sockets = console.audio_sockets([box])
+    assert len([s for s in sockets if s["direction"] == "in"]) == 24
+    assert len([s for s in sockets if s["direction"] == "out"]) == 12
+
+
+def test_other_network_transports_still_channelise_their_configured_ports():
+    dante = SimpleNamespace(
+        id="card",
+        kind="digital_stagebox",
+        name="Dante card",
+        attributes={},
+        ports=[_link("dante-in", "in", "dante", 8, label="Dante")],
+    )
+    assert len(console.audio_sockets([dante])) == 8
 
 
 @pytest.mark.asyncio

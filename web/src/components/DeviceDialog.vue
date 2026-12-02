@@ -139,63 +139,176 @@
             {{ preset.label }}
           </q-chip>
         </div>
+        <!-- dSnake links, in plain words: what the port is for (to the console, an expander for the
+             next box, a monitor feed), instead of a connector row with direction and count. -->
         <div
+          class="q-mb-sm"
+          data-testid="dsnake-links"
+        >
+          <div class="text-subtitle2">
+            {{ t('devices.dsnake.title') }}
+          </div>
+          <div class="text-caption text-grey-6">
+            {{ isMixerForm ? t('devices.dsnake.hintMixer') : t('devices.dsnake.hint') }}
+          </div>
+          <div class="text-caption text-grey-6">
+            {{ t('devices.dsnake.channelsHint') }}
+          </div>
+          <q-card
+            v-for="group in dsnakeGroups"
+            :key="form.ports.indexOf(group)"
+            flat
+            bordered
+            class="q-mt-xs q-pa-sm"
+            data-testid="dsnake-link"
+          >
+            <div class="row q-col-gutter-xs items-start">
+              <q-select
+                v-model="group.role"
+                class="col-12 col-sm-5"
+                dense
+                outlined
+                emit-value
+                map-options
+                :options="dsnakeRoleOptions"
+                :label="t('devices.dsnake.whatFor')"
+                data-testid="dsnake-role"
+                @update:model-value="(role) => onDsnakeRole(group, role)"
+              />
+              <q-input
+                v-model="group.name"
+                class="col-7 col-sm-3"
+                dense
+                outlined
+                :label="t('devices.dsnake.name')"
+                data-testid="dsnake-name"
+              />
+              <q-input
+                v-model.number="group.max_cable_m"
+                class="col-5 col-sm-3"
+                dense
+                outlined
+                type="number"
+                min="0"
+                suffix="m"
+                :label="t('devices.dsnake.maxCable')"
+                data-testid="dsnake-max-cable"
+              />
+              <div class="col-12 col-sm-1 text-right">
+                <q-btn
+                  flat
+                  dense
+                  round
+                  color="negative"
+                  icon="close"
+                  :aria-label="t('workspace.remove')"
+                  data-testid="dsnake-remove"
+                  @click="form.ports.splice(form.ports.indexOf(group), 1)"
+                />
+              </div>
+              <!-- Channels over the link, always shown and counted per direction as seen from the
+                   console: inputs travel stage -> console (microphones), outputs console -> stage
+                   (returns, monitors). A number lists those channels as sockets in the soft patch. -->
+              <q-input
+                v-model.number="group.count_in"
+                class="col-6 col-sm-3"
+                dense
+                outlined
+                type="number"
+                min="0"
+                :label="t('devices.dsnake.channelsIn')"
+                data-testid="dsnake-count-in"
+              />
+              <q-input
+                v-model.number="group.count_out"
+                class="col-6 col-sm-3"
+                dense
+                outlined
+                type="number"
+                min="0"
+                :label="t('devices.dsnake.channelsOut')"
+                data-testid="dsnake-count-out"
+              />
+            </div>
+            <div class="text-caption text-grey-6 q-mt-xs">
+              {{ t(`devices.dsnake.explain.${group.role || 'none'}`) }}
+            </div>
+          </q-card>
+          <div class="row q-gutter-xs q-mt-xs">
+            <q-btn
+              v-for="kind in dsnakeKinds"
+              :key="kind.role"
+              outline
+              dense
+              no-caps
+              icon="add"
+              :label="t(`devices.dsnake.add.${isMixerForm ? 'mixer_' : ''}${kind.role}`)"
+              :data-testid="`dsnake-add-${kind.role}`"
+              @click="addDsnake(kind)"
+            />
+          </div>
+        </div>
+        <template
           v-for="(port, i) in form.ports"
           :key="i"
-          class="row q-col-gutter-xs items-center"
         >
-          <q-select
-            v-model="port.direction"
-            class="col-4 col-sm-3"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="[
-              { label: t('devices.directionIn'), value: 'in' },
-              { label: t('devices.directionOut'), value: 'out' },
-              { label: t('devices.directionBoth'), value: 'both' },
-            ]"
-            :label="t('devices.direction')"
-            data-testid="port-direction"
-          />
-          <ConnectorSelect
-            v-model="port.connector"
-            class="col-4 col-sm-4"
-            :label="t('channels.patchPoint.connector')"
-            data-testid="port-connector"
-          />
-          <q-input
-            v-model="port.name"
-            class="col-4 col-sm-3"
-            dense
-            outlined
-            :label="t('devices.interfaceName')"
-            :placeholder="t('devices.interfaceNameOptional')"
-            :hint="isNetworkConnector(port.connector) ? t('devices.interfaceNameHint') : null"
-            data-testid="port-name"
-          />
-          <q-input
-            v-model.number="port.count"
-            class="col-3 col-sm-2"
-            dense
-            outlined
-            type="number"
-            min="0"
-            :label="t('devices.count')"
-            :hint="isNetworkConnector(port.connector) ? t('devices.countHint') : null"
-            data-testid="port-count"
-          />
-          <q-btn
-            flat
-            dense
-            round
-            color="negative"
-            icon="close"
-            :aria-label="t('workspace.remove')"
-            @click="form.ports.splice(i, 1)"
-          />
-        </div>
+          <div
+            v-if="!isDsnakeGroup(port)"
+            class="row q-col-gutter-xs items-center"
+          >
+            <q-select
+              v-model="port.direction"
+              class="col-4 col-sm-3"
+              dense
+              outlined
+              emit-value
+              map-options
+              :options="[
+                { label: t('devices.directionIn'), value: 'in' },
+                { label: t('devices.directionOut'), value: 'out' },
+                { label: t('devices.directionBoth'), value: 'both' },
+              ]"
+              :label="t('devices.direction')"
+              data-testid="port-direction"
+            />
+            <ConnectorSelect
+              v-model="port.connector"
+              class="col-4 col-sm-4"
+              :label="t('channels.patchPoint.connector')"
+              data-testid="port-connector"
+            />
+            <q-input
+              v-model="port.name"
+              class="col-4 col-sm-3"
+              dense
+              outlined
+              :label="t('devices.interfaceName')"
+              :placeholder="t('devices.interfaceNameOptional')"
+              :hint="isNetworkConnector(port.connector) ? t('devices.interfaceNameHint') : null"
+              data-testid="port-name"
+            />
+            <q-input
+              v-model.number="port.count"
+              class="col-3 col-sm-2"
+              dense
+              outlined
+              type="number"
+              min="0"
+              :label="t('devices.count')"
+              :hint="isNetworkConnector(port.connector) ? t('devices.countHint') : null"
+              data-testid="port-count"
+            />
+            <q-btn
+              flat
+              dense
+              round
+              color="negative"
+              icon="close"
+              :aria-label="t('workspace.remove')"
+              @click="form.ports.splice(i, 1)"
+            />
+          </div>
+        </template>
         <q-btn
           flat
           no-caps
@@ -506,9 +619,13 @@ import {
   DEVICE_TYPES,
   IO_DEVICE_TYPES,
   POWER_INLETS,
+  DSNAKE_KINDS,
   addConnector,
   deviceForm,
+  dsnakeDefaultName,
+  dsnakeLinkGroup,
   fillFormFromSpecs,
+  isDsnakeGroup,
   isNetworkConnector,
   physicalHintKey,
 } from '@/utils/workspace';
@@ -563,6 +680,43 @@ function hintFor(valueKey, sourceKey) {
   const { key, value } = physicalHintKey(props.effective, valueKey, sourceKey);
   return t(key, { value });
 }
+// dSnake links: the form's dSnake connector groups, edited in their own section. A console only has
+// links that offer a chain (and monitor feeds); a stagebox or a personal monitor also attaches upward.
+const isMixerForm = computed(() => form.device_type === 'mixer');
+const dsnakeGroups = computed(() => form.ports.filter(isDsnakeGroup));
+const dsnakeKinds = computed(() =>
+  DSNAKE_KINDS.filter((k) => !isMixerForm.value || k.forMixer || k.role === 'monitor'),
+);
+const dsnakeRoleOptions = computed(() =>
+  dsnakeKinds.value.map((k) => ({
+    value: k.role,
+    label: t(`devices.dsnake.role.${isMixerForm.value ? 'mixer_' : ''}${k.role}`),
+  })),
+);
+function addDsnake(kind) {
+  form.ports.push(
+    dsnakeLinkGroup(
+      kind.role,
+      dsnakeDefaultName(kind.role, { mixer: isMixerForm.value, existing: dsnakeGroups.value }),
+    ),
+  );
+}
+// Changing what a link is for renames it when it still carries a default name, so a name the user
+// typed is never overwritten.
+function onDsnakeRole(group, role) {
+  const others = dsnakeGroups.value.filter((g) => g !== group);
+  const defaults = new Set(
+    ['uplink', 'downlink', 'monitor'].flatMap((r) =>
+      [0, 1, 2, 3].map((n) =>
+        dsnakeDefaultName(r, { mixer: isMixerForm.value, existing: Array.from({ length: n }, () => ({ role: r })) }),
+      ),
+    ),
+  );
+  if (!group.name || defaults.has(group.name)) {
+    group.name = dsnakeDefaultName(role, { mixer: isMixerForm.value, existing: others });
+  }
+}
+
 const typeOptions = computed(() => DEVICE_TYPES.map((v) => ({ value: v, label: t(`devices.types.${v}`) })));
 
 // Picking a Stockwire product brings in its connectors, power inlet, weight and power (see

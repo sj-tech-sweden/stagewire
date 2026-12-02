@@ -392,6 +392,25 @@ class AudioDevicePort(BaseModel):
     direction: str = "in"  # 'in' | 'out'
     connector: str = ""
     count: int = 0
+    # Optional extras of a connector group. Without them a device made through this legacy create
+    # route lost its interface name ("dSnake Expander"), its signal and its chain role. Absent
+    # keys keep the old behaviour exactly.
+    label: str | None = None
+    signal: str | None = None
+    role: str | None = None
+    max_cable_m: float | None = None
+
+
+class AudioDevicePortRead(BaseModel):
+    """What a legacy device read shows of a port: the established three fields only.
+
+    The extras a create may carry (``label``, ``signal``, ``role``, ``max_cable_m``) live on the
+    graph port; this read shape stays exactly as clients and tests already rely on it.
+    """
+
+    direction: str = "in"
+    connector: str = ""
+    count: int = 0
 
 
 class AudioDeviceBase(BaseModel):
@@ -438,6 +457,8 @@ class AudioDeviceUpdate(AudioDeviceBase):
 class AudioDeviceRead(AudioDeviceBase):
     model_config = ConfigDict(from_attributes=True)
 
+    # reads show the established {direction, connector, count} shape (see AudioDevicePortRead)
+    ports: list[AudioDevicePortRead] | None = []
     id: UUID
     job_id: UUID | None = None
     patch_point_count: int = 0
