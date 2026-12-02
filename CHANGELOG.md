@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.1](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.12.0...stagewire-v1.12.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **link:** open the real settings URL and reuse a running settings page ([#204](https://github.com/sj-tech-sweden/stagewire/issues/204)) ([ac34f23](https://github.com/sj-tech-sweden/stagewire/commit/ac34f2325c7e91e964a8ca57342f67354b21b65e))
+* **link:** skip the executable-bit packaging test on Windows ([#203](https://github.com/sj-tech-sweden/stagewire/issues/203)) ([0b29a0b](https://github.com/sj-tech-sweden/stagewire/commit/0b29a0b49cd47e3e4983bb0a95eb8558f0829738))
+
 ## [1.12.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.11.0...stagewire-v1.12.0) (2026-12-02)
 
 
