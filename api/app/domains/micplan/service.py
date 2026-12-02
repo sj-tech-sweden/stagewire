@@ -31,7 +31,12 @@ from app.domains.graph import readers as graph_readers
 from app.domains.graph.ids import public_id
 from app.domains.graph.models import GraphDevice
 from app.domains.micplan import ontime_block
-from app.domains.micplan.live import format_changes, live_songs, next_switch, song_changes
+from app.domains.micplan.live import (
+    format_changes,
+    live_tables,
+    next_switch,
+    song_changes,
+)
 from app.domains.micplan.models import MicPlan
 from app.domains.micplan.parsing import (
     ParsedRundown,
@@ -298,7 +303,7 @@ def build_proposal(
     # ``row.accepted`` which still holds the old plan.
     changes_text: dict[str, str] = {}
     if changes_key:
-        table = live_songs(
+        table, own = live_tables(
             parsed.songs,
             pins=pins,
             role_mics=role_mics,
@@ -307,8 +312,13 @@ def build_proposal(
             display=display,
             number_of={c.id: c.number for c in channels},
         )
+        # People on their own mic (pinned, or a role like the piano) are not mic changes: they keep
+        # their mic, so the Mikbyten field leaves them out. They stay in the Ljud block and table.
         per_song = song_changes(
-            [s.event_id for s in parsed.songs], table, {c.number: c.label for c in channels}
+            [s.event_id for s in parsed.songs],
+            table,
+            {c.number: c.label for c in channels},
+            own,
         )
         changes_text = {sid: format_changes(items) for sid, items in per_song.items()}
     songs_preview, ontime_writes = [], []
@@ -1409,7 +1419,11 @@ def _presets_view(row: MicPlan, channels: list[ChannelInfo], utility_caps: dict)
 # --- live names ----------------------------------------------------------------------------
 
 
-def live_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:
+def live_payload(
+    row: MicPlan,
+    channels: list[ChannelInfo],
+    own_out: dict[str, set[int]] | None = None,
+) -> dict[str, Any]:
     """The table Link follows while Ontime plays: per song, who is on which channel number.
 
     Built from the *accepted* assignment only (never the pending proposal), so a suggestion nobody
@@ -1436,13 +1450,9 @@ def live_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:
     songs = parsed_from_snapshot(snapshot).songs
     was_accepted = bool((row.accepted or {}).get("at"))
     enabled = was_accepted
-    return {
-        "job_id": str(row.job_id),
-        "list_id": str(row.list_id),
-        "enabled": enabled,
-        "names": bool(config.get("live_names")),
-        "rundown_id": snapshot.get("rundown_id") or row.rundown_id,
-        "songs": live_songs(
+    table: dict[str, list[dict[str, Any]]] = {}
+    if enabled:
+        table, own = live_tables(
             songs,
             pins=pins,
             role_mics=role_mics,
@@ -1451,8 +1461,16 @@ def live_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:
             display=snapshot.get("display") or {},
             number_of={c.id: c.number for c in channels},
         )
-        if enabled
-        else {},
+        if own_out is not None:
+            # For the crew's change lists only; never part of what Link receives.
+            own_out.update(own)
+    return {
+        "job_id": str(row.job_id),
+        "list_id": str(row.list_id),
+        "enabled": enabled,
+        "names": bool(config.get("live_names")),
+        "rundown_id": snapshot.get("rundown_id") or row.rundown_id,
+        "songs": table,
     }
 
 
@@ -1540,7 +1558,8 @@ async def crew_switches(db: AsyncSession, job_id: UUID) -> list[dict[str, Any]]:
             channels = await load_channels(db, row.job_id, row.list_id)
         except HTTPException:
             continue
-        payload = live_payload(row, channels)
+        own: dict[str, set[int]] = {}
+        payload = live_payload(row, channels, own)
         if not payload["enabled"]:
             continue
         songs = (row.snapshot or {}).get("songs") or []
@@ -1550,6 +1569,7 @@ async def crew_switches(db: AsyncSession, job_id: UUID) -> list[dict[str, Any]]:
             payload["songs"],
             (row.live or {}).get("event_id"),
             {c.number: c.label for c in channels},
+            own,
         )
         container = await audio_native.find_node(db, audio_native.LIST, row.list_id, row.job_id)
         out.append(

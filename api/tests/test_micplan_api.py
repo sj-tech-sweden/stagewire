@@ -1394,6 +1394,56 @@ async def test_the_proposal_writes_changes_versus_the_previous_song_to_their_own
     assert song_one["changes_after"] == first
 
 
+async def test_people_on_their_own_mic_are_active_but_never_listed_as_mic_changes(client, sent):
+    # Pelle has a mic of his own (a hand-typed name on channel 3, a pin). He is an active mic in his
+    # songs everywhere, but nobody has to hand him a mic, so he is left out of the change lists.
+    job_id, list_id, ids, utility = await _setup(client, mics=3, tick=3)
+    await _patch_attrs(client, job_id, {"id": ids[2]}, {"performer_name": "Pelle"})
+    await _hello(utility["id"], 3)
+    await _configure(client, job_id, list_id, utility["id"])
+    events = [
+        _event("s1", "One", solist="Anna, Pelle"),
+        _event("s2", "Two", solist="Bo"),
+        _event("s3", "Three", solist="Pelle, Bo"),
+    ]
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_rundown(
+            db,
+            UUID(utility["id"]),
+            _rundown_payload(job_id, list_id, events, custom_fields=WITH_CHANGES),
+        )
+    proposal = await _proposal(client, job_id, list_id)
+    writes = {(w["event_id"], w["key"]): w["value"] for w in proposal["ontime_writes"]}
+    # Mikbyten (the changes field) never mentions him; Ljud (the full lineup) still does
+    assert not any("Pelle" in v for (_e, k), v in writes.items() if k == "Mikbyten")
+    assert "Pelle:Mic 3" in writes[("s1", "Ljud")] and "Pelle" in writes[("s3", "Ljud")]
+    assert "Anna" in writes[("s1", "Mikbyten")]  # a shared mic is still a change
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+
+    # Link's table is unchanged by this: his mic is still named for his songs
+    async with db_mod.SessionLocal() as db:
+        (live,) = await service.live_payloads(db, UUID(utility["id"]))
+    assert [e["name"] for e in live["songs"]["s3"] if e["channel_number"] == 3] == ["Pelle"]
+
+    # the crew card for song two -> three: nothing hands Pelle a mic, he has his own
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_now(
+            db, UUID(utility["id"]), {"job_id": job_id, "list_id": list_id, "event_id": "s2"}
+        )
+    token = await _share_token(client, job_id)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+        switch = (
+            await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
+        ).json()
+    (entry,) = switch["lists"]
+    assert entry["next"]["title"] == "Three"
+    assert all(c["to"] != "Pelle" for c in entry["changes"])
+    # ...but the crew's Mic plan still shows him on his mic in his songs
+    plan = (await _crew_plan(job_id, token)).json()["lists"][0]
+    song_three = next(s for s in plan["songs"] if s["event_id"] == "s3")
+    assert "Pelle" in [m["name"] for m in song_three["mics"]]
+
+
 async def test_accept_sends_both_fields_to_a_current_link_and_matches_results_by_field(
     client, sent
 ):

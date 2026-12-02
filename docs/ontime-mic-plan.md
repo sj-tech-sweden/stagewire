@@ -184,6 +184,16 @@ only) this serves the **whole show** to anyone holding the link, by decision: it
 needs. It never carries suggestions, presets, Ontime details or the bound utility, and a plan that was
 not accepted yields nothing. It does not depend on "Show who is on each mic live".
 
+### People on their own mic are not mic changes
+
+A person pinned to a mic of their own, or playing a role that has one (the piano), always has that
+mic, so nobody has to hand it to them. Such a mic is left out of the **mic-change lists**: the
+`Mikbyten` field in Ontime and the crew link's "next mic switch" card. (If someone else was standing
+on that mic in the previous song it still counts as a change.) Everything else is unchanged: they are
+active mics in the plan, in `Ljud`, in the crew's Mic plan tab, and in the table Link follows, so their
+strips are still named and their presets still recalled on the console.
+(`live.live_tables` returns the table and, separately, the set of own mics per song.)
+
 ## Live mic names (local-first)
 
 While Ontime runs a song, Link names each mic after the person on it and puts the channel's own

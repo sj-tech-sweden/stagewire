@@ -23,7 +23,27 @@ def song_mics(
     assignments: dict[str, str],
     ignored: set[str],
 ) -> list[tuple[str, str]]:
-    """``[(person key, mic id)]`` for one song, in written order, each person at most once.
+    """``[(person key, mic id)]`` for one song (see ``_placed``; this drops the own-mic flag)."""
+    return [
+        (person, mic_id)
+        for person, mic_id, _own in _placed(
+            song, pins=pins, role_mics=role_mics, assignments=assignments, ignored=ignored
+        )
+    ]
+
+
+def _placed(
+    song: Song,
+    *,
+    pins: dict[str, str],
+    role_mics: dict[str, str],
+    assignments: dict[str, str],
+    ignored: set[str],
+) -> list[tuple[str, str, bool]]:
+    """``[(person key, mic id, own)]`` for one song, in written order, each person at most once.
+
+    ``own`` is True when the person is on a mic that is theirs for good (pinned, or playing a role
+    that has its own mic, like the piano) as opposed to a shared mic the plan hands around.
 
     - A pinned person is on their own mic.
     - A soloist who is also this song's player of a role is on the role mic (once per role mic;
@@ -33,31 +53,31 @@ def song_mics(
     - Only singers are named. Someone a role field lists who is not one of the song's soloists
       (a pianist who never sings) is not named: their mic keeps its default name that song.
     """
-    out: list[tuple[str, str]] = []
+    out: list[tuple[str, str, bool]] = []
     seen: set[str] = set()
     role_taken: set[str] = set()
 
-    def add(person: str, mic_id: str) -> None:
+    def add(person: str, mic_id: str, own: bool) -> None:
         if person not in seen:
             seen.add(person)
-            out.append((person, mic_id))
+            out.append((person, mic_id, own))
 
     for person in song.soloists:
         if person in ignored:
             continue
         if person in pins:
-            add(person, pins[person])
+            add(person, pins[person], True)
             continue
         role_mic = next(
             (mic for role, mic in role_mics.items() if person in song.roles.get(role, ())), None
         )
         if role_mic is not None and role_mic not in role_taken:
             role_taken.add(role_mic)
-            add(person, role_mic)
+            add(person, role_mic, True)
             continue
         shared = assignments.get(person)
         if shared:
-            add(person, shared)
+            add(person, shared, False)
     return out
 
 
@@ -71,19 +91,49 @@ def live_songs(
     display: dict[str, str],
     number_of: dict[str, int],
 ) -> dict[str, list[dict]]:
-    """``{event_id: [{"channel_number": n, "name": "Anna / Bo", "persons": ["anna", "bo"]}]}``.
+    """The per-song table Link follows (see ``live_tables``, which also says which mics are own)."""
+    return live_tables(
+        songs,
+        pins=pins,
+        role_mics=role_mics,
+        assignments=assignments,
+        ignored=ignored,
+        display=display,
+        number_of=number_of,
+    )[0]
 
+
+def live_tables(
+    songs: list[Song],
+    *,
+    pins: dict[str, str],
+    role_mics: dict[str, str],
+    assignments: dict[str, str],
+    ignored: set[str],
+    display: dict[str, str],
+    number_of: dict[str, int],
+) -> tuple[dict[str, list[dict]], dict[str, set[int]]]:
+    """``(table, own)``.
+
+    ``table`` is ``{event_id: [{"channel_number": n, "name": "Anna / Bo", "persons": [keys]}]}``.
     Songs with no mics are omitted. Two people on one mic in one song (a double-booked piano) are
     joined with " / " so the strip shows both instead of one silently winning. ``persons`` carries
     their keys (what person presets are looked up by; Link applies a preset only when exactly one
     person is on the mic). A mic id that is no longer a channel of the list is dropped: there is no
-    strip to name.
+    strip to name. The table is what Link gets, unchanged by anything below.
+
+    ``own`` is ``{event_id: {channel numbers}}``: mics where **everyone** on them in that song is
+    on their own mic (pinned, or a role like the piano). They are active mics like any other, named
+    on the console as usual, but nobody has to be handed them, so the crew's mic-change lists
+    leave them out.
     """
     table: dict[str, list[dict]] = {}
+    own: dict[str, set[int]] = {}
     for song in songs:
         by_number: dict[int, list[str]] = {}
         keys_by_number: dict[int, list[str]] = {}
-        for person, mic_id in song_mics(
+        shared_numbers: set[int] = set()
+        for person, mic_id, is_own in _placed(
             song, pins=pins, role_mics=role_mics, assignments=assignments, ignored=ignored
         ):
             number = number_of.get(mic_id)
@@ -98,6 +148,8 @@ def live_songs(
             keys = keys_by_number.setdefault(number, [])
             if person not in keys:
                 keys.append(person)
+            if not is_own:
+                shared_numbers.add(number)
         if by_number:
             table[song.event_id] = [
                 {
@@ -107,13 +159,22 @@ def live_songs(
                 }
                 for number, names in sorted(by_number.items())
             ]
-    return table
+            own[song.event_id] = set(by_number) - shared_numbers
+    return table, own
 
 
 def _changes(
-    now_names: dict[int, str], upcoming: list[dict], label_of: dict[int, str]
+    now_names: dict[int, str],
+    upcoming: list[dict],
+    label_of: dict[int, str],
+    own: set[int] | None = None,
 ) -> list[dict]:
-    """Mics in ``upcoming`` whose person differs from ``now_names`` (``from`` None = was idle)."""
+    """Mics in ``upcoming`` whose person differs from ``now_names`` (``from`` None = was idle).
+
+    A mic in ``own`` (the person's own mic) that was merely idle is not a change: nobody hands it
+    over, the person always has it. If someone *else* was on it, that still is one.
+    """
+    own = own or set()
     return [
         {
             "number": e["channel_number"],
@@ -123,11 +184,15 @@ def _changes(
         }
         for e in upcoming
         if now_names.get(e["channel_number"]) != e["name"]
+        and not (e["channel_number"] in own and e["channel_number"] not in now_names)
     ]
 
 
 def song_changes(
-    order: list[str], table: dict[str, list[dict]], label_of: dict[int, str]
+    order: list[str],
+    table: dict[str, list[dict]],
+    label_of: dict[int, str],
+    own: dict[str, set[int]] | None = None,
 ) -> dict[str, list[dict]]:
     """For every song, the mics that change hands compared with the **previous** song.
 
@@ -139,7 +204,7 @@ def song_changes(
     previous: dict[int, str] = {}
     for song_id in order:
         entries = table.get(song_id, [])
-        out[song_id] = _changes(previous, entries, label_of)
+        out[song_id] = _changes(previous, entries, label_of, (own or {}).get(song_id))
         previous = {e["channel_number"]: e["name"] for e in entries}
     return out
 
@@ -159,6 +224,7 @@ def next_switch(
     table: dict[str, list[dict]],
     current_id: str | None,
     label_of: dict[int, str],
+    own: dict[str, set[int]] | None = None,
 ) -> dict:
     """What the crew must change for the **next** song, given the running one.
 
@@ -166,8 +232,9 @@ def next_switch(
     Returns ``{"now": id|None, "next": id|None, "changes": [...]}`` where each change is a mic whose
     person differs from the running song's: ``{number, label, from, to}`` (``from`` is None when the
     mic was idle). Mics that merely go idle are not listed: the crew only needs to know whom to
-    hand a mic to. With nothing running, "next" is the first song; a running song the plan does
-    not know has no known next.
+    hand a mic to, and a mic that is someone's own is never handed over (see ``_changes``). With
+    nothing running, "next" is the first song; a running song the plan does not know has no known
+    next.
     """
     if current_id is None:
         upcoming = order[0] if order else None
@@ -177,5 +244,7 @@ def next_switch(
     else:
         upcoming = None
     now_names = {e["channel_number"]: e["name"] for e in table.get(current_id or "", [])}
-    changes = _changes(now_names, table.get(upcoming or "", []), label_of)
+    changes = _changes(
+        now_names, table.get(upcoming or "", []), label_of, (own or {}).get(upcoming or "")
+    )
     return {"now": current_id, "next": upcoming, "changes": changes}

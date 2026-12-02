@@ -484,3 +484,68 @@ def test_two_different_people_with_the_same_display_name_on_one_mic_are_two_pers
     )
     (entry,) = table["s0"]
     assert entry["name"] == "Anna" and entry["persons"] == ["a1", "a2"]
+
+
+# --- own mics are active but not mic changes -----------------------------------------------
+
+from app.domains.micplan.live import live_tables  # noqa: E402
+
+
+def _tables(songs, **kw):
+    kw.setdefault("pins", {})
+    kw.setdefault("role_mics", {})
+    kw.setdefault("assignments", {})
+    kw.setdefault("ignored", set())
+    return live_tables(
+        songs,
+        display={"anna": "Anna", "bo": "Bo", "pelle": "Pelle", "pia": "Pia"},
+        number_of={"m1": 1, "m2": 2, "guitar": 8, "piano": 9},
+        **kw,
+    )
+
+
+def test_pinned_and_role_mics_are_own_and_shared_mics_are_not():
+    songs = _songs(["anna", "pelle", "pia"], roles={0: {"piano": ["pia"]}})
+    table, own = _tables(
+        songs,
+        pins={"pelle": "guitar"},
+        role_mics={"piano": "piano"},
+        assignments={"anna": "m1"},
+    )
+    # all three are active mics in the table Link follows
+    assert sorted(e["channel_number"] for e in table["s0"]) == [1, 8, 9]
+    # but only the shared one is something that has to be handed over
+    assert own["s0"] == {8, 9}
+
+
+def test_a_shared_mic_with_a_pin_on_it_is_not_own():
+    # two people on one mic where one of them is pinned there: it is still a hand-over question
+    songs = _songs(["anna", "pelle"])
+    table, own = _tables(songs, pins={"pelle": "m1"}, assignments={"anna": "m1"})
+    assert [e["name"] for e in table["s0"]] == ["Anna / Pelle"]
+    assert own["s0"] == set()
+
+
+def test_own_mics_that_were_idle_are_left_out_of_the_change_lists():
+    order = ["s0", "s1"]
+    table = {
+        "s0": [{"channel_number": 1, "name": "Anna", "persons": ["anna"]}],
+        "s1": [
+            {"channel_number": 1, "name": "Bo", "persons": ["bo"]},
+            {"channel_number": 8, "name": "Pelle", "persons": ["pelle"]},
+        ],
+    }
+    labels = {1: "Mic 1", 8: "Guitar"}
+    own = {"s1": {8}}
+    # Pelle's own mic was idle: not a change. Bo takes Anna's shared mic: a change.
+    switch = next_switch(order, table, "s0", labels, own)
+    assert [c["to"] for c in switch["changes"]] == ["Bo"]
+    assert [c["to"] for c in song_changes(order, table, labels, own)["s1"]] == ["Bo"]
+    # without the own information (an older caller) nothing is hidden
+    assert [c["to"] for c in song_changes(order, table, labels)["s1"]] == ["Bo", "Pelle"]
+    # if somebody else was standing on that mic, it really is a change and stays listed
+    taken = {
+        **table,
+        "s0": [*table["s0"], {"channel_number": 8, "name": "Cia", "persons": ["cia"]}],
+    }
+    assert [c["to"] for c in song_changes(order, taken, labels, own)["s1"]] == ["Bo", "Pelle"]
