@@ -235,7 +235,8 @@ restore is retried, a failed apply is not); Link writes nothing when Mixing Stat
 (`write_blocked`) and nothing in dry-run; names are fitted to the console's own rules; the editor only
 changes existing values of whitelisted sections and never the patch (`routing`) or the name.
 
-**Planned verification, in order:**
+**Planned verification, in order** (the step-by-step version is in
+[hardware-test-checklist.md](hardware-test-checklist.md)):
 
 1. **CQ-18T** (before the rehearsal): live names first, then a preset on a spare channel with the
    console's own scopes: check that `preset_scopes` shows the right parts, capture, edit, recall and
