@@ -48,6 +48,10 @@ import {
   flowTree,
   connectorGroupsFromProduct,
   fillFormFromSpecs,
+  dsnakeLinkGroup,
+  DSNAKE_KINDS,
+  isDsnakeGroup,
+  deviceTypeFromDeviceClass,
   expandGroups,
   CONNECTOR_PRESETS,
   CONNECTOR_CHOICES,
@@ -533,25 +537,74 @@ test('a connector preset adds a group, or raises the count of the same connector
   expect(out).toHaveLength(2);
 });
 
-test('dSnake is a selectable digital connector with a bidirectional preset', () => {
-  // Phase B: dSnake was missing from the connector vocabulary. A digital stagebox/mixer linked by
-  // dSnake must be pickable in the connector editor and offer an in+out pair from the preset.
+test('dSnake is a selectable digital connector, added through its own plain-language link kinds', () => {
+  // dSnake must be pickable in the connector vocabulary, but it is no longer one of the generic
+  // connector chips: the device editor has a dedicated dSnake section (see DSNAKE_KINDS) because a
+  // bare "dSnake" row said nothing about what the link is for.
   expect(CONNECTOR_CHOICES.find((c) => c.value === 'dsnake')).toEqual({ value: 'dsnake', label: 'dSnake' });
   expect(connectorLabel('dsnake')).toBe('dSnake');
-  const preset = CONNECTOR_PRESETS.find((p) => p.connector === 'dsnake');
-  // A digital-transport preset is an *unconfigured* link (count null): it is the basis of the soft
-  // patch, not a socket, so the user sets the channel count (and an optional name) before sockets
-  // appear. The link signal is `data` (audio over the network).
-  expect(preset).toMatchObject({ direction: 'both', count: null, signal: 'data' });
-  const ports = portsFromGroups([preset], [], 'digital_stagebox');
-  expect(ports.map((p) => [p.direction, p.connector, p.channels])).toEqual([
-    ['in', 'dsnake', null],
-    ['out', 'dsnake', null],
+  expect(CONNECTOR_PRESETS.find((p) => p.connector === 'dsnake')).toBeUndefined();
+  expect(DSNAKE_KINDS.map((k) => k.role)).toEqual(['uplink', 'downlink', 'monitor']);
+  // a link is a two-way, unconfigured link (count null) carrying data, with its role and a name
+  const link = dsnakeLinkGroup('uplink');
+  expect(link).toMatchObject({ direction: 'both', connector: 'dsnake', count: null, signal: 'data', role: 'uplink', name: 'dSnake' });
+  expect(dsnakeLinkGroup('downlink').name).toBe('dSnake Expander');
+  expect(isDsnakeGroup(link)).toBe(true);
+  expect(isDsnakeGroup({ connector: 'xlr3' })).toBe(false);
+  // as ports: an in and an out, both carrying the role and the name, and folded back into one group
+  const ports = portsFromGroups([link], [], 'digital_stagebox');
+  expect(ports.map((p) => [p.direction, p.connector, p.channels, p.role, p.label])).toEqual([
+    ['in', 'dsnake', null, 'uplink', 'dSnake'],
+    ['out', 'dsnake', null, 'uplink', 'dSnake'],
   ]);
-  // AVB and MADI are likewise offered as bidirectional, unconfigured presets for symmetry.
+  expect(portGroups(ports)).toEqual([
+    { direction: 'both', connector: 'dsnake', count: 0, name: 'dSnake', signal: 'data', role: 'uplink' },
+  ]);
+  // AVB and MADI keep their bidirectional, unconfigured presets
   for (const conn of ['avb', 'madi']) {
     expect(CONNECTOR_PRESETS.find((p) => p.connector === conn)).toMatchObject({ direction: 'both', count: null });
   }
+});
+
+test('two dSnake links of different kinds are never folded into one group or merged', () => {
+  const up = dsnakeLinkGroup('uplink');
+  const exp = dsnakeLinkGroup('downlink');
+  const ports = portsFromGroups([up, exp], [], 'digital_stagebox');
+  expect(ports).toHaveLength(4);
+  expect(new Set(ports.map((p) => p.id)).size).toBe(4);
+  expect(portGroups(ports).map((g) => [g.name, g.role])).toEqual([
+    ['dSnake', 'uplink'],
+    ['dSnake Expander', 'downlink'],
+  ]);
+  // adding a role-carrying link through addConnector appends it instead of merging counts
+  const added = addConnector([up], { connector: 'dsnake', direction: 'both', role: 'downlink', name: 'dSnake Expander' });
+  expect(added).toHaveLength(2);
+  expect(added[1]).toMatchObject({ role: 'downlink', name: 'dSnake Expander' });
+});
+
+test('a device from the catalog keeps its dSnake link roles and cable limit, and its device class sets the type', () => {
+  const form = deviceForm(null);
+  fillFormFromSpecs(
+    form,
+    { id: 5, name: 'AR2412' },
+    {
+      device_class: 'stagebox',
+      connector_groups: [
+        { connector: 'xlr3', direction: 'in', count: 24 },
+        { connector: 'dsnake', direction: 'in', count: null, signal: 'data', name: 'dSnake', role: 'uplink', max_cable_m: 100 },
+        { connector: 'dsnake', direction: 'out', count: null, signal: 'data', name: 'dSnake', role: 'uplink', max_cable_m: 100 },
+      ],
+    },
+  );
+  const link = form.ports.filter((g) => g.connector === 'dsnake');
+  expect(link.every((g) => g.role === 'uplink' && g.max_cable_m === 100 && g.name === 'dSnake')).toBe(true);
+  expect(form.device_type).toBe('digital_stagebox');
+  // the class beats a guess from the name
+  expect(deviceTypeFromDeviceClass('mixer', [])).toBe('mixer');
+  expect(deviceTypeFromDeviceClass('stagebox', [{ connector: 'xlr3' }])).toBe('analog_stagebox');
+  expect(deviceTypeFromDeviceClass('stagebox', [{ connector: 'DANTE' }])).toBe('digital_stagebox');
+  expect(deviceTypeFromDeviceClass('personal_monitor', [])).toBeNull();
+  expect(deviceTypeFromDeviceClass(undefined, [])).toBeNull();
 });
 
 test('a bidirectional connector is two ports and shows as one group again', () => {

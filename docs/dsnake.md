@@ -80,8 +80,32 @@ length and cable/asset label, and a disconnect button (with confirmation). Error
 listed above the chains. It re-reads on every graph change, so a second person's edits appear live.
 Stacks on a phone (fields wrap, tap targets are standard Quasar sizes).
 
+## Device editor: dSnake links
+
+In *Edit device*, dSnake links have their own section, in plain words, instead of a generic connector
+row (direction / connector / name / count). Each link is one card: **what is this link for?** (to the
+console or the box before it = `uplink`; expander for the next box = `downlink`; monitor feed for an ME =
+`monitor`; a console only offers *Port for a stagebox chain* and *Monitor*), its name on the box, the
+longest cable, and a sentence saying what to cable to it. Three buttons add a link of each kind. The
+generic list no longer shows dSnake rows and the generic "dSnake" chip is gone. A link is stored as an
+`in` and an `out` port carrying the role, name and limit.
+
+## Stockwire catalog (stockwire-rental)
+
+The catalog defines the same capabilities so a device made from a product arrives set up:
+`specs.stagebox.digital_io[]` and `specs.mixer.expansion_ports[]` take `role` and `max_cable_m`;
+`specs.device_class` (`stagebox` / `mixer` / `personal_monitor`) says what the product is. Importing a
+product (`product_io_specs`) carries role and limit onto its connector groups and the class picks the
+device type (stagebox: digital when it has a digital transport; mixer; a personal monitor keeps its
+guessed type and works through its uplink port). Unknown values are dropped, never an error.
+**Refresh from Stockwire** (dSnake card, `POST .../graph/dsnake/refresh-from-stockwire`) fills the same
+blanks on devices that were added earlier: it only fills missing roles/limits on ports that match by
+direction, connector and name, never overwrites a hand-set value, and adds or removes no ports. The quick
+connect now prefers explicit roles (a box links by its uplink, a cascade attaches to the target's
+downlink) regardless of port order.
+
 ## Not covered
 
-No role selector in the port editor; device-side `dsnake_expandable` capability per model (an
+Device-side `dsnake_expandable` capability per model (an
 unsupported expander is only detected when a port is explicitly an uplink); outputs of consoles with
 several simultaneous dSnake remotes beyond the per-port chains described here.

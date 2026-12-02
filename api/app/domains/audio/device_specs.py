@@ -55,6 +55,27 @@ SIGNALS = {"audio", "video", "dmx", "power", "data"}
 DIGITAL_TRANSPORTS = frozenset({"dsnake", "dante", "aes50", "avb", "madi"})
 
 
+PORT_ROLES = frozenset({"uplink", "downlink", "monitor"})
+DEVICE_CLASSES = frozenset({"stagebox", "mixer", "personal_monitor"})
+MAX_CABLE_M = 1000.0
+
+
+def chain_capabilities(port: dict) -> dict:
+    """``{"role": ..., "max_cable_m": ...}`` for a catalog digital port; only the valid keys.
+
+    ``role`` is one of uplink / downlink / monitor (see ``dsnake.py``) and ``max_cable_m`` a length
+    in metres between 0 and 1000. Anything else is left out rather than rejected.
+    """
+    out: dict = {}
+    role = port.get("role")
+    if isinstance(role, str) and role in PORT_ROLES:
+        out["role"] = role
+    cable = port.get("max_cable_m")
+    if not isinstance(cable, bool) and isinstance(cable, (int, float)) and 0 < cable <= MAX_CABLE_M:
+        out["max_cable_m"] = float(cable)
+    return out
+
+
 def _expansion_connector_groups(ports: Any, in_key: str, out_key: str) -> list[dict]:
     """Turn structured digital links into connector groups.
 
@@ -85,6 +106,11 @@ def _expansion_connector_groups(ports: Any, in_key: str, out_key: str) -> list[d
         # Carry an optional interface name (e.g. "dSnake", "dSnake Expander") so an imported product
         # surfaces its channels under that label instead of a bare connector in the soft patch.
         name = str(port.get("name") or "").strip() or None
+        # Chain capabilities from the catalog (stockwire-rental): what the link does in a dSnake
+        # chain and the longest cable allowed on it. Both sides of one link share them. Unknown
+        # values are dropped, so a typo in the catalog never produces a port the chain model
+        # rejects.
+        extra = chain_capabilities(port)
         if ch_in:
             groups.append(
                 {
@@ -93,6 +119,7 @@ def _expansion_connector_groups(ports: Any, in_key: str, out_key: str) -> list[d
                     "count": ch_in,
                     "signal": signal,
                     "name": name,
+                    **extra,
                 }
             )
         if ch_out:
@@ -103,6 +130,7 @@ def _expansion_connector_groups(ports: Any, in_key: str, out_key: str) -> list[d
                     "count": ch_out,
                     "signal": signal,
                     "name": name,
+                    **extra,
                 }
             )
     return groups
@@ -163,6 +191,12 @@ def product_connector_groups(product: dict | None) -> list[dict]:
     return groups
 
 
+def device_class_of(specs: Any) -> str | None:
+    """``specs.device_class`` when it is a known class (stagebox / mixer / personal_monitor)."""
+    value = specs.get("device_class") if isinstance(specs, dict) else None
+    return value if isinstance(value, str) and value in DEVICE_CLASSES else None
+
+
 def product_io_specs(product: dict | None) -> dict:
     specs = (product or {}).get("specs") or {}
     groups = product_connector_groups(product)
@@ -172,6 +206,8 @@ def product_io_specs(product: dict | None) -> dict:
         "connectors": [g["connector"] for g in groups],
         "connector_groups": groups,
         "power_inlet": str(specs.get("power_inlet") or "").strip().lower() or None,
+        # what kind of device the catalog says this is, so the import need not guess from the name
+        "device_class": device_class_of(specs),
     }
 
 

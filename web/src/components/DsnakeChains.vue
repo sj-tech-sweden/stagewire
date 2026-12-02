@@ -11,8 +11,22 @@
     data-testid="dsnake-chains"
   >
     <q-card-section class="q-py-sm">
-      <div class="text-subtitle2">
-        {{ t('console.dsnake.title') }}
+      <div class="row items-center">
+        <div class="text-subtitle2 col">
+          {{ t('console.dsnake.title') }}
+        </div>
+        <!-- Devices made from a Stockwire product get their dSnake capabilities (link roles, longest
+             cable) when they are added; this fills them in on devices that were added before. -->
+        <q-btn
+          flat
+          dense
+          no-caps
+          icon="sync"
+          :loading="refreshing"
+          :label="t('console.dsnake.refresh')"
+          data-testid="dsnake-refresh"
+          @click="refreshFromStockwire"
+        />
       </div>
       <div class="text-caption text-grey-6">
         {{ t('console.dsnake.hint') }}
@@ -310,6 +324,29 @@ async function disconnect(edgeId, name) {
       notifyError(err);
     }
   });
+}
+
+const refreshing = ref(false);
+async function refreshFromStockwire() {
+  refreshing.value = true;
+  try {
+    const { data } = await api.post(`/jobs/${props.jobId}/graph/dsnake/refresh-from-stockwire`);
+    $q.notify({
+      type: data.updated.length ? 'positive' : 'info',
+      message: data.updated.length
+        ? t('console.dsnake.refreshed', { n: data.updated.length })
+        : t('console.dsnake.refreshNothing'),
+    });
+    if (data.skipped?.length) {
+      $q.notify({ type: 'warning', message: t('console.dsnake.refreshSkipped', { n: data.skipped.length }) });
+    }
+    await load();
+    emit('changed');
+  } catch (err) {
+    notifyError(err);
+  } finally {
+    refreshing.value = false;
+  }
 }
 
 defineExpose({ load });

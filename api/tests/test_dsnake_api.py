@@ -391,3 +391,281 @@ async def test_a_port_role_is_stored_when_given_rejected_when_unknown_and_absent
             headers=h,
         )
         assert bad.status_code == 422
+
+
+# --- capabilities from the Stockwire catalog ------------------------------------------------
+
+
+def test_catalog_digital_links_carry_role_and_cable_limit_into_connector_groups():
+    from app.domains.audio.device_specs import product_connector_groups, product_io_specs
+
+    product = {
+        "specs": {
+            "device_class": "stagebox",
+            "stagebox": {
+                "digital_io": [
+                    {
+                        "protocol": "dsnake",
+                        "channels_in": 24,
+                        "channels_out": 12,
+                        "name": "dSnake",
+                        "role": "uplink",
+                        "max_cable_m": 100,
+                    },
+                    {
+                        "protocol": "dsnake",
+                        "channels_in": 8,
+                        "name": "Expander",
+                        "role": "downlink",
+                    },
+                    {
+                        "protocol": "dsnake",
+                        "name": "Bad",
+                        "channels_in": 1,
+                        "role": "boss",
+                        "max_cable_m": -3,
+                    },
+                ]
+            },
+        }
+    }
+    groups = product_connector_groups(product)
+    uplink = [g for g in groups if g["name"] == "dSnake"]
+    assert {g["direction"] for g in uplink} == {"in", "out"}  # both sides share the link's role
+    assert all(g["role"] == "uplink" and g["max_cable_m"] == 100.0 for g in uplink)
+    expander = next(g for g in groups if g["name"] == "Expander")
+    assert expander["role"] == "downlink" and "max_cable_m" not in expander
+    bad = next(g for g in groups if g["name"] == "Bad")
+    assert "role" not in bad and "max_cable_m" not in bad  # unknown values dropped, port kept
+    assert product_io_specs(product)["device_class"] == "stagebox"
+    assert product_io_specs({"specs": {"device_class": "toaster"}})["device_class"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_device_made_from_a_catalog_product_keeps_its_link_roles(auth_headers):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        h = auth_headers
+        job_id = (await client.post(f"{BASE}/jobs", json={"title": "Legacy"}, headers=h)).json()[
+            "id"
+        ]
+        res = await client.post(
+            f"{BASE}/jobs/{job_id}/devices",
+            json={
+                "name": "AR2412",
+                "device_type": "digital_stagebox",
+                "kind": "digital_stagebox",
+                "ports": [
+                    {
+                        "direction": "out",
+                        "connector": "dsnake",
+                        "count": 0,
+                        "label": "dSnake",
+                        "signal": "data",
+                        "role": "uplink",
+                        "max_cable_m": 100,
+                    }
+                ],
+            },
+            headers=h,
+        )
+        assert res.status_code in (200, 201), res.text
+        graph = (await client.get(f"{BASE}/jobs/{job_id}/graph", headers=h)).json()
+        port = next(d for d in graph["devices"] if d["name"] == "AR2412")["ports"][0]
+        assert (port["role"], port["max_cable_m"], port["label"], port["signal"]) == (
+            "uplink",
+            100.0,
+            "dSnake",
+            "data",
+        )
+
+
+@pytest.mark.asyncio
+async def test_quick_connect_picks_the_uplink_and_the_downlink_by_role_not_by_order(auth_headers):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        h = auth_headers
+        job_id = (await client.post(f"{BASE}/jobs", json={"title": "Roles"}, headers=h)).json()[
+            "id"
+        ]
+        await _device(
+            client,
+            h,
+            job_id,
+            "GLD-80",
+            "mixer",
+            [
+                {
+                    "id": "dsnake-in",
+                    "direction": "in",
+                    "signal": "data",
+                    "connector": "dsnake",
+                    "role": "downlink",
+                }
+            ],
+        )
+
+        def link(pid, direction, role):
+            return {
+                "id": pid,
+                "direction": direction,
+                "signal": "data",
+                "connector": "dsnake",
+                "role": role,
+            }
+
+        # the expander is listed FIRST, so picking by order would use it as the uplink
+        first = await _device(
+            client,
+            h,
+            job_id,
+            "AR2412",
+            "digital_stagebox",
+            [
+                link("exp-out", "out", "downlink"),
+                link("up-out", "out", "uplink"),
+                link("exp-in", "in", "downlink"),
+            ],
+        )
+        second = await _device(
+            client,
+            h,
+            job_id,
+            "AB168",
+            "digital_stagebox",
+            [link("up-out", "out", "uplink"), link("exp-in", "in", "downlink")],
+        )
+        res = await _connect(client, h, job_id, first)
+        assert res.status_code == 201, res.text
+        assert res.json()["edge"]["src_port"] == "up-out"
+        res = await _connect(client, h, job_id, second, target=first)
+        assert res.status_code == 201, res.text
+        assert res.json()["edge"]["dst_port"] == "exp-in"
+
+
+@pytest.mark.asyncio
+async def test_a_hop_over_a_ports_own_cable_limit_warns_even_under_100_metres(auth_headers):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        h = auth_headers
+        job_id, desk, ar2412, ab168 = await _rig(client, h)
+        assert (await _connect(client, h, job_id, ar2412)).status_code == 201
+        edge = (await client.get(f"{BASE}/jobs/{job_id}/graph", headers=h)).json()["edges"][0]
+        # the box's own port says 50 m is the most it takes
+        graph = (await client.get(f"{BASE}/jobs/{job_id}/graph", headers=h)).json()
+        box = next(d for d in graph["devices"] if d["id"] == ar2412["id"])
+        ports = [{**p, "max_cable_m": 50.0} if p["id"] == "dsnake-out" else p for p in box["ports"]]
+        patched = await client.patch(
+            f"{BASE}/jobs/{job_id}/graph/devices/{ar2412['id']}",
+            json={"ports": ports, "expected_revision": box["revision"]},
+            headers=h,
+        )
+        assert patched.status_code == 200, patched.text
+        await client.patch(
+            f"{BASE}/jobs/{job_id}/graph/edges/{edge['id']}",
+            json={"attributes": {"length_m": 70}, "expected_revision": edge["revision"]},
+            headers=h,
+        )
+        issues = {i["code"]: i for i in (await _report(client, h, job_id))["issues"]}
+        assert "the limit for this hop is 50 m" in issues["dsnake_cable_length"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_refresh_from_stockwire_fills_blank_roles_and_never_overwrites_hand_edits(
+    auth_headers,
+):
+    from app.domains.graph.router import get_stockwire_client
+
+    class Fake:
+        async def get_product(self, product_id):
+            return {
+                "id": product_id,
+                "specs": {
+                    "stagebox": {
+                        "digital_io": [
+                            {
+                                "protocol": "dsnake",
+                                "channels_in": 24,
+                                "name": "dSnake",
+                                "role": "uplink",
+                                "max_cable_m": 100,
+                            },
+                            {
+                                "protocol": "dsnake",
+                                "channels_in": 8,
+                                "name": "Expander",
+                                "role": "downlink",
+                            },
+                        ]
+                    }
+                },
+            }
+
+    app.dependency_overrides[get_stockwire_client] = lambda: Fake()
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            h = auth_headers
+            job_id = (
+                await client.post(f"{BASE}/jobs", json={"title": "Refresh"}, headers=h)
+            ).json()["id"]
+            created = await client.post(
+                f"{BASE}/jobs/{job_id}/graph/devices",
+                json={
+                    "name": "AR2412",
+                    "domain": "audio",
+                    "kind": "digital_stagebox",
+                    "stockwire_product_id": "77",
+                    "ports": [
+                        {
+                            "id": "up",
+                            "direction": "in",
+                            "signal": "data",
+                            "connector": "dsnake",
+                            "channels": 24,
+                            "label": "dSnake",
+                        },
+                        # a role somebody set by hand: must survive the refresh
+                        {
+                            "id": "exp",
+                            "direction": "in",
+                            "signal": "data",
+                            "connector": "dsnake",
+                            "channels": 8,
+                            "label": "Expander",
+                            "role": "monitor",
+                        },
+                    ],
+                },
+                headers=h,
+            )
+            assert created.status_code == 201, created.text
+            plain = await client.post(
+                f"{BASE}/jobs/{job_id}/graph/devices",
+                json={
+                    "name": "Hand-made box",
+                    "domain": "audio",
+                    "kind": "digital_stagebox",
+                    "ports": [],
+                },
+                headers=h,
+            )
+            assert plain.status_code == 201
+
+            res = await client.post(
+                f"{BASE}/jobs/{job_id}/graph/dsnake/refresh-from-stockwire", headers=h
+            )
+            assert res.status_code == 200, res.text
+            assert res.json()["updated"] == [
+                created.json()["id"]
+            ]  # the hand-made box has no product
+            graph = (await client.get(f"{BASE}/jobs/{job_id}/graph", headers=h)).json()
+            ports = {
+                p["id"]: p
+                for p in next(d for d in graph["devices"] if d["name"] == "AR2412")["ports"]
+            }
+            assert ports["up"]["role"] == "uplink" and ports["up"]["max_cable_m"] == 100.0
+            assert ports["exp"]["role"] == "monitor"  # not overwritten by the catalog's "downlink"
+            # nothing left to fill: a second refresh changes nothing
+            again = await client.post(
+                f"{BASE}/jobs/{job_id}/graph/dsnake/refresh-from-stockwire", headers=h
+            )
+            assert again.json()["updated"] == [] and again.json()["unchanged"] == 1
+    finally:
+        app.dependency_overrides.pop(get_stockwire_client, None)

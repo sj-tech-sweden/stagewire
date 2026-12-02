@@ -22,14 +22,18 @@ class Port(BaseModel):
     # offers a chain downstream (a console dSNAKE/SLink port, a stagebox EXPANDER), "monitor" feeds
     # a personal monitor system (ME). Optional: devices made before roles existed are inferred.
     role: Literal["uplink", "downlink", "monitor"] | None = None
+    # The longest cable allowed on this link in metres (from the catalog, or typed); the dSnake
+    # hop check uses it instead of the 100 m default. Absent when unknown.
+    max_cable_m: float | None = Field(default=None, gt=0, le=1000)
 
     @model_serializer(mode="wrap")
-    def _omit_unset_role(self, handler):
-        # An unset role is simply absent, so ports stored before roles existed (and the exact port
-        # shapes clients and tests already rely on) do not gain a ``"role": null`` key.
+    def _omit_unset_optionals(self, handler):
+        # Unset role / cable limit are simply absent, so ports stored before they existed (and the
+        # exact port shapes clients and tests already rely on) do not gain ``null`` keys.
         data = handler(self)
-        if data.get("role") is None:
-            data.pop("role", None)
+        for key in ("role", "max_cable_m"):
+            if data.get(key) is None:
+                data.pop(key, None)
         return data
 
 

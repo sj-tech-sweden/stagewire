@@ -498,6 +498,22 @@ def limits_for(profile_expansion: Iterable[Any] | None) -> tuple[int, int, str]:
     return DEFAULT_LIMIT_IN, DEFAULT_LIMIT_OUT, "default"
 
 
+def _hop_limit(edge: Any, by_id: Mapping[str, Any]) -> float:
+    """The longest cable allowed on this hop in metres.
+
+    The stricter of the two ports' own ``max_cable_m`` (set from the catalog or typed), else the
+    ~100 m dSnake-over-Cat5e guideline.
+    """
+    limits: list[float] = []
+    for dev_key, port_key in (("src_device_id", "src_port"), ("dst_device_id", "dst_port")):
+        device = by_id.get(str(_get(edge, dev_key)))
+        port = find_port(device, _get(edge, port_key)) if device is not None else None
+        cable = (port or {}).get("max_cable_m")
+        if isinstance(cable, (int, float)) and not isinstance(cable, bool) and cable > 0:
+            limits.append(float(cable))
+    return min(limits) if limits else CABLE_WARN_METERS
+
+
 def validate(
     devices: Iterable[Any],
     edges: Iterable[Any],
@@ -631,15 +647,15 @@ def validate(
                     edge_id,
                 )
             )
-        elif raw > CABLE_WARN_METERS:
+        elif raw > _hop_limit(edge, by_id):
             link = next((lk for lk in links if lk.edge_id == edge_id), None)
             whose = f"The cable to {_get(by_id[link.child_id], 'name')}" if link else "This cable"
             issues.append(
                 DsnakeIssue(
                     "dsnake_cable_length",
                     "warning",
-                    f"{whose} is {raw:g} m; dSnake over Cat5e is specified for about "
-                    f"{CABLE_WARN_METERS:g} m per hop",
+                    f"{whose} is {raw:g} m; the limit for this hop is "
+                    f"{_hop_limit(edge, by_id):g} m",
                     edge_id,
                     link.child_id if link else None,
                 )

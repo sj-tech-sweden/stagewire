@@ -150,16 +150,21 @@ def group_ports(groups: list[dict], signal: str) -> list[dict]:
             n += 1
             pid = f"{base}-{n}"
         seen.add(pid)
-        ports.append(
-            {
-                "id": pid,
-                "direction": direction,
-                "signal": signal,
-                "connector": connector or None,
-                "channels": group.get("count") or None,
-                "label": "",
-            }
-        )
+        port = {
+            "id": pid,
+            "direction": direction,
+            "signal": group.get("signal") or signal,
+            "connector": connector or None,
+            "channels": group.get("count") or None,
+            "label": group.get("label") or group.get("name") or "",
+        }
+        # chain capabilities (dSnake role, longest cable): only when the group states them
+        if group.get("role") in ("uplink", "downlink", "monitor"):
+            port["role"] = group["role"]
+        cable = group.get("max_cable_m")
+        if isinstance(cable, (int, float)) and not isinstance(cable, bool) and 0 < cable <= 1000:
+            port["max_cable_m"] = float(cable)
+        ports.append(port)
     return ports
 
 

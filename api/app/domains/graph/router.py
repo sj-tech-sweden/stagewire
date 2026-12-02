@@ -478,6 +478,67 @@ async def get_dsnake(job_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
     }
 
 
+@router.post("/dsnake/refresh-from-stockwire")
+async def refresh_dsnake_from_stockwire(
+    job_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    client: StockwireClient = Depends(get_stockwire_client),
+) -> dict:
+    """Fill dSnake capabilities (port role, longest cable) from each device's Stockwire product.
+
+    For every device on the job that came from a catalog product, re-read the product's digital
+    links and set ``role`` / ``max_cable_m`` on the matching ports (same direction, connector and
+    interface name). **Only blanks are filled**: a role or limit someone set by hand is never
+    overwritten, and no port is added, removed or renamed. Devices whose product cannot be read are
+    skipped and reported, so one unreachable product does not fail the rest.
+    """
+    from app.domains.audio.device_specs import product_io_specs
+
+    await _require_job(db, job_id)
+    devices = [d for d in await _all_devices(db, job_id) if d.stockwire_product_id]
+    if not devices:
+        return {"updated": [], "skipped": [], "unchanged": 0}
+    updated: list[str] = []
+    skipped: list[dict] = []
+    unchanged = 0
+    for device in devices:
+        try:
+            product = await client.get_product(device.stockwire_product_id)
+        except Exception as exc:  # noqa: BLE001 - one unreachable product must not stop the rest
+            skipped.append({"device_id": str(device.id), "reason": type(exc).__name__})
+            continue
+        groups = product_io_specs(product)["connector_groups"]
+        ports = [dict(p) for p in (device.ports or [])]
+        changed = False
+        for group in groups:
+            for port in ports:
+                if (
+                    port.get("direction") == group["direction"]
+                    and (port.get("connector") or "") == str(group["connector"]).lower()
+                    and (port.get("label") or "") == (group.get("name") or "")
+                ):
+                    for key in ("role", "max_cable_m"):
+                        if group.get(key) is not None and port.get(key) is None:
+                            port[key] = group[key]
+                            changed = True
+        if changed:
+            device.ports = ports
+            await db.flush()
+            updated.append(str(device.id))
+        else:
+            unchanged += 1
+    await db.commit()
+    for device_id in updated:
+        row = next(d for d in devices if str(d.id) == device_id)
+        await db.refresh(row)
+        await publish_job_event(
+            job_id,
+            "graph.device.upsert",
+            schemas.GraphDeviceRead.model_validate(row).model_dump(mode="json"),
+        )
+    return {"updated": updated, "skipped": skipped, "unchanged": unchanged}
+
+
 def _check_cable_length(attributes: dict | None) -> None:
     """A typed cable length must be a number of metres (or null to clear it): 422 otherwise."""
     if not attributes or attributes.get("length_m") is None:
@@ -605,7 +666,9 @@ class NetworkJoinBody(BaseModel):
     name: str | None = None
 
 
-def _pick_network_port(device: Any, side: str | None, prefer: str | None = None) -> str | None:
+def _pick_network_port(
+    device: Any, side: str | None, prefer: str | None = None, role: str | None = None
+) -> str | None:
     """First network-connector port on ``device`` usable as ``side`` ('in'/'out').
 
     When ``prefer`` names a connector (e.g. ``dsnake``) we pick a matching port of that side
@@ -616,6 +679,12 @@ def _pick_network_port(device: Any, side: str | None, prefer: str | None = None)
     if not ports:
         return None
     side_ports = [p for p in ports if not side or p.get("direction") == side]
+    if role:
+        # an explicit dSnake role wins over order: a stagebox links by its uplink and a box is
+        # chained behind a parent's downlink, whichever way the ports happen to be listed
+        with_role = [p for p in side_ports if p.get("role") == role]
+        if with_role:
+            side_ports = with_role
     if prefer:
         pref = prefer.lower()
         hit = next(
@@ -807,7 +876,9 @@ async def connect_stagebox(
             )
         src_port = sport.get("id")
     else:
-        src_port = _pick_network_port(stagebox, "out") or _pick_network_port(stagebox, None)
+        src_port = _pick_network_port(stagebox, "out", role="uplink") or _pick_network_port(
+            stagebox, None
+        )
     # Destination: an explicit target port (a network input) wins, else prefer a target port whose
     # connector matches the stagebox's (dSnake stagebox -> dSnake target port, not a Dante one it
     # also carries), so a compatible link is chosen automatically.
@@ -821,9 +892,9 @@ async def connect_stagebox(
             )
         dst_port = dport.get("id")
     else:
-        dst_port = _pick_network_port(target, "in", prefer=_port_connector(stagebox, src_port)) or (
-            _pick_network_port(target, None)
-        )
+        dst_port = _pick_network_port(
+            target, "in", prefer=_port_connector(stagebox, src_port), role="downlink"
+        ) or (_pick_network_port(target, None))
     edge_dict = {
         "signal": "data",
         "src_device_id": stagebox.id,
