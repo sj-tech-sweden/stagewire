@@ -526,7 +526,7 @@ def test_a_shared_mic_with_a_pin_on_it_is_not_own():
     assert own["s0"] == set()
 
 
-def test_own_mics_that_were_idle_are_left_out_of_the_change_lists():
+def test_own_mics_are_left_out_of_the_change_lists_even_when_the_player_changes():
     order = ["s0", "s1"]
     table = {
         "s0": [{"channel_number": 1, "name": "Anna", "persons": ["anna"]}],
@@ -543,9 +543,8 @@ def test_own_mics_that_were_idle_are_left_out_of_the_change_lists():
     assert [c["to"] for c in song_changes(order, table, labels, own)["s1"]] == ["Bo"]
     # without the own information (an older caller) nothing is hidden
     assert [c["to"] for c in song_changes(order, table, labels)["s1"]] == ["Bo", "Pelle"]
-    # if somebody else was standing on that mic, it really is a change and stays listed
-    taken = {
-        **table,
-        "s0": [*table["s0"], {"channel_number": 8, "name": "Cia", "persons": ["cia"]}],
-    }
-    assert [c["to"] for c in song_changes(order, taken, labels, own)["s1"]] == ["Bo", "Pelle"]
+    # a role mic like the piano stays put even when a different player sits there song by song:
+    # still no hand-over, whoever was on it before
+    cia = {"channel_number": 8, "name": "Cia", "persons": ["cia"]}
+    taken = {**table, "s0": [*table["s0"], cia]}
+    assert [c["to"] for c in song_changes(order, taken, labels, own)["s1"]] == ["Bo"]

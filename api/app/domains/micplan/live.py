@@ -171,8 +171,10 @@ def _changes(
 ) -> list[dict]:
     """Mics in ``upcoming`` whose person differs from ``now_names`` (``from`` None = was idle).
 
-    A mic in ``own`` (the person's own mic) that was merely idle is not a change: nobody hands it
-    over, the person always has it. If someone *else* was on it, that still is one.
+    A mic in ``own`` is never a change: it belongs to its place, not to a person, so nobody hands it
+    over. That is a pinned person's mic, and a role mic like the piano, which stays where it is even
+    when a different player sits there song by song. The console and the crew's plan still say who
+    is on it; only the hand-over lists leave it out.
     """
     own = own or set()
     return [
@@ -183,8 +185,7 @@ def _changes(
             "to": e["name"],
         }
         for e in upcoming
-        if now_names.get(e["channel_number"]) != e["name"]
-        and not (e["channel_number"] in own and e["channel_number"] not in now_names)
+        if now_names.get(e["channel_number"]) != e["name"] and e["channel_number"] not in own
     ]
 
 
@@ -232,7 +233,7 @@ def next_switch(
     Returns ``{"now": id|None, "next": id|None, "changes": [...]}`` where each change is a mic whose
     person differs from the running song's: ``{number, label, from, to}`` (``from`` is None when the
     mic was idle). Mics that merely go idle are not listed: the crew only needs to know whom to
-    hand a mic to, and a mic that is someone's own is never handed over (see ``_changes``). With
+    hand a mic to, and an own or role mic is never handed over (see ``_changes``). With
     nothing running, "next" is the first song; a running song the plan does not know has no known
     next.
     """

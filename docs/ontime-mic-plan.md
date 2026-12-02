@@ -188,8 +188,8 @@ not accepted yields nothing. It does not depend on "Show who is on each mic live
 
 A person pinned to a mic of their own, or playing a role that has one (the piano), always has that
 mic, so nobody has to hand it to them. Such a mic is left out of the **mic-change lists**: the
-`Mikbyten` field in Ontime and the crew link's "next mic switch" card. (If someone else was standing
-on that mic in the previous song it still counts as a change.) Everything else is unchanged: they are
+`Mikbyten` field in Ontime and the crew link's "next mic switch" card. A role mic stays at its
+instrument even when a different player sits there song by song, so that is no hand-over either. Everything else is unchanged: they are
 active mics in the plan, in `Ljud`, in the crew's Mic plan tab, and in the table Link follows, so their
 strips are still named and their presets still recalled on the console.
 (`live.live_tables` returns the table and, separately, the set of own mics per song.)
