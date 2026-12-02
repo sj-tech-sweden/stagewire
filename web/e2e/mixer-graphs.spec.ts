@@ -12,6 +12,7 @@ import {
   gainToY,
   gateOutDb,
   knobAngle,
+  niceNumber,
   peakingResponseDb,
   prefersLog,
   snap,
@@ -208,4 +209,15 @@ test.describe('console fader taper', () => {
     expect(faderToPosition(-10, odd)).toBeCloseTo(0.5, 9);
     expect(faderFromPosition(0.5, odd)).toBeCloseTo(-10, 9);
   });
+});
+
+test('niceNumber rounds for reading and leaves non-numbers alone', () => {
+  expect(niceNumber(0.12098537624)).toBe(0.12);
+  expect(niceNumber(0.01234)).toBe(0.012);
+  expect(niceNumber(1.8333333)).toBe(1.83);
+  expect(niceNumber(50.319)).toBe(50.3);
+  expect(niceNumber(1234.56)).toBe(1235);
+  expect(niceNumber(-23)).toBe(-23);
+  expect(niceNumber(0.001)).toBe(0.001);
+  expect(niceNumber('x')).toBe('x');
 });

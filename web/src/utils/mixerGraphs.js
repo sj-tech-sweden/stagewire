@@ -182,3 +182,15 @@ export function faderFromPosition(position, range) {
   }
   return max;
 }
+
+/**
+ * A value as a sound engineer wants to read it: 0.12098537624 -> 0.12, 1.8333 -> 1.83, 50.319 -> 50.3,
+ * 1234.56 -> 1235. Display only: the console's exact number is what is stored and sent. Three
+ * decimals below 0.1, two decimals up to 10, one up to 100, whole numbers from 100.
+ */
+export function niceNumber(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return value;
+  const abs = Math.abs(value);
+  const decimals = abs >= 100 ? 0 : abs >= 10 ? 1 : abs >= 1 ? 2 : abs >= 0.1 ? 2 : 3;
+  return Number(value.toFixed(decimals));
+}

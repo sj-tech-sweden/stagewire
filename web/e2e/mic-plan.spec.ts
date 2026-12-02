@@ -268,7 +268,8 @@ class FakeLink {
                         [0, 1, 2, 3].flatMap((n) => [
                           [`bands.${n}.freq`, [60, 250, 1000, 4000][n]],
                           [`bands.${n}.gain`, 0.0],
-                          [`bands.${n}.q`, 1.0],
+                          // band 3 carries a long float, as a console reports it (rounded in the editor)
+                          [`bands.${n}.q`, n === 3 ? 0.12098537624 : 1.0],
                         ]),
                       ),
                     },
@@ -1426,6 +1427,26 @@ test('edits made with the controls reach Link, and nothing else in the preset ch
     expect(sent.data.dyn.generic.on).toBe(true);
     expect(sent.data.gate.generic.hold).toBe(10); // untouched
     expect(sent.data.eqMisc.generic['preamp.filter.0.on']).toBe(false); // never offered, never changed
+  } finally {
+    link.close();
+  }
+});
+
+test('long console floats are shown rounded, but typing is not rewritten and the exact value is kept', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await openEditorFor(page, link);
+    const q = page.getByTestId('preset-param-eq-bands.3.q');
+    await expect(q).toHaveValue('0.12');
+    // while typing, the digits are left alone
+    await q.focus();
+    await q.fill('0.1234');
+    await expect(q).toHaveValue('0.1234');
+    await q.blur();
+    await expect(q).toHaveValue('0.12');
   } finally {
     link.close();
   }

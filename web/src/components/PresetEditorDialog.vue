@@ -376,7 +376,7 @@
                 />
                 <q-input
                   v-if="row.lvl"
-                  :model-value="val('sends', row.lvl)"
+                  :model-value="shown('sends', row.lvl)"
                   type="number"
                   outlined
                   dense
@@ -384,7 +384,8 @@
                   class="strip-num"
                   :data-testid="`preset-param-sends-${row.lvl}`"
                   @update:model-value="(v) => setValue('sends', row.lvl, v, true)"
-                  @blur="commitTyped('sends', row.lvl)"
+                  @blur="leaveField('sends', row.lvl)"
+                  @focus="enterField('sends', row.lvl)"
                 />
                 <RotaryKnob
                   v-if="row.pan"
@@ -529,7 +530,7 @@
               <q-input
                 v-for="b in bandColumns"
                 :key="`${row.param}${b.index}`"
-                :model-value="val('eq', `bands.${b.index}.${row.param}`)"
+                :model-value="shown('eq', `bands.${b.index}.${row.param}`)"
                 type="number"
                 outlined
                 dense
@@ -538,8 +539,8 @@
                 :step="limits('eq', `bands.${b.index}.${row.param}`).delta"
                 :data-testid="`preset-param-eq-bands.${b.index}.${row.param}`"
                 @update:model-value="(v) => setValue('eq', `bands.${b.index}.${row.param}`, v, true)"
-                @blur="commitTyped('eq', `bands.${b.index}.${row.param}`)"
-                @focus="selectedBand = b.index"
+                @blur="leaveField('eq', `bands.${b.index}.${row.param}`)"
+                @focus="enterField('eq', `bands.${b.index}.${row.param}`, b.index)"
               />
             </template>
           </div>
@@ -628,7 +629,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
-import { clamp, prefersLog, snap } from '@/utils/mixerGraphs';
+import { clamp, niceNumber, prefersLog, snap } from '@/utils/mixerGraphs';
 import EqGraph from '@/components/EqGraph.vue';
 import RotaryKnob from '@/components/RotaryKnob.vue';
 import DynamicsCurve from '@/components/DynamicsCurve.vue';
@@ -769,6 +770,20 @@ function setValue(section, key, value, fromInput = false) {
   edits.value = { ...edits.value, [section]: copy };
 }
 // A typed number is held inside the console's range once the field is left (and again at save).
+// The number fields show a rounded value (0.12098537624 -> 0.121) so they are readable; the exact value
+// stays in ``edits``/``original`` and is what gets saved. While a field has focus it shows what is
+// being typed, untouched, so rounding never rewrites the digits under the cursor.
+const typingIn = ref(null);
+const shown = (section, key) =>
+  typingIn.value === `${section}.${key}` ? val(section, key) : niceNumber(val(section, key));
+function enterField(section, key, band) {
+  typingIn.value = `${section}.${key}`;
+  if (band !== undefined) selectedBand.value = band;
+}
+function leaveField(section, key) {
+  typingIn.value = null;
+  commitTyped(section, key);
+}
 function commitTyped(section, key) {
   const typed = edits.value[section]?.[key];
   if (typeof typed !== 'number') return;

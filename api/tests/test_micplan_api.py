@@ -4,6 +4,7 @@ The invariant under test throughout: reading the rundown and recomputing never c
 list or Ontime; only an explicit accept does, and only for the proposal the caller names.
 """
 
+import asyncio
 import json
 import time
 from uuid import UUID
@@ -11,9 +12,11 @@ from uuid import UUID
 import pytest
 from httpx import ASGITransport, AsyncClient
 from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from app.core import db as db_mod
 from app.domains.micplan import service
+from app.domains.sync.ws import sync_utility_ws
 from app.main import app
 
 BASE = "/api/v1"
@@ -1104,18 +1107,38 @@ async def test_live_names_can_be_switched_off_per_list(client, sent):
     assert (await client.get(_plan(job_id, list_id))).json()["config"]["live_names"] is False
 
 
+class _GreetingSocket:
+    """A utility socket that takes its greeting and then disconnects, collecting what it was sent.
+
+    The handler is driven directly instead of through Starlette's TestClient: a client that connects
+    and closes without sending anything makes TestClient's shutdown wait forever on Python 3.15 (a
+    CI hang, see tests/test_sync_ws_greeting.py), which says nothing about the app itself.
+    """
+
+    def __init__(self, token: str) -> None:
+        self.query_params = {"token": token}
+        self.messages: list[dict] = []
+
+    async def accept(self) -> None:
+        return None
+
+    async def close(self, code: int = 1000) -> None:
+        return None
+
+    async def send_text(self, text: str) -> None:
+        self.messages.append(json.loads(text))
+
+    async def receive_text(self) -> str:
+        raise WebSocketDisconnect()
+
+
 async def test_link_gets_the_live_table_when_it_connects(client, sent):
     job_id, list_id, utility, _ = await _accepted(client, sent)
-    with TestClient(app) as test_client:
-        with test_client.websocket_connect(
-            f"/api/v1/ws/sync-utilities?token={utility['token']}"
-        ) as ws:
-            live = None
-            for _ in range(12):
-                message = ws.receive_json()
-                if message["type"] == "ontime.live":
-                    live = message
-                    break
+    socket = _GreetingSocket(utility["token"])
+    async with db_mod.SessionLocal() as db:
+        await sync_utility_ws(socket, db)  # type: ignore[arg-type]
+    await asyncio.sleep(0)  # let the fire-and-forget "disconnected" presence task finish
+    live = next((m for m in socket.messages if m["type"] == "ontime.live"), None)
     assert live is not None and live["utility_only"] is True
     assert live["payload"]["enabled"] is True and "s1" in live["payload"]["songs"]
 
