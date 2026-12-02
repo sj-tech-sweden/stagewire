@@ -107,13 +107,48 @@ Phones: cards, not tables (AGENTS.md §10). `micplan.upsert` carries the realtim
    *(done)*
 3. Web: the section above, en + sv.
 4. Tests throughout: fakes for the console in Link, API tests, Playwright with the fake Link.
-5. **Preset editor** (after the above): edit a captured preset instead of re-capturing it, at least
-   **EQ, compressor and gate**, later other sections. Open points to settle first: the blob is
-   opaque and console specific (a GLD's `eq.generic["bands.1.gain"]`), so the editor needs a
-   per-console description of the parameters (names, ranges, units; Mixing Station serves these at
-   `GET /console/data/definitions2/{path}`) rather than hard-coded fields; the console clamps
-   out-of-range values, so the editor should show the clamped result; the gate section was not
-   covered by the test channel (bit 2, `gate`), and must be captured and tried the same way first.
+5. **Preset editor** (EQ, compressor and gate; other sections later), see below. *(next)*
+
+## Preset editor
+
+Edit a captured preset (a person's, the common baseline, a mic's own) instead of re-capturing it.
+
+**Verified on the GLD (2026-12-02, spare channel 35, restored exactly afterwards):**
+
+- A blob carries `eq.generic`, `dyn.generic` and `gate.generic` (scalars like `thr`, `ratio`,
+  `bands.1.gain`, `on`). Gate, compressor and EQ edits recall **together in one blob**.
+- The console **quantises** some values to its own grid: `thr`, `gain`, `ratio`, `range` and
+  switches land exactly; `attack`, `hold`, `release`, `Q` and `freq` come back 0-2% off (hold 50 ->
+  50.319, Q 2.0 -> 1.83). So an edited value may read back slightly different; Link classes that
+  `adjusted`, which is fine, and the editor says so.
+- The **high-pass filter** (`eqMisc.generic["preamp.filter.0.*"]`) is **not** recalled under the EQ
+  scope (it belongs to the console's Config scope, which carries other settings too). The editor
+  does not offer it yet.
+- Mixing Station **describes every parameter**: `GET /console/data/definitions2/ch.N.<path>` gives
+  `{type, title, unit, min, max, delta, enums?}` (e.g. gate `thr`: float, dB, -72..18, step 0.1).
+  Blob sections map to paths: `eq` -> `peq` (`bands.N.freq|gain|q|type`, `on`), `dyn` -> `dyn`,
+  `gate` -> `gate`.
+
+**Design**
+
+- The blob stays opaque to Stagewire except for a **whitelist of editable sections** (`eq`, `dyn`,
+  `gate`): the server only ever changes an existing scalar leaf under `data.<section>.generic`, of
+  the same type (bool / number), inside the console's min/max when known. It cannot add or remove
+  keys, so an edit cannot produce a blob the console would reject structurally.
+- **Descriptions come from the console through Link**: `preset.describe {request_id, list_id,
+  channel_number, scope}` -> `preset.described {request_id, ok, sections: {section: {key: {title,
+  type, unit, min, max, delta}}}}`, cached with the plan so the editor works without Link.
+- `GET .../presets/{kind}/{key}/values` returns only the editable scalars (not the whole blob);
+  `PUT` merges validated edits, stamps `edited_at`, and pushes the new table to Link.
+- UI: an Edit button on each preset opens a dialog (maximised on phones) with EQ, Compressor and
+  Gate groups built from the descriptions: switches, number inputs with min/max/step, units. A note
+  says the console rounds timing and frequency values. Optional later: apply the edited preset to a
+  test mic to listen before the show.
+- Out of scope for now: sidechain filters, parallel compression, EQ band types as names, HPF, and
+  anything outside the list's scope.
+
+Sub-slices: **5a** API (describe, values GET/PUT, validation) + Link (`preset.describe`);
+**5b** web editor dialog; **5c** tests (unit, API, Playwright with the fake Link).
 
 ## GLD trial (2026-12-02)
 
