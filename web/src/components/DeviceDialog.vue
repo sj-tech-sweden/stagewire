@@ -151,6 +151,9 @@
           <div class="text-caption text-grey-6">
             {{ isMixerForm ? t('devices.dsnake.hintMixer') : t('devices.dsnake.hint') }}
           </div>
+          <div class="text-caption text-grey-6">
+            {{ t('devices.dsnake.channelsHint') }}
+          </div>
           <q-card
             v-for="group in dsnakeGroups"
             :key="form.ports.indexOf(group)"
@@ -203,21 +206,29 @@
                   @click="form.ports.splice(form.ports.indexOf(group), 1)"
                 />
               </div>
-              <div
-                v-if="group.count"
-                class="col-12 col-sm-5"
-              >
-                <q-input
-                  v-model.number="group.count"
-                  dense
-                  outlined
-                  type="number"
-                  min="0"
-                  :label="t('devices.dsnake.channels')"
-                  :hint="t('devices.countHint')"
-                  data-testid="dsnake-count"
-                />
-              </div>
+              <!-- Channels over the link, always shown and counted per direction as seen from the
+                   console: inputs travel stage -> console (microphones), outputs console -> stage
+                   (returns, monitors). A number lists those channels as sockets in the soft patch. -->
+              <q-input
+                v-model.number="group.count_in"
+                class="col-6 col-sm-3"
+                dense
+                outlined
+                type="number"
+                min="0"
+                :label="t('devices.dsnake.channelsIn')"
+                data-testid="dsnake-count-in"
+              />
+              <q-input
+                v-model.number="group.count_out"
+                class="col-6 col-sm-3"
+                dense
+                outlined
+                type="number"
+                min="0"
+                :label="t('devices.dsnake.channelsOut')"
+                data-testid="dsnake-count-out"
+              />
             </div>
             <div class="text-caption text-grey-6 q-mt-xs">
               {{ t(`devices.dsnake.explain.${group.role || 'none'}`) }}
@@ -611,6 +622,7 @@ import {
   DSNAKE_KINDS,
   addConnector,
   deviceForm,
+  dsnakeDefaultName,
   dsnakeLinkGroup,
   fillFormFromSpecs,
   isDsnakeGroup,
@@ -682,17 +694,26 @@ const dsnakeRoleOptions = computed(() =>
   })),
 );
 function addDsnake(kind) {
-  // the first link of a device is "dSnake"; further ones of the same kind say they are another
-  const taken = form.ports.filter((g) => isDsnakeGroup(g) && g.role === kind.role).length;
-  const name = taken ? `${kind.name} ${taken + 1}` : kind.name;
-  form.ports.push(dsnakeLinkGroup(kind.role, name));
+  form.ports.push(
+    dsnakeLinkGroup(
+      kind.role,
+      dsnakeDefaultName(kind.role, { mixer: isMixerForm.value, existing: dsnakeGroups.value }),
+    ),
+  );
 }
-// Changing what a link is for renames it when it still carries the previous kind's default name,
-// so a name the user typed is never overwritten.
+// Changing what a link is for renames it when it still carries a default name, so a name the user
+// typed is never overwritten.
 function onDsnakeRole(group, role) {
-  const defaults = DSNAKE_KINDS.map((k) => k.name);
-  if (!group.name || defaults.includes(group.name)) {
-    group.name = DSNAKE_KINDS.find((k) => k.role === role)?.name || group.name;
+  const others = dsnakeGroups.value.filter((g) => g !== group);
+  const defaults = new Set(
+    ['uplink', 'downlink', 'monitor'].flatMap((r) =>
+      [0, 1, 2, 3].map((n) =>
+        dsnakeDefaultName(r, { mixer: isMixerForm.value, existing: Array.from({ length: n }, () => ({ role: r })) }),
+      ),
+    ),
+  );
+  if (!group.name || defaults.has(group.name)) {
+    group.name = dsnakeDefaultName(role, { mixer: isMixerForm.value, existing: others });
   }
 }
 

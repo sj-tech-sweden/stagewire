@@ -648,6 +648,13 @@ test('dSnake links are added in plain words: what the link is for, not direction
   await expect(section.getByTestId('dsnake-name').first()).toHaveValue('dSnake');
   await expect(section.getByTestId('dsnake-name').nth(1)).toHaveValue('dSnake Expander');
   await section.getByTestId('dsnake-max-cable').first().fill('100');
+  // the channel counts are always there, per direction as seen from the console, never hidden
+  await expect(section.getByTestId('dsnake-count-in').first()).toBeVisible();
+  await expect(section.getByTestId('dsnake-count-out').first()).toBeVisible();
+  await expect(section.getByTestId('dsnake-link').first()).toContainText('Inputs: stage to console');
+  await expect(section.getByTestId('dsnake-link').first()).toContainText('Outputs: console to stage');
+  await section.getByTestId('dsnake-count-in').first().fill('24');
+  await section.getByTestId('dsnake-count-out').first().fill('12');
   // the links are not repeated as generic connector rows
   await expect(page.getByTestId('port-connector')).toHaveCount(0);
   await page.getByTestId('connector-preset').filter({ hasText: /XLR ×8 in$/ }).click();
@@ -673,11 +680,18 @@ test('dSnake links are added in plain words: what the link is for, not direction
     ]),
   );
   expect(dsnake.find((p) => p.label === 'dSnake')?.max_cable_m).toBe(100);
+  // inputs and outputs are counted separately: 24 in, 12 out
+  const upIn = dsnake.find((p) => p.label === 'dSnake' && p.direction === 'in');
+  const upOut = dsnake.find((p) => p.label === 'dSnake' && p.direction === 'out');
+  expect([upIn?.channels, upOut?.channels]).toEqual([24, 12]);
 
   // editing again shows the links as the same two cards, not as four rows
   await page.getByTestId('edit-device').click();
   await expect(page.getByTestId('dsnake-links').getByTestId('dsnake-link')).toHaveCount(2);
   await expect(page.getByTestId('dsnake-links').getByTestId('dsnake-max-cable').first()).toHaveValue('100');
+  // the counts come back as they were typed
+  await expect(page.getByTestId('dsnake-links').getByTestId('dsnake-count-in').first()).toHaveValue('24');
+  await expect(page.getByTestId('dsnake-links').getByTestId('dsnake-count-out').first()).toHaveValue('12');
 });
 
 test('a console offers dSnake ports for stagebox chains, not uplinks', async ({ page, request }) => {
@@ -695,6 +709,12 @@ test('a console offers dSnake ports for stagebox chains, not uplinks', async ({ 
   await expect(section.getByTestId('dsnake-add-downlink')).toContainText('dSnake port');
   await section.getByTestId('dsnake-add-downlink').click();
   await expect(section.getByTestId('dsnake-link')).toContainText('Port for a stagebox chain');
+  // the first dSnake port of a console is plain "dSnake": it has no expander until it has a dSnake
+  await expect(section.getByTestId('dsnake-name').first()).toHaveValue('dSnake');
+  // the channel counts are there from the start, not hidden until something is typed
+  await expect(section.getByTestId('dsnake-count-in').first()).toBeVisible();
+  await section.getByTestId('dsnake-add-downlink').click();
+  await expect(section.getByTestId('dsnake-name').nth(1)).toHaveValue('dSnake Expander');
 });
 
 test('fixtures are patched in the lights editor and DMX overlaps are flagged', async ({ page, request }) => {

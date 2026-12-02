@@ -86,9 +86,9 @@ In *Edit device*, dSnake links have their own section, in plain words, instead o
 row (direction / connector / name / count). Each link is one card: **what is this link for?** (to the
 console or the box before it = `uplink`; expander for the next box = `downlink`; monitor feed for an ME =
 `monitor`; a console only offers *Port for a stagebox chain* and *Monitor*), its name on the box, the
-longest cable, and a sentence saying what to cable to it. Three buttons add a link of each kind. The
+longest cable, a sentence saying what to cable to it, and the **channels over the link, always shown and counted per direction as seen from the console**: *Inputs: stage to console* (microphones) and *Outputs: console to stage* (returns). A number lists those channels as sockets in the soft patch; empty means the XLR rows give the sockets. New links are named from what the device already has: a console's first dSnake port is "dSnake", its second "dSnake Expander" (a monitor feed does not count); a box names links by kind. Three buttons add a link of each kind. The
 generic list no longer shows dSnake rows and the generic "dSnake" chip is gone. A link is stored as an
-`in` and an `out` port carrying the role, name and limit.
+`in` and an `out` port (so the box can always be cabled by its out port) carrying the role, name, limit and its own channel count each.
 
 ## Stockwire catalog (stockwire-rental)
 

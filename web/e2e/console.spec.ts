@@ -1278,7 +1278,7 @@ test('the dSnake chain shows each box with its slice of the stream, warns, and a
   await expect(second.getByTestId('dsnake-in-range')).toContainText('25–40');
   await expect(second.getByTestId('dsnake-out-range')).toContainText('13–20');
   // exactly at the default 40/20: no warning yet
-  await expect(card.getByTestId('dsnake-total-in')).toContainText('In 40 / 40');
+  await expect(card.getByTestId('dsnake-total-in')).toContainText('Inputs 40 / 40');
   await expect(card.getByTestId('dsnake-issues')).toHaveCount(0);
 
   // a long cable is a warning, not a refusal
@@ -1296,7 +1296,7 @@ test('the dSnake chain shows each box with its slice of the stream, warns, and a
   const capacity = card.getByTestId('dsnake-issue-dsnake_capacity_in');
   await expect(capacity).toBeVisible();
   await expect(capacity).toHaveAttribute('data-severity', 'warning');
-  await expect(card.getByTestId('dsnake-total-in')).toContainText('In 64 / 40');
+  await expect(card.getByTestId('dsnake-total-in')).toContainText('Inputs 64 / 40');
 
   // disconnecting the last hop takes it out of the chain and the capacity warning goes with it
   await card.getByTestId('dsnake-disconnect-AR2412B').click();
