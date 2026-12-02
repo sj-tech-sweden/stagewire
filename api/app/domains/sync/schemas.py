@@ -37,7 +37,8 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # Bump both together when Link gains a message or behaviour Stagewire relies on.
 # 3: per-write ``key`` so Link can write a second Ontime field (the mic-changes field).
 # 4: person presets (preset.capture / ontime.presets, apply + restore on the console).
-LATEST_LINK_PROTOCOL = 4
+# 5: learning from the show (preset.learned, the `learn` flag in ontime.presets).
+LATEST_LINK_PROTOCOL = 5
 
 
 def link_is_outdated(capabilities: dict | None) -> bool:

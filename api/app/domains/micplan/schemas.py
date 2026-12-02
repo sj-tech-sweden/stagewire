@@ -23,6 +23,9 @@ class PresetsConfig(BaseModel):
     # Which mics the COMMON baseline restores: ``None`` = every mic in the plan, or a selection of
     # channel ids. A mic's own baseline always wins over the common one.
     common_channel_ids: list[UUID] | None = Field(None, max_length=500)
+    # Learn from the show: tweaks made on the console while a person is on a mic update **that
+    # person's** preset (and create it if they had none). Never the baselines.
+    learn: bool = False
 
 
 class CaptureRequest(BaseModel):

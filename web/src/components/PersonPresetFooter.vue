@@ -16,6 +16,14 @@
           text-color="dark"
           :label="t('presets.outOfDate')"
         />
+        <q-badge
+          v-if="entry.learned_at"
+          color="primary"
+          :label="t('presets.learnedInShow')"
+          :data-testid="`presets-learned-${person.key}`"
+        >
+          <q-tooltip>{{ when(entry.learned_at) }}</q-tooltip>
+        </q-badge>
       </template>
       <template v-else>
         {{ t('presets.none') }}
@@ -49,6 +57,20 @@
         </q-list>
       </q-btn-dropdown>
       <q-space />
+      <q-btn
+        v-if="entry && entry.can_revert"
+        flat
+        dense
+        round
+        size="sm"
+        icon="undo"
+        :aria-label="t('presets.undoLearned')"
+        :disable="busy"
+        :data-testid="`presets-revert-person-${person.key}`"
+        @click="act(store.revertPreset(jobId, listId, person.key))"
+      >
+        <q-tooltip>{{ t('presets.undoLearned') }}</q-tooltip>
+      </q-btn>
       <q-btn
         v-if="entry"
         flat

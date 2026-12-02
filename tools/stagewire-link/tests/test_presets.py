@@ -637,3 +637,159 @@ async def test_describe_that_cannot_reach_the_console_still_answers(ps, monkeypa
         {"type": "preset.describe", "payload": {"request_id": "d2", "job_id": "j1", "list_id": "l1", "channel_number": 1, "scope": 24}},
     )
     assert out.sent[0]["payload"]["ok"] is False
+
+
+# --- learning from the show: tweaks on a mic update the person on it ---------------------------
+
+
+def tweak(console, index=0, value=9.0):
+    """The engineer turns a knob on the desk while the song is running."""
+    console.data[index]["eq"]["generic"]["bands.1.gain"] = value
+
+
+@pytest.fixture
+def learn(ps, monkeypatch):
+    engine, console = ps
+    monkeypatch.setattr("stagewire_link.engine.LEARN_SETTLE_SECONDS", 0.0)  # settled at once
+    for index in (0, 1):  # two mics the engineer can reach for
+        console.data[index] = copy.deepcopy(blob()["data"])
+    engine._ws = Out()
+    return engine, console
+
+
+def learned(engine):
+    return [m["payload"] for m in engine._ws.sent if m["type"] == "preset.learned"]
+
+
+async def run_learn(engine, console):
+    # the real entry point (it checks that learning is on): one look sees the tweak, the next sees
+    # that it has stayed
+    await engine._learn_tick()
+    await engine._learn_tick()
+
+
+async def test_a_tweak_that_stays_put_becomes_that_persons_preset(learn):
+    engine, console = learn
+    await go(engine, "s1", learn=True)
+    assert engine.preset_applied == {1: "anna"}
+    tweak(console)  # Anna's mic is turned up by hand
+    await run_learn(engine, console)
+    anna = engine.presets_tables["l1"]["people"]["anna"]
+    assert anna["data"]["eq"]["generic"]["bands.1.gain"] == 9.0  # used from the next cue on
+    (message,) = learned(engine)
+    assert message["key"] == "anna" and message["channel_number"] == 1
+    assert message["blob"]["data"]["eq"]["generic"]["bands.1.gain"] == 9.0
+    assert engine.preset_applied == {1: "anna"} and "anna" in engine._learn_unsent
+
+
+async def test_a_tweak_still_moving_is_not_learned_halfway(learn, monkeypatch):
+    engine, console = learn
+    monkeypatch.setattr("stagewire_link.engine.LEARN_SETTLE_SECONDS", 60.0)
+    await go(engine, "s1", learn=True)
+    tweak(console, value=5.0)
+    await engine._learn_pass(console, SCOPE, immediate=False)
+    tweak(console, value=6.0)  # still being turned: the clock starts again
+    await engine._learn_pass(console, SCOPE, immediate=False)
+    assert learned(engine) == []
+    assert engine.presets_tables["l1"]["people"]["anna"] == A  # unchanged
+
+
+async def test_our_own_recall_is_never_mistaken_for_a_tweak(learn):
+    engine, console = learn
+    await go(engine, "s1", learn=True)
+    await run_learn(engine, console)
+    assert learned(engine) == []
+
+
+async def test_a_tweak_not_yet_settled_is_learned_at_the_cue_that_ends_the_song(learn, monkeypatch):
+    engine, console = learn
+    monkeypatch.setattr("stagewire_link.engine.LEARN_SETTLE_SECONDS", 60.0)  # would never settle
+    await go(engine, "s1", learn=True)
+    tweak(console)
+    await go(engine, "s3")  # the next cue: nobody on mic 1, so its baseline comes back
+    assert engine.presets_tables["l1"]["people"]["anna"]["data"]["eq"]["generic"]["bands.1.gain"] == 9.0
+    assert gain(console, 0) == 0.1  # ...but only after the tweak was taken: the mic is on its baseline
+    assert engine.preset_applied == {}
+    # and Anna's next song uses what was learned
+    await go(engine, "s4")
+    assert gain(console, 0) == 9.0
+
+
+async def test_a_person_without_a_preset_gets_one_from_the_first_tweak(learn):
+    engine, console = learn
+    await go(engine, "s1", learn=True)  # Bo has no preset but mic 2 has a baseline
+    assert engine._learn_adopt == {2: "bo"} and 2 not in engine.preset_applied
+    tweak(console, index=1, value=7.0)
+    await run_learn(engine, console)
+    bo = engine.presets_tables["l1"]["people"]["bo"]
+    assert bo["data"]["eq"]["generic"]["bands.1.gain"] == 7.0
+    assert engine.preset_applied[2] == "bo"  # carries Bo's settings now: restored at the end
+    await go(engine, None)
+    assert gain(console, 1) == 0.2 and engine.preset_applied == {}  # mic 2's baseline is back
+    await go(engine, "s1")
+    assert gain(console, 1) == 7.0  # Bo's learned preset is applied from now on
+
+
+async def test_a_mic_without_a_baseline_is_never_adopted(learn):
+    engine, console = learn
+    await go(engine, "s1", learn=True, baselines={}, common=None)
+    assert engine._learn_adopt == {} and engine.preset_applied == {}
+
+
+async def test_the_show_never_changes_a_baseline(learn):
+    engine, console = learn
+    await go(engine, "s1", learn=True, common={"blob": COMMON, "numbers": None})
+    before = copy.deepcopy(engine.presets_tables["l1"])
+    tweak(console)
+    tweak(console, index=1)
+    await run_learn(engine, console)
+    after = engine.presets_tables["l1"]
+    assert after["baselines"] == before["baselines"] and after["common"] == before["common"]
+    assert set(after["people"]) >= {"anna"}  # only persons are updated
+
+
+async def test_learning_is_off_unless_switched_on(learn):
+    engine, console = learn
+    await go(engine, "s1")  # learn defaults to off in the table
+    tweak(console)
+    await run_learn(engine, console)
+    assert learned(engine) == [] and engine.presets_tables["l1"]["people"]["anna"] == A
+    assert engine._learn_adopt == {}
+
+
+async def test_a_learned_preset_is_kept_until_stagewire_has_it_and_survives_a_restart(learn):
+    engine, console = learn
+    await go(engine, "s1", learn=True)
+    tweak(console)
+    await run_learn(engine, console)
+    mine = engine._learn_unsent["anna"]["blob"]
+    # Stagewire's table still has the OLD preset (we were offline): ours must win, not be undone
+    await engine._handle_ontime_presets(table(learn=True))
+    assert engine.presets_tables["l1"]["people"]["anna"] == mine
+    assert "anna" in engine._learn_unsent
+    # after a restart the unsent preset is still there
+    again = SyncEngine(engine.config)
+    again._load_cache()
+    assert again._learn_unsent["anna"]["blob"] == mine
+    # once Stagewire's table carries the same settings, there is nothing left to send
+    await engine._handle_ontime_presets(table(learn=True, people={"anna": mine, "cia": C}))
+    assert engine._learn_unsent == {}
+
+
+async def test_a_table_that_says_learning_is_off_drops_what_could_not_be_sent(learn):
+    engine, console = learn
+    await go(engine, "s1", learn=True)
+    tweak(console)
+    await run_learn(engine, console)
+    await engine._handle_ontime_presets(table(learn=False))
+    assert engine._learn_unsent == {}
+
+
+async def test_a_learned_preset_is_not_sent_again_each_time_another_is_learned(learn):
+    engine, console = learn
+    await go(engine, "s1", learn=True)
+    tweak(console, index=0, value=9.0)
+    await run_learn(engine, console)  # Anna learned and sent
+    tweak(console, index=1, value=7.0)
+    await run_learn(engine, console)  # Bo learned and sent
+    assert [m["key"] for m in learned(engine)] == ["anna", "bo"]  # not anna, anna, bo

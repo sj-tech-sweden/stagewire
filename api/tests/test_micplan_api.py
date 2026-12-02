@@ -1675,6 +1675,7 @@ async def test_presets_are_off_by_default(client, sent):
         "scope": 24,
         "reapply_same": False,
         "common_channel_ids": None,  # the common baseline covers every mic until selected
+        "learn": False,  # learning from the show is opt-in
     }
 
 
@@ -2121,3 +2122,139 @@ async def test_a_capture_does_not_ask_again_once_the_ranges_are_known(client, se
             },
         )
         assert "want_describe" not in service.presets_of(row)
+
+
+# --- learning from the show (persons only) --------------------------------------------------
+
+LEARN_ON = {**PRESETS_ON, "learn": True}
+TWEAKED = {**BLOB, "data": {"eq": {"generic": {"bands.1.gain": 7.0, "marker": "TWEAKED"}}}}
+TWEAKED_AGAIN = {**BLOB, "data": {"eq": {"generic": {"bands.1.gain": 8.0, "marker": "AGAIN"}}}}
+
+
+async def _learn(utility, job_id, list_id, blob, key="anna", mic=1):
+    async with db_mod.SessionLocal() as db:
+        return await service.ingest_learned(
+            db,
+            UUID(utility["id"]),
+            {"job_id": job_id, "list_id": list_id, "key": key, "channel_number": mic, "blob": blob},
+        )
+
+
+async def test_what_the_show_changed_updates_that_persons_preset_and_keeps_the_old_one(
+    client, sent
+):
+    job_id, list_id, ids, utility = await _presets_plan(client, presets=LEARN_ON)
+    await _capture(client, job_id, list_id, kind="person", key="anna", channel_id=ids[0])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"])
+    assert await _learn(utility, job_id, list_id, TWEAKED) is not None
+    state = (await client.get(_plan(job_id, list_id))).json()
+    meta = state["presets"]["people"]["anna"]
+    assert meta["learned_at"] and meta["can_revert"] is True and meta["source"] == "Mic 1 (show)"
+    assert "TWEAKED" not in json.dumps(state)  # the blob stays out of the read model
+    async with db_mod.SessionLocal() as db:
+        (table,) = await service.presets_payloads(db, UUID(utility["id"]))
+    assert table["people"]["anna"] == TWEAKED and table["learn"] is True
+    # a second tweak keeps the version from BEFORE the show, not every intermediate one
+    assert await _learn(utility, job_id, list_id, TWEAKED_AGAIN) is not None
+    revert = await client.post(f"{_plan(job_id, list_id)}/presets/people/anna/revert")
+    assert revert.status_code == 200, revert.text
+    async with db_mod.SessionLocal() as db:
+        (after,) = await service.presets_payloads(db, UUID(utility["id"]))
+    assert after["people"]["anna"] == BLOB  # back to what was captured
+    assert revert.json()["presets"]["people"]["anna"]["can_revert"] is False
+    assert (
+        await client.post(f"{_plan(job_id, list_id)}/presets/people/anna/revert")
+    ).status_code == 404
+
+
+async def test_a_person_without_a_preset_gets_one_from_the_show_and_cannot_undo_it(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client, presets=LEARN_ON)
+    assert await _learn(utility, job_id, list_id, TWEAKED, key="bo", mic=2) is not None
+    meta = (await client.get(_plan(job_id, list_id))).json()["presets"]["people"]["bo"]
+    assert meta["can_revert"] is False  # there was nothing before it: delete it instead
+    assert (await client.delete(f"{_plan(job_id, list_id)}/presets/people/bo")).status_code == 200
+
+
+async def test_the_show_never_changes_a_baseline(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client, presets=LEARN_ON)
+    await _capture(client, job_id, list_id, kind="common", channel_id=ids[0])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"])
+    await _capture(client, job_id, list_id, kind="baseline", channel_id=ids[1])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"])
+    await _learn(utility, job_id, list_id, TWEAKED, key="anna")
+    async with db_mod.SessionLocal() as db:
+        (table,) = await service.presets_payloads(db, UUID(utility["id"]))
+    # the common and the per-mic baseline are exactly what was captured
+    assert table["common"]["blob"] == BLOB and table["baselines"] == {"2": BLOB}
+    # and a learned report cannot even name a baseline: only person keys are accepted
+    assert await _learn(utility, job_id, list_id, TWEAKED, key="common") is None
+
+
+@pytest.mark.parametrize(
+    "why",
+    [
+        "learning off",
+        "presets off",
+        "unknown person",
+        "wrong scope",
+        "other utility",
+        "not a preset",
+    ],
+)
+async def test_learned_reports_that_should_not_count_are_ignored(client, sent, why):
+    presets = {"learning off": PRESETS_ON, "presets off": {**LEARN_ON, "enabled": False}}.get(
+        why, LEARN_ON
+    )
+    job_id, list_id, ids, utility = await _presets_plan(client, presets=presets)
+    who = utility
+    if why == "other utility":
+        who = (await client.post(f"{BASE}/sync/utilities", json={"name": "Other"})).json()
+    key = "nobody" if why == "unknown person" else "anna"
+    blob = (
+        {**TWEAKED, "scope": 16}
+        if why == "wrong scope"
+        else ({"junk": 1} if why == "not a preset" else TWEAKED)
+    )
+    assert await _learn(who, job_id, list_id, blob, key=key) is None
+    assert (await client.get(_plan(job_id, list_id))).json()["presets"]["people"] == {}
+
+
+async def test_a_resent_identical_report_does_not_push_the_undo_copy_out(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client, presets=LEARN_ON)
+    await _capture(client, job_id, list_id, kind="person", key="anna", channel_id=ids[0])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"])
+    assert await _learn(utility, job_id, list_id, TWEAKED) is not None
+    assert await _learn(utility, job_id, list_id, TWEAKED) is None  # same again: nothing new
+    assert (
+        await client.post(f"{_plan(job_id, list_id)}/presets/people/anna/revert")
+    ).status_code == 200
+
+
+async def test_a_learned_report_over_the_socket_reaches_link_as_a_new_table(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client, presets=LEARN_ON)
+    with TestClient(app) as test_client:
+        with test_client.websocket_connect(
+            f"/api/v1/ws/sync-utilities?token={utility['token']}"
+        ) as ws:
+            for _ in range(14):  # the greeting, including the first presets table
+                if ws.receive_json()["type"] == "ontime.presets":
+                    break
+            ws.send_json(
+                {
+                    "type": "preset.learned",
+                    "payload": {
+                        "job_id": job_id,
+                        "list_id": list_id,
+                        "key": "anna",
+                        "channel_number": 1,
+                        "blob": TWEAKED,
+                    },
+                }
+            )
+            table = None
+            for _ in range(20):
+                message = ws.receive_json()
+                if message["type"] == "ontime.presets":
+                    table = message
+                    break
+    assert table is not None and table["payload"]["people"]["anna"] == TWEAKED

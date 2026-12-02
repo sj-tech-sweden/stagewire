@@ -43,6 +43,17 @@
       {{ t('presets.reapplySameHint') }}
     </div>
 
+    <q-toggle
+      :model-value="cfg.learn"
+      :label="t('presets.learn')"
+      :disable="busy"
+      data-testid="presets-learn"
+      @update:model-value="(v) => savePresets({ learn: v })"
+    />
+    <div class="text-caption text-grey-7 q-mb-md">
+      {{ t('presets.learnHint') }}
+    </div>
+
     <!-- Which parts of a channel a preset may touch. The list decides, once. -->
     <div class="text-subtitle2">
       {{ t('presets.scope') }}

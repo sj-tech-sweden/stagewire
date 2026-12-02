@@ -67,6 +67,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "scope": (1 << 3) | (1 << 4),
         "reapply_same": False,
         "common_channel_ids": None,
+        "learn": False,
     },
 }
 
@@ -976,6 +977,70 @@ async def auto_describe(db: AsyncSession, row: MicPlan) -> dict[str, Any] | None
     return request
 
 
+async def ingest_learned(
+    db: AsyncSession, utility_id: UUID, payload: dict[str, Any]
+) -> MicPlan | None:
+    """Store a person's preset as the show changed it (reported by Link).
+
+    **Persons only**: baselines (the common one and a mic's own) are locked to what the user
+    captured or edited and are never updated from the show. Accepted only while learning is switched
+    on and presets are enabled, for a person the rundown names, under the list's current scope. The
+    version it replaces is kept once (``previous``) for an undo.
+    """
+    try:
+        job_id, list_id = UUID(str(payload.get("job_id"))), UUID(str(payload.get("list_id")))
+    except ValueError:
+        return None
+    row = await find_row(db, job_id, list_id)
+    if row is None or row.utility_id != utility_id:
+        return None
+    cfg = config_of(row)["presets"]
+    if not (cfg.get("enabled") and cfg.get("learn")):
+        return None
+    key = person_key(str(payload.get("key") or ""))
+    if key not in ((row.snapshot or {}).get("display") or {}):
+        return None
+    blob = payload.get("blob")
+    if (
+        not isinstance(blob, dict)
+        or not isinstance(blob.get("data"), dict)
+        or blob.get("scope") != int(cfg["scope"])
+        or len(json.dumps(blob)) > MAX_BLOB_BYTES
+    ):
+        return None
+    data = presets_of(row)
+    old = data["people"].get(key)
+    if old and json.dumps(old.get("blob"), sort_keys=True) == json.dumps(blob, sort_keys=True):
+        return None  # nothing new: a re-sent report must not push the undo copy out
+    entry = {
+        "blob": blob,
+        "scope": blob["scope"],
+        "captured_at": (old or {}).get("captured_at") or _now(),
+        "learned_at": _now(),
+        "source": f"Mic {int(payload.get('channel_number') or 0)} (show)",
+        # keep the version from before the show's first change, not every intermediate tweak
+        "previous": (old or {}).get("previous")
+        or ({k: old[k] for k in ("blob", "scope", "captured_at", "source")} if old else None),
+    }
+    data["people"] = {**data["people"], key: entry}
+    row.presets = data
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+def revert_person(row: MicPlan, key: str) -> None:
+    """Put a person's preset back to the version before the show changed it."""
+    data = presets_of(row)
+    key = person_key(key)
+    entry = data["people"].get(key)
+    if not entry or not entry.get("previous"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Nothing to undo for that person")
+    restored = {**entry["previous"], "previous": None, "learned_at": None}
+    data["people"] = {**data["people"], key: restored}
+    row.presets = data
+
+
 async def ingest_preset_report(
     db: AsyncSession, utility_id: UUID, payload: dict[str, Any]
 ) -> MicPlan | None:
@@ -1222,6 +1287,8 @@ def presets_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]
         "enabled": bool(cfg["enabled"]) and bool((row.accepted or {}).get("at")),
         "scope": scope,
         "reapply_same": bool(cfg["reapply_same"]),
+        # Link watches the mics people are on and reports tweaks (persons only, never baselines)
+        "learn": bool(cfg.get("learn")),
         "people": {
             key: entry["blob"]
             for key, entry in data["people"].items()
@@ -1275,6 +1342,9 @@ def _presets_view(row: MicPlan, channels: list[ChannelInfo], utility_caps: dict)
         return {
             "captured_at": entry.get("captured_at"),
             "source": entry.get("source"),
+            "learned_at": entry.get("learned_at"),
+            # the version before the show changed it, so a bad tweak can be undone
+            "can_revert": bool(entry.get("previous")),
             "bytes": len(json.dumps(entry.get("blob") or {})),
             # captured under another scope than the list's current one: withheld from Link
             "stale": entry.get("scope") != scope,

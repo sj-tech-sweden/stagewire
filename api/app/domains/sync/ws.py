@@ -540,6 +540,14 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     )
                 if changed is not None:
                     await micplan_service.publish_changed(changed)
+            elif event_type == "preset.learned":
+                # A person's settings as the show changed them (persons only, learning switched on).
+                async with db_mod.SessionLocal() as fresh:
+                    changed = await micplan_service.ingest_learned(fresh, UUID(utility_id), payload)
+                    if changed is not None:
+                        await _send_presets(websocket, fresh, UUID(utility_id))
+                if changed is not None:
+                    await micplan_service.publish_changed(changed)
             elif event_type == "preset.report":
                 # What Link applied / restored on the last cue: display only, like ontime.now.
                 async with db_mod.SessionLocal() as fresh:

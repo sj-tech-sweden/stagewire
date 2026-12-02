@@ -284,6 +284,20 @@ async def put_preset_values(
     return service.editable_values(row, payload.kind, payload.key)
 
 
+@router.post("/presets/people/{key}/revert")
+async def revert_person_preset(
+    job_id: UUID, list_id: UUID, key: str, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Undo what the show changed in a person's preset (back to the version before it)."""
+    row = await _row(db, job_id, list_id)
+    service.revert_person(row, key)
+    await db.commit()
+    await db.refresh(row)
+    await _push_live(db, row.utility_id)
+    await service.publish_changed(row)
+    return await _state(db, row)
+
+
 @router.delete("/presets/people/{key}")
 async def delete_person_preset(
     job_id: UUID, list_id: UUID, key: str, db: AsyncSession = Depends(get_db)

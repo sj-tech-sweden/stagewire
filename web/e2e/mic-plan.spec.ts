@@ -52,6 +52,7 @@ class FakeLink {
   // capture answers (set `captureError` to play a console that cannot be read).
   presetTables: Array<{
     enabled: boolean;
+    learn?: boolean;
     scope: number;
     people: Record<string, unknown>;
     baselines: Record<string, unknown>;
@@ -71,7 +72,7 @@ class FakeLink {
     private opts: { capabilities?: object; silent?: boolean } = {
       capabilities: {
         ontime: true,
-        protocol: 4,
+        protocol: 5,
         // what a GLD reports for the parts of a channel a preset can cover
         preset_scopes: [
           { name: 'EQ', bit: 16 },
@@ -227,6 +228,23 @@ class FakeLink {
         list_id: p.list_id,
         ok: true,
         results,
+      });
+    }
+  }
+
+  // A person's settings as the show changed them (Link learned a tweak made on the desk).
+  learned(key: string, gain: number) {
+    for (const watch of this.watches) {
+      this.send('preset.learned', {
+        job_id: watch.job_id,
+        list_id: watch.list_id,
+        key,
+        channel_number: 1,
+        blob: {
+          data: { eq: { generic: { 'bands.1.gain': gain, 'bands.1.freq': 250.0, 'bands.1.q': 1.0, on: true, marker: 'LEARNED' } } },
+          scope: 24,
+          channel: { offset: 0, type: 0 },
+        },
       });
     }
   }
@@ -1097,7 +1115,8 @@ test('one common baseline is captured once for all mics, and the blob never reac
     // Limit it to a selection of mics.
     await page.getByTestId('presets-common-mode').getByText('Only selected mics').click();
     await page.getByTestId('presets-common-which').click();
-    await page.getByRole('option', { name: 'Mic 2 (#2)' }).click();
+    // dispatch the click: Playwright can wait forever for a Quasar menu to stop animating
+    await page.getByRole('option', { name: 'Mic 2 (#2)' }).dispatchEvent('click');
     await page.keyboard.press('Escape');
     await page.getByTestId('presets-save-common').click();
     await expect.poll(() => link.presetTables.at(-1)?.common?.numbers).toEqual([2]);
@@ -1431,6 +1450,52 @@ test('the common baseline can be edited and the editor fits a phone', async ({ p
       .toBe(3);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
+  } finally {
+    link.close();
+  }
+});
+
+
+test('learning from the show updates a person, can be undone, and never touches a baseline', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    // Off by default; switch it on (this also needs presets on for the show to use it).
+    await expect(page.getByTestId('presets-learn')).toHaveAttribute('aria-checked', 'false');
+    await page.getByTestId('presets-enabled').click();
+    await page.getByTestId('presets-learn').click();
+    await expect.poll(() => link.presetTables.at(-1)?.enabled).toBe(true);
+    await expect.poll(() => link.presetTables.at(-1)?.learn).toBe(true);
+
+    // A baseline, and Anna's preset captured before the show.
+    await page.getByTestId('presets-capture-common').click();
+    await expect(page.getByTestId('presets-common-status')).toContainText('Captured from');
+    await capturePerson(page, 'anna');
+    await expect(page.getByTestId('presets-person-anna')).toContainText('Captured from Mic');
+    await expect(page.getByTestId('presets-revert-person-anna')).toHaveCount(0); // nothing to undo yet
+    const commonBefore = JSON.stringify(link.presetTables.at(-1)?.common);
+
+    // During the show Link learns a tweak: the card says so and offers an undo.
+    link.learned('anna', 7.5);
+    await expect(page.getByTestId('presets-learned-anna')).toBeVisible();
+    await expect(page.getByTestId('presets-person-anna')).toContainText('Mic 1 (show)');
+    await expect(page.getByTestId('presets-revert-person-anna')).toBeVisible();
+    type Blob = { data: { eq: { generic: Record<string, number> } } };
+    await expect
+      .poll(() => (link.presetTables.at(-1)?.people.anna as Blob).data.eq.generic['bands.1.gain'])
+      .toBe(7.5);
+    // the baseline is exactly what was captured, untouched by the show
+    expect(JSON.stringify(link.presetTables.at(-1)?.common)).toBe(commonBefore);
+    expect(await page.content()).not.toContain('LEARNED'); // never in the browser
+
+    // Undo: back to what was captured before the show.
+    await page.getByTestId('presets-revert-person-anna').click();
+    await expect(page.getByTestId('presets-learned-anna')).toHaveCount(0);
+    await expect
+      .poll(() => (link.presetTables.at(-1)?.people.anna as Blob).data.eq.generic['bands.1.gain'])
+      .toBe(0);
   } finally {
     link.close();
   }

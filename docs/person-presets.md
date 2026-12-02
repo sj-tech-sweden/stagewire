@@ -109,20 +109,34 @@ Phones: cards, not tables (AGENTS.md §10). `micplan.upsert` carries the realtim
 4. Tests throughout: fakes for the console in Link, API tests, Playwright with the fake Link.
 5. **Preset editor** (EQ, compressor and gate; other sections later), see below. *(next)*
 
-## Learning from the show (planned)
+## Learning from the show
 
-An option (off by default, per list) lets tweaks made on the console **during the show** follow the
-person: while a person's preset is on a mic, Link watches that mic and, once a change has stayed put
-a few seconds (and once more at the cue that ends their song, so nothing is lost), stores the new
-settings as that person's preset. For a person with **no preset yet** on a mic that has a baseline,
-the first tweak creates it, so a show can be corrected on the fly without perfecting every channel
-beforehand.
+An option (off by default, per list: `config.presets.learn`) lets tweaks made on the console **during
+the show** follow the person, for the case where there was no time to perfect every channel.
 
-- **Persons only.** Baselines (the common one and a mic's own) are never changed by the show: they
-  stay exactly what the user captured or edited.
-- Link applies the change to its own cache at once (it works offline) and tells Stagewire
-  (`preset.learned`), which stores it, keeps the previous version for an **Undo**, and pushes the table.
-- Needs a newer Link, so the Link protocol is bumped to 5 when this lands.
+- **Persons only.** Baselines (the common one and a mic's own) are never changed by the show: they stay
+  exactly what the user captured or edited.
+- **What is watched**: each mic that currently carries a person's preset (Link recalled it and read
+  the settings back, so it knows what the console holds), and each mic whose single person has **no
+  preset yet** but which has a baseline (so it can be put back), watched from the state it is in.
+- **When a tweak counts**: it must stay put for `LEARN_SETTLE_SECONDS` (3 s), so a fader move in
+  progress is not captured halfway; checked every `LEARN_POLL_SECONDS` (2 s). At the **cue change**
+  any pending tweak is taken at once, before a replace or a restore would overwrite it. Link's own
+  recalls are never mistaken for tweaks (it compares with what it read back).
+- **Where it goes**: Link updates its own table and cache immediately (so it works offline and the
+  next cue already uses it), marks the mic as carrying that person's settings (so the end of their
+  song restores the baseline), and sends `preset.learned {job_id, list_id, key, channel_number,
+  blob}`. Until Stagewire's own table carries the same settings the learned preset is kept in the
+  cache and wins over an older table (a reconnect must not undo it); a table that says learning is off
+  drops it.
+- **Stagewire** accepts it only while presets and learning are on, for a person the rundown names,
+  under the list's current scope. It keeps the version from **before the show's first change**
+  (`previous`), so the person's card offers **Undo** (`POST .../presets/people/{key}/revert`); a person
+  who had no preset gets one that cannot be undone (delete it instead). A re-sent identical report does
+  not push the undo copy out.
+- Link protocol **5** (`preset.learned`, `learn` in `ontime.presets`).
+- Known limit: a scene recall or another source changing the mic during a song also looks like a
+  tweak. That is why the option is off by default and the undo exists.
 
 ## Preset editor
 

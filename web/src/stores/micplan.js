@@ -129,6 +129,12 @@ export const useMicPlanStore = defineStore('micplan', {
         api.post(`${this._path(jobId, listId)}/presets/describe`, { channel_id: channelId }),
       );
     },
+    // Undo what the show changed in a person's preset (back to the version before the show).
+    revertPreset(jobId, listId, key) {
+      return this._mutate(jobId, listId, () =>
+        api.post(`${this._path(jobId, listId)}/presets/people/${encodeURIComponent(key)}/revert`),
+      );
+    },
     retryWrite(jobId, listId) {
       return this._mutate(jobId, listId, () =>
         api.post(`${this._path(jobId, listId)}/retry-write`),
