@@ -2037,3 +2037,87 @@ async def test_the_common_baseline_and_a_mics_own_baseline_can_be_edited_too(cli
     assert table["baselines"]["2"]["data"]["dyn"]["generic"]["thr"] == -10.0
     # nothing captured for a mic yet: 404, not an empty editor
     assert (await client.get(url, params={"kind": "baseline", "key": ids[0]})).status_code == 404
+
+
+# --- ranges are read from the console without asking ---------------------------------------
+
+
+async def test_the_first_capture_makes_the_api_ask_link_for_the_consoles_ranges(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="person", key="anna", channel_id=ids[0])
+    request_id = _requested(sent)["request_id"]
+    with TestClient(app) as test_client:
+        with test_client.websocket_connect(
+            f"/api/v1/ws/sync-utilities?token={utility['token']}"
+        ) as ws:
+            ws.send_json(
+                {
+                    "type": "preset.captured",
+                    "payload": {
+                        "request_id": request_id,
+                        "job_id": job_id,
+                        "list_id": list_id,
+                        "ok": True,
+                        "blob": EDIT_BLOB,
+                    },
+                }
+            )
+            asked = None
+            for _ in range(30):
+                message = ws.receive_json()
+                if message["type"] == "preset.describe":
+                    asked = message
+                    break
+            assert asked is not None and asked["utility_only"] is True
+            assert asked["payload"]["channel_number"] == 1 and asked["payload"]["scope"] == 24
+            # Link answers; the ranges are now known without anyone pressing a button
+            ws.send_json(
+                {
+                    "type": "preset.described",
+                    "payload": {
+                        "request_id": asked["payload"]["request_id"],
+                        "job_id": job_id,
+                        "list_id": list_id,
+                        "ok": True,
+                        "sections": DESCRIPTIONS,
+                    },
+                }
+            )
+            for _ in range(40):
+                state = (await client.get(_plan(job_id, list_id))).json()
+                if state["presets"]["described"]:
+                    break
+                time.sleep(0.05)
+    assert state["presets"]["described"] is True
+
+
+async def test_a_capture_does_not_ask_again_once_the_ranges_are_known(client, sent):
+    job_id, list_id, ids, utility = await _with_person_preset(client, sent)
+    await client.post(f"{_plan(job_id, list_id)}/presets/describe", json={"channel_id": ids[0]})
+    request = [p for k, p in sent if k == "preset.describe"][-1]
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_described(
+            db,
+            UUID(utility["id"]),
+            {
+                "request_id": request["request_id"],
+                "job_id": job_id,
+                "list_id": list_id,
+                "ok": True,
+                "sections": DESCRIPTIONS,
+            },
+        )
+    await _capture(client, job_id, list_id, kind="baseline", channel_id=ids[1])
+    async with db_mod.SessionLocal() as db:
+        row = await service.ingest_captured(
+            db,
+            UUID(utility["id"]),
+            {
+                "request_id": _requested(sent)["request_id"],
+                "job_id": job_id,
+                "list_id": list_id,
+                "ok": True,
+                "blob": EDIT_BLOB,
+            },
+        )
+        assert "want_describe" not in service.presets_of(row)

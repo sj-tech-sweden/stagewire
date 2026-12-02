@@ -942,10 +942,38 @@ async def ingest_captured(
             slot = "people" if pending["kind"] == "person" else "baselines"
             data[slot] = {**data[slot], pending["key"]: entry}
         data["last_capture"] = {**outcome, "ok": True}
+        if not (data.get("definitions") or {}).get("sections"):
+            # The console's parameter ranges are not known yet: ask for them now, from the channel
+            # that was just read, so the editor has them the first time it is opened.
+            data["want_describe"] = {"channel_id": pending["channel_id"]}
     row.presets = data
     await db.commit()
     await db.refresh(row)
     return row
+
+
+async def auto_describe(db: AsyncSession, row: MicPlan) -> dict[str, Any] | None:
+    """The ``preset.describe`` message to send after a capture that left the ranges unknown.
+
+    Clears the flag, so one capture asks once; returns ``None`` when nothing is wanted.
+    """
+    data = presets_of(row)
+    wanted = data.pop("want_describe", None)
+    if not wanted:
+        return None
+    try:
+        channels = await load_channels(db, row.job_id, row.list_id)
+        request = describe_request(row, channels, str(wanted["channel_id"]))
+    except HTTPException:
+        row.presets = data
+        await db.commit()
+        return None
+    # describe_request stored the pending request on the row; keep the flag cleared with it
+    stored = presets_of(row)
+    stored.pop("want_describe", None)
+    row.presets = stored
+    await db.commit()
+    return request
 
 
 async def ingest_preset_report(
@@ -1151,6 +1179,8 @@ async def ingest_described(
                 }
             sections[section] = kept
     data["definitions"] = {"sections": sections, "fetched_at": _now()} if sections else None
+    if sections:
+        data.pop("want_describe", None)  # the ranges are known now: nothing left to ask for
     row.presets = data
     await db.commit()
     await db.refresh(row)

@@ -518,9 +518,18 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     changed = await micplan_service.ingest_captured(
                         fresh, UUID(utility_id), payload
                     )
+                    request = None
                     if changed is not None:
                         # Link caches presets, so hand it the new table at once.
                         await _send_presets(websocket, fresh, UUID(utility_id))
+                        # First capture and the console's ranges are unknown: read them now.
+                        request = await micplan_service.auto_describe(fresh, changed)
+                if request is not None:
+                    await websocket.send_text(
+                        json.dumps(
+                            {"type": "preset.describe", "utility_only": True, "payload": request}
+                        )
+                    )
                 if changed is not None:
                     await micplan_service.publish_changed(changed)
             elif event_type == "preset.described":

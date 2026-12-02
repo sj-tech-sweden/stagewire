@@ -321,54 +321,66 @@
         :aria-label="t('micplan.mics')"
         data-testid="micplan-channels"
       >
-        <button
+        <div
           v-for="channel in plan.channels"
           :key="channel.id"
-          type="button"
-          :class="['mic-tile', { 'is-ticked': channel.applicable }]"
-          :disabled="busy"
-          :aria-pressed="channel.applicable ? 'true' : 'false'"
-          :data-testid="`micplan-tick-${channel.number}`"
-          @click="setApplicable(channel, !channel.applicable)"
+          class="mic-cell"
         >
-          <span class="mic-top">
-            <q-icon
-              :name="channel.applicable ? 'mic' : 'mic_off'"
-              size="14px"
-            />
-            <span class="mic-num">{{ channel.number }}</span>
-            <span
-              class="mic-type"
-              :data-testid="`micplan-type-${channel.number}`"
-            >{{ sourceInfo[channel.id]?.type }}</span>
-          </span>
-          <span class="mic-label">{{ channel.label }}</span>
-          <!-- What is plugged in (the source device), so every SM58 is easy to spot and tick. -->
-          <span
-            class="mic-device"
-            :data-testid="`micplan-device-${channel.number}`"
-          >{{ sourceInfo[channel.id]?.device || '\u00a0' }}</span>
-          <span class="mic-names">{{ channel.performer_name || '\u00a0' }}</span>
-          <q-tooltip
-            :delay="400"
-            anchor="top middle"
-            self="bottom middle"
+          <button
+            type="button"
+            :class="['mic-tile', { 'is-ticked': channel.applicable }]"
+            :disabled="busy"
+            :aria-pressed="channel.applicable ? 'true' : 'false'"
+            :data-testid="`micplan-tick-${channel.number}`"
+            @click="setApplicable(channel, !channel.applicable)"
           >
-            {{ channel.number }} · {{ channel.label }}
-            <div
-              v-if="sourceInfo[channel.id]?.device || sourceInfo[channel.id]?.type"
-              class="text-caption"
+            <span class="mic-top">
+              <q-icon
+                :name="channel.applicable ? 'mic' : 'mic_off'"
+                size="14px"
+              />
+              <span class="mic-num">{{ channel.number }}</span>
+              <span
+                class="mic-type"
+                :data-testid="`micplan-type-${channel.number}`"
+              >{{ sourceInfo[channel.id]?.type }}</span>
+            </span>
+            <span class="mic-label">{{ channel.label }}</span>
+            <!-- What is plugged in (the source device), so every SM58 is easy to spot and tick. -->
+            <span
+              class="mic-device"
+              :data-testid="`micplan-device-${channel.number}`"
+            >{{ sourceInfo[channel.id]?.device || '\u00a0' }}</span>
+            <span class="mic-names">{{ channel.performer_name || '\u00a0' }}</span>
+            <q-tooltip
+              :delay="400"
+              anchor="top middle"
+              self="bottom middle"
             >
-              {{ [sourceInfo[channel.id]?.device, sourceInfo[channel.id]?.type].filter(Boolean).join(' · ') }}
-            </div>
-            <div
-              v-if="channel.performer_name"
-              class="text-caption"
-            >
-              {{ channel.performer_name }}
-            </div>
-          </q-tooltip>
-        </button>
+              {{ channel.number }} · {{ channel.label }}
+              <div
+                v-if="sourceInfo[channel.id]?.device || sourceInfo[channel.id]?.type"
+                class="text-caption"
+              >
+                {{ [sourceInfo[channel.id]?.device, sourceInfo[channel.id]?.type].filter(Boolean).join(' · ') }}
+              </div>
+              <div
+                v-if="channel.performer_name"
+                class="text-caption"
+              >
+                {{ channel.performer_name }}
+              </div>
+            </q-tooltip>
+          </button>
+          <!-- Person presets: the baseline this mic returns to, kept with the mic it belongs to -->
+          <MicPresetFooter
+            v-if="channel.applicable"
+            :job-id="jobId"
+            :list-id="listId"
+            :channel="channel"
+            @edit="openEditor"
+          />
+        </div>
       </div>
 
       <!-- 3. People found in the rundown ----------------------------------------------------->
@@ -436,6 +448,14 @@
             :label="t('micplan.pin')"
             :data-testid="`micplan-pin-${person.key}`"
             @update:model-value="(v) => setPin(person, v)"
+          />
+          <!-- Person presets: the settings that follow this person from mic to mic -->
+          <PersonPresetFooter
+            v-if="!person.ignored"
+            :job-id="jobId"
+            :list-id="listId"
+            :person="person"
+            @edit="openEditor"
           />
         </q-card>
       </div>
@@ -541,6 +561,18 @@
       <MicPlanPresets
         :job-id="jobId"
         :list-id="listId"
+        @edit="openEditor"
+      />
+      <!-- One editor for a person's preset, the common baseline and a mic's own baseline -->
+      <PresetEditorDialog
+        v-model="editor.open"
+        :job-id="jobId"
+        :list-id="listId"
+        :kind="editor.kind"
+        :key-name="editor.key"
+        :title="editor.title"
+        :reference-mic="referenceMic"
+        :can-describe="!!selectedUtility?.connected && !busy"
       />
     </q-card-section>
 
@@ -707,6 +739,9 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
 import MicPlanPresets from '@/components/MicPlanPresets.vue';
+import MicPresetFooter from '@/components/MicPresetFooter.vue';
+import PersonPresetFooter from '@/components/PersonPresetFooter.vue';
+import PresetEditorDialog from '@/components/PresetEditorDialog.vue';
 import { useGraphStore } from '@/stores/graph';
 
 const props = defineProps({
@@ -774,6 +809,14 @@ watch(
     seedForm();
   },
 );
+
+// The preset editor, shared by every Edit button (a person, the common baseline, a mic's baseline).
+const editor = reactive({ open: false, kind: 'person', key: '', title: '' });
+function openEditor(kind, key, title) {
+  Object.assign(editor, { open: true, kind, key, title });
+}
+// Any ticked mic will do to read the console's parameter ranges from.
+const referenceMic = computed(() => plan.value?.channels.find((c) => c.applicable)?.id || null);
 
 const selectedUtility = computed(
   () => plan.value?.utilities.find((u) => u.id === form.utility_id) || null,
@@ -1058,6 +1101,17 @@ watch(
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
   gap: 6px;
+}
+.mic-cell {
+  display: flex;
+  flex-direction: column;
+}
+.mic-cell > .mic-tile {
+  flex: 1;
+}
+.mic-cell > .mic-tile:not(:last-child) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 .mic-tile {
   display: flex;

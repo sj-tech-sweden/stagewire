@@ -109,6 +109,21 @@ Phones: cards, not tables (AGENTS.md §10). `micplan.upsert` carries the realtim
 4. Tests throughout: fakes for the console in Link, API tests, Playwright with the fake Link.
 5. **Preset editor** (EQ, compressor and gate; other sections later), see below. *(next)*
 
+## Learning from the show (planned)
+
+An option (off by default, per list) lets tweaks made on the console **during the show** follow the
+person: while a person's preset is on a mic, Link watches that mic and, once a change has stayed put
+a few seconds (and once more at the cue that ends their song, so nothing is lost), stores the new
+settings as that person's preset. For a person with **no preset yet** on a mic that has a baseline,
+the first tweak creates it, so a show can be corrected on the fly without perfecting every channel
+beforehand.
+
+- **Persons only.** Baselines (the common one and a mic's own) are never changed by the show: they
+  stay exactly what the user captured or edited.
+- Link applies the change to its own cache at once (it works offline) and tells Stagewire
+  (`preset.learned`), which stores it, keeps the previous version for an **Undo**, and pushes the table.
+- Needs a newer Link, so the Link protocol is bumped to 5 when this lands.
+
 ## Preset editor
 
 Edit a captured preset (a person's, the common baseline, a mic's own) instead of re-capturing it.

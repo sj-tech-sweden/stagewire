@@ -156,7 +156,7 @@
               class="q-ml-sm"
               :aria-label="t('presets.edit')"
               data-testid="presets-edit-common"
-              @click="openEditor('common', '', t('presets.common'))"
+              @click="emit('edit', 'common', '', t('presets.common'))"
             />
             <q-btn
               v-if="common"
@@ -213,190 +213,6 @@
         />
       </q-card-section>
     </q-card>
-
-    <!-- A mic's own baseline overrides the common one -->
-    <div class="text-subtitle2">
-      {{ t('presets.mics') }}
-    </div>
-    <div class="text-caption text-grey-7 q-mb-xs">
-      {{ t('presets.micsHint') }}
-    </div>
-    <q-list
-      v-if="mics.length"
-      bordered
-      separator
-      class="q-mb-md"
-      data-testid="presets-mics"
-    >
-      <q-item
-        v-for="mic in mics"
-        :key="mic.id"
-        :data-testid="`presets-mic-${mic.number}`"
-      >
-        <q-item-section>
-          <q-item-label>{{ mic.label }} <span class="text-grey-6">#{{ mic.number }}</span></q-item-label>
-          <q-item-label
-            caption
-            :class="mic.state === 'none' ? 'text-warning' : ''"
-          >
-            {{ mic.text }}
-          </q-item-label>
-        </q-item-section>
-        <q-item-section side>
-          <div class="row no-wrap">
-            <q-btn
-              flat
-              dense
-              no-caps
-              color="primary"
-              icon="mic"
-              :label="$q.screen.lt.sm ? '' : t('presets.capture')"
-              :aria-label="t('presets.capture')"
-              :disable="!canCapture"
-              :data-testid="`presets-capture-mic-${mic.number}`"
-              @click="capture({ kind: 'baseline', channel_id: mic.id })"
-            />
-            <q-btn
-              v-if="mic.own"
-              flat
-              dense
-              round
-              color="primary"
-              icon="edit"
-              :aria-label="t('presets.edit')"
-              :data-testid="`presets-edit-mic-${mic.number}`"
-              @click="openEditor('baseline', mic.id, mic.label)"
-            />
-            <q-btn
-              v-if="mic.own"
-              flat
-              dense
-              round
-              color="negative"
-              icon="delete"
-              :aria-label="t('presets.remove')"
-              :disable="busy"
-              :data-testid="`presets-delete-mic-${mic.number}`"
-              @click="remove('baseline', mic.id)"
-            />
-          </div>
-        </q-item-section>
-      </q-item>
-    </q-list>
-    <div
-      v-else
-      class="text-caption text-grey-7 q-mb-md"
-    >
-      {{ t('presets.noMics') }}
-    </div>
-
-    <!-- Person presets, captured from the console while the person is on a mic -->
-    <div class="text-subtitle2">
-      {{ t('presets.people') }}
-    </div>
-    <div class="text-caption text-grey-7 q-mb-xs">
-      {{ t('presets.peopleHint') }}
-    </div>
-    <q-list
-      v-if="plan.people.length"
-      bordered
-      separator
-      class="q-mb-md"
-      data-testid="presets-people"
-    >
-      <q-item
-        v-for="person in plan.people"
-        :key="person.key"
-        class="items-center"
-        :data-testid="`presets-person-${person.key}`"
-      >
-        <q-item-section>
-          <q-item-label>{{ person.display }}</q-item-label>
-          <q-item-label caption>
-            <template v-if="stored[person.key]">
-              {{ t('presets.capturedFrom', { source: stored[person.key].source, when: when(stored[person.key].captured_at) }) }}
-              <q-badge
-                v-if="stored[person.key].stale"
-                color="warning"
-                text-color="dark"
-                :label="t('presets.outOfDate')"
-              />
-            </template>
-            <template v-else>
-              {{ t('presets.none') }}
-            </template>
-          </q-item-label>
-        </q-item-section>
-        <q-item-section class="col-12 col-sm-5">
-          <q-select
-            v-model="personMic[person.key]"
-            :options="micOptions"
-            emit-value
-            map-options
-            outlined
-            dense
-            :label="t('presets.readFrom')"
-            :data-testid="`presets-person-source-${person.key}`"
-          />
-        </q-item-section>
-        <q-item-section side>
-          <div class="row no-wrap">
-            <q-btn
-              flat
-              dense
-              no-caps
-              color="primary"
-              icon="tune"
-              :label="$q.screen.lt.sm ? '' : t('presets.capture')"
-              :aria-label="t('presets.capture')"
-              :disable="!canCapture || !personMic[person.key]"
-              :data-testid="`presets-capture-person-${person.key}`"
-              @click="capture({ kind: 'person', key: person.key, channel_id: personMic[person.key] })"
-            />
-            <q-btn
-              v-if="stored[person.key]"
-              flat
-              dense
-              round
-              color="primary"
-              icon="edit"
-              :aria-label="t('presets.edit')"
-              :data-testid="`presets-edit-person-${person.key}`"
-              @click="openEditor('person', person.key, person.display)"
-            />
-            <q-btn
-              v-if="stored[person.key]"
-              flat
-              dense
-              round
-              color="negative"
-              icon="delete"
-              :aria-label="t('presets.remove')"
-              :disable="busy"
-              :data-testid="`presets-delete-person-${person.key}`"
-              @click="remove('person', person.key)"
-            />
-          </div>
-        </q-item-section>
-      </q-item>
-    </q-list>
-    <div
-      v-else
-      class="text-caption text-grey-7 q-mb-md"
-    >
-      {{ t('presets.noPeople') }}
-    </div>
-
-    <PresetEditorDialog
-      v-model="editor.open"
-      :job-id="jobId"
-      :list-id="listId"
-      :kind="editor.kind"
-      :key-name="editor.key"
-      :title="editor.title"
-      :reference-mic="referenceMic"
-      :can-describe="canCapture"
-    />
 
     <!-- What just happened -->
     <div
@@ -457,11 +273,11 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, ref, toRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
-import PresetEditorDialog from '@/components/PresetEditorDialog.vue';
+import { usePresetState } from '@/composables/usePresetState';
 
 const props = defineProps({
   jobId: { type: String, required: true },
@@ -472,50 +288,19 @@ const { t } = useI18n();
 const $q = useQuasar();
 const store = useMicPlanStore();
 
-const plan = computed(() => store.plans[props.listId] || null);
-const presets = computed(() => plan.value?.presets || {});
-const cfg = computed(
-  () => plan.value?.config.presets || { enabled: false, scope: 24, reapply_same: false },
-);
-const busy = computed(() => !!store.busy[props.listId]);
+const {
+  plan,
+  presets,
+  cfg,
+  busy,
+  canCapture,
+  common,
+  mics,
+  micOptions,
+  when,
+} = usePresetState(toRef(props, 'listId'));
 const live = computed(() => plan.value?.config.live_names !== false);
 const scopes = computed(() => presets.value.scopes || []);
-const common = computed(() => presets.value.common || null);
-const stored = computed(() => presets.value.people || {});
-const utility = computed(
-  () => plan.value?.utilities.find((u) => u.id === plan.value.utility_id) || null,
-);
-// A capture reads the console, so it needs a connected Link and none already running.
-const canCapture = computed(() => !!utility.value?.connected && !busy.value && !presets.value.pending);
-
-const mics = computed(() =>
-  (plan.value?.channels || [])
-    .filter((c) => c.applicable)
-    .map((c) => {
-      const own = presets.value.baselines?.[c.id];
-      const covered =
-        common.value && (cfg.value.common_channel_ids == null || cfg.value.common_channel_ids.includes(c.id));
-      let state = 'none';
-      let text = t('presets.micNone');
-      if (own) {
-        state = 'own';
-        text = t('presets.micOwn', { when: when(own.captured_at) }) + (own.stale ? ` · ${t('presets.outOfDate')}` : '');
-      } else if (covered) {
-        state = 'common';
-        text = t('presets.micCommon');
-      }
-      return { id: c.id, number: c.number, label: c.label, own: !!own, state, text };
-    }),
-);
-const micOptions = computed(() =>
-  (plan.value?.channels || []).map((c) => ({ label: `${c.label} (#${c.number})`, value: c.id })),
-);
-
-function when(iso) {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
-}
 
 // --- the scope: an OR of the console's own bits ---------------------------------------------
 const scopeMask = ref(24);
@@ -530,31 +315,18 @@ const referenceMic = computed({
 });
 const commonMode = ref('all');
 const commonIds = ref([]);
-const personMic = reactive({});
 
 function seed() {
   if (!plan.value) return;
   scopeMask.value = cfg.value.scope;
   commonMode.value = cfg.value.common_channel_ids == null ? 'all' : 'selected';
   commonIds.value = [...(cfg.value.common_channel_ids || [])];
-  for (const person of plan.value.people) {
-    // default to the mic the plan put them on: that is where their sound is set up
-    if (!personMic[person.key]) {
-      personMic[person.key] = person.pin_channel_id || person.accepted_channel_id || null;
-    }
-  }
 }
 watch(
   () => [plan.value?.updated_at, plan.value?.people.length],
   seed,
   { immediate: true },
 );
-
-// The preset editor (a person's preset, the common baseline or a mic's own baseline).
-const editor = reactive({ open: false, kind: 'person', key: '', title: '' });
-function openEditor(kind, key, title) {
-  Object.assign(editor, { open: true, kind, key, title });
-}
 
 function toggleScope(bit, on) {
   scopeMask.value = on ? scopeMask.value | bit : scopeMask.value & ~bit;
@@ -607,4 +379,5 @@ const saveCommon = () =>
   );
 const capture = (body) => run(() => store.capturePreset(props.jobId, props.listId, body));
 const remove = (kind, key) => run(() => store.deletePreset(props.jobId, props.listId, kind, key));
+const emit = defineEmits(['edit']);
 </script>

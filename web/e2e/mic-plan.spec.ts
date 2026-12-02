@@ -59,6 +59,7 @@ class FakeLink {
   }> = [];
   captures: Array<{ kind: string; key: string; channel_number: number; scope: number }> = [];
   captureError = '';
+  describeAnswers = true;
   describes: Array<{ channel_number: number; scope: number }> = [];
   // Every per-song live-name table Stagewire pushed (Link caches these and applies them itself).
   lives: Array<{ list_id: string; enabled: boolean; songs: Record<string, Array<{ channel_number: number; name: string }>> }> = [];
@@ -151,6 +152,7 @@ class FakeLink {
       this.presetTables.push(p);
     } else if (message.type === 'preset.describe') {
       this.describes.push(p);
+      if (!this.describeAnswers) return;
       this.send('preset.described', {
         request_id: p.request_id,
         job_id: p.job_id,
@@ -190,6 +192,7 @@ class FakeLink {
                       on: true,
                       'bands.1.gain': 0.0,
                       'bands.1.freq': 250.0,
+                      'bands.1.q': 1.0,
                     },
                   },
                   dyn: { generic: { thr: -23.0, ratio: 1.0, on: false, 'filter.on': true } },
@@ -1020,6 +1023,13 @@ test('the live-names switch saves only itself and keeps what is still being type
 
 // --- person presets ------------------------------------------------------------------------
 
+
+// The person's capture control is a split button (capture from the mic the plan put them on, or pick
+// another mic from the arrow): click its main part.
+async function capturePerson(page: Page, key: string) {
+  await page.getByTestId(`presets-capture-person-${key}`).getByRole('button').first().click();
+}
+
 async function presetsSetup(
   page: Page,
   request: APIRequestContext,
@@ -1127,7 +1137,7 @@ test('a person preset is captured from the mic they are on and can be deleted', 
   const { link } = await presetsSetup(page, request, { accept: true });
   try {
     await expect(page.getByTestId('presets-person-anna')).toContainText('Nothing captured yet');
-    await page.getByTestId('presets-capture-person-anna').click();
+    await capturePerson(page, 'anna');
     await expect(page.getByTestId('presets-person-anna')).toContainText('Captured from Mic');
     expect(link.captures.at(-1)).toMatchObject({ kind: 'person', key: 'anna', scope: 24 });
     await expect
@@ -1220,66 +1230,179 @@ test('person presets work on a phone without sideways scrolling', async ({ page,
 });
 
 
-test('a captured preset is edited in a dialog built from the console ranges, and Link gets the change', async ({
+test('the preset controls live on the mic tiles and the people cards, not in separate lists', async ({
   page,
   request,
 }) => {
   const { link } = await presetsSetup(page, request, { accept: true });
   try {
-    await page.getByTestId('presets-capture-person-anna').click();
-    await expect(page.getByTestId('presets-person-anna')).toContainText('Captured from Mic');
-    await page.getByTestId('presets-edit-person-anna').click();
-    const editor = page.getByTestId('preset-editor');
-    await expect(editor).toBeVisible();
-    // The three groups, with the captured values; the high-pass filter and sidechain are not offered.
-    await expect(page.getByTestId('preset-editor-eq')).toBeVisible();
-    await expect(page.getByTestId('preset-editor-dyn')).toBeVisible();
-    await expect(page.getByTestId('preset-editor-gate')).toBeVisible();
-    await expect(page.getByTestId('preset-param-gate-thr')).toHaveValue('-30');
-    await expect(page.getByTestId('preset-param-dyn-filter.on')).toHaveCount(0);
-    await expect(editor).not.toContainText('preamp');
-    await expect(editor).not.toContainText('SECRET-E2E');
-
-    // Ranges come from the console through Link, read on request.
-    await expect(page.getByTestId('preset-editor-undescribed')).toBeVisible();
-    await page.getByTestId('preset-editor-describe').click();
-    await expect.poll(() => link.describes.length).toBeGreaterThan(0);
-    await expect(page.getByTestId('preset-editor-undescribed')).toHaveCount(0, { timeout: 8000 });
-    await expect(editor).toContainText('-72 … 18');
-
-    // Change a gate value and switch the compressor on.
-    await page.getByTestId('preset-param-gate-thr').fill('-35');
-    await page.getByTestId('preset-param-dyn-on').click();
-    await page.getByTestId('preset-editor-save').click();
-    await expect.poll(() => {
-      const anna = link.presetTables.at(-1)?.people.anna as { data: Record<string, { generic: Record<string, unknown> }> } | undefined;
-      return anna?.data.gate.generic.thr;
-    }).toBe(-35);
-    const sent = link.presetTables.at(-1)!.people.anna as { data: Record<string, { generic: Record<string, unknown> }> };
-    expect(sent.data.dyn.generic.on).toBe(true);
-    expect(sent.data.gate.generic.hold).toBe(10); // everything else is untouched
-    expect(sent.data.eqMisc.generic['preamp.filter.0.on']).toBe(false);
+    // one grid of mics: each ticked mic's tile carries its own baseline controls...
+    const mics = page.getByTestId('micplan-channels');
+    await expect(mics.getByTestId('presets-mic-1')).toBeVisible();
+    await expect(mics.getByTestId('presets-capture-mic-1')).toBeVisible();
+    // ...an unticked channel has none (it never gets a preset)
+    await expect(mics.getByTestId('presets-mic-3')).toHaveCount(0);
+    // one grid of people: each card carries the person's preset controls
+    const people = page.getByTestId('micplan-people');
+    await expect(people.getByTestId('presets-person-anna')).toBeVisible();
+    await expect(people.getByTestId('presets-capture-person-anna')).toBeVisible();
+    // and the old separate lists are gone
+    await expect(page.getByTestId('presets-mics')).toHaveCount(0);
+    await expect(page.getByTestId('presets-people')).toHaveCount(0);
   } finally {
     link.close();
   }
 });
 
-test('an edit outside the console range is refused with the limits, and nothing changes', async ({
+async function openEditorFor(page: Page, link: FakeLink, key = 'anna') {
+  await capturePerson(page, key);
+  await expect(page.getByTestId(`presets-person-${key}`)).toContainText('Captured from Mic');
+  await page.getByTestId(`presets-edit-person-${key}`).click();
+  await expect(page.getByTestId('preset-editor')).toBeVisible();
+  void link;
+}
+
+test('a captured preset opens in an editor with EQ, compressor and gate tabs, ranges already read', async ({
   page,
   request,
 }) => {
   const { link } = await presetsSetup(page, request, { accept: true });
   try {
-    await page.getByTestId('presets-capture-person-anna').click();
-    await expect(page.getByTestId('presets-person-anna')).toContainText('Captured from Mic');
-    await page.getByTestId('presets-edit-person-anna').click();
+    await openEditorFor(page, link);
+    const editor = page.getByTestId('preset-editor');
+    // The console's ranges were read automatically after the capture: no banner, no button to press.
+    await expect(page.getByTestId('preset-editor-undescribed')).toHaveCount(0);
+    expect(link.describes.length).toBeGreaterThan(0);
+
+    // EQ tab: a graph with one handle per band; nothing from the high-pass filter or sidechain.
+    await expect(page.getByTestId('preset-editor-eq')).toBeVisible();
+    await expect(page.getByTestId('eq-graph')).toBeVisible();
+    await expect(page.getByTestId('eq-band-1')).toBeVisible();
+    await expect(editor).not.toContainText('preamp');
+    await expect(editor).not.toContainText('SECRET-E2E');
+    await expect(page.getByTestId('preset-param-eq-bands.1.gain')).toHaveAttribute('max', '15');
+
+    // Compressor and gate: knobs and a transfer curve each.
+    await page.getByTestId('preset-tab-dyn').click();
+    await expect(page.getByTestId('dyn-curve')).toBeVisible();
+    await expect(page.getByTestId('preset-knob-dyn-thr')).toBeVisible();
+    await expect(page.getByTestId('preset-param-dyn-filter.on')).toHaveCount(0);
+    await page.getByTestId('preset-tab-gate').click();
+    await expect(page.getByTestId('gate-curve')).toBeVisible();
+    await expect(page.getByTestId('preset-param-gate-thr')).toHaveValue('-30');
+    await expect(page.getByTestId('preset-param-gate-thr')).toHaveAttribute('max', '18');
+  } finally {
+    link.close();
+  }
+});
+
+test('edits made with the controls reach Link, and nothing else in the preset changes', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await openEditorFor(page, link);
+    // type an exact number on the gate tab, switch the compressor on
+    await page.getByTestId('preset-tab-gate').click();
+    await page.getByTestId('preset-param-gate-thr').fill('-35');
+    await page.getByTestId('preset-tab-dyn').click();
+    await page.getByTestId('preset-param-dyn-on').click();
+    await page.getByTestId('preset-editor-save').click();
+    type Blob = { data: Record<string, { generic: Record<string, unknown> }> };
+    await expect
+      .poll(() => (link.presetTables.at(-1)?.people.anna as Blob | undefined)?.data.gate.generic.thr)
+      .toBe(-35);
+    const sent = link.presetTables.at(-1)!.people.anna as Blob;
+    expect(sent.data.dyn.generic.on).toBe(true);
+    expect(sent.data.gate.generic.hold).toBe(10); // untouched
+    expect(sent.data.eqMisc.generic['preamp.filter.0.on']).toBe(false); // never offered, never changed
+  } finally {
+    link.close();
+  }
+});
+
+test('dragging a band on the EQ graph changes its frequency and gain', async ({ page, request }) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await openEditorFor(page, link);
+    const gain = page.getByTestId('preset-param-eq-bands.1.gain');
+    const freq = page.getByTestId('preset-param-eq-bands.1.freq');
+    await expect(gain).toHaveValue('0');
+    const dot = page.getByTestId('eq-band-1');
+    const box = (await dot.boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    // drag up and to the right: more gain, higher frequency
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + 40, cy - 30, { steps: 8 });
+    await page.mouse.up();
+    expect(Number(await gain.inputValue())).toBeGreaterThan(1);
+    expect(Number(await freq.inputValue())).toBeGreaterThan(250);
+    // the console's step is respected (0.5 dB), so the value is not a long float
+    const dragged = Number(await gain.inputValue());
+    expect(Math.abs(dragged * 2 - Math.round(dragged * 2))).toBeLessThan(1e-9);
+    await page.getByTestId('preset-editor-save').click();
+    await expect
+      .poll(() => {
+        const anna = link.presetTables.at(-1)?.people.anna as
+          | { data: { eq: { generic: Record<string, number> } } }
+          | undefined;
+        return anna?.data.eq.generic['bands.1.gain'];
+      })
+      .toBeGreaterThan(1);
+  } finally {
+    link.close();
+  }
+});
+
+test('a knob can be turned with the keyboard and a typed value is held inside the console range', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await openEditorFor(page, link);
+    await page.getByTestId('preset-tab-dyn').click();
+    await page.getByTestId('preset-tab-gate').click();
+    const thr = page.getByTestId('preset-param-gate-thr');
+    await expect(thr).toHaveValue('-30');
+    await page.getByTestId('preset-knob-gate-thr').getByRole('slider').focus();
+    for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowUp');
+    expect(Number(await thr.inputValue())).toBeGreaterThan(-30);
+    // typing 40 on a -72..18 dB threshold is held at the top of the range, not sent as 40
+    await thr.fill('40');
+    await thr.blur(); // the number is held inside the range when the field is left
+    await expect(thr).toHaveValue('18');
+    await page.getByTestId('preset-editor-save').click();
+    await expect
+      .poll(() => {
+        const anna = link.presetTables.at(-1)?.people.anna as
+          | { data: { gate: { generic: { thr: number } } } }
+          | undefined;
+        return anna?.data.gate.generic.thr;
+      })
+      .toBe(18);
+  } finally {
+    link.close();
+  }
+});
+
+test('when Link cannot answer the ranges the editor says so and offers a retry', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    link.describeAnswers = false; // a console that does not answer
+    await openEditorFor(page, link);
+    await expect(page.getByTestId('preset-editor-undescribed')).toBeVisible();
+    // the editor still works (values are held to sensible defaults) and the retry appears
+    await expect(page.getByTestId('preset-editor-describe')).toBeVisible({ timeout: 15000 });
+    link.describeAnswers = true;
     await page.getByTestId('preset-editor-describe').click();
     await expect(page.getByTestId('preset-editor-undescribed')).toHaveCount(0, { timeout: 8000 });
-    await page.getByTestId('preset-param-gate-thr').fill('40');
-    await page.getByTestId('preset-editor-save').click();
-    await expect(page.getByTestId('preset-editor-error')).toContainText('between -72');
-    const anna = link.presetTables.at(-1)?.people.anna as { data: { gate: { generic: { thr: number } } } };
-    expect(anna.data.gate.generic.thr).toBe(-30);
   } finally {
     link.close();
   }
@@ -1295,12 +1418,19 @@ test('the common baseline can be edited and the editor fits a phone', async ({ p
     await expect(page.getByTestId('preset-editor')).toBeVisible();
     const box = await page.getByTestId('preset-editor').boundingBox();
     expect(box!.width).toBeLessThanOrEqual(391); // maximised: no sideways scrolling
+    await page.getByTestId('preset-tab-dyn').click();
     await page.getByTestId('preset-param-dyn-ratio').fill('3');
     await page.getByTestId('preset-editor-save').click();
-    await expect.poll(() => {
-      const common = link.presetTables.at(-1)?.common?.blob as { data: { dyn: { generic: { ratio: number } } } } | undefined;
-      return common?.data.dyn.generic.ratio;
-    }).toBe(3);
+    await expect
+      .poll(() => {
+        const common = link.presetTables.at(-1)?.common?.blob as
+          | { data: { dyn: { generic: { ratio: number } } } }
+          | undefined;
+        return common?.data.dyn.generic.ratio;
+      })
+      .toBe(3);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
   } finally {
     link.close();
   }
