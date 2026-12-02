@@ -574,6 +574,7 @@ export default {
       micPlanNow: "Now",
       micPlanNext: "Next",
       micPlanJump: "Jump to {title}",
+      micPlanFollow: "Follow",
       micPlanNoMics: "No solo mics",
       micPlanNone: "No mic plan has been shared for this list yet.",
       tabSound: "Sound",

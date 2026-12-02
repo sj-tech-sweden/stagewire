@@ -39,22 +39,44 @@
             ]"
           />
         </div>
+      </div>
+
+      <!-- Always-visible controls, song view only. Teleported to <body>: the tab panels around this
+           clip their overflow and may be mid-transition, either of which would break a fixed or
+           sticky element inside them. "Follow" keeps the running song in view by itself (and then the
+           jump button is pointless, so it hides); without it, the jump button shows only while the
+           running song is out of view. -->
+      <Teleport
+        v-if="view === 'song'"
+        to="body"
+      >
         <div
-          v-if="nowSong"
-          class="col-12 col-sm"
+          class="crew-float"
+          data-testid="crew-micplan-float"
         >
           <q-btn
-            no-caps
+            v-if="nowSong && !follow && !nowInView"
+            round
             unelevated
             color="positive"
             icon="my_location"
-            class="full-width crew-jump"
-            :label="t('workspace.share.micPlanJump', { title: nowSong.title })"
+            size="lg"
+            class="crew-jump"
+            :aria-label="t('workspace.share.micPlanJump', { title: nowSong.title })"
             data-testid="crew-micplan-jump"
             @click="jumpToNow"
           />
+          <q-toggle
+            v-model="follow"
+            dark
+            color="positive"
+            size="lg"
+            class="crew-follow"
+            :label="t('workspace.share.micPlanFollow')"
+            data-testid="crew-micplan-follow"
+          />
         </div>
-      </div>
+      </Teleport>
 
       <!-- BY SONG: the cue list ---------------------------------------------------------------- -->
       <div
@@ -186,7 +208,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const props = defineProps({
@@ -238,27 +260,78 @@ const byMic = computed(() => {
   });
 });
 
-function jumpToNow() {
-  if (view.value !== 'song') view.value = 'song';
+// Follow: keep the running song in view as the show moves on. A per-viewer convenience like the view.
+const FOLLOW_KEY = 'stagewire.crew.micplan.follow';
+function storedFollow() {
+  try {
+    return localStorage.getItem(FOLLOW_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+const follow = ref(storedFollow());
+watch(follow, (on) => {
+  try {
+    localStorage.setItem(FOLLOW_KEY, on ? '1' : '0');
+  } catch {
+    /* not remembered, still works */
+  }
+  if (on) scrollToNow(true);
+});
+
+function scrollToNow(smooth) {
   nextTick(() => {
     document
       .getElementById(`crew-song-${props.now}`)
-      ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      ?.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
+  });
+}
+const jumpToNow = () => scrollToNow(true);
+
+// Is the running song's card where the reader is looking? "In place" means at least half of it, or
+// half the screen's height of it (a card taller than a small phone screen can never be half visible).
+const nowInView = ref(false);
+let observer = null;
+function watchNowCard() {
+  observer?.disconnect();
+  observer = null;
+  nowInView.value = false;
+  if (!props.now || view.value !== 'song' || typeof IntersectionObserver === 'undefined') return;
+  nextTick(() => {
+    const el = document.getElementById(`crew-song-${props.now}`);
+    if (!el) return;
+    observer = new IntersectionObserver(
+      ([entry]) => {
+        const screen = entry.rootBounds?.height || window.innerHeight;
+        nowInView.value =
+          entry.isIntersecting &&
+          (entry.intersectionRatio >= 0.5 || entry.intersectionRect.height >= screen * 0.5);
+      },
+      { threshold: [0, 0.25, 0.5, 0.75, 1] },
+    );
+    observer.observe(el);
   });
 }
 
-// Once, when the tab first opens with a song running: bring it into view. After that the page never
-// scrolls by itself (someone may be reading another song); the Jump button is there for that.
+// When the tab first opens with a song running, bring it into view once. After that the page only
+// moves by itself while Follow is on; otherwise someone may be reading another song.
 let scrolled = false;
-function scrollOnce() {
-  if (scrolled || !props.now || view.value !== 'song' || !props.plan) return;
-  scrolled = true;
-  nextTick(() => {
-    document.getElementById(`crew-song-${props.now}`)?.scrollIntoView({ block: 'center' });
-  });
+function onPlanOrNow(nowChanged) {
+  if (!props.plan || view.value !== 'song') return;
+  if (props.now && (!scrolled || (follow.value && nowChanged))) {
+    // the first scroll is instant; later ones follow the show, smoothly
+    scrollToNow(scrolled);
+    scrolled = true;
+  }
+  watchNowCard();
 }
-onMounted(scrollOnce);
-watch(() => [props.now, props.plan], scrollOnce);
+onMounted(() => onPlanOrNow(false));
+watch(
+  () => [props.now, props.plan],
+  ([now], [before]) => onPlanOrNow(now !== before),
+);
+watch(view, () => watchNowCard());
+onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <style scoped>
@@ -268,6 +341,8 @@ watch(() => [props.now, props.plan], scrollOnce);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 10px;
   align-items: start;
+  /* room under the last card for the floating jump/follow control */
+  padding-bottom: 88px;
 }
 .crew-card {
   border-color: rgba(255, 255, 255, 0.16);
@@ -282,8 +357,7 @@ watch(() => [props.now, props.plan], scrollOnce);
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 6px;
 }
-.crew-toggle :deep(.q-btn),
-.crew-jump {
+.crew-toggle :deep(.q-btn) {
   min-height: 48px;
   font-size: 1rem;
   white-space: nowrap;
@@ -345,5 +419,27 @@ watch(() => [props.now, props.plan], scrollOnce);
 .crew-chip.is-next {
   color: #000;
   background: var(--q-warning);
+}
+</style>
+
+<style>
+/* Not scoped: the control is teleported to <body>. Bottom-right, clear of the phone's home bar. */
+.crew-float {
+  position: fixed;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 4px 12px;
+  color: #fff;
+  background: rgba(30, 30, 30, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 32px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+}
+.crew-float .crew-follow {
+  min-height: 48px;
 }
 </style>

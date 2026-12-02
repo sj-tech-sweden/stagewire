@@ -576,6 +576,7 @@ export default {
       micPlanNow: "Nu",
       micPlanNext: "Nästa",
       micPlanJump: "Hoppa till {title}",
+      micPlanFollow: "Följ",
       micPlanNoMics: "Inga solomikar",
       micPlanNone: "Ingen mikplan har delats för den här listan ännu.",
       tabSound: "Ljud",

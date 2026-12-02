@@ -1077,7 +1077,6 @@ test('the crew link has the whole mic plan under Sound: by song and by mic, live
     link.nowPlaying('s1');
     await expect(one).toHaveAttribute('data-state', 'now');
     await expect(crew.getByTestId('crew-micplan-song-s2')).toHaveAttribute('data-state', 'next');
-    await expect(crew.getByTestId('crew-micplan-jump')).toContainText('Song One');
     link.nowPlaying('s2');
     await expect(crew.getByTestId('crew-micplan-song-s2')).toHaveAttribute('data-state', 'now');
     await expect(one).toHaveAttribute('data-state', 'idle');
@@ -1110,6 +1109,95 @@ test('the crew link has the whole mic plan under Sound: by song and by mic, live
       .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
     expect(new Set(tops).size).toBeLessThan(tops.length); // at least two cards share a row
     expect(await sideways()).toBe(false);
+    await crew.context().close();
+  } finally {
+    link.close();
+  }
+});
+
+
+test('the crew mic plan has an always-visible jump-to-now button and a follow toggle', async ({
+  page,
+  browser,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    await page.getByTestId('micplan-suggest').click();
+    await page.getByTestId('micplan-accept').click();
+    await expect(page.getByTestId('micplan-write-status')).toContainText('Done');
+    link.nowPlaying('s1');
+    await expect(page.getByTestId('micplan-live')).toContainText('Now playing: Song One');
+    const share = await request.post(`${API_BASE}/api/v1/jobs/${jobId}/share`, { headers });
+    const { token } = await share.json();
+
+    // a short phone screen, so the cards do not all fit and the running song can be out of view
+    const crew = await (await browser.newContext({ viewport: { width: 390, height: 420 } })).newPage();
+    await crew.goto(`/jobs/${jobId}/view?token=${token}`);
+    await crew.getByTestId('share-tab-sound').click();
+    await crew.getByTestId('crew-sound-tab-micplan').click();
+    const jump = crew.getByTestId('crew-micplan-jump');
+    const follow = crew.getByTestId('crew-micplan-follow');
+    const onScreen = (id: string) =>
+      crew.getByTestId(`crew-micplan-song-${id}`).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const mid = (r.top + r.bottom) / 2;
+        return mid > 0 && mid < window.innerHeight;
+      });
+
+    // in the right place: no jump button, but the follow toggle is always there
+    await expect(crew.getByTestId('crew-micplan-song-s1')).toHaveAttribute('data-state', 'now');
+    await expect(jump).toHaveCount(0);
+    await expect(follow).toBeVisible();
+
+    // the show moves on out of sight: the page does not move by itself, the jump button appears
+    link.nowPlaying('s3');
+    await expect(crew.getByTestId('crew-micplan-song-s3')).toHaveAttribute('data-state', 'now');
+    await expect(jump).toBeVisible();
+    // (the banner above may change height and nudge scrollY; what matters is that s3 was not scrolled to)
+    expect(await onScreen('s3')).toBe(false);
+    // and it stays visible while scrolling around (it is not part of the page)
+    await crew.evaluate(() => window.scrollTo(0, 40));
+    await expect(jump).toBeVisible();
+    // tapping it brings the song into view, and the button goes away again
+    await jump.click();
+    await expect.poll(() => onScreen('s3')).toBe(true);
+    await expect(jump).toHaveCount(0);
+    // scroll away again: it comes back
+    await crew.evaluate(() => window.scrollTo(0, 0));
+    await expect(jump).toBeVisible();
+
+    // follow on: the song is brought into view at once and the jump button is not needed
+    await follow.click();
+    await expect.poll(() => onScreen('s3')).toBe(true);
+    await expect(jump).toHaveCount(0);
+    // the show moves back: the page follows it, the jump button stays hidden
+    link.nowPlaying('s1');
+    await expect.poll(() => onScreen('s1')).toBe(true);
+    await expect(jump).toHaveCount(0);
+    // the choice is remembered on this device
+    await crew.reload();
+    await crew.getByTestId('share-tab-sound').click();
+    await crew.getByTestId('crew-sound-tab-micplan').click();
+    await expect(crew.getByTestId('crew-micplan-follow').locator('[aria-checked="true"], .q-toggle__inner--truthy')).toHaveCount(1);
+    // follow off again: moving on does not move the page
+    await crew.getByTestId('crew-micplan-follow').click();
+    link.nowPlaying('s3');
+    await expect(crew.getByTestId('crew-micplan-song-s3')).toHaveAttribute('data-state', 'now');
+    expect(await onScreen('s3')).toBe(false);
+    // the by-mic view has no cue list to jump in, so the controls are not shown there
+    await crew.getByTestId('crew-micplan-view-mic').click();
+    await expect(crew.getByTestId('crew-micplan-float')).toHaveCount(0);
     await crew.context().close();
   } finally {
     link.close();
