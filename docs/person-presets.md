@@ -7,6 +7,10 @@ changes), same local-first rule (Link does it with what it has cached, no intern
 
 **Off by default** and meant to be tested a lot before a real show.
 
+> **Verification status, read this first.** Everything here has been run against **Mixing Station
+> Desktop in offline mode with a GLD model**, and against fakes in the test suites. It has **not** been
+> run against a physical console of any kind. See "Not yet verified on hardware" below.
+
 ## Decisions
 
 - **One scope per list.** The list decides which parts of a channel presets may touch (default
@@ -21,7 +25,7 @@ changes), same local-first rule (Link does it with what it has cached, no intern
   the person is no longer on the mic (not on a timer). Option per list: re-apply even if the same
   person already had the mic in the previous song (default: skip, nothing changes).
 
-## What Mixing Station does (verified on a GLD, 2026-12-01)
+## What Mixing Station does (observed against its offline GLD model, 2026-12-01)
 
 `POST /app/presets/channel/create {src:{offset,type}, scope}` returns `{data, scope, channel}` and
 `POST /app/presets/channel/apply` takes that blob back.
@@ -142,7 +146,7 @@ the show** follow the person, for the case where there was no time to perfect ev
 
 Edit a captured preset (a person's, the common baseline, a mic's own) instead of re-capturing it.
 
-**Verified on the GLD (2026-12-02, spare channel 35, restored exactly afterwards):**
+**Observed against Mixing Station's offline GLD model (2026-12-02, spare channel 35, restored exactly afterwards):**
 
 - A blob carries `eq.generic`, `dyn.generic` and `gate.generic` (scalars like `thr`, `ratio`,
   `bands.1.gain`, `on`). Gate, compressor and EQ edits recall **together in one blob**.
@@ -158,7 +162,7 @@ Edit a captured preset (a person's, the common baseline, a mic's own) instead of
   Blob sections map to paths: `eq` -> `peq` (`bands.N.freq|gain|q|type`, `on`), `dyn` -> `dyn`,
   `gate` -> `gate`.
 
-**More sections (verified on the GLD, 2026-12-02):** besides `eq`, `dyn` and `gate` the editor offers
+**More sections (observed against the offline GLD model, 2026-12-02):** besides `eq`, `dyn` and `gate` the editor offers
 `headamp` (preamp gain, pad, +48V), `main` (level, pan, assignment: the fader), `sends` (per destination:
 on, level, pan, pre/post; only the controls a destination has, 18 destinations here), `delay` and `cfg`
 (polarity, trim, 16 mute groups, 16 DCAs). All of them recalled correctly on a spare channel (preamp gain
@@ -192,17 +196,52 @@ editor never changes +48V unless asked.
 Sub-slices: **5a** API (describe, values GET/PUT, validation) + Link (`preset.describe`);
 **5b** web editor dialog; **5c** tests (unit, API, Playwright with the fake Link).
 
-## GLD trial (2026-12-02)
+## Trial against Mixing Station's offline GLD model (2026-12-02)
 
-Link's own engine code was run against a real GLD, on two unnamed spare channels only (Dyn+EQ scope,
-never faders or names), after capturing three real blobs through Link's capture path (two person
-presets and a baseline). 18/18 checks passed: apply onto a different mic than the one captured on,
-swapping a mic to the next person, restoring an idle mic to the baseline, restoring everything when
-the show ends or presets are switched off, `reapply_same` putting back a hand tweak (and leaving it
-alone when off), a clamped value reported as `adjusted`, and faders/names untouched. A pass took
-20-130 ms. It found one thing to fix: a clamped value waited out the whole 3 s verify window, which
-would add 3 s per mic to a cue; a recall that has changed the channel and then stays put for 250 ms
-is now done (284 ms measured).
+Link's own engine code was run against **Mixing Station Desktop in offline mode with a GLD model** (not
+a physical console), on two unnamed spare channels only (Dyn+EQ scope, never faders or names), after
+capturing three blobs through Link's capture path (two person presets and a baseline). 18/18 checks
+passed: apply onto a different mic than the one captured on, swapping a mic to the next person,
+restoring an idle mic to the baseline, restoring everything when the show ends or presets are switched
+off, `reapply_same` putting back a hand tweak (and leaving it alone when off), a clamped value reported
+as `adjusted`, and faders/names untouched. A pass took 20-130 ms. It found one thing to fix: a clamped
+value waited out the whole 3 s verify window, which would add 3 s per mic to a cue; a recall that has
+changed the channel and then stays put for 250 ms is now done (284 ms measured). Learning from the show
+(9/9) and recall of the extra editor sections (preamp, delay, main, config, sends) were checked the same
+way.
+
+## Not yet verified on hardware
+
+What an offline model may do differently from a console on the network, and what to watch for:
+
+- **Timing**: recall over a real network and a real console may be slower or less regular than the
+  few milliseconds seen offline. Link reads back and waits up to `PRESET_VERIFY_SECONDS` (3 s), but
+  cue-time latency on hardware is unmeasured.
+- **Values the console clamps or quantises** may differ from the offline model. The "raw never-initialised
+  values" (attack 0.001, gain -90) seen on untouched channels are probably an offline-model artefact.
+- **Other clients** (iPad apps, the desk itself) changing a mic during a song look like tweaks to
+  *learn from the show* (off by default, with an Undo).
+- **A different console model has a different shape.** Scopes, section names, parameter paths, value
+  ranges and name limits all come from the console. The code takes scopes and ranges from Mixing Station
+  (`/app/presets/scopes`, `definitions2`) and offers an editor section only if the captured blob
+  contains it, but the *path names* it asks about (the EQ node is `peq` on a GLD) and the section
+  locations are GLD-shaped. On another model a section may simply be missing or have no ranges (the
+  editor then holds values to rough defaults and says so), which fails safe but is untested. A
+  **CQ-18T has not been tried at all.**
+
+How it is made to fail safe: presets, learning and live names are each **off by default**; a mic with no
+baseline is never written; every recall is read back and reported `ok` / `adjusted` / `failed` (a failed
+restore is retried, a failed apply is not); Link writes nothing when Mixing Station refuses writes
+(`write_blocked`) and nothing in dry-run; names are fitted to the console's own rules; the editor only
+changes existing values of whitelisted sections and never the patch (`routing`) or the name.
+
+**Planned verification, in order:**
+
+1. **CQ-18T** (before the rehearsal): live names first, then a preset on a spare channel with the
+   console's own scopes: check that `preset_scopes` shows the right parts, capture, edit, recall and
+   restore, and look for what differs from the GLD model (the editor tabs that appear, missing ranges).
+2. **GLD** while it is being set up, if there is time: the same, more thoroughly.
+3. **Rehearsals**: at least **live names**; EQ and compressor presets if there is time.
 
 ## Risks
 

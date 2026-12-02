@@ -83,10 +83,29 @@ class FakeLink {
     },
   ) {}
 
-  connect(): Promise<void> {
+  // A handshake that neither opens nor fails used to stall a spec for its whole 2-minute timeout (seen
+  // about one run in six under load). Give each attempt a few seconds and retry, so a stall costs a
+  // moment and a real failure is reported at once.
+  async connect(): Promise<void> {
+    let last: unknown;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        await this.connectOnce(8000);
+        return;
+      } catch (error) {
+        last = error;
+        this.ws?.close();
+      }
+    }
+    throw last;
+  }
+
+  private connectOnce(timeoutMs: number): Promise<void> {
     return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('fake Link socket did not open')), timeoutMs);
       this.ws = new WebSocket(this.url);
       this.ws.onopen = () => {
+        clearTimeout(timer);
         this.send('sync.hello', {
           platform: 'e2e',
           version: '0.0.0',
@@ -95,7 +114,10 @@ class FakeLink {
         });
         resolve();
       };
-      this.ws.onerror = () => reject(new Error('fake Link socket failed'));
+      this.ws.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error('fake Link socket failed'));
+      };
       this.ws.onmessage = (event) => this.handle(JSON.parse(String(event.data)));
     });
   }
@@ -1606,8 +1628,8 @@ test('headamp, main, sends, delay and config can be edited; routing and the name
     // Sends: each destination shows only the controls it has
     await page.getByTestId('preset-tab-sends').click();
     await expect(page.getByTestId('preset-send-2_0')).toBeVisible();
-    await expect(page.getByTestId('preset-param-sends-mix.sends.2_0.pan')).toHaveCount(0); // no pan
-    await expect(page.getByTestId('preset-param-sends-mix.sends.2_5.pan')).toBeVisible(); // stereo
+    await expect(page.getByTestId('preset-knob-sends-mix.sends.2_0.pan')).toHaveCount(0); // no pan
+    await expect(page.getByTestId('preset-knob-sends-mix.sends.2_5.pan')).toBeVisible(); // stereo
     await expect(page.getByTestId('preset-send-5_0').locator('input[type=number]')).toHaveCount(0); // on/off only
     await page.getByTestId('preset-param-sends-mix.sends.2_0.lvl').fill('-20');
     await page.getByTestId('preset-param-sends-mix.sends.2_0.on').click();
@@ -1634,6 +1656,147 @@ test('headamp, main, sends, delay and config can be edited; routing and the name
     // the patch and the name are exactly as captured
     expect(sent.data.routing).toEqual({ mixer: { 'cfg.in.0.sink.0.src': 43 } });
     expect(sent.data.name.generic.name).toBe('');
+  } finally {
+    link.close();
+  }
+});
+
+
+test('the rounding note shows only on the tabs with timing, Q and frequency values', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await openEditorFor(page, link);
+    const hint = page.getByTestId('preset-rounding-hint');
+    // each tab names only the settings it really has (the compressor has no hold, the gate no Q)
+    const expected: Record<string, { has: string[]; hasNot: string[] }> = {
+      eq: { has: ['frequency', 'Q'], hasNot: ['attack', 'hold', 'release'] },
+      dyn: { has: ['attack', 'release'], hasNot: ['hold', 'Q', 'frequency'] },
+      gate: { has: ['attack', 'hold', 'release'], hasNot: ['Q', 'frequency'] },
+    };
+    for (const [tab, words] of Object.entries(expected)) {
+      await page.getByTestId(`preset-tab-${tab}`).click();
+      await expect(hint).toBeVisible();
+      for (const word of words.has) await expect(hint).toContainText(word);
+      for (const word of words.hasNot) await expect(hint).not.toContainText(word);
+    }
+    for (const tab of ['headamp', 'main', 'sends', 'delay', 'cfg']) {
+      await page.getByTestId(`preset-tab-${tab}`).click();
+      await expect(hint).toHaveCount(0);
+    }
+  } finally {
+    link.close();
+  }
+});
+
+test('the main level is a big console fader that works by keyboard and by dragging', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await openEditorFor(page, link);
+    await page.getByTestId('preset-tab-main').click();
+    const fader = page.getByTestId('preset-fader-main-mix.lvl');
+    const level = page.getByTestId('preset-param-main-mix.lvl');
+    await expect(level).toHaveValue('-90');
+    // the cap is thumb-sized: a touch target well above the usual 44 px minimum
+    const cap = (await fader.locator('.fader-cap').boundingBox())!;
+    expect(cap.width).toBeGreaterThanOrEqual(44);
+    expect(cap.height).toBeGreaterThanOrEqual(44);
+    const track = (await fader.getByRole('slider').boundingBox())!;
+    expect(track.height).toBeGreaterThanOrEqual(200);
+
+    // keyboard: arrows move it a dB at a time
+    await fader.getByRole('slider').focus();
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowUp');
+    expect(Number(await level.inputValue())).toBeCloseTo(-87, 0);
+
+    // dragging the cap most of the way up lands near unity (0 dB is three quarters up the travel)
+    const startY = cap.y + cap.height / 2;
+    const x = cap.x + cap.width / 2;
+    const target = track.y + track.height * 0.25; // 75% of the way up
+    await page.mouse.move(x, startY);
+    await page.mouse.down();
+    await page.mouse.move(x, target, { steps: 10 });
+    await page.mouse.up();
+    const dragged = Number(await level.inputValue());
+    expect(dragged).toBeGreaterThan(-6);
+    expect(dragged).toBeLessThan(6);
+    // the level the fader shows matches the number
+    await expect(fader).toContainText(dragged.toFixed(1));
+
+    await page.getByTestId('preset-editor-save').click();
+    type Blob = { data: { main: { generic: Record<string, number> } } };
+    await expect
+      .poll(() => (link.presetTables.at(-1)?.people.anna as Blob).data.main.generic['mix.lvl'])
+      .toBeGreaterThan(-6);
+  } finally {
+    link.close();
+  }
+});
+
+test('the sends are a bank of channel strips with a fader each, and the faders are big on a phone', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await openEditorFor(page, link);
+    await page.getByTestId('preset-tab-sends').click();
+    const bank = page.getByTestId('preset-sends-bank');
+    await expect(bank).toBeVisible();
+    // each destination is a strip; only the stereo one has a pan knob, the on/off-only one no fader
+    await expect(page.getByTestId('preset-send-2_0').getByTestId('preset-fader-sends-mix.sends.2_0.lvl')).toBeVisible();
+    await expect(page.getByTestId('preset-send-2_5').getByTestId('preset-knob-sends-mix.sends.2_5.pan')).toBeVisible();
+    await expect(page.getByTestId('preset-send-5_0').locator('.fader-cap')).toHaveCount(0);
+
+    // a send's fader moves by keyboard and the on button lights up
+    const fader = page.getByTestId('preset-fader-sends-mix.sends.2_0.lvl');
+    await fader.getByRole('slider').focus();
+    for (let i = 0; i < 5; i += 1) await page.keyboard.press('ArrowUp');
+    expect(Number(await page.getByTestId('preset-param-sends-mix.sends.2_0.lvl').inputValue())).toBeCloseTo(-85, 0);
+    const on = page.getByTestId('preset-param-sends-mix.sends.2_0.on');
+    await expect(on).toHaveAttribute('aria-pressed', 'false');
+    await on.click();
+    await expect(on).toHaveAttribute('aria-pressed', 'true');
+
+    // on a phone the bank scrolls sideways inside the dialog and the page itself does not
+    await page.setViewportSize({ width: 390, height: 800 });
+    const cap = (await page.getByTestId('preset-fader-sends-mix.sends.2_0.lvl').locator('.fader-cap').boundingBox())!;
+    expect(cap.width).toBeGreaterThanOrEqual(44);
+    expect(cap.height).toBeGreaterThanOrEqual(44);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  } finally {
+    link.close();
+  }
+});
+
+
+test('an unsaved scope selection is not thrown away by a live update elsewhere on the job', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request);
+  try {
+    // Untick Dyn but do not save yet: the Save button is now available.
+    await page.getByTestId('presets-scope-Dyn').click();
+    await expect(page.getByTestId('presets-scope-Dyn')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByTestId('presets-save-scope')).toBeEnabled();
+    // Something unrelated happens on the job (Link reports a cue, a capture is answered): the plan
+    // is re-read for everyone, and the half-made selection must survive it.
+    link.report('s1', { applied: [], restored: [], problems: [] });
+    await expect(page.getByTestId('presets-report')).toBeVisible();
+    await page.getByTestId('presets-capture-common').click();
+    await expect(page.getByTestId('presets-common-status')).toContainText('Captured from');
+    await expect(page.getByTestId('presets-scope-Dyn')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByTestId('presets-save-scope')).toBeEnabled();
+    // and it still saves
+    await page.getByTestId('presets-save-scope').click();
+    await expect.poll(() => link.presetTables.at(-1)?.scope).toBe(16);
   } finally {
     link.close();
   }

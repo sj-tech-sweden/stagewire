@@ -138,3 +138,47 @@ export function prefersLog({ min, max }) {
 export const KNOB_START_DEG = -135;
 export const KNOB_SWEEP_DEG = 270;
 export const knobAngle = (fraction) => KNOB_START_DEG + clamp(fraction, 0, 1) * KNOB_SWEEP_DEG;
+
+// --- console fader taper -------------------------------------------------------------------------
+//
+// A console fader is not linear in dB: most of the travel is spent around 0 dB, where the engineer
+// works, and the bottom third covers everything from -40 dB down to -inf. These are the usual
+// breakpoints (position 0 = bottom, 1 = top) for a -90..+10 dB fader; other ranges fall back to a
+// plain linear scale rather than guessing a curve for them.
+export const FADER_TAPER = [
+  [0, -90],
+  [0.08, -60],
+  [0.22, -40],
+  [0.4, -20],
+  [0.55, -10],
+  [0.75, 0],
+  [1, 10],
+];
+
+const usesTaper = ({ min, max }) => min === -90 && max === 10;
+
+/** 0..1 position of the cap for a level in dB. */
+export function faderToPosition(db, range) {
+  const { min, max } = range;
+  const v = clamp(db, min, max);
+  if (!usesTaper(range)) return max === min ? 0 : (v - min) / (max - min);
+  for (let i = 1; i < FADER_TAPER.length; i += 1) {
+    const [p1, d1] = FADER_TAPER[i];
+    const [p0, d0] = FADER_TAPER[i - 1];
+    if (v <= d1) return p0 + ((v - d0) / (d1 - d0)) * (p1 - p0);
+  }
+  return 1;
+}
+
+/** Level in dB for a 0..1 cap position (the inverse of ``faderToPosition``). */
+export function faderFromPosition(position, range) {
+  const { min, max } = range;
+  const p = clamp(position, 0, 1);
+  if (!usesTaper(range)) return min + p * (max - min);
+  for (let i = 1; i < FADER_TAPER.length; i += 1) {
+    const [p1, d1] = FADER_TAPER[i];
+    const [p0, d0] = FADER_TAPER[i - 1];
+    if (p <= p1) return d0 + ((p - p0) / (p1 - p0)) * (d1 - d0);
+  }
+  return max;
+}

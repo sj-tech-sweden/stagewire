@@ -207,7 +207,7 @@ Ontime /api/poll ─▶ running song id ─▶ effective names ─▶ Mixing Sta
   while a write is in flight is never lost (the dirty flag is cleared before the write), and one
   malformed table is logged and skipped instead of ending the loop.
 - **Names the console accepts** (`console_names.py`): Mixing Station validates names per console and
-  reports it in the parameter definition (the user's GLD: `ASCII text`, `Max length 8`). Every name
+  reports it in the parameter definition (Mixing Station's GLD model: `ASCII text`, `Max length 8`). Every name
   Link writes (live names, the full sync, bus/DCA/FX strips) is first transliterated (å→a, ö→o) and
   cut to that limit, so "Björn" → "Bjorn" and "Voc Drums" → "Voc Drum". A name the console still
   refuses is logged once and skipped, never retried in a loop. A name with no usable characters

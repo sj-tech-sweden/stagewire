@@ -291,17 +291,26 @@
             >
               {{ t('presets.editor.warn.main') }}
             </q-banner>
-            <div class="row items-start q-gutter-md">
-              <RotaryKnob
-                v-for="key in present('main', ['mix.lvl', 'mix.pan'])"
-                :key="key"
-                :model-value="val('main', key)"
-                v-bind="knobProps('main', key)"
-                :label="paramLabel('main', key)"
-                :testid="`preset-knob-main-${key}`"
-                @update:model-value="(v) => setValue('main', key, v)"
+            <div class="row items-end justify-center q-gutter-xl">
+              <ChannelFader
+                v-if="typeof val('main', 'mix.lvl') === 'number'"
+                :model-value="val('main', 'mix.lvl')"
+                v-bind="faderProps('main', 'mix.lvl')"
+                :height="faderHeight"
+                :label="paramLabel('main', 'mix.lvl')"
+                testid="preset-fader-main-mix.lvl"
+                @update:model-value="(v) => setValue('main', 'mix.lvl', v)"
               />
-              <div class="column">
+              <div class="column items-center q-gutter-md">
+                <RotaryKnob
+                  v-for="key in present('main', ['mix.pan'])"
+                  :key="key"
+                  :model-value="val('main', key)"
+                  v-bind="knobProps('main', key)"
+                  :label="paramLabel('main', key)"
+                  :testid="`preset-knob-main-${key}`"
+                  @update:model-value="(v) => setValue('main', key, v)"
+                />
                 <q-toggle
                   v-for="key in ['mix.stOn', 'mix.rawOn'].filter((k) => isBool('main', k))"
                   :key="key"
@@ -324,68 +333,77 @@
             <div class="text-caption text-grey-7 q-mb-xs">
               {{ t('presets.editor.sendsHint') }}
             </div>
+            <!-- A bank of channel strips like on a desk: swipe sideways for the rest -->
             <div
-              v-for="row in sendRows"
-              :key="row.dest"
-              class="send-row"
-              :data-testid="`preset-send-${row.dest}`"
+              class="strip-bank"
+              data-testid="preset-sends-bank"
             >
-              <div class="send-name">
-                {{ t('presets.editor.send', { n: row.slot }) }}
-                <span class="text-grey-6 text-caption">{{ row.dest.replace('_', '·') }}</span>
+              <div
+                v-for="row in sendRows"
+                :key="row.dest"
+                class="strip"
+                :data-testid="`preset-send-${row.dest}`"
+              >
+                <div class="strip-name">
+                  {{ t('presets.editor.send', { n: row.slot }) }}
+                  <span class="text-grey-6 text-caption">{{ row.dest.replace('_', '·') }}</span>
+                </div>
+                <q-btn
+                  v-if="row.on"
+                  dense
+                  no-caps
+                  size="md"
+                  :unelevated="!!val('sends', row.on)"
+                  :outline="!val('sends', row.on)"
+                  :color="val('sends', row.on) ? 'positive' : 'grey-7'"
+                  :label="t('presets.editor.param.on')"
+                  class="strip-on"
+                  :aria-pressed="val('sends', row.on) ? 'true' : 'false'"
+                  :data-testid="`preset-param-sends-${row.on}`"
+                  @click="setValue('sends', row.on, !val('sends', row.on))"
+                />
+                <ChannelFader
+                  v-if="row.lvl"
+                  compact
+                  :readout="false"
+                  :model-value="val('sends', row.lvl)"
+                  v-bind="faderProps('sends', row.lvl)"
+                  :height="stripFaderHeight"
+                  :label="`${t('presets.editor.send', { n: row.slot })} ${t('presets.editor.param.level')}`"
+                  :testid="`preset-fader-sends-${row.lvl}`"
+                  @update:model-value="(v) => setValue('sends', row.lvl, v)"
+                />
+                <q-input
+                  v-if="row.lvl"
+                  :model-value="val('sends', row.lvl)"
+                  type="number"
+                  outlined
+                  dense
+                  suffix="dB"
+                  class="strip-num"
+                  :data-testid="`preset-param-sends-${row.lvl}`"
+                  @update:model-value="(v) => setValue('sends', row.lvl, v, true)"
+                  @blur="commitTyped('sends', row.lvl)"
+                />
+                <RotaryKnob
+                  v-if="row.pan"
+                  :model-value="val('sends', row.pan)"
+                  v-bind="knobProps('sends', row.pan)"
+                  :label="t('presets.editor.param.pan')"
+                  :testid="`preset-knob-sends-${row.pan}`"
+                  @update:model-value="(v) => setValue('sends', row.pan, v)"
+                />
+                <q-btn-toggle
+                  v-if="row.tap && [4, 5].includes(val('sends', row.tap))"
+                  :model-value="val('sends', row.tap)"
+                  dense
+                  no-caps
+                  toggle-color="primary"
+                  :options="[{ label: t('presets.editor.pre'), value: 4 }, { label: t('presets.editor.post'), value: 5 }]"
+                  :data-testid="`preset-param-sends-${row.tap}`"
+                  @update:model-value="(v) => setValue('sends', row.tap, v)"
+                />
               </div>
-              <q-toggle
-                v-if="row.on"
-                :model-value="val('sends', row.on)"
-                dense
-                :data-testid="`preset-param-sends-${row.on}`"
-                @update:model-value="(v) => setValue('sends', row.on, v)"
-              />
-              <q-slider
-                v-if="row.lvl"
-                :model-value="val('sends', row.lvl)"
-                :min="limits('sends', row.lvl).min ?? -90"
-                :max="limits('sends', row.lvl).max ?? 10"
-                :step="0"
-                color="primary"
-                class="send-level"
-                :data-testid="`preset-slider-sends-${row.lvl}`"
-                @update:model-value="(v) => setValue('sends', row.lvl, v)"
-              />
-              <q-input
-                v-if="row.lvl"
-                :model-value="val('sends', row.lvl)"
-                type="number"
-                outlined
-                dense
-                suffix="dB"
-                class="send-num"
-                :data-testid="`preset-param-sends-${row.lvl}`"
-                @update:model-value="(v) => setValue('sends', row.lvl, v, true)"
-                @blur="commitTyped('sends', row.lvl)"
-              />
-              <q-input
-                v-if="row.pan"
-                :model-value="val('sends', row.pan)"
-                type="number"
-                outlined
-                dense
-                :label="t('presets.editor.param.pan')"
-                class="send-num"
-                :data-testid="`preset-param-sends-${row.pan}`"
-                @update:model-value="(v) => setValue('sends', row.pan, v, true)"
-                @blur="commitTyped('sends', row.pan)"
-              />
-              <q-btn-toggle
-                v-if="row.tap && [4, 5].includes(val('sends', row.tap))"
-                :model-value="val('sends', row.tap)"
-                dense
-                no-caps
-                toggle-color="primary"
-                :options="[{ label: t('presets.editor.pre'), value: 4 }, { label: t('presets.editor.post'), value: 5 }]"
-                :data-testid="`preset-param-sends-${row.tap}`"
-                @update:model-value="(v) => setValue('sends', row.tap, v)"
-              />
             </div>
           </q-tab-panel>
 
@@ -571,8 +589,13 @@
               />
             </div>
           </div>
-          <div class="text-caption text-grey-6 q-mt-xs">
-            {{ t('presets.editor.rounding') }}
+          <!-- Only the tabs with timing, Q or frequency values: the console snaps those to its own steps -->
+          <div
+            v-if="['eq', 'dyn', 'gate'].includes(tab)"
+            class="text-caption text-grey-6 q-mt-xs"
+            data-testid="preset-rounding-hint"
+          >
+            {{ t(`presets.editor.rounding.${tab}`) }}
           </div>
         </div>
       </q-card-section>
@@ -608,6 +631,7 @@ import { clamp, prefersLog, snap } from '@/utils/mixerGraphs';
 import EqGraph from '@/components/EqGraph.vue';
 import RotaryKnob from '@/components/RotaryKnob.vue';
 import DynamicsCurve from '@/components/DynamicsCurve.vue';
+import ChannelFader from '@/components/ChannelFader.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -706,6 +730,19 @@ const ALIASES = {
   'cfg.preamp.inv': 'polarity',
   'cfg.preamp.trim': 'trim',
 };
+// A level fader takes the console's own range and step; bigger on a phone is not needed (it is
+// already large), but the main one is shorter there so it fits with the rest of the dialog.
+function faderProps(section, key) {
+  const l = limits(section, key);
+  return {
+    min: typeof l.min === 'number' ? l.min : -90,
+    max: typeof l.max === 'number' ? l.max : 10,
+    step: typeof l.delta === 'number' ? l.delta : 0,
+  };
+}
+const faderHeight = computed(() => ($q.screen.lt.sm ? 230 : 300));
+const stripFaderHeight = computed(() => ($q.screen.lt.sm ? 170 : 200));
+
 function paramLabel(section, key) {
   const base = key.replace(/^bands\.\d+\./, '');
   const path = `presets.editor.param.${ALIASES[`${section}.${key}`] || base}`;
@@ -950,24 +987,38 @@ async function save() {
   font-size: 0.78rem;
   opacity: 0.8;
 }
-.send-row {
+.strip-bank {
   display: flex;
+  gap: 10px;
+  padding-bottom: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+.strip {
+  display: flex;
+  flex: 0 0 96px;
+  flex-direction: column;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 4px 0;
-  border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+  gap: 8px;
+  padding: 8px 4px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 8px;
+  background: rgba(128, 128, 128, 0.07);
+  scroll-snap-align: start;
 }
-.send-name {
-  width: 88px;
-  font-size: 0.85rem;
+.strip-name {
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.15;
 }
-.send-level {
-  flex: 1 1 120px;
-  min-width: 100px;
+.strip-on {
+  min-width: 56px;
+  min-height: 36px;
 }
-.send-num {
-  width: 92px;
+.strip-num {
+  width: 84px;
 }
 .group-chip {
   min-width: 34px;

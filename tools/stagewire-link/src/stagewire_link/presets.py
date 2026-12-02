@@ -2,7 +2,7 @@
 
 Pure helpers, no I/O, so the rules can be tested without a console. The engine owns the I/O.
 See docs/person-presets.md for the design and for what Mixing Station's channel-preset API does
-(verified on a GLD): recall is asynchronous and silent, the console clamps out-of-range values, and
+(observed against its offline GLD model): recall is asynchronous and silent, the console clamps out-of-range values, and
 a blob must always carry the ``channel`` it applies to.
 """
 

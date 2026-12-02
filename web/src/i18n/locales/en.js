@@ -2591,7 +2591,12 @@ export default {
     readFromMic: "Read from {mic}",
     editor: {
       title: "Edit {name}",
-      rounding: "The console rounds attack, hold, release, Q and frequency to its own steps, so a value may read back slightly different.",
+      // Each tab names only the settings it actually has that the console snaps to its own steps.
+      rounding: {
+        eq: "The console rounds frequency and Q to its own steps, so a value may read back slightly different.",
+        dyn: "The console rounds attack and release to its own steps, so a value may read back slightly different.",
+        gate: "The console rounds attack, hold and release to its own steps, so a value may read back slightly different.",
+      },
       undescribed: "The console's ranges could not be read, so values are not checked against them. Check that Link is connected to the console.",
       reading: "Reading the console's ranges…",
       retry: "Try again",

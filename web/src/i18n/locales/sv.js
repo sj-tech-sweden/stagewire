@@ -2597,7 +2597,11 @@ export default {
     readFromMic: "Läs från {mic}",
     editor: {
       title: "Redigera {name}",
-      rounding: "Mixerbordet avrundar attack, hold, release, Q och frekvens till sina egna steg, så ett värde kan läsas tillbaka något annorlunda.",
+      rounding: {
+        eq: "Mixerbordet avrundar frekvens och Q till sina egna steg, så ett värde kan läsas tillbaka något annorlunda.",
+        dyn: "Mixerbordet avrundar attack och release till sina egna steg, så ett värde kan läsas tillbaka något annorlunda.",
+        gate: "Mixerbordet avrundar attack, hold och release till sina egna steg, så ett värde kan läsas tillbaka något annorlunda.",
+      },
       undescribed: "Mixerbordets intervall kunde inte läsas, så värdena kontrolleras inte mot dem. Kontrollera att Link är ansluten till mixerbordet.",
       reading: "Läser mixerbordets intervall…",
       retry: "Försök igen",

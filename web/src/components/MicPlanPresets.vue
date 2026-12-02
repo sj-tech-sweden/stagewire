@@ -333,8 +333,12 @@ function seed() {
   commonMode.value = cfg.value.common_channel_ids == null ? 'all' : 'selected';
   commonIds.value = [...(cfg.value.common_channel_ids || [])];
 }
+// Re-seed the unsaved scope / common-baseline selection only when the SAVED values change (a
+// co-editor saved, or this client did). Seeding on every plan update threw away a half-made selection
+// whenever anything else happened on the job (a capture answered, a cue reported), which also left
+// the Save button greyed out under the user's hands.
 watch(
-  () => [plan.value?.updated_at, plan.value?.people.length],
+  () => (plan.value ? JSON.stringify([cfg.value.scope, cfg.value.common_channel_ids]) : ''),
   seed,
   { immediate: true },
 );

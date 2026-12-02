@@ -5,6 +5,8 @@ import {
   compressorOutDb,
   eqCurve,
   eqResponseDb,
+  faderFromPosition,
+  faderToPosition,
   freqToX,
   fromFraction,
   gainToY,
@@ -167,5 +169,43 @@ test.describe('knobs', () => {
     expect(knobAngle(0)).toBe(-135);
     expect(knobAngle(0.5)).toBe(0);
     expect(knobAngle(1)).toBe(135);
+  });
+});
+
+test.describe('console fader taper', () => {
+  const range = { min: -90, max: 10 };
+
+  test('the cap spans the whole travel, with unity three quarters of the way up', () => {
+    expect(faderToPosition(-90, range)).toBe(0);
+    expect(faderToPosition(10, range)).toBe(1);
+    expect(faderToPosition(0, range)).toBeCloseTo(0.75, 9);
+    expect(faderFromPosition(0, range)).toBe(-90);
+    expect(faderFromPosition(1, range)).toBe(10);
+  });
+
+  test('it is not linear in dB: the working range around 0 dB gets most of the travel', () => {
+    // a linear fader would put -20 dB at 70% of the way up; a console puts it at 40%
+    expect(faderToPosition(-20, range)).toBeCloseTo(0.4, 9);
+    // the bottom 22% of the travel covers 50 dB (-40 down to -90), the top 25% only 10 dB
+    expect(faderToPosition(-40, range)).toBeCloseTo(0.22, 9);
+    expect(faderToPosition(10, range) - faderToPosition(0, range)).toBeCloseTo(0.25, 9);
+  });
+
+  test('position and level are exact inverses and the taper only ever rises', () => {
+    let last = -1;
+    for (let db = -90; db <= 10; db += 2.5) {
+      const p = faderToPosition(db, range);
+      expect(p).toBeGreaterThanOrEqual(last);
+      last = p;
+      expect(faderFromPosition(p, range)).toBeCloseTo(db, 6);
+    }
+  });
+
+  test('a level outside the range is held at the end, and an unusual range stays linear', () => {
+    expect(faderToPosition(50, range)).toBe(1);
+    expect(faderToPosition(-500, range)).toBe(0);
+    const odd = { min: -40, max: 20 };
+    expect(faderToPosition(-10, odd)).toBeCloseTo(0.5, 9);
+    expect(faderFromPosition(0.5, odd)).toBeCloseTo(-10, 9);
   });
 });

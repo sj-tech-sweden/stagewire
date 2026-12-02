@@ -37,7 +37,7 @@ LINK_PROTOCOL = 5
 # this only bounds a stuck recall (apply is asynchronous and reports nothing).
 PRESET_VERIFY_SECONDS = 3.0
 # A recall that has changed the channel but stopped short of the wanted values (the console clamped
-# one) is done once the channel stays put this long. Measured on a GLD: waiting out the whole verify
+# one) is done once the channel stays put this long. Measured against Mixing Station's offline GLD model: waiting out the whole verify
 # window for every clamped value added 3 s to a cue, per mic.
 PRESET_SETTLE_SECONDS = 0.25
 # Learning from the show: a tweak must stay put this long before it becomes the person's preset (so a
