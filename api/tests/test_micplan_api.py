@@ -1132,6 +1132,35 @@ class _GreetingSocket:
         raise WebSocketDisconnect()
 
 
+class _ScriptedSocket(_GreetingSocket):
+    """A utility socket that takes its greeting, then sends a script of messages and disconnects.
+
+    A script entry is a message, or a function of the messages received so far that returns one (for
+    an answer that depends on what the API asked). Like ``_GreetingSocket`` it drives the handler to
+    completion on the test's own loop instead of through TestClient, whose handler thread outlives
+    the test on Python 3.15 and can leave SQLite locked for the next test (a CI flake).
+    """
+
+    def __init__(self, token: str, script: list) -> None:
+        super().__init__(token)
+        self.script = list(script)
+
+    async def receive_text(self) -> str:
+        if not self.script:
+            raise WebSocketDisconnect()
+        item = self.script.pop(0)
+        return json.dumps(item(self.messages) if callable(item) else item)
+
+    def of_type(self, kind: str) -> list[dict]:
+        return [m for m in self.messages if m["type"] == kind]
+
+
+async def _run_socket(socket: _GreetingSocket) -> None:
+    async with db_mod.SessionLocal() as db:
+        await sync_utility_ws(socket, db)  # type: ignore[arg-type]
+    await asyncio.sleep(0)  # let the fire-and-forget "disconnected" presence task finish
+
+
 async def test_link_gets_the_live_table_when_it_connects(client, sent):
     job_id, list_id, utility, _ = await _accepted(client, sent)
     socket = _GreetingSocket(utility["token"])
@@ -1725,38 +1754,23 @@ async def test_link_gets_the_preset_tables_when_it_connects_and_after_a_capture(
     job_id, list_id, ids, utility = await _presets_plan(client)
     await _capture(client, job_id, list_id, kind="baseline", channel_id=ids[0])
     request_id = _requested(sent)["request_id"]
-    with TestClient(app) as test_client:
-        with test_client.websocket_connect(
-            f"/api/v1/ws/sync-utilities?token={utility['token']}"
-        ) as ws:
-            first = None
-            for _ in range(14):
-                message = ws.receive_json()
-                if message["type"] == "ontime.presets":
-                    first = message
-                    break
-            assert first is not None and first["utility_only"] is True
-            assert first["payload"]["baselines"] == {}  # nothing captured yet
-            # Link answers the pending capture over the socket; it gets the new table straight back
-            ws.send_json(
-                {
-                    "type": "preset.captured",
-                    "payload": {
-                        "request_id": request_id,
-                        "job_id": job_id,
-                        "list_id": list_id,
-                        "ok": True,
-                        "blob": BLOB,
-                    },
-                }
-            )
-            second = None
-            for _ in range(20):
-                message = ws.receive_json()
-                if message["type"] == "ontime.presets":
-                    second = message
-                    break
-    assert second is not None and second["payload"]["baselines"] == {"1": BLOB}
+    # Link answers the pending capture over the socket; it gets the new table straight back
+    answer = {
+        "type": "preset.captured",
+        "payload": {
+            "request_id": request_id,
+            "job_id": job_id,
+            "list_id": list_id,
+            "ok": True,
+            "blob": BLOB,
+        },
+    }
+    socket = _ScriptedSocket(utility["token"], [answer])
+    await _run_socket(socket)
+    tables = socket.of_type("ontime.presets")
+    assert tables[0]["utility_only"] is True
+    assert tables[0]["payload"]["baselines"] == {}  # nothing captured yet
+    assert tables[-1]["payload"]["baselines"] == {"1": BLOB}
 
 
 async def test_live_entries_carry_the_person_keys_so_link_can_look_a_preset_up(client, sent):
@@ -2072,48 +2086,38 @@ async def test_the_first_capture_makes_the_api_ask_link_for_the_consoles_ranges(
     job_id, list_id, ids, utility = await _presets_plan(client)
     await _capture(client, job_id, list_id, kind="person", key="anna", channel_id=ids[0])
     request_id = _requested(sent)["request_id"]
-    with TestClient(app) as test_client:
-        with test_client.websocket_connect(
-            f"/api/v1/ws/sync-utilities?token={utility['token']}"
-        ) as ws:
-            ws.send_json(
-                {
-                    "type": "preset.captured",
-                    "payload": {
-                        "request_id": request_id,
-                        "job_id": job_id,
-                        "list_id": list_id,
-                        "ok": True,
-                        "blob": EDIT_BLOB,
-                    },
-                }
-            )
-            asked = None
-            for _ in range(30):
-                message = ws.receive_json()
-                if message["type"] == "preset.describe":
-                    asked = message
-                    break
-            assert asked is not None and asked["utility_only"] is True
-            assert asked["payload"]["channel_number"] == 1 and asked["payload"]["scope"] == 24
-            # Link answers; the ranges are now known without anyone pressing a button
-            ws.send_json(
-                {
-                    "type": "preset.described",
-                    "payload": {
-                        "request_id": asked["payload"]["request_id"],
-                        "job_id": job_id,
-                        "list_id": list_id,
-                        "ok": True,
-                        "sections": DESCRIPTIONS,
-                    },
-                }
-            )
-            for _ in range(40):
-                state = (await client.get(_plan(job_id, list_id))).json()
-                if state["presets"]["described"]:
-                    break
-                time.sleep(0.05)
+    captured = {
+        "type": "preset.captured",
+        "payload": {
+            "request_id": request_id,
+            "job_id": job_id,
+            "list_id": list_id,
+            "ok": True,
+            "blob": EDIT_BLOB,
+        },
+    }
+
+    def described(received: list[dict]) -> dict:
+        # Link answers the describe request the API sent after the capture
+        asked = [m for m in received if m["type"] == "preset.describe"][-1]
+        return {
+            "type": "preset.described",
+            "payload": {
+                "request_id": asked["payload"]["request_id"],
+                "job_id": job_id,
+                "list_id": list_id,
+                "ok": True,
+                "sections": DESCRIPTIONS,
+            },
+        }
+
+    socket = _ScriptedSocket(utility["token"], [captured, described])
+    await _run_socket(socket)
+    asked = socket.of_type("preset.describe")
+    assert asked and asked[0]["utility_only"] is True
+    assert asked[0]["payload"]["channel_number"] == 1 and asked[0]["payload"]["scope"] == 24
+    # the ranges are now known without anyone pressing a button
+    state = (await client.get(_plan(job_id, list_id))).json()
     assert state["presets"]["described"] is True
 
 
@@ -2257,32 +2261,21 @@ async def test_a_resent_identical_report_does_not_push_the_undo_copy_out(client,
 
 async def test_a_learned_report_over_the_socket_reaches_link_as_a_new_table(client, sent):
     job_id, list_id, ids, utility = await _presets_plan(client, presets=LEARN_ON)
-    with TestClient(app) as test_client:
-        with test_client.websocket_connect(
-            f"/api/v1/ws/sync-utilities?token={utility['token']}"
-        ) as ws:
-            for _ in range(14):  # the greeting, including the first presets table
-                if ws.receive_json()["type"] == "ontime.presets":
-                    break
-            ws.send_json(
-                {
-                    "type": "preset.learned",
-                    "payload": {
-                        "job_id": job_id,
-                        "list_id": list_id,
-                        "key": "anna",
-                        "channel_number": 1,
-                        "blob": TWEAKED,
-                    },
-                }
-            )
-            table = None
-            for _ in range(20):
-                message = ws.receive_json()
-                if message["type"] == "ontime.presets":
-                    table = message
-                    break
-    assert table is not None and table["payload"]["people"]["anna"] == TWEAKED
+    learned = {
+        "type": "preset.learned",
+        "payload": {
+            "job_id": job_id,
+            "list_id": list_id,
+            "key": "anna",
+            "channel_number": 1,
+            "blob": TWEAKED,
+        },
+    }
+    socket = _ScriptedSocket(utility["token"], [learned])
+    await _run_socket(socket)
+    tables = socket.of_type("ontime.presets")
+    assert len(tables) >= 2  # the greeting's table, then the one carrying the learned preset
+    assert tables[-1]["payload"]["people"]["anna"] == TWEAKED
 
 
 # --- more editable sections ----------------------------------------------------------------
