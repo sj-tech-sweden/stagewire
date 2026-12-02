@@ -1,5 +1,42 @@
 # Changelog
 
+## [1.11.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.10.1...stagewire-v1.11.0) (2026-12-02)
+
+
+### Features
+
+* **crew:** read-only mic plan tab under Sound ([#196](https://github.com/sj-tech-sweden/stagewire/issues/196)) ([704b039](https://github.com/sj-tech-sweden/stagewire/commit/704b0392dc2a03472090b1c386ae4e2ae7ceb233))
+* **dsnake:** chain resolver, topology validation and chain view ([#197](https://github.com/sj-tech-sweden/stagewire/issues/197)) ([2a8009a](https://github.com/sj-tech-sweden/stagewire/commit/2a8009a88e37e996b05259dabc66b25e556e6a13))
+* **micplan:** live per-song mic names on the console, applied locally by Link ([#187](https://github.com/sj-tech-sweden/stagewire/issues/187)) ([ec1ed7e](https://github.com/sj-tech-sweden/stagewire/commit/ec1ed7ee18c375c7047468a2e159df3f8e5d6b42))
+* **micplan:** Ontime-driven mic plan with a Link ontime plugin ([#184](https://github.com/sj-tech-sweden/stagewire/issues/184)) ([691a782](https://github.com/sj-tech-sweden/stagewire/commit/691a78220b09098a76c38eb27f82aa7dfff42080))
+* **micplan:** person presets that follow the singer, with a common baseline and an editor ([#191](https://github.com/sj-tech-sweden/stagewire/issues/191)) ([ceb26ea](https://github.com/sj-tech-sweden/stagewire/commit/ceb26ea82ba96e1b33b6055e7ce074ac648472f9))
+* Stagewire Link sync utilities and Mixing Station integration ([#177](https://github.com/sj-tech-sweden/stagewire/issues/177)) ([bd62031](https://github.com/sj-tech-sweden/stagewire/commit/bd620310797b5de6d33dd6cef5f2d6d81bc4ae9c))
+* **video:** production video domain and Stagewire Link integration ([#181](https://github.com/sj-tech-sweden/stagewire/issues/181)) ([833bef9](https://github.com/sj-tech-sweden/stagewire/commit/833bef9cfeb8303309258ddd87db5a35f8c6bbb6))
+
+
+### Bug Fixes
+
+* **stockwire:** only remove requirements the sync created ([#175](https://github.com/sj-tech-sweden/stagewire/issues/175)) ([9f28c55](https://github.com/sj-tech-sweden/stagewire/commit/9f28c55cf52d797058d39140b47258c0b9177d2f))
+* **web:** don't redirect the crew share view to login on a stale session ([#171](https://github.com/sj-tech-sweden/stagewire/issues/171)) ([f795d17](https://github.com/sj-tech-sweden/stagewire/commit/f795d172ee43f10730040451d170328cf37cd93e))
+* **web:** wire bus devices one per soft-patch output and allow manual override ([#174](https://github.com/sj-tech-sweden/stagewire/issues/174)) ([7eb6e32](https://github.com/sj-tech-sweden/stagewire/commit/7eb6e3235fa337e726e5edfbc9905b7b33983ea6))
+
+
+### Other
+
+* **deps:** update astral-sh/setup-uv action to v10.4.1 ([#189](https://github.com/sj-tech-sweden/stagewire/issues/189)) ([9ec4a72](https://github.com/sj-tech-sweden/stagewire/commit/9ec4a7210cfe04a6e7ce3b1a717b866bb751e2b7))
+* **deps:** update dependency @playwright/test to v1.65.2 ([#190](https://github.com/sj-tech-sweden/stagewire/issues/190)) ([296edc5](https://github.com/sj-tech-sweden/stagewire/commit/296edc585fd2d3d163aba8fbd58ac8e513ba1aeb))
+* **deps:** update dependency eslint to v10.16.0 ([#172](https://github.com/sj-tech-sweden/stagewire/issues/172)) ([6e7b338](https://github.com/sj-tech-sweden/stagewire/commit/6e7b338d13b18aec6c673f3ca284f4ff4c97f482))
+* **deps:** update dependency eslint-plugin-vue to v10.13.0 ([#178](https://github.com/sj-tech-sweden/stagewire/issues/178)) ([a7b1174](https://github.com/sj-tech-sweden/stagewire/commit/a7b1174e3a6228431e7fd952372a82fed7f85721))
+* **deps:** update dependency globals to v17.15.0 ([#188](https://github.com/sj-tech-sweden/stagewire/issues/188)) ([cc99351](https://github.com/sj-tech-sweden/stagewire/commit/cc99351fc7d5b05d14252e50dc41864058dfe63c))
+* **deps:** update dependency python to 3.15 ([#179](https://github.com/sj-tech-sweden/stagewire/issues/179)) ([0a81129](https://github.com/sj-tech-sweden/stagewire/commit/0a81129f85f1516f6f5497cb88c2586f9e8fede2))
+* **deps:** update dependency vue-eslint-parser to v10.5.1 ([#186](https://github.com/sj-tech-sweden/stagewire/issues/186)) ([c4173a4](https://github.com/sj-tech-sweden/stagewire/commit/c4173a4198dd2fd858c6e783a3f847afffd2a7ac))
+* **deps:** update dependency vue-i18n to v11.4.24 ([#168](https://github.com/sj-tech-sweden/stagewire/issues/168)) ([739990c](https://github.com/sj-tech-sweden/stagewire/commit/739990ce01396761018e1a02287e2263f9b78534))
+* **deps:** update dependency vue-router to v5.6.1 ([#200](https://github.com/sj-tech-sweden/stagewire/issues/200)) ([9dac7ab](https://github.com/sj-tech-sweden/stagewire/commit/9dac7ab19d5f547ae2bc8917f5c03bd6e3e5cbf4))
+* **deps:** update frontend dependencies ([#170](https://github.com/sj-tech-sweden/stagewire/issues/170)) ([100ceb0](https://github.com/sj-tech-sweden/stagewire/commit/100ceb0efdf085e00f0e901124fc74aab75775a7))
+* **deps:** update frontend dependencies ([#180](https://github.com/sj-tech-sweden/stagewire/issues/180)) ([d614aff](https://github.com/sj-tech-sweden/stagewire/commit/d614aff7e28a06ff5895eaabb86e151cec01cd5f))
+* **deps:** update frontend dependencies ([#192](https://github.com/sj-tech-sweden/stagewire/issues/192)) ([6c95205](https://github.com/sj-tech-sweden/stagewire/commit/6c952058fe35ad4598af910b8b8562e544831be0))
+* this has only been run against Mixing Station Desktop in offline mode with a GLD model, never a ([ceb26ea](https://github.com/sj-tech-sweden/stagewire/commit/ceb26ea82ba96e1b33b6055e7ce074ac648472f9))
+
 ## [1.10.1](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.10.0...stagewire-v1.10.1) (2026-11-24)
 
 
