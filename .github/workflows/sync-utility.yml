@@ -19,18 +19,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Runner labels: macos-13 and macos-14 images are retired and leave the job queued
+          # forever ("configuration ... is not supported"). macos-15-intel is the remaining
+          # x86_64 runner; macos-latest is Apple Silicon.
           - os: windows-latest
             asset: stagewire-link-windows-x64.exe
-            binary: stagewire-link.exe
-          - os: macos-13
-            asset: stagewire-link-macos-x86_64
-            binary: stagewire-link
-          - os: macos-14
-            asset: stagewire-link-macos-arm64
-            binary: stagewire-link
+          - os: macos-15-intel
+            asset: stagewire-link-macos-x86_64.zip
+          - os: macos-latest
+            asset: stagewire-link-macos-arm64.zip
           - os: ubuntu-latest
-            asset: stagewire-link-linux-x64
-            binary: stagewire-link
+            asset: stagewire-link-linux-x64.tar.gz
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -41,11 +40,10 @@ jobs:
         run: uv pip install --system -e ".[dev]"
       - name: Test
         run: python -m pytest -q
-      - name: Build unsigned one-file binary
-        run: python build.py --clean
-      - name: Rename artifact
-        shell: bash
-        run: mv "dist/${{ matrix.binary }}" "dist/${{ matrix.asset }}"
+      # build.py --package turns the build into the release asset: .exe as-is, macOS .app zipped,
+      # Linux binary in a .tar.gz (keeps the executable bit).
+      - name: Build unsigned app and package it
+        run: python build.py --clean --package "${{ matrix.asset }}"
       - name: Upload to the release
         shell: bash
         env:

@@ -1,8 +1,9 @@
 """Build the unsigned one-file sync-utility binary for the current platform.
 
 Usage:
-    python build.py                 # builds dist/stagewire-link[.exe]
+    python build.py                 # builds dist/stagewire-link[.exe] (macOS: stagewire-link.app)
     python build.py --name my-name  # custom binary name
+    python build.py --package ASSET # also archive it as dist/ASSET (see package())
 
 CI uses the same script for its Windows/macOS/Linux matrix, so local builds and
 release builds are identical apart from the platform.
@@ -13,6 +14,7 @@ import importlib.util
 import platform
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -53,9 +55,32 @@ def check_environment() -> None:
     )
 
 
+def package(system: str, name: str, asset: str) -> Path:
+    """Archive the build output as ``dist/<asset>`` and return that path.
+
+    Windows ships the bare ``.exe``. macOS ships the ``.app`` bundle zipped with ``ditto``: a plain
+    zip drops the executable bit and the symlinks inside the bundle, which leaves an app that will
+    not launch. Linux ships a ``.tar.gz`` because tar keeps the executable bit, so users do not need
+    ``chmod +x`` after downloading.
+    """
+    dist = ROOT / "dist"
+    target = dist / asset
+    if system == "darwin":
+        subprocess.run(
+            ["ditto", "-c", "-k", "--keepParent", str(dist / f"{name}.app"), str(target)], check=True
+        )
+    elif system == "windows":
+        (dist / f"{name}.exe").replace(target)
+    else:
+        with tarfile.open(target, "w:gz") as archive:
+            archive.add(dist / name, arcname=name)
+    return target
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", default="stagewire-link")
+    parser.add_argument("--package", metavar="ASSET", help="archive the build as dist/ASSET")
     parser.add_argument("--clean", action="store_true", help="remove build artifacts first")
     arguments = parser.parse_args()
     check_environment()
@@ -73,11 +98,19 @@ def main() -> None:
 
     system = platform.system().lower()
     suffix = ".exe" if system == "windows" else ""
+    # macOS gets a windowed one-dir build: PyInstaller only produces a launchable .app that way
+    # (onefile + windowed is deprecated there), and --windowed also stops a Terminal window opening
+    # when the app is double-clicked. Other platforms stay a single self-extracting file.
+    mode = (
+        ["--windowed", "--osx-bundle-identifier", "se.stagewire.link"]
+        if system == "darwin"
+        else ["--onefile"]
+    )
     command = [
         sys.executable,
         "-m",
         "PyInstaller",
-        "--onefile",
+        *mode,
         "--noconfirm",
         "--name",
         arguments.name,
@@ -94,8 +127,10 @@ def main() -> None:
         str(ROOT / "entrypoint.py"),
     ]
     subprocess.run(command, cwd=ROOT, check=True)
-    binary = ROOT / "dist" / f"{arguments.name}{suffix}"
-    print(f"Built {binary} ({system}, unsigned)")
+    built = ROOT / "dist" / (f"{arguments.name}.app" if system == "darwin" else f"{arguments.name}{suffix}")
+    print(f"Built {built} ({system}, unsigned)")
+    if arguments.package:
+        print(f"Packaged {package(system, arguments.name, arguments.package)}")
 
 
 if __name__ == "__main__":

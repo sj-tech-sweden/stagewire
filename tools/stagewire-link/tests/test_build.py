@@ -55,3 +55,25 @@ def test_already_running_in_links_own_venv_does_not_tell_you_to_switch(build, mo
     with pytest.raises(SystemExit) as exit_:
         build.check_environment()
     assert 'pip install -e ".[dev]"' in str(exit_.value)  # same interpreter: install, don't switch
+
+
+def test_linux_package_is_a_tar_gz_that_keeps_the_executable_bit(build, monkeypatch, tmp_path):
+    import tarfile
+
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    (tmp_path / "dist").mkdir()
+    binary = tmp_path / "dist" / "stagewire-link"
+    binary.write_text("#!/bin/sh\n")
+    binary.chmod(0o755)
+    archive = build.package("linux", "stagewire-link", "stagewire-link-linux-x64.tar.gz")
+    with tarfile.open(archive) as tar:
+        member = tar.getmember("stagewire-link")
+    assert member.mode & 0o111  # users must not need chmod +x after extracting
+
+
+def test_windows_package_is_the_bare_exe(build, monkeypatch, tmp_path):
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "stagewire-link.exe").write_text("x")
+    archive = build.package("windows", "stagewire-link", "stagewire-link-windows-x64.exe")
+    assert archive.name == "stagewire-link-windows-x64.exe" and archive.exists()

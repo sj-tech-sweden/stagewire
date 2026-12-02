@@ -291,12 +291,12 @@ dependency on `api/.venv`**).
 
 ### 4.4 Packaging (unsigned)
 
-- PyInstaller one-file builds via GitHub Actions matrix: `windows-latest`, `macos-13` (x86_64),
-  `macos-14` (arm64), `ubuntu-latest` (x64). Artifacts attached to the GitHub release; version
+- PyInstaller one-file builds via GitHub Actions matrix: `windows-latest`, `macos-15-intel` (x86_64),
+  `macos-latest` (arm64), `ubuntu-latest` (x64). Artifacts attached to the GitHub release; version
   from release-please tags.
 - **No code signing / notarisation** (no developer account). Document the expected OS friction:
-  macOS Gatekeeper (`xattr -d com.apple.quarantine <binary>`, or Right-click → Open), Windows
-  SmartScreen ("More info → Run anyway"), Linux `chmod +x`.
+  macOS Gatekeeper (`xattr -dr com.apple.quarantine <app>`, or Right-click → Open), Windows
+  SmartScreen ("More info → Run anyway"). macOS ships as a zipped `.app`, Linux as a `.tar.gz`.
 - Ship the sample `sync.toml` alongside the binary; first run validates config and prints a
   friendly error if Mixing Station Desktop is not connected or the REST API is disabled.
 

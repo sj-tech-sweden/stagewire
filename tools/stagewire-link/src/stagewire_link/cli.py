@@ -3,6 +3,9 @@
 import argparse
 import asyncio
 import logging
+import os
+import sys
+from pathlib import Path
 
 from .config import Config
 from .engine import SyncEngine
@@ -21,9 +24,40 @@ async def _check(config: Config) -> None:
     print("Ready. Run with `run` to receive channel lists.")
 
 
+def in_app_bundle() -> bool:
+    """True when running from a double-clicked macOS ``.app`` (PyInstaller --windowed build)."""
+    return bool(getattr(sys, "frozen", False)) and ".app/Contents/MacOS/" in sys.executable
+
+
+def enter_app_data_dir() -> None:
+    """Move into a per-user data folder when launched as a macOS .app.
+
+    Settings and state are stored under *relative* names (next to wherever you run the binary).
+    Finder starts an .app with the working directory at ``/``, which is not writable, so the
+    settings page could never save. Anything set through ``STAGEWIRE_SYNC_SETTINGS`` /
+    ``STAGEWIRE_LINK_STATE`` is absolute by the caller's choice and is left alone; the chdir only
+    changes where the relative defaults land.
+    """
+    folder = Path.home() / "Library" / "Application Support" / "Stagewire Link"
+    folder.mkdir(parents=True, exist_ok=True)
+    os.chdir(folder)
+
+
+def default_command() -> str:
+    """What a bare launch (double-clicking the .app) should do.
+
+    Run when a token is already saved; otherwise open the settings page, because a first launch
+    without configuration would otherwise exit immediately with nobody watching the console.
+    """
+    from .settings_ui import load_settings
+
+    configured = bool(os.getenv("STAGEWIRE_UTILITY_TOKEN") or load_settings().get("utility_token"))
+    return "run" if configured else "settings"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="stagewire-link")
-    parser.add_argument("command", choices=("settings", "shortcut", "run", "check"))
+    parser.add_argument("command", nargs="?", choices=("settings", "shortcut", "run", "check"))
     parser.add_argument(
         "--no-browser", action="store_true", help="do not open a browser for the settings UI"
     )
@@ -37,6 +71,10 @@ def main() -> None:
         "--no-tray", action="store_true", help="run headless without the system-tray icon"
     )
     arguments = parser.parse_args()
+    if in_app_bundle():
+        enter_app_data_dir()
+    if arguments.command is None:
+        arguments.command = default_command()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     # httpx logs one INFO line per request; the utility reads every channel on
     # each sync, which would drown out its own status messages.
