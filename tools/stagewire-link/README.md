@@ -38,16 +38,22 @@ Download the unsigned binary for your platform from the GitHub release:
 | Platform | Asset |
 |---|---|
 | Windows x64 | `stagewire-link-windows-x64.exe` |
-| macOS Intel | `stagewire-link-macos-x86_64` |
-| macOS Apple Silicon | `stagewire-link-macos-arm64` |
-| Linux x64 | `stagewire-link-linux-x64` |
+| macOS Intel | `stagewire-link-macos-x86_64.zip` (contains `stagewire-link.app`) |
+| macOS Apple Silicon | `stagewire-link-macos-arm64.zip` (contains `stagewire-link.app`) |
+| Linux x64 | `stagewire-link-linux-x64.tar.gz` |
 
 The binaries are **unsigned** (no developer account), so the OS will warn on first run:
 
-- **macOS:** right-click → Open, or `xattr -d com.apple.quarantine ./stagewire-link-*`
-  then run it.
-- **Windows:** *More info* → *Run anyway* in the SmartScreen dialog.
-- **Linux:** `chmod +x ./stagewire-link-linux-x64`.
+- **macOS:** unzip, drag `stagewire-link.app` to Applications, then right-click → Open (once).
+  If macOS still refuses, run `xattr -dr com.apple.quarantine /Applications/stagewire-link.app`.
+  Opening the app with no arguments starts Link if a token is saved, otherwise it opens the
+  settings page. Settings are kept in `~/Library/Application Support/Stagewire Link`. For the
+  command-line subcommands use `/Applications/stagewire-link.app/Contents/MacOS/stagewire-link settings`.
+- **Windows:** *More info* → *Run anyway* in the SmartScreen dialog. Double-clicking the `.exe`
+  behaves like the macOS app (runs if a token is saved, otherwise opens settings) and keeps
+  settings in `%APPDATA%\Stagewire Link`, unless a `stagewire-sync-settings.json` already sits
+  next to the `.exe` from an older release.
+- **Linux:** `tar xzf stagewire-link-linux-x64.tar.gz` (the executable bit is preserved).
 
 ## Register the utility in Stagewire
 
@@ -207,7 +213,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 # Build the unsigned one-file binary for your current platform:
 ./.venv/bin/python build.py --clean
-# → dist/stagewire-link (or stagewire-link.exe on Windows)
+# → dist/stagewire-link (stagewire-link.exe on Windows, stagewire-link.app on macOS)
 ```
 
 You can run the resulting binary directly, e.g.
