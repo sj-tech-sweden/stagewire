@@ -36,6 +36,20 @@ class CaptureRequest(BaseModel):
     channel_id: UUID
 
 
+class DescribeRequest(BaseModel):
+    """Ask Link for the console's own description of a channel's parameters (range, unit, step)."""
+
+    channel_id: UUID
+
+
+class PresetEdit(BaseModel):
+    """Edit a captured preset: ``values = {"gate": {"thr": -35.0}, "dyn": {"on": true}}``."""
+
+    kind: Literal["person", "baseline", "common"]
+    key: str = Field("", max_length=200)
+    values: dict[str, dict[str, bool | int | float]] = Field(..., max_length=8)
+
+
 class MicPlanConfigUpdate(BaseModel):
     utility_id: UUID | None = None
     rundown_id: str = Field("", max_length=64)

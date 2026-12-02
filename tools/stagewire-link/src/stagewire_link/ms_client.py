@@ -145,6 +145,21 @@ class MixingStationClient:
             if "name" in item and "bitPos" in item
         ]
 
+    async def parameter_definition(self, path: str) -> dict | None:
+        """The console's own description of one parameter (``title``, ``type``, ``unit``, ``min``,
+        ``max``, ``delta``), or ``None`` for a path it does not know."""
+        await self._authenticate()
+        response = await self._client.get(
+            f"/console/data/definitions2/{path}", headers=self._headers
+        )
+        if response.status_code != 200:
+            return None
+        try:
+            value = response.json().get("value")
+        except ValueError:
+            return None
+        return value if isinstance(value, dict) else None
+
     async def create_channel_preset(self, index: int, scope: int) -> dict:
         """Read one input channel's settings (``{data, scope, channel}``); changes nothing."""
         await self._authenticate()

@@ -574,3 +574,66 @@ async def test_a_slow_recall_is_still_waited_for_while_it_has_not_started_changi
     console.delay = 15  # nothing visible for 15 reads: unchanged is "not yet", never "settled"
     await go(engine, "s1")
     assert gain(console, 0) == 4.0 and engine.preset_applied == {1: "anna"}
+
+
+# --- the preset editor: describing the editable parameters -----------------------------------
+
+
+class DescribingConsole(PresetConsole):
+    """Knows a few parameters, like the real console: ``peq`` / ``dyn`` / ``gate`` paths."""
+
+    DEFS = {
+        "ch.0.gate.thr": {"title": "Thr", "type": "float", "unit": " dB", "min": -72.0, "max": 18.0, "delta": 0.1},
+        "ch.0.dyn.thr": {"title": "Thr", "type": "float", "unit": " dB", "min": -60.0, "max": 0.0, "delta": 0.1},
+        "ch.0.peq.bands.1.gain": {"title": "Gain", "type": "float", "unit": " dB", "min": -15.0, "max": 15.0, "delta": 0.5, "junk": 1},
+    }
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.asked: list[str] = []
+        self.data[0] = {
+            "eq": {"generic": {"bands.1.gain": 0.0, "processingType": 1, "bands": [{"filterType": 0}]}},
+            "dyn": {"generic": {"thr": -23.0, "on": False}},
+            "gate": {"generic": {"thr": -23.0}},
+            "eqMisc": {"generic": {"preamp.filter.0.on": False}},
+        }
+
+    async def parameter_definition(self, path):
+        self.asked.append(path)
+        return self.DEFS.get(path)
+
+
+async def test_describe_asks_the_console_about_each_editable_setting_and_answers(ps, monkeypatch):
+    engine, _ = ps
+    console = DescribingConsole()
+    monkeypatch.setattr("stagewire_link.engine.MixingStationClient", lambda *_a, **_k: console)
+    out = Out()
+    await engine._handle(
+        out,
+        {"type": "preset.describe", "payload": {"request_id": "d1", "job_id": "j1", "list_id": "l1", "channel_number": 1, "scope": 24}},
+    )
+    (reply,) = out.sent
+    assert reply["type"] == "preset.described" and reply["payload"]["ok"] is True
+    sections = reply["payload"]["sections"]
+    # only what the console describes, only the useful fields of each description
+    assert sections["gate"] == {"thr": {"title": "Thr", "type": "float", "unit": " dB", "min": -72.0, "max": 18.0, "delta": 0.1}}
+    assert sections["dyn"]["thr"]["max"] == 0.0 and "on" not in sections["dyn"]  # unknown: not editable
+    assert "junk" not in sections["eq"]["bands.1.gain"]
+    # the high-pass filter section is not offered, and nothing was written
+    assert "eqMisc" not in sections and not any("preamp" in p for p in console.asked)
+    assert console.applies == []
+
+
+async def test_describe_that_cannot_reach_the_console_still_answers(ps, monkeypatch):
+    engine, console = ps
+    out = Out()
+
+    async def boom(*_a):
+        raise ConnectionError("no console")
+
+    console.create_channel_preset = boom
+    await engine._handle(
+        out,
+        {"type": "preset.describe", "payload": {"request_id": "d2", "job_id": "j1", "list_id": "l1", "channel_number": 1, "scope": 24}},
+    )
+    assert out.sent[0]["payload"]["ok"] is False

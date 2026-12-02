@@ -1858,3 +1858,182 @@ async def test_a_preset_report_from_a_utility_the_plan_is_not_bound_to_is_ignore
             is None
         )
     assert (await client.get(_plan(job_id, list_id))).json()["presets"]["report"] is None
+
+
+# --- the preset editor ---------------------------------------------------------------------
+
+EDIT_BLOB = {
+    "data": {
+        "eq": {"generic": {"bands.1.gain": 0.0, "on": True, "bands": [{"filterType": 0}]}},
+        "dyn": {"generic": {"thr": -23.0, "ratio": 1.0, "on": False}},
+        "gate": {"generic": {"thr": -30.0, "hold": 10.0}},
+        "eqMisc": {"generic": {"preamp.filter.0.on": False}},
+    },
+    "scope": 24,
+    "channel": {"offset": 0, "type": 0},
+}
+DESCRIPTIONS = {
+    "gate": {
+        "thr": {
+            "title": "Thr",
+            "type": "float",
+            "unit": " dB",
+            "min": -72.0,
+            "max": 18.0,
+            "delta": 0.1,
+        }
+    },
+    "dyn": {"thr": {"title": "Thr", "type": "float", "unit": " dB", "min": -60.0, "max": 0.0}},
+    "junk": {"x": {"title": "x"}},
+}
+
+
+async def _with_person_preset(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="person", key="anna", channel_id=ids[0])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"], blob=EDIT_BLOB)
+    return job_id, list_id, ids, utility
+
+
+def _values(job_id, list_id):
+    return f"{_plan(job_id, list_id)}/presets/values"
+
+
+async def test_the_editor_gets_only_the_editable_scalars_never_the_whole_blob(client, sent):
+    job_id, list_id, ids, utility = await _with_person_preset(client, sent)
+    res = await client.get(_values(job_id, list_id), params={"kind": "person", "key": "anna"})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["values"] == {
+        "eq": {"bands.1.gain": 0.0, "on": True},  # the band list is not a scalar
+        "dyn": {"thr": -23.0, "ratio": 1.0, "on": False},
+        "gate": {"thr": -30.0, "hold": 10.0},
+    }
+    assert "eqMisc" not in json.dumps(body)  # the high-pass filter is not offered
+    assert (
+        await client.get(_values(job_id, list_id), params={"kind": "person", "key": "nobody"})
+    ).status_code == 404
+
+
+async def test_an_edit_changes_existing_values_and_reaches_link_at_once(client, sent):
+    job_id, list_id, ids, utility = await _with_person_preset(client, sent)
+    res = await client.put(
+        _values(job_id, list_id),
+        json={
+            "kind": "person",
+            "key": "anna",
+            "values": {"gate": {"thr": -35.0}, "dyn": {"on": True, "ratio": 3}},
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert (
+        res.json()["values"]["gate"]["thr"] == -35.0 and res.json()["values"]["dyn"]["on"] is True
+    )
+    assert res.json()["edited_at"]
+    pushed = [p for k, p in sent if k == "ontime.presets"][-1]["people"]["anna"]["data"]
+    assert pushed["gate"]["generic"]["thr"] == -35.0 and pushed["gate"]["generic"]["hold"] == 10.0
+    assert pushed["eqMisc"] == EDIT_BLOB["data"]["eqMisc"]  # everything else is untouched
+    # the browser still never gets the blob, only metadata
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert "preamp" not in json.dumps(state)
+
+
+@pytest.mark.parametrize(
+    ("values", "why"),
+    [
+        ({"eqMisc": {"preamp.filter.0.on": True}}, "cannot be edited"),  # not a whitelisted section
+        ({"gate": {"nope": 1.0}}, "not editable"),  # cannot add a key
+        ({"gate": {"thr": True}}, "wrong type"),  # a number is not a switch
+        ({"dyn": {"on": 1}}, "wrong type"),  # a switch is not a number
+        ({"eq": {"bands": 3}}, "not editable"),  # a list is not a scalar
+        ({"compressor": {"thr": 1.0}}, "cannot be edited"),  # unknown section
+    ],
+)
+async def test_edits_that_would_break_the_blob_are_refused_and_change_nothing(
+    client, sent, values, why
+):
+    job_id, list_id, ids, utility = await _with_person_preset(client, sent)
+    res = await client.put(
+        _values(job_id, list_id), json={"kind": "person", "key": "anna", "values": values}
+    )
+    assert res.status_code == 422 and why in res.text, res.text
+    after = (
+        await client.get(_values(job_id, list_id), params={"kind": "person", "key": "anna"})
+    ).json()
+    assert after["values"]["gate"]["thr"] == -30.0 and after["edited_at"] is None
+
+
+async def test_edits_outside_the_consoles_range_are_refused_once_it_is_described(client, sent):
+    job_id, list_id, ids, utility = await _with_person_preset(client, sent)
+    await client.post(f"{_plan(job_id, list_id)}/presets/describe", json={"channel_id": ids[0]})
+    request = [p for k, p in sent if k == "preset.describe"][-1]
+    assert request["channel_number"] == 1 and request["scope"] == 24
+    async with db_mod.SessionLocal() as db:
+        row = await service.ingest_described(
+            db,
+            UUID(utility["id"]),
+            {
+                "request_id": request["request_id"],
+                "job_id": job_id,
+                "list_id": list_id,
+                "ok": True,
+                "sections": DESCRIPTIONS,
+            },
+        )
+    assert row is not None
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["presets"]["described"] is True
+    body = (
+        await client.get(_values(job_id, list_id), params={"kind": "person", "key": "anna"})
+    ).json()
+    assert body["definitions"]["gate"]["thr"]["max"] == 18.0 and "junk" not in body["definitions"]
+    too_loud = await client.put(
+        _values(job_id, list_id),
+        json={"kind": "person", "key": "anna", "values": {"gate": {"thr": 40.0}}},
+    )
+    assert too_loud.status_code == 422 and "between -72.0 and 18.0" in too_loud.text
+    fine = await client.put(
+        _values(job_id, list_id),
+        json={"kind": "person", "key": "anna", "values": {"gate": {"thr": 18.0}}},
+    )
+    assert fine.status_code == 200
+
+
+async def test_a_description_for_a_request_nobody_waits_for_is_ignored(client, sent):
+    job_id, list_id, ids, utility = await _with_person_preset(client, sent)
+    async with db_mod.SessionLocal() as db:
+        assert (
+            await service.ingest_described(
+                db,
+                UUID(utility["id"]),
+                {
+                    "request_id": "old",
+                    "job_id": job_id,
+                    "list_id": list_id,
+                    "ok": True,
+                    "sections": DESCRIPTIONS,
+                },
+            )
+            is None
+        )
+
+
+async def test_the_common_baseline_and_a_mics_own_baseline_can_be_edited_too(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="common", channel_id=ids[0])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"], blob=EDIT_BLOB)
+    await _capture(client, job_id, list_id, kind="baseline", channel_id=ids[1])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"], blob=EDIT_BLOB)
+    url = _values(job_id, list_id)
+    assert (
+        await client.put(url, json={"kind": "common", "values": {"dyn": {"thr": -30.0}}})
+    ).status_code == 200
+    own = await client.put(
+        url, json={"kind": "baseline", "key": ids[1], "values": {"dyn": {"thr": -10.0}}}
+    )
+    assert own.status_code == 200
+    table = [p for k, p in sent if k == "ontime.presets"][-1]
+    assert table["common"]["blob"]["data"]["dyn"]["generic"]["thr"] == -30.0
+    assert table["baselines"]["2"]["data"]["dyn"]["generic"]["thr"] == -10.0
+    # nothing captured for a mic yet: 404, not an empty editor
+    assert (await client.get(url, params={"kind": "baseline", "key": ids[0]})).status_code == 404

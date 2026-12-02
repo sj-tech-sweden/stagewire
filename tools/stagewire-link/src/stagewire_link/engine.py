@@ -16,7 +16,7 @@ from .config import Config
 from .console_names import fit_name
 from .live_names import effective_names, managed_channels
 from .ms_client import MixingStationClient
-from .presets import classify, differences, plan_actions, retarget
+from .presets import EDITABLE_PATHS, classify, describable, differences, plan_actions, retarget
 from .ontime_client import OntimeClient, OntimeClientError
 from .settings_ui import load_settings, save_settings
 from .state import load_state, save_state
@@ -335,6 +335,8 @@ class SyncEngine:
             return await self._handle_ontime_presets(payload)
         if event_type == "preset.capture":
             return await self._handle_preset_capture(websocket, payload)
+        if event_type == "preset.describe":
+            return await self._handle_preset_describe(websocket, payload)
         if event_type == "ontime.write":
             return await self._handle_ontime_write(websocket, payload)
         if event_type == "channel.upsert":
@@ -684,6 +686,51 @@ class SyncEngine:
             logger.warning("presets: capture failed: %s", exc)
             reply = {**ref, "ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
         await self._send(websocket, "preset.captured", reply)
+        return False
+
+    async def _handle_preset_describe(self, websocket, payload: dict) -> bool:
+        """Describe the editable parameters of a channel for the preset editor (read only).
+
+        Reads the channel once to learn which settings its blob carries, then asks the console for
+        each one's description (title, unit, min, max, step). Always answers.
+        """
+        ref = {
+            "request_id": str(payload.get("request_id") or ""),
+            "job_id": str(payload.get("job_id") or ""),
+            "list_id": str(payload.get("list_id") or ""),
+        }
+        try:
+            number, scope = int(payload["channel_number"]), int(payload["scope"])
+            async with MixingStationClient(
+                self.config.ms_base_url,
+                password=self.config.ms_api_password,
+                user=self.config.ms_api_user,
+            ) as console:
+                blob = await console.create_channel_preset(number - 1, scope)
+                wanted = describable(blob.get("data") or {})
+                gate = asyncio.Semaphore(8)  # a few at a time: ~60 small GETs, not 60 at once
+
+                async def one(section: str, key: str):
+                    async with gate:
+                        path = f"ch.{number - 1}.{EDITABLE_PATHS[section]}.{key}"
+                        return section, key, await console.parameter_definition(path)
+
+                found = await asyncio.gather(
+                    *(one(section, key) for section, keys in wanted.items() for key in keys)
+                )
+            sections: dict[str, dict] = {}
+            for section, key, spec in found:
+                if spec:  # a key the console does not describe is simply not editable
+                    sections.setdefault(section, {})[key] = {
+                        k: spec[k]
+                        for k in ("title", "type", "unit", "min", "max", "delta")
+                        if k in spec
+                    }
+            reply = {**ref, "ok": True, "sections": sections}
+        except Exception as exc:  # noqa: BLE001 - reported to the tab instead
+            logger.warning("presets: describe failed: %s", exc)
+            reply = {**ref, "ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+        await self._send(websocket, "preset.described", reply)
         return False
 
     async def _recall(self, console, number: int, blob: dict) -> str:

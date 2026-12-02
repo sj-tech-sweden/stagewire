@@ -18,8 +18,10 @@ from app.domains.micplan.models import MicPlan
 from app.domains.micplan.parsing import person_key
 from app.domains.micplan.schemas import (
     CaptureRequest,
+    DescribeRequest,
     FetchQueued,
     MicPlanConfigUpdate,
+    PresetEdit,
     ProposalDecision,
 )
 from app.domains.sync.models import SyncUtility
@@ -226,6 +228,60 @@ async def capture_preset(
     await _send(row.utility_id, "preset.capture", request)
     await service.publish_changed(row)
     return await _state(db, row)
+
+
+@router.post("/presets/describe", status_code=status.HTTP_202_ACCEPTED)
+async def describe_presets(
+    job_id: UUID,
+    list_id: UUID,
+    payload: DescribeRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Ask Link for the console's description of a channel's parameters (min, max, unit, step).
+
+    Read only. The editor uses it to offer the right ranges; it is cached with the plan.
+    """
+    row = await _row(db, job_id, list_id)
+    if row.utility_id is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Choose a Link utility first")
+    channels = await service.load_channels(db, job_id, list_id)
+    request = service.describe_request(row, channels, str(payload.channel_id))
+    await db.commit()
+    await db.refresh(row)
+    await _send(row.utility_id, "preset.describe", request)
+    return await _state(db, row)
+
+
+@router.get("/presets/values")
+async def get_preset_values(
+    job_id: UUID,
+    list_id: UUID,
+    kind: str,
+    key: str = "",
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The editable settings of one captured preset (not the whole console blob)."""
+    if kind not in ("person", "baseline", "common"):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown kind")
+    row = await _row(db, job_id, list_id)
+    return service.editable_values(row, kind, key)
+
+
+@router.put("/presets/values")
+async def put_preset_values(
+    job_id: UUID,
+    list_id: UUID,
+    payload: PresetEdit,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Change values of a captured preset; Link is sent the new table at once."""
+    row = await _row(db, job_id, list_id)
+    service.apply_edits(row, payload.kind, payload.key, payload.values)
+    await db.commit()
+    await db.refresh(row)
+    await _push_live(db, row.utility_id)
+    await service.publish_changed(row)
+    return service.editable_values(row, payload.kind, payload.key)
 
 
 @router.delete("/presets/people/{key}")

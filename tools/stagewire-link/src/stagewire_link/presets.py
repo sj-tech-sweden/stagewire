@@ -14,6 +14,25 @@ from dataclasses import dataclass
 # How close two numbers must be to count as equal after a recall (the console stores floats).
 REL_TOL = 1e-3
 
+# The sections of a blob the preset editor may change, and the console path each one lives under
+# (a GLD names the EQ node ``peq``). Parameters are described by
+# ``GET /console/data/definitions2/ch.N.<path>.<key>``.
+EDITABLE_PATHS = {"eq": "peq", "dyn": "dyn", "gate": "gate"}
+
+
+def describable(blob_data: dict) -> dict[str, list[str]]:
+    """``{section: [keys]}``: the scalar settings of the editable sections of a captured blob."""
+    out: dict[str, list[str]] = {}
+    for section in EDITABLE_PATHS:
+        generic = (blob_data.get(section) or {}).get("generic")
+        if isinstance(generic, dict):
+            out[section] = [
+                key
+                for key, value in generic.items()
+                if isinstance(value, bool) or (isinstance(value, (int, float)))
+            ]
+    return out
+
 
 @dataclass(frozen=True)
 class Action:

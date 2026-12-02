@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import math
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -990,6 +991,172 @@ async def ingest_preset_report(
     return row
 
 
+# The only parts of a captured blob the editor may change, and only existing scalar leaves of them.
+EDITABLE_SECTIONS = ("eq", "dyn", "gate")
+MAX_EDITS = 200
+
+
+def _find_entry(row: MicPlan, kind: str, key: str) -> tuple[dict[str, Any], str, str | None]:
+    """The stored entry for a person / mic / the common baseline, plus where it lives.
+
+    Returns ``(entry, slot, key)``; raises 404 when nothing was captured there yet.
+    """
+    data = presets_of(row)
+    if kind == "common":
+        entry, slot, key = data.get("common"), "common", None
+    elif kind == "person":
+        key = person_key(key)
+        entry, slot = data["people"].get(key), "people"
+    else:
+        entry, slot = data["baselines"].get(key), "baselines"
+    if not entry:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Nothing captured there yet")
+    return entry, slot, key
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def editable_values(row: MicPlan, kind: str, key: str) -> dict[str, Any]:
+    """What the editor shows: the scalar settings of the editable sections, never the whole blob."""
+    entry, _slot, _key = _find_entry(row, kind, key)
+    data = (entry.get("blob") or {}).get("data") or {}
+    values: dict[str, dict[str, Any]] = {}
+    for section in EDITABLE_SECTIONS:
+        generic = (data.get(section) or {}).get("generic")
+        if isinstance(generic, dict):
+            values[section] = {
+                k: v for k, v in generic.items() if isinstance(v, bool) or _is_number(v)
+            }
+    definitions = (presets_of(row).get("definitions") or {}).get("sections")
+    return {
+        "values": values,
+        "definitions": definitions,
+        "scope": entry.get("scope"),
+        "source": entry.get("source"),
+        "captured_at": entry.get("captured_at"),
+        "edited_at": entry.get("edited_at"),
+    }
+
+
+def apply_edits(
+    row: MicPlan, kind: str, key: str, edits: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
+    """Merge validated edits into a stored blob; raises 422 for anything it cannot take.
+
+    The blob stays opaque except for the whitelist above: an edit may only **change an existing
+    scalar** under ``data.<section>.generic``, keeping its type (a switch stays a switch, a number a
+    finite number) and, when the console's description is known, staying inside its min/max. It can
+    neither add nor remove keys, so an edit cannot produce a blob the console would reject.
+    """
+    entry, slot, found_key = _find_entry(row, kind, key)
+    blob = json.loads(json.dumps(entry["blob"]))  # a copy: the stored one is replaced atomically
+    definitions = (presets_of(row).get("definitions") or {}).get("sections") or {}
+    count = 0
+    for section, changes in edits.items():
+        if section not in EDITABLE_SECTIONS:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, f"'{section}' cannot be edited"
+            )
+        generic = ((blob.get("data") or {}).get(section) or {}).get("generic")
+        if not isinstance(generic, dict):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, f"This preset has no '{section}' settings"
+            )
+        for name, new in changes.items():
+            count += 1
+            current = generic.get(name)
+            if name not in generic or not (isinstance(current, bool) or _is_number(current)):
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT, f"'{section}.{name}' is not editable"
+                )
+            if isinstance(current, bool) != isinstance(new, bool):
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT, f"'{section}.{name}' has the wrong type"
+                )
+            if _is_number(new):
+                if isinstance(new, float) and not math.isfinite(new):
+                    raise HTTPException(
+                        status.HTTP_422_UNPROCESSABLE_CONTENT, f"'{section}.{name}' is not a number"
+                    )
+                limits = (definitions.get(section) or {}).get(name) or {}
+                low, high = limits.get("min"), limits.get("max")
+                if (_is_number(low) and new < low) or (_is_number(high) and new > high):
+                    raise HTTPException(
+                        status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        f"'{section}.{name}' must be between {low} and {high}",
+                    )
+            generic[name] = new
+    if count > MAX_EDITS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Too many edits at once")
+    data = presets_of(row)
+    updated = {**entry, "blob": blob, "edited_at": _now()}
+    if slot == "common":
+        data["common"] = updated
+    else:
+        data[slot] = {**data[slot], found_key: updated}
+    row.presets = data
+    return updated
+
+
+def describe_request(row: MicPlan, channels: list[ChannelInfo], channel_id: str) -> dict[str, Any]:
+    """The message asking Link to describe a channel's parameters; records it as pending."""
+    channel = next((c for c in channels if c.id == channel_id), None)
+    if channel is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That channel is not in this list")
+    data = presets_of(row)
+    request_id = uuid.uuid4().hex
+    data["pending_describe"] = {"request_id": request_id, "at": _now()}
+    row.presets = data
+    return {
+        "request_id": request_id,
+        "job_id": str(row.job_id),
+        "list_id": str(row.list_id),
+        "channel_number": channel.number,
+        "scope": int(config_of(row)["presets"]["scope"]),
+    }
+
+
+async def ingest_described(
+    db: AsyncSession, utility_id: UUID, payload: dict[str, Any]
+) -> MicPlan | None:
+    """Keep the console's description of the editable parameters (min, max, unit, step, title)."""
+    try:
+        job_id, list_id = UUID(str(payload.get("job_id"))), UUID(str(payload.get("list_id")))
+    except ValueError:
+        return None
+    row = await find_row(db, job_id, list_id)
+    if row is None or row.utility_id != utility_id:
+        return None
+    data = presets_of(row)
+    pending = data.get("pending_describe")
+    if not pending or pending.get("request_id") != payload.get("request_id"):
+        return None
+    data["pending_describe"] = None
+    sections: dict[str, dict[str, dict[str, Any]]] = {}
+    if payload.get("ok"):
+        for section, params in (payload.get("sections") or {}).items():
+            if section not in EDITABLE_SECTIONS or not isinstance(params, dict):
+                continue
+            kept: dict[str, dict[str, Any]] = {}
+            for name, spec in list(params.items())[:200]:
+                if not isinstance(spec, dict):
+                    continue
+                kept[str(name)[:80]] = {
+                    "title": str(spec.get("title") or name)[:60],
+                    "type": str(spec.get("type") or "")[:20],
+                    "unit": str(spec.get("unit") or "")[:12],
+                    **{k: spec[k] for k in ("min", "max", "delta") if _is_number(spec.get(k))},
+                }
+            sections[section] = kept
+    data["definitions"] = {"sections": sections, "fetched_at": _now()} if sections else None
+    row.presets = data
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
 def delete_preset(row: MicPlan, kind: str, key: str) -> bool:
     """Forget a person's preset or a mic's baseline; False when there was none."""
     data = presets_of(row)
@@ -1096,6 +1263,8 @@ def _presets_view(row: MicPlan, channels: list[ChannelInfo], utility_caps: dict)
         "pending": ({k: pending[k] for k in ("kind", "key", "label", "at")} if pending else None),
         "last_capture": data.get("last_capture"),
         "report": data.get("report"),
+        # whether the console's parameter descriptions are known (the editor needs them for ranges)
+        "described": bool((data.get("definitions") or {}).get("sections")),
     }
 
 
