@@ -2276,7 +2276,7 @@ export default {
       maxCable: "Longest cable",
       channelsIn: "Inputs: stage to console",
       channelsOut: "Outputs: console to stage",
-      channelsHint: "Counted from the console's side: inputs are the microphones coming in, outputs the returns going back to the stage. A number lists those channels in the soft patch (e.g. dSnake 1–24); leave it empty if the XLR rows already give the sockets.",
+      channelsHint: "Counted from the console's side: inputs are the microphones coming in, outputs the returns going back to the stage. These numbers set where each box's sockets land on the dSnake stream and check the capacity. You patch to the box's own inputs and outputs, never to a dSnake channel; if a box has no XLR rows, these channels are its inputs and outputs.",
       role: {
         uplink: "Goes to the console or the box before it",
         downlink: "Expander: for the next box in the chain",

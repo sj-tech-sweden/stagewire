@@ -2279,7 +2279,7 @@ export default {
       maxCable: "Längsta kabel",
       channelsIn: "Ingångar: scen till mixer",
       channelsOut: "Utgångar: mixer till scen",
-      channelsHint: "Räknat från mixerns sida: ingångar är mikrofonerna som kommer in, utgångar returerna tillbaka till scenen. Ett tal listar kanalerna i mjukpatchen (t.ex. dSnake 1–24); lämna tomt om XLR-raderna redan ger uttagen.",
+      channelsHint: "Räknat från mixerns sida: ingångar är mikrofonerna som kommer in, utgångar returerna tillbaka till scenen. Talen styr var varje boxs uttag hamnar i dSnake-strömmen och kontrollerar kapaciteten. Du patchar till boxens egna ingångar och utgångar, aldrig till en dSnake-kanal; saknar boxen XLR-rader är dessa kanaler dess ingångar och utgångar.",
       role: {
         uplink: "Går till mixern eller boxen före",
         downlink: "Expander: för nästa box i kedjan",

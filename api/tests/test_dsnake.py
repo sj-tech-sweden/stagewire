@@ -288,3 +288,35 @@ def test_io_counts_ignore_the_link_itself():
     box = _box("AR2412", 24, 12)
     assert dsnake.io_counts(box) == (24, 12)  # the dSnake ports are not sockets
     assert dsnake.io_counts({"ports": []}) == (0, 0)
+
+
+def test_a_box_defined_only_by_dsnake_counts_adds_them_to_the_stream():
+    # no XLR rows: the uplink link's channels are the box's inputs and outputs
+    only_link = {
+        "id": "AR",
+        "name": "AR",
+        "kind": "digital_stagebox",
+        "attributes": {},
+        "ports": [
+            {"id": "i", "direction": "in", "connector": "dsnake", "channels": 24, "role": "uplink"},
+            {
+                "id": "o",
+                "direction": "out",
+                "connector": "dsnake",
+                "channels": 12,
+                "role": "uplink",
+            },
+            {
+                "id": "x",
+                "direction": "in",
+                "connector": "dsnake",
+                "channels": 8,
+                "role": "downlink",
+            },
+        ],
+    }
+    assert dsnake.io_counts(only_link) == (24, 12)  # the expander link adds nothing of its own
+    assert dsnake.has_own_sockets(only_link) is False
+    # a box that has its own sockets counts those and ignores its links' numbers
+    assert dsnake.io_counts(_box("AR2412", 24, 12)) == (24, 12)
+    assert dsnake.has_own_sockets(_box("AR2412", 24, 12)) is True

@@ -126,6 +126,17 @@ def port_role(device: Any, port: Mapping[str, Any]) -> str:
     return "uplink" if first is port or first == port else "downlink"
 
 
+def _is_own_socket_port(port: Mapping[str, Any]) -> bool:
+    """A real socket row: not the link itself (network connector) and not a power port."""
+    connector = str(port.get("connector") or "").lower()
+    return connector not in NETWORK_CONNECTORS and port.get("signal") != "power"
+
+
+def has_own_sockets(device: Any) -> bool:
+    """True when the device has audio sockets of its own (XLR rows etc.), apart from its links."""
+    return any(_is_own_socket_port(p) for p in _ports(device))
+
+
 def io_counts(device: Any) -> tuple[int, int]:
     """``(inputs, outputs)``: the physical sockets a box adds to the dSnake stream.
 
@@ -134,14 +145,25 @@ def io_counts(device: Any) -> tuple[int, int]:
     """
     inputs = outputs = 0
     for port in _ports(device):
-        connector = str(port.get("connector") or "").lower()
-        if connector in NETWORK_CONNECTORS or port.get("signal") == "power":
+        if not _is_own_socket_port(port):
             continue
         count = int(port.get("channels") or 1)
         direction = port.get("direction")
         if direction in ("in", "both"):
             inputs += count
         if direction in ("out", "both"):
+            outputs += count
+    if inputs or outputs:
+        return inputs, outputs
+    # No sockets of its own: a box defined only by its dSnake channel counts (its uplink link says
+    # how many inputs and outputs it has), so those are what it adds to the stream.
+    for port in _ports(device):
+        if not is_dsnake_port(port) or port.get("role") != "uplink":
+            continue
+        count = int(port.get("channels") or 0)
+        if port.get("direction") == "in":
+            inputs += count
+        elif port.get("direction") == "out":
             outputs += count
     return inputs, outputs
 

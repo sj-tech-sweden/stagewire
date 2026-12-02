@@ -39,6 +39,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.domains.audio import dsnake
+
 ARCHITECTURES = ("simple", "digital_bus_pool")
 BUS_ROLES = ("aux", "group", "matrix", "main", "fx_send")
 BUS_MODES = ("mono", "stereo", "lcr")
@@ -802,7 +804,15 @@ def audio_sockets(devices: Iterable[Any]) -> list[dict]:
     for device in devices:
         if device.kind in ("channel", "output", "channel_list"):
             continue
+        # A dSnake link carries the box's channels over the cable, but you patch to the box's own
+        # inputs and outputs (its XLR rows), not to a dSnake channel: those numbers are used
+        # internally (see dsnake.py) and shown next to the real sockets. The exception is a box that
+        # has no sockets of its own at all and is defined only by its dSnake channel counts: then
+        # those channels are its inputs and outputs. A console never offers its own dSnake ports.
+        skip_dsnake = dsnake.is_mixer(device) or dsnake.has_own_sockets(device)
         for port in device.ports or []:
+            if skip_dsnake and dsnake.is_dsnake_port(port):
+                continue
             # Include every port on an audio-domain device as a soft-patch endpoint.
             # Stockwire-imported gear (especially digital/Dante stageboxes) may carry
             # audio over ports whose signal is not exactly "audio" (e.g. "data",
