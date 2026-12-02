@@ -2,7 +2,7 @@
 
 Mixing Station validates names per console and says so in the parameter definition
 (``GET /console/data/definitions2/ch.N.cfg.name`` -> ``constraints: ["ASCII text", "Max length 8"]``
-on the user's GLD). A name that breaks them is rejected with HTTP 400, so a Swedish name or a long
+on Mixing Station's GLD model). A name that breaks them is rejected with HTTP 400, so a Swedish name or a long
 channel-list name never reached the strip. Fitting it instead keeps the strip useful: "Björn"
 becomes "Bjorn", "Voc Drums" becomes "Voc Drum".
 """

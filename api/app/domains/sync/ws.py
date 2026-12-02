@@ -148,6 +148,16 @@ async def _authenticate(websocket: WebSocket, db: AsyncSession):
     return None, False
 
 
+async def _send_presets(websocket: WebSocket, db, utility_id) -> None:
+    """Send this utility its ``ontime.presets`` tables (blobs: only ever on its own socket)."""
+    from app.domains.micplan import service as micplan_service
+
+    for table in await micplan_service.presets_payloads(db, utility_id):
+        await websocket.send_text(
+            json.dumps({"type": "ontime.presets", "utility_only": True, "payload": table})
+        )
+
+
 @router.websocket("/ws/sync-utilities")
 async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_db)) -> None:
     utility, is_observer = await _authenticate(websocket, db)
@@ -248,6 +258,8 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
             await websocket.send_text(
                 json.dumps({"type": "ontime.live", "utility_only": True, "payload": live})
             )
+        # ...and the person presets / baselines it applies and restores with (also cached on disk).
+        await _send_presets(websocket, db, utility.id)
         await publish_utility_event(
             utility_id,
             {"type": "sync.presence", "payload": {"utility_id": utility_id, "connected": True}},
@@ -386,6 +398,8 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     await websocket.send_text(
                         json.dumps({"type": "ontime.live", "utility_only": True, "payload": live})
                     )
+                async with db_mod.SessionLocal() as fresh:
+                    await _send_presets(websocket, fresh, utility.id)
             elif event_type == "sync.settings.ack":
                 try:
                     revision = int(payload.get("revision", -1))
@@ -498,6 +512,50 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                                 {"type": "ontime.live", "utility_only": True, "payload": live}
                             )
                         )
+            elif event_type == "preset.captured":
+                # The settings Link read from the console for a pending capture request.
+                async with db_mod.SessionLocal() as fresh:
+                    changed = await micplan_service.ingest_captured(
+                        fresh, UUID(utility_id), payload
+                    )
+                    request = None
+                    if changed is not None:
+                        # Link caches presets, so hand it the new table at once.
+                        await _send_presets(websocket, fresh, UUID(utility_id))
+                        # First capture and the console's ranges are unknown: read them now.
+                        request = await micplan_service.auto_describe(fresh, changed)
+                if request is not None:
+                    await websocket.send_text(
+                        json.dumps(
+                            {"type": "preset.describe", "utility_only": True, "payload": request}
+                        )
+                    )
+                if changed is not None:
+                    await micplan_service.publish_changed(changed)
+            elif event_type == "preset.described":
+                # The console's description of the editable parameters, for the preset editor.
+                async with db_mod.SessionLocal() as fresh:
+                    changed = await micplan_service.ingest_described(
+                        fresh, UUID(utility_id), payload
+                    )
+                if changed is not None:
+                    await micplan_service.publish_changed(changed)
+            elif event_type == "preset.learned":
+                # A person's settings as the show changed them (persons only, learning switched on).
+                async with db_mod.SessionLocal() as fresh:
+                    changed = await micplan_service.ingest_learned(fresh, UUID(utility_id), payload)
+                    if changed is not None:
+                        await _send_presets(websocket, fresh, UUID(utility_id))
+                if changed is not None:
+                    await micplan_service.publish_changed(changed)
+            elif event_type == "preset.report":
+                # What Link applied / restored on the last cue: display only, like ontime.now.
+                async with db_mod.SessionLocal() as fresh:
+                    changed = await micplan_service.ingest_preset_report(
+                        fresh, UUID(utility_id), payload
+                    )
+                if changed is not None:
+                    await micplan_service.publish_changed(changed)
             elif event_type == "ontime.now":
                 # Link's best-effort report of the running song (display only; Link has already
                 # applied the names locally).

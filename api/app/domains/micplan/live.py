@@ -71,15 +71,18 @@ def live_songs(
     display: dict[str, str],
     number_of: dict[str, int],
 ) -> dict[str, list[dict]]:
-    """``{event_id: [{"channel_number": n, "name": "Anna / Bo"}]}``, songs with no mics omitted.
+    """``{event_id: [{"channel_number": n, "name": "Anna / Bo", "persons": ["anna", "bo"]}]}``.
 
-    Two people on one mic in one song (a double-booked piano) are joined with " / " so the strip
-    shows both instead of one silently winning. A mic id that is no longer a channel of the list
-    is dropped: there is no strip to name.
+    Songs with no mics are omitted. Two people on one mic in one song (a double-booked piano) are
+    joined with " / " so the strip shows both instead of one silently winning. ``persons`` carries
+    their keys (what person presets are looked up by; Link applies a preset only when exactly one
+    person is on the mic). A mic id that is no longer a channel of the list is dropped: there is no
+    strip to name.
     """
     table: dict[str, list[dict]] = {}
     for song in songs:
         by_number: dict[int, list[str]] = {}
+        keys_by_number: dict[int, list[str]] = {}
         for person, mic_id in song_mics(
             song, pins=pins, role_mics=role_mics, assignments=assignments, ignored=ignored
         ):
@@ -90,9 +93,18 @@ def live_songs(
             shown = display.get(person) or person
             if shown not in names:
                 names.append(shown)
+            # Keyed by person, not by shown name: two different people who share a display name on
+            # one mic are still two people (a preset must not be applied to a double-booked mic).
+            keys = keys_by_number.setdefault(number, [])
+            if person not in keys:
+                keys.append(person)
         if by_number:
             table[song.event_id] = [
-                {"channel_number": number, "name": " / ".join(names)}
+                {
+                    "channel_number": number,
+                    "name": " / ".join(names),
+                    "persons": keys_by_number.get(number, []),
+                }
                 for number, names in sorted(by_number.items())
             ]
     return table

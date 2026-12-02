@@ -8,9 +8,23 @@ show keeps its names when the venue connection drops.
 from __future__ import annotations
 
 
-def managed_channels(plan: dict | None) -> set[int]:
-    """Every channel number the plan ever names in any song (the strips Link may touch)."""
-    if not plan or not plan.get("enabled"):
+def renames(plan: dict | None) -> bool:
+    """Whether Link may rename strips from this table.
+
+    ``enabled`` only means a plan was accepted (the table says who is on which mic, which presets
+    need). ``names`` is the per-list live-names switch; a Link talking to an older Stagewire sends no
+    flag, and then every enabled table renames, as before.
+    """
+    return bool(plan and plan.get("enabled") and plan.get("names", True))
+
+
+def managed_channels(plan: dict | None, *, any_names: bool = False) -> set[int]:
+    """Every channel number the plan ever names in any song (the strips Link may touch).
+
+    ``any_names=True`` ignores the live-names switch: the mics the plan uses at all, which is what
+    presets need to know about even when strips are not renamed.
+    """
+    if not plan or not plan.get("enabled") or not (any_names or renames(plan)):
         return set()
     return {
         int(entry["channel_number"])
@@ -30,7 +44,7 @@ def effective_names(
     default is left out rather than blanked: Link never invents a name it was not given.
     """
     live: dict[int, str] = {}
-    if plan and plan.get("enabled") and event_id:
+    if renames(plan) and event_id:
         for entry in (plan.get("songs") or {}).get(event_id) or []:
             if str(entry.get("channel_number", "")).isdigit() and entry.get("name"):
                 live[int(entry["channel_number"])] = str(entry["name"])

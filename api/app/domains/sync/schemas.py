@@ -36,7 +36,11 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # engine.py, reported in sync.hello). A Link that reported an older number, or none, is "outdated".
 # Bump both together when Link gains a message or behaviour Stagewire relies on.
 # 3: per-write ``key`` so Link can write a second Ontime field (the mic-changes field).
-LATEST_LINK_PROTOCOL = 3
+# 4: person presets (preset.capture / ontime.presets, apply + restore on the console).
+# 5: learning from the show (preset.learned, the `learn` flag in ontime.presets).
+# 6: ontime.live carries `names` (rename strips or not) separately from `enabled` (a plan was
+#    accepted), so person presets work with live names off. An older Link would keep renaming.
+LATEST_LINK_PROTOCOL = 6
 
 
 def link_is_outdated(capabilities: dict | None) -> bool:

@@ -95,6 +95,46 @@ export const useMicPlanStore = defineStore('micplan', {
         api.post(`${this._path(jobId, listId)}/decline`, { proposal_id: proposalId }),
       );
     },
+    // Person presets: ask Link to READ a channel from the console (kind: person | baseline |
+    // common), and forget a captured preset / baseline. The answer arrives over the Link socket and
+    // reaches every client through the usual micplan.upsert re-read.
+    capturePreset(jobId, listId, body) {
+      return this._mutate(jobId, listId, () =>
+        api.post(`${this._path(jobId, listId)}/presets/capture`, body),
+      );
+    },
+    deletePreset(jobId, listId, kind, key) {
+      const path =
+        kind === 'common'
+          ? '/presets/common'
+          : kind === 'baseline'
+            ? `/presets/baselines/${key}`
+            : `/presets/people/${encodeURIComponent(key)}`;
+      return this._mutate(jobId, listId, () => api.delete(`${this._path(jobId, listId)}${path}`));
+    },
+    // The preset editor. Values are the editable scalars only (never the whole console blob) and
+    // definitions are the console's own ranges/units, read through Link and cached on the server.
+    loadPresetValues(jobId, listId, kind, key) {
+      return this._run(jobId, listId, () =>
+        api.get(`${this._path(jobId, listId)}/presets/values`, { params: { kind, key } }),
+      );
+    },
+    savePresetValues(jobId, listId, kind, key, values) {
+      return this._run(jobId, listId, () =>
+        api.put(`${this._path(jobId, listId)}/presets/values`, { kind, key, values }),
+      );
+    },
+    describePresets(jobId, listId, channelId) {
+      return this._mutate(jobId, listId, () =>
+        api.post(`${this._path(jobId, listId)}/presets/describe`, { channel_id: channelId }),
+      );
+    },
+    // Undo what the show changed in a person's preset (back to the version before the show).
+    revertPreset(jobId, listId, key) {
+      return this._mutate(jobId, listId, () =>
+        api.post(`${this._path(jobId, listId)}/presets/people/${encodeURIComponent(key)}/revert`),
+      );
+    },
     retryWrite(jobId, listId) {
       return this._mutate(jobId, listId, () =>
         api.post(`${this._path(jobId, listId)}/retry-write`),

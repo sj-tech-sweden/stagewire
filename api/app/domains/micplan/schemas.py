@@ -1,3 +1,4 @@
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -9,6 +10,47 @@ class RoleMapping(BaseModel):
     field: str = Field(..., min_length=1, max_length=64)
     # None until the user picks which channel is (for example) the piano mic.
     channel_id: UUID | None = None
+
+
+class PresetsConfig(BaseModel):
+    """Person presets: off by default; ``scope`` is the console's bit mask of what they touch."""
+
+    enabled: bool = False
+    # Default EQ + Dyn on a GLD (bits 4 and 3). Never faders: Main is a different bit.
+    scope: int = Field((1 << 3) | (1 << 4), ge=0, le=2**31 - 1)
+    # Re-apply a person's preset even when they already had the mic in the previous song.
+    reapply_same: bool = False
+    # Which mics the COMMON baseline restores: ``None`` = every mic in the plan, or a selection of
+    # channel ids. A mic's own baseline always wins over the common one.
+    common_channel_ids: list[UUID] | None = Field(None, max_length=500)
+    # Learn from the show: tweaks made on the console while a person is on a mic update **that
+    # person's** preset (and create it if they had none). Never the baselines.
+    learn: bool = False
+
+
+class CaptureRequest(BaseModel):
+    """Ask Link to read a channel's settings from the console and store them."""
+
+    kind: Literal["person", "baseline", "common"]
+    # person: the person key; baseline / common: ignored (``channel_id`` is the mic that is read;
+    # for "common" it is only the reference the shared baseline is taken from)
+    key: str = Field("", max_length=200)
+    # The console channel to read: the mic for a baseline, the mic the person is on for a preset.
+    channel_id: UUID
+
+
+class DescribeRequest(BaseModel):
+    """Ask Link for the console's own description of a channel's parameters (range, unit, step)."""
+
+    channel_id: UUID
+
+
+class PresetEdit(BaseModel):
+    """Edit a captured preset: ``values = {"gate": {"thr": -35.0}, "dyn": {"on": true}}``."""
+
+    kind: Literal["person", "baseline", "common"]
+    key: str = Field("", max_length=200)
+    values: dict[str, dict[str, bool | int | float]] = Field(..., max_length=8)
 
 
 class MicPlanConfigUpdate(BaseModel):
@@ -23,6 +65,9 @@ class MicPlanConfigUpdate(BaseModel):
     ignored: list[str] = Field(default_factory=list, max_length=200)
     # Per-list switch for live per-song mic names on the console (see micplan/live.py).
     live_names: bool = True
+    # None = leave the stored person-presets settings as they are. The connection form and the
+    # live-names switch do not send this block, and must not reset it to the defaults.
+    presets: PresetsConfig | None = None
 
 
 class ProposalDecision(BaseModel):

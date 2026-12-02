@@ -559,3 +559,19 @@ async def test_a_full_apply_does_not_rewrite_a_name_the_console_already_shortene
     engine.desired = {1: {"name": "Voc Drums", "color": ""}}
     assert await engine.apply() == ""
     assert console.writes == []
+
+
+# --- the names flag: a plan can be accepted without renaming any strip ------------------------------
+
+
+def test_a_table_with_names_off_renames_nothing_but_still_lists_the_mics_for_presets():
+    from stagewire_link.live_names import renames
+
+    off = {**PLAN, "names": False}
+    assert renames(PLAN) is True  # an older Stagewire sends no flag: renames, as before
+    assert renames(off) is False
+    assert managed_channels(off) == set()
+    assert managed_channels(off, any_names=True) == {1, 2}  # presets still need to know these mics
+    assert effective_names(DEFAULTS, off, "s1", set()) == {}
+    # and a strip renamed earlier goes back to its default once names are switched off
+    assert effective_names(DEFAULTS, off, "s1", {1, 2}) == {1: "Mic 1", 2: "Mic 2"}

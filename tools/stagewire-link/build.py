@@ -9,6 +9,7 @@ release builds are identical apart from the platform.
 """
 
 import argparse
+import importlib.util
 import platform
 import subprocess
 import sys
@@ -16,12 +17,48 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 
+# Without these the build either fails (PyInstaller) or produces a binary that crashes on start
+# (the runtime dependencies are bundled from whichever Python runs this script).
+REQUIRED_MODULES = {
+    "PyInstaller": "pyinstaller",
+    "httpx": "httpx",
+    "websockets": "websockets",
+    "pystray": "pystray",
+    "PIL": "pillow",
+}
+
+
+def link_python() -> Path | None:
+    """Link's own virtual environment interpreter, if one exists next to this script."""
+    candidate = ROOT / ".venv" / ("Scripts/python.exe" if platform.system() == "Windows" else "bin/python")
+    return candidate if candidate.exists() else None
+
+
+def check_environment() -> None:
+    """Stop early, with the fix, when this Python cannot build Link.
+
+    The usual cause is running the script from another project's virtual environment (the API's,
+    say), which has none of Link's dependencies.
+    """
+    missing = [pkg for module, pkg in REQUIRED_MODULES.items() if importlib.util.find_spec(module) is None]
+    if not missing:
+        return
+    own = link_python()
+    if own is not None and Path(sys.executable).resolve() != own.resolve():
+        fix = f"Use Link's own virtual environment instead:\n\n    {own} {Path(__file__).name}"
+    else:
+        fix = 'Install Link and its build tools into this environment:\n\n    pip install -e ".[dev]"'
+    raise SystemExit(
+        f"Cannot build Stagewire Link with {sys.executable}: missing {', '.join(missing)}.\n\n{fix}\n"
+    )
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", default="stagewire-link")
     parser.add_argument("--clean", action="store_true", help="remove build artifacts first")
     arguments = parser.parse_args()
+    check_environment()
 
     if arguments.clean:
         for directory in ("build", "dist"):

@@ -50,6 +50,9 @@ class MicPlan(Base):
     # The song Link last reported as running (``{"event_id", "at"}``); display only, Link applies
     # live names itself.
     live: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Person presets and mic baselines (opaque console blobs) plus the capture bookkeeping; see
+    # docs/person-presets.md. Never serialised into the read model or onto the job room.
+    presets: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
     )
