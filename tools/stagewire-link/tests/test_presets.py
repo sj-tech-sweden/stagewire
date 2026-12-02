@@ -49,6 +49,7 @@ PLAN = {
         "s3": [{"channel_number": 2, "name": "Bo", "persons": ["bo"]}],
         "s4": [{"channel_number": 1, "name": "Anna", "persons": ["anna"]}],
         "dbl": [{"channel_number": 1, "name": "Anna / Cia", "persons": ["anna", "cia"]}],
+        "move": [{"channel_number": 2, "name": "Anna", "persons": ["anna"]}],
     },
 }
 
@@ -868,3 +869,88 @@ async def test_describe_covers_every_editable_section_with_few_requests(ps, monk
     assert sections["cfg"]["grp.mute.1"] == {"type": "boolean"}
     assert len(console.asked) < 25  # ~18 sends x 4 + 32 groups would have been 100+ requests
     assert not any("routing" in p or "name" in p for p in console.asked)
+
+
+# --- review fixes ---------------------------------------------------------------------------------
+
+
+async def test_presets_work_with_live_names_switched_off_and_no_strip_is_renamed(ps, monkeypatch):
+    """Regression: presets were gated on the live-names flag, so with names off the UI said presets
+    were on, Link applied nothing and even restored mics to their baselines."""
+    engine, console = ps
+    ontime = FakeOntimeNow()
+    monkeypatch.setattr(engine, "_ontime_client", ontime.client)
+    engine._ingest_assignment(_snapshot())
+    await engine._handle_ontime_live({**PLAN, "names": False})  # a plan is accepted, names are off
+    await engine._handle_ontime_presets(table())
+    ontime.event = "s1"
+    task = asyncio.create_task(engine._live_loop())
+    try:
+        await _ticks(60)
+    finally:
+        task.cancel()
+    assert gain(console, 0) == 4.0 and engine.preset_applied == {1: "anna"}  # the preset was applied
+    assert not any(path.endswith("cfg.name") for path, _ in console.writes)  # and nothing renamed
+
+
+async def test_a_learned_tweak_is_what_the_same_person_gets_on_the_mic_they_move_to(learn):
+    """Regression: the cue-change pass learned the tweak but the apply used the blob from before it,
+    so Anna moved to another mic with her OLD settings (the tweak only arrived a cue later)."""
+    engine, console = learn
+    await go(engine, "s1", learn=True)  # Anna on mic 1
+    tweak(console, value=9.0)  # turned up by hand during the song
+    await go(engine, "move")  # next song: Anna is on mic 2
+    assert gain(console, 1) == 9.0  # mic 2 got the tweaked settings
+    assert gain(console, 0) == 0.1  # mic 1 is back on its baseline
+    assert engine.presets_tables["l1"]["people"]["anna"]["data"]["eq"]["generic"]["bands.1.gain"] == 9.0
+    assert engine.preset_applied == {2: "anna"}
+
+
+async def test_a_restore_that_fails_when_the_list_is_unassigned_is_kept_and_retried(ps, monkeypatch):
+    """Regression: unassign restored once, ignored the result and dropped the baselines, so a console
+    that was briefly unreachable left a singer's settings on the mic for good."""
+    engine, console = ps
+    ontime = FakeOntimeNow()
+    monkeypatch.setattr(engine, "_ontime_client", ontime.client)
+    await go(engine, "s1")
+    console.down = True  # Mixing Station is unreachable at the moment of the unassign
+    await engine._handle(Out(), {"type": "sync.unassign", "payload": {}})
+    assert engine._restore_list_id == "l1"  # still owed
+    assert engine.preset_applied == {1: "anna"} and "l1" in engine.presets_tables  # nothing forgotten
+    assert gain(console, 0) == 4.0
+    console.down = False  # it comes back: the live loop finishes the job by itself
+    task = asyncio.create_task(engine._live_loop())
+    try:
+        await _ticks(60)
+    finally:
+        task.cancel()
+    assert gain(console, 0) == 0.1 and engine.preset_applied == {}
+    assert engine._restore_list_id is None and "l1" not in engine.presets_tables
+
+
+async def test_a_pending_restore_survives_a_restart(ps):
+    engine, console = ps
+    await go(engine, "s1")
+    console.down = True
+    await engine._handle(Out(), {"type": "sync.unassign", "payload": {}})
+    again = SyncEngine(engine.config)
+    again._load_cache()
+    assert again.preset_applied == {1: "anna"} and again._restore_list_id == "l1"
+
+
+async def test_learning_resumes_after_a_restart_mid_show(learn, monkeypatch):
+    """Regression: what each mic held was only in memory, so after a restart learning never began for
+    the mics already carrying a preset."""
+    engine, console = learn
+    await go(engine, "s1", learn=True)
+    engine._save_cache()
+    again = SyncEngine(engine.config)
+    again._load_cache()
+    again._ws = Out()
+    again.live_event_id = "s1"
+    assert again.preset_applied == {1: "anna"} and again.preset_seen == {}  # nothing remembered
+    await again._learn_tick()  # first look: take the state as the point to compare with
+    tweak(console)
+    await again._learn_tick()
+    await again._learn_tick()
+    assert [m["key"] for m in learned(again)] == ["anna"]

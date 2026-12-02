@@ -65,7 +65,9 @@ class MicPlanConfigUpdate(BaseModel):
     ignored: list[str] = Field(default_factory=list, max_length=200)
     # Per-list switch for live per-song mic names on the console (see micplan/live.py).
     live_names: bool = True
-    presets: PresetsConfig = Field(default_factory=PresetsConfig)
+    # None = leave the stored person-presets settings as they are. The connection form and the
+    # live-names switch do not send this block, and must not reset it to the defaults.
+    presets: PresetsConfig | None = None
 
 
 class ProposalDecision(BaseModel):

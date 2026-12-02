@@ -139,12 +139,22 @@ the show** follow the person, for the case where there was no time to perfect ev
   who had no preset gets one that cannot be undone (delete it instead). A re-sent identical report does
   not push the undo copy out.
 - Link protocol **5** (`preset.learned`, `learn` in `ontime.presets`).
+- Link protocol **6** (`names` in `ontime.live`): presets are **independent of live names**. The accepted
+  plan's per-song table is sent whenever the plan is accepted (`enabled`); `names` says only whether Link
+  should rename strips. Switching live names off leaves presets running, and an older Link (protocol 5)
+  keeps treating `enabled` as "names on", so it needs the update to run presets with names off.
+- A mic whose person left but whose baseline could not be restored (a failed write) stays pending: Link
+  retries the restore every 5 s, also after a restart, and does not run the normal preset pass over it.
 - Known limit: a scene recall or another source changing the mic during a song also looks like a
   tweak. That is why the option is off by default and the undo exists.
 
 ## Preset editor
 
 Edit a captured preset (a person's, the common baseline, a mic's own) instead of re-capturing it.
+
+Layout: the dialog is 780 px wide, except on the **Sends** tab where it uses up to 96% of the screen
+(max 1800 px) and the strips sit in an auto-fill grid, so all 18 sends fit in one row on a wide screen
+and wrap (never scroll sideways) on a laptop or phone.
 
 **Observed against Mixing Station's offline GLD model (2026-12-02, spare channel 35, restored exactly afterwards):**
 

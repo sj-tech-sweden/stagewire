@@ -7,6 +7,7 @@
   >
     <q-card
       class="column no-wrap editor-card"
+      :style="{ width: cardWidth }"
       data-testid="preset-editor"
     >
       <q-card-section class="row items-center q-pb-none">
@@ -740,6 +741,9 @@ function faderProps(section, key) {
     step: typeof l.delta === 'number' ? l.delta : 0,
   };
 }
+// The sends tab is a bank of up to 18 strips: give it nearly the whole screen so they fit in one or two
+// rows and nothing scrolls sideways; the other tabs read better at a moderate width.
+const cardWidth = computed(() => (tab.value === 'sends' ? 'min(1800px, 96vw)' : 'min(780px, 100vw)'));
 const faderHeight = computed(() => ($q.screen.lt.sm ? 230 : 300));
 const stripFaderHeight = computed(() => ($q.screen.lt.sm ? 170 : 200));
 
@@ -961,8 +965,8 @@ async function save() {
 
 <style scoped>
 .editor-card {
-  width: 760px;
   max-width: 100vw;
+  transition: width 0.15s ease;
 }
 /* One column per EQ band; the first column holds the row labels. */
 .band-grid {
@@ -987,25 +991,23 @@ async function save() {
   font-size: 0.78rem;
   opacity: 0.8;
 }
+/* The strips wrap onto as many rows as the width needs: with a wide window the whole bank is one
+   row, on a phone a few per row, and nothing ever scrolls sideways. */
 .strip-bank {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
   gap: 10px;
   padding-bottom: 10px;
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  -webkit-overflow-scrolling: touch;
 }
 .strip {
   display: flex;
-  flex: 0 0 96px;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 8px 4px;
+  padding: 8px 2px;
   border: 1px solid rgba(128, 128, 128, 0.35);
   border-radius: 8px;
   background: rgba(128, 128, 128, 0.07);
-  scroll-snap-align: start;
 }
 .strip-name {
   font-size: 0.8rem;
@@ -1018,7 +1020,7 @@ async function save() {
   min-height: 36px;
 }
 .strip-num {
-  width: 84px;
+  width: calc(100% - 8px);
 }
 .group-chip {
   min-width: 34px;

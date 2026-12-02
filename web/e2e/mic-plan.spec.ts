@@ -37,6 +37,30 @@ const SHOW = [
   { id: 's3', title: 'Song Three', solist: 'Dan', ljud: '' },
 ];
 
+// The send destinations of the console, with what each has (see the console's own preset blob).
+const SEND_DESTS: Array<[string, string[]]> = [
+  ...[0, 1, 2, 3].map((n): [string, string[]] => [`2_${n}`, ['lvl', 'on', 'tap']]),
+  ...[4, 5, 6, 7].map((n): [string, string[]] => [`2_${n}`, ['lvl', 'on', 'pan', 'tap']]),
+  ...[0, 1, 2, 3].map((n): [string, string[]] => [`4_${n}`, ['lvl', 'on', 'tap']]),
+  ['4_4', ['lvl', 'on', 'pan', 'tap']],
+  ...[0, 1, 2, 3].map((n): [string, string[]] => [`5_${n}`, ['on']]),
+  ['6_0', ['lvl', 'on']],
+];
+function fakeSends(): Record<string, number | boolean> {
+  const out: Record<string, number | boolean> = {};
+  for (const [dest, params] of SEND_DESTS) {
+    for (const p of params) {
+      const key = `mix.sends.${dest}.${p}`;
+      out[key] = p === 'on' ? false : p === 'lvl' ? -90.0 : p === 'pan' ? 0.0 : 5;
+    }
+  }
+  // one send is already in use, like on a real show
+  out['mix.sends.2_5.on'] = true;
+  out['mix.sends.2_5.lvl'] = -10.0;
+  out['mix.sends.2_5.tap'] = 4;
+  return out;
+}
+
 class FakeLink {
   ws!: WebSocket;
   ljud: Record<string, string> = Object.fromEntries(SHOW.map((s) => [s.id, s.ljud]));
@@ -63,7 +87,7 @@ class FakeLink {
   describeAnswers = true;
   describes: Array<{ channel_number: number; scope: number }> = [];
   // Every per-song live-name table Stagewire pushed (Link caches these and applies them itself).
-  lives: Array<{ list_id: string; enabled: boolean; songs: Record<string, Array<{ channel_number: number; name: string }>> }> = [];
+  lives: Array<{ list_id: string; enabled: boolean; names?: boolean; songs: Record<string, Array<{ channel_number: number; name: string }>> }> = [];
 
   // `capabilities` is what Link advertises in its hello: an older build has no "ontime" flag.
   // `silent` plays a Link that is connected but never answers an ontime request.
@@ -72,7 +96,7 @@ class FakeLink {
     private opts: { capabilities?: object; silent?: boolean } = {
       capabilities: {
         ontime: true,
-        protocol: 5,
+        protocol: 6,
         // what a GLD reports for the parts of a channel a preset can cover
         preset_scopes: [
           { name: 'EQ', bit: 16 },
@@ -213,8 +237,9 @@ class FakeLink {
             'mix.pan': { title: 'Pan', type: 'float', unit: '', min: -37, max: 37, delta: 0.5 },
           },
           sends: Object.fromEntries(
-            ['2_0', '2_5'].flatMap((d) => [
-              [`mix.sends.${d}.lvl`, { title: 'Level', type: 'float', unit: ' dB', min: -90, max: 10, delta: 0.1 }],
+            SEND_DESTS.filter(([, params]) => params.includes('lvl')).map(([d]) => [
+              `mix.sends.${d}.lvl`,
+              { title: 'Level', type: 'float', unit: ' dB', min: -90, max: 10, delta: 0.1 },
             ]),
           ),
         },
@@ -256,14 +281,9 @@ class FakeLink {
                   delay: { generic: { 'delay.time': 0.0, 'delay.on': false } },
                   main: { generic: { 'mix.lvl': -90.0, 'mix.pan': 0.0, 'mix.stOn': true, 'mix.rawOn': true } },
                   cfg: { generic: { 'preamp.inv': false, 'preamp.trim': 0.0, 'grp.mute.0': false, 'grp.mute.1': false, 'grp.dca.0': false } },
-                  // sends differ per destination: 2_0 has no pan, 2_5 is stereo, 5_0 is on/off only
-                  sends: {
-                    generic: {
-                      'mix.sends.2_0.on': false, 'mix.sends.2_0.lvl': -90.0, 'mix.sends.2_0.tap': 5,
-                      'mix.sends.2_5.on': true, 'mix.sends.2_5.lvl': -10.0, 'mix.sends.2_5.pan': 0.0, 'mix.sends.2_5.tap': 4,
-                      'mix.sends.5_0.on': false,
-                    },
-                  },
+                  // 18 destinations like the console has. They differ: 2_0..2_3 have no pan, 2_4..2_7 are
+                  // stereo, 5_x are on/off only, 6_0 has no pre/post.
+                  sends: { generic: fakeSends() },
                   // the patch and the name are never offered
                   routing: { mixer: { 'cfg.in.0.sink.0.src': 43 } },
                   name: { generic: { name: '', color: 2 } },
@@ -917,10 +937,12 @@ test('live mic names: accepting sends Link the per-song table and the tab shows 
     await expect(page.getByTestId('micplan-live')).toContainText('Nothing is running');
     await expect(page.getByTestId('micplan-live-mics')).toHaveCount(0);
 
-    // The kill switch saves at once and Link is told to stop naming strips.
+    // The kill switch saves at once and Link is told to stop naming strips. The plan stays accepted
+    // and the song table is still sent: person presets follow the same table and do not depend on names.
     await page.getByTestId('micplan-live-names').click();
-    await expect.poll(() => link.lives.at(-1)?.enabled).toBe(false);
-    expect(Object.keys(link.lives.at(-1)!.songs)).toHaveLength(0);
+    await expect.poll(() => link.lives.at(-1)?.names).toBe(false);
+    expect(link.lives.at(-1)?.enabled).toBe(true);
+    expect(Object.keys(link.lives.at(-1)!.songs).length).toBeGreaterThan(0);
     await expect(page.getByTestId('micplan-live')).toHaveCount(0);
   } finally {
     link.close();
@@ -1797,6 +1819,51 @@ test('an unsaved scope selection is not thrown away by a live update elsewhere o
     // and it still saves
     await page.getByTestId('presets-save-scope').click();
     await expect.poll(() => link.presetTables.at(-1)?.scope).toBe(16);
+  } finally {
+    link.close();
+  }
+});
+
+
+test('the sends use the screen width: one row on a wide screen, wrapping and never sideways on narrow ones', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await openEditorFor(page, link);
+    await page.getByTestId('preset-tab-sends').click();
+    const bank = page.getByTestId('preset-sends-bank');
+    await expect(bank.locator('[data-testid^="preset-send-"]')).toHaveCount(18);
+    const box = async (dest: string) => (await page.getByTestId(`preset-send-${dest}`).boundingBox())!;
+
+    // the dialog grows with the screen on this tab, and all 18 strips share one row
+    await expect
+      .poll(async () => (await page.getByTestId('preset-editor').boundingBox())!.width)
+      .toBeGreaterThan(1500); // it animates to the new width
+    await expect
+      .poll(async () => Math.abs((await box('2_0')).y - (await box('6_0')).y))
+      .toBeLessThan(2);
+    const noSideways = () =>
+      bank.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+    expect(await noSideways()).toBe(true);
+
+    // a laptop-sized window: the strips wrap onto a second row, and still nothing scrolls sideways
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect.poll(async () => (await box('6_0')).y - (await box('2_0')).y).toBeGreaterThan(50);
+    expect(await noSideways()).toBe(true);
+
+    // a phone: a few per row, the page itself does not scroll sideways
+    await page.setViewportSize({ width: 390, height: 800 });
+    expect(await noSideways()).toBe(true);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    // the other tabs keep a moderate width (an EQ graph does not need 1800 px)
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.getByTestId('preset-tab-eq').click();
+    await expect.poll(async () => (await page.getByTestId('preset-editor').boundingBox())!.width).toBeLessThan(900);
   } finally {
     link.close();
   }

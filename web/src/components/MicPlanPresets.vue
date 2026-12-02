@@ -11,16 +11,6 @@
       {{ t('presets.hint') }}
     </div>
 
-    <q-banner
-      v-if="!live"
-      dense
-      rounded
-      class="bg-warning text-dark q-mb-sm"
-      data-testid="presets-needs-live"
-    >
-      {{ t('presets.needsLive') }}
-    </q-banner>
-
     <!-- Master switch. Off by default; it saves at once (a kill switch should not wait). -->
     <q-toggle
       :model-value="cfg.enabled"
@@ -310,7 +300,6 @@ const {
   micOptions,
   when,
 } = usePresetState(toRef(props, 'listId'));
-const live = computed(() => plan.value?.config.live_names !== false);
 const scopes = computed(() => presets.value.scopes || []);
 
 // --- the scope: an OR of the console's own bits ---------------------------------------------

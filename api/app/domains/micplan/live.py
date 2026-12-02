@@ -93,7 +93,11 @@ def live_songs(
             shown = display.get(person) or person
             if shown not in names:
                 names.append(shown)
-                keys_by_number.setdefault(number, []).append(person)
+            # Keyed by person, not by shown name: two different people who share a display name on
+            # one mic are still two people (a preset must not be applied to a double-booked mic).
+            keys = keys_by_number.setdefault(number, [])
+            if person not in keys:
+                keys.append(person)
         if by_number:
             table[song.event_id] = [
                 {

@@ -122,6 +122,18 @@ async def find_row(db: AsyncSession, job_id: UUID, list_id: UUID) -> MicPlan | N
     )
 
 
+async def lock_row(db: AsyncSession, row: MicPlan) -> MicPlan:
+    """Re-read the row under a row lock before changing it.
+
+    The captured presets, the cue report, the learned presets and the editor all read-modify-write
+    one JSON column, from REST requests and from the Link socket at the same time. Without this the
+    later commit silently erased the other's change (an edit lost to a cue report). The lock
+    serialises them on PostgreSQL; SQLite (the tests) has no row locks and ignores it.
+    """
+    await db.refresh(row, with_for_update=True)
+    return row
+
+
 def config_of(row: MicPlan) -> dict[str, Any]:
     """The stored config with defaults filled in, so old rows never miss a newer key."""
     merged = json.loads(json.dumps(DEFAULT_CONFIG))
@@ -905,6 +917,7 @@ async def ingest_captured(
     row = await find_row(db, job_id, list_id)
     if row is None or row.utility_id != utility_id:
         return None
+    await lock_row(db, row)  # the presets may have changed since this row was loaded
     data = presets_of(row)
     pending = data.get("pending")
     if not pending or pending.get("request_id") != payload.get("request_id"):
@@ -994,6 +1007,7 @@ async def ingest_learned(
     row = await find_row(db, job_id, list_id)
     if row is None or row.utility_id != utility_id:
         return None
+    await lock_row(db, row)  # the presets may have changed since this row was loaded
     cfg = config_of(row)["presets"]
     if not (cfg.get("enabled") and cfg.get("learn")):
         return None
@@ -1057,6 +1071,7 @@ async def ingest_preset_report(
     row = await find_row(db, job_id, list_id)
     if row is None or row.utility_id != utility_id:
         return None
+    await lock_row(db, row)  # the presets may have changed since this row was loaded
     event_id = str(payload.get("event_id") or "") or None
     song = next(
         (s for s in (row.snapshot or {}).get("songs") or [] if s.get("event_id") == event_id), None
@@ -1064,7 +1079,10 @@ async def ingest_preset_report(
 
     def rows(key: str, fields: tuple[str, ...]) -> list[dict[str, Any]]:
         out = []
-        for item in (payload.get(key) or [])[:50]:
+        value = payload.get(key)
+        # a malformed (or newer) Link may send something that is not a list: ignore it, never raise
+        # inside the socket loop
+        for item in (value if isinstance(value, list) else [])[:50]:
             if isinstance(item, dict):
                 out.append({f: str(item[f])[:80] for f in fields if f in item})
         return out
@@ -1242,6 +1260,7 @@ async def ingest_described(
     row = await find_row(db, job_id, list_id)
     if row is None or row.utility_id != utility_id:
         return None
+    await lock_row(db, row)  # the presets may have changed since this row was loaded
     data = presets_of(row)
     pending = data.get("pending_describe")
     if not pending or pending.get("request_id") != payload.get("request_id"):
@@ -1357,6 +1376,7 @@ def _presets_view(row: MicPlan, channels: list[ChannelInfo], utility_caps: dict)
     cfg = config_of(row)["presets"]
     scope = int(cfg["scope"])
     data = presets_of(row)
+    channel_ids = {c.id for c in channels}
 
     def meta(entry: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -1376,9 +1396,7 @@ def _presets_view(row: MicPlan, channels: list[ChannelInfo], utility_caps: dict)
     return {
         "scopes": list((utility_caps or {}).get("preset_scopes") or []),
         "people": {k: meta(v) for k, v in data["people"].items()},
-        "baselines": {
-            k: meta(v) for k, v in data["baselines"].items() if k in {c.id for c in channels}
-        },
+        "baselines": {k: meta(v) for k, v in data["baselines"].items() if k in channel_ids},
         "common": meta(data["common"]) if data.get("common") else None,
         "pending": ({k: pending[k] for k in ("kind", "key", "label", "at")} if pending else None),
         "last_capture": data.get("last_capture"),
@@ -1391,16 +1409,14 @@ def _presets_view(row: MicPlan, channels: list[ChannelInfo], utility_caps: dict)
 # --- live names ----------------------------------------------------------------------------
 
 
-def live_payload(
-    row: MicPlan, channels: list[ChannelInfo], *, for_console: bool = True
-) -> dict[str, Any]:
-    """The table Link follows while Ontime plays: per song, which channel number gets which name.
+def live_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:
+    """The table Link follows while Ontime plays: per song, who is on which channel number.
 
     Built from the *accepted* assignment only (never the pending proposal), so a suggestion nobody
-    accepted can never rename a strip during a show. ``enabled`` is false until a plan was
-    accepted and, for the console, while the user has live names switched off; Link then restores
-    default names. ``for_console=False`` is for readers that only need to know who is where (the
-    crew's next-switch card): turning off console renaming must not hide the plan from them.
+    accepted can never act on a strip during a show. ``enabled`` means "a plan was accepted": the
+    table is then always sent, because person presets and learning need to know who is on which mic
+    **whether or not strips are renamed**. ``names`` is the per-list live-names switch: when false
+    Link must not rename strips (and puts default names back on any it renamed earlier).
 
     "Accepted" is the recorded acceptance (``accepted["at"]``), not "has shared-mic assignments":
     a show where every singer is pinned or on a role mic accepts a plan with no shared mics at all,
@@ -1419,11 +1435,12 @@ def live_payload(
     }
     songs = parsed_from_snapshot(snapshot).songs
     was_accepted = bool((row.accepted or {}).get("at"))
-    enabled = was_accepted and (bool(config.get("live_names")) or not for_console)
+    enabled = was_accepted
     return {
         "job_id": str(row.job_id),
         "list_id": str(row.list_id),
         "enabled": enabled,
+        "names": bool(config.get("live_names")),
         "rundown_id": snapshot.get("rundown_id") or row.rundown_id,
         "songs": live_songs(
             songs,
@@ -1465,7 +1482,7 @@ async def crew_switches(db: AsyncSession, job_id: UUID) -> list[dict[str, Any]]:
             channels = await load_channels(db, row.job_id, row.list_id)
         except HTTPException:
             continue
-        payload = live_payload(row, channels, for_console=False)
+        payload = live_payload(row, channels)
         if not payload["enabled"]:
             continue
         songs = (row.snapshot or {}).get("songs") or []
@@ -1576,6 +1593,7 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
         }
         for key in sorted(counts, key=lambda k: (-counts[k], k))
     ]
+    utility_rows = await ontime_utilities(db)  # once: the plan's own Link is picked from these
     utilities = [
         {
             "id": str(u.id),
@@ -1588,7 +1606,7 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
             "version": u.version or "",
             "outdated": link_is_outdated(u.capabilities),
         }
-        for u in await ontime_utilities(db)
+        for u in utility_rows
     ]
     container = await audio_native.find_node(db, audio_native.LIST, row.list_id, row.job_id)
     return {
@@ -1628,11 +1646,7 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
             row,
             channels,
             next(
-                (
-                    u.capabilities or {}
-                    for u in await ontime_utilities(db)
-                    if u.id == row.utility_id
-                ),
+                (u.capabilities or {} for u in utility_rows if u.id == row.utility_id),
                 {},
             ),
         ),

@@ -2641,7 +2641,6 @@ export default {
       dcas: "DCAs",
 
     },
-    needsLive: "Person presets need 'Show who is on each mic live' to be switched on above: that is how Link knows who is on which mic.",
     enabled: "Apply person presets during the show",
     enabledHint: "Off by default. Try it on an unused channel first. A mic without a baseline is never touched.",
     learn: "Learn from changes made during the show",

@@ -471,3 +471,16 @@ def test_changes_are_formatted_as_one_readable_line():
     assert format_changes([]) == ""
     messy = [{"number": 4, "label": " Mic   4 ", "from": None, "to": "Eva"}]
     assert format_changes(messy) == "Mic 4: Eva"
+
+
+def test_two_different_people_with_the_same_display_name_on_one_mic_are_two_persons():
+    """Regression: persons was only appended when the *shown name* was new, so two people called
+    Anna on one mic looked like one person and got a preset on a double-booked mic."""
+    songs = _songs(["a1", "a2"])
+    table = _live(
+        songs,
+        pins={"a1": "m1", "a2": "m1"},
+        display={"a1": "Anna", "a2": "Anna"},
+    )
+    (entry,) = table["s0"]
+    assert entry["name"] == "Anna" and entry["persons"] == ["a1", "a2"]

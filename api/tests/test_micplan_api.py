@@ -1098,7 +1098,9 @@ async def test_live_names_can_be_switched_off_per_list(client, sent):
     job_id, list_id, utility, _ = await _accepted(client, sent)
     await _configure(client, job_id, list_id, utility["id"], live_names=False)
     live = [p for k, p in sent if k == "ontime.live"][-1]
-    assert live["enabled"] is False and live["songs"] == {}
+    # the plan is still accepted and the table still says who is on which mic (presets and learning
+    # need it); only the renaming is off, which Link is told with ``names``
+    assert live["enabled"] is True and live["names"] is False and "s1" in live["songs"]
     assert (await client.get(_plan(job_id, list_id))).json()["config"]["live_names"] is False
 
 
@@ -1234,7 +1236,7 @@ async def test_the_crew_mic_switch_needs_an_accepted_plan_but_not_console_renami
     assert len(await lists()) == 1
     async with db_mod.SessionLocal() as db:
         (table,) = await service.live_payloads(db, UUID(utility["id"]))
-    assert table["enabled"] is False and table["songs"] == {}
+    assert table["enabled"] is True and table["names"] is False and "s1" in table["songs"]
 
 
 # --- the mic-changes field (Mikbyten) ------------------------------------------------------
@@ -2324,3 +2326,89 @@ async def test_headamp_config_delay_main_and_sends_can_be_edited_but_routing_and
     for bad in ({"routing": {"mixer": 1}}, {"name": {"name": "x"}}, {"headamp": {"phantom": True}}):
         refused = await client.put(url, json={"kind": "person", "key": "anna", "values": bad})
         assert refused.status_code == 422, bad
+
+
+# --- review fixes ---------------------------------------------------------------------------
+
+
+async def test_saving_the_connection_form_never_resets_the_person_presets_settings(client, sent):
+    """Regression: the form and the live-names switch do not send the presets block, and the server
+    stored the defaults, switching presets off and making every captured blob "out of date"."""
+    selection = None
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    selection = [ids[1]]
+    custom = {
+        "enabled": True,
+        "scope": 16,
+        "reapply_same": True,
+        "learn": True,
+        "common_channel_ids": selection,
+    }
+    await _configure(client, job_id, list_id, utility["id"], presets=custom)
+    stored = (await client.get(_plan(job_id, list_id))).json()["config"]["presets"]
+    assert stored == custom
+    # an ordinary save (no presets block), then the live-names switch, then a field rename
+    await _configure(client, job_id, list_id, utility["id"])
+    await _configure(client, job_id, list_id, utility["id"], live_names=False)
+    await _configure(client, job_id, list_id, utility["id"], solist_field="Solist", ignored=["x"])
+    assert (await client.get(_plan(job_id, list_id))).json()["config"]["presets"] == custom
+
+
+async def test_presets_get_the_song_table_even_when_live_names_are_off(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    await _configure(client, job_id, list_id, utility["id"], live_names=False, presets=PRESETS_ON)
+    async with db_mod.SessionLocal() as db:
+        (live,) = await service.live_payloads(db, UUID(utility["id"]))
+        (presets,) = await service.presets_payloads(db, UUID(utility["id"]))
+    assert live["names"] is False and live["enabled"] is True
+    people = {tuple(e["persons"]) for entries in live["songs"].values() for e in entries}
+    assert people == {("anna",), ("bo",), ("cia",), ("dan",)}  # who is on which mic: still sent
+    assert presets["enabled"] is True  # presets depend only on an accepted plan, not on the names
+
+
+async def test_a_malformed_preset_report_is_ignored_instead_of_raising(client, sent):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    async with db_mod.SessionLocal() as db:
+        row = await service.ingest_preset_report(
+            db,
+            UUID(utility["id"]),
+            {
+                "job_id": job_id,
+                "list_id": list_id,
+                "event_id": "s1",
+                "applied": {"mic": 1},  # an object, not a list
+                "restored": "nope",
+                "problems": None,
+            },
+        )
+    assert row is not None  # no TypeError inside the socket loop
+    report = (await client.get(_plan(job_id, list_id))).json()["presets"]["report"]
+    assert report["applied"] == report["restored"] == report["problems"] == []
+
+
+async def test_a_writer_re_reads_the_presets_so_it_cannot_erase_another_writers_change(
+    client, sent
+):
+    """Regression: every presets writer read-modify-wrote the JSON column from a possibly stale
+    row, so an edit could silently erase a cue report that landed meanwhile (and the reverse)."""
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    async with db_mod.SessionLocal() as stale_session:
+        stale = await service.find_row(stale_session, UUID(job_id), UUID(list_id))
+        assert "report" not in service.presets_of(stale)  # what the slow writer loaded
+        # meanwhile another writer (Link's cue report over the socket) commits
+        async with db_mod.SessionLocal() as other:
+            await service.ingest_preset_report(
+                other,
+                UUID(utility["id"]),
+                {
+                    "job_id": job_id,
+                    "list_id": list_id,
+                    "event_id": "s1",
+                    "applied": [],
+                    "restored": [],
+                    "problems": [],
+                },
+            )
+        # the slow writer takes the lock first, which re-reads: it now sees the report
+        await service.lock_row(stale_session, stale)
+        assert service.presets_of(stale).get("report") is not None

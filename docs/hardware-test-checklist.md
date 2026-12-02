@@ -13,7 +13,7 @@ ordered from harmless (read-only) to the ones that write to the console.
 
 - [ ] Stack and Link are the **current build**: rebuild the stack, then in `tools/stagewire-link/` run
       `./.venv/bin/python build.py` and start `dist/stagewire-link`. The Link utilities page must show
-      it **without** the "Update available" badge (protocol 5).
+      it **without** the "Update available" badge (protocol 6).
 - [ ] Mixing Station Desktop is running, connected to the console, with the **REST API on** and, if you
       use one, the API password set in Link's settings. Writes need write access (Mixing Station:
       Global Settings -> Permissions). Without it Link logs "access denied" and stops writing.

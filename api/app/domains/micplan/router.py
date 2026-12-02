@@ -105,7 +105,7 @@ async def put_config(
     # The changes field is plan-owned and fully replaced on accept, so it must not be a field the
     # plan reads (the soloists, the roles) or also writes (the lineup): that would overwrite its own
     # input or write one field twice.
-    selected = payload.presets.common_channel_ids
+    selected = payload.presets.common_channel_ids if payload.presets else None
     if selected is not None and not {str(c) for c in selected} <= channel_ids:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "A common-baseline channel is not in this list"
@@ -136,7 +136,12 @@ async def put_config(
         # Stored as keys so matching never depends on how a name was typed.
         "ignored": sorted({person_key(n) for n in payload.ignored if person_key(n)}),
         "live_names": payload.live_names,
-        "presets": payload.presets.model_dump(mode="json"),
+        # An omitted block keeps what is stored (see the schema); only the presets card sends it.
+        "presets": (
+            payload.presets.model_dump(mode="json")
+            if payload.presets is not None
+            else before["presets"]
+        ),
     }
     # The stored rundown was parsed with the old field names, so a change of those (or of the
     # utility / rundown) invalidates it: clear it and refetch rather than trust stale keys.
@@ -217,6 +222,7 @@ async def capture_preset(
     answers with ``preset.captured``; nothing is written to the console by a capture.
     """
     row = await _row(db, job_id, list_id)
+    await service.lock_row(db, row)  # presets are one JSON column: serialise writers
     if row.utility_id is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Choose a Link utility first")
     channels = await service.load_channels(db, job_id, list_id)
@@ -242,6 +248,7 @@ async def describe_presets(
     Read only. The editor uses it to offer the right ranges; it is cached with the plan.
     """
     row = await _row(db, job_id, list_id)
+    await service.lock_row(db, row)  # presets are one JSON column: serialise writers
     if row.utility_id is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Choose a Link utility first")
     channels = await service.load_channels(db, job_id, list_id)
@@ -276,6 +283,7 @@ async def put_preset_values(
 ) -> dict:
     """Change values of a captured preset; Link is sent the new table at once."""
     row = await _row(db, job_id, list_id)
+    await service.lock_row(db, row)  # presets are one JSON column: serialise writers
     service.apply_edits(row, payload.kind, payload.key, payload.values)
     await db.commit()
     await db.refresh(row)
@@ -290,6 +298,7 @@ async def revert_person_preset(
 ) -> dict:
     """Undo what the show changed in a person's preset (back to the version before it)."""
     row = await _row(db, job_id, list_id)
+    await service.lock_row(db, row)  # presets are one JSON column: serialise writers
     service.revert_person(row, key)
     await db.commit()
     await db.refresh(row)
@@ -303,6 +312,7 @@ async def delete_person_preset(
     job_id: UUID, list_id: UUID, key: str, db: AsyncSession = Depends(get_db)
 ) -> dict:
     row = await _row(db, job_id, list_id)
+    await service.lock_row(db, row)  # presets are one JSON column: serialise writers
     if not service.delete_preset(row, "person", service.person_key(key)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No preset for that person")
     await db.commit()
@@ -317,6 +327,7 @@ async def delete_common_baseline(
     job_id: UUID, list_id: UUID, db: AsyncSession = Depends(get_db)
 ) -> dict:
     row = await _row(db, job_id, list_id)
+    await service.lock_row(db, row)  # presets are one JSON column: serialise writers
     if not service.delete_preset(row, "common", "common"):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No common baseline")
     await db.commit()
@@ -331,6 +342,7 @@ async def delete_baseline(
     job_id: UUID, list_id: UUID, channel_id: UUID, db: AsyncSession = Depends(get_db)
 ) -> dict:
     row = await _row(db, job_id, list_id)
+    await service.lock_row(db, row)  # presets are one JSON column: serialise writers
     if not service.delete_preset(row, "baseline", str(channel_id)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No baseline for that mic")
     await db.commit()

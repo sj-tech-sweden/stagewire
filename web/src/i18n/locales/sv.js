@@ -2646,7 +2646,6 @@ export default {
       dcas: "DCA:er",
 
     },
-    needsLive: "Personpresets kräver att 'Visa vem som använder varje mik live' är på ovan: så vet Link vem som står på vilken mik.",
     enabled: "Använd personpresets under showen",
     enabledHint: "Av som standard. Prova först på en oanvänd kanal. En mik utan baslinje rörs aldrig.",
     learn: "Lär från ändringar som görs under showen",

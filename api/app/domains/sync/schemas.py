@@ -38,7 +38,9 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # 3: per-write ``key`` so Link can write a second Ontime field (the mic-changes field).
 # 4: person presets (preset.capture / ontime.presets, apply + restore on the console).
 # 5: learning from the show (preset.learned, the `learn` flag in ontime.presets).
-LATEST_LINK_PROTOCOL = 5
+# 6: ontime.live carries `names` (rename strips or not) separately from `enabled` (a plan was
+#    accepted), so person presets work with live names off. An older Link would keep renaming.
+LATEST_LINK_PROTOCOL = 6
 
 
 def link_is_outdated(capabilities: dict | None) -> bool:
