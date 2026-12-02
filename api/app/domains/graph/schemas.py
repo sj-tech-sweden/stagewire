@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 Domain = Literal["audio", "lighting", "video", "power", "rigging", "other"]
 Signal = Literal["audio", "video", "dmx", "power", "data", "link"]
@@ -18,6 +18,19 @@ class Port(BaseModel):
     # An interface name (e.g. "dSnake", "dSnake Expander"); a port without one has no label. The
     # frontend sends null for those, so this must accept Optional rather than a bare str.
     label: str | None = None
+    # dSnake link role (see audio/dsnake.py): "uplink" attaches a box to its parent, "downlink"
+    # offers a chain downstream (a console dSNAKE/SLink port, a stagebox EXPANDER), "monitor" feeds
+    # a personal monitor system (ME). Optional: devices made before roles existed are inferred.
+    role: Literal["uplink", "downlink", "monitor"] | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_role(self, handler):
+        # An unset role is simply absent, so ports stored before roles existed (and the exact port
+        # shapes clients and tests already rely on) do not gain a ``"role": null`` key.
+        data = handler(self)
+        if data.get("role") is None:
+            data.pop("role", None)
+        return data
 
 
 class GraphDeviceBase(BaseModel):

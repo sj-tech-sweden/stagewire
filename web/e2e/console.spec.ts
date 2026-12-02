@@ -1230,3 +1230,121 @@ test('a stagebox can be cascaded into another stagebox over dSnake (expansion po
   // The AR84 card flips to the linked state.
   await expect(rows.locator('div.row').filter({ hasText: 'AR84' }).getByTestId('console-stagebox-linked')).toBeVisible();
 });
+
+test('the dSnake chain shows each box with its slice of the stream, warns, and a hop can be disconnected', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId } = await seed(request, headers);
+  const graph = `/jobs/${jobId}/graph`;
+  const box = (name: string, ins: number, outs: number) =>
+    call(request, headers, 'post', `${graph}/devices`, {
+      name,
+      domain: 'audio',
+      kind: 'digital_stagebox',
+      ports: [
+        { id: 'xlr-in', direction: 'in', signal: 'audio', connector: 'xlr3', channels: ins },
+        { id: 'xlr-out', direction: 'out', signal: 'audio', connector: 'xlr3', channels: outs },
+        { id: 'dsnake-out', direction: 'out', signal: 'data', connector: 'dsnake' },
+        { id: 'dsnake-in', direction: 'in', signal: 'data', connector: 'dsnake', label: 'dSnake Expander' },
+      ],
+    });
+  await call(request, headers, 'post', `${graph}/devices`, {
+    name: 'GLD-80',
+    domain: 'audio',
+    kind: 'mixer',
+    ports: [{ id: 'dsnake-in', direction: 'in', signal: 'data', connector: 'dsnake' }],
+  });
+  const ar2412 = await box('AR2412', 24, 12);
+  const ab168 = await box('AB168', 16, 8);
+  const big = await box('AR2412B', 24, 12);
+  await call(request, headers, 'post', `${graph}/connect-stagebox`, { stagebox_id: ar2412.id });
+  await call(request, headers, 'post', `${graph}/connect-stagebox`, {
+    stagebox_id: ab168.id,
+    target_id: ar2412.id,
+  });
+
+  await openConsole(page, jobId);
+  await page.getByTestId('console-tab-patch').click();
+  const card = page.getByTestId('dsnake-chains');
+  await expect(card).toBeVisible();
+
+  // each box takes the next slice of the stream: the second box continues after the first one's 24
+  const first = card.getByTestId('dsnake-hop-AR2412');
+  const second = card.getByTestId('dsnake-hop-AB168');
+  await expect(first.getByTestId('dsnake-in-range')).toContainText('1–24');
+  await expect(second.getByTestId('dsnake-in-range')).toContainText('25–40');
+  await expect(second.getByTestId('dsnake-out-range')).toContainText('13–20');
+  // exactly at the default 40/20: no warning yet
+  await expect(card.getByTestId('dsnake-total-in')).toContainText('In 40 / 40');
+  await expect(card.getByTestId('dsnake-issues')).toHaveCount(0);
+
+  // a long cable is a warning, not a refusal
+  await second.getByTestId('dsnake-length-AB168').fill('140');
+  await second.getByTestId('dsnake-label-AB168').click(); // leaving the field saves it
+  const longCable = card.getByTestId('dsnake-issue-dsnake_cable_length');
+  await expect(longCable).toBeVisible();
+  await expect(longCable).toHaveAttribute('data-severity', 'warning');
+
+  // a third box takes the chain over the 40 inputs: warned, but allowed
+  await call(request, headers, 'post', `${graph}/connect-stagebox`, {
+    stagebox_id: big.id,
+    target_id: ab168.id,
+  });
+  const capacity = card.getByTestId('dsnake-issue-dsnake_capacity_in');
+  await expect(capacity).toBeVisible();
+  await expect(capacity).toHaveAttribute('data-severity', 'warning');
+  await expect(card.getByTestId('dsnake-total-in')).toContainText('In 64 / 40');
+
+  // disconnecting the last hop takes it out of the chain and the capacity warning goes with it
+  await card.getByTestId('dsnake-disconnect-AR2412B').click();
+  await page.getByRole('button', { name: 'OK' }).click();
+  await expect(card.getByTestId('dsnake-hop-AR2412B')).toHaveCount(0);
+  await expect(card.getByTestId('dsnake-issue-dsnake_capacity_in')).toHaveCount(0);
+});
+
+test('a cable that would break the dSnake topology is refused with the reason', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId } = await seed(request, headers);
+  const graph = `/jobs/${jobId}/graph`;
+  await call(request, headers, 'post', `${graph}/devices`, {
+    name: 'GLD-80',
+    domain: 'audio',
+    kind: 'mixer',
+    ports: [{ id: 'dsnake-in', direction: 'in', signal: 'data', connector: 'dsnake' }],
+  });
+  const stagebox = (name: string) =>
+    call(request, headers, 'post', `${graph}/devices`, {
+      name,
+      domain: 'audio',
+      kind: 'digital_stagebox',
+      ports: [
+        { id: 'xlr-in', direction: 'in', signal: 'audio', connector: 'xlr3', channels: 8 },
+        { id: 'dsnake-out', direction: 'out', signal: 'data', connector: 'dsnake' },
+      ],
+    });
+  const one = await stagebox('Box one');
+  const two = await stagebox('Box two');
+  await call(request, headers, 'post', `${graph}/connect-stagebox`, { stagebox_id: one.id });
+
+  // the console's single dSnake port already has a cable: a second one is refused, with the reason
+  const res = await request.post(`${API_BASE}/api/v1${graph}/connect-stagebox`, {
+    headers,
+    data: { stagebox_id: two.id },
+  });
+  expect(res.status()).toBe(422);
+  const body = await res.json();
+  expect(body.detail.issues.length).toBeGreaterThan(0);
+  // ...and the same through the UI: the toast carries the server's reason
+  await openConsole(page, jobId);
+  await page.getByTestId('console-tab-patch').click();
+  const row = page.getByTestId('console-unconnected-stageboxes').locator('div.row').filter({ hasText: 'Box two' });
+  await row.getByTestId('console-connect-stagebox').click();
+  await expect(page.locator('.q-notification')).toContainText(/port|cable|already/i);
+});

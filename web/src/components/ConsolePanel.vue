@@ -958,6 +958,11 @@
               </div>
             </q-card-section>
           </q-card>
+          <!-- The resolved dSnake chain(s): each box's slice of the dSnake stream, warnings, cables. -->
+          <DsnakeChains
+            :job-id="jobId"
+            @changed="load"
+          />
           <div class="row items-center q-gutter-sm q-mb-sm">
             <q-btn-toggle
               v-model="patchMode"
@@ -2693,6 +2698,7 @@ import StripPicker from "@/components/StripPicker.vue";
 import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import ChainDialog from "@/components/ChainDialog.vue";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
+import DsnakeChains from "@/components/DsnakeChains.vue";
 import { useGraphStore } from "@/stores/graph";
 import LinkPanel from "@/components/LinkPanel.vue";
 import MicPlanPanel from "@/components/MicPlanPanel.vue";

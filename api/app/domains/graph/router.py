@@ -11,7 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.versioning import run_versioned_delete, run_versioned_write
-from app.domains.audio import base_file_store, wwb_store
+from app.domains.audio import base_file_store, dsnake, wwb_store
+from app.domains.audio import service as audio_service
 from app.domains.audio.console import (
     is_mixer_device,
     is_stagebox,
@@ -429,6 +430,104 @@ async def delete_device(
     )
 
 
+async def _dsnake_limits(
+    db: AsyncSession, job_id: UUID, devices: list[GraphDevice]
+) -> dict[str, tuple[int, int, str]]:
+    """Each console's dSnake input/output limit: its own profile's, else the A&H default 40/20.
+
+    A console is tied to its channel list by ``attributes.sound_list_id``; that list's stored mixer
+    profile carries ``expansion_ports`` (see ``audio/console.py``).
+    """
+    from app.domains.audio import console_service
+
+    mixers = [d for d in devices if dsnake.is_mixer(d)]
+    if not mixers:
+        return {}
+    rows = {str(r.id): r for r in await audio_service.list_channel_lists(db, job_id)}
+    limits: dict[str, tuple[int, int, str]] = {}
+    for mixer in mixers:
+        row = rows.get(str((mixer.attributes or {}).get("sound_list_id") or ""))
+        profile = console_service.profile_of(row) if row is not None else None
+        limits[str(mixer.id)] = dsnake.limits_for(profile.expansion_ports if profile else None)
+    return limits
+
+
+@router.get("/dsnake")
+async def get_dsnake(job_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """The job's dSnake chains with each box's slice of the stream, and every problem found.
+
+    ``chains``: per console dSnake port, the boxes in chain order with ``in_range`` / ``out_range``
+    (1-based dSnake channels) and the personal monitors on it. ``issues``: ``error`` (invalid
+    topology) and ``warning`` (capacity, cable length) entries. ``limits`` says which limit each
+    console was checked against and where it came from. Read-only; the UI re-reads it on graph
+    events.
+    """
+    await _require_job(db, job_id)
+    devices = await _all_devices(db, job_id)
+    edges = await _all_edges(db, job_id)
+    limits = await _dsnake_limits(db, job_id, devices)
+    chains = dsnake.resolve_chains(devices, edges)
+    return {
+        "chains": [c.as_dict() for c in chains],
+        "issues": [i.as_dict() for i in dsnake.validate(devices, edges, limits)],
+        "limits": {
+            device_id: {"max_in": lim[0], "max_out": lim[1], "source": lim[2]}
+            for device_id, lim in limits.items()
+        },
+        "cable_warn_m": dsnake.CABLE_WARN_METERS,
+    }
+
+
+def _check_cable_length(attributes: dict | None) -> None:
+    """A typed cable length must be a number of metres (or null to clear it): 422 otherwise."""
+    if not attributes or attributes.get("length_m") is None:
+        return
+    raw = attributes["length_m"]
+    if (
+        isinstance(raw, bool)
+        or not isinstance(raw, (int, float))
+        or not 0 <= raw <= dsnake.CABLE_MAX_METERS
+    ):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"length_m must be a number of metres between 0 and {dsnake.CABLE_MAX_METERS:g}",
+        )
+
+
+def _block_on_dsnake_errors(
+    devices: list[GraphDevice],
+    existing: list[ConnectionEdge],
+    candidate: dict,
+    limits: dict[str, tuple[int, int, str]],
+) -> None:
+    """Refuse a cable that would break the dSnake topology (warnings never block).
+
+    "Connect anyway" does not override these: a loop, a second cable on a point-to-point port, a
+    switch in the path or an impossible role pairing is not a judgement call.
+    """
+    errors = [
+        i
+        for i in dsnake.new_edge_issues(devices, [_as_dict(e) for e in existing], candidate, limits)
+        if i.severity == "error"
+    ]
+    if errors:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": "invalid_connection",
+                "issues": [
+                    {
+                        "code": i.code,
+                        "message": i.message,
+                        "edge_id": i.edge_id,
+                        "device_id": i.device_id,
+                    }
+                    for i in errors
+                ],
+            },
+        )
+
+
 @router.post("/edges", response_model=schemas.ConnectionEdgeRead, status_code=201)
 async def create_edge(
     job_id: UUID,
@@ -469,6 +568,14 @@ async def create_edge(
                 "code": "invalid_connection",
                 "issues": [schemas.IssueRead(**vars(i)).model_dump() for i in issues],
             },
+        )
+    if payload.signal in ("data", "audio"):
+        devices = await _all_devices(db, job_id)
+        _block_on_dsnake_errors(
+            devices,
+            existing,
+            {**payload.model_dump(mode="json"), "attributes": payload.attributes},
+            await _dsnake_limits(db, job_id, devices),
         )
     edge = ConnectionEdge(job_id=job_id, **payload.model_dump())
     if link_attrs:
@@ -744,6 +851,12 @@ async def connect_stagebox(
                 "issues": [schemas.IssueRead(**vars(i)).model_dump() for i in blocking],
             },
         )
+    _block_on_dsnake_errors(
+        devices,
+        existing,
+        {**edge_dict, "src_device_id": str(stagebox.id), "dst_device_id": str(target.id)},
+        await _dsnake_limits(db, job_id, devices),
+    )
     edge = ConnectionEdge(job_id=job_id, **edge_dict)
     db.add(edge)
     await db.commit()
@@ -762,6 +875,7 @@ async def update_edge(
 ) -> ConnectionEdge:
     edge = await _edge(db, job_id, edge_id)
     data = payload.model_dump(exclude={"expected_revision"}, exclude_unset=True)
+    _check_cable_length(data.get("attributes"))
 
     async def apply() -> ConnectionEdge:
         protect = mirror.edge_needs_protection(edge, data)
