@@ -2592,6 +2592,17 @@ export default {
   presets: {
     title: "Personpresets",
     hint: "EQ och kompressor som följer sångaren: när en person tar en mik hämtas deras inställningar upp på den, och miken går tillbaka till sin baslinje när personen lämnar den. Link gör detta på mixerbordet själv under showen.",
+    edit: "Redigera",
+    editor: {
+      title: "Redigera {name}",
+      rounding: "Mixerbordet avrundar attack, hold, release, Q och frekvens till sina egna steg, så ett värde kan läsas tillbaka något annorlunda.",
+      undescribed: "Mixerbordets intervall är inte kända än, så värdena kontrolleras inte mot dem. Läs in dem från mixerbordet för rätt gränser.",
+      describe: "Läs intervall från mixerbordet",
+      save: "Spara ändringar",
+      saved: "Presetet sparat. Link har de nya inställningarna.",
+      band: "Band {n}",
+      section: { eq: "EQ", dyn: "Kompressor", gate: "Gate" },
+    },
     needsLive: "Personpresets kräver att 'Visa vem som använder varje mik live' är på ovan: så vet Link vem som står på vilken mik.",
     enabled: "Använd personpresets under showen",
     enabledHint: "Av som standard. Prova först på en oanvänd kanal. En mik utan baslinje rörs aldrig.",

@@ -151,9 +151,21 @@
               flat
               dense
               round
+              color="primary"
+              icon="edit"
+              class="q-ml-sm"
+              :aria-label="t('presets.edit')"
+              data-testid="presets-edit-common"
+              @click="openEditor('common', '', t('presets.common'))"
+            />
+            <q-btn
+              v-if="common"
+              flat
+              dense
+              round
               color="negative"
               icon="delete"
-              class="q-ml-sm"
+              class="q-ml-xs"
               :aria-label="t('presets.remove')"
               :disable="busy"
               data-testid="presets-delete-common"
@@ -249,6 +261,17 @@
               flat
               dense
               round
+              color="primary"
+              icon="edit"
+              :aria-label="t('presets.edit')"
+              :data-testid="`presets-edit-mic-${mic.number}`"
+              @click="openEditor('baseline', mic.id, mic.label)"
+            />
+            <q-btn
+              v-if="mic.own"
+              flat
+              dense
+              round
               color="negative"
               icon="delete"
               :aria-label="t('presets.remove')"
@@ -335,6 +358,17 @@
               flat
               dense
               round
+              color="primary"
+              icon="edit"
+              :aria-label="t('presets.edit')"
+              :data-testid="`presets-edit-person-${person.key}`"
+              @click="openEditor('person', person.key, person.display)"
+            />
+            <q-btn
+              v-if="stored[person.key]"
+              flat
+              dense
+              round
               color="negative"
               icon="delete"
               :aria-label="t('presets.remove')"
@@ -352,6 +386,17 @@
     >
       {{ t('presets.noPeople') }}
     </div>
+
+    <PresetEditorDialog
+      v-model="editor.open"
+      :job-id="jobId"
+      :list-id="listId"
+      :kind="editor.kind"
+      :key-name="editor.key"
+      :title="editor.title"
+      :reference-mic="referenceMic"
+      :can-describe="canCapture"
+    />
 
     <!-- What just happened -->
     <div
@@ -416,6 +461,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
+import PresetEditorDialog from '@/components/PresetEditorDialog.vue';
 
 const props = defineProps({
   jobId: { type: String, required: true },
@@ -503,6 +549,12 @@ watch(
   seed,
   { immediate: true },
 );
+
+// The preset editor (a person's preset, the common baseline or a mic's own baseline).
+const editor = reactive({ open: false, kind: 'person', key: '', title: '' });
+function openEditor(kind, key, title) {
+  Object.assign(editor, { open: true, kind, key, title });
+}
 
 function toggleScope(bit, on) {
   scopeMask.value = on ? scopeMask.value | bit : scopeMask.value & ~bit;

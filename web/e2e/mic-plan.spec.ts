@@ -59,6 +59,7 @@ class FakeLink {
   }> = [];
   captures: Array<{ kind: string; key: string; channel_number: number; scope: number }> = [];
   captureError = '';
+  describes: Array<{ channel_number: number; scope: number }> = [];
   // Every per-song live-name table Stagewire pushed (Link caches these and applies them itself).
   lives: Array<{ list_id: string; enabled: boolean; songs: Record<string, Array<{ channel_number: number; name: string }>> }> = [];
 
@@ -148,6 +149,25 @@ class FakeLink {
       this.lives.push(p);
     } else if (message.type === 'ontime.presets') {
       this.presetTables.push(p);
+    } else if (message.type === 'preset.describe') {
+      this.describes.push(p);
+      this.send('preset.described', {
+        request_id: p.request_id,
+        job_id: p.job_id,
+        list_id: p.list_id,
+        ok: true,
+        sections: {
+          gate: {
+            thr: { title: 'Threshold', type: 'float', unit: ' dB', min: -72, max: 18, delta: 0.1 },
+            hold: { title: 'Hold', type: 'float', unit: ' ms', min: 0, max: 2000, delta: 1 },
+          },
+          dyn: {
+            thr: { title: 'Threshold', type: 'float', unit: ' dB', min: -60, max: 0, delta: 0.1 },
+            ratio: { title: 'Ratio', type: 'float', unit: '', min: 1, max: 20, delta: 0.1 },
+          },
+          eq: { 'bands.1.gain': { title: 'Gain', type: 'float', unit: ' dB', min: -15, max: 15, delta: 0.5 } },
+        },
+      });
     } else if (message.type === 'preset.capture') {
       this.captures.push(p);
       // Like Link: read the channel from the console (here: a made-up blob) and answer. The marker
@@ -161,7 +181,21 @@ class FakeLink {
           : {
               ok: true,
               blob: {
-                data: { eq: { generic: { marker: `SECRET-E2E-${p.kind}-${p.channel_number}` } } },
+                data: {
+                  // a string marker proves the blob never reaches the browser; the scalars are
+                  // what the preset editor can change
+                  eq: {
+                    generic: {
+                      marker: `SECRET-E2E-${p.kind}-${p.channel_number}`,
+                      on: true,
+                      'bands.1.gain': 0.0,
+                      'bands.1.freq': 250.0,
+                    },
+                  },
+                  dyn: { generic: { thr: -23.0, ratio: 1.0, on: false, 'filter.on': true } },
+                  gate: { generic: { thr: -30.0, hold: 10.0 } },
+                  eqMisc: { generic: { 'preamp.filter.0.on': false } },
+                },
                 scope: p.scope,
                 channel: { offset: p.channel_number - 1, type: 0 },
               },
@@ -1180,6 +1214,93 @@ test('person presets work on a phone without sideways scrolling', async ({ page,
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
     expect(overflow).toBeLessThanOrEqual(1);
+  } finally {
+    link.close();
+  }
+});
+
+
+test('a captured preset is edited in a dialog built from the console ranges, and Link gets the change', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await page.getByTestId('presets-capture-person-anna').click();
+    await expect(page.getByTestId('presets-person-anna')).toContainText('Captured from Mic');
+    await page.getByTestId('presets-edit-person-anna').click();
+    const editor = page.getByTestId('preset-editor');
+    await expect(editor).toBeVisible();
+    // The three groups, with the captured values; the high-pass filter and sidechain are not offered.
+    await expect(page.getByTestId('preset-editor-eq')).toBeVisible();
+    await expect(page.getByTestId('preset-editor-dyn')).toBeVisible();
+    await expect(page.getByTestId('preset-editor-gate')).toBeVisible();
+    await expect(page.getByTestId('preset-param-gate-thr')).toHaveValue('-30');
+    await expect(page.getByTestId('preset-param-dyn-filter.on')).toHaveCount(0);
+    await expect(editor).not.toContainText('preamp');
+    await expect(editor).not.toContainText('SECRET-E2E');
+
+    // Ranges come from the console through Link, read on request.
+    await expect(page.getByTestId('preset-editor-undescribed')).toBeVisible();
+    await page.getByTestId('preset-editor-describe').click();
+    await expect.poll(() => link.describes.length).toBeGreaterThan(0);
+    await expect(page.getByTestId('preset-editor-undescribed')).toHaveCount(0, { timeout: 8000 });
+    await expect(editor).toContainText('-72 … 18');
+
+    // Change a gate value and switch the compressor on.
+    await page.getByTestId('preset-param-gate-thr').fill('-35');
+    await page.getByTestId('preset-param-dyn-on').click();
+    await page.getByTestId('preset-editor-save').click();
+    await expect.poll(() => {
+      const anna = link.presetTables.at(-1)?.people.anna as { data: Record<string, { generic: Record<string, unknown> }> } | undefined;
+      return anna?.data.gate.generic.thr;
+    }).toBe(-35);
+    const sent = link.presetTables.at(-1)!.people.anna as { data: Record<string, { generic: Record<string, unknown> }> };
+    expect(sent.data.dyn.generic.on).toBe(true);
+    expect(sent.data.gate.generic.hold).toBe(10); // everything else is untouched
+    expect(sent.data.eqMisc.generic['preamp.filter.0.on']).toBe(false);
+  } finally {
+    link.close();
+  }
+});
+
+test('an edit outside the console range is refused with the limits, and nothing changes', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await page.getByTestId('presets-capture-person-anna').click();
+    await expect(page.getByTestId('presets-person-anna')).toContainText('Captured from Mic');
+    await page.getByTestId('presets-edit-person-anna').click();
+    await page.getByTestId('preset-editor-describe').click();
+    await expect(page.getByTestId('preset-editor-undescribed')).toHaveCount(0, { timeout: 8000 });
+    await page.getByTestId('preset-param-gate-thr').fill('40');
+    await page.getByTestId('preset-editor-save').click();
+    await expect(page.getByTestId('preset-editor-error')).toContainText('between -72');
+    const anna = link.presetTables.at(-1)?.people.anna as { data: { gate: { generic: { thr: number } } } };
+    expect(anna.data.gate.generic.thr).toBe(-30);
+  } finally {
+    link.close();
+  }
+});
+
+test('the common baseline can be edited and the editor fits a phone', async ({ page, request }) => {
+  const { link } = await presetsSetup(page, request);
+  try {
+    await page.getByTestId('presets-capture-common').click();
+    await expect(page.getByTestId('presets-common-status')).toContainText('Captured from');
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.getByTestId('presets-edit-common').click();
+    await expect(page.getByTestId('preset-editor')).toBeVisible();
+    const box = await page.getByTestId('preset-editor').boundingBox();
+    expect(box!.width).toBeLessThanOrEqual(391); // maximised: no sideways scrolling
+    await page.getByTestId('preset-param-dyn-ratio').fill('3');
+    await page.getByTestId('preset-editor-save').click();
+    await expect.poll(() => {
+      const common = link.presetTables.at(-1)?.common?.blob as { data: { dyn: { generic: { ratio: number } } } } | undefined;
+      return common?.data.dyn.generic.ratio;
+    }).toBe(3);
   } finally {
     link.close();
   }

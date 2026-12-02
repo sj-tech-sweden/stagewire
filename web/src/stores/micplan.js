@@ -112,6 +112,23 @@ export const useMicPlanStore = defineStore('micplan', {
             : `/presets/people/${encodeURIComponent(key)}`;
       return this._mutate(jobId, listId, () => api.delete(`${this._path(jobId, listId)}${path}`));
     },
+    // The preset editor. Values are the editable scalars only (never the whole console blob) and
+    // definitions are the console's own ranges/units, read through Link and cached on the server.
+    loadPresetValues(jobId, listId, kind, key) {
+      return this._run(jobId, listId, () =>
+        api.get(`${this._path(jobId, listId)}/presets/values`, { params: { kind, key } }),
+      );
+    },
+    savePresetValues(jobId, listId, kind, key, values) {
+      return this._run(jobId, listId, () =>
+        api.put(`${this._path(jobId, listId)}/presets/values`, { kind, key, values }),
+      );
+    },
+    describePresets(jobId, listId, channelId) {
+      return this._mutate(jobId, listId, () =>
+        api.post(`${this._path(jobId, listId)}/presets/describe`, { channel_id: channelId }),
+      );
+    },
     retryWrite(jobId, listId) {
       return this._mutate(jobId, listId, () =>
         api.post(`${this._path(jobId, listId)}/retry-write`),

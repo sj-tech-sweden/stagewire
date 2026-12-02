@@ -2586,6 +2586,17 @@ export default {
   presets: {
     title: "Person presets",
     hint: "EQ and compressor that follow the singer: when a person takes a mic, their settings are recalled on it, and the mic goes back to its baseline when they leave. Link does this on the console by itself during the show.",
+    edit: "Edit",
+    editor: {
+      title: "Edit {name}",
+      rounding: "The console rounds attack, hold, release, Q and frequency to its own steps, so a value may read back slightly different.",
+      undescribed: "The console's ranges are not known yet, so values are not checked against them. Read them from the console to get the right limits.",
+      describe: "Read ranges from the console",
+      save: "Save changes",
+      saved: "Preset saved. Link has the new settings.",
+      band: "Band {n}",
+      section: { eq: "EQ", dyn: "Compressor", gate: "Gate" },
+    },
     needsLive: "Person presets need 'Show who is on each mic live' to be switched on above: that is how Link knows who is on which mic.",
     enabled: "Apply person presets during the show",
     enabledHint: "Off by default. Try it on an unused channel first. A mic without a baseline is never touched.",
