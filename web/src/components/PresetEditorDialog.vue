@@ -28,6 +28,8 @@
         v-model="tab"
         dense
         align="left"
+        outside-arrows
+        mobile-arrows
         class="text-grey-7"
         active-color="primary"
         indicator-color="primary"
@@ -236,6 +238,236 @@
               </div>
             </div>
           </q-tab-panel>
+
+          <!-- Preamp: gain, pad and phantom power -->
+          <q-tab-panel
+            v-if="has('headamp')"
+            name="headamp"
+            class="q-pa-none"
+            data-testid="preset-editor-headamp"
+          >
+            <q-banner
+              dense
+              rounded
+              class="bg-warning text-dark q-mb-sm"
+            >
+              {{ t('presets.editor.warn.headamp') }}
+            </q-banner>
+            <div class="row items-start q-gutter-md">
+              <RotaryKnob
+                v-for="key in present('headamp', ['gain'])"
+                :key="key"
+                :model-value="val('headamp', key)"
+                v-bind="knobProps('headamp', key)"
+                :label="paramLabel('headamp', key)"
+                :testid="`preset-knob-headamp-${key}`"
+                @update:model-value="(v) => setValue('headamp', key, v)"
+              />
+              <div class="column">
+                <q-toggle
+                  v-for="key in ['pad', '+48v'].filter((k) => isBool('headamp', k))"
+                  :key="key"
+                  :model-value="val('headamp', key)"
+                  :label="paramLabel('headamp', key)"
+                  :color="key === '+48v' ? 'negative' : 'primary'"
+                  :data-testid="`preset-param-headamp-${key}`"
+                  @update:model-value="(v) => setValue('headamp', key, v)"
+                />
+              </div>
+            </div>
+          </q-tab-panel>
+
+          <!-- Main: the channel's level, pan and assignment -->
+          <q-tab-panel
+            v-if="has('main')"
+            name="main"
+            class="q-pa-none"
+            data-testid="preset-editor-main"
+          >
+            <q-banner
+              dense
+              rounded
+              class="bg-warning text-dark q-mb-sm"
+            >
+              {{ t('presets.editor.warn.main') }}
+            </q-banner>
+            <div class="row items-start q-gutter-md">
+              <RotaryKnob
+                v-for="key in present('main', ['mix.lvl', 'mix.pan'])"
+                :key="key"
+                :model-value="val('main', key)"
+                v-bind="knobProps('main', key)"
+                :label="paramLabel('main', key)"
+                :testid="`preset-knob-main-${key}`"
+                @update:model-value="(v) => setValue('main', key, v)"
+              />
+              <div class="column">
+                <q-toggle
+                  v-for="key in ['mix.stOn', 'mix.rawOn'].filter((k) => isBool('main', k))"
+                  :key="key"
+                  :model-value="val('main', key)"
+                  :label="paramLabel('main', key)"
+                  :data-testid="`preset-param-main-${key}`"
+                  @update:model-value="(v) => setValue('main', key, v)"
+                />
+              </div>
+            </div>
+          </q-tab-panel>
+
+          <!-- Sends: one row per destination, with only the controls that destination has -->
+          <q-tab-panel
+            v-if="has('sends')"
+            name="sends"
+            class="q-pa-none"
+            data-testid="preset-editor-sends"
+          >
+            <div class="text-caption text-grey-7 q-mb-xs">
+              {{ t('presets.editor.sendsHint') }}
+            </div>
+            <div
+              v-for="row in sendRows"
+              :key="row.dest"
+              class="send-row"
+              :data-testid="`preset-send-${row.dest}`"
+            >
+              <div class="send-name">
+                {{ t('presets.editor.send', { n: row.slot }) }}
+                <span class="text-grey-6 text-caption">{{ row.dest.replace('_', '·') }}</span>
+              </div>
+              <q-toggle
+                v-if="row.on"
+                :model-value="val('sends', row.on)"
+                dense
+                :data-testid="`preset-param-sends-${row.on}`"
+                @update:model-value="(v) => setValue('sends', row.on, v)"
+              />
+              <q-slider
+                v-if="row.lvl"
+                :model-value="val('sends', row.lvl)"
+                :min="limits('sends', row.lvl).min ?? -90"
+                :max="limits('sends', row.lvl).max ?? 10"
+                :step="0"
+                color="primary"
+                class="send-level"
+                :data-testid="`preset-slider-sends-${row.lvl}`"
+                @update:model-value="(v) => setValue('sends', row.lvl, v)"
+              />
+              <q-input
+                v-if="row.lvl"
+                :model-value="val('sends', row.lvl)"
+                type="number"
+                outlined
+                dense
+                suffix="dB"
+                class="send-num"
+                :data-testid="`preset-param-sends-${row.lvl}`"
+                @update:model-value="(v) => setValue('sends', row.lvl, v, true)"
+                @blur="commitTyped('sends', row.lvl)"
+              />
+              <q-input
+                v-if="row.pan"
+                :model-value="val('sends', row.pan)"
+                type="number"
+                outlined
+                dense
+                :label="t('presets.editor.param.pan')"
+                class="send-num"
+                :data-testid="`preset-param-sends-${row.pan}`"
+                @update:model-value="(v) => setValue('sends', row.pan, v, true)"
+                @blur="commitTyped('sends', row.pan)"
+              />
+              <q-btn-toggle
+                v-if="row.tap && [4, 5].includes(val('sends', row.tap))"
+                :model-value="val('sends', row.tap)"
+                dense
+                no-caps
+                toggle-color="primary"
+                :options="[{ label: t('presets.editor.pre'), value: 4 }, { label: t('presets.editor.post'), value: 5 }]"
+                :data-testid="`preset-param-sends-${row.tap}`"
+                @update:model-value="(v) => setValue('sends', row.tap, v)"
+              />
+            </div>
+          </q-tab-panel>
+
+          <!-- Delay -->
+          <q-tab-panel
+            v-if="has('delay')"
+            name="delay"
+            class="q-pa-none"
+            data-testid="preset-editor-delay"
+          >
+            <div class="row items-start q-gutter-md">
+              <RotaryKnob
+                v-for="key in present('delay', ['delay.time'])"
+                :key="key"
+                :model-value="val('delay', key)"
+                v-bind="knobProps('delay', key)"
+                :label="paramLabel('delay', key)"
+                :testid="`preset-knob-delay-${key}`"
+                @update:model-value="(v) => setValue('delay', key, v)"
+              />
+              <q-toggle
+                v-if="isBool('delay', 'delay.on')"
+                :model-value="val('delay', 'delay.on')"
+                :label="paramLabel('delay', 'delay.on')"
+                data-testid="preset-param-delay-delay.on"
+                @update:model-value="(v) => setValue('delay', 'delay.on', v)"
+              />
+            </div>
+          </q-tab-panel>
+
+          <!-- Config: polarity, trim, mute groups and DCAs -->
+          <q-tab-panel
+            v-if="has('cfg')"
+            name="cfg"
+            class="q-pa-none"
+            data-testid="preset-editor-cfg"
+          >
+            <div class="row items-start q-gutter-md q-mb-sm">
+              <RotaryKnob
+                v-for="key in present('cfg', ['preamp.trim'])"
+                :key="key"
+                :model-value="val('cfg', key)"
+                v-bind="knobProps('cfg', key)"
+                :label="paramLabel('cfg', key)"
+                :testid="`preset-knob-cfg-${key}`"
+                @update:model-value="(v) => setValue('cfg', key, v)"
+              />
+              <q-toggle
+                v-if="isBool('cfg', 'preamp.inv')"
+                :model-value="val('cfg', 'preamp.inv')"
+                :label="paramLabel('cfg', 'preamp.inv')"
+                data-testid="preset-param-cfg-preamp.inv"
+                @update:model-value="(v) => setValue('cfg', 'preamp.inv', v)"
+              />
+            </div>
+            <div
+              v-for="group in groupRows"
+              :key="group.prefix"
+              class="q-mb-sm"
+            >
+              <div class="text-caption text-grey-7">
+                {{ t(`presets.editor.${group.id}`) }}
+              </div>
+              <div class="row q-gutter-xs">
+                <q-btn
+                  v-for="item in group.items"
+                  :key="item.key"
+                  dense
+                  no-caps
+                  size="sm"
+                  :unelevated="!!val('cfg', item.key)"
+                  :outline="!val('cfg', item.key)"
+                  :color="val('cfg', item.key) ? 'primary' : 'grey-7'"
+                  :label="String(item.n)"
+                  class="group-chip"
+                  :aria-pressed="val('cfg', item.key) ? 'true' : 'false'"
+                  :data-testid="`preset-param-cfg-${item.key}`"
+                  @click="setValue('cfg', item.key, !val('cfg', item.key))"
+                />
+              </div>
+            </div>
+          </q-tab-panel>
         </q-tab-panels>
 
         <!-- Exact values: for typing a number, and the only controls a screen reader needs -->
@@ -243,10 +475,81 @@
           v-if="loaded"
           class="q-mt-md"
         >
-          <div class="text-caption text-grey-7 q-mb-xs">
+          <div
+            v-if="!['sends', 'cfg'].includes(tab)"
+            class="text-caption text-grey-7 q-mb-xs"
+          >
             {{ t('presets.editor.exact') }}
           </div>
-          <div class="row q-col-gutter-xs">
+          <!-- EQ: one column per band, one row per parameter, so Freq / Gain / Q line up -->
+          <div
+            v-if="tab === 'eq' && bandRows.length"
+            class="band-grid"
+            :style="{ '--bands': bandColumns.length }"
+            data-testid="preset-exact-bands"
+          >
+            <div class="band-head" />
+            <div
+              v-for="b in bandColumns"
+              :key="`h${b.index}`"
+              :class="['band-head', `eq-band-${b.index % 4}`, { 'is-selected': b.index === selectedBand }]"
+              @click="selectedBand = b.index"
+            >
+              {{ t('presets.editor.band', { n: b.index + 1 }) }}
+            </div>
+            <template
+              v-for="row in bandRows"
+              :key="row.param"
+            >
+              <div class="band-row-label">
+                {{ row.label }}<span
+                  v-if="row.unit"
+                  class="text-grey-6"
+                > ({{ row.unit }})</span>
+              </div>
+              <q-input
+                v-for="b in bandColumns"
+                :key="`${row.param}${b.index}`"
+                :model-value="val('eq', `bands.${b.index}.${row.param}`)"
+                type="number"
+                outlined
+                dense
+                :min="limits('eq', `bands.${b.index}.${row.param}`).min"
+                :max="limits('eq', `bands.${b.index}.${row.param}`).max"
+                :step="limits('eq', `bands.${b.index}.${row.param}`).delta"
+                :data-testid="`preset-param-eq-bands.${b.index}.${row.param}`"
+                @update:model-value="(v) => setValue('eq', `bands.${b.index}.${row.param}`, v, true)"
+                @blur="commitTyped('eq', `bands.${b.index}.${row.param}`)"
+                @focus="selectedBand = b.index"
+              />
+            </template>
+          </div>
+          <div
+            v-if="tab === 'eq'"
+            class="row q-col-gutter-xs q-mt-sm"
+          >
+            <div
+              v-for="param in generalExact"
+              :key="param.key"
+              class="col-6 col-sm-3"
+            >
+              <q-input
+                :model-value="val('eq', param.key)"
+                type="number"
+                outlined
+                dense
+                :label="param.label"
+                :suffix="param.unit"
+                :data-testid="`preset-param-eq-${param.key}`"
+                @update:model-value="(v) => setValue('eq', param.key, v, true)"
+                @blur="commitTyped('eq', param.key)"
+              />
+            </div>
+          </div>
+          <div
+            v-else-if="!['sends', 'cfg'].includes(tab)"
+            class="row q-col-gutter-xs"
+          >
             <div
               v-for="param in exactParams"
               :key="param.key"
@@ -339,7 +642,7 @@ const plan = computed(() => store.plans[props.listId] || null);
 
 // The sections the editor offers. The high-pass filter and the sidechain / parallel settings are left
 // out on purpose (see docs/person-presets.md).
-const ALL_TABS = ['eq', 'dyn', 'gate'];
+const ALL_TABS = ['eq', 'dyn', 'gate', 'headamp', 'main', 'sends', 'delay', 'cfg'];
 const tabs = computed(() => ALL_TABS.filter((id) => has(id)));
 const has = (section) => !!original.value[section];
 const HIDDEN = /^(filter\.|parallel\.|processingType)/;
@@ -355,6 +658,10 @@ const FALLBACK = {
     gain: { min: -20, max: 20, delta: 0.5 },
     knee: { min: 0, max: 30 },
   },
+  headamp: { gain: { min: 5, max: 60, delta: 1 } },
+  delay: { 'delay.time': { min: 0, max: 85, delta: 0.1 } },
+  main: { 'mix.lvl': { min: -90, max: 10, delta: 0.1 }, 'mix.pan': { min: -37, max: 37, delta: 0.5 } },
+  cfg: { 'preamp.trim': { min: -20, max: 20, delta: 0.5 } },
   gate: {
     thr: { min: -72, max: 18, delta: 0.1 },
     range: { min: 0, max: 60, delta: 0.5 },
@@ -385,9 +692,23 @@ function knobProps(section, key) {
     log: prefersLog({ min, max }),
   };
 }
+// Settings whose raw names are dotted, symbols or clash across sections get a readable label.
+const ALIASES = {
+  'headamp.gain': 'preampGain',
+  'headamp.pad': 'pad',
+  'headamp.+48v': 'phantom',
+  'delay.delay.time': 'delayTime',
+  'delay.delay.on': 'on',
+  'main.mix.lvl': 'level',
+  'main.mix.pan': 'pan',
+  'main.mix.stOn': 'toMain',
+  'main.mix.rawOn': 'on',
+  'cfg.preamp.inv': 'polarity',
+  'cfg.preamp.trim': 'trim',
+};
 function paramLabel(section, key) {
   const base = key.replace(/^bands\.\d+\./, '');
-  const path = `presets.editor.param.${base}`;
+  const path = `presets.editor.param.${ALIASES[`${section}.${key}`] || base}`;
   return te(path) ? t(path) : limits(section, key).title || base;
 }
 
@@ -452,6 +773,59 @@ const curveLow = (section) => {
   // keep the threshold comfortably inside the graph, in 12 dB steps
   return Math.min(-60, Math.floor(((typeof thr === 'number' ? thr : -60) - 12) / 12) * 12);
 };
+
+// EQ exact values laid out by band: columns are bands, rows are Frequency / Gain / Q (and anything
+// else a band has, such as a type), so it is obvious which number is which.
+const BAND_ORDER = ['freq', 'gain', 'q', 'type'];
+const bandColumns = computed(() => bands.value);
+const bandRows = computed(() => {
+  const params = new Set();
+  for (const key of Object.keys(original.value.eq || {})) {
+    const m = /^bands\.\d+\.(.+)$/.exec(key);
+    if (m && typeof original.value.eq[key] === 'number') params.add(m[1]);
+  }
+  return BAND_ORDER.filter((p) => params.has(p)).map((param) => {
+    const l = limits('eq', `bands.${bands.value[0]?.index ?? 0}.${param}`);
+    return { param, label: paramLabel('eq', param), unit: (l.unit || '').trim() };
+  });
+});
+// EQ settings that are not per band (processing type and the like) stay as a short row below.
+const generalExact = computed(() =>
+  Object.keys(original.value.eq || {})
+    .filter((k) => !HIDDEN.test(k) && !/^bands\./.test(k) && typeof original.value.eq[k] === 'number')
+    .map((key) => ({ key, label: paramLabel('eq', key), unit: (limits('eq', key).unit || '').trim() })),
+);
+
+// Sends: one row per destination, built from the keys the blob really has (the stereo ones have a pan,
+// some only an on/off, one has no pre/post), in the console's order. The send's number is its position.
+const sendRows = computed(() => {
+  const dests = new Map();
+  for (const key of Object.keys(original.value.sends || {})) {
+    const m = /^mix\.sends\.(\d+)_(\d+)\.(.+)$/.exec(key);
+    if (!m) continue;
+    const id = `${m[1]}_${m[2]}`;
+    if (!dests.has(id)) dests.set(id, { dest: id, order: [Number(m[1]), Number(m[2])] });
+    dests.get(id)[m[3]] = key;
+  }
+  return [...dests.values()]
+    .sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1])
+    .map((row, i) => ({ ...row, slot: i + 1 }));
+});
+// Config: the 16 mute groups and 16 DCAs as numbered buttons.
+const groupRows = computed(() =>
+  [
+    { prefix: 'grp.mute', id: 'muteGroups' },
+    { prefix: 'grp.dca', id: 'dcas' },
+  ]
+    .map((g) => ({
+      ...g,
+      items: Object.keys(original.value.cfg || {})
+        .filter((k) => k.startsWith(`${g.prefix}.`))
+        .map((key) => ({ key, n: Number(key.split('.').at(-1)) + 1 }))
+        .sort((a, b) => a.n - b.n),
+    }))
+    .filter((g) => g.items.length),
+);
 
 // All numeric settings of the current tab, for typing exact numbers.
 const exactParams = computed(() =>
@@ -552,5 +926,62 @@ async function save() {
 .editor-card {
   width: 760px;
   max-width: 100vw;
+}
+/* One column per EQ band; the first column holds the row labels. */
+.band-grid {
+  display: grid;
+  grid-template-columns: minmax(70px, auto) repeat(var(--bands), minmax(0, 1fr));
+  gap: 4px 6px;
+  align-items: center;
+}
+.band-head {
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+.band-head.is-selected {
+  outline: 2px solid currentcolor;
+}
+.band-row-label {
+  font-size: 0.78rem;
+  opacity: 0.8;
+}
+.send-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+}
+.send-name {
+  width: 88px;
+  font-size: 0.85rem;
+}
+.send-level {
+  flex: 1 1 120px;
+  min-width: 100px;
+}
+.send-num {
+  width: 92px;
+}
+.group-chip {
+  min-width: 34px;
+}
+.eq-band-0 {
+  background: #e53935;
+}
+.eq-band-1 {
+  background: #fb8c00;
+}
+.eq-band-2 {
+  background: #43a047;
+}
+.eq-band-3 {
+  background: #1e88e5;
 }
 </style>

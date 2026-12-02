@@ -2258,3 +2258,69 @@ async def test_a_learned_report_over_the_socket_reaches_link_as_a_new_table(clie
                     table = message
                     break
     assert table is not None and table["payload"]["people"]["anna"] == TWEAKED
+
+
+# --- more editable sections ----------------------------------------------------------------
+
+WIDE_BLOB = {
+    "data": {
+        **EDIT_BLOB["data"],
+        "headamp": {"pad": False, "+48v": False, "gain": 5.0},
+        "cfg": {"generic": {"preamp.inv": False, "grp.mute.0": False, "grp.dca.3": True}},
+        "delay": {"generic": {"delay.time": 0.0, "delay.on": False}},
+        "main": {"generic": {"mix.lvl": -90.0, "mix.pan": 0.0, "mix.stOn": True}},
+        "sends": {
+            "generic": {
+                "mix.sends.2_0.lvl": -90.0,
+                "mix.sends.2_0.on": False,
+                "mix.sends.4_1.tap": 5,
+            }
+        },
+        "routing": {"mixer": {"cfg.in.0.sink.0.src": 43}},
+        "name": {"generic": {"name": "", "color": 2}},
+    },
+    "scope": 24,
+    "channel": {"offset": 0, "type": 0},
+}
+
+
+async def test_headamp_config_delay_main_and_sends_can_be_edited_but_routing_and_name_cannot(
+    client, sent
+):
+    job_id, list_id, ids, utility = await _presets_plan(client)
+    await _capture(client, job_id, list_id, kind="person", key="anna", channel_id=ids[0])
+    await _answer(utility, job_id, list_id, _requested(sent)["request_id"], blob=WIDE_BLOB)
+    url = _values(job_id, list_id)
+    body = (await client.get(url, params={"kind": "person", "key": "anna"})).json()
+    assert body["values"]["headamp"] == {
+        "pad": False,
+        "+48v": False,
+        "gain": 5.0,
+    }  # not under "generic"
+    assert body["values"]["sends"]["mix.sends.4_1.tap"] == 5
+    assert (
+        "routing" not in body["values"] and "name" not in body["values"]
+    )  # the patch is not edited
+    edit = {
+        "headamp": {"gain": 12.0, "pad": True},
+        "delay": {"delay.time": 3.5, "delay.on": True},
+        "main": {"mix.lvl": -10.0},
+        "cfg": {"grp.mute.0": True, "preamp.inv": True},
+        "sends": {"mix.sends.2_0.lvl": -20.0, "mix.sends.2_0.on": True},
+    }
+    res = await client.put(url, json={"kind": "person", "key": "anna", "values": edit})
+    assert res.status_code == 200, res.text
+    pushed = [p for k, p in sent if k == "ontime.presets"][-1]["people"]["anna"]["data"]
+    assert pushed["headamp"] == {"pad": True, "+48v": False, "gain": 12.0}  # +48V was not asked for
+    assert (
+        pushed["main"]["generic"]["mix.lvl"] == -10.0
+        and pushed["sends"]["generic"]["mix.sends.2_0.on"] is True
+    )
+    assert (
+        pushed["routing"] == WIDE_BLOB["data"]["routing"]
+        and pushed["name"] == WIDE_BLOB["data"]["name"]
+    )
+    # the patch and the name stay out of reach, and so does a key that is not there
+    for bad in ({"routing": {"mixer": 1}}, {"name": {"name": "x"}}, {"headamp": {"phantom": True}}):
+        refused = await client.put(url, json={"kind": "person", "key": "anna", "values": bad})
+        assert refused.status_code == 422, bad

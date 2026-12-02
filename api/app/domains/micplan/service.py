@@ -1085,8 +1085,28 @@ async def ingest_preset_report(
 
 
 # The only parts of a captured blob the editor may change, and only existing scalar leaves of them.
-EDITABLE_SECTIONS = ("eq", "dyn", "gate")
-MAX_EDITS = 200
+# Where each section's values live inside ``blob["data"]``. ``routing`` (the input's source socket,
+# i.e. the physical patch) and ``name`` are deliberately not editable.
+EDITABLE_LOCATIONS: dict[str, tuple[str, ...]] = {
+    "eq": ("eq", "generic"),
+    "dyn": ("dyn", "generic"),
+    "gate": ("gate", "generic"),
+    "headamp": ("headamp",),
+    "cfg": ("cfg", "generic"),
+    "delay": ("delay", "generic"),
+    "main": ("main", "generic"),
+    "sends": ("sends", "generic"),
+}
+EDITABLE_SECTIONS = tuple(EDITABLE_LOCATIONS)
+MAX_EDITS = 400  # a full set of sends alone is 72 values
+
+
+def _container(data: dict[str, Any], section: str) -> dict[str, Any] | None:
+    """The dict holding a section's values inside a blob's ``data`` (or ``None``)."""
+    node: Any = data
+    for step in EDITABLE_LOCATIONS[section]:
+        node = node.get(step) if isinstance(node, dict) else None
+    return node if isinstance(node, dict) else None
 
 
 def _find_entry(row: MicPlan, kind: str, key: str) -> tuple[dict[str, Any], str, str | None]:
@@ -1117,8 +1137,8 @@ def editable_values(row: MicPlan, kind: str, key: str) -> dict[str, Any]:
     data = (entry.get("blob") or {}).get("data") or {}
     values: dict[str, dict[str, Any]] = {}
     for section in EDITABLE_SECTIONS:
-        generic = (data.get(section) or {}).get("generic")
-        if isinstance(generic, dict):
+        generic = _container(data, section)
+        if generic is not None:
             values[section] = {
                 k: v for k, v in generic.items() if isinstance(v, bool) or _is_number(v)
             }
@@ -1152,8 +1172,8 @@ def apply_edits(
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, f"'{section}' cannot be edited"
             )
-        generic = ((blob.get("data") or {}).get(section) or {}).get("generic")
-        if not isinstance(generic, dict):
+        generic = _container(blob.get("data") or {}, section)
+        if generic is None:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, f"This preset has no '{section}' settings"
             )

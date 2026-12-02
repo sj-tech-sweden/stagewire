@@ -168,7 +168,33 @@ class FakeLink {
             thr: { title: 'Threshold', type: 'float', unit: ' dB', min: -60, max: 0, delta: 0.1 },
             ratio: { title: 'Ratio', type: 'float', unit: '', min: 1, max: 20, delta: 0.1 },
           },
-          eq: { 'bands.1.gain': { title: 'Gain', type: 'float', unit: ' dB', min: -15, max: 15, delta: 0.5 } },
+          eq: {
+            ...Object.fromEntries(
+              [0, 1, 2, 3].flatMap((n) => [
+                [`bands.${n}.gain`, { title: 'Gain', type: 'float', unit: ' dB', min: -15, max: 15, delta: 0.5 }],
+                [`bands.${n}.freq`, { title: 'Freq', type: 'float', unit: ' Hz', min: 20, max: 20000 }],
+                [`bands.${n}.q`, { title: 'Q', type: 'float', unit: '', min: 0.1, max: 10 }],
+              ]),
+            ),
+          },
+          headamp: {
+            gain: { title: 'dGain', type: 'float', unit: ' dB', min: 5, max: 60, delta: 1 },
+            pad: { type: 'boolean' },
+            '+48v': { type: 'boolean' },
+          },
+          delay: {
+            'delay.time': { title: 'Delay', type: 'float', unit: ' ms', min: 0, max: 85, delta: 0.1 },
+            'delay.on': { type: 'boolean' },
+          },
+          main: {
+            'mix.lvl': { title: 'Level', type: 'float', unit: ' dB', min: -90, max: 10, delta: 0.1 },
+            'mix.pan': { title: 'Pan', type: 'float', unit: '', min: -37, max: 37, delta: 0.5 },
+          },
+          sends: Object.fromEntries(
+            ['2_0', '2_5'].flatMap((d) => [
+              [`mix.sends.${d}.lvl`, { title: 'Level', type: 'float', unit: ' dB', min: -90, max: 10, delta: 0.1 }],
+            ]),
+          ),
         },
       });
     } else if (message.type === 'preset.capture') {
@@ -191,14 +217,34 @@ class FakeLink {
                     generic: {
                       marker: `SECRET-E2E-${p.kind}-${p.channel_number}`,
                       on: true,
-                      'bands.1.gain': 0.0,
-                      'bands.1.freq': 250.0,
-                      'bands.1.q': 1.0,
+                      ...Object.fromEntries(
+                        [0, 1, 2, 3].flatMap((n) => [
+                          [`bands.${n}.freq`, [60, 250, 1000, 4000][n]],
+                          [`bands.${n}.gain`, 0.0],
+                          [`bands.${n}.q`, 1.0],
+                        ]),
+                      ),
                     },
                   },
                   dyn: { generic: { thr: -23.0, ratio: 1.0, on: false, 'filter.on': true } },
                   gate: { generic: { thr: -30.0, hold: 10.0 } },
                   eqMisc: { generic: { 'preamp.filter.0.on': false } },
+                  // the other sections a list can include in its scope
+                  headamp: { pad: false, '+48v': false, gain: 20.0 },
+                  delay: { generic: { 'delay.time': 0.0, 'delay.on': false } },
+                  main: { generic: { 'mix.lvl': -90.0, 'mix.pan': 0.0, 'mix.stOn': true, 'mix.rawOn': true } },
+                  cfg: { generic: { 'preamp.inv': false, 'preamp.trim': 0.0, 'grp.mute.0': false, 'grp.mute.1': false, 'grp.dca.0': false } },
+                  // sends differ per destination: 2_0 has no pan, 2_5 is stereo, 5_0 is on/off only
+                  sends: {
+                    generic: {
+                      'mix.sends.2_0.on': false, 'mix.sends.2_0.lvl': -90.0, 'mix.sends.2_0.tap': 5,
+                      'mix.sends.2_5.on': true, 'mix.sends.2_5.lvl': -10.0, 'mix.sends.2_5.pan': 0.0, 'mix.sends.2_5.tap': 4,
+                      'mix.sends.5_0.on': false,
+                    },
+                  },
+                  // the patch and the name are never offered
+                  routing: { mixer: { 'cfg.in.0.sink.0.src': 43 } },
+                  name: { generic: { name: '', color: 2 } },
                 },
                 scope: p.scope,
                 channel: { offset: p.channel_number - 1, type: 0 },
@@ -1496,6 +1542,98 @@ test('learning from the show updates a person, can be undone, and never touches 
     await expect
       .poll(() => (link.presetTables.at(-1)?.people.anna as Blob).data.eq.generic['bands.1.gain'])
       .toBe(0);
+  } finally {
+    link.close();
+  }
+});
+
+// --- the editor's other sections and the EQ exact-values grid --------------------------------------
+
+test('the EQ exact values are laid out one column per band so Freq, Gain and Q line up', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await openEditorFor(page, link);
+    const grid = page.getByTestId('preset-exact-bands');
+    await expect(grid).toBeVisible();
+    // four bands -> four columns, each headed "Band n", with the three rows labelled once
+    for (const n of [1, 2, 3, 4]) await expect(grid).toContainText(`Band ${n}`);
+    for (const label of ['Frequency', 'Gain', 'Q']) await expect(grid).toContainText(label);
+    // the grid really is four columns of inputs: one input per band in each row
+    for (const param of ['freq', 'gain', 'q']) {
+      for (const n of [0, 1, 2, 3]) {
+        await expect(page.getByTestId(`preset-param-eq-bands.${n}.${param}`)).toBeVisible();
+      }
+    }
+    // editing band 3's gain in the grid moves its handle on the graph
+    const dot = page.getByTestId('eq-band-2');
+    const before = (await dot.boundingBox())!.y;
+    await page.getByTestId('preset-param-eq-bands.2.gain').fill('6');
+    await page.getByTestId('preset-param-eq-bands.2.gain').blur();
+    await expect.poll(async () => (await dot.boundingBox())!.y).toBeLessThan(before - 5);
+  } finally {
+    link.close();
+  }
+});
+
+test('headamp, main, sends, delay and config can be edited; routing and the name never appear', async ({
+  page,
+  request,
+}) => {
+  const { link } = await presetsSetup(page, request, { accept: true });
+  try {
+    await openEditorFor(page, link);
+    for (const id of ['headamp', 'main', 'sends', 'delay', 'cfg']) {
+      await expect(page.getByTestId(`preset-tab-${id}`)).toBeVisible();
+    }
+    // the patch and the name are not editable sections
+    await expect(page.getByTestId('preset-tab-routing')).toHaveCount(0);
+    await expect(page.getByTestId('preset-tab-name')).toHaveCount(0);
+
+    // Preamp: warned about phantom power; gain and pad are editable, +48V is shown but left alone
+    await page.getByTestId('preset-tab-headamp').click();
+    await expect(page.getByTestId('preset-editor-headamp')).toContainText('phantom power');
+    await page.getByTestId('preset-param-headamp-gain').fill('30');
+    await page.getByTestId('preset-param-headamp-pad').click();
+    await expect(page.getByTestId('preset-param-headamp-+48v')).toBeVisible();
+
+    // Delay
+    await page.getByTestId('preset-tab-delay').click();
+    await page.getByTestId('preset-param-delay-delay.time').fill('2.5');
+
+    // Sends: each destination shows only the controls it has
+    await page.getByTestId('preset-tab-sends').click();
+    await expect(page.getByTestId('preset-send-2_0')).toBeVisible();
+    await expect(page.getByTestId('preset-param-sends-mix.sends.2_0.pan')).toHaveCount(0); // no pan
+    await expect(page.getByTestId('preset-param-sends-mix.sends.2_5.pan')).toBeVisible(); // stereo
+    await expect(page.getByTestId('preset-send-5_0').locator('input[type=number]')).toHaveCount(0); // on/off only
+    await page.getByTestId('preset-param-sends-mix.sends.2_0.lvl').fill('-20');
+    await page.getByTestId('preset-param-sends-mix.sends.2_0.on').click();
+
+    // Config: mute groups are numbered buttons
+    await page.getByTestId('preset-tab-cfg').click();
+    const mute = page.getByTestId('preset-param-cfg-grp.mute.1');
+    await expect(mute).toHaveAttribute('aria-pressed', 'false');
+    await mute.click();
+    await expect(mute).toHaveAttribute('aria-pressed', 'true');
+
+    await page.getByTestId('preset-editor-save').click();
+    type Blob = { data: Record<string, any> };
+    await expect
+      .poll(() => (link.presetTables.at(-1)?.people.anna as Blob | undefined)?.data.headamp.gain)
+      .toBe(30);
+    const sent = link.presetTables.at(-1)!.people.anna as Blob;
+    expect(sent.data.headamp.pad).toBe(true);
+    expect(sent.data.headamp['+48v']).toBe(false); // phantom power was not touched
+    expect(sent.data.delay.generic['delay.time']).toBe(2.5);
+    expect(sent.data.sends.generic['mix.sends.2_0.lvl']).toBe(-20);
+    expect(sent.data.sends.generic['mix.sends.2_0.on']).toBe(true);
+    expect(sent.data.cfg.generic['grp.mute.1']).toBe(true);
+    // the patch and the name are exactly as captured
+    expect(sent.data.routing).toEqual({ mixer: { 'cfg.in.0.sink.0.src': 43 } });
+    expect(sent.data.name.generic.name).toBe('');
   } finally {
     link.close();
   }

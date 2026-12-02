@@ -158,10 +158,23 @@ Edit a captured preset (a person's, the common baseline, a mic's own) instead of
   Blob sections map to paths: `eq` -> `peq` (`bands.N.freq|gain|q|type`, `on`), `dyn` -> `dyn`,
   `gate` -> `gate`.
 
+**More sections (verified on the GLD, 2026-12-02):** besides `eq`, `dyn` and `gate` the editor offers
+`headamp` (preamp gain, pad, +48V), `main` (level, pan, assignment: the fader), `sends` (per destination:
+on, level, pan, pre/post; only the controls a destination has, 18 destinations here), `delay` and `cfg`
+(polarity, trim, 16 mute groups, 16 DCAs). All of them recalled correctly on a spare channel (preamp gain
+and pad, delay, main level and pan, polarity and mute group, send on/level/pan) and restored exactly.
+Where a section keeps its values differs (`headamp` has no `generic` level), so the API and Link share one
+table of locations. Descriptions are asked once per *kind* of setting (the 18 sends and 32 group switches
+share their ranges). **Left out on purpose:** `routing` (the input's source socket: the physical patch)
+and `name`. **Insert Routing and Insert (FX)** return nothing on this GLD, so there is nothing to edit;
+a console that has inserts would need its own look. A list only gets these tabs if its scope includes
+the parts (default is still EQ + Dyn). Phantom power and faders carry a warning in the editor, and the
+editor never changes +48V unless asked.
+
 **Design**
 
 - The blob stays opaque to Stagewire except for a **whitelist of editable sections** (`eq`, `dyn`,
-  `gate`): the server only ever changes an existing scalar leaf under `data.<section>.generic`, of
+  `gate`, `headamp`, `main`, `sends`, `delay`, `cfg`): the server only ever changes an existing scalar leaf under `data.<section>.generic`, of
   the same type (bool / number), inside the console's min/max when known. It cannot add or remove
   keys, so an edit cannot produce a blob the console would reject structurally.
 - **Descriptions come from the console through Link**: `preset.describe {request_id, list_id,

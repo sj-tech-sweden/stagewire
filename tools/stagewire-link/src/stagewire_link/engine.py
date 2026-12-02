@@ -16,7 +16,7 @@ from .config import Config
 from .console_names import fit_name
 from .live_names import effective_names, managed_channels
 from .ms_client import MixingStationClient
-from .presets import EDITABLE_PATHS, classify, describable, differences, plan_actions, retarget
+from .presets import classify, describable, differences, plan_actions, plan_definitions, retarget
 from .ontime_client import OntimeClient, OntimeClientError
 from .settings_ui import load_settings, save_settings
 from .state import load_state, save_state
@@ -745,19 +745,18 @@ class SyncEngine:
             ) as console:
                 blob = await console.create_channel_preset(number - 1, scope)
                 wanted = describable(blob.get("data") or {})
-                gate = asyncio.Semaphore(8)  # a few at a time: ~60 small GETs, not 60 at once
+                paths, assignments = plan_definitions(number - 1, wanted)
+                gate = asyncio.Semaphore(8)  # a few at a time, not all at once
 
-                async def one(section: str, key: str):
+                async def one(cache: str, path: str):
                     async with gate:
-                        path = f"ch.{number - 1}.{EDITABLE_PATHS[section]}.{key}"
-                        return section, key, await console.parameter_definition(path)
+                        return cache, await console.parameter_definition(path)
 
-                found = await asyncio.gather(
-                    *(one(section, key) for section, keys in wanted.items() for key in keys)
-                )
+                found = dict(await asyncio.gather(*(one(c, p) for c, p in paths.items())))
             sections: dict[str, dict] = {}
-            for section, key, spec in found:
-                if spec:  # a key the console does not describe is simply not editable
+            for section, key, cache in assignments:
+                spec = found.get(cache)
+                if spec:  # a setting the console does not describe is simply not editable
                     sections.setdefault(section, {})[key] = {
                         k: spec[k]
                         for k in ("title", "type", "unit", "min", "max", "delta")

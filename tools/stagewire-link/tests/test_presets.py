@@ -793,3 +793,78 @@ async def test_a_learned_preset_is_not_sent_again_each_time_another_is_learned(l
     tweak(console, index=1, value=7.0)
     await run_learn(engine, console)  # Bo learned and sent
     assert [m["key"] for m in learned(engine)] == ["anna", "bo"]  # not anna, anna, bo
+
+
+# --- more editable sections: headamp, config, sends, main, delay ----------------------------------
+
+from stagewire_link.presets import describable, plan_definitions, values_of  # noqa: E402
+
+FULL = {
+    "eq": {"generic": {"bands.1.gain": 0.0}},
+    "headamp": {"pad": False, "+48v": False, "gain": 5.0},
+    "cfg": {"generic": {"preamp.inv": False, "preamp.trim": 0.0, "grp.mute.0": False, "grp.mute.1": False, "grp.dca.3": True}},
+    "delay": {"generic": {"delay.time": 0.0, "delay.on": False}},
+    "main": {"generic": {"mix.lvl": -90.0, "mix.pan": 0.0, "mix.stOn": True, "mix.rawOn": True}},
+    "sends": {"generic": {"mix.sends.2_0.lvl": -90.0, "mix.sends.2_0.on": False, "mix.sends.4_1.lvl": -90.0, "mix.sends.4_1.tap": 5, "mix.sends.2_7.pan": 0.0, "mix.sends.6_0.lvl": -90.0}},
+    "routing": {"mixer": {"cfg.in.0.sink.0.src": 43}},
+    "name": {"generic": {"name": "", "color": 2}},
+}
+
+
+def test_the_values_of_each_section_are_found_where_they_live_and_routing_and_name_are_left_out():
+    assert values_of(FULL, "headamp") == {"pad": False, "+48v": False, "gain": 5.0}  # no "generic"
+    assert values_of(FULL, "delay")["delay.time"] == 0.0
+    assert values_of({}, "main") is None
+    found = describable(FULL)
+    assert set(found) == {"eq", "headamp", "cfg", "delay", "main", "sends"}
+    assert "routing" not in found and "name" not in found  # the patch and the name are never edited
+
+
+def test_definitions_are_asked_once_per_kind_of_setting_not_once_per_value():
+    paths, assignments = plan_definitions(34, describable(FULL))
+    # six sends and three group switches cost one request per kind, not one per value
+    assert sum(1 for c in paths if c.startswith("sends.")) == 4  # lvl, on, tap, pan
+    assert sum(1 for c in paths if c.startswith("grp.")) == 2  # mute, dca
+    assert paths["sends.lvl"] == "ch.34.mix.sends.0.lvl"
+    assert paths["grp.mute"] == "ch.34.grp.mute.0"
+    # the "+48v" setting is URL-encoded in its path, as the console expects
+    assert paths["headamp.+48v"] == "ch.34.headamp.%2B48v"
+    assert paths["delay.delay.time"] == "ch.34.delay.time"
+    assert paths["main.mix.lvl"] == "ch.34.mix.lvl"
+    assert paths["eq.bands.1.gain"] == "ch.34.peq.bands.1.gain"  # the EQ node is called peq
+    # every setting still gets its own assignment to a description
+    assert {(s, k) for s, k, _ in assignments} >= {("sends", "mix.sends.6_0.lvl"), ("cfg", "grp.dca.3")}
+
+
+class WideConsole(DescribingConsole):
+    DEFS = {
+        "ch.0.headamp.gain": {"title": "dGain", "type": "float", "unit": " dB", "min": 5.0, "max": 60.0, "delta": 1.09},
+        "ch.0.headamp.%2B48v": {"type": "boolean"},
+        "ch.0.delay.time": {"title": "Delay", "type": "float", "min": 0.0, "max": 85.0},
+        "ch.0.mix.lvl": {"title": "Level", "type": "float", "unit": " dB", "min": -90.0, "max": 10.0},
+        "ch.0.mix.sends.0.lvl": {"title": "Level", "type": "float", "unit": " dB", "min": -90.0, "max": 10.0},
+        "ch.0.grp.mute.0": {"type": "boolean"},
+    }
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.data[0] = copy.deepcopy(FULL)
+
+
+async def test_describe_covers_every_editable_section_with_few_requests(ps, monkeypatch):
+    engine, _ = ps
+    console = WideConsole()
+    monkeypatch.setattr("stagewire_link.engine.MixingStationClient", lambda *_a, **_k: console)
+    out = Out()
+    await engine._handle(
+        out,
+        {"type": "preset.describe", "payload": {"request_id": "d", "job_id": "j1", "list_id": "l1", "channel_number": 1, "scope": 0xFFFF}},
+    )
+    sections = out.sent[0]["payload"]["sections"]
+    assert out.sent[0]["payload"]["ok"] is True
+    assert sections["headamp"]["gain"]["max"] == 60.0 and sections["headamp"]["+48v"]["type"] == "boolean"
+    assert sections["sends"]["mix.sends.6_0.lvl"]["min"] == -90.0  # every send shares one description
+    assert sections["sends"]["mix.sends.2_0.lvl"] == sections["sends"]["mix.sends.4_1.lvl"]
+    assert sections["cfg"]["grp.mute.1"] == {"type": "boolean"}
+    assert len(console.asked) < 25  # ~18 sends x 4 + 32 groups would have been 100+ requests
+    assert not any("routing" in p or "name" in p for p in console.asked)

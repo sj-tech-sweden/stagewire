@@ -9,30 +9,92 @@ a blob must always carry the ``channel`` it applies to.
 from __future__ import annotations
 
 import copy
+import re
 from dataclasses import dataclass
+from urllib.parse import quote
 
 # How close two numbers must be to count as equal after a recall (the console stores floats).
 REL_TOL = 1e-3
 
-# The sections of a blob the preset editor may change, and the console path each one lives under
-# (a GLD names the EQ node ``peq``). Parameters are described by
-# ``GET /console/data/definitions2/ch.N.<path>.<key>``.
-EDITABLE_PATHS = {"eq": "peq", "dyn": "dyn", "gate": "gate"}
+# The sections of a blob the preset editor may change: where their values live inside ``blob["data"]``
+# and the console path prefix their parameters are described under (a GLD names the EQ node ``peq``;
+# sections with an empty prefix use the keys as paths: ``delay.time``, ``mix.lvl``, ``grp.mute.3``).
+# Left out on purpose: ``routing`` (the input's source socket, i.e. the physical patch) and ``name``.
+EDITABLE: dict[str, tuple[tuple[str, ...], str]] = {
+    "eq": (("eq", "generic"), "peq"),
+    "dyn": (("dyn", "generic"), "dyn"),
+    "gate": (("gate", "generic"), "gate"),
+    "headamp": (("headamp",), "headamp"),
+    "cfg": (("cfg", "generic"), ""),
+    "delay": (("delay", "generic"), ""),
+    "main": (("main", "generic"), ""),
+    "sends": (("sends", "generic"), ""),
+}
+# Older name, still used by callers that only need the path prefix.
+EDITABLE_PATHS = {section: prefix for section, (_loc, prefix) in EDITABLE.items()}
+
+
+def values_of(blob_data: dict, section: str) -> dict | None:
+    """The dict holding a section's values inside a blob's ``data``, or ``None``."""
+    node = blob_data
+    for step in EDITABLE[section][0]:
+        node = node.get(step) if isinstance(node, dict) else None
+    return node if isinstance(node, dict) else None
 
 
 def describable(blob_data: dict) -> dict[str, list[str]]:
     """``{section: [keys]}``: the scalar settings of the editable sections of a captured blob."""
     out: dict[str, list[str]] = {}
-    for section in EDITABLE_PATHS:
-        generic = (blob_data.get(section) or {}).get("generic")
-        if isinstance(generic, dict):
+    for section in EDITABLE:
+        values = values_of(blob_data, section)
+        if values is not None:
             out[section] = [
-                key
-                for key, value in generic.items()
-                if isinstance(value, bool) or (isinstance(value, (int, float)))
+                key for key, value in values.items() if isinstance(value, (bool, int, float))
             ]
     return out
 
+
+_SEND = re.compile(r"^mix\.sends\.(\d+)_(\d+)\.(.+)$")
+_GROUP = re.compile(r"^(grp\.(?:mute|dca))\.\d+$")
+
+
+def plan_definitions(
+    index: int, wanted: dict[str, list[str]]
+) -> tuple[dict[str, str], list[tuple[str, str, str]]]:
+    """Which console paths to ask about, with one request per *kind* of parameter.
+
+    Returns ``(paths, assignments)``: ``paths`` maps a cache key to the path to query, and each
+    assignment ``(section, key, cache_key)`` says which description a setting takes. The 18 sends
+    and the 32 group switches share their ranges, so they cost one request each (not 72 + 32).
+    A send's blob key names its destination ``<type>_<n>``; the console addresses it by its position
+    among all destinations, in order.
+    """
+    slots: dict[tuple[int, int], int] = {}
+    for key in wanted.get("sends", []):
+        match = _SEND.match(key)
+        if match:
+            slots.setdefault((int(match[1]), int(match[2])), 0)
+    for position, dest in enumerate(sorted(slots)):
+        slots[dest] = position
+    paths: dict[str, str] = {}
+    assignments: list[tuple[str, str, str]] = []
+    for section, keys in wanted.items():
+        prefix = EDITABLE[section][1]
+        for key in keys:
+            if section == "sends" and (match := _SEND.match(key)):
+                cache = f"sends.{match[3]}"
+                paths.setdefault(cache, f"ch.{index}.mix.sends.0.{match[3]}")
+            elif section == "cfg" and (match := _GROUP.match(key)):
+                cache = match[1]
+                paths.setdefault(cache, f"ch.{index}.{match[1]}.0")
+            elif section == "headamp":
+                cache = f"headamp.{key}"
+                paths[cache] = f"ch.{index}.headamp.{quote(key, safe='')}"
+            else:
+                cache = f"{section}.{key}"
+                paths[cache] = f"ch.{index}.{prefix + '.' if prefix else ''}{key}"
+            assignments.append((section, key, cache))
+    return paths, assignments
 
 @dataclass(frozen=True)
 class Action:
