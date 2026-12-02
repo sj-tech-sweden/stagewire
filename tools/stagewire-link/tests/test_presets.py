@@ -8,6 +8,7 @@ channel is refused. No test opens a socket.
 import asyncio
 import copy
 import json
+import time
 
 import httpx
 import pytest
@@ -550,3 +551,26 @@ async def test_the_client_sends_create_and_apply_in_the_shape_mixing_station_exp
     assert seen[0] == ("/app/presets/channel/create", {"src": {"offset": 5, "type": 0}, "scope": 24})
     assert seen[1][0] == "/app/presets/channel/apply" and seen[1][1]["channel"]["offset"] == 5
     assert scopes == [{"name": "EQ", "bit": 16}, {"name": "Dyn", "bit": 8}]  # masks, ready to OR
+
+
+async def test_a_clamped_recall_is_done_as_soon_as_the_channel_stops_moving(ps, monkeypatch):
+    """Measured on a GLD: waiting out the whole verify window for a clamped value cost 3 s a cue."""
+    import time
+
+    engine, console = ps
+    monkeypatch.setattr("stagewire_link.engine.PRESET_VERIFY_SECONDS", 5.0)  # a long window
+    monkeypatch.setattr("stagewire_link.engine.PRESET_SETTLE_SECONDS", 0.05)
+    console.clamp_attack = 0.05
+    started = time.monotonic()
+    await go(engine, "s1", people={"anna": blob(attack=0.001, gain=4.0)})
+    assert engine.preset_applied == {1: "anna"}
+    assert time.monotonic() - started < 1.0  # not the 5 s window
+
+
+async def test_a_slow_recall_is_still_waited_for_while_it_has_not_started_changing(ps, monkeypatch):
+    engine, console = ps
+    monkeypatch.setattr("stagewire_link.engine.PRESET_VERIFY_SECONDS", 2.0)
+    monkeypatch.setattr("stagewire_link.engine.PRESET_SETTLE_SECONDS", 0.05)
+    console.delay = 15  # nothing visible for 15 reads: unchanged is "not yet", never "settled"
+    await go(engine, "s1")
+    assert gain(console, 0) == 4.0 and engine.preset_applied == {1: "anna"}

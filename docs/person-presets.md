@@ -115,6 +115,18 @@ Phones: cards, not tables (AGENTS.md §10). `micplan.upsert` carries the realtim
    out-of-range values, so the editor should show the clamped result; the gate section was not
    covered by the test channel (bit 2, `gate`), and must be captured and tried the same way first.
 
+## GLD trial (2026-12-02)
+
+Link's own engine code was run against a real GLD, on two unnamed spare channels only (Dyn+EQ scope,
+never faders or names), after capturing three real blobs through Link's capture path (two person
+presets and a baseline). 18/18 checks passed: apply onto a different mic than the one captured on,
+swapping a mic to the next person, restoring an idle mic to the baseline, restoring everything when
+the show ends or presets are switched off, `reapply_same` putting back a hand tweak (and leaving it
+alone when off), a clamped value reported as `adjusted`, and faders/names untouched. A pass took
+20-130 ms. It found one thing to fix: a clamped value waited out the whole 3 s verify window, which
+would add 3 s per mic to a cue; a recall that has changed the channel and then stays put for 250 ms
+is now done (284 ms measured).
+
 ## Risks
 
 - A person's preset captured on one mic is applied to another: levels (gain/headamp) are outside the

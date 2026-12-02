@@ -35,6 +35,10 @@ LINK_PROTOCOL = 4
 # How long a recalled preset may take to show up when read back. The console answers in a few ms;
 # this only bounds a stuck recall (apply is asynchronous and reports nothing).
 PRESET_VERIFY_SECONDS = 3.0
+# A recall that has changed the channel but stopped short of the wanted values (the console clamped
+# one) is done once the channel stays put this long. Measured on a GLD: waiting out the whole verify
+# window for every clamped value added 3 s to a cue, per mic.
+PRESET_SETTLE_SECONDS = 0.25
 
 
 class SyncEngine:
@@ -705,11 +709,21 @@ class SyncEngine:
         for _attempt in (1, 2):
             await console.apply_channel_preset(retarget(blob, index))
             deadline = time.monotonic() + PRESET_VERIFY_SECONDS
+            last, stable_since = None, 0.0
             while True:
                 actual = (await console.create_channel_preset(index, scope)).get("data")
                 status = classify(differences(wanted, actual))
-                if status == "ok" or time.monotonic() >= deadline:
+                now = time.monotonic()
+                if status == "ok" or now >= deadline:
                     break
+                if status == "adjusted" and differences(before, actual):
+                    # changed from before but short of the wanted values: wait until it stops moving
+                    if actual != last:
+                        last, stable_since = actual, now
+                    elif now - stable_since >= PRESET_SETTLE_SECONDS:
+                        break
+                else:
+                    last = None
                 await asyncio.sleep(0.05)
             if status != "failed" and not differences(before, actual):
                 status = "failed"  # nothing changed at all: the console did not take it
