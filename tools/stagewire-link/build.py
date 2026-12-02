@@ -111,6 +111,10 @@ def main() -> None:
         "-m",
         "PyInstaller",
         *mode,
+        # PyInstaller converts this PNG to .icns (macOS) / .ico (Windows) with Pillow. It is a copy of
+        # the web app's 512px icon, kept here so Link's build does not reach outside tools/.
+        "--icon",
+        str(ROOT / "icon.png"),
         "--noconfirm",
         "--name",
         arguments.name,

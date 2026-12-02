@@ -49,7 +49,10 @@ The binaries are **unsigned** (no developer account), so the OS will warn on fir
   Opening the app with no arguments starts Link if a token is saved, otherwise it opens the
   settings page. Settings are kept in `~/Library/Application Support/Stagewire Link`. For the
   command-line subcommands use `/Applications/stagewire-link.app/Contents/MacOS/stagewire-link settings`.
-- **Windows:** *More info* → *Run anyway* in the SmartScreen dialog.
+- **Windows:** *More info* → *Run anyway* in the SmartScreen dialog. Double-clicking the `.exe`
+  behaves like the macOS app (runs if a token is saved, otherwise opens settings) and keeps
+  settings in `%APPDATA%\Stagewire Link`, unless a `stagewire-sync-settings.json` already sits
+  next to the `.exe` from an older release.
 - **Linux:** `tar xzf stagewire-link-linux-x64.tar.gz` (the executable bit is preserved).
 
 ## Register the utility in Stagewire

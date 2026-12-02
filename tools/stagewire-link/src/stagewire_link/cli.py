@@ -29,18 +29,32 @@ def in_app_bundle() -> bool:
     return bool(getattr(sys, "frozen", False)) and ".app/Contents/MacOS/" in sys.executable
 
 
-def enter_app_data_dir() -> None:
-    """Move into a per-user data folder when launched as a macOS .app.
+def app_data_dir() -> Path | None:
+    """Per-user folder for settings/state of a packaged build, or None to keep the working directory.
 
     Settings and state are stored under *relative* names (next to wherever you run the binary).
-    Finder starts an .app with the working directory at ``/``, which is not writable, so the
-    settings page could never save. Anything set through ``STAGEWIRE_SYNC_SETTINGS`` /
-    ``STAGEWIRE_LINK_STATE`` is absolute by the caller's choice and is left alone; the chdir only
-    changes where the relative defaults land.
+    That breaks for packaged builds: Finder starts an .app with the working directory at ``/``
+    (not writable), and a double-clicked Windows .exe lands in Downloads. Anything set through
+    ``STAGEWIRE_SYNC_SETTINGS`` / ``STAGEWIRE_LINK_STATE`` is absolute by the caller's choice and is
+    untouched; this only changes where the relative defaults land. Linux and source runs keep the
+    working directory.
     """
-    folder = Path.home() / "Library" / "Application Support" / "Stagewire Link"
-    folder.mkdir(parents=True, exist_ok=True)
-    os.chdir(folder)
+    if in_app_bundle():
+        return Path.home() / "Library" / "Application Support" / "Stagewire Link"
+    if getattr(sys, "frozen", False) and sys.platform == "win32":
+        # Older releases saved the settings file next to the .exe; keep using it for anyone who
+        # already has one instead of silently starting them from a blank configuration.
+        if Path("stagewire-sync-settings.json").exists():
+            return None
+        return Path(os.getenv("APPDATA") or Path.home()) / "Stagewire Link"
+    return None
+
+
+def enter_app_data_dir() -> None:
+    folder = app_data_dir()
+    if folder is not None:
+        folder.mkdir(parents=True, exist_ok=True)
+        os.chdir(folder)
 
 
 def default_command() -> str:
@@ -71,8 +85,7 @@ def main() -> None:
         "--no-tray", action="store_true", help="run headless without the system-tray icon"
     )
     arguments = parser.parse_args()
-    if in_app_bundle():
-        enter_app_data_dir()
+    enter_app_data_dir()
     if arguments.command is None:
         arguments.command = default_command()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
