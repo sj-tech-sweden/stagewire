@@ -57,6 +57,7 @@ def test_already_running_in_links_own_venv_does_not_tell_you_to_switch(build, mo
     assert 'pip install -e ".[dev]"' in str(exit_.value)  # same interpreter: install, don't switch
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows files have no executable bit to preserve")
 def test_linux_package_is_a_tar_gz_that_keeps_the_executable_bit(build, monkeypatch, tmp_path):
     import tarfile
 
