@@ -236,15 +236,32 @@ def build_server(port: int | None = None) -> ThreadingHTTPServer:
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
+def open_settings_page(url: str) -> None:
+    """Open the page in the default browser; never raise (headless machines have no browser)."""
+    try:
+        webbrowser.open(url)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def serve(open_browser: bool = True, port: int | None = None) -> None:
-    server = build_server(port)
+    # build_server() falls back to settings_port() for None; the URL must use the same resolved
+    # port. Formatting the raw None produced "http://127.0.0.1:None/", so the browser never
+    # opened for a normal launch, which is fatal for a double-clicked app with no console.
+    port = port or settings_port()
     url = f"http://127.0.0.1:{port}/"
+    try:
+        server = build_server(port)
+    except OSError:
+        # Port taken: almost always another Link already serving this page (the tray build keeps
+        # it up while running). Show that one instead of exiting with a traceback nobody can see.
+        print(f"{url} is already in use; opening the page that is serving it.")
+        if open_browser:
+            open_settings_page(url)
+        return
     print(f"Open {url} to edit the utility settings (Ctrl-C to stop).")
     if open_browser:
-        try:
-            webbrowser.open(url)
-        except Exception:  # noqa: BLE001 - headless machines have no browser
-            pass
+        open_settings_page(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

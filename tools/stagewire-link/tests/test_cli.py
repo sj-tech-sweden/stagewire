@@ -37,3 +37,38 @@ def test_windows_exe_keeps_a_settings_file_next_to_it_else_uses_appdata(monkeypa
 def test_unfrozen_runs_keep_the_working_directory(monkeypatch):
     monkeypatch.setattr(cli.sys, "frozen", False, raising=False)
     assert cli.app_data_dir() is None
+
+
+def test_serve_opens_the_resolved_port_not_none(monkeypatch):
+    """Regression: serve() opened http://127.0.0.1:None/ when no port was passed."""
+    from stagewire_link import settings_ui
+
+    opened = []
+    monkeypatch.setenv("STAGEWIRE_SETTINGS_PORT", "8799")
+    monkeypatch.setattr(settings_ui, "open_settings_page", opened.append)
+
+    class FakeServer:
+        def serve_forever(self):
+            raise KeyboardInterrupt
+
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(settings_ui, "build_server", lambda port=None: FakeServer())
+    settings_ui.serve()
+    assert opened == ["http://127.0.0.1:8799/"]
+
+
+def test_serve_with_the_port_taken_opens_the_existing_page_instead_of_crashing(monkeypatch):
+    from stagewire_link import settings_ui
+
+    opened = []
+    monkeypatch.setenv("STAGEWIRE_SETTINGS_PORT", "8799")
+    monkeypatch.setattr(settings_ui, "open_settings_page", opened.append)
+
+    def taken(port=None):
+        raise OSError(48, "Address already in use")
+
+    monkeypatch.setattr(settings_ui, "build_server", taken)
+    settings_ui.serve()
+    assert opened == ["http://127.0.0.1:8799/"]
