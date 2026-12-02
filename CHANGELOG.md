@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.11.0...stagewire-v1.12.0) (2026-12-02)
+
+
+### Features
+
+* **link:** ship macOS as a zipped .app and Linux as a .tar.gz ([#201](https://github.com/sj-tech-sweden/stagewire/issues/201)) ([4e764df](https://github.com/sj-tech-sweden/stagewire/commit/4e764df738c8e7de1b527d0eab2e31b759383bb0))
+
 ## [1.11.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.10.1...stagewire-v1.11.0) (2026-12-02)
 
 
