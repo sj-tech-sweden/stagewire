@@ -139,6 +139,11 @@
               </q-item-section>
               <q-item-section>
                 <span class="crew-who">{{ m.name }}</span>
+                <span
+                  v-if="m.plays_only"
+                  class="crew-note"
+                  data-testid="crew-micplan-plays-only"
+                >{{ t('workspace.share.micPlanPlaysOnly') }}</span>
               </q-item-section>
             </q-item>
           </q-list>
@@ -180,12 +185,17 @@
           >
             <q-item
               v-for="who in mic.people"
-              :key="who.name"
+              :key="`${who.name}|${who.playsOnly}`"
               class="crew-row crew-row-wrap"
               :data-testid="`crew-micplan-mic-${mic.number}-person`"
             >
               <q-item-section>
                 <span class="crew-who">{{ who.name }}</span>
+                <span
+                  v-if="who.playsOnly"
+                  class="crew-note"
+                  data-testid="crew-micplan-plays-only"
+                >{{ t('workspace.share.micPlanPlaysOnly') }}</span>
                 <div class="crew-chips">
                   <span
                     v-for="s in who.songs"
@@ -256,8 +266,13 @@ const byMic = computed(() => {
     for (const song of songs) {
       const entry = song.mics.find((m) => m.number === mic.number);
       if (!entry) continue;
-      if (!people.has(entry.name)) people.set(entry.name, { name: entry.name, songs: [] });
-      people.get(entry.name).songs.push({ event_id: song.event_id, title: song.title });
+      // someone who sings on this mic in one song and only plays in another is two lines, so the
+      // "plays only" note is true for every song under it
+      const key = `${entry.name}|${entry.plays_only ? 1 : 0}`;
+      if (!people.has(key)) {
+        people.set(key, { name: entry.name, playsOnly: !!entry.plays_only, songs: [] });
+      }
+      people.get(key).songs.push({ event_id: song.event_id, title: song.title });
     }
     return { number: mic.number, label: mic.label, people: [...people.values()] };
   });
@@ -405,6 +420,11 @@ onBeforeUnmount(() => observer?.disconnect());
 .crew-who {
   font-size: 1.15rem;
   overflow-wrap: anywhere;
+}
+.crew-note {
+  display: block;
+  font-size: 0.9rem;
+  color: var(--q-secondary);
 }
 .crew-chips {
   display: flex;

@@ -1207,6 +1207,75 @@ test('the crew mic plan has an always-visible jump-to-now button and a follow to
 });
 
 
+test('the crew mic plan says who sits at an instrument mic and that they only play', async ({
+  page,
+  browser,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId } = await seed(request, headers);
+  const share = await request.post(`${API_BASE}/api/v1/jobs/${jobId}/share`, { headers });
+  const { token } = await share.json();
+  const songs = [
+    {
+      event_id: 'p1',
+      title: 'Piano Song',
+      cue: '',
+      mics: [
+        { number: 1, label: 'Mic 1', name: 'Anna', plays_only: false },
+        { number: 9, label: 'Piano', name: 'Julia', plays_only: true },
+      ],
+    },
+    {
+      event_id: 'p2',
+      title: 'Second Song',
+      cue: '',
+      mics: [{ number: 9, label: 'Piano', name: 'Julia', plays_only: false }],
+    },
+  ];
+  const crew = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();
+  // The fake Link in these specs has no roles; the API shape is pinned by the API tests, so the
+  // crew view is given a plan with an instrument mic directly.
+  await crew.route('**/mic-plan?*', (route) =>
+    route.fulfill({
+      json: {
+        lists: [
+          {
+            list_id: listId,
+            list_name: 'FOH',
+            mics: [
+              { number: 1, label: 'Mic 1' },
+              { number: 9, label: 'Piano' },
+            ],
+            songs,
+          },
+        ],
+      },
+    }),
+  );
+  await crew.goto(`/jobs/${jobId}/view?token=${token}`);
+  await crew.getByTestId('share-tab-sound').click();
+  await crew.getByTestId('crew-sound-tab-micplan').click();
+  // song view: Julia is at the piano in both songs; only in the first does she not sing
+  const first = crew.getByTestId('crew-micplan-song-p1');
+  await expect(first).toContainText('Julia');
+  await expect(first.getByTestId('crew-micplan-plays-only')).toHaveCount(1);
+  await expect(crew.getByTestId('crew-micplan-song-p2')).toContainText('Julia');
+  await expect(crew.getByTestId('crew-micplan-song-p2').getByTestId('crew-micplan-plays-only')).toHaveCount(0);
+  await expect(first.locator('[data-testid^="crew-micplan-row-"]', { hasText: 'Anna' })).not.toContainText(
+    'Plays only',
+  );
+  // mic view: she is two lines on the piano mic, so the note is true for every song under it
+  await crew.getByTestId('crew-micplan-view-mic').click();
+  const piano = crew.getByTestId('crew-micplan-mic-9');
+  await expect(piano).toContainText('Julia');
+  await expect(piano.getByTestId('crew-micplan-plays-only')).toHaveCount(1);
+  await expect(piano.locator('[data-testid="crew-micplan-mic-9-person"]')).toHaveCount(2);
+  await crew.context().close();
+});
+
+
 test('the mic changes go to their own Ontime field while Ljud keeps the full lineup', async ({
   page,
   request,

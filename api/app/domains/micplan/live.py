@@ -26,7 +26,7 @@ def song_mics(
     """``[(person key, mic id)]`` for one song (see ``_placed``; this drops the own-mic flag)."""
     return [
         (person, mic_id)
-        for person, mic_id, _own in _placed(
+        for person, mic_id, _own, _sings in _placed(
             song, pins=pins, role_mics=role_mics, assignments=assignments, ignored=ignored
         )
     ]
@@ -39,28 +39,31 @@ def _placed(
     role_mics: dict[str, str],
     assignments: dict[str, str],
     ignored: set[str],
-) -> list[tuple[str, str, bool]]:
-    """``[(person key, mic id, own)]`` for one song, in written order, each person at most once.
+) -> list[tuple[str, str, bool, bool]]:
+    """``[(person key, mic id, own, sings)]`` for one song, in written order, each person once.
 
     ``own`` is True when the person is on a mic that is theirs for good (pinned, or playing a role
     that has its own mic, like the piano) as opposed to a shared mic the plan hands around.
+    ``sings`` is False for someone who only plays (see the last rule below).
 
     - A pinned person is on their own mic.
     - A soloist who is also this song's player of a role is on the role mic (once per role mic;
       a second person at the same piano falls through to their shared mic, like the solver).
     - Other soloists are on the mic the user accepted for them; with no accepted mic they get
       none (the default channel name stays).
-    - Only singers are named. Someone a role field lists who is not one of the song's soloists
-      (a pianist who never sings) is not named: their mic keeps its default name that song.
+    - Someone a role field lists who is not one of the song's soloists (a pianist who never sings)
+      is still who sits at that role's mic, so they are placed there with ``sings`` False, unless a
+      soloist already took that mic. Sound crew and the console both need to know who is there;
+      the flag lets the crew's plan say they do not sing. Shared mics are only ever for soloists.
     """
-    out: list[tuple[str, str, bool]] = []
+    out: list[tuple[str, str, bool, bool]] = []
     seen: set[str] = set()
     role_taken: set[str] = set()
 
-    def add(person: str, mic_id: str, own: bool) -> None:
+    def add(person: str, mic_id: str, own: bool, sings: bool = True) -> None:
         if person not in seen:
             seen.add(person)
-            out.append((person, mic_id, own))
+            out.append((person, mic_id, own, sings))
 
     for person in song.soloists:
         if person in ignored:
@@ -78,6 +81,15 @@ def _placed(
         shared = assignments.get(person)
         if shared:
             add(person, shared, False)
+    for role, mic_id in role_mics.items():
+        if mic_id in role_taken:
+            continue
+        player = next(
+            (p for p in song.roles.get(role, ()) if p not in seen and p not in ignored), None
+        )
+        if player is not None:
+            role_taken.add(mic_id)
+            add(player, mic_id, True, sings=False)
     return out
 
 
@@ -112,8 +124,8 @@ def live_tables(
     ignored: set[str],
     display: dict[str, str],
     number_of: dict[str, int],
-) -> tuple[dict[str, list[dict]], dict[str, set[int]]]:
-    """``(table, own)``.
+) -> tuple[dict[str, list[dict]], dict[str, set[int]], dict[str, set[int]]]:
+    """``(table, own, plays_only)``.
 
     ``table`` is ``{event_id: [{"channel_number": n, "name": "Anna / Bo", "persons": [keys]}]}``.
     Songs with no mics are omitted. Two people on one mic in one song (a double-booked piano) are
@@ -126,14 +138,20 @@ def live_tables(
     on their own mic (pinned, or a role like the piano). They are active mics like any other, named
     on the console as usual, but nobody has to be handed them, so the crew's mic-change lists
     leave them out.
+
+    ``plays_only`` is ``{event_id: {channel numbers}}``: mics where nobody on them sings in that
+    song (the pianist at the piano). They are in ``table`` like everyone, so the console names
+    them; the crew's plan uses this to say they do not sing.
     """
     table: dict[str, list[dict]] = {}
     own: dict[str, set[int]] = {}
+    plays_only: dict[str, set[int]] = {}
     for song in songs:
         by_number: dict[int, list[str]] = {}
         keys_by_number: dict[int, list[str]] = {}
         shared_numbers: set[int] = set()
-        for person, mic_id, is_own in _placed(
+        singing_numbers: set[int] = set()
+        for person, mic_id, is_own, sings in _placed(
             song, pins=pins, role_mics=role_mics, assignments=assignments, ignored=ignored
         ):
             number = number_of.get(mic_id)
@@ -150,6 +168,8 @@ def live_tables(
                 keys.append(person)
             if not is_own:
                 shared_numbers.add(number)
+            if sings:
+                singing_numbers.add(number)
         if by_number:
             table[song.event_id] = [
                 {
@@ -160,7 +180,8 @@ def live_tables(
                 for number, names in sorted(by_number.items())
             ]
             own[song.event_id] = set(by_number) - shared_numbers
-    return table, own
+            plays_only[song.event_id] = set(by_number) - singing_numbers
+    return table, own, plays_only
 
 
 def _changes(

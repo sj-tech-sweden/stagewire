@@ -369,10 +369,39 @@ def test_a_pin_wins_over_the_accepted_mic_and_a_role_mic_over_both():
     assert {e["channel_number"]: e["name"] for e in table["s1"]} == {2: "Anna", 1: "Bo"}
 
 
-def test_a_pianist_who_never_sings_is_not_named_so_the_piano_mic_keeps_its_default():
+def test_a_pianist_who_never_sings_is_still_who_sits_at_the_piano_mic():
+    # the sound crew and the console both need to know who is at the piano, singing or not
     songs = _songs(["anna"], roles={0: {"Pianist": ["cia"]}})
     table = _live(songs, role_mics={"Pianist": "piano"}, assignments={"anna": "m1"})
-    assert table["s0"] == [{"channel_number": 1, "name": "Anna", "persons": ["anna"]}]
+    assert table["s0"] == [
+        {"channel_number": 1, "name": "Anna", "persons": ["anna"]},
+        {"channel_number": 9, "name": "Cia", "persons": ["cia"]},
+    ]
+
+
+def test_a_non_singing_player_is_flagged_plays_only_and_never_displaces_a_soloist():
+    from app.domains.micplan.live import live_tables
+
+    kw = {
+        "pins": {},
+        "role_mics": {"Pianist": "piano"},
+        "assignments": {"anna": "m1"},
+        "ignored": set(),
+        "display": {"anna": "Anna", "cia": "Cia"},
+        "number_of": {"m1": 1, "piano": 9},
+    }
+    # Cia only plays: on the piano mic, flagged plays-only, and own (no hand-over)
+    songs = _songs(["anna"], roles={0: {"Pianist": ["cia"]}})
+    _table, own, plays_only = live_tables(songs, **kw)
+    assert plays_only["s0"] == {9} and own["s0"] == {9}
+    # Anna sings AND plays the piano: she takes the mic, Cia (also listed) does not displace her
+    songs = _songs(["anna"], roles={0: {"Pianist": ["anna", "cia"]}})
+    table, _own, plays_only = live_tables(songs, **kw)
+    assert [e["name"] for e in table["s0"]] == ["Anna"] and plays_only["s0"] == set()
+    # an ignored person is never placed
+    songs = _songs([], roles={0: {"Pianist": ["cia"]}})
+    table, _own, _po = live_tables(songs, **{**kw, "ignored": {"cia"}})
+    assert table == {}
 
 
 def test_a_soloist_who_also_plays_is_named_on_the_role_mic():
@@ -506,7 +535,7 @@ def _tables(songs, **kw):
 
 def test_pinned_and_role_mics_are_own_and_shared_mics_are_not():
     songs = _songs(["anna", "pelle", "pia"], roles={0: {"piano": ["pia"]}})
-    table, own = _tables(
+    table, own, _plays_only = _tables(
         songs,
         pins={"pelle": "guitar"},
         role_mics={"piano": "piano"},
@@ -521,7 +550,7 @@ def test_pinned_and_role_mics_are_own_and_shared_mics_are_not():
 def test_a_shared_mic_with_a_pin_on_it_is_not_own():
     # two people on one mic where one of them is pinned there: it is still a hand-over question
     songs = _songs(["anna", "pelle"])
-    table, own = _tables(songs, pins={"pelle": "m1"}, assignments={"anna": "m1"})
+    table, own, _plays_only = _tables(songs, pins={"pelle": "m1"}, assignments={"anna": "m1"})
     assert [e["name"] for e in table["s0"]] == ["Anna / Pelle"]
     assert own["s0"] == set()
 

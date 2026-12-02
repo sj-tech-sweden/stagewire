@@ -190,7 +190,7 @@ A person pinned to a mic of their own, or playing a role that has one (the piano
 mic, so nobody has to hand it to them. Such a mic is left out of the **mic-change lists**: the
 `Mikbyten` field in Ontime and the crew link's "next mic switch" card. A role mic stays at its
 instrument even when a different player sits there song by song, so that is no hand-over either. Everything else is unchanged: they are
-active mics in the plan, in `Ljud`, in the crew's Mic plan tab, and in the table Link follows, so their
+active mics in the plan, in the crew's Mic plan tab (a player who does not sing is marked "plays only"; `Ljud` still lists singers only), and in the table Link follows, so their
 strips are still named and their presets still recalled on the console.
 (`live.live_tables` returns the table and, separately, the set of own mics per song.)
 
@@ -211,8 +211,8 @@ Ontime /api/poll ─▶ running song id ─▶ effective names ─▶ Mixing Sta
 - **The table** (`ontime.live`, `micplan/live.py`): `{job_id, list_id, enabled, rundown_id,
   songs: {event_id: [{channel_number, name}]}}`. Built from the *accepted* assignment only, so a
   pending suggestion never renames a strip. Precedence per song mirrors the solver: pin, then role
-  mic (only for a soloist who plays in that song; a pianist who never sings is not named), then the
-  accepted shared mic; two people on one mic show as
+  mic (a soloist who plays takes it; otherwise the listed player who does not sing is still named
+  there, so the console and the crew know who sits at the piano), then the accepted shared mic; two people on one mic show as
   `Anna / Bo`. It is pushed on connect, on `sync.refresh` (a channel edit can move a mic), on accept,
   on a config save and when the songs change. `enabled` is false until a plan is accepted and while
   the per-list switch `config.live_names` (default on) is off.

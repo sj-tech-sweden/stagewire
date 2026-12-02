@@ -303,7 +303,7 @@ def build_proposal(
     # ``row.accepted`` which still holds the old plan.
     changes_text: dict[str, str] = {}
     if changes_key:
-        table, own = live_tables(
+        table, own, _plays_only = live_tables(
             parsed.songs,
             pins=pins,
             role_mics=role_mics,
@@ -1423,6 +1423,7 @@ def live_payload(
     row: MicPlan,
     channels: list[ChannelInfo],
     own_out: dict[str, set[int]] | None = None,
+    plays_only_out: dict[str, set[int]] | None = None,
 ) -> dict[str, Any]:
     """The table Link follows while Ontime plays: per song, who is on which channel number.
 
@@ -1452,7 +1453,7 @@ def live_payload(
     enabled = was_accepted
     table: dict[str, list[dict[str, Any]]] = {}
     if enabled:
-        table, own = live_tables(
+        table, own, plays_only = live_tables(
             songs,
             pins=pins,
             role_mics=role_mics,
@@ -1464,6 +1465,8 @@ def live_payload(
         if own_out is not None:
             # For the crew's change lists only; never part of what Link receives.
             own_out.update(own)
+        if plays_only_out is not None:
+            plays_only_out.update(plays_only)
     return {
         "job_id": str(row.job_id),
         "list_id": str(row.list_id),
@@ -1508,7 +1511,8 @@ async def crew_plan(db: AsyncSession, job_id: UUID) -> list[dict[str, Any]]:
             channels = await load_channels(db, row.job_id, row.list_id)
         except HTTPException:
             continue
-        payload = live_payload(row, channels)
+        plays_only: dict[str, set[int]] = {}
+        payload = live_payload(row, channels, plays_only_out=plays_only)
         if not payload["enabled"]:
             continue  # only an accepted plan is the plan; a suggestion is nobody's mic
         label_of = {c.number: c.label for c in channels}
@@ -1533,6 +1537,9 @@ async def crew_plan(db: AsyncSession, job_id: UUID) -> list[dict[str, Any]]:
                                     e["channel_number"], f"Mic {e['channel_number']}"
                                 ),
                                 "name": e["name"],
+                                # sits there but does not sing (a pianist): the crew plan says so
+                                "plays_only": e["channel_number"]
+                                in plays_only.get(song.event_id, set()),
                             }
                             for e in table.get(song.event_id, [])
                         ],

@@ -513,6 +513,30 @@ async def test_pianists_who_never_sing_are_still_the_performers_of_the_piano_mic
     await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
     attrs = (await _device(client, job_id, piano))["attributes"]
     assert attrs["performer_name"] == "Julia, Cissi"
+
+    # The console and the crew both learn who sits at the piano, singing or not. Mic 3 is the piano.
+    async with db_mod.SessionLocal() as db:
+        (live,) = await service.live_payloads(db, UUID(utility["id"]))
+    assert {e["channel_number"]: e["name"] for e in live["songs"]["s1"]}[3] == "Julia"
+    assert [
+        e["name"] for e in live["songs"]["s3"] if e["channel_number"] == 3
+    ] == []  # hidden Ghost
+    token = await _share_token(client, job_id)
+    plan = (await _crew_plan(job_id, token)).json()["lists"][0]
+    one = next(sg for sg in plan["songs"] if sg["event_id"] == "s1")
+    piano_row = next(m for m in one["mics"] if m["label"] == "Mic 3")
+    anna_row = next(m for m in one["mics"] if m["name"] == "Anna")
+    assert piano_row["name"] == "Julia" and piano_row["plays_only"] is True
+    assert anna_row["plays_only"] is False
+    # and nobody has to hand the piano mic over, so it is never in the next-switch card
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_now(
+            db, UUID(utility["id"]), {"job_id": job_id, "list_id": list_id, "event_id": "s1"}
+        )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+        res = await crew.get(f"{BASE}/jobs/{job_id}/mic-switch", params={"token": token})
+    (entry,) = res.json()["lists"]
+    assert all(c["label"] != "Mic 3" for c in entry["changes"])
     assert attrs["mic_plan_names"] == ["Julia", "Cissi"]
 
 
