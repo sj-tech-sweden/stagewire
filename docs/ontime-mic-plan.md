@@ -164,6 +164,28 @@ is served only by the authenticated `GET`; clients re-read on the event. Channel
 accept go out as the normal `graph.device.upsert`.
 
 
+## Crew link: the Mic plan tab (read-only)
+
+The crew (share-token) view has a **Mic plan** sub-tab under **Sound** (issue #193), next to Inputs /
+Buses / Patch / Console. It shows the **accepted** plan of the channel list selected there, in two views:
+
+- **By song** (default): the cue list. One card per song in running order with only *who is on which
+  mic* in that song; a song with no solo mic says so, so the list stays complete.
+- **By mic**: one card per mic that carries someone, with each person and the songs they sing on it.
+
+The running song is marked **Now** (green) and the next **Next** (amber); a Jump button scrolls to the
+running song. The view scrolls to it once when opened and never by itself afterwards. The chosen view is
+remembered per device. It is mobile-first: one column of cards on a phone, a responsive grid on a
+tablet or laptop, 16px+ text and 44px+ tap targets, no sideways scrolling.
+
+Data: `GET /jobs/{job_id}/mic-plan?token=...` (`micplan.service.crew_plan`), built from the same
+`live_payload` table Link follows, so the crew reads exactly what the console shows. Which song is
+running comes from the existing `/mic-switch`. Both are re-read on `micplan.upsert`, and the plan also
+on channel/list changes (the mic labels are the channels' own). Unlike `/mic-switch` (running + next
+only) this serves the **whole show** to anyone holding the link, by decision: it is what the crew
+needs. It never carries suggestions, presets, Ontime details or the bound utility, and a plan that was
+not accepted yields nothing. It does not depend on "Show who is on each mic live".
+
 ## Live mic names (local-first)
 
 While Ontime runs a song, Link names each mic after the person on it and puts the channel's own

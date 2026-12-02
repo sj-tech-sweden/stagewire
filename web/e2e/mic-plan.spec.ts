@@ -1031,6 +1031,92 @@ test('the crew link shows the next mic switch and follows the running song live'
 });
 
 
+test('the crew link has the whole mic plan under Sound: by song and by mic, live-marked, any screen size', async ({
+  page,
+  browser,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    const share = await request.post(`${API_BASE}/api/v1/jobs/${jobId}/share`, { headers });
+    const { token } = await share.json();
+
+    const crew = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();
+    await crew.goto(`/jobs/${jobId}/view?token=${token}`);
+    await crew.getByTestId('share-tab-sound').click();
+    await crew.getByTestId('crew-sound-tab-micplan').click();
+    // a suggestion nobody accepted is not the plan
+    await expect(crew.getByTestId('crew-micplan-empty')).toBeVisible();
+
+    // accepting publishes it; the open crew view picks it up without a reload
+    await page.getByTestId('micplan-suggest').click();
+    await page.getByTestId('micplan-accept').click();
+    await expect(page.getByTestId('micplan-write-status')).toContainText('Done');
+    const songs = crew.getByTestId('crew-micplan-songs');
+    await expect(songs).toBeVisible();
+    await expect(songs.locator('[data-testid^="crew-micplan-song-"]')).toHaveCount(3);
+    // the cue list: only who is on which mic in that song
+    const one = crew.getByTestId('crew-micplan-song-s1');
+    await expect(one).toContainText('Song One');
+    await expect(one).toContainText('Anna');
+    await expect(one).toContainText('Bo');
+    await expect(one).not.toContainText('Cia');
+    await expect(crew.getByTestId('crew-micplan-song-s3')).toContainText('Dan');
+
+    // the running song is marked, the next one too, and a jump button names the running song
+    link.nowPlaying('s1');
+    await expect(one).toHaveAttribute('data-state', 'now');
+    await expect(crew.getByTestId('crew-micplan-song-s2')).toHaveAttribute('data-state', 'next');
+    await expect(crew.getByTestId('crew-micplan-jump')).toContainText('Song One');
+    link.nowPlaying('s2');
+    await expect(crew.getByTestId('crew-micplan-song-s2')).toHaveAttribute('data-state', 'now');
+    await expect(one).toHaveAttribute('data-state', 'idle');
+
+    // by mic: who has each mic, with the songs they sing on it, the running one marked
+    await crew.getByTestId('crew-micplan-view-mic').click();
+    const mics = crew.getByTestId('crew-micplan-mics');
+    await expect(mics.locator('[data-testid^="crew-micplan-mic-"][data-testid$="-person"]').first()).toBeVisible();
+    await expect(mics).toContainText('Anna');
+    await expect(mics).toContainText('Cia');
+    await expect(mics.locator('[data-state="now"]').first()).toContainText('Song Two');
+
+    // a phone: nothing scrolls sideways, tap targets are big
+    const sideways = () =>
+      crew.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+    expect(await sideways()).toBe(false);
+    const toggle = (await crew.getByTestId('crew-micplan-view-song').boundingBox())!;
+    expect(toggle.height).toBeGreaterThanOrEqual(44);
+    // the choice of view is remembered on this device
+    await crew.reload();
+    await crew.getByTestId('share-tab-sound').click();
+    await crew.getByTestId('crew-sound-tab-micplan').click();
+    await expect(crew.getByTestId('crew-micplan-mics')).toBeVisible();
+
+    // a tablet: the cards use the width (several columns) and still nothing scrolls sideways
+    await crew.getByTestId('crew-micplan-view-song').click();
+    await crew.setViewportSize({ width: 1024, height: 768 });
+    const tops = await crew
+      .locator('[data-testid^="crew-micplan-song-"]')
+      .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBeLessThan(tops.length); // at least two cards share a row
+    expect(await sideways()).toBe(false);
+    await crew.context().close();
+  } finally {
+    link.close();
+  }
+});
+
+
 test('the mic changes go to their own Ontime field while Ljud keeps the full lineup', async ({
   page,
   request,

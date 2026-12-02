@@ -1468,6 +1468,64 @@ async def live_payloads(db: AsyncSession, utility_id: UUID) -> list[dict[str, An
     return out
 
 
+async def crew_plan(db: AsyncSession, job_id: UUID) -> list[dict[str, Any]]:
+    """The accepted mic plan of every plan of a job, for the crew's read-only Mic plan tab.
+
+    Unlike ``crew_switches`` (only the running and next song) this is the **whole show**: every song
+    in running order with who is on which mic. That is deliberate: it is what the crew reads to know
+    their mics, and the crew link is for them. What it still never carries: suggestions nobody
+    accepted, presets, Ontime connection details or which utility is bound. ``mics`` lists the mics
+    that carry someone in at least one song (idle spares would only be noise); ``songs`` lists every
+    playable song, also those with no solo mic, so the cue list stays complete and a running song
+    can always be found in it. Which song is running comes from ``crew_switches``, which already
+    serves it.
+
+    Built from the same ``live_payload`` table Link follows, so what the crew reads is exactly what
+    the console shows, including two singers sharing one mic in one song (joined with " / ").
+    """
+    rows = (await db.scalars(select(MicPlan).where(MicPlan.job_id == job_id))).all()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            channels = await load_channels(db, row.job_id, row.list_id)
+        except HTTPException:
+            continue
+        payload = live_payload(row, channels)
+        if not payload["enabled"]:
+            continue  # only an accepted plan is the plan; a suggestion is nobody's mic
+        label_of = {c.number: c.label for c in channels}
+        table = payload["songs"]
+        songs = parsed_from_snapshot(row.snapshot or {}).songs
+        used = sorted({e["channel_number"] for entries in table.values() for e in entries})
+        container = await audio_native.find_node(db, audio_native.LIST, row.list_id, row.job_id)
+        out.append(
+            {
+                "list_id": str(row.list_id),
+                "list_name": container.name if container is not None else "",
+                "mics": [{"number": n, "label": label_of.get(n, f"Mic {n}")} for n in used],
+                "songs": [
+                    {
+                        "event_id": song.event_id,
+                        "title": song.title,
+                        "cue": song.cue,
+                        "mics": [
+                            {
+                                "number": e["channel_number"],
+                                "label": label_of.get(
+                                    e["channel_number"], f"Mic {e['channel_number']}"
+                                ),
+                                "name": e["name"],
+                            }
+                            for e in table.get(song.event_id, [])
+                        ],
+                    }
+                    for song in songs
+                ],
+            }
+        )
+    return out
+
+
 async def crew_switches(db: AsyncSession, job_id: UUID) -> list[dict[str, Any]]:
     """The running and next song's mic changes for every live-enabled plan of a job.
 

@@ -1267,6 +1267,58 @@ async def test_the_crew_mic_switch_needs_a_share_token_for_that_job(client, sent
             assert res.status_code == 401
 
 
+# --- crew link: the whole accepted plan (read-only Mic plan tab) ---------------------------
+
+
+async def _crew_plan(job_id, token):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+        return await crew.get(f"{BASE}/jobs/{job_id}/mic-plan", params={"token": token})
+
+
+async def test_the_crew_link_gets_the_whole_accepted_plan_song_by_song(client, sent):
+    job_id, list_id, utility, _ = await _accepted(client, sent)
+    token = await _share_token(client, job_id)
+    res = await _crew_plan(job_id, token)
+    assert res.status_code == 200, res.text
+    (entry,) = res.json()["lists"]
+    assert entry["list_id"] == list_id
+    # every song, in running order, with who is on which mic (unlike /mic-switch: not just now+next)
+    assert [s["title"] for s in entry["songs"]] == ["One", "Two", "Three"]
+    by_song = {s["title"]: {m["label"]: m["name"] for m in s["mics"]} for s in entry["songs"]}
+    assert sorted(by_song["One"].values()) == ["Anna", "Bo"]
+    assert sorted(by_song["Two"].values()) == ["Bo", "Cia"]
+    assert list(by_song["Three"].values()) == ["Dan"]
+    # the mics that carry someone, numbered, for the by-mic view
+    assert [m["number"] for m in entry["mics"]] == sorted(m["number"] for m in entry["mics"])
+    used = {m["number"] for s in entry["songs"] for m in s["mics"]}
+    assert {m["number"] for m in entry["mics"]} == used
+    # what must never reach the crew: presets, the bound utility, Ontime details
+    for secret in ("preset", "utility", "token", "rundown_id", "baseline"):
+        assert secret not in res.text.lower()
+
+
+async def test_the_crew_plan_is_only_the_accepted_plan_and_needs_a_token_for_that_job(client, sent):
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    token = await _share_token(client, job_id)
+    assert (await _crew_plan(job_id, token)).json()["lists"] == []  # a suggestion is nobody's mic
+    proposal = await _proposal(client, job_id, list_id)
+    await client.post(f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]})
+    assert len((await _crew_plan(job_id, token)).json()["lists"]) == 1
+    # still shown with console renaming switched off: it is the plan, not Link's table
+    await _configure(client, job_id, list_id, utility["id"], live_names=False)
+    assert len((await _crew_plan(job_id, token)).json()["lists"]) == 1
+
+    other_job = (await client.post(f"{BASE}/jobs", json={"title": "Other"})).json()["id"]
+    wrong = await _share_token(client, other_job)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as crew:
+        assert (await crew.get(f"{BASE}/jobs/{job_id}/mic-plan")).status_code == 422
+        for bad in ("garbage", wrong):
+            res = await crew.get(f"{BASE}/jobs/{job_id}/mic-plan", params={"token": bad})
+            assert res.status_code == 401
+
+
 async def test_the_crew_mic_switch_needs_an_accepted_plan_but_not_console_renaming(client, sent):
     job_id, list_id, ids, utility = await _setup(client)
     await _configure(client, job_id, list_id, utility["id"])
