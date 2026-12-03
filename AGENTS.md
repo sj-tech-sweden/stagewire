@@ -279,6 +279,12 @@ only works if the version number is kept honest.
 - Add a short comment next to the new value saying what it introduced (see `LINK_PROTOCOL`).
 - `api/tests/test_link_protocol.py` fails if the two constants differ, so the bump cannot be
   half-done. If you bump them, also check that the "outdated" wording in the UI still makes sense.
+- **Update the fake Links in the Playwright specs too.** `web/e2e/mic-plan.spec.ts` (the
+  `FakeLink` default) and `web/e2e/sync-utilities.spec.ts` report a hardcoded `protocol`, and
+  nothing checks them against `LATEST_LINK_PROTOCOL`. Left behind, a bump makes their "current"
+  Link read as outdated and the mic-plan e2e tests fail only in CI. Run
+  `grep -rn "protocol: [0-9]" web/e2e` and move the ones that stand for an up-to-date Link to the
+  new number (leave deliberately old ones, such as the protocol-2 test).
 - Remind the user to rebuild and restart Link (`python build.py` in `tools/stagewire-link/`) when
   you bump it: an old binary keeps running until it is restarted.
 
