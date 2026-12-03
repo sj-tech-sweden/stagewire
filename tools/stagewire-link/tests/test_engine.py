@@ -110,6 +110,7 @@ async def test_settings_page_exposes_status_json(monkeypatch, tmp_path: Path) ->
             "ontime",
             "console_model",
             "last_error",
+            "pid",  # lets the restart page tell the new copy of Link from the old one
         }
     finally:
         server.shutdown()
