@@ -222,6 +222,44 @@ def test_route_id_prefers_the_labels_the_console_lists(prefix, number, expected)
     assert engine._route_id(CQConsole(), {}, wanted) == expected
 
 
+class GLDConsole(CQConsole):
+    """A GLD-like console: preamps belong to the patched socket, so ``ch.N.headamp`` follows routing."""
+
+    async def parameter_tree(self):
+        return GLD_TREE
+
+    async def parameter_definition(self, path):
+        return GLD_DEFS.get(path)
+
+    async def console_info(self):
+        return {"manufacturer": "Allen&Heath", "currentModel": "GLD", "firmwareVersion": "1.0"}
+
+    async def get_value(self, path):
+        if path.endswith("srcCfg.0"):
+            return 1.0
+        return False
+
+    async def routing_enums(self):
+        return {"dsnake02": 2}
+
+
+async def test_patch_is_written_before_48v(monkeypatch, tmp_path) -> None:
+    """Regression (found on a live offline GLD): 48V written before the patch landed on the old socket."""
+    monkeypatch.chdir(tmp_path)
+    console = GLDConsole()
+    monkeypatch.setattr("stagewire_link.engine.MixingStationClient", lambda *_a, **_k: console)
+    config = replace(
+        Config("ws://x/ws", "token", "http://127.0.0.1:8080"), sync_48v=True, sync_dca=False, sync_patch=True
+    )
+    engine = SyncEngine(config)
+    engine.desired = {
+        1: {"name": "", "color": "", "phantom_power": True, "patch": "xlr2", "patch_label": "In 2", "patch_family": "dSnake"}
+    }
+    assert await engine.apply() == ""
+    paths = [path for path, _ in console.writes]
+    assert paths.index("ch.0.routing.srcCfg.0") < paths.index("ch.0.headamp.%2B48v")
+
+
 async def test_failed_probe_is_not_cached_and_reports_unprobed() -> None:
     """A transient failure must be retried on the next apply, not freeze the GLD defaults."""
     console = CQConsole()

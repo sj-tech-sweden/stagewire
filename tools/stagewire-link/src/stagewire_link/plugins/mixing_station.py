@@ -114,6 +114,23 @@ async def apply(engine, console, errors) -> bool:
             errors.append(f"routing definitions: {exc}")
     for number, wanted in engine.desired.items():
         index = number - 1
+        # Patch first. On consoles with remote preamps (GLD) the preamp belongs to the *socket* a
+        # channel is patched to, so ``ch.N.headamp`` follows the routing: a 48V written before the
+        # patch changes lands on the old socket and the channel then reads the new socket's state.
+        if (
+            engine.config.sync_patch
+            and routing is not None
+            and (wanted.get("patch") or wanted.get("patch_label"))
+        ):
+            enum_id = engine._route_id(console, routing, wanted)
+            if enum_id is None:
+                logger.warning("ch %s: no console socket for patch %r / %r", number, wanted.get("patch"), wanted.get("patch_label"))
+            else:
+                path = f"ch.{index}.routing.srcCfg.0"
+                before = await console.get_value(path)
+                if before is not None and int(float(before)) != enum_id:
+                    if await engine._set(console, path, enum_id, "int", f"ch {number} routing", errors):
+                        return True
         path = engine.caps.phantom_path(index) if engine.config.sync_48v else None
         if path:
             before = await console.get_value(path)
@@ -128,20 +145,6 @@ async def apply(engine, console, errors) -> bool:
                 if before is not None and bool(before) != (dca in members):
                     if await engine._set(console, path, dca in members, "bool", f"ch {number} DCA {dca + 1}", errors):
                         return True
-        if (
-            engine.config.sync_patch
-            and routing is not None
-            and (wanted.get("patch") or wanted.get("patch_label"))
-        ):
-            enum_id = engine._route_id(console, routing, wanted)
-            if enum_id is None:
-                logger.warning("ch %s: no console socket for patch %r / %r", number, wanted.get("patch"), wanted.get("patch_label"))
-                continue
-            path = f"ch.{index}.routing.srcCfg.0"
-            before = await console.get_value(path)
-            if before is not None and int(float(before)) != enum_id:
-                if await engine._set(console, path, enum_id, "int", f"ch {number} routing", errors):
-                    return True
 
     if engine.config.sync_buses and (engine.buses or engine.dcas or engine.fx):
         try:
