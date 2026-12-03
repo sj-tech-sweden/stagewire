@@ -2845,7 +2845,7 @@ export default {
       dca: "{n} DCA",
       sends: "{n} sändningar",
       patchMatrix: "Patchning",
-      patchSource: "Endast källväxel (ingen patchning)",
+      patchSource: "Källväxel: {sources}",
       patchNone: "Ingen patchning",
     },
     outdated: "Uppdatering finns",

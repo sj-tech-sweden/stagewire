@@ -1576,6 +1576,32 @@ class SyncEngine:
 
         return await plugin.clear_stale(PluginContext(engine=self, console=console))
 
+    @staticmethod
+    def _patch_family(wanted: dict) -> str | None:
+        """The connector family Stagewire's patch implies (``dsnake`` or ``local``), else None.
+
+        From the dSnake cabling where drawn, otherwise from the device name. Deliberately no config
+        default here: a source-switch console changes a real input source, so a patch whose origin is
+        unknown must leave it alone instead of guessing dSnake.
+        """
+        family = str(wanted.get("patch_family") or "").lower()
+        device = str(wanted.get("patch_device") or "").lower()
+        if family.startswith("dsnake"):
+            return "dsnake"
+        if family in ("local", "lcl"):
+            return "local"
+        if not family:
+            if any(token in device for token in ("ar84", "ar2412", "ab168", "dsnake", "stagebox")):
+                return "dsnake"
+            if "local" in device:
+                return "local"
+        return None
+
+    def _source_id(self, wanted: dict) -> int | None:
+        """Source-switch choice (Qu: Local / dSnake) for a patch, or None to leave the input alone."""
+        family = self._patch_family(wanted)
+        return self.caps.resolve_source(family) if family else None
+
     def _route_id(self, console, routing: dict, wanted: dict) -> int | None:
         """Resolve a Stagewire patch connector to a console routing enum id."""
         for label in (wanted.get("patch"), wanted.get("patch_label")):

@@ -105,8 +105,8 @@ async def apply(engine, console, errors) -> bool:
                 return True
 
     routing = None
-    # A console with no patch matrix (CQ: only Analog / SD-USB per channel) has nothing Stagewire's
-    # patch can map to, so skip the whole step quietly instead of warning once per channel.
+    # Only a console with a patch matrix needs the routing enum table. A source-switch console
+    # (Qu, CQ) is resolved from caps.sources instead, without warning per unmatched channel.
     if engine.config.sync_patch and engine.caps.patch == "matrix":
         try:
             routing = await console.routing_enums()
@@ -117,20 +117,22 @@ async def apply(engine, console, errors) -> bool:
         # Patch first. On consoles with remote preamps (GLD) the preamp belongs to the *socket* a
         # channel is patched to, so ``ch.N.headamp`` follows the routing: a 48V written before the
         # patch changes lands on the old socket and the channel then reads the new socket's state.
-        if (
-            engine.config.sync_patch
-            and routing is not None
-            and (wanted.get("patch") or wanted.get("patch_label"))
-        ):
-            enum_id = engine._route_id(console, routing, wanted)
-            if enum_id is None:
-                logger.warning("ch %s: no console socket for patch %r / %r", number, wanted.get("patch"), wanted.get("patch_label"))
-            else:
-                path = f"ch.{index}.routing.srcCfg.0"
-                before = await console.get_value(path)
-                if before is not None and int(float(before)) != enum_id:
-                    if await engine._set(console, path, enum_id, "int", f"ch {number} routing", errors):
-                        return True
+        enum_id = None
+        if engine.config.sync_patch and (wanted.get("patch") or wanted.get("patch_label")):
+            if engine.caps.patch == "source":
+                # Source switch (Qu: Local / dSnake / USB): pick the cable Stagewire drew. A patch
+                # of unknown origin leaves the input as it is, quietly.
+                enum_id = engine._source_id(wanted)
+            elif routing is not None:
+                enum_id = engine._route_id(console, routing, wanted)
+                if enum_id is None:
+                    logger.warning("ch %s: no console socket for patch %r / %r", number, wanted.get("patch"), wanted.get("patch_label"))
+        if enum_id is not None:
+            path = f"ch.{index}.routing.srcCfg.0"
+            before = await console.get_value(path)
+            if before is not None and int(float(before)) != enum_id:
+                if await engine._set(console, path, enum_id, "int", f"ch {number} routing", errors):
+                    return True
         path = engine.caps.phantom_path(index) if engine.config.sync_48v else None
         if path:
             before = await console.get_value(path)

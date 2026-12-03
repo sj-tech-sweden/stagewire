@@ -245,6 +245,82 @@ def test_route_id_prefers_the_labels_the_console_lists(prefix, number, expected)
     assert engine._route_id(CQConsole(), {}, wanted) == expected
 
 
+QU_DEFS = {
+    **CQ_DEFS,
+    "ch.0.routing.srcCfg.0": {
+        "enums": [
+            {"name": "Local - Local", "id": 0},
+            {"name": "dSnake - dSnake", "id": 1},
+            {"name": "USB - USB", "id": 2},
+        ]
+    },
+}
+
+
+class QuConsole(CQConsole):
+    """A Qu-16: Local / dSnake / USB per input, 48V on ch.N.headamp."""
+
+    def __init__(self, source: float = 0.0) -> None:
+        super().__init__()
+        self.source = source
+
+    async def parameter_tree(self):
+        return {"ch.0.headamp": ["gain", "+48v"], "ch.0.grp.dca": list("0123")}
+
+    async def parameter_definition(self, path):
+        return QU_DEFS.get(path)
+
+    async def console_info(self):
+        return {"manufacturer": "Allen&Heath", "currentModel": "Qu16", "firmwareVersion": "1.0"}
+
+    async def get_value(self, path):
+        return self.source if path.endswith("srcCfg.0") else False
+
+
+async def _apply_on_qu(monkeypatch, tmp_path, wanted: dict, source: float = 0.0) -> QuConsole:
+    monkeypatch.chdir(tmp_path)
+    console = QuConsole(source)
+    monkeypatch.setattr("stagewire_link.engine.MixingStationClient", lambda *_a, **_k: console)
+    engine = SyncEngine(replace(Config("ws://x/ws", "token", "http://127.0.0.1:8080"), sync_patch=True, sync_48v=False, sync_dca=False))
+    engine.desired = {1: {"name": "", "color": "", **wanted}}
+    assert await engine.apply() == ""
+    return console
+
+
+async def test_qu_input_switches_to_dsnake_when_stagewire_cables_it_there(monkeypatch, tmp_path) -> None:
+    console = await _apply_on_qu(monkeypatch, tmp_path, {"patch": "xlr3", "patch_family": "dSnake"})
+    assert ("ch.0.routing.srcCfg.0", 1) in console.writes
+
+
+async def test_qu_input_switches_back_to_local_for_a_local_connector(monkeypatch, tmp_path) -> None:
+    console = await _apply_on_qu(monkeypatch, tmp_path, {"patch": "xlr1", "patch_family": "Local"}, source=1.0)
+    assert ("ch.0.routing.srcCfg.0", 0) in console.writes
+
+
+async def test_qu_device_name_decides_when_no_cable_is_drawn(monkeypatch, tmp_path) -> None:
+    console = await _apply_on_qu(monkeypatch, tmp_path, {"patch": "xlr3", "patch_device": "AR2412"})
+    assert ("ch.0.routing.srcCfg.0", 1) in console.writes
+
+
+async def test_qu_input_is_left_alone_when_the_patch_origin_is_unknown(monkeypatch, tmp_path) -> None:
+    """No family and no recognisable device: do not guess (the config default is dSnake)."""
+    console = await _apply_on_qu(monkeypatch, tmp_path, {"patch": "xlr3", "patch_label": "In 3"}, source=2.0)
+    assert not any(path.endswith("srcCfg.0") for path, _ in console.writes)
+
+
+async def test_qu_probe_lists_the_source_choices_for_the_ui() -> None:
+    caps = await probe(ProbeConsole({"ch.0.headamp": ["+48v"]}, QU_DEFS))
+    assert caps.summary()["sources"] == ["Local", "dSnake", "USB"]
+    assert caps.resolve_source("dsnakeexp") == 1 and caps.resolve_source("local") == 0
+    assert caps.resolve_source("usb") is None  # playback is never chosen from a patch
+
+
+async def test_cq_local_connector_maps_to_analog_not_sd_usb() -> None:
+    caps = await probe(ProbeConsole(CQ_TREE, CQ_DEFS), CQ_INFO)
+    assert caps.resolve_source("local") == 0  # "Local - Analog"
+    assert caps.resolve_source("dsnake") is None  # a CQ has no dSnake input
+
+
 class GLDConsole(CQConsole):
     """A GLD-like console: preamps belong to the patched socket, so ``ch.N.headamp`` follows routing."""
 

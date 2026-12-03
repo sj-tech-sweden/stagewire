@@ -729,7 +729,12 @@ function consoleFeatures(utility) {
     { key: 'phantom', ok: !!info.phantom, label: t('syncUtilities.cap.phantom') },
     { key: 'dca', ok: info.dca > 0, label: t('syncUtilities.cap.dca', { n: info.dca ?? 0 }) },
     { key: 'sends', ok: info.sends > 0, label: t('syncUtilities.cap.sends', { n: info.sends ?? 0 }) },
-    { key: 'patch', ok: info.patch === 'matrix', label: t(`syncUtilities.cap.${patchLabels[info.patch] || 'patchNone'}`) },
+    {
+      key: 'patch',
+      // a source switch is driven from the cabling Stagewire drew (Qu: Local / dSnake)
+      ok: info.patch === 'matrix' || (info.patch === 'source' && !!info.sources?.length),
+      label: t(`syncUtilities.cap.${patchLabels[info.patch] || 'patchNone'}`, { sources: (info.sources || []).join(', ') }),
+    },
   ];
 }
 
