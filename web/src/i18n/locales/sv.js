@@ -2845,7 +2845,7 @@ export default {
       dca: "{n} DCA",
       sends: "{n} sändningar",
       patchMatrix: "Patchning",
-      patchSource: "Endast analog / SD-USB (ingen patchning)",
+      patchSource: "Endast källväxel (ingen patchning)",
       patchNone: "Ingen patchning",
     },
     outdated: "Uppdatering finns",

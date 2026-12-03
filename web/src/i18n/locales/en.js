@@ -2840,7 +2840,7 @@ export default {
       dca: "{n} DCAs",
       sends: "{n} sends",
       patchMatrix: "Patching",
-      patchSource: "Analog / SD-USB only (no patching)",
+      patchSource: "Source switch only (no patching)",
       patchNone: "No patching",
     },
     outdated: "Update available",

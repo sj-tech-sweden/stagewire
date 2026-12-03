@@ -84,6 +84,29 @@ async def test_cq_probe_reads_palette_48v_counts_and_no_patch_matrix() -> None:
     assert caps.summary()["colors"][:2] == ["White", "Red"]
 
 
+async def test_qu16_source_switch_is_not_a_patch_matrix() -> None:
+    """Real Qu-16 routing: Local / dSnake / USB, no numbered sockets (read from an offline Qu16)."""
+    defs = {
+        **CQ_DEFS,
+        "ch.0.routing.srcCfg.0": {
+            "enums": [
+                {"name": "Local - Local", "id": 0},
+                {"name": "dSnake - dSnake", "id": 1},
+                {"name": "USB - USB", "id": 2},
+            ]
+        },
+        # the Qu palette also has inverted variants and extra colours
+        "ch.0.cfg.color": {
+            "enums": [{"name": "Red", "id": 1}, {"name": "Blue", "id": 4}, {"name": "Red Inv", "id": 9}, {"name": "Orange", "id": 17}]
+        },
+    }
+    caps = await probe(ProbeConsole({"ch.0.headamp": ["gain", "+48v"], "ch.0.grp.dca": list("0123")}, defs))
+    assert caps.patch == "source" and caps.sockets == {}
+    assert caps.color_id("#f9a825") == 17  # Orange exists on a Qu
+    assert caps.color_id("#e53935") == 1  # plain Red, not "Red Inv"
+    assert caps.phantom_path(0) == "ch.0.headamp.%2B48v"
+
+
 async def test_gld_probe_keeps_the_gld_behaviour() -> None:
     caps = await probe(ProbeConsole(GLD_TREE, GLD_DEFS), {"manufacturer": "Allen&Heath", "currentModel": "GLD"})
     assert caps.phantom_path(3) == "ch.3.headamp.%2B48v"

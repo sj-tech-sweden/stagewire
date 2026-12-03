@@ -25,8 +25,6 @@ logger = logging.getLogger(__name__)
 _DEFAULT_TAPS = {"pre": 4, "post": 5}
 # A routing label such as "dSnake 12", "Lcl 41" or "dSnakeExp 3": family text, then a number.
 _SOCKET = re.compile(r"^(?P<family>.*?)[\s_-]*(?P<number>\d+)$")
-# Labels of a fixed-routing console's per-channel source switch ("Analog", "SD/USB"): no patch matrix.
-_SOURCE_ONLY = re.compile(r"analog|sd|usb")
 _LOCAL_FAMILIES = {"local", "lcl"}
 
 
@@ -117,15 +115,18 @@ def _parse_sockets(enums: list[dict]) -> tuple[str, dict[str, dict[int, int]]]:
     labels = [(name, int(ident)) for name, ident in labels if ident is not None and name]
     if not labels:
         return "none", {}
-    tails = [_alnum(name.split(" - ", 1)[-1]) for name, _ in labels]
-    if all(_SOURCE_ONLY.search(tail) for tail in tails):
-        return "source", {}
     sockets: dict[str, dict[int, int]] = {}
     for name, ident in labels:
         match = _SOCKET.match(name.split(" - ", 1)[-1].strip())
         if match and match.group("family"):
             sockets.setdefault(_alnum(match.group("family")), {})[int(match.group("number"))] = ident
-    return "matrix", sockets
+    # A patch matrix is a console that lists numbered sockets to pick from (GLD: "dSnake 01",
+    # "Lcl 41"). Anything else is a per-channel source switch (CQ: Analog / SD-USB, Qu: Local /
+    # dSnake / USB), which Stagewire's per-socket patch cannot be expressed in, so patching is
+    # skipped. Judged by structure, not label text, so it holds for mixers not seen yet.
+    if any(len(numbers) > 1 for numbers in sockets.values()):
+        return "matrix", sockets
+    return "source", {}
 
 
 async def probe(console, info: dict | None = None) -> ConsoleCaps:
