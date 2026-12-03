@@ -88,7 +88,27 @@ def main() -> None:
     enter_app_data_dir()
     if arguments.command is None:
         arguments.command = default_command()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    handlers: list[logging.Handler] = []
+    if getattr(sys, "frozen", False):
+        # A packaged app has no console to read (a double-clicked .app has none at all), so keep a
+        # log next to the settings. Rotated so a long-running tray utility cannot fill the disk.
+        from logging.handlers import RotatingFileHandler
+
+        try:
+            handlers.append(
+                RotatingFileHandler(
+                    "stagewire-link.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8"
+                )
+            )
+        except OSError:
+            pass  # unwritable folder: logging to the console (if any) still works
+    if sys.stderr is not None:
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=handlers or None,
+    )
     # httpx logs one INFO line per request; the utility reads every channel on
     # each sync, which would drown out its own status messages.
     logging.getLogger("httpx").setLevel(logging.WARNING)
