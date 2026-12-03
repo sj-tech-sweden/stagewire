@@ -38,6 +38,26 @@ DEFAULTS = {
 
 RESTARTING_PAGE = """<!doctype html><meta charset="utf-8"><title>Restarting Link</title>
 <body style="font-family:system-ui,sans-serif;background:#0c1114;color:#e6efea;max-width:560px;margin:3rem auto;padding:0 1rem">
+<h1>Restarting Link…</h1><p id="note">This page reloads when Link is back.</p>
+<script>
+// /status carries the answering process's id. The old copy keeps answering until it exits and the
+// new one can bind the port within a single poll, so "saw it go down, then up" is not reliable:
+// a different pid is. A failed fetch (down in between) simply waits for the next poll.
+const oldPid = @@pid@@;
+const started = Date.now();
+setInterval(async () => {
+  try {
+    const status = await (await fetch('/status', {cache: 'no-store'})).json();
+    if (status.pid !== oldPid) location.href = '/';
+  } catch (e) { /* between copies */ }
+  if (Date.now() - started > 30000)
+    document.getElementById('note').textContent =
+      'Link has not come back. Open it again from the Applications folder or the tray icon.';
+}, 400);
+</script></body>"""
+
+PAGE = """<!doctype html><meta charset="utf-8"><title>Restarting Link</title>
+<body style="font-family:system-ui,sans-serif;background:#0c1114;color:#e6efea;max-width:560px;margin:3rem auto;padding:0 1rem">
 <h1>Restarting Link…</h1><p>This page reloads when Link is back.</p>
 <script>
 // the old copy answers until it exits, so wait for it to go away first, then for the new one
@@ -231,7 +251,8 @@ def build_server(
             if self.path == "/status":
                 from .status import snapshot
 
-                payload = json.dumps(snapshot()).encode("utf-8")
+                # pid tells the restart page which copy of Link it is talking to
+                payload = json.dumps({**snapshot(), "pid": os.getpid()}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(payload)))
@@ -245,7 +266,7 @@ def build_server(
                 if on_restart is None:
                     self._send("Restart is only available while Link is running.", 404)
                     return
-                self._send(RESTARTING_PAGE)
+                self._send(RESTARTING_PAGE.replace("@@pid@@", str(os.getpid())))
                 # after the response is out, so the browser gets its page before we go away
                 threading.Timer(0.5, on_restart).start()
                 return

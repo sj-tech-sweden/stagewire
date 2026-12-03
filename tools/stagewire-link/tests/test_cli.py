@@ -95,7 +95,15 @@ def test_restart_button_and_route_exist_only_when_link_is_running(monkeypatch, t
     try:
         assert "Restart Link" in request.urlopen(base + "/").read().decode()
         reply = request.urlopen(request.Request(base + "/restart", data=b"", method="POST"))
-        assert "Restarting" in reply.read().decode()
+        body = reply.read().decode()
+        assert "Restarting" in body
+        # the page must know which process it is leaving, or it cannot tell the new copy apart
+        import json
+        import os
+
+        assert f"const oldPid = {os.getpid()};" in body
+        status = json.loads(request.urlopen(base + "/status").read())
+        assert status["pid"] == os.getpid()
         import time
 
         time.sleep(0.8)  # the restart fires after the response, on a short timer
