@@ -98,6 +98,9 @@ class ChannelCreate(BaseModel):
 class OutputCreate(BaseModel):
     name: str = "Output"
     mode: str = "mono"
+    # aux / group / matrix / main / fx_send. Set by the mixer import so a fixed console's buses keep
+    # their role (fit checks and exports count buses per role); left unset it defaults to "aux".
+    role: str | None = None
     connector: str | None = None
     notes: str = ""
     color_code: str | None = None

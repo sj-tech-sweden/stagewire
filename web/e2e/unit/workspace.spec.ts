@@ -1306,12 +1306,58 @@ test('importing a bus-pool mixer adds inputs but no pre-made buses; other mixers
   // no mono count stated: fall back to the typed/flat input count
   expect(mixerImportPlan([], [], { inputs: 16, buses: 4 }, { profile: { bus_pool: { total_slots: 8 } } }).channels).toHaveLength(16);
   // no specs.mixer (422) or a simple profile: the old flat padding, buses included
-  for (const summary of [null, { profile: { dsp_inputs: { mono: 16 }, bus_pool: null } }]) {
+  for (const summary of [null, { profile: { bus_pool: null } }]) {
     const old = mixerImportPlan([], [], { inputs: 8, buses: 3 }, summary);
     expect(old.busPool).toBe(false);
     expect(old.channels).toHaveLength(8);
     expect(old.outputs.map((o) => o.mode)).toEqual(['mono', 'mono', 'mono']);
   }
+});
+
+test('importing a fixed-routing console (CQ-18T) creates mono strips, native stereo strips after them, and its fixed buses', async () => {
+  const { mixerImportPlan } = await import('../../src/utils/workspace');
+  const cq = {
+    profile: {
+      dsp_inputs: { mono: 16, stereo: 3 },
+      bus_pool: null,
+      // flat want.* is 0/0 here: the product only carries the structured specs.mixer block
+      fixed_buses: { aux_mono: 4, aux_stereo: 2, groups: 0, matrix: 0, main: 1, fx_sends: 2 },
+    },
+  };
+  const plan = mixerImportPlan([], [], { inputs: 0, buses: 0 }, cq);
+  expect(plan.busPool).toBe(false);
+  expect(plan.channels).toHaveLength(19);
+  expect(plan.channels[15]).toEqual({ channel_number: 16 });
+  // one strip per stereo input, numbered after the mono ones, named ST 1.., already stereo
+  expect(plan.channels.slice(16)).toEqual([
+    { channel_number: 17, source_label: 'ST 1', stereo: true },
+    { channel_number: 18, source_label: 'ST 2', stereo: true },
+    { channel_number: 19, source_label: 'ST 3', stereo: true },
+  ]);
+  expect(plan.outputs.map((o) => [o.name, o.mode, o.role])).toEqual([
+    ['Aux 1', 'mono', 'aux'],
+    ['Aux 2', 'mono', 'aux'],
+    ['Aux 3', 'mono', 'aux'],
+    ['Aux 4', 'mono', 'aux'],
+    ['Aux 5', 'stereo', 'aux'],
+    ['Aux 6', 'stereo', 'aux'],
+    ['Main', 'stereo', 'main'],
+    ['FX Send 1', 'mono', 'fx_send'],
+    ['FX Send 2', 'mono', 'fx_send'],
+  ]);
+
+  // re-running is add-only: a renamed stereo strip is still found, nothing is duplicated
+  const channels = [
+    ...Array.from({ length: 16 }, (_, i) => ({ attributes: { channel_number: i + 1 } })),
+    { attributes: { channel_number: 17, stereo: true, source_label: 'Playback' } },
+  ];
+  const outputs = plan.outputs.map((o) => ({ attributes: { mode: o.mode, role: o.role } }));
+  const again = mixerImportPlan(channels, outputs, { inputs: 0, buses: 0 }, cq);
+  expect(again.outputs).toEqual([]);
+  expect(again.channels).toEqual([
+    { channel_number: 18, source_label: 'ST 2', stereo: true },
+    { channel_number: 19, source_label: 'ST 3', stereo: true },
+  ]);
 });
 
 test('the strip picker helpers: ranges, filters, shift-click and selection edits', async () => {
