@@ -2854,6 +2854,15 @@ export default {
     title: "Link-verktyg",
     subtitle:
       "Lokala Mixing Station-hjälpare. De ansluter ut till Stagewire, så inga portar behöver öppnas på plats.",
+    downloadTitle: "Ladda ned Stagewire Link",
+    downloadHint:
+      "Installera Link på datorn på plats så att den kan ansluta till Stagewire. Den skickar patch, namn, färger och mer från mixern.",
+    downloadWindows: "Windows (.exe)",
+    downloadMacosIntel: "macOS Intel (.zip)",
+    downloadMacosArm: "macOS Apple Silicon (.zip)",
+    downloadLinux: "Linux (.tar.gz)",
+    unsignedNotice:
+      "Binärerna är osignerade. macOS: högerklicka → Öppna. Windows: Mer information → Kör ändå. Linux: packa upp och kör.",
     cap: {
       colors: "{n} färger",
       phantom: "48V",
