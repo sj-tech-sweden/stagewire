@@ -52,6 +52,10 @@ class ConsoleCaps:
     patch: str = "matrix"
     # family (alphanumerics, lower case) -> {number: enum id}, parsed from the routing labels.
     sockets: dict[str, dict[int, int]] = field(default_factory=dict)
+    # For a source-switch console: ``(group, option, enum id)`` per choice, e.g. the Qu's
+    # ("Local", "Local", 0), ("dSnake", "dSnake", 1), ("USB", "USB", 2) or the CQ's
+    # ("Local", "Analog", 0), ("Local", "SD/USB", 1).
+    sources: tuple[tuple[str, str, int], ...] = ()
     # Whether this came from the console (True) or is the legacy fallback (False).
     probed: bool = False
 
@@ -91,6 +95,22 @@ class ConsoleCaps:
                 return found
         return None
 
+    def resolve_source(self, family: str) -> int | None:
+        """Enum id of the source-switch choice that carries Stagewire's connector ``family``.
+
+        ``dsnake`` / ``dsnakeexp`` pick the choice in the dSnake group; ``local`` picks the console's
+        own preamps (Qu "Local", CQ "Analog"). USB / SD playback is never chosen from a patch: it is
+        a recording source, not a cable Stagewire draws. None when the console has no such choice.
+        """
+        wanted = _alnum(family)
+        for group, option, ident in self.sources:
+            group_key, option_key = _alnum(group), _alnum(option)
+            if wanted.startswith("dsnake") and group_key.startswith("dsnake"):
+                return ident
+            if wanted in _LOCAL_FAMILIES and group_key in _LOCAL_FAMILIES and option_key in {"local", "analog"}:
+                return ident
+        return None
+
     def summary(self) -> dict:
         """The JSON Link reports in ``sync.hello`` (``capabilities.console``)."""
         return {
@@ -101,6 +121,8 @@ class ConsoleCaps:
             "dca": self.dca_count,
             "sends": self.send_count,
             "patch": self.patch,
+            # the choices of a source switch, for the utilities page ("Local, dSnake, USB")
+            "sources": [option for _, option, _ in self.sources],
         }
 
 
@@ -127,6 +149,18 @@ def _parse_sockets(enums: list[dict]) -> tuple[str, dict[str, dict[int, int]]]:
     if any(len(numbers) > 1 for numbers in sockets.values()):
         return "matrix", sockets
     return "source", {}
+
+
+def _parse_sources(enums: list[dict]) -> tuple[tuple[str, str, int], ...]:
+    """``(group, option, id)`` per choice of a source switch ("dSnake - dSnake" -> dSnake, dSnake)."""
+    out = []
+    for item in enums:
+        name, ident = str(item.get("name") or ""), item.get("id")
+        if ident is None or not name or name.strip().lower() == "none - none":
+            continue
+        group, _, option = name.partition(" - ")
+        out.append((group.strip(), (option or group).strip(), int(ident)))
+    return tuple(out)
 
 
 async def probe(console, info: dict | None = None) -> ConsoleCaps:
@@ -184,8 +218,11 @@ async def probe(console, info: dict | None = None) -> ConsoleCaps:
         logger.warning("could not read the send tap definition: %s", exc)
 
     try:
-        kind, sockets = _parse_sockets(_enums(await console.parameter_definition("ch.0.routing.srcCfg.0")))
+        routing_enums = _enums(await console.parameter_definition("ch.0.routing.srcCfg.0"))
+        kind, sockets = _parse_sockets(routing_enums)
         parts["patch"], parts["sockets"] = kind, sockets
+        if kind == "source":
+            parts["sources"] = _parse_sources(routing_enums)
     except Exception as exc:  # noqa: BLE001
         logger.warning("could not read the console routing sources: %s", exc)
 

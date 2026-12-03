@@ -2840,7 +2840,7 @@ export default {
       dca: "{n} DCAs",
       sends: "{n} sends",
       patchMatrix: "Patching",
-      patchSource: "Source switch only (no patching)",
+      patchSource: "Source switch: {sources}",
       patchNone: "No patching",
     },
     outdated: "Update available",
