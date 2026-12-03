@@ -541,3 +541,18 @@ async def test_the_audio_apply_never_hands_the_console_to_the_video_plugin(
     engine.video_snapshot = {"devices": [{"labels": {"input1": "Cam 1"}}]}
     assert await engine.apply() == ""  # no "video labels" error
     assert ("param", "ch.0.cfg.name", "Kick") in console.writes  # audio still applied
+
+
+async def test_no_console_selected_in_mixing_station_is_not_an_error() -> None:
+    """Regression: an empty 200 body from /app/mixers/current crashed with "'str' has no .get"."""
+    import httpx
+
+    from stagewire_link.ms_client import MixingStationClient
+
+    for response in (httpx.Response(200, content=b""), httpx.Response(200, json="")):
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _r, response=response: response),
+            base_url="http://console.test",
+        ) as client:
+            console = MixingStationClient("http://console.test", client)
+            assert await console.console_info() == {}

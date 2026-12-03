@@ -72,3 +72,61 @@ def test_serve_with_the_port_taken_opens_the_existing_page_instead_of_crashing(m
     monkeypatch.setattr(settings_ui, "build_server", taken)
     settings_ui.serve()
     assert opened == ["http://127.0.0.1:8799/"]
+
+
+def _server(on_restart=None):
+    import threading
+    import urllib.request
+
+    from stagewire_link import settings_ui
+
+    server = settings_ui.build_server(port=0, on_restart=on_restart)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    return server, base, urllib.request
+
+
+def test_restart_button_and_route_exist_only_when_link_is_running(monkeypatch, tmp_path):
+    import urllib.error
+
+    monkeypatch.setenv("STAGEWIRE_SYNC_SETTINGS", str(tmp_path / "s.json"))
+    called = []
+    server, base, request = _server(on_restart=lambda: called.append(1))
+    try:
+        assert "Restart Link" in request.urlopen(base + "/").read().decode()
+        reply = request.urlopen(request.Request(base + "/restart", data=b"", method="POST"))
+        assert "Restarting" in reply.read().decode()
+        import time
+
+        time.sleep(0.8)  # the restart fires after the response, on a short timer
+        assert called == [1]
+    finally:
+        server.shutdown()
+    server, base, request = _server(on_restart=None)
+    try:
+        assert "Restart Link" not in request.urlopen(base + "/").read().decode()
+        try:
+            request.urlopen(request.Request(base + "/restart", data=b"", method="POST"))
+            raise AssertionError("expected 404")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 404
+    finally:
+        server.shutdown()
+
+
+def test_restart_starts_a_detached_child_with_the_same_arguments_then_exits(monkeypatch):
+    started = {}
+    monkeypatch.setattr(cli.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(cli.sys, "executable", "/App/stagewire-link")
+    monkeypatch.setattr(cli.sys, "argv", ["stagewire-link", "run", "--dry-run"])
+    import subprocess
+
+    monkeypatch.setattr(
+        subprocess, "Popen", lambda cmd, **kw: started.update(cmd=cmd, **kw)
+    )
+    monkeypatch.setattr(cli.os, "_exit", lambda code: started.update(exit=code))
+    cli.restart_link()
+    assert started["cmd"] == ["/App/stagewire-link", "run", "--dry-run"]
+    assert started["start_new_session"] and started["env"]["STAGEWIRE_RESTARTING"] == "1"
+    assert started["env"]["PYINSTALLER_RESET_ENVIRONMENT"] == "1"  # own one-file extraction
+    assert started["exit"] == 0

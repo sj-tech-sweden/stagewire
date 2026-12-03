@@ -165,7 +165,10 @@ class SyncEngine:
                             status.update(
                                 mixing_station="connected",
                                 console_model=console_model,
-                                last_error="",
+                                # API reachable but nothing selected: say so instead of a blank
+                                last_error=""
+                                if console_model
+                                else "Mixing Station is running but has no console selected",
                             )
                     except Exception as exc:  # noqa: BLE001 - informational only
                         logger.warning("could not read console model from Mixing Station: %s", exc)
