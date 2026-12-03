@@ -974,7 +974,13 @@ def fit_mixer(need: dict, buses: list[dict], product: dict) -> dict:
     headroom: dict[str, int | None] = {"strips": None, "bus_slots": None}
 
     if profile is not None and profile.dsp_inputs.mono:
-        capacity = profile.dsp_inputs.mono
+        # Native stereo inputs are strips of their own, numbered after the mono ones (a CQ-18T
+        # list holds 16 mono + its ST strips). need["strips"] counts every channel, so the stereo
+        # inputs must count towards capacity too or a correctly filled list reads as too big.
+        # Bus-pool desks keep the mono-only contract: their import pads to the mono strips only.
+        capacity = profile.dsp_inputs.mono + (
+            profile.dsp_inputs.stereo if profile.bus_pool is None else 0
+        )
     else:
         capacity = _flat(specs.get("inputs"))
     if capacity is None:

@@ -27,7 +27,13 @@ enabled by default; the `plugins` setting in Stagewire (or `PLUGINS` env var) is
 comma-separated list. The `ontime` plugin (enable the **Ontime** domain in the utility's
 Stagewire settings and give it the Ontime URL, e.g. `http://127.0.0.1:4001`) reads the show
 rundown for the **Mic plan** tab and writes one custom field back only after a plan is accepted in
-Stagewire; see [`docs/ontime-mic-plan.md`](../../docs/ontime-mic-plan.md). Future integrations — Shure RF units, Blackmagic ATEM,
+Stagewire; see [`docs/ontime-mic-plan.md`](../../docs/ontime-mic-plan.md).
+
+**Ontime version:** the plugin is verified against Ontime **4.16.0**. Ontime **4.7.0** does not
+work: reading the rundown fails with `HTTP 404` on `/data/rundowns/...` (seen in practice; the
+plugin uses the v4 rundown endpoints that 4.16 provides). Update Ontime on the Link computer to a
+4.16 or newer release. Quick check on that machine:
+`curl http://127.0.0.1:4001/data/rundowns` must return JSON listing the rundowns. Future integrations — Shure RF units, Blackmagic ATEM,
 HyperDeck tooling, etc. — can be added as new plugin modules and enabled per
 utility without changing the WebSocket session engine, tray, or settings UI.
 
@@ -175,6 +181,37 @@ channel `tap_point` is written to `ch.N.mix.sends.<i>.tap` on the sends that exi
 `post_fade` → Post Fader, `pre_eq` / `post_eq` → Pre Fader. Send levels and send routing destinations
 are not synced.
 
+## Stereo linking
+
+**Link and unlink stereo pairs to match Stagewire** (`sync_stereo`, off by default, separate from
+soft patch / routing) sets the console's `ch.N.link.linked` from the pairs in Stagewire's channel
+list, and unlinks a pair Stagewire no longer has. It only touches channels that are in the list.
+It needs a console with link switches (CQ, Qu; the GLD has none, its inputs are all mono), which Link
+reads from Mixing Station and shows as a "Stereo linking" chip on the utilities page.
+
+These consoles pair fixed neighbours (1+2, 3+4, ...): writing either strip flips both, so a
+Stagewire pair such as 2+3 cannot exist there. Link reports it and leaves the strips alone instead
+of linking 1+2, and it reads both strips back after each write and undoes a link the console did not
+make as expected. Linking itself only sets the flag: it does not copy, reset or overwrite any
+setting on either strip (measured on an offline Qu16), and afterwards editing one leg does not
+move the other in Mixing Station.
+
+**Keep the sound when unlinking** (`sync_stereo_copy`, also off by default, needs `sync_stereo`)
+stops the secondary from jumping when a pair is unlinked. While a pair is linked the secondary
+follows its primary, so removing the link would drop it back to its own, older settings. With this
+on, Link first copies the lower channel's (Stagewire's primary's) EQ, dynamics, gate and delay onto
+the higher one, through Mixing Station's channel presets, and only then removes the link. If the
+copy cannot be made the pair is left linked and the problem is reported, because unlinking anyway
+would change the sound. Linking itself never copies.
+
+Only those four sections are copied: not the preamp gain or 48V (those belong to each leg's own
+socket), not routing, the input source, name, sends or the fader / pan / mute. Only the secondary
+strip is written: on an offline Qu16 the copy changed 0 of 3229 parameters anywhere else on the
+mixer, so no other channel is affected. Recall is asynchronous and the console clamps out-of-range
+values. Mixing Station offline cannot show what a real console's hardware does with a linked
+secondary, so this rests on the assumption that a linked secondary follows its primary; check it
+on a real console before relying on it.
+
 ## Clearing stale labels
 
 **Sync utilities → Settings → Clear stale labels** (also available per utility in a channel
@@ -197,10 +234,14 @@ don't fit are skipped with a single summary warning — never spilled into FX se
 
 ## Colours
 
-Stagewire patch connectors such as `xlr3` are resolved through the patch label (`In 1`) against the console's routing enums. The socket family comes from Stagewire's dSnake cabling: a stagebox on the console's first dSnake port uses `dSnake`, a box on the second port or chained off another stagebox uses `dSnakeExp` (expansion). This covers an AR84 on the AR2412's expansion port even though the connector still shows `xlr3`. Each stagebox also gets a channel base from its position in the dSnake chain: the main AR2412 uses 1–24, the first expansion box 25–32, the second 33–40, so two AR84s never both write to `dSnakeExp 01`. Draw the dSnake cables in Stagewire for this to apply. Without a drawn cable the device name is the fallback (AR2412 → dSnake, AR84 → dSnakeExp), then the configured family (`dSnake` by default; `Local` + offset `40` gives GLD's `Lcl 41…`). Unmatched sockets are skipped with one concise warning.
+Stagewire patch connectors such as `xlr3` are resolved through the patch label (`In 1`) against the console's routing enums. The socket family comes from Stagewire's dSnake cabling: a stagebox on the console's first dSnake port uses `dSnake`, a box on the second port or chained off another stagebox uses `dSnakeExp` (expansion). This covers an AR84 on the AR2412's expansion port even though the connector still shows `xlr3`. Each stagebox also gets a channel base from its position in the dSnake chain: the main AR2412 uses 1–24, the first expansion box 25–32, the second 33–40, so two AR84s never both write to `dSnakeExp 01`. Draw the dSnake cables in Stagewire for this to apply. Without a drawn cable the device name is the fallback (AR2412 → dSnake, AR84 → dSnakeExp), then the configured family (`dSnake` by default). Link reads the console's own socket labels, so the family spelling and the local-socket offset (GLD's `Lcl 41…` is offset 40) are detected; the configured family and offset are only a fallback when the labels cannot be read. A console with no patch matrix has a per-channel source switch instead (Qu: Local / dSnake / USB; CQ: Analog / SD-USB). There Link picks the source from the same cabling: a dSnake connector selects `dSnake`, a Local connector selects `Local` (CQ: `Analog`). USB and SD playback are never chosen from a patch, and a patch whose origin is unknown (no cable drawn, no recognisable device) leaves the input alone. Which dSnake channel a Qu input listens to cannot be set through Mixing Station, so only the source is switched. Unmatched sockets are skipped with one concise warning.
 
-Stagewire colours are hex; Mixing Station uses console-specific numeric IDs. For GLD
-the confirmed IDs are `1` red, `3` yellow, `4` blue and `7` white. Colours that are
+Stagewire colours are hex; Mixing Station uses console-specific numeric IDs. Link reads the
+connected console's own palette (the `cfg.color` definition) and picks the nearest colour by name,
+so a CQ gets White 0, Red 1, Orange 2, Yellow 3, Green 4, Blue 5, Purple 6. 48V, the DCA and send
+counts and the patch matrix are read the same way (`capabilities.console` in `sync.hello`, shown on
+the Link utilities page). Only when the palette has no recognisable names (the GLD's) does Link
+fall back to the fixed table. For GLD the confirmed IDs are `1` red, `3` yellow, `4` blue and `7` white. Colours that are
 not close to one of those are skipped, so the desk keeps its existing colour rather
 than getting a wrong one.
 

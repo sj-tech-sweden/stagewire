@@ -2,7 +2,8 @@
 
 Suggests which singer uses which microphone from an [Ontime](https://github.com/cpvalente/ontime)
 rundown, and — only after the user accepts — writes the names into the channel list and a tagged
-block into Ontime. Verified against Ontime **4.16.0**.
+block into Ontime. Verified against Ontime **4.16.0**. Ontime **4.7.0** was tried and fails with `HTTP 404` on
+`/data/rundowns/...`; use 4.16 or newer.
 
 ## The one rule
 

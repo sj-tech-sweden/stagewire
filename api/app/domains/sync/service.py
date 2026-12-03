@@ -6,6 +6,8 @@ that a push from any API worker reaches the worker holding the utility's socket
 via the shared Valkey bridge.
 """
 
+import hashlib
+import json
 import uuid
 from datetime import UTC, datetime
 from uuid import UUID
@@ -236,20 +238,103 @@ async def find_assignment(
 
 
 async def create_assignment(
-    db: AsyncSession, *, utility_id: UUID, job_id: UUID, list_id: UUID
+    db: AsyncSession,
+    *,
+    utility_id: UUID,
+    job_id: UUID,
+    list_id: UUID,
+    scopes: dict[str, str] | None = None,
 ) -> SyncAssignment:
-    assignment = SyncAssignment(utility_id=utility_id, job_id=job_id, list_id=list_id)
+    assignment = SyncAssignment(
+        utility_id=utility_id, job_id=job_id, list_id=list_id, pushed_scopes=scopes
+    )
     db.add(assignment)
     await db.commit()
     await db.refresh(assignment)
     return assignment
 
 
-async def mark_pushed(db: AsyncSession, assignment: SyncAssignment) -> None:
+async def mark_pushed(
+    db: AsyncSession, assignment: SyncAssignment, scopes: dict[str, str] | None = None
+) -> None:
     assignment.last_pushed_at = _utcnow()
     assignment.applied_revision = -1
     assignment.last_error = ""
+    assignment.pushed_scopes = scopes
     await db.commit()
+
+
+# --- "does the utility need a new send?" ------------------------------------------------------
+#
+# Stagewire never pushes on its own: the user presses Send. To tell them when that is needed, each
+# push stores one fingerprint per *scope* (a kind of data the utility writes to the console) and
+# later edits are compared against it. Only scopes the utility is set up to write are fingerprinted,
+# mirroring the sync_* gates in Link's mixing_station plugin, so a patch change never nags a utility
+# that has soft patch switched off. Keep SCOPE_FIELDS in step with that plugin.
+
+# Channel fields behind each scope. Names and colours are always written; the rest follow a setting.
+SCOPE_FIELDS: dict[str, tuple[str, ...]] = {
+    "names": ("name",),
+    "colors": ("color",),
+    "phantom": ("phantom_power",),
+    "patch": ("patch", "patch_label", "patch_device", "patch_family", "patch_base"),
+    "dca": ("dca",),
+    "sends": ("tap_point",),
+    "stereo": ("stereo_role", "stereo_partner"),
+}
+# Setting that switches each optional scope on, with the default Link uses when it is unset.
+SCOPE_SETTING: dict[str, tuple[str, bool]] = {
+    "phantom": ("sync_48v", False),
+    "patch": ("sync_patch", False),
+    "dca": ("sync_dca", False),
+    "sends": ("sync_sends", False),
+    "stereo": ("sync_stereo", False),
+    "buses": ("sync_buses", True),
+}
+
+
+def mixing_station_active(utility: SyncUtility) -> bool:
+    """True when the utility serves audio, so console changes are worth telling the user about.
+
+    A utility whose settings never listed domains runs Link's default plugin (Mixing Station).
+    """
+    domains = (utility.settings or {}).get("domains")
+    return domains is None or "audio" in domains
+
+
+def _digest(value) -> str:
+    raw = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def scope_digests(snapshot: AssignmentSnapshot, settings: dict | None) -> dict[str, str]:
+    """One fingerprint per scope the utility writes, from the snapshot Link would receive."""
+    settings = settings or {}
+    channels = snapshot.model_dump(mode="json")["channels"]
+
+    def enabled(scope: str) -> bool:
+        key, default = SCOPE_SETTING.get(scope, ("", True))
+        return bool(settings.get(key, default)) if key else True
+
+    digests: dict[str, str] = {}
+    for scope, fields in SCOPE_FIELDS.items():
+        if enabled(scope):
+            # the channel number is part of every row, so adding or removing a strip changes all
+            digests[scope] = _digest(
+                [[c["channel_number"], *(c[f] for f in fields)] for c in channels]
+            )
+    if enabled("buses"):
+        digests["buses"] = _digest(
+            [snapshot.model_dump(mode="json")[k] for k in ("outputs", "dcas", "fx")]
+        )
+    return digests
+
+
+def changed_scopes(pushed: dict | None, current: dict[str, str]) -> list[str]:
+    """Scopes whose data differs from the last push. ``[]`` when the last push is unknown."""
+    if not pushed:
+        return []
+    return [scope for scope, digest in current.items() if pushed.get(scope) != digest]
 
 
 async def record_status(
@@ -414,6 +499,9 @@ async def build_snapshot(
         point = sorted(points, key=lambda p: p.get("position") or 0)[0]
         return str(point.get("patch_label") or "")
 
+    # A stereo link names its partner by id; Link needs the partner's channel number.
+    number_by_id = {str(c.id): c.channel_number or 0 for c in ordered}
+
     return AssignmentSnapshot(
         job_id=job_id,
         list_id=list_id,
@@ -434,6 +522,16 @@ async def build_snapshot(
                 patch_family=(await patch_device(c))[1],
                 patch_base=(await patch_device(c))[2],
                 tap_point=getattr(c, "tap_point", None) or "",
+                stereo_role=(
+                    (getattr(c, "stereo_link_role", None) or "")
+                    if getattr(c, "is_stereo_linked", False)
+                    else ""
+                ),
+                stereo_partner=(
+                    number_by_id.get(str(getattr(c, "stereo_partner_id", None) or ""), 0)
+                    if getattr(c, "is_stereo_linked", False)
+                    else 0
+                ),
             )
             for c in ordered
         ],

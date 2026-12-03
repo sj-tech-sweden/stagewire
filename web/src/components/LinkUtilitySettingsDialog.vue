@@ -105,6 +105,17 @@
               data-testid="sync-settings-patch"
             />
             <q-toggle
+              v-model="settingsForm.sync_stereo"
+              :label="t('syncUtilities.syncStereo')"
+              data-testid="sync-settings-stereo"
+            />
+            <q-toggle
+              v-model="settingsForm.sync_stereo_copy"
+              :disable="!settingsForm.sync_stereo"
+              :label="t('syncUtilities.syncStereoCopy')"
+              data-testid="sync-settings-stereo-copy"
+            />
+            <q-toggle
               v-model="settingsForm.sync_buses"
               :label="t('syncUtilities.syncBuses')"
               data-testid="sync-settings-buses"
@@ -313,6 +324,8 @@ const settingsForm = ref({
   sync_patch: false,
   sync_buses: true,
   sync_sends: false,
+  sync_stereo: false,
+  sync_stereo_copy: false,
   routing_prefix: 'dSnake',
   routing_local_offset: 40,
   domains: ['audio'],
@@ -407,6 +420,8 @@ watch(
       sync_patch: !!item.settings?.sync_patch,
       sync_buses: item.settings?.sync_buses !== false,
       sync_sends: !!item.settings?.sync_sends,
+      sync_stereo: !!item.settings?.sync_stereo,
+      sync_stereo_copy: !!item.settings?.sync_stereo_copy,
       routing_prefix: item.settings?.routing_prefix || 'dSnake',
       routing_local_offset: Number(item.settings?.routing_local_offset ?? 40),
       domains: item.settings?.domains || ['audio'],
@@ -448,6 +463,9 @@ async function saveSettings() {
         sync_patch: settingsForm.value.sync_patch,
         sync_buses: settingsForm.value.sync_buses,
         sync_sends: settingsForm.value.sync_sends,
+        sync_stereo: settingsForm.value.sync_stereo,
+        // the copy only makes sense with linking on, so it is never saved as on without it
+        sync_stereo_copy: settingsForm.value.sync_stereo && settingsForm.value.sync_stereo_copy,
         routing_prefix: settingsForm.value.routing_prefix,
         routing_local_offset: settingsForm.value.routing_local_offset,
       },

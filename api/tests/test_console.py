@@ -3230,3 +3230,23 @@ async def test_linking_an_input_to_gear_added_through_the_graph_endpoint_sticks(
         view = (await client.get(f"{api}/channel-lists/{lst['id']}/soft-patch", headers=h)).json()
         strip = next(c for c in view["channels"] if c["id"] == ch["id"])
         assert strip["dsp_source"] and strip["dsp_source"]["socket"] == 5, strip
+
+
+def test_fit_counts_native_stereo_inputs_towards_a_fixed_consoles_capacity():
+    """Regression: a CQ-18T list (16 mono + 3 ST strips = 19 channels) read as "16 inputs, 19
+    needed" because only dsp_inputs.mono counted."""
+    cq = {
+        "specs": {
+            "mixer": {
+                "architecture": "digital_fixed",
+                "dsp_inputs": {"mono": 16, "stereo": 3},
+                "fixed_buses": {"aux_mono": 4, "main": 1},
+            }
+        }
+    }
+    need, _ = _need_for(19, [])
+    fit = console.fit_mixer(need, [], cq)
+    assert fit["fits"], fit["reasons"]
+    assert fit["headroom"]["strips"] == 0
+    over, _ = _need_for(20, [])
+    assert console.fit_mixer(over, [], cq)["reasons"] == ["19 inputs, 20 needed"]

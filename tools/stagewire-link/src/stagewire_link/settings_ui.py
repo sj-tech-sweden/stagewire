@@ -15,6 +15,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
+# The checkbox settings: an unticked box is absent from the submitted form, so each is read as
+# "present or not" (see do_POST) and drawn as "checked" (see the page template).
+SYNC_FLAGS = (
+    "sync_48v",
+    "sync_dca",
+    "sync_patch",
+    "sync_buses",
+    "sync_sends",
+    "sync_stereo",
+    "sync_stereo_copy",
+)
+
 DEFAULTS = {
     "stagewire_ws_url": "wss://your-stagewire-host/api/v1/ws/sync-utilities",
     "utility_token": "",
@@ -26,6 +38,8 @@ DEFAULTS = {
     "sync_patch": False,
     "sync_buses": True,
     "sync_sends": False,
+    "sync_stereo": False,
+    "sync_stereo_copy": False,
     "plugins": ["mixing_station"],
     "routing_prefix": "dSnake",
     "routing_local_offset": 40,
@@ -102,11 +116,13 @@ small{color:#9ab}
 <label><input type="checkbox" name="sync_patch" value="true" @@sync_patch_checked@@> Sync soft patch / input routing</label>
 <label><input type="checkbox" name="sync_buses" value="true" @@sync_buses_checked@@> Sync bus / DCA / FX names and colours</label>
 <label><input type="checkbox" name="sync_sends" value="true" @@sync_sends_checked@@> Sync send tap points (pre/post fader)</label>
+<label><input type="checkbox" name="sync_stereo" value="true" @@sync_stereo_checked@@> Sync stereo linking (link / unlink pairs)</label>
+<label><input type="checkbox" name="sync_stereo_copy" value="true" @@sync_stereo_copy_checked@@> When unlinking, first copy the primary's EQ / dynamics / gate / delay to the secondary so it keeps its sound</label>
 <label>Enabled plugins (comma-separated)</label>
 <input name="plugins" value="@@plugins@@">
 <label>Routing socket family (dSnake, Local, I/O)</label>
 <input name="routing_prefix" value="@@routing_prefix@@">
-<label>Local socket number offset (GLD uses 40)</label>
+<label>Local socket number offset (fallback; Link normally detects it from the console)</label>
 <input name="routing_local_offset" value="@@routing_local_offset@@">
 <label>API write password (optional, from Global Settings → Permissions)</label>
 <input name="ms_api_password" type="password" value="@@ms_api_password@@">
@@ -241,7 +257,7 @@ def build_server(
             )
             for key, value in values.items():
                 page = page.replace(f"@@{key}@@", str(value))
-            for key in ("sync_48v", "sync_dca", "sync_patch", "sync_buses", "sync_sends"):
+            for key in SYNC_FLAGS:
                 page = page.replace(
                     f"@@{key}_checked@@", "checked" if values.get(key) else ""
                 )
@@ -276,7 +292,7 @@ def build_server(
             values["plugins"] = [
                 p.strip() for p in str(values.get("plugins") or "").split(",") if p.strip()
             ]
-            for key in ("sync_48v", "sync_dca", "sync_patch", "sync_buses", "sync_sends"):
+            for key in SYNC_FLAGS:
                 values[key] = key in fields
             # Keep the poll interval an int in the settings file; a bad value
             # falls back to the default rather than breaking the telemetry loop.

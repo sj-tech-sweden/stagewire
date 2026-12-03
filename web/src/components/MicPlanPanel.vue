@@ -106,6 +106,7 @@
             dense
             :label="t('micplan.rundown')"
             data-testid="micplan-rundown"
+            @popup-show="refreshRundowns"
           />
         </div>
         <div class="col-6">
@@ -279,6 +280,11 @@
             data-testid="micplan-fetch-stalled"
           >{{ t('micplan.fetchStalled') }}</span>
         </span>
+        <span
+          v-else-if="plan.last_fetch.ok === false && plan.last_fetch.code === 'rundown_missing'"
+          class="text-negative"
+          data-testid="micplan-rundown-missing"
+        >{{ t('micplan.rundownMissing') }}</span>
         <span
           v-else-if="plan.last_fetch.ok === false"
           class="text-negative"
@@ -835,6 +841,18 @@ async function refresh() {
   }
 }
 onActivated(refresh);
+// The rundown list comes from Ontime itself, so opening the picker asks Link for the current one
+// (a rundown may have been added, renamed or replaced since the last read). The reply arrives
+// over the plan's realtime events; a failed read still carries the list. Nothing to ask without a
+// bound utility or while a read is already running.
+async function refreshRundowns() {
+  if (!plan.value?.utility_id || plan.value.last_fetch?.pending) return;
+  try {
+    await store.fetchRundown(props.jobId, props.listId);
+  } catch {
+    /* the inline status line reports it; the picker keeps its last list */
+  }
+}
 const channelSignature = computed(() =>
   graph.devices
     .filter((d) => d.kind === 'channel')

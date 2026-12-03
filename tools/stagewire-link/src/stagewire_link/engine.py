@@ -16,8 +16,8 @@ from websockets.exceptions import InvalidURI
 from . import status
 from .atem_discovery import DEFAULT_TIMEOUT as DISCOVERY_TIMEOUT
 from .atem_discovery import discover as discover_atem
-from .colors import map_gld_colour
 from .config import Config
+from .console_caps import ConsoleCaps, probe as probe_console
 from .console_names import fit_name
 from .live_names import effective_names, managed_channels
 from .ms_client import MixingStationClient
@@ -78,8 +78,13 @@ HEARTBEAT_SECONDS = 30
 # message or behaviour Stagewire relies on (2: live per-song mic names; 3: a per-write ``key`` so
 # one ontime.write can fill a second field, the mic-changes field; 4: person presets; 5: learning
 # from the show; 6: `names` in ontime.live, so presets work with live names switched off;
-# 7: `sync.restart`, so Stagewire can restart Link remotely).
-LINK_PROTOCOL = 7
+# 7: `sync.restart`, so Stagewire can restart Link remotely; 8: `capabilities.console`, what the
+# connected mixer supports (colours, 48V, DCAs, sends, patching) read from Mixing Station, and
+# colours / 48V / patch sockets written from it instead of GLD constants; 9: an ontime fetch for a
+# rundown Ontime no longer has answers with `code: rundown_missing` and Ontime's real rundown
+# list, so the rundown picker can repopulate; 10: stereo linking, i.e. `stereo_role` / `stereo_partner`
+# in the channel snapshot, acted on by the sync_stereo setting).
+LINK_PROTOCOL = 10
 
 # How long a recalled preset may take to show up when read back. The console answers in a few ms;
 # this only bounds a stuck recall (apply is asynchronous and reports nothing).
@@ -158,6 +163,10 @@ class SyncEngine:
         self._preset_dirty = False
         self._preset_retry_at = 0.0
         self._preset_scopes: list[dict] = []
+        # What the connected mixer supports (console_caps.probe), cached per mixer model+firmware.
+        # Starts as the legacy GLD assumptions until a probe succeeds.
+        self.caps: ConsoleCaps = ConsoleCaps()
+        self._caps_key = ""
         # Learning from the show (docs/person-presets.md): what each tracked mic's settings were
         # when last known (after our own recall), a tweak waiting to settle, mics whose person has
         # no preset yet (tracked from the baseline), and learned presets Stagewire has not echoed.
@@ -215,6 +224,7 @@ class SyncEngine:
                             console_model = (
                                 f"{manufacturer} {model}".strip() if manufacturer else str(model)
                             )
+                            await self._ensure_caps(console, info)
                             try:  # which parts of a channel a preset can cover (the UI's checkboxes)
                                 self._preset_scopes = await console.preset_scopes()
                             except Exception:  # noqa: BLE001 - presets are optional
@@ -230,26 +240,7 @@ class SyncEngine:
                     except Exception as exc:  # noqa: BLE001 - informational only
                         logger.warning("could not read console model from Mixing Station: %s", exc)
                         status.update(mixing_station="disconnected", last_error=str(exc))
-                    await self._send(
-                        websocket,
-                        "sync.hello",
-                        {
-                            "platform": "python",
-                            "version": "0.1.0",
-                            "console_model": console_model,
-                            # "ontime" tells Stagewire this build understands the ontime.* messages.
-                            # An older Link ignores them silently, so without this flag the Mic
-                            # plan tab could only wait forever; with it, the tab can say "update Link".
-                            "capabilities": {
-                                "write": ["name", "color"],
-                                "ontime": True,
-                                # live per-song mic names, applied locally from a cached table
-                                "ontime_live": True,
-                                "protocol": LINK_PROTOCOL,
-                                "preset_scopes": self._preset_scopes,
-                            },
-                        },
-                    )
+                    await self._send(websocket, "sync.hello", self._hello_payload(console_model))
                     heartbeat = asyncio.create_task(self._heartbeat(websocket))
                     try:
                         async for raw in websocket:
@@ -283,6 +274,49 @@ class SyncEngine:
                 )
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 60)
+
+    def _hello_payload(self, console_model: str) -> dict:
+        return {
+            "platform": "python",
+            "version": "0.1.0",
+            "console_model": console_model,
+            # "ontime" tells Stagewire this build understands the ontime.* messages.
+            # An older Link ignores them silently, so without this flag the Mic
+            # plan tab could only wait forever; with it, the tab can say "update Link".
+            "capabilities": {
+                "write": ["name", "color"],
+                "ontime": True,
+                # live per-song mic names, applied locally from a cached table
+                "ontime_live": True,
+                "protocol": LINK_PROTOCOL,
+                "preset_scopes": self._preset_scopes,
+                # what the connected mixer supports; Stagewire shows it on the utilities page
+                "console": self.caps.summary(),
+            },
+        }
+
+    async def _ensure_caps(self, console, info: dict | None = None) -> bool:
+        """Probe the connected mixer unless this model+firmware is already known.
+
+        Returns True when the capabilities changed (a different mixer was selected in Mixing
+        Station), so the caller can re-announce them to Stagewire.
+        """
+        try:
+            info = info if info is not None else await console.console_info()
+        except Exception:  # noqa: BLE001 - keep what we know; the apply itself will report
+            return False
+        key = "|".join(str(info.get(name) or "") for name in ("manufacturer", "currentModel", "firmwareVersion"))
+        if key == self._caps_key:
+            return False
+        previous = self.caps
+        self.caps = await probe_console(console, info)
+        # Only remember the mixer once its parameter list was really read (and a console is
+        # selected). A transient failure, or Mixing Station running with no console, must be retried
+        # on the next apply instead of freezing the GLD defaults until the model changes.
+        if self.caps.probed and info.get("currentModel"):
+            self._caps_key = key
+        logger.info("console capabilities: %s", self.caps.summary())
+        return self.caps != previous
 
     async def _heartbeat(self, websocket) -> None:
         while True:
@@ -486,6 +520,10 @@ class SyncEngine:
                 "patch_family": channel.get("patch_family") or "",
                 "patch_base": int(channel.get("patch_base") or 0),
                 "tap_point": channel.get("tap_point") or "",
+                # "primary" / "secondary" / "" and the partner's channel number (0 = none), from
+                # Stagewire's stereo link; only used when stereo syncing is switched on.
+                "stereo_role": channel.get("stereo_role") or "",
+                "stereo_partner": int(channel.get("stereo_partner") or 0),
             }
             for channel in snapshot.get("channels", [])
             if str(channel.get("channel_number", "")).isdigit()
@@ -1545,6 +1583,32 @@ class SyncEngine:
 
         return await plugin.clear_stale(PluginContext(engine=self, console=console))
 
+    @staticmethod
+    def _patch_family(wanted: dict) -> str | None:
+        """The connector family Stagewire's patch implies (``dsnake`` or ``local``), else None.
+
+        From the dSnake cabling where drawn, otherwise from the device name. Deliberately no config
+        default here: a source-switch console changes a real input source, so a patch whose origin is
+        unknown must leave it alone instead of guessing dSnake.
+        """
+        family = str(wanted.get("patch_family") or "").lower()
+        device = str(wanted.get("patch_device") or "").lower()
+        if family.startswith("dsnake"):
+            return "dsnake"
+        if family in ("local", "lcl"):
+            return "local"
+        if not family:
+            if any(token in device for token in ("ar84", "ar2412", "ab168", "dsnake", "stagebox")):
+                return "dsnake"
+            if "local" in device:
+                return "local"
+        return None
+
+    def _source_id(self, wanted: dict) -> int | None:
+        """Source-switch choice (Qu: Local / dSnake) for a patch, or None to leave the input alone."""
+        family = self._patch_family(wanted)
+        return self.caps.resolve_source(family) if family else None
+
     def _route_id(self, console, routing: dict, wanted: dict) -> int | None:
         """Resolve a Stagewire patch connector to a console routing enum id."""
         for label in (wanted.get("patch"), wanted.get("patch_label")):
@@ -1573,6 +1637,12 @@ class SyncEngine:
                 prefix = "Local"
             else:
                 prefix = self.config.routing_prefix or "dSnake"
+            # Read the socket names the console itself lists first: they give the family spelling and
+            # the local-socket offset for any mixer. The configured prefix/offset below are only the
+            # fallback for a console whose labels could not be read.
+            detected = self.caps.resolve_socket(prefix, number)
+            if detected is not None:
+                return detected
             offset = int(self.config.routing_local_offset or 0)
             candidates = [
                 f"{prefix} {number}",
@@ -1597,7 +1667,7 @@ class SyncEngine:
             if name and before is not None and str(before) != name:
                 if await self._set(console, path, name, "string", f"{label} name", errors):
                     return True
-        color_id = map_gld_colour(color)
+        color_id = self.caps.color_id(color)
         if color_id is not None:
             path = f"ch.{index}.cfg.color"
             before = await console.get_value(path)
@@ -1631,6 +1701,14 @@ class SyncEngine:
             except Exception as exc:  # noqa: BLE001
                 status.update(mixing_station="disconnected", last_error=str(exc))
                 return f"Mixing Station unreachable: {exc}"
+            # The user may have switched mixers in Mixing Station since Link connected: re-read
+            # what this one supports and tell Stagewire, before any write depends on it.
+            if await self._ensure_caps(console) and self._ws is not None:
+                try:
+                    status.update(console_model=self.caps.model)
+                    await self._send(self._ws, "sync.hello", self._hello_payload(self.caps.model))
+                except Exception:  # noqa: BLE001 - the report is best-effort
+                    logger.debug("could not re-announce console capabilities", exc_info=True)
             current: dict[int, dict] = {}
             for number in sorted(self.desired):
                 current[number] = await console.get_channel(number - 1)

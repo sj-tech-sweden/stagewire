@@ -53,12 +53,26 @@ test('register a utility, see live presence, and push a channel list', async ({
         ws.send(
           JSON.stringify({
             type: 'sync.hello',
-            // protocol 7 is the first Link that understands sync.restart
+            // protocol 7 is the first Link that understands sync.restart; 8 reports the mixer's
+            // capabilities, which the utilities page shows under the utility's name
             payload: {
               platform: 'e2e',
               version: '0.1.0',
-              console_model: 'GLD',
-              capabilities: { protocol: 7 },
+              console_model: 'Allen&Heath Qu16',
+              capabilities: {
+                protocol: 10,
+                console: {
+                  model: 'Allen&Heath Qu16',
+                  probed: true,
+                  colors: ['White', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple'],
+                  phantom: true,
+                  stereo: true,
+                  dca: 4,
+                  sends: 9,
+                  patch: 'source',
+                  sources: ['Local', 'dSnake', 'USB'],
+                },
+              },
             },
           }),
         );
@@ -73,6 +87,12 @@ test('register a utility, see live presence, and push a channel list', async ({
   );
   await expect(page.getByTestId('sync-socket-state')).toContainText('Live');
   await expect(page.locator('[data-testid^="sync-utility-"]').filter({ hasText: utilityName })).toContainText('Connected');
+
+  // The mixer capabilities Link reported are shown as chips: a Qu-like console has a source switch, not a patch matrix.
+  const utilityRow = page.locator('[data-testid^="sync-utility-"]').filter({ hasText: utilityName }).first();
+  await expect(utilityRow).toContainText('7 colours');
+  await expect(utilityRow).toContainText('Source switch: Local, dSnake, USB');
+  await expect(utilityRow).toContainText('Stereo linking');
 
   // Configure the utility from Stagewire; the change is stored and sent over the socket.
   const utilityRows = await request.get(`${API_BASE}/api/v1/sync/utilities`, { headers });

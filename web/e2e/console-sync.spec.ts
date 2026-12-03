@@ -57,3 +57,60 @@ test('Sync tab shows per-utility stats and settings for pushed lists', async ({ 
   await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
   await request.delete(`${API_BASE}/api/v1/jobs/${job.id}`, { headers });
 });
+
+test('a change after the last send toasts, marks the Send button, and clears on send', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const jwt = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  const headers = { Authorization: `Bearer ${jwt}`, 'Content-Type': 'application/json' };
+  const api = `${API_BASE}/api/v1`;
+
+  const utility = await (
+    await request.post(`${api}/sync/utilities`, { headers, data: { name: `Unsent ${Date.now()}` } })
+  ).json();
+  const job = await (
+    await request.post(`${api}/jobs`, { headers, data: { title: `Unsent job ${Date.now()}` } })
+  ).json();
+  const list = await (
+    await request.post(`${api}/jobs/${job.id}/channel-lists`, { headers, data: { name: 'FOH' } })
+  ).json();
+  const channel = await (
+    await request.post(`${api}/jobs/${job.id}/channel-lists/${list.id}/channels`, {
+      headers,
+      data: { channel_number: 1, source_label: 'Kick' },
+    })
+  ).json();
+  const assignment = await (
+    await request.post(`${api}/sync/assignments`, {
+      headers,
+      data: { utility_id: utility.id, job_id: job.id, list_id: list.id },
+    })
+  ).json();
+
+  await page.goto(`/jobs/${job.id}/workspace?view=lists`);
+  await page.getByTestId('console-tab-profile').waitFor();
+  await page.getByTestId('console-tab-sync').click();
+  // just sent: nothing to say
+  await expect(page.getByTestId(`console-sync-unsent-${assignment.id}`)).toBeHidden();
+
+  // A co-editor renames the channel (done over the API, so this page learns of it by realtime).
+  const renamed = await request.patch(`${api}/jobs/${job.id}/channels/${channel.id}`, {
+    headers,
+    data: { source_label: 'Snare', expected_revision: channel.revision },
+  });
+  expect(renamed.ok()).toBeTruthy();
+
+  // Names are always written to the console, so this one is worth a toast and a marked button.
+  await expect(page.locator('.q-notification')).toContainText('Names changed');
+  await expect(page.getByTestId('console-sync-refresh')).toBeVisible();
+  await page.getByTestId('console-sync-refresh').click();
+  await expect(page.getByTestId(`console-sync-unsent-${assignment.id}`)).toContainText('Names');
+
+  await page.getByTestId('console-sync-send').click();
+  await expect(page.getByTestId(`console-sync-unsent-${assignment.id}`)).toBeHidden();
+
+  await request.delete(`${api}/sync/utilities/${utility.id}`, { headers });
+  await request.delete(`${api}/jobs/${job.id}`, { headers });
+});
