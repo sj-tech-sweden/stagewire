@@ -6,6 +6,7 @@ import logging
 import socket
 import ssl
 import time
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -76,8 +77,9 @@ HEARTBEAT_SECONDS = 30
 # together with ``LATEST_LINK_PROTOCOL`` in api/app/domains/sync/schemas.py whenever Link gains a
 # message or behaviour Stagewire relies on (2: live per-song mic names; 3: a per-write ``key`` so
 # one ontime.write can fill a second field, the mic-changes field; 4: person presets; 5: learning
-# from the show; 6: `names` in ontime.live, so presets work with live names switched off).
-LINK_PROTOCOL = 6
+# from the show; 6: `names` in ontime.live, so presets work with live names switched off;
+# 7: `sync.restart`, so Stagewire can restart Link remotely).
+LINK_PROTOCOL = 7
 
 # How long a recalled preset may take to show up when read back. The console answers in a few ms;
 # this only bounds a stuck recall (apply is asynchronous and reports nothing).
@@ -95,8 +97,17 @@ LEARN_RESEND_SECONDS = 10.0
 
 
 class SyncEngine:
-    def __init__(self, config: Config, dry_run: bool = False, once: bool = False) -> None:
+    def __init__(
+        self,
+        config: Config,
+        dry_run: bool = False,
+        once: bool = False,
+        on_restart: Callable[[], None] | None = None,
+    ) -> None:
         self.config = config
+        # Called when Stagewire sends ``sync.restart``. None for one-shot runs (``--once``), which
+        # have nothing to come back as.
+        self.on_restart = on_restart
         self.dry_run = dry_run
         self.once = once
         self.desired: dict[int, dict] = {}
@@ -282,6 +293,15 @@ class SyncEngine:
         event_type = message.get("type")
         payload = message.get("payload") or {}
         if event_type == "sync.ready":
+            return False
+        if event_type == "sync.restart":
+            # Stagewire's "Restart Link" button. Deferred a moment so this handler returns and the
+            # socket can close cleanly before the process is replaced.
+            if self.on_restart is None:
+                logger.warning("restart requested, but this run cannot restart itself")
+                return False
+            logger.info("restart requested from Stagewire")
+            asyncio.get_running_loop().call_later(0.3, self.on_restart)
             return False
         if event_type == "sync.revoked":
             logger.error("utility revoked by Stagewire; stopping")

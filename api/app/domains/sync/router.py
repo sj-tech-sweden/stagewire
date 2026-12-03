@@ -20,6 +20,7 @@ from app.domains.sync.schemas import (
     SyncUtilitySettingsUpdate,
     SyncUtilityUpdate,
     UtilityTokenOut,
+    link_can_restart,
 )
 from app.domains.sync.ws import manager, publish_utility_event
 
@@ -120,6 +121,30 @@ async def clear_stale_labels(utility_id: UUID, db: AsyncSession = Depends(get_db
     await publish_utility_event(
         utility_id,
         {"type": "sync.clear_stale", "payload": {"utility_id": str(utility_id)}},
+    )
+    return {"queued": True}
+
+
+@router.post("/utilities/{utility_id}/restart")
+async def restart_utility(utility_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """Ask a connected Link to restart itself (it starts a fresh copy and exits).
+
+    Needed after changing connection details that Link only reads at start-up. Refused with 409
+    when there is nobody to restart: an offline utility would silently drop the message, and a
+    Link older than protocol 7 would receive it and ignore it, so the user would wait for nothing.
+    """
+    utility = await service.get_utility(db, utility_id)
+    if utility is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
+    if str(utility.id) not in manager.connections:
+        raise HTTPException(status.HTTP_409_CONFLICT, "The utility is not connected")
+    if not link_can_restart(utility.capabilities):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This Link is too old to restart remotely; restart it by hand and update it",
+        )
+    await publish_utility_event(
+        utility_id, {"type": "sync.restart", "payload": {"utility_id": str(utility_id)}}
     )
     return {"queued": True}
 

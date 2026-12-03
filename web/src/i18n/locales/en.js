@@ -2860,6 +2860,9 @@ export default {
     clearStale: "Clear stale labels",
     clearStaleConfirm: "Clear console names that {name} does not currently control? This cannot be undone.",
     clearStaleQueued: "Cleanup requested — the utility will clear unowned names.",
+    restart: "Restart Link",
+    restartNeedsUpdate: "This Link is too old to restart remotely. Restart it by hand and update it.",
+    restartQueued: "Restart requested: {name} will reconnect in a few seconds.",
     settings: "Settings",
     settingsHint:
       "Sent to the connected utility over WebSocket and applied locally. Changes show as pending until the utility confirms them.",

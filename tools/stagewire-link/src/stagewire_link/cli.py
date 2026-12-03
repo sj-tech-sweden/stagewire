@@ -169,7 +169,12 @@ def main() -> None:
         asyncio.run(_check(config))
         return
 
-    engine = SyncEngine(config, dry_run=arguments.dry_run, once=arguments.once)
+    engine = SyncEngine(
+        config,
+        dry_run=arguments.dry_run,
+        once=arguments.once,
+        on_restart=None if arguments.once else restart_link,
+    )
     if arguments.command == "run" and not arguments.no_tray and not arguments.once:
         import threading
         import time

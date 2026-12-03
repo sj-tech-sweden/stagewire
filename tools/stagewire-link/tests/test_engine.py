@@ -611,3 +611,18 @@ async def test_a_failed_connection_is_recorded_in_the_status(monkeypatch):
     task.cancel()
     snap = status.snapshot()
     assert snap["stagewire"] == "disconnected" and "refused" in snap["last_error"]
+
+
+async def test_sync_restart_calls_the_restart_hook_and_is_ignored_without_one(monkeypatch) -> None:
+    import asyncio
+
+    from stagewire_link.config import Config
+    from stagewire_link.engine import SyncEngine
+
+    config = Config(stagewire_ws_url="ws://x/y", utility_token="t", ms_base_url="http://x")
+    calls = []
+    engine = SyncEngine(config, on_restart=lambda: calls.append(1))
+    assert await engine._handle(None, {"type": "sync.restart"}) is False  # keeps the loop alive
+    await asyncio.sleep(0.5)  # the hook is deferred a moment so the socket can close first
+    assert calls == [1]
+    assert await SyncEngine(config)._handle(None, {"type": "sync.restart"}) is False

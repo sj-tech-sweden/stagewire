@@ -69,6 +69,10 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
       const { data } = await api.post(`/sync/utilities/${utilityId}/clear-stale`);
       return data;
     },
+    async restart(utilityId) {
+      const { data } = await api.post(`/sync/utilities/${utilityId}/restart`);
+      return data;
+    },
     async regenerate(utilityId) {
       const { data } = await api.post(`/sync/utilities/${utilityId}/token`);
       this.oneTimeToken = data.token;

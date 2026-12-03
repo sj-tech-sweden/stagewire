@@ -170,6 +170,18 @@
                       <q-item
                         v-close-popup
                         clickable
+                        :disable="!utility.connected || !utility.can_restart"
+                        :data-testid="`sync-restart-${utility.id}`"
+                        @click="restartUtility(utility)"
+                      >
+                        <q-item-section>{{ t('syncUtilities.restart') }}</q-item-section>
+                        <q-tooltip v-if="utility.connected && !utility.can_restart">
+                          {{ t('syncUtilities.restartNeedsUpdate') }}
+                        </q-tooltip>
+                      </q-item>
+                      <q-item
+                        v-close-popup
+                        clickable
                         :data-testid="`sync-settings-${utility.id}`"
                         @click="openSettings(utility)"
                       >
@@ -754,6 +766,17 @@ function confirmClearStale(utility) {
       $q.notify({ type: 'negative', message: err.message || t('syncUtilities.error') });
     }
   });
+}
+
+// Restarting Link applies connection details it only reads at start-up. The button is disabled for
+// an offline utility or a Link older than the restart message (the API answers 409 for both).
+async function restartUtility(utility) {
+  try {
+    await store.restart(utility.id);
+    $q.notify({ type: 'positive', message: t('syncUtilities.restartQueued', { name: utility.name }) });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: err.response?.data?.detail || err.message || t('syncUtilities.error') });
+  }
 }
 
 async function regenerate(utilityId) {
