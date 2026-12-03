@@ -31,3 +31,39 @@ def test_outdated_means_reported_older_or_missing_and_never_unknown():
     assert link_is_outdated({"protocol": LATEST_LINK_PROTOCOL - 1}) is True
     assert link_is_outdated({"protocol": LATEST_LINK_PROTOCOL}) is False
     assert link_is_outdated({"protocol": LATEST_LINK_PROTOCOL + 1}) is False  # Link ahead of server
+
+
+def test_only_a_link_that_reached_the_restart_protocol_can_be_restarted():
+    from app.domains.sync.schemas import RESTART_MIN_PROTOCOL, link_can_restart
+
+    assert link_can_restart(None) is False and link_can_restart({"ontime": True}) is False
+    assert link_can_restart({"protocol": RESTART_MIN_PROTOCOL - 1}) is False
+    assert link_can_restart({"protocol": RESTART_MIN_PROTOCOL}) is True
+    # restart stays possible after later bumps, even when such a Link reads as "outdated"
+    assert link_can_restart({"protocol": LATEST_LINK_PROTOCOL + 5}) is True
+
+
+def test_the_presence_event_after_hello_carries_can_restart():
+    """The Sync utilities page enables Restart from this event, with no reload."""
+    from starlette.testclient import TestClient
+
+    from app.main import app
+    from tests.test_sync import BASE, _seed_token
+
+    raw, headers = _seed_token()
+    jwt = headers["Authorization"].split(" ", 1)[1]
+    with TestClient(app) as client:
+        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={jwt}") as observer:
+            with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}") as link:
+                link.send_json(
+                    {
+                        "type": "sync.hello",
+                        "payload": {"capabilities": {"protocol": LATEST_LINK_PROTOCOL}},
+                    }
+                )
+                for _ in range(5):
+                    event = observer.receive_json()
+                    if event["type"] == "sync.presence" and "can_restart" in event["payload"]:
+                        assert event["payload"]["can_restart"] is True
+                        return
+                raise AssertionError("no presence event with can_restart after hello")
