@@ -5,6 +5,7 @@ serves a one-page form on 127.0.0.1. Settings are saved as JSON next to the
 config file and read by ``Config.load()``; environment variables still override.
 """
 
+import html
 import json
 import os
 import threading
@@ -199,6 +200,11 @@ def build_server(
                 + f'Video: {current["video"]}<br>'
                 + f'Ontime: {current["ontime"]}'
                 + (f'<br>Console: {current["console_model"]}' if current["console_model"] else "")
+                + (
+                    f'<br><span style="color:#ff9d90">{html.escape(current["last_error"])}</span>'
+                    if current["last_error"]
+                    else ""
+                )
                 + "</div>"
             )
             restart = (

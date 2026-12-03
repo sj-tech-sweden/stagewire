@@ -556,3 +556,57 @@ async def test_no_console_selected_in_mixing_station_is_not_an_error() -> None:
         ) as client:
             console = MixingStationClient("http://console.test", client)
             assert await console.console_info() == {}
+
+def test_connection_errors_get_an_actionable_reason():
+    """The retry loop used to log only "disconnected"; nobody could tell a bad token from bad TLS."""
+    import socket
+    import ssl
+    from types import SimpleNamespace
+
+    from stagewire_link.engine import describe_connection_error as describe
+
+    cert = ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] unable to get issuer")
+    cert.verify_message = "unable to get local issuer certificate"
+    assert "certificate not trusted" in describe(cert)
+    assert "cannot resolve" in describe(socket.gaierror(8, "nodename nor servname"))
+    assert "refused" in describe(ConnectionRefusedError())
+    rejected = Exception("bad")
+    rejected.response = SimpleNamespace(status_code=403)
+    assert "rejected the token" in describe(rejected)
+    missing = Exception("bad")
+    missing.response = SimpleNamespace(status_code=404)
+    assert "sync-utilities" in describe(missing)
+    assert describe(RuntimeError("boom")) == "RuntimeError: boom"
+
+
+def test_wss_gets_a_certifi_context_and_ws_none():
+    from stagewire_link.engine import ssl_context_for
+
+    assert ssl_context_for("ws://localhost:8010/x") is None
+    assert ssl_context_for("wss://stagewire.example/x").verify_mode.name == "CERT_REQUIRED"
+
+
+async def test_a_failed_connection_is_recorded_in_the_status(monkeypatch):
+    """A refused/failed connect must show in the shared status (tray + settings page), not just a log."""
+    import asyncio
+
+    from stagewire_link import engine, status
+    from stagewire_link.config import Config
+
+    class Boom:
+        async def __aenter__(self):
+            raise ConnectionRefusedError()
+
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr(engine.websockets, "connect", lambda *a, **k: Boom())
+    status.update(stagewire="connected", last_error="")
+    sync = engine.SyncEngine(
+        Config(stagewire_ws_url="ws://127.0.0.1:1/x", utility_token="t", ms_base_url="http://x"),
+    )
+    task = asyncio.create_task(sync._run_socket())
+    await asyncio.sleep(0.2)
+    task.cancel()
+    snap = status.snapshot()
+    assert snap["stagewire"] == "disconnected" and "refused" in snap["last_error"]
