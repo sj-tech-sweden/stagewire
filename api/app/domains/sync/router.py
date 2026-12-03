@@ -12,6 +12,7 @@ from app.domains.auth.deps import get_current_user
 from app.domains.graph import audio_native
 from app.domains.sync import service
 from app.domains.sync.schemas import (
+    AssignmentStaleness,
     SyncAssignmentCreate,
     SyncAssignmentOut,
     SyncUtilityCreate,
@@ -177,6 +178,8 @@ async def push_assignment(
     if snapshot is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
 
+    # What this send covers, so later edits can be compared against it (see service.scope_digests).
+    scopes = service.scope_digests(snapshot, utility.settings)
     assignment = await service.find_assignment(
         db, payload.utility_id, payload.job_id, payload.list_id
     )
@@ -186,9 +189,10 @@ async def push_assignment(
             utility_id=payload.utility_id,
             job_id=payload.job_id,
             list_id=payload.list_id,
+            scopes=scopes,
         )
     else:
-        await service.mark_pushed(db, assignment)
+        await service.mark_pushed(db, assignment, scopes)
 
     await publish_utility_event(
         payload.utility_id,
@@ -213,6 +217,39 @@ async def list_assignments(
 ) -> list[SyncAssignmentOut]:
     rows = await service.list_assignments(db, utility_id=utility_id, job_id=job_id)
     return [SyncAssignmentOut.model_validate(row) for row in rows]
+
+
+@router.get("/assignments/stale", response_model=list[AssignmentStaleness])
+async def stale_assignments(
+    job_id: UUID = Query(...), db: AsyncSession = Depends(get_db)
+) -> list[AssignmentStaleness]:
+    """Which pushed lists of a job have changed since the last send, per kind of change.
+
+    Derived on demand (nothing is stored per edit), so it is right whoever made the change and
+    whether or not anyone had the page open. Only utilities that serve audio are reported, and
+    only for the scopes they are set up to write: a patch change is not "unsent" for a utility
+    with soft patch off, because pressing Send would not move it to the console anyway.
+    """
+    result: list[AssignmentStaleness] = []
+    for assignment in await service.list_assignments(db, job_id=job_id):
+        utility = await service.get_utility(db, assignment.utility_id)
+        if utility is None or not service.mixing_station_active(utility):
+            continue
+        snapshot = await service.build_snapshot(
+            db, job_id=assignment.job_id, list_id=assignment.list_id, revision=0
+        )
+        if snapshot is None:
+            continue
+        current = service.scope_digests(snapshot, utility.settings)
+        result.append(
+            AssignmentStaleness(
+                assignment_id=assignment.id,
+                utility_id=assignment.utility_id,
+                list_id=assignment.list_id,
+                changed=service.changed_scopes(assignment.pushed_scopes, current),
+            )
+        )
+    return result
 
 
 @router.delete("/assignments/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)

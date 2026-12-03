@@ -1418,6 +1418,37 @@ function onJobChanged(payload) {
     plotTimer = setTimeout(() => plotFrame.load(), 300);
   }
 }
+// "Send to utility" is manual, so tell people when a change (theirs or a co-editor's) means a
+// linked Link/Mixing Station is out of date. The server decides what counts: only the scopes that
+// utility writes (names and colours always; 48V, patch, DCA, sends, stereo only when switched on).
+// Debounced so a burst of edits is one check, and toasted once per newly unsent kind of change.
+const syncStore = useSyncUtilitiesStore();
+let unsentTimer = null;
+function scheduleUnsentCheck(delay = 1500) {
+  clearTimeout(unsentTimer);
+  unsentTimer = setTimeout(async () => {
+    try {
+      if (!syncStore.utilities.length) await syncStore.load();
+      for (const item of await syncStore.refreshUnsent(jobId)) {
+        const utility = syncStore.utilities.find((u) => u.id === item.utilityId);
+        $q.notify({
+          type: 'warning',
+          icon: 'cloud_sync',
+          timeout: 8000,
+          message: t('console.syncUnsent', {
+            utility: utility?.name || '',
+            scopes: item.scopes.map((scope) => t(`console.syncScope.${scope}`)).join(', '),
+          }),
+        });
+      }
+    } catch {
+      /* a failed check only means no hint this time */
+    }
+  }, delay);
+}
+onMounted(() => scheduleUnsentCheck(500));
+onBeforeUnmount(() => clearTimeout(unsentTimer));
+
 const DATA_EVENTS = /^(graph\.|job\.|list\.|channel\.|device\.)/;
 const socket = useJobSocket(jobId, (event) => {
   if (event.type?.startsWith('graph.')) {
@@ -1451,6 +1482,13 @@ const socket = useJobSocket(jobId, (event) => {
     graph.applyRealtimeEvent(event);
   }
   if (DATA_EVENTS.test(event.type || '') || event.type === 'history.restore') history.scheduleRefresh(800);
+  // Skip the check for a job nothing is sent from (the assignments are loaded by the first check).
+  if (
+    (DATA_EVENTS.test(event.type || '') || event.type === 'history.restore') &&
+    syncStore.assignments.some((a) => a.job_id === jobId)
+  ) {
+    scheduleUnsentCheck();
+  }
 });
 
 // The user's own changes after a conflict are sent again; if that fails they are told why (the

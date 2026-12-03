@@ -139,6 +139,16 @@ class SyncAssignmentOut(BaseModel):
     created_at: datetime
 
 
+class AssignmentStaleness(BaseModel):
+    """What changed in a pushed list since the last send, limited to what the utility writes."""
+
+    assignment_id: UUID
+    utility_id: UUID
+    list_id: UUID
+    # Scope names (names, colors, phantom, patch, dca, buses, sends, stereo). Empty = up to date.
+    changed: list[str]
+
+
 class ChannelSnapshot(BaseModel):
     channel_number: int
     name: str

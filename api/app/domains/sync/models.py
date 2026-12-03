@@ -85,4 +85,8 @@ class SyncAssignment(Base):
     # Revision the utility last confirmed applying; -1 means nothing applied yet.
     applied_revision: Mapped[int] = mapped_column(BigInteger, default=-1, nullable=False)
     last_error: Mapped[str] = mapped_column(String(1024), default="", nullable=False)
+    # Per-scope fingerprints of what the utility was last sent (see service.scope_digests), so
+    # Stagewire can tell which kinds of change have happened since. NULL on rows pushed before
+    # this existed: those are "unknown" and never reported as stale until the next push.
+    pushed_scopes: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

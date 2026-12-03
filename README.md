@@ -26,6 +26,20 @@ This is a monorepo:
 
 See [`AGENTS.md`](./AGENTS.md) for contributor / LLM agent guidelines.
 
+## Stagewire Link and integrations
+
+Stagewire Link is the small utility you install on a venue laptop. It connects Stagewire to
+Mixing Station (console patch, names, colours, stereo links and more), Ontime (mic plan) and
+video devices.
+
+- [`tools/stagewire-link/README.md`](./tools/stagewire-link/README.md): install, settings,
+  plugins, supported consoles and the Ontime version it needs (verified on 4.16.0; 4.7.0 fails)
+- [`docs/mixing-station-integration.md`](./docs/mixing-station-integration.md): how the
+  Mixing Station integration works
+- [`docs/ontime-mic-plan.md`](./docs/ontime-mic-plan.md): the Ontime-driven mic plan
+- [`docs/hardware-test-checklist.md`](./docs/hardware-test-checklist.md): what to check on real
+  hardware
+
 ## Default dev ports (non-conflicting with stockwire-rental)
 
 | Service   | Stagewire dev | Stockwire-rental (avoid) |
