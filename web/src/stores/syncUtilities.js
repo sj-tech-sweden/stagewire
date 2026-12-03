@@ -13,6 +13,13 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
     // Video devices belonging to jobs this utility is linked to. Populated on
     // demand for the setup form so unrelated job devices never appear.
     videoSetupDevices: [],
+    // assignment id -> scopes (names, patch, ...) changed since the last send to that utility. Only
+    // scopes the utility actually writes are ever listed (the server decides), so an entry means
+    // pressing "Send to utility" would change something on the console.
+    unsent: {},
+    // What the user was already told about, so a toast appears when something new is unsent and not
+    // again for every further edit of the same kind.
+    unsentNotified: {},
     loading: false,
     error: null,
     // The raw token is shown once after registration / regeneration and is never
@@ -96,6 +103,34 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
     async unassign(assignmentId) {
       await api.delete(`/sync/assignments/${assignmentId}`);
       await this.load();
+    },
+    // Re-read what has changed in a job since each utility last got its list. Returns the
+    // assignments that gained unsent scopes this time (the caller toasts those); a send, or an edit
+    // that is undone, empties the entry again.
+    // ``quiet`` refreshes the indicators without using up the toast (the Link panel does this).
+    async refreshUnsent(jobId, { quiet = false } = {}) {
+      if (!jobId) return [];
+      const { data } = await api.get('/sync/assignments/stale', { params: { job_id: jobId } });
+      const unsent = { ...this.unsent };
+      const notified = { ...this.unsentNotified };
+      const fresh = [];
+      for (const row of data) {
+        if (!row.changed.length) {
+          delete unsent[row.assignment_id];
+          delete notified[row.assignment_id];
+          continue;
+        }
+        unsent[row.assignment_id] = row.changed;
+        if (quiet) continue;
+        const seen = notified[row.assignment_id] || [];
+        if (row.changed.some((scope) => !seen.includes(scope))) {
+          fresh.push({ utilityId: row.utility_id, scopes: row.changed });
+        }
+        notified[row.assignment_id] = row.changed;
+      }
+      this.unsent = unsent;
+      this.unsentNotified = notified;
+      return fresh;
     },
     // Video sync is per job (all of that job's compound video devices). No stream
     // key ever comes back through these read endpoints: the API reports only a

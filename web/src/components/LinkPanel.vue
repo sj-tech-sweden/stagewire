@@ -52,7 +52,8 @@
         </div>
         <div class="col-12 col-sm-auto row q-gutter-sm">
           <q-btn
-            color="primary"
+            :color="selectedHasUnsent ? 'warning' : 'primary'"
+            :text-color="selectedHasUnsent ? 'black' : undefined"
             icon="cloud_sync"
             :label="isVideo ? t('video.linkPush') : t('console.syncSend')"
             :disable="!selectedUtilityId || pushing || (isVideo ? !jobId : !jobId || !listId)"
@@ -126,6 +127,13 @@
                   DCA: {{ flag(assignment.utility_id, 'sync_dca') }} ·
                   {{ t('console.syncPatch') }}: {{ flag(assignment.utility_id, 'sync_patch') }} ·
                   {{ t('syncUtilities.syncBuses') }}: {{ flag(assignment.utility_id, 'sync_buses', true) }}
+                </div>
+                <div
+                  v-if="unsentScopes(assignment).length"
+                  class="q-mt-xs text-warning"
+                  :data-testid="`console-sync-unsent-${assignment.id}`"
+                >
+                  {{ t('console.syncUnsentShort', { scopes: unsentLabel(assignment) }) }}
                 </div>
               </template>
               <span
@@ -387,6 +395,20 @@ function flag(utilityId, key, fallback = false) {
   return (value ?? fallback) ? t('console.enabled') : t('console.disabled');
 }
 
+// Kinds of change made since the list was last sent to this assignment's utility (empty = none).
+const unsentScopes = (assignment) => store.unsent[assignment.id] || [];
+const unsentLabel = (assignment) =>
+  unsentScopes(assignment)
+    .map((scope) => t(`console.syncScope.${scope}`))
+    .join(', ');
+// The Send button turns amber when sending to the selected utility would change something.
+const selectedHasUnsent = computed(() =>
+  assignments.value.some(
+    (assignment) =>
+      assignment.utility_id === selectedUtilityId.value && unsentScopes(assignment).length
+  )
+);
+
 function settingsUpToDate(utilityId) {
   const utility = utilityFor(utilityId);
   return (utility?.settings_acked_revision ?? -1) >= (utility?.settings_revision ?? 0)
@@ -404,6 +426,7 @@ async function load() {
   try {
     await store.load();
     if (isVideo.value) await store.loadVideo(props.jobId);
+    else await store.refreshUnsent(props.jobId, { quiet: true });
     if (!selectedUtilityId.value) {
       selectedUtilityId.value =
         (store.utilities.find((utility) => utility.connected) || store.utilities[0])?.id || null;

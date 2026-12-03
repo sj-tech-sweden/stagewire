@@ -27,7 +27,13 @@ enabled by default; the `plugins` setting in Stagewire (or `PLUGINS` env var) is
 comma-separated list. The `ontime` plugin (enable the **Ontime** domain in the utility's
 Stagewire settings and give it the Ontime URL, e.g. `http://127.0.0.1:4001`) reads the show
 rundown for the **Mic plan** tab and writes one custom field back only after a plan is accepted in
-Stagewire; see [`docs/ontime-mic-plan.md`](../../docs/ontime-mic-plan.md). Future integrations — Shure RF units, Blackmagic ATEM,
+Stagewire; see [`docs/ontime-mic-plan.md`](../../docs/ontime-mic-plan.md).
+
+**Ontime version:** the plugin is verified against Ontime **4.16.0**. Ontime **4.7.0** does not
+work: reading the rundown fails with `HTTP 404` on `/data/rundowns/...` (seen in practice; the
+plugin uses the v4 rundown endpoints that 4.16 provides). Update Ontime on the Link computer to a
+4.16 or newer release. Quick check on that machine:
+`curl http://127.0.0.1:4001/data/rundowns` must return JSON listing the rundowns. Future integrations — Shure RF units, Blackmagic ATEM,
 HyperDeck tooling, etc. — can be added as new plugin modules and enabled per
 utility without changing the WebSocket session engine, tray, or settings UI.
 

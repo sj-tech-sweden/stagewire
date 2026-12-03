@@ -13,7 +13,7 @@ from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -668,3 +668,123 @@ def _utility_with(capabilities, utility_id):
         return SimpleNamespace(id=utility_id, capabilities=capabilities)
 
     return get_utility
+
+
+# --- "needs a new send": per-scope staleness since the last push ------------------------------
+
+
+async def _ignore_publish(utility_id, message) -> None:
+    return None
+
+
+async def _push(client: AsyncClient, utility_id: str, job_id: str, list_id: str) -> None:
+    sent = await client.post(
+        f"{BASE}/sync/assignments",
+        json={"utility_id": utility_id, "job_id": job_id, "list_id": list_id},
+    )
+    assert sent.status_code == 200, sent.text
+
+
+async def _stale(client: AsyncClient, job_id: str) -> list[dict]:
+    resp = await client.get(f"{BASE}/sync/assignments/stale", params={"job_id": job_id})
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+async def _edit_channel(client: AsyncClient, job_id: str, **fields):
+    """PATCH channel 1 with its current revision (channel edits are optimistic-locked)."""
+    lists = (await client.get(f"{BASE}/jobs/{job_id}/channel-lists")).json()
+    channel = next(x for x in lists[0]["channels"] if x["channel_number"] == 1)
+    resp = await client.patch(
+        f"{BASE}/jobs/{job_id}/channels/{channel['id']}",
+        json={**fields, "expected_revision": channel["revision"]},
+    )
+    assert resp.status_code == 200, resp.text
+
+
+async def test_a_rename_after_a_push_is_reported_as_unsent_names_only(
+    auth_headers: dict, monkeypatch
+) -> None:
+    monkeypatch.setattr("app.domains.sync.router.publish_utility_event", _ignore_publish)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
+        utility = (await c.post(f"{BASE}/sync/utilities", json={"name": "Stale"})).json()
+        job_id, list_id = await _seed_job_list_channel(c)
+        await _push(c, utility["id"], job_id, list_id)
+        assert [row["changed"] for row in await _stale(c, job_id)] == [[]]  # just sent
+
+        await _edit_channel(c, job_id, source_label="Snare")
+        rows = await _stale(c, job_id)
+        assert [row["changed"] for row in rows] == [["names"]]
+        assert rows[0]["utility_id"] == utility["id"] and rows[0]["list_id"] == list_id
+
+        await _push(c, utility["id"], job_id, list_id)  # sending again clears it
+        assert [row["changed"] for row in await _stale(c, job_id)] == [[]]
+
+
+async def test_a_scope_the_utility_does_not_write_is_never_reported(
+    auth_headers: dict, monkeypatch
+) -> None:
+    """Soft patch / 48V are off by default, so changing them is not 'unsent' for that utility."""
+    monkeypatch.setattr("app.domains.sync.router.publish_utility_event", _ignore_publish)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
+        off = (await c.post(f"{BASE}/sync/utilities", json={"name": "Defaults"})).json()
+        on = (await c.post(f"{BASE}/sync/utilities", json={"name": "Phantom"})).json()
+        await c.patch(
+            f"{BASE}/sync/utilities/{on['id']}/settings", json={"extra": {"sync_48v": True}}
+        )
+        job_id, list_id = await _seed_job_list_channel(c)
+        await _push(c, off["id"], job_id, list_id)
+        await _push(c, on["id"], job_id, list_id)
+
+        await _edit_channel(c, job_id, phantom_power=True)
+        by_utility = {row["utility_id"]: row["changed"] for row in await _stale(c, job_id)}
+        assert by_utility == {off["id"]: [], on["id"]: ["phantom"]}
+
+
+async def test_switching_a_scope_on_after_a_push_needs_a_new_send(
+    auth_headers: dict, monkeypatch
+) -> None:
+    monkeypatch.setattr("app.domains.sync.router.publish_utility_event", _ignore_publish)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
+        utility = (await c.post(f"{BASE}/sync/utilities", json={"name": "Later"})).json()
+        job_id, list_id = await _seed_job_list_channel(c)
+        await _push(c, utility["id"], job_id, list_id)
+        await c.patch(
+            f"{BASE}/sync/utilities/{utility['id']}/settings", json={"extra": {"sync_patch": True}}
+        )
+        assert [row["changed"] for row in await _stale(c, job_id)] == [["patch"]]
+
+
+async def test_a_utility_without_the_audio_domain_is_not_reported(
+    auth_headers: dict, monkeypatch
+) -> None:
+    monkeypatch.setattr("app.domains.sync.router.publish_utility_event", _ignore_publish)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
+        utility = (await c.post(f"{BASE}/sync/utilities", json={"name": "Video only"})).json()
+        job_id, list_id = await _seed_job_list_channel(c)
+        await _push(c, utility["id"], job_id, list_id)
+        await c.patch(
+            f"{BASE}/sync/utilities/{utility['id']}/settings", json={"domains": ["video"]}
+        )
+        assert await _stale(c, job_id) == []
+
+
+async def test_an_assignment_pushed_before_scopes_were_stored_is_not_nagged(
+    auth_headers: dict, monkeypatch
+) -> None:
+    monkeypatch.setattr("app.domains.sync.router.publish_utility_event", _ignore_publish)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
+        utility = (await c.post(f"{BASE}/sync/utilities", json={"name": "Legacy"})).json()
+        job_id, list_id = await _seed_job_list_channel(c)
+        await _push(c, utility["id"], job_id, list_id)
+        async with db_mod.SessionLocal() as db:
+            row = (await db.execute(select(SyncAssignment))).scalars().one()
+            row.pushed_scopes = None  # a row from before the column existed
+            await db.commit()
+        await _edit_channel(c, job_id, source_label="Changed")
+        assert [row["changed"] for row in await _stale(c, job_id)] == [[]]
