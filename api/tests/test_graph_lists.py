@@ -182,6 +182,32 @@ async def test_outputs_are_added_in_bulk(auth_headers):
 
 
 @pytest.mark.asyncio
+async def test_bulk_outputs_keep_the_role_the_mixer_import_gives_them(auth_headers):
+    """Regression: OutputCreate had no ``role``, so a fixed console's group/main/FX buses were all
+    stored as plain auxes and fit checks counted them wrongly."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        h = auth_headers
+        job_id = (await client.post(f"{BASE}/jobs", json={"title": "Roles"}, headers=h)).json()[
+            "id"
+        ]
+        g = f"{BASE}/jobs/{job_id}/graph"
+        lst = (await client.post(f"{g}/lists", json={"name": "FOH"}, headers=h)).json()
+        res = await client.post(
+            f"{g}/lists/{lst['id']}/outputs/batch",
+            json=[
+                {"name": "Aux 1", "mode": "mono", "role": "aux"},
+                {"name": "Main", "mode": "stereo", "role": "main"},
+                {"name": "Plain"},
+            ],
+            headers=h,
+        )
+        assert res.status_code == 201, res.text
+        roles = [n["attributes"].get("role") for n in res.json()]
+        assert roles[:2] == ["aux", "main"]
+        assert roles[2] in (None, "aux")
+
+
+@pytest.mark.asyncio
 async def test_a_channel_without_a_label_exports_an_empty_label_not_its_fallback_name(auth_headers):
     import uuid
 

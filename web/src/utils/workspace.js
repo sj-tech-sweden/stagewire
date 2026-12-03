@@ -1954,15 +1954,84 @@ export function mixerSlotsToAdd(channels, outputs, wantInputs, wantBuses) {
 // (then the old padding applies: empty inputs and empty mono outputs up to the flat counts). A
 // bus-pool console gets empty inputs up to its DSP mono strips and NO pre-made buses: the pool is a
 // budget the engineer spends (20 empty mono buses would burn 20 of a GLD-80's 30 slots before a
-// single stereo IEM mix was made). `slots` is the pool size for the user message.
+// single stereo IEM mix was made). A fixed-routing console (CQ-18T, Qu, ...) has no pool, so its
+// buses are not a budget: they are the desk's fixed hardware and are all created, from
+// profile.fixed_buses, and its native stereo inputs follow the mono strips (see fixedConsolePlan).
+// `slots` is the pool size for the user message.
 export function mixerImportPlan(channels, outputs, want, summary) {
   const profile = summary?.profile;
   if (!profile?.bus_pool) {
+    if (profile && (profile.dsp_inputs?.mono || profile.dsp_inputs?.stereo || profile.fixed_buses)) {
+      return { ...fixedConsolePlan(channels, outputs, want, profile), busPool: false, slots: null };
+    }
     return { ...mixerSlotsToAdd(channels, outputs, want.inputs, want.buses), busPool: false, slots: null };
   }
   const mono = profile.dsp_inputs?.mono || 0;
   const add = mixerSlotsToAdd(channels, outputs, mono || want.inputs, 0);
   return { channels: add.channels, outputs: [], busPool: true, slots: profile.bus_pool.total_slots };
+}
+
+// Inputs and buses for a fixed-routing console, from its profile.
+//
+// Inputs: mono strips 1..dsp_inputs.mono, then one strip per native stereo input numbered after the
+// mono ones (CQ-18T: 1-16 mono, 17 = "ST 1", ...). A native stereo input is a single strip that is
+// already stereo, so it is created with `stereo: true` and no `stereo_channel` partner and never
+// goes through the mono link rules (which cap the pair at dsp_inputs.mono). Missing strips are
+// found by channel number, not by count, so re-running the import never duplicates or renumbers
+// anything the engineer already has. The flat `want.inputs` is only used when the profile gives no
+// mono count.
+//
+// Buses: every fixed bus the desk has (fixed_buses: aux mono/stereo, groups, matrix, main, FX
+// sends), minus what the list already holds of each role. A stereo aux is one row, matching how
+// fixed_buses counts it (aux_stereo is its own capacity, not two mono slots). When the profile has
+// no fixed_buses the typed/flat bus count is used as before.
+export function fixedConsolePlan(channels, outputs, want, profile) {
+  const mono = Number(profile.dsp_inputs?.mono) || Number(want.inputs) || 0;
+  const stereo = Number(profile.dsp_inputs?.stereo) || 0;
+  const have = new Set(channels.map((c) => Number(c.attributes?.channel_number)).filter(Boolean));
+  const top = channels.reduce((m, c) => Math.max(m, Number(c.attributes?.channel_number) || 0), 0);
+  const add = [];
+  for (let n = 1; n <= mono; n += 1) if (!have.has(n)) add.push({ channel_number: n });
+  // Mono strips an engineer added beyond the desk's count would collide with the stereo numbers;
+  // stereo strips start after the highest of (mono, anything already there).
+  const stereoStart = Math.max(mono, top);
+  // Counted by shape (stereo, no partner), not by name, so a renamed "ST 1" is not made twice.
+  const native = channels.filter((c) => c.attributes?.stereo && !c.attributes?.stereo_channel).length;
+  for (let k = native + 1; k <= stereo; k += 1) {
+    add.push({ channel_number: stereoStart + k - native, source_label: `ST ${k}`, stereo: true });
+  }
+
+  const fb = profile.fixed_buses;
+  if (!fb) {
+    return { channels: add, outputs: mixerSlotsToAdd(channels, outputs, 0, want.buses).outputs };
+  }
+  const wanted = [
+    { role: 'aux', mode: 'mono', count: fb.aux_mono, label: 'Aux' },
+    { role: 'aux', mode: 'stereo', count: fb.aux_stereo, label: 'Aux' },
+    { role: 'group', mode: 'mono', count: fb.groups, label: 'Group' },
+    { role: 'matrix', mode: 'mono', count: fb.matrix, label: 'Matrix' },
+    { role: 'main', mode: 'stereo', count: fb.main, label: 'Main' },
+    { role: 'fx_send', mode: 'mono', count: fb.fx_sends, label: 'FX Send' },
+  ];
+  const created = [];
+  for (const spec of wanted) {
+    const same = (o) =>
+      (o.attributes?.role || 'aux') === spec.role &&
+      (o.attributes?.mode === 'stereo' || o.attributes?.mode === 'lcr') === (spec.mode === 'stereo');
+    const missing = Math.max(0, (Number(spec.count) || 0) - outputs.filter(same).length);
+    // Names continue after the rows already there, across both aux modes, so "Aux 1..n" never repeats.
+    const named = outputs.filter((o) => (o.attributes?.role || 'aux') === spec.role).length;
+    const batched = created.filter((o) => o.role === spec.role).length;
+    for (let i = 0; i < missing; i += 1) {
+      const index = named + batched + i + 1;
+      created.push({
+        name: spec.count === 1 && spec.role === 'main' ? spec.label : `${spec.label} ${index}`,
+        mode: spec.mode,
+        role: spec.role,
+      });
+    }
+  }
+  return { channels: add, outputs: created };
 }
 
 // How much of each port of a device the graph's connections use. A port with a channel count
