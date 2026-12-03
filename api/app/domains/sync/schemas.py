@@ -42,7 +42,10 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #    accepted), so person presets work with live names off. An older Link would keep renaming.
 # 7: `sync.restart`, so Stagewire can restart a Link (e.g. after its connection details changed).
 #    An older Link ignores the message, so the UI offers the button only from this protocol on.
-LATEST_LINK_PROTOCOL = 7
+# 8: `capabilities.console` (what the connected mixer supports, read from Mixing Station) and
+#    colours / 48V / patch sockets written from it. An older Link writes GLD colour ids and paths,
+#    which is wrong on other mixers (e.g. CQ), so it is flagged outdated.
+LATEST_LINK_PROTOCOL = 8
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7

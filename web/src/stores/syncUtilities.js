@@ -175,6 +175,7 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
           if ('outdated' in payload) utility.outdated = payload.outdated;
           if ('can_restart' in payload) utility.can_restart = payload.can_restart;
           if (payload.console_model) utility.console_model = payload.console_model;
+          if (payload.console) utility.capabilities = { ...(utility.capabilities || {}), console: payload.console };
         }
       } else if (event.type === 'sync.settings.status') {
         const utility = this.utilities.find((candidate) => candidate.id === payload.utility_id);

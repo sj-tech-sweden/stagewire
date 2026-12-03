@@ -134,6 +134,25 @@
                     · {{ t('syncUtilities.settingsPending') }}
                   </span>
                 </q-item-label>
+                <!-- What the connected mixer supports, read by Link from Mixing Station. Chips wrap, so
+                     the list stays readable on a phone. -->
+                <div
+                  v-if="consoleFeatures(utility).length"
+                  class="row q-gutter-xs q-mt-xs"
+                  :data-testid="`sync-utility-console-${utility.id}`"
+                >
+                  <q-chip
+                    v-for="feature in consoleFeatures(utility)"
+                    :key="feature.key"
+                    dense
+                    square
+                    size="sm"
+                    :color="feature.ok ? 'positive' : 'grey-8'"
+                    text-color="white"
+                    :icon="feature.ok ? 'check' : 'remove'"
+                    :label="feature.label"
+                  />
+                </div>
                 <q-item-label
                   v-if="utility.last_seen_at"
                   caption
@@ -697,6 +716,22 @@ const utilityWsUrl = computed(() => {
   const base = (api.defaults.baseURL || '').replace(/^http/, 'ws');
   return `${base}/ws/sync-utilities`;
 });
+
+// One chip per thing Link can (or cannot) sync on the connected mixer, from the capabilities Link
+// reported in sync.hello (`capabilities.console`). Empty for a Link older than protocol 8, which
+// reports nothing, so no misleading "unsupported" chips appear for it.
+function consoleFeatures(utility) {
+  const info = utility.capabilities?.console;
+  if (!info || !info.probed) return [];
+  const patchLabels = { matrix: 'patchMatrix', source: 'patchSource' };
+  return [
+    { key: 'colors', ok: !!info.colors?.length, label: t('syncUtilities.cap.colors', { n: info.colors?.length || 0 }) },
+    { key: 'phantom', ok: !!info.phantom, label: t('syncUtilities.cap.phantom') },
+    { key: 'dca', ok: info.dca > 0, label: t('syncUtilities.cap.dca', { n: info.dca ?? 0 }) },
+    { key: 'sends', ok: info.sends > 0, label: t('syncUtilities.cap.sends', { n: info.sends ?? 0 }) },
+    { key: 'patch', ok: info.patch === 'matrix', label: t(`syncUtilities.cap.${patchLabels[info.patch] || 'patchNone'}`) },
+  ];
+}
 
 function formatDate(value) {
   const date = new Date(value);

@@ -197,10 +197,14 @@ don't fit are skipped with a single summary warning — never spilled into FX se
 
 ## Colours
 
-Stagewire patch connectors such as `xlr3` are resolved through the patch label (`In 1`) against the console's routing enums. The socket family comes from Stagewire's dSnake cabling: a stagebox on the console's first dSnake port uses `dSnake`, a box on the second port or chained off another stagebox uses `dSnakeExp` (expansion). This covers an AR84 on the AR2412's expansion port even though the connector still shows `xlr3`. Each stagebox also gets a channel base from its position in the dSnake chain: the main AR2412 uses 1–24, the first expansion box 25–32, the second 33–40, so two AR84s never both write to `dSnakeExp 01`. Draw the dSnake cables in Stagewire for this to apply. Without a drawn cable the device name is the fallback (AR2412 → dSnake, AR84 → dSnakeExp), then the configured family (`dSnake` by default; `Local` + offset `40` gives GLD's `Lcl 41…`). Unmatched sockets are skipped with one concise warning.
+Stagewire patch connectors such as `xlr3` are resolved through the patch label (`In 1`) against the console's routing enums. The socket family comes from Stagewire's dSnake cabling: a stagebox on the console's first dSnake port uses `dSnake`, a box on the second port or chained off another stagebox uses `dSnakeExp` (expansion). This covers an AR84 on the AR2412's expansion port even though the connector still shows `xlr3`. Each stagebox also gets a channel base from its position in the dSnake chain: the main AR2412 uses 1–24, the first expansion box 25–32, the second 33–40, so two AR84s never both write to `dSnakeExp 01`. Draw the dSnake cables in Stagewire for this to apply. Without a drawn cable the device name is the fallback (AR2412 → dSnake, AR84 → dSnakeExp), then the configured family (`dSnake` by default). Link reads the console's own socket labels, so the family spelling and the local-socket offset (GLD's `Lcl 41…` is offset 40) are detected; the configured family and offset are only a fallback when the labels cannot be read. A console with no patch matrix (for example the CQ, which only offers Analog or SD/USB per channel) skips patching. Unmatched sockets are skipped with one concise warning.
 
-Stagewire colours are hex; Mixing Station uses console-specific numeric IDs. For GLD
-the confirmed IDs are `1` red, `3` yellow, `4` blue and `7` white. Colours that are
+Stagewire colours are hex; Mixing Station uses console-specific numeric IDs. Link reads the
+connected console's own palette (the `cfg.color` definition) and picks the nearest colour by name,
+so a CQ gets White 0, Red 1, Orange 2, Yellow 3, Green 4, Blue 5, Purple 6. 48V, the DCA and send
+counts and the patch matrix are read the same way (`capabilities.console` in `sync.hello`, shown on
+the Link utilities page). Only when the palette has no recognisable names (the GLD's) does Link
+fall back to the fixed table. For GLD the confirmed IDs are `1` red, `3` yellow, `4` blue and `7` white. Colours that are
 not close to one of those are skipped, so the desk keeps its existing colour rather
 than getting a wrong one.
 
