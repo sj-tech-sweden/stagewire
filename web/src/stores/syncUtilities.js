@@ -69,6 +69,10 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
       const { data } = await api.post(`/sync/utilities/${utilityId}/clear-stale`);
       return data;
     },
+    async restart(utilityId) {
+      const { data } = await api.post(`/sync/utilities/${utilityId}/restart`);
+      return data;
+    },
     async regenerate(utilityId) {
       const { data } = await api.post(`/sync/utilities/${utilityId}/token`);
       this.oneTimeToken = data.token;
@@ -169,6 +173,7 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
           if (payload.platform) utility.platform = payload.platform;
           if (payload.version) utility.version = payload.version;
           if ('outdated' in payload) utility.outdated = payload.outdated;
+          if ('can_restart' in payload) utility.can_restart = payload.can_restart;
           if (payload.console_model) utility.console_model = payload.console_model;
         }
       } else if (event.type === 'sync.settings.status') {

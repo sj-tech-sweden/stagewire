@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent
 REQUIRED_MODULES = {
     "PyInstaller": "pyinstaller",
     "httpx": "httpx",
+    "certifi": "certifi",
     "websockets": "websockets",
     "pystray": "pystray",
     "PIL": "pillow",

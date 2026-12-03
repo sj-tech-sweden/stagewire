@@ -3,11 +3,15 @@
 import asyncio
 import json
 import logging
+import socket
+import ssl
 import time
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
 import websockets
+from websockets.exceptions import InvalidURI
 
 from . import status
 from .atem_discovery import DEFAULT_TIMEOUT as DISCOVERY_TIMEOUT
@@ -25,14 +29,57 @@ from .video_client import VideoClient
 
 logger = logging.getLogger(__name__)
 
+
+def ssl_context_for(url: str) -> ssl.SSLContext | None:
+    """TLS context for a ``wss://`` URL, trusting the bundled certifi CA list.
+
+    ``websockets`` verifies with Python's default context, which on a PyInstaller build of macOS
+    has no system certificates to read, so every ``wss://`` connection to a normally certified
+    server fails verification. certifi ships with httpx (already a dependency, and what Link's
+    REST calls use), so both transports trust the same roots. ``ws://`` needs no context.
+    """
+    if not url.lower().startswith("wss://"):
+        return None
+    import certifi
+
+    return ssl.create_default_context(cafile=certifi.where())
+
+
+def describe_connection_error(exc: BaseException) -> str:
+    """A one-line, actionable reason for a failed Stagewire connection.
+
+    The usual causes (wrong URL, rejected token, certificate or DNS trouble) each surface as a
+    different exception; their own messages are terse, so the common ones get a hint.
+    """
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return f"TLS certificate not trusted ({exc.verify_message}); check the URL's host and clock"
+    if isinstance(exc, socket.gaierror):
+        return f"cannot resolve the Stagewire host ({exc}); check the WebSocket URL"
+    if isinstance(exc, ConnectionRefusedError):
+        return "connection refused; check the WebSocket URL and port"
+    status_code = getattr(getattr(exc, "response", None), "status_code", None)
+    if status_code in (401, 403):
+        return f"Stagewire rejected the token (HTTP {status_code}); copy it again from Sync utilities"
+    if status_code == 404:
+        return "HTTP 404: the URL is not Stagewire's sync socket (expected .../api/v1/ws/sync-utilities)"
+    if status_code is not None:
+        return f"Stagewire answered HTTP {status_code} instead of opening the socket"
+    code = getattr(getattr(exc, "rcvd", None), "code", None)
+    if code == 1008:
+        return "Stagewire closed the socket (policy): the token is revoked or not valid"
+    if isinstance(exc, InvalidURI):
+        return f"invalid WebSocket URL ({exc}); it must start with wss:// or ws://"
+    return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+
 HEARTBEAT_SECONDS = 30
 
 # Reported in sync.hello so Stagewire can tell an out-of-date Link from a current one. Bump it
 # together with ``LATEST_LINK_PROTOCOL`` in api/app/domains/sync/schemas.py whenever Link gains a
 # message or behaviour Stagewire relies on (2: live per-song mic names; 3: a per-write ``key`` so
 # one ontime.write can fill a second field, the mic-changes field; 4: person presets; 5: learning
-# from the show; 6: `names` in ontime.live, so presets work with live names switched off).
-LINK_PROTOCOL = 6
+# from the show; 6: `names` in ontime.live, so presets work with live names switched off;
+# 7: `sync.restart`, so Stagewire can restart Link remotely).
+LINK_PROTOCOL = 7
 
 # How long a recalled preset may take to show up when read back. The console answers in a few ms;
 # this only bounds a stuck recall (apply is asynchronous and reports nothing).
@@ -50,8 +97,17 @@ LEARN_RESEND_SECONDS = 10.0
 
 
 class SyncEngine:
-    def __init__(self, config: Config, dry_run: bool = False, once: bool = False) -> None:
+    def __init__(
+        self,
+        config: Config,
+        dry_run: bool = False,
+        once: bool = False,
+        on_restart: Callable[[], None] | None = None,
+    ) -> None:
         self.config = config
+        # Called when Stagewire sends ``sync.restart``. None for one-shot runs (``--once``), which
+        # have nothing to come back as.
+        self.on_restart = on_restart
         self.dry_run = dry_run
         self.once = once
         self.desired: dict[int, dict] = {}
@@ -138,7 +194,8 @@ class SyncEngine:
         while True:
             try:
                 async with websockets.connect(
-                    f"{self.config.stagewire_ws_url}?token={self.config.utility_token}"
+                    f"{self.config.stagewire_ws_url}?token={self.config.utility_token}",
+                    ssl=ssl_context_for(self.config.stagewire_ws_url),
                 ) as websocket:
                     delay = 1
                     self._ws = websocket
@@ -165,7 +222,10 @@ class SyncEngine:
                             status.update(
                                 mixing_station="connected",
                                 console_model=console_model,
-                                last_error="",
+                                # API reachable but nothing selected: say so instead of a blank
+                                last_error=""
+                                if console_model
+                                else "Mixing Station is running but has no console selected",
                             )
                     except Exception as exc:  # noqa: BLE001 - informational only
                         logger.warning("could not read console model from Mixing Station: %s", exc)
@@ -213,8 +273,14 @@ class SyncEngine:
                         self._cancel_ontime_poll()
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001 - reconnect on any transport error
-                logger.warning("disconnected from Stagewire; reconnecting in %ss", delay)
+            except Exception as exc:  # noqa: BLE001 - reconnect on any transport error
+                # Say why. A silent retry loop is indistinguishable from "working" in a build with
+                # no console, and the status page/tray only show what is put in the shared status.
+                reason = describe_connection_error(exc)
+                status.update(stagewire="disconnected", last_error=reason)
+                logger.warning(
+                    "cannot reach Stagewire: %s (retrying in %ss)", reason, delay
+                )
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 60)
 
@@ -227,6 +293,15 @@ class SyncEngine:
         event_type = message.get("type")
         payload = message.get("payload") or {}
         if event_type == "sync.ready":
+            return False
+        if event_type == "sync.restart":
+            # Stagewire's "Restart Link" button. Deferred a moment so this handler returns and the
+            # socket can close cleanly before the process is replaced.
+            if self.on_restart is None:
+                logger.warning("restart requested, but this run cannot restart itself")
+                return False
+            logger.info("restart requested from Stagewire")
+            asyncio.get_running_loop().call_later(0.3, self.on_restart)
             return False
         if event_type == "sync.revoked":
             logger.error("utility revoked by Stagewire; stopping")

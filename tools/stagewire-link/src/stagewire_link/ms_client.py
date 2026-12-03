@@ -84,7 +84,11 @@ class MixingStationClient:
         await self._authenticate()
         response = await self._client.get("/app/mixers/current", headers=self._headers)
         response.raise_for_status()
-        return self._value(response)
+        value = self._value(response)
+        # With Mixing Station running but no mixer selected, this answers 200 with an empty body
+        # (or a bare string). That means "no console", not an error; callers read .get() on the
+        # result, so anything that is not a description object becomes an empty one.
+        return value if isinstance(value, dict) else {}
 
     async def get_channel(self, index: int) -> dict:
         """Return current name/colour for a 0-based channel index."""

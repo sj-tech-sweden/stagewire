@@ -28,7 +28,7 @@ from app.domains.audio.ws import manager as job_manager
 from app.domains.auth.models import User
 from app.domains.auth.security import decode_token
 from app.domains.sync import service
-from app.domains.sync.schemas import link_is_outdated
+from app.domains.sync.schemas import link_can_restart, link_is_outdated
 from app.domains.video.sync_schemas import VideoTelemetryIngest
 
 logger = logging.getLogger(__name__)
@@ -307,6 +307,8 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                             "console_model": utility.console_model,
                             # So the registry page can flag an old Link the moment it connects.
                             "outdated": link_is_outdated(utility.capabilities),
+                            # ...and enable its Restart item without a page reload.
+                            "can_restart": link_can_restart(utility.capabilities),
                         },
                     },
                 )

@@ -578,3 +578,53 @@ async def test_cross_worker_delivery_ignores_own_and_other_scopes() -> None:
         assert json.loads(socket.sent[0])["type"] == "sync.assignment"
     finally:
         utility_manager.disconnect(utility_id, socket)  # type: ignore[arg-type]
+
+
+async def test_restart_endpoint_publishes_event_only_for_a_connected_new_enough_link(
+    auth_headers: dict, monkeypatch
+) -> None:
+    from app.domains.sync import router as sync_router
+    from app.domains.sync.schemas import RESTART_MIN_PROTOCOL
+
+    published: list[tuple[str, dict]] = []
+
+    async def capture(utility_id, message):
+        published.append((str(utility_id), message))
+
+    monkeypatch.setattr("app.domains.sync.router.publish_utility_event", capture)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(
+        transport=transport, base_url="http://test", headers=auth_headers
+    ) as client:
+        utility = (await client.post(f"{BASE}/sync/utilities", json={"name": "Restart"})).json()
+        url = f"{BASE}/sync/utilities/{utility['id']}/restart"
+        assert (
+            await client.post(f"{BASE}/sync/utilities/{uuid.uuid4()}/restart")
+        ).status_code == 404
+        # offline: nobody would receive it
+        assert (await client.post(url)).status_code == 409
+        monkeypatch.setitem(sync_router.manager.connections, utility["id"], object())
+        # connected but older than protocol 7 (or silent): it would ignore the message
+        for caps in (None, {"protocol": RESTART_MIN_PROTOCOL - 1}):
+            monkeypatch.setattr(
+                sync_router.service,
+                "get_utility",
+                _utility_with(caps, utility["id"]),
+            )
+            assert (await client.post(url)).status_code == 409
+        monkeypatch.setattr(
+            sync_router.service,
+            "get_utility",
+            _utility_with({"protocol": RESTART_MIN_PROTOCOL}, utility["id"]),
+        )
+        assert (await client.post(url)).json() == {"queued": True}
+    assert [m["type"] for _, m in published] == ["sync.restart"]
+
+
+def _utility_with(capabilities, utility_id):
+    from types import SimpleNamespace
+
+    async def get_utility(_db, _id):
+        return SimpleNamespace(id=utility_id, capabilities=capabilities)
+
+    return get_utility

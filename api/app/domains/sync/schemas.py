@@ -40,7 +40,12 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # 5: learning from the show (preset.learned, the `learn` flag in ontime.presets).
 # 6: ontime.live carries `names` (rename strips or not) separately from `enabled` (a plan was
 #    accepted), so person presets work with live names off. An older Link would keep renaming.
-LATEST_LINK_PROTOCOL = 6
+# 7: `sync.restart`, so Stagewire can restart a Link (e.g. after its connection details changed).
+#    An older Link ignores the message, so the UI offers the button only from this protocol on.
+LATEST_LINK_PROTOCOL = 7
+# The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
+# bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
+RESTART_MIN_PROTOCOL = 7
 
 
 def link_is_outdated(capabilities: dict | None) -> bool:
@@ -52,6 +57,12 @@ def link_is_outdated(capabilities: dict | None) -> bool:
         return False
     protocol = capabilities.get("protocol")
     return not isinstance(protocol, int) or protocol < LATEST_LINK_PROTOCOL
+
+
+def link_can_restart(capabilities: dict | None) -> bool:
+    """True when a connected Link is new enough to act on ``sync.restart``."""
+    protocol = (capabilities or {}).get("protocol")
+    return isinstance(protocol, int) and protocol >= RESTART_MIN_PROTOCOL
 
 
 class SyncUtilityOut(SyncUtilityBase):
@@ -84,6 +95,11 @@ class SyncUtilityOut(SyncUtilityBase):
     @property
     def outdated(self) -> bool:
         return link_is_outdated(self.capabilities)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def can_restart(self) -> bool:
+        return link_can_restart(self.capabilities)
 
 
 class SyncUtilityCreated(SyncUtilityOut):

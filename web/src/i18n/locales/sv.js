@@ -2865,6 +2865,9 @@ export default {
     clearStale: "Rensa gamla etiketter",
     clearStaleConfirm: "Rensa mixernamn som {name} inte kontrollerar? Detta kan inte ångras.",
     clearStaleQueued: "Rensning begärd — verktyget rensar namn det inte äger.",
+    restart: "Starta om Link",
+    restartNeedsUpdate: "Det här Link-verktyget är för gammalt för att startas om på distans. Starta om det manuellt och uppdatera det.",
+    restartQueued: "Omstart begärd: {name} återansluter om några sekunder.",
     settings: "Inställningar",
     settingsHint:
       "Skickas till det anslutna verktyget via WebSocket och tillämpas lokalt. Ändringar visas som väntande tills verktyget bekräftar dem.",

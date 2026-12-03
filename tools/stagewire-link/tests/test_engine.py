@@ -110,6 +110,7 @@ async def test_settings_page_exposes_status_json(monkeypatch, tmp_path: Path) ->
             "ontime",
             "console_model",
             "last_error",
+            "pid",  # lets the restart page tell the new copy of Link from the old one
         }
     finally:
         server.shutdown()
@@ -541,3 +542,87 @@ async def test_the_audio_apply_never_hands_the_console_to_the_video_plugin(
     engine.video_snapshot = {"devices": [{"labels": {"input1": "Cam 1"}}]}
     assert await engine.apply() == ""  # no "video labels" error
     assert ("param", "ch.0.cfg.name", "Kick") in console.writes  # audio still applied
+
+
+async def test_no_console_selected_in_mixing_station_is_not_an_error() -> None:
+    """Regression: an empty 200 body from /app/mixers/current crashed with "'str' has no .get"."""
+    import httpx
+
+    from stagewire_link.ms_client import MixingStationClient
+
+    for response in (httpx.Response(200, content=b""), httpx.Response(200, json="")):
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _r, response=response: response),
+            base_url="http://console.test",
+        ) as client:
+            console = MixingStationClient("http://console.test", client)
+            assert await console.console_info() == {}
+
+def test_connection_errors_get_an_actionable_reason():
+    """The retry loop used to log only "disconnected"; nobody could tell a bad token from bad TLS."""
+    import socket
+    import ssl
+    from types import SimpleNamespace
+
+    from stagewire_link.engine import describe_connection_error as describe
+
+    cert = ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] unable to get issuer")
+    cert.verify_message = "unable to get local issuer certificate"
+    assert "certificate not trusted" in describe(cert)
+    assert "cannot resolve" in describe(socket.gaierror(8, "nodename nor servname"))
+    assert "refused" in describe(ConnectionRefusedError())
+    rejected = Exception("bad")
+    rejected.response = SimpleNamespace(status_code=403)
+    assert "rejected the token" in describe(rejected)
+    missing = Exception("bad")
+    missing.response = SimpleNamespace(status_code=404)
+    assert "sync-utilities" in describe(missing)
+    assert describe(RuntimeError("boom")) == "RuntimeError: boom"
+
+
+def test_wss_gets_a_certifi_context_and_ws_none():
+    from stagewire_link.engine import ssl_context_for
+
+    assert ssl_context_for("ws://localhost:8010/x") is None
+    assert ssl_context_for("wss://stagewire.example/x").verify_mode.name == "CERT_REQUIRED"
+
+
+async def test_a_failed_connection_is_recorded_in_the_status(monkeypatch):
+    """A refused/failed connect must show in the shared status (tray + settings page), not just a log."""
+    import asyncio
+
+    from stagewire_link import engine, status
+    from stagewire_link.config import Config
+
+    class Boom:
+        async def __aenter__(self):
+            raise ConnectionRefusedError()
+
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr(engine.websockets, "connect", lambda *a, **k: Boom())
+    status.update(stagewire="connected", last_error="")
+    sync = engine.SyncEngine(
+        Config(stagewire_ws_url="ws://127.0.0.1:1/x", utility_token="t", ms_base_url="http://x"),
+    )
+    task = asyncio.create_task(sync._run_socket())
+    await asyncio.sleep(0.2)
+    task.cancel()
+    snap = status.snapshot()
+    assert snap["stagewire"] == "disconnected" and "refused" in snap["last_error"]
+
+
+async def test_sync_restart_calls_the_restart_hook_and_is_ignored_without_one(monkeypatch) -> None:
+    import asyncio
+
+    from stagewire_link.config import Config
+    from stagewire_link.engine import SyncEngine
+
+    config = Config(stagewire_ws_url="ws://x/y", utility_token="t", ms_base_url="http://x")
+    calls = []
+    engine = SyncEngine(config, on_restart=lambda: calls.append(1))
+    assert await engine._handle(None, {"type": "sync.restart"}) is False  # keeps the loop alive
+    await asyncio.sleep(0.5)  # the hook is deferred a moment so the socket can close first
+    assert calls == [1]
+    assert await SyncEngine(config)._handle(None, {"type": "sync.restart"}) is False

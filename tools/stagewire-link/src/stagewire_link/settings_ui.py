@@ -5,9 +5,12 @@ serves a one-page form on 127.0.0.1. Settings are saved as JSON next to the
 config file and read by ``Config.load()``; environment variables still override.
 """
 
+import html
 import json
 import os
+import threading
 import webbrowser
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -33,6 +36,38 @@ DEFAULTS = {
     "ontime_poll_seconds": 10,
 }
 
+RESTARTING_PAGE = """<!doctype html><meta charset="utf-8"><title>Restarting Link</title>
+<body style="font-family:system-ui,sans-serif;background:#0c1114;color:#e6efea;max-width:560px;margin:3rem auto;padding:0 1rem">
+<h1>Restarting Link…</h1><p id="note">This page reloads when Link is back.</p>
+<script>
+// /status carries the answering process's id. The old copy keeps answering until it exits and the
+// new one can bind the port within a single poll, so "saw it go down, then up" is not reliable:
+// a different pid is. A failed fetch (down in between) simply waits for the next poll.
+const oldPid = @@pid@@;
+const started = Date.now();
+setInterval(async () => {
+  try {
+    const status = await (await fetch('/status', {cache: 'no-store'})).json();
+    if (status.pid !== oldPid) location.href = '/';
+  } catch (e) { /* between copies */ }
+  if (Date.now() - started > 30000)
+    document.getElementById('note').textContent =
+      'Link has not come back. Open it again from the Applications folder or the tray icon.';
+}, 400);
+</script></body>"""
+
+PAGE = """<!doctype html><meta charset="utf-8"><title>Restarting Link</title>
+<body style="font-family:system-ui,sans-serif;background:#0c1114;color:#e6efea;max-width:560px;margin:3rem auto;padding:0 1rem">
+<h1>Restarting Link…</h1><p>This page reloads when Link is back.</p>
+<script>
+// the old copy answers until it exits, so wait for it to go away first, then for the new one
+let down = false;
+setInterval(async () => {
+  try { await fetch('/status', {cache: 'no-store'}); if (down) location.href = '/'; }
+  catch (e) { down = true; }
+}, 700);
+</script></body>"""
+
 PAGE = """<!doctype html>
 <html lang="en">
 <head>
@@ -54,6 +89,7 @@ small{color:#9ab}
 <div id="status">@@status@@</div>
 <p><small>Saved locally as <code>@@path@@</code>. Keep the token secret.</small></p>
 @@msg@@
+@@restart@@
 <form method="post" action="/settings">
 <label>Stagewire WebSocket URL</label>
 <input name="stagewire_ws_url" value="@@stagewire_ws_url@@" required>
@@ -89,6 +125,7 @@ small{color:#9ab}
 <button class="save" type="submit">Save settings</button>
 </form>
 <script>
+const esc=(t)=>String(t).replace(/[&<>"]/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function render(s){
   const badge=(name,v)=>`<span class="dot ${v==='connected'?'up':v==='unknown'?'unknown':'down'}"></span>${name}: ${v}`;
   document.getElementById('status').innerHTML =
@@ -98,7 +135,7 @@ function render(s){
     badge('Video', s.video) + '<br>' +
     badge('Ontime', s.ontime) +
     (s.console_model ? '<br>Console: ' + s.console_model : '') +
-    (s.last_error ? '<br><span style="color:#ff9d90">' + s.last_error + '</span>' : '') + '</div>';
+    (s.last_error ? '<br><span style="color:#ff9d90">' + esc(s.last_error) + '</span>' : '') + '</div>';
 }
 async function poll(){ try { const r=await fetch('/status'); render(await r.json()); } catch(e){} }
 poll(); setInterval(poll, 3000);
@@ -140,8 +177,15 @@ def save_settings(values: dict, path: Path | None = None) -> None:
         pass
 
 
-def build_server(port: int | None = None) -> ThreadingHTTPServer:
-    """Create the local settings server without starting it (used by the tray app)."""
+def build_server(
+    port: int | None = None, on_restart: Callable[[], None] | None = None
+) -> ThreadingHTTPServer:
+    """Create the local settings server without starting it (used by the tray app).
+
+    ``on_restart`` is only given by the long-running ``run`` mode. It enables the page's Restart
+    button and ``POST /restart``: the standalone ``settings`` command has no running sync to
+    restart, so there the button is absent and the route answers 404.
+    """
     if port is None:
         port = settings_port()
     path = settings_path()
@@ -176,10 +220,22 @@ def build_server(port: int | None = None) -> ThreadingHTTPServer:
                 + f'Video: {current["video"]}<br>'
                 + f'Ontime: {current["ontime"]}'
                 + (f'<br>Console: {current["console_model"]}' if current["console_model"] else "")
+                + (
+                    f'<br><span style="color:#ff9d90">{html.escape(current["last_error"])}</span>'
+                    if current["last_error"]
+                    else ""
+                )
                 + "</div>"
             )
+            restart = (
+                '<form method="post" action="/restart"><button type="submit">Restart Link</button>'
+                " <small>Applies new connection details.</small></form>"
+                if on_restart
+                else ""
+            )
             page = (
-                PAGE.replace("@@path@@", str(path))
+                PAGE.replace("@@restart@@", restart)
+                .replace("@@path@@", str(path))
                 .replace("@@msg@@", state["message"])
                 .replace("@@status@@", initial)
             )
@@ -195,7 +251,8 @@ def build_server(port: int | None = None) -> ThreadingHTTPServer:
             if self.path == "/status":
                 from .status import snapshot
 
-                payload = json.dumps(snapshot()).encode("utf-8")
+                # pid tells the restart page which copy of Link it is talking to
+                payload = json.dumps({**snapshot(), "pid": os.getpid()}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(payload)))
@@ -205,6 +262,14 @@ def build_server(port: int | None = None) -> ThreadingHTTPServer:
             self._send(self._page())
 
         def do_POST(self) -> None:
+            if self.path == "/restart":
+                if on_restart is None:
+                    self._send("Restart is only available while Link is running.", 404)
+                    return
+                self._send(RESTARTING_PAGE.replace("@@pid@@", str(os.getpid())))
+                # after the response is out, so the browser gets its page before we go away
+                threading.Timer(0.5, on_restart).start()
+                return
             length = int(self.headers.get("Content-Length", "0"))
             fields = parse_qs(self.rfile.read(length).decode("utf-8"))
             values = {key: fields.get(key, [""])[0].strip() for key in DEFAULTS}
@@ -230,7 +295,15 @@ def build_server(port: int | None = None) -> ThreadingHTTPServer:
                 self._send(self._page(), 400)
                 return
             save_settings(values, path)
-            state["message"] = '<div class="msg">Settings saved. You can close this page and run <code>run</code>.</div>'
+            state["message"] = (
+                '<div class="msg">Settings saved. '
+                + (
+                    "Restart Link below to apply them."
+                    if on_restart
+                    else "You can close this page and run <code>run</code>."
+                )
+                + "</div>"
+            )
             self._send(self._page())
 
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)

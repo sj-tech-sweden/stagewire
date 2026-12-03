@@ -53,9 +53,19 @@ test('register a utility, see live presence, and push a channel list', async ({
         ws.send(
           JSON.stringify({
             type: 'sync.hello',
-            payload: { platform: 'e2e', version: '0.1.0', console_model: 'GLD' },
+            // protocol 7 is the first Link that understands sync.restart
+            payload: {
+              platform: 'e2e',
+              version: '0.1.0',
+              console_model: 'GLD',
+              capabilities: { protocol: 7 },
+            },
           }),
         );
+      // Keep what the utility receives, so the test can see a restart arrive.
+      (window as unknown as { __syncMessages: string[] }).__syncMessages = [];
+      ws.onmessage = (event) =>
+        (window as unknown as { __syncMessages: string[] }).__syncMessages.push(String(event.data));
       // Keep the socket open for the rest of the test.
       (window as unknown as { __syncWs?: WebSocket }).__syncWs = ws;
     },
@@ -70,6 +80,19 @@ test('register a utility, see live presence, and push a channel list', async ({
     (candidate) => candidate.name === utilityName,
   );
   expect(registered).toBeTruthy();
+  // Remote restart: a connected protocol-7 Link gets sync.restart over its socket.
+  await page.getByTestId(`sync-utility-menu-${registered!.id}`).click();
+  await page.getByTestId(`sync-restart-${registered!.id}`).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as { __syncMessages: string[] }).__syncMessages.some((m) =>
+          m.includes('"sync.restart"'),
+        ),
+      ),
+    )
+    .toBe(true);
+
   await page.getByTestId(`sync-utility-menu-${registered!.id}`).click();
   await page.getByTestId(`sync-settings-${registered!.id}`).click();
   await page.getByTestId('sync-settings-ms-url').fill('http://127.0.0.1:8080');

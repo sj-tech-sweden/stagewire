@@ -57,6 +57,39 @@ def enter_app_data_dir() -> None:
         os.chdir(folder)
 
 
+def restart_link() -> None:
+    """Start a fresh copy of this program and exit, so new settings take effect.
+
+    A new process (not ``os.execv``) because exec-ing a process that already runs the AppKit tray
+    and several threads is unreliable on macOS. The child is detached into its own session so it
+    outlives us, and told to wait for our settings port to free up (``STAGEWIRE_RESTARTING``)
+    because it binds the same port. PyInstaller one-file builds extract into a temp folder owned by
+    the parent and delete it when the parent exits, so the child must be told to extract its own
+    copy (``PYINSTALLER_RESET_ENVIRONMENT``).
+    """
+    import subprocess
+
+    command = [sys.executable] + (sys.argv[1:] if getattr(sys, "frozen", False) else sys.argv)
+    env = {**os.environ, "STAGEWIRE_RESTARTING": "1", "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+    subprocess.Popen(command, env=env, start_new_session=True, close_fds=True)  # noqa: S603
+    os._exit(0)
+
+
+def wait_for_settings_port(timeout: float = 15.0) -> None:
+    """After a restart, wait until the previous copy has released the settings port."""
+    import socket
+    import time
+
+    from .settings_ui import settings_port
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with socket.socket() as probe:
+            if probe.connect_ex(("127.0.0.1", settings_port())) != 0:
+                return  # nothing listening any more
+        time.sleep(0.2)
+
+
 def default_command() -> str:
     """What a bare launch (double-clicking the .app) should do.
 
@@ -86,9 +119,31 @@ def main() -> None:
     )
     arguments = parser.parse_args()
     enter_app_data_dir()
+    if os.environ.pop("STAGEWIRE_RESTARTING", None):
+        wait_for_settings_port()
     if arguments.command is None:
         arguments.command = default_command()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    handlers: list[logging.Handler] = []
+    if getattr(sys, "frozen", False):
+        # A packaged app has no console to read (a double-clicked .app has none at all), so keep a
+        # log next to the settings. Rotated so a long-running tray utility cannot fill the disk.
+        from logging.handlers import RotatingFileHandler
+
+        try:
+            handlers.append(
+                RotatingFileHandler(
+                    "stagewire-link.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8"
+                )
+            )
+        except OSError:
+            pass  # unwritable folder: logging to the console (if any) still works
+    if sys.stderr is not None:
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=handlers or None,
+    )
     # httpx logs one INFO line per request; the utility reads every channel on
     # each sync, which would drown out its own status messages.
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -114,7 +169,12 @@ def main() -> None:
         asyncio.run(_check(config))
         return
 
-    engine = SyncEngine(config, dry_run=arguments.dry_run, once=arguments.once)
+    engine = SyncEngine(
+        config,
+        dry_run=arguments.dry_run,
+        once=arguments.once,
+        on_restart=None if arguments.once else restart_link,
+    )
     if arguments.command == "run" and not arguments.no_tray and not arguments.once:
         import threading
         import time
@@ -127,7 +187,7 @@ def main() -> None:
         # local settings server run on daemon threads.
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-        server = build_server()
+        server = build_server(on_restart=restart_link)
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
         def run_sync_loop() -> None:
