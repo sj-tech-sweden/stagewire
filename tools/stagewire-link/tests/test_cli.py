@@ -130,3 +130,24 @@ def test_restart_starts_a_detached_child_with_the_same_arguments_then_exits(monk
     assert started["start_new_session"] and started["env"]["STAGEWIRE_RESTARTING"] == "1"
     assert started["env"]["PYINSTALLER_RESET_ENVIRONMENT"] == "1"  # own one-file extraction
     assert started["exit"] == 0
+
+
+def test_mixing_station_url_falls_back_and_gets_a_scheme(monkeypatch, tmp_path):
+    """Regression: an empty ms_base_url (pushed by Stagewire) broke every request."""
+    from stagewire_link.config import Config
+
+    monkeypatch.setenv("STAGEWIRE_SYNC_SETTINGS", str(tmp_path / "s.json"))
+    monkeypatch.setenv("STAGEWIRE_WS_URL", "wss://stagewire.example/x")
+    monkeypatch.setenv("STAGEWIRE_UTILITY_TOKEN", "t")
+    for value, expected in (
+        ("", "http://127.0.0.1:8080"),
+        ("  ", "http://127.0.0.1:8080"),
+        ("192.168.1.5:8080/", "http://192.168.1.5:8080"),
+        ("https://mixer.local:9000", "https://mixer.local:9000"),
+    ):
+        monkeypatch.setenv("MS_BASE_URL", value)
+        if not value.strip():
+            # empty env vars are ignored by Config.load; put the empty value in the settings file
+            monkeypatch.delenv("MS_BASE_URL")
+            (tmp_path / "s.json").write_text('{"ms_base_url": "%s"}' % value)
+        assert Config.load().ms_base_url == expected

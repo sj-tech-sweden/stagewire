@@ -81,6 +81,7 @@ class Config:
             values[field] = str(value).lower() in ("1", "true", "yes", "on")
         # Settings files and env vars both arrive as strings; keep a stable int.
         values["video_poll_seconds"] = cls._poll_seconds(values.get("video_poll_seconds"))
+        values["ms_base_url"] = cls._ms_url(values.get("ms_base_url"))
         values["video_base_url"] = str(values.get("video_base_url") or "").rstrip("/")
         values["ontime_poll_seconds"] = cls._poll_seconds(values.get("ontime_poll_seconds"))
         values["ontime_now_poll_seconds"] = cls._poll_seconds(
@@ -99,6 +100,17 @@ class Config:
             raise ValueError(f"Missing settings: {', '.join(missing)} (run `settings`)")
         return cls(**{key: values[key] for key in cls.__dataclass_fields__})
 
+    @staticmethod
+    def _ms_url(raw) -> str:
+        """The Mixing Station REST URL, tolerant of what ends up in the settings.
+
+        A Stagewire settings push can carry an empty value, which would otherwise override the
+        default and make every request fail with "missing protocol"; and people type
+        ``127.0.0.1:8080`` without a scheme. Both resolve to a usable URL.
+        """
+        url = str(raw or "").strip().rstrip("/") or "http://127.0.0.1:8080"
+        return url if "://" in url else f"http://{url}"
+
     @classmethod
     def from_env(cls) -> "Config":
         ws_url = os.getenv("STAGEWIRE_WS_URL", "")
@@ -113,7 +125,7 @@ class Config:
         return cls(
             stagewire_ws_url=ws_url,
             utility_token=token,
-            ms_base_url=os.getenv("MS_BASE_URL", "http://127.0.0.1:8080").rstrip("/"),
+            ms_base_url=cls._ms_url(os.getenv("MS_BASE_URL")),
             ms_api_password=os.getenv("MS_API_PASSWORD", ""),
             ms_api_user=os.getenv("MS_API_USER", "admin"),
             sync_48v=os.getenv("SYNC_48V", "").lower() in ("1", "true", "yes", "on"),
