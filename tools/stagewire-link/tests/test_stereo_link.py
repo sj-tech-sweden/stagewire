@@ -6,6 +6,8 @@ is a plain flag that flips *both* legs of a fixed odd/even pair (writing channel
 target channel.
 """
 
+# NB: the copy runs when a pair is UNLINKED (so the secondary keeps its sound), never when linking.
+
 from dataclasses import replace
 
 import pytest
@@ -37,6 +39,9 @@ class LinkConsole:
         self.pairs_oddly = pairs_oddly  # a console that does NOT flip the partner
         self.writes: list[tuple] = []
         self.presets: list[tuple] = []
+        # link writes and preset calls in order: the copy must happen BEFORE the link is removed
+        self.events: list[tuple] = []
+        self.scopes = SCOPES
 
     async def __aenter__(self):
         return self
@@ -57,7 +62,7 @@ class LinkConsole:
         return None
 
     async def preset_scopes(self):
-        return SCOPES
+        return self.scopes
 
     async def get_value(self, path):
         if path.endswith(".link.linked"):
@@ -75,15 +80,18 @@ class LinkConsole:
         self.writes.append((path, value))
         if path.endswith(".link.linked"):
             index = int(path.split(".")[1])
+            self.events.append(("link", index, value))
             legs = {index} if self.pairs_oddly else {index // 2 * 2, index // 2 * 2 + 1}
             self.linked = self.linked | legs if value else self.linked - legs
 
     async def create_channel_preset(self, index, scope):
         self.presets.append(("create", index, scope))
+        self.events.append(("create", index))
         return {"data": {"eq": {}}, "scope": scope}
 
     async def apply_channel_preset(self, blob):
         self.presets.append(("apply", blob["channel"]["offset"], blob["scope"]))
+        self.events.append(("apply", blob["channel"]["offset"]))
 
     async def routing_enums(self):
         return {}
@@ -123,18 +131,74 @@ async def test_a_stagewire_pair_is_linked_on_the_console(monkeypatch, tmp_path) 
     assert console.presets == []  # copying is a separate option, off by default
 
 
-async def test_copy_option_copies_only_processing_from_primary_to_secondary(
-    monkeypatch, tmp_path
-) -> None:
+async def test_linking_never_copies_even_with_the_copy_option(monkeypatch, tmp_path) -> None:
     console = LinkConsole()
     desired = {1: channel(1, "primary", 2), 2: channel(2, "secondary", 1)}
     _e, error = await run(
         monkeypatch, tmp_path, console, desired, sync_stereo=True, sync_stereo_copy=True
     )
-    assert error == ""
-    # read ch1's EQ/dyn/gate/delay and recall them onto ch2 only: never headamp, config (input
-    # source and trim on a Qu), routing, name, sends or main (fader / pan)
+    assert error == "" and console.linked == {0, 1}
+    assert console.presets == []  # the console links the pair itself; nothing is overwritten
+
+
+async def test_unlinking_first_copies_the_primarys_processing_so_the_secondary_keeps_its_sound(
+    monkeypatch, tmp_path
+) -> None:
+    console = LinkConsole(linked={0, 1})
+    desired = {1: channel(1), 2: channel(2)}  # Stagewire no longer has the pair
+    _e, error = await run(
+        monkeypatch, tmp_path, console, desired, sync_stereo=True, sync_stereo_copy=True
+    )
+    assert error == "" and console.linked == set()
+    # ch1's EQ / dyn / gate / delay are read and recalled onto ch2 only (never headamp, config -
+    # a Qu's input source and trim - routing, name, sends or main), and only THEN is the link
+    # removed
     assert console.presets == [("create", 0, COPY_MASK), ("apply", 1, COPY_MASK)]
+    assert console.events == [("create", 0), ("apply", 1), ("link", 0, False)]
+
+
+async def test_unlinking_without_the_copy_option_changes_no_settings(
+    monkeypatch, tmp_path
+) -> None:
+    console = LinkConsole(linked={0, 1})
+    _e, error = await run(
+        monkeypatch, tmp_path, console, {1: channel(1), 2: channel(2)}, sync_stereo=True
+    )
+    assert error == "" and console.linked == set() and console.presets == []
+
+
+async def test_a_pair_is_left_linked_when_the_copy_cannot_be_made(monkeypatch, tmp_path) -> None:
+    """Unlinking anyway would change the secondary's sound, which is what the option prevents."""
+    console = LinkConsole(linked={0, 1})
+    console.scopes = [{"name": "Headamp", "bit": 1}]  # no EQ / dynamics / gate / delay to copy
+    _e, error = await run(
+        monkeypatch,
+        tmp_path,
+        console,
+        {1: channel(1), 2: channel(2)},
+        sync_stereo=True,
+        sync_stereo_copy=True,
+    )
+    assert console.linked == {0, 1} and link_writes(console) == []
+    assert "cannot copy" in error and "left linked" in error
+
+
+async def test_a_failed_copy_call_also_leaves_the_pair_linked(monkeypatch, tmp_path) -> None:
+    console = LinkConsole(linked={0, 1})
+
+    async def broken(index, scope):
+        raise RuntimeError("Mixing Station timed out")
+
+    console.create_channel_preset = broken
+    _e, error = await run(
+        monkeypatch,
+        tmp_path,
+        console,
+        {1: channel(1), 2: channel(2)},
+        sync_stereo=True,
+        sync_stereo_copy=True,
+    )
+    assert console.linked == {0, 1} and "timed out" in error and "left linked" in error
 
 
 async def test_an_already_linked_pair_is_left_alone_and_never_overwritten(
@@ -154,7 +218,6 @@ async def test_a_pair_stagewire_no_longer_has_is_unlinked(monkeypatch, tmp_path)
     _e, error = await run(monkeypatch, tmp_path, console, desired, sync_stereo=True)
     assert error == "" and link_writes(console) == [("ch.2.link.linked", False)]
     assert console.linked == set()
-    assert console.presets == []  # unlinking never copies
 
 
 async def test_strips_stagewire_does_not_manage_are_never_touched(monkeypatch, tmp_path) -> None:

@@ -19,8 +19,8 @@ class Config:
     sync_buses: bool = True
     sync_sends: bool = False
     # Stereo linking: link / unlink the console's stereo pairs to match Stagewire's. The copy option
-    # (needs sync_stereo) also copies the primary's EQ, dynamics, gate and delay onto the secondary
-    # the moment a pair is linked. Both are off until enabled for this utility.
+    # (needs sync_stereo) first copies the primary's EQ, dynamics, gate and delay onto the secondary
+    # when a pair is unlinked, so the secondary keeps its sound. Both are off until enabled.
     sync_stereo: bool = False
     sync_stereo_copy: bool = False
     # Preferred socket family when Stagewire connectors are generic (xlr3 etc.).

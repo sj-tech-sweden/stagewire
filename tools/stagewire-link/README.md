@@ -190,15 +190,21 @@ make as expected. Linking itself only sets the flag: it does not copy, reset or 
 setting on either strip (measured on an offline Qu16), and afterwards editing one leg does not
 move the other in Mixing Station.
 
-**Copy the primary's EQ, dynamics, gate and delay to the secondary when linking**
-(`sync_stereo_copy`, also off by default, needs `sync_stereo`) makes the two legs match at the
-moment Link links them, through Mixing Station's channel presets. It copies from the lower
-channel (Stagewire's primary) onto the higher one, only for a pair Link has just linked (a pair
-that was already linked is never overwritten), and only those four sections: not the preamp gain or
-48V (those belong to each leg's own socket), not routing, the input source, name, sends or the
-fader / pan / mute. Only the secondary strip is written: on an offline Qu16 the copy changed 0 of
-3229 parameters anywhere else on the mixer, so no other channel is affected. Recall is
-asynchronous and the console clamps out-of-range values.
+**Keep the sound when unlinking** (`sync_stereo_copy`, also off by default, needs `sync_stereo`)
+stops the secondary from jumping when a pair is unlinked. While a pair is linked the secondary
+follows its primary, so removing the link would drop it back to its own, older settings. With this
+on, Link first copies the lower channel's (Stagewire's primary's) EQ, dynamics, gate and delay onto
+the higher one, through Mixing Station's channel presets, and only then removes the link. If the
+copy cannot be made the pair is left linked and the problem is reported, because unlinking anyway
+would change the sound. Linking itself never copies.
+
+Only those four sections are copied: not the preamp gain or 48V (those belong to each leg's own
+socket), not routing, the input source, name, sends or the fader / pan / mute. Only the secondary
+strip is written: on an offline Qu16 the copy changed 0 of 3229 parameters anywhere else on the
+mixer, so no other channel is affected. Recall is asynchronous and the console clamps out-of-range
+values. Mixing Station offline cannot show what a real console's hardware does with a linked
+secondary, so this rests on the assumption that a linked secondary follows its primary; check it
+on a real console before relying on it.
 
 ## Clearing stale labels
 

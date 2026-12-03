@@ -117,7 +117,7 @@ small{color:#9ab}
 <label><input type="checkbox" name="sync_buses" value="true" @@sync_buses_checked@@> Sync bus / DCA / FX names and colours</label>
 <label><input type="checkbox" name="sync_sends" value="true" @@sync_sends_checked@@> Sync send tap points (pre/post fader)</label>
 <label><input type="checkbox" name="sync_stereo" value="true" @@sync_stereo_checked@@> Sync stereo linking (link / unlink pairs)</label>
-<label><input type="checkbox" name="sync_stereo_copy" value="true" @@sync_stereo_copy_checked@@> Copy the primary's EQ / dynamics / gate / delay to the secondary when linking</label>
+<label><input type="checkbox" name="sync_stereo_copy" value="true" @@sync_stereo_copy_checked@@> When unlinking, first copy the primary's EQ / dynamics / gate / delay to the secondary so it keeps its sound</label>
 <label>Enabled plugins (comma-separated)</label>
 <input name="plugins" value="@@plugins@@">
 <label>Routing socket family (dSnake, Local, I/O)</label>
