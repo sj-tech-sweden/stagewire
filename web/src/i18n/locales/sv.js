@@ -2783,6 +2783,8 @@ export default {
     utilityOutdated: "Det här Link-verktyget har inte meddelat stöd för Ontime. Uppdatera och starta om Link till senaste versionen och försök igen.",
     utilityOffline: "Det här Link-verktyget är inte anslutet till Stagewire just nu.",
     fetchFailed: "Kunde inte läsa Ontime",
+    rundownMissing:
+      "Det sparade körschemat finns inte i Ontime längre. Välj ett i listan Körschema, eller välj det som är laddat i Ontime.",
     songsRead: "{n} låtar lästa från Ontime",
     noRundown: "Inget körschema är läst än.",
     notLoaded: "Det här körschemat är inte det som är laddat i Ontime, så inget kan skrivas tillbaka till det.",

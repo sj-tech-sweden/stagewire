@@ -989,6 +989,42 @@ async def test_a_reply_for_a_rundown_the_user_switched_away_from_is_discarded(cl
     assert (await client.get(_plan(job_id, list_id))).json()["snapshot"]["song_count"] == 3
 
 
+async def test_a_missing_rundown_still_fills_the_picker_with_ontimes_real_list(client):
+    """Regression: a saved rundown id Ontime no longer has made the fetch fail with a bare error,
+    so the rundown picker (fed from the snapshot) stayed empty and the user was stuck."""
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)  # a good read first: songs must survive
+    failed = {
+        "job_id": job_id,
+        "list_id": list_id,
+        "ok": False,
+        "code": "rundown_missing",
+        "error": "Rundown gone is not in Ontime",
+        "rundown_id": "gone",
+        "rundowns": [{"id": "e649a8", "title": "Default"}, {"id": "", "title": "no id"}, "junk"],
+    }
+    async with db_mod.SessionLocal() as db:
+        assert await service.ingest_rundown(db, UUID(utility["id"]), failed) is not None
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["last_fetch"]["ok"] is False and state["last_fetch"]["code"] == "rundown_missing"
+    # the picker's options: only well-formed entries, and the earlier songs are kept
+    assert state["snapshot"]["rundowns"] == [{"id": "e649a8", "title": "Default"}]
+    assert state["snapshot"]["song_count"] == 3
+
+
+async def test_a_plain_fetch_error_keeps_the_existing_picker_list(client):
+    job_id, list_id, _, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    before = (await client.get(_plan(job_id, list_id))).json()["snapshot"]["rundowns"]
+    outage = {"job_id": job_id, "list_id": list_id, "ok": False, "error": "Ontime unreachable"}
+    async with db_mod.SessionLocal() as db:
+        await service.ingest_rundown(db, UUID(utility["id"]), outage)
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["snapshot"]["rundowns"] == before and "code" not in state["last_fetch"]
+
+
 async def test_a_missing_write_field_is_reported_not_silent(client):
     job_id, list_id, _, utility = await _setup(client)
     await _configure(client, job_id, list_id, utility["id"], write_field="Nowhere")

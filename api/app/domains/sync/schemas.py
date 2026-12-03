@@ -45,7 +45,9 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # 8: `capabilities.console` (what the connected mixer supports, read from Mixing Station) and
 #    colours / 48V / patch sockets written from it. An older Link writes GLD colour ids and paths,
 #    which is wrong on other mixers (e.g. CQ), so it is flagged outdated.
-LATEST_LINK_PROTOCOL = 8
+# 9: a fetch for a rundown Ontime no longer has is answered with `code: rundown_missing` and the
+#    real rundown list (older Links return a bare 404 error, leaving the picker empty).
+LATEST_LINK_PROTOCOL = 9
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7

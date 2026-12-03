@@ -80,8 +80,10 @@ HEARTBEAT_SECONDS = 30
 # from the show; 6: `names` in ontime.live, so presets work with live names switched off;
 # 7: `sync.restart`, so Stagewire can restart Link remotely; 8: `capabilities.console`, what the
 # connected mixer supports (colours, 48V, DCAs, sends, patching) read from Mixing Station, and
-# colours / 48V / patch sockets written from it instead of GLD constants).
-LINK_PROTOCOL = 8
+# colours / 48V / patch sockets written from it instead of GLD constants; 9: an ontime fetch for a
+# rundown Ontime no longer has answers with `code: rundown_missing` and Ontime's real rundown
+# list, so the rundown picker can repopulate).
+LINK_PROTOCOL = 9
 
 # How long a recalled preset may take to show up when read back. The console answers in a few ms;
 # this only bounds a stuck recall (apply is asynchronous and reports nothing).

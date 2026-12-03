@@ -515,6 +515,17 @@ def _resolve_keys(config: dict[str, Any], custom_fields: dict[str, Any]) -> tupl
     return {"solist": solist, "write": write, "changes": changes, "roles": roles}, missing
 
 
+def _clean_rundown_list(value: Any) -> list[dict[str, str]]:
+    """``[{id, title}]`` from what Link reported, bounded: it feeds a dropdown, nothing else."""
+    if not isinstance(value, list):
+        return []
+    out: list[dict[str, str]] = []
+    for item in value[:100]:
+        if isinstance(item, dict) and item.get("id"):
+            out.append({"id": str(item["id"])[:64], "title": str(item.get("title") or "")[:200]})
+    return out
+
+
 async def ingest_rundown(
     db: AsyncSession, utility_id: UUID, payload: dict[str, Any]
 ) -> MicPlan | None:
@@ -531,6 +542,15 @@ async def ingest_rundown(
         return None
     if not payload.get("ok"):
         row.last_fetch = {"ok": False, "error": str(payload.get("error") or "")[:500], "at": _now()}
+        if payload.get("code"):
+            # e.g. "rundown_missing": the UI says "pick another rundown" instead of a raw error
+            row.last_fetch["code"] = str(payload["code"])[:40]
+        listed = _clean_rundown_list(payload.get("rundowns"))
+        if listed:
+            # Keep Ontime's real list even though this fetch failed: when the saved rundown id is
+            # gone the picker is the only way out, and it is fed from the snapshot. Only the list
+            # is updated; songs and the rest of an earlier good read stay as they were.
+            row.snapshot = {**(row.snapshot or {}), "rundowns": listed}
         await db.commit()
         await db.refresh(row)
         return row

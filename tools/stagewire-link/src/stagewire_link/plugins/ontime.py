@@ -48,17 +48,31 @@ class OntimePlugin(UtilityPlugin):
         listing = await client.rundowns()
         loaded = str(listing.get("loaded") or "")
         wanted = str(request.get("rundown_id") or loaded)
+        available = [
+            {"id": item.get("id"), "title": item.get("title")}
+            for item in listing.get("rundowns") or []
+            if isinstance(item, dict)
+        ]
+        if wanted and available and wanted not in {str(item["id"]) for item in available}:
+            # The saved id is not in Ontime any more (the project was reloaded, the rundown
+            # deleted or recreated under a new id). Asking Ontime for it would only 404, and a
+            # bare error leaves Stagewire's rundown picker empty so the user cannot pick another.
+            # So answer with Ontime's real list and let Stagewire offer it.
+            return {
+                "ok": False,
+                "code": "rundown_missing",
+                "error": f"Rundown {wanted} is not in Ontime",
+                "rundown_id": wanted,
+                "loaded_id": loaded,
+                "rundowns": available,
+            }
         rundown = await client.rundown(wanted or None)
         return {
             "ok": True,
             "rundown_id": rundown.get("id") or wanted,
             # Ontime only applies /api/change to the *loaded* rundown, so the UI needs to know.
             "loaded": (rundown.get("id") or wanted) == loaded,
-            "rundowns": [
-                {"id": item.get("id"), "title": item.get("title")}
-                for item in listing.get("rundowns") or []
-                if isinstance(item, dict)
-            ],
+            "rundowns": available,
             "custom_fields": await client.custom_fields(),
             "rundown": slim_rundown(rundown),
         }

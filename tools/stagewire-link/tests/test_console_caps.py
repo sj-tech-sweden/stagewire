@@ -229,7 +229,9 @@ async def _async(value):
 def test_hello_reports_console_capabilities_and_protocol_8() -> None:
     engine = SyncEngine(Config("ws://x/ws", "token", "http://127.0.0.1:8080"))
     payload = engine._hello_payload("Allen&Heath CQ-18")
-    assert payload["capabilities"]["protocol"] == 8
+    from stagewire_link.engine import LINK_PROTOCOL
+
+    assert payload["capabilities"]["protocol"] == LINK_PROTOCOL
     assert set(payload["capabilities"]["console"]) >= {"model", "colors", "phantom", "dca", "sends", "patch"}
 
 
