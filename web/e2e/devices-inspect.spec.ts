@@ -43,3 +43,41 @@ test('phone devices list: inspect button opens the DeviceInspector', async ({ pa
   await page.getByTestId('inspector-close').click();
   await expect(inspectorName).toBeHidden();
 });
+
+test('phone devices list: edit button opens the DeviceDialog', async ({ page, request }) => {
+  const jobId = await seed(page, request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/jobs/${jobId}/workspace`);
+
+  await page.getByTestId('mode-toggle').getByText(/^(devices|enheter)$/i).click();
+  await expect(page.getByTestId('device-editor')).toBeVisible();
+
+  // Tap the edit action for the device row.
+  await page.getByTestId('edit-device').first().click();
+
+  // The DeviceDialog opens with the device's name prefilled.
+  const nameInput = page.getByTestId('device-name');
+  await expect(nameInput).toBeVisible();
+  await expect(nameInput).toHaveValue('Lead mic');
+
+  // Cancel the dialog without saving.
+  await page.getByRole('button', { name: /cancel/i }).click();
+  await expect(nameInput).toBeHidden();
+});
+
+test('phone devices list: delete button removes the device', async ({ page, request }) => {
+  const jobId = await seed(page, request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/jobs/${jobId}/workspace`);
+
+  await page.getByTestId('mode-toggle').getByText(/^(devices|enheter)$/i).click();
+  await expect(page.getByTestId('device-editor')).toBeVisible();
+
+  // Tap the delete action for the device row and confirm.
+  await page.getByTestId('delete-device').first().click();
+  await page.getByRole('button', { name: /ok/i }).click();
+
+  // The device row is gone.
+  await expect(page.getByTestId('device-editor')).toBeVisible();
+  await expect(page.getByTestId('device-editor').getByText('Lead mic')).toHaveCount(0);
+});
