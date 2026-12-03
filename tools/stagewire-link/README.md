@@ -175,6 +175,37 @@ channel `tap_point` is written to `ch.N.mix.sends.<i>.tap` on the sends that exi
 `post_fade` → Post Fader, `pre_eq` / `post_eq` → Pre Fader. Send levels and send routing destinations
 are not synced.
 
+## Stereo linking
+
+**Link and unlink stereo pairs to match Stagewire** (`sync_stereo`, off by default, separate from
+soft patch / routing) sets the console's `ch.N.link.linked` from the pairs in Stagewire's channel
+list, and unlinks a pair Stagewire no longer has. It only touches channels that are in the list.
+It needs a console with link switches (CQ, Qu; the GLD has none, its inputs are all mono), which Link
+reads from Mixing Station and shows as a "Stereo linking" chip on the utilities page.
+
+These consoles pair fixed neighbours (1+2, 3+4, ...): writing either strip flips both, so a
+Stagewire pair such as 2+3 cannot exist there. Link reports it and leaves the strips alone instead
+of linking 1+2, and it reads both strips back after each write and undoes a link the console did not
+make as expected. Linking itself only sets the flag: it does not copy, reset or overwrite any
+setting on either strip (measured on an offline Qu16), and afterwards editing one leg does not
+move the other in Mixing Station.
+
+**Keep the sound when unlinking** (`sync_stereo_copy`, also off by default, needs `sync_stereo`)
+stops the secondary from jumping when a pair is unlinked. While a pair is linked the secondary
+follows its primary, so removing the link would drop it back to its own, older settings. With this
+on, Link first copies the lower channel's (Stagewire's primary's) EQ, dynamics, gate and delay onto
+the higher one, through Mixing Station's channel presets, and only then removes the link. If the
+copy cannot be made the pair is left linked and the problem is reported, because unlinking anyway
+would change the sound. Linking itself never copies.
+
+Only those four sections are copied: not the preamp gain or 48V (those belong to each leg's own
+socket), not routing, the input source, name, sends or the fader / pan / mute. Only the secondary
+strip is written: on an offline Qu16 the copy changed 0 of 3229 parameters anywhere else on the
+mixer, so no other channel is affected. Recall is asynchronous and the console clamps out-of-range
+values. Mixing Station offline cannot show what a real console's hardware does with a linked
+secondary, so this rests on the assumption that a linked secondary follows its primary; check it
+on a real console before relying on it.
+
 ## Clearing stale labels
 
 **Sync utilities → Settings → Clear stale labels** (also available per utility in a channel

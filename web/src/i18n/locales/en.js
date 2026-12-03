@@ -2839,6 +2839,7 @@ export default {
     cap: {
       colors: "{n} colours",
       phantom: "48V",
+      stereo: "Stereo linking",
       dca: "{n} DCAs",
       sends: "{n} sends",
       patchMatrix: "Patching",
@@ -2886,6 +2887,8 @@ export default {
     routingOffset: "Local socket offset (fallback; detected from the console)",
     syncBuses: "Link bus / DCA / FX names and colours",
     syncSends: "Link send tap points (pre/post fader)",
+    syncStereo: "Link and unlink stereo pairs to match Stagewire",
+    syncStereoCopy: "When unlinking, first copy the primary's EQ, dynamics, gate and delay to the secondary so it keeps its sound",
     sync48v: "Link 48V phantom power (opt-in)",
     syncDca: "Link DCA assignments",
     syncPatch: "Link soft patch / routing",

@@ -56,6 +56,9 @@ class ConsoleCaps:
     # ("Local", "Local", 0), ("dSnake", "dSnake", 1), ("USB", "USB", 2) or the CQ's
     # ("Local", "Analog", 0), ("Local", "SD/USB", 1).
     sources: tuple[tuple[str, str, int], ...] = ()
+    # Whether strips have a stereo-link switch (``ch.N.link.linked``: CQ, Qu; not the GLD, whose
+    # inputs are all mono and whose stereo strips are separate types).
+    stereo_link: bool = False
     # Whether this came from the console (True) or is the legacy fallback (False).
     probed: bool = False
 
@@ -121,6 +124,7 @@ class ConsoleCaps:
             "dca": self.dca_count,
             "sends": self.send_count,
             "patch": self.patch,
+            "stereo": self.stereo_link,
             # the choices of a source switch, for the utilities page ("Local, dSnake, USB")
             "sources": [option for _, option, _ in self.sources],
         }
@@ -190,6 +194,7 @@ async def probe(console, info: dict | None = None) -> ConsoleCaps:
             )
             parts["phantom"] = "headamp" if heads else None
             parts["headamps"] = heads
+        parts["stereo_link"] = "linked" in tree.get("ch.0.link", [])
         parts["dca_count"] = len(tree.get("ch.0.grp.dca", [])) or legacy.dca_count
         sends = {key for key in tree if re.fullmatch(r"ch\.0\.mix\.sends\.\d+", key)}
         parts["send_count"] = len(sends) or legacy.send_count

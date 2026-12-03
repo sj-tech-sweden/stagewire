@@ -82,8 +82,9 @@ HEARTBEAT_SECONDS = 30
 # connected mixer supports (colours, 48V, DCAs, sends, patching) read from Mixing Station, and
 # colours / 48V / patch sockets written from it instead of GLD constants; 9: an ontime fetch for a
 # rundown Ontime no longer has answers with `code: rundown_missing` and Ontime's real rundown
-# list, so the rundown picker can repopulate).
-LINK_PROTOCOL = 9
+# list, so the rundown picker can repopulate; 10: stereo linking, i.e. `stereo_role` / `stereo_partner`
+# in the channel snapshot, acted on by the sync_stereo setting).
+LINK_PROTOCOL = 10
 
 # How long a recalled preset may take to show up when read back. The console answers in a few ms;
 # this only bounds a stuck recall (apply is asynchronous and reports nothing).
@@ -519,6 +520,10 @@ class SyncEngine:
                 "patch_family": channel.get("patch_family") or "",
                 "patch_base": int(channel.get("patch_base") or 0),
                 "tap_point": channel.get("tap_point") or "",
+                # "primary" / "secondary" / "" and the partner's channel number (0 = none), from
+                # Stagewire's stereo link; only used when stereo syncing is switched on.
+                "stereo_role": channel.get("stereo_role") or "",
+                "stereo_partner": int(channel.get("stereo_partner") or 0),
             }
             for channel in snapshot.get("channels", [])
             if str(channel.get("channel_number", "")).isdigit()

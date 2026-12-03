@@ -60,12 +60,13 @@ test('register a utility, see live presence, and push a channel list', async ({
               version: '0.1.0',
               console_model: 'Allen&Heath Qu16',
               capabilities: {
-                protocol: 9,
+                protocol: 10,
                 console: {
                   model: 'Allen&Heath Qu16',
                   probed: true,
                   colors: ['White', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple'],
                   phantom: true,
+                  stereo: true,
                   dca: 4,
                   sends: 9,
                   patch: 'source',
@@ -91,6 +92,7 @@ test('register a utility, see live presence, and push a channel list', async ({
   const utilityRow = page.locator('[data-testid^="sync-utility-"]').filter({ hasText: utilityName }).first();
   await expect(utilityRow).toContainText('7 colours');
   await expect(utilityRow).toContainText('Source switch: Local, dSnake, USB');
+  await expect(utilityRow).toContainText('Stereo linking');
 
   // Configure the utility from Stagewire; the change is stored and sent over the socket.
   const utilityRows = await request.get(`${API_BASE}/api/v1/sync/utilities`, { headers });
