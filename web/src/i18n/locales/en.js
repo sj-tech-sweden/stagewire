@@ -2778,6 +2778,8 @@ export default {
     utilityOutdated: "This Link utility has not reported Ontime support. Update and restart Link to the latest version, then try again.",
     utilityOffline: "This Link utility is not connected to Stagewire right now.",
     fetchFailed: "Could not read Ontime",
+    rundownMissing:
+      "The saved rundown is not in Ontime any more. Pick one from the Rundown list, or choose the one loaded in Ontime.",
     songsRead: "{n} songs read from Ontime",
     noRundown: "No rundown read yet.",
     notLoaded: "This rundown is not the one loaded in Ontime, so nothing can be written back to it.",

@@ -187,6 +187,38 @@ async def test_fetch_of_a_rundown_that_is_not_loaded_says_so(ontime: FakeOntime)
     assert data["rundown_id"] == "r2" and data["loaded"] is False
 
 
+async def test_fetch_of_a_rundown_ontime_no_longer_has_returns_the_real_list(
+    ontime: FakeOntime,
+) -> None:
+    """Regression: a stale saved id used to surface as 'GET /data/rundowns/<id>: HTTP 404' with no
+    list, so Stagewire's rundown picker stayed empty and the user could not choose another."""
+    plugin = get_plugin("ontime")
+    async with ontime.client() as client:
+        data = await plugin.fetch(client, {"rundown_id": "gone"})
+    assert data["ok"] is False and data["code"] == "rundown_missing"
+    assert "gone" in data["error"] and data["loaded_id"] == "r1"
+    assert [r["id"] for r in data["rundowns"]] == ["r1", "r2"]
+    assert "rundown" not in data  # nothing is read from a rundown that is not there
+
+
+async def test_engine_sends_the_list_with_the_missing_rundown_error(
+    engine: SyncEngine, ontime: FakeOntime
+) -> None:
+    result = await engine._ontime_collect(
+        {"job_id": "j", "list_id": "l", "request_id": "q", "rundown_id": "gone"}
+    )
+    assert result["ok"] is False and result["code"] == "rundown_missing"
+    assert [r["title"] for r in result["rundowns"]] == ["Default", "Other"]
+    assert result["list_id"] == "l"  # still addressed to the plan that asked
+
+
+async def test_an_empty_rundown_id_still_means_whichever_is_loaded(ontime: FakeOntime) -> None:
+    plugin = get_plugin("ontime")
+    async with ontime.client() as client:
+        data = await plugin.fetch(client, {"rundown_id": ""})
+    assert data["ok"] is True and data["rundown_id"] == "r1" and data["loaded"] is True
+
+
 def test_slim_rundown_keeps_order_and_ids() -> None:
     slim = slim_rundown(FakeOntime().rundown())
     assert slim["flatOrder"] == ["e1", "e2"] and set(slim["entries"]) == {"e1", "e2"}
