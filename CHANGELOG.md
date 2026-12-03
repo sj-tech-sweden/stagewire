@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.13.1](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.13.0...stagewire-v1.13.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **micplan:** repopulate the rundown picker from Ontime when the saved rundown is gone ([9d6b64e](https://github.com/sj-tech-sweden/stagewire/commit/9d6b64ec8391cc4eafa9a29f16e6f5f37008b2c1))
+* **micplan:** repopulate the rundown picker from Ontime when the saved rundown is gone (protocol 9) ([0f3e0f4](https://github.com/sj-tech-sweden/stagewire/commit/0f3e0f4ece1ce9a59e14f3fee79cb3b944148507))
+
+
+### Other
+
+* **deps:** update astral-sh/setup-uv action to v10.4.2 ([f716750](https://github.com/sj-tech-sweden/stagewire/commit/f716750530b87c213e876b1be5e49a897748f149))
+* **deps:** update astral-sh/setup-uv action to v10.4.2 ([833d079](https://github.com/sj-tech-sweden/stagewire/commit/833d079e08cd5d225b035adb988ec7ee13f263d5))
+
 ## [1.13.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.12.1...stagewire-v1.13.0) (2026-12-03)
 
 
