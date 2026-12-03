@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import logging
 
-from ..colors import map_gld_colour
 from .base import PluginContext, UtilityPlugin
 
 logger = logging.getLogger(__name__)
@@ -100,28 +99,30 @@ async def apply(engine, console, errors) -> bool:
         if wanted_name and str(before.get("name") or "") != wanted_name:
             if await engine._set(console, f"ch.{index}.cfg.name", wanted_name, "string", f"ch {number} name", errors):
                 return True
-        color_id = map_gld_colour(wanted.get("color"))
+        color_id = engine.caps.color_id(wanted.get("color"))
         if color_id is not None and not engine._same_color(before.get("color"), color_id):
             if await engine._set(console, f"ch.{index}.cfg.color", color_id, "int", f"ch {number} colour", errors):
                 return True
 
     routing = None
-    if engine.config.sync_patch:
+    # A console with no patch matrix (CQ: only Analog / SD-USB per channel) has nothing Stagewire's
+    # patch can map to, so skip the whole step quietly instead of warning once per channel.
+    if engine.config.sync_patch and engine.caps.patch == "matrix":
         try:
             routing = await console.routing_enums()
         except Exception as exc:  # noqa: BLE001
             errors.append(f"routing definitions: {exc}")
     for number, wanted in engine.desired.items():
         index = number - 1
-        if engine.config.sync_48v:
-            path = f"ch.{index}.headamp.%2B48v"
+        path = engine.caps.phantom_path(index) if engine.config.sync_48v else None
+        if path:
             before = await console.get_value(path)
             if before is not None and bool(before) != wanted.get("phantom_power", False):
                 if await engine._set(console, path, wanted.get("phantom_power", False), "bool", f"ch {number} 48V", errors):
                     return True
         if engine.config.sync_dca:
             members = set(wanted.get("dca") or [])
-            for dca in range(16):
+            for dca in range(engine.caps.dca_count):
                 path = f"ch.{index}.grp.dca.{dca}"
                 before = await console.get_value(path)
                 if before is not None and bool(before) != (dca in members):
@@ -214,8 +215,8 @@ async def apply(engine, console, errors) -> bool:
             tap = str(wanted.get("tap_point") or "").lower()
             if not tap:
                 continue
-            enum_id = 5 if tap == "post_fade" else 4
-            for send in range(18):
+            enum_id = engine.caps.tap_ids["post"] if tap == "post_fade" else engine.caps.tap_ids["pre"]
+            for send in range(engine.caps.send_count):
                 path = f"ch.{number - 1}.mix.sends.{send}.tap"
                 before = await console.get_value(path)
                 if before is None:

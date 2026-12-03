@@ -309,6 +309,9 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                             "outdated": link_is_outdated(utility.capabilities),
                             # ...and enable its Restart item without a page reload.
                             "can_restart": link_can_restart(utility.capabilities),
+                            # What the connected mixer supports (Link re-sends hello when the user
+                            # switches mixers), so the utilities page updates without a reload.
+                            "console": (utility.capabilities or {}).get("console"),
                         },
                     },
                 )

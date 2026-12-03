@@ -106,7 +106,7 @@ small{color:#9ab}
 <input name="plugins" value="@@plugins@@">
 <label>Routing socket family (dSnake, Local, I/O)</label>
 <input name="routing_prefix" value="@@routing_prefix@@">
-<label>Local socket number offset (GLD uses 40)</label>
+<label>Local socket number offset (fallback; Link normally detects it from the console)</label>
 <input name="routing_local_offset" value="@@routing_local_offset@@">
 <label>API write password (optional, from Global Settings → Permissions)</label>
 <input name="ms_api_password" type="password" value="@@ms_api_password@@">

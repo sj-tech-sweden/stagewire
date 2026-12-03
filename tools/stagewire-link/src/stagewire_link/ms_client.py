@@ -102,6 +102,27 @@ class MixingStationClient:
                 result[field] = self._value(response)
         return result
 
+    async def parameter_tree(self) -> dict[str, list[str]]:
+        """Every parameter group the connected console has: ``{"ch.0.headamp": ["gain"], ...}``.
+
+        ``/console/data/paths`` is the console's own index, so it says which features exist on this
+        mixer (48V on ``headamp.N`` or ``ch.N.headamp``, how many DCAs/sends) without assuming a
+        model. Large (hundreds of groups) and static per mixer: read it once and cache.
+        """
+        await self._authenticate()
+        response = await self._client.get("/console/data/paths", headers=self._headers)
+        response.raise_for_status()
+        tree: dict[str, list[str]] = {}
+
+        def walk(node: dict, prefix: str) -> None:
+            for key, child in (node.get("child") or {}).items():
+                walk(child, f"{prefix}.{key}" if prefix else str(key))
+            if node.get("val"):
+                tree[prefix] = [str(item) for item in node["val"]]
+
+        walk(response.json(), "")
+        return tree
+
     async def get_value(self, path: str):
         """Read any console parameter path (e.g. ch.0.headamp.+48v)."""
         await self._authenticate()
