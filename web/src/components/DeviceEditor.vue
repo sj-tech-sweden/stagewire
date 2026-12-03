@@ -38,8 +38,6 @@
             {{ typeLabel(device) }} · {{ portsLabel(device) }}
           </q-item-label>
         </q-item-section>
-        <!-- Inspect opens the DeviceInspector (a bottom dialog on phones); the row tap
-             still opens the edit dialog, so both actions stay reachable on small screens. -->
         <q-item-section side>
           <q-btn
             flat
@@ -49,6 +47,25 @@
             :aria-label="t('app.actions.inspect')"
             data-testid="inspect-device"
             @click.stop="inspect(device)"
+          />
+          <q-btn
+            flat
+            dense
+            round
+            icon="edit"
+            :aria-label="t('app.actions.edit')"
+            data-testid="edit-device"
+            @click.stop="openDialog(device)"
+          />
+          <q-btn
+            flat
+            dense
+            round
+            color="negative"
+            icon="delete"
+            :aria-label="t('workspace.remove')"
+            data-testid="delete-device"
+            @click.stop="remove(device)"
           />
         </q-item-section>
       </q-item>
