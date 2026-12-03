@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.13.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.12.1...stagewire-v1.13.0) (2026-12-03)
+
+
+### Features
+
+* **link:** connection diagnostics, settings-page restart, remote restart from Stagewire ([#213](https://github.com/sj-tech-sweden/stagewire/issues/213)) ([fac5e0d](https://github.com/sj-tech-sweden/stagewire/commit/fac5e0dd9f8f88fe003b9479497bf8f335d94345))
+* **link:** mixer-agnostic Link, read capabilities from Mixing Station (protocol 8) ([ede6451](https://github.com/sj-tech-sweden/stagewire/commit/ede64514f38e6350c3668c173a57ed690826020f))
+* **link:** read mixer capabilities from Mixing Station instead of assuming a GLD (protocol 8) ([4900dda](https://github.com/sj-tech-sweden/stagewire/commit/4900dda426b50cc7e4c7451e750347e9a512f443))
+* **link:** switch a Qu/CQ input source from Stagewire's cabling ([59df3c8](https://github.com/sj-tech-sweden/stagewire/commit/59df3c8632d0f5146fbd4a42a3fb18f8ddaf06e3))
+* **link:** switch a source-switch mixer's input source from Stagewire's cabling ([e818355](https://github.com/sj-tech-sweden/stagewire/commit/e818355f9a31a7092c9f0cc3a07e38f147b0b1fe))
+
+
+### Bug Fixes
+
+* **console:** create inputs, stereo strips and buses when importing a fixed-routing mixer ([#212](https://github.com/sj-tech-sweden/stagewire/issues/212)) ([9672b4d](https://github.com/sj-tech-sweden/stagewire/commit/9672b4d29bffed98386479f3ce7e655bf57ad7e7))
+* **link:** classify patching by numbered sockets, not label text ([d356e4e](https://github.com/sj-tech-sweden/stagewire/commit/d356e4eebadf72f251f8ef8c6e1f5daeaf10cf63))
+* **link:** write the patch before 48V so 48V lands on the new socket ([1dacf8f](https://github.com/sj-tech-sweden/stagewire/commit/1dacf8ff6097d206814b8c2afdbcc3cad45f444d))
+
+
+### Other
+
+* add the e2e fake Links to the Link protocol bump checklist ([6c9d269](https://github.com/sj-tech-sweden/stagewire/commit/6c9d26971e46a4371ffde7991edd6aaa3b147b97))
+* **deps:** update dependency axios to v1.22.0 ([#208](https://github.com/sj-tech-sweden/stagewire/issues/208)) ([d905d43](https://github.com/sj-tech-sweden/stagewire/commit/d905d43732c1978ff6500f11ec6b8034e4c3436c))
+* **deps:** update frontend dependencies ([#214](https://github.com/sj-tech-sweden/stagewire/issues/214)) ([e2f52e2](https://github.com/sj-tech-sweden/stagewire/commit/e2f52e2308ceaafc9fe8b9f473356c6bddc6eccf))
+* **e2e:** keep the mic-plan fake Link on the current protocol (8) ([56b24d8](https://github.com/sj-tech-sweden/stagewire/commit/56b24d85bf2c92c78a8715fe149a25be07fe6f93))
+
 ## [1.12.1](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.12.0...stagewire-v1.12.1) (2026-12-02)
 
 
