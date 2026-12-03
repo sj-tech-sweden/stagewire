@@ -2844,6 +2844,7 @@ export default {
     cap: {
       colors: "{n} färger",
       phantom: "48V",
+      stereo: "Stereolänkning",
       dca: "{n} DCA",
       sends: "{n} sändningar",
       patchMatrix: "Patchning",
@@ -2890,6 +2891,8 @@ export default {
     routingPrefix: "Routningsfamilj (dSnake, Local, I/O)",
     routingOffset: "Lokal kontaktförskjutning (reserv; hämtas från mixern)",
     syncBuses: "Synka namn/färger för bussar, DCA och FX",
+    syncStereo: "Länka och avlänka stereopar så att de matchar Stagewire",
+    syncStereoCopy: "Kopiera primärens EQ, dynamik, gate och delay till sekundären vid länkning",
     syncSends: "Synka skick-tapningar (pre/post fader)",
     sync48v: "Synka 48V fantomström (frivilligt)",
     syncDca: "Länka DCA-tilldelningar",

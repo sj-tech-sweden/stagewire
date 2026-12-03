@@ -414,6 +414,9 @@ async def build_snapshot(
         point = sorted(points, key=lambda p: p.get("position") or 0)[0]
         return str(point.get("patch_label") or "")
 
+    # A stereo link names its partner by id; Link needs the partner's channel number.
+    number_by_id = {str(c.id): c.channel_number or 0 for c in ordered}
+
     return AssignmentSnapshot(
         job_id=job_id,
         list_id=list_id,
@@ -434,6 +437,16 @@ async def build_snapshot(
                 patch_family=(await patch_device(c))[1],
                 patch_base=(await patch_device(c))[2],
                 tap_point=getattr(c, "tap_point", None) or "",
+                stereo_role=(
+                    (getattr(c, "stereo_link_role", None) or "")
+                    if getattr(c, "is_stereo_linked", False)
+                    else ""
+                ),
+                stereo_partner=(
+                    number_by_id.get(str(getattr(c, "stereo_partner_id", None) or ""), 0)
+                    if getattr(c, "is_stereo_linked", False)
+                    else 0
+                ),
             )
             for c in ordered
         ],

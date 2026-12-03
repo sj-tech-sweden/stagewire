@@ -18,6 +18,11 @@ class Config:
     sync_patch: bool = False
     sync_buses: bool = True
     sync_sends: bool = False
+    # Stereo linking: link / unlink the console's stereo pairs to match Stagewire's. The copy option
+    # (needs sync_stereo) also copies the primary's EQ, dynamics, gate and delay onto the secondary
+    # the moment a pair is linked. Both are off until enabled for this utility.
+    sync_stereo: bool = False
+    sync_stereo_copy: bool = False
     # Preferred socket family when Stagewire connectors are generic (xlr3 etc.).
     plugins: list[str] = field(default_factory=lambda: ["mixing_station"])
     routing_prefix: str = "dSnake"
@@ -60,6 +65,8 @@ class Config:
             "sync_patch": "SYNC_PATCH",
             "sync_buses": "SYNC_BUSES",
             "sync_sends": "SYNC_SENDS",
+            "sync_stereo": "SYNC_STEREO",
+            "sync_stereo_copy": "SYNC_STEREO_COPY",
             "plugins": "PLUGINS",
             "routing_prefix": "ROUTING_PREFIX",
             "routing_local_offset": "ROUTING_LOCAL_OFFSET",
@@ -76,7 +83,15 @@ class Config:
                 values[field] = env_value
         if isinstance(values.get("plugins"), str):
             values["plugins"] = [p.strip() for p in values["plugins"].split(",") if p.strip()]
-        for field in ("sync_48v", "sync_dca", "sync_patch", "sync_buses", "sync_sends"):
+        for field in (
+            "sync_48v",
+            "sync_dca",
+            "sync_patch",
+            "sync_buses",
+            "sync_sends",
+            "sync_stereo",
+            "sync_stereo_copy",
+        ):
             value = values.get(field, False)
             values[field] = str(value).lower() in ("1", "true", "yes", "on")
         # Settings files and env vars both arrive as strings; keep a stable int.
@@ -133,6 +148,9 @@ class Config:
             sync_patch=os.getenv("SYNC_PATCH", "false").lower() in ("1", "true", "yes", "on"),
             sync_buses=os.getenv("SYNC_BUSES", "true").lower() in ("1", "true", "yes", "on"),
             sync_sends=os.getenv("SYNC_SENDS", "false").lower() in ("1", "true", "yes", "on"),
+            sync_stereo=os.getenv("SYNC_STEREO", "false").lower() in ("1", "true", "yes", "on"),
+            sync_stereo_copy=os.getenv("SYNC_STEREO_COPY", "false").lower()
+            in ("1", "true", "yes", "on"),
             plugins=[p.strip() for p in os.getenv("PLUGINS", "mixing_station").split(",") if p.strip()],
             routing_prefix=os.getenv("ROUTING_PREFIX", "dSnake"),
             routing_local_offset=int(os.getenv("ROUTING_LOCAL_OFFSET", "40") or 40),

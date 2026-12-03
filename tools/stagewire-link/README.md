@@ -175,6 +175,31 @@ channel `tap_point` is written to `ch.N.mix.sends.<i>.tap` on the sends that exi
 `post_fade` → Post Fader, `pre_eq` / `post_eq` → Pre Fader. Send levels and send routing destinations
 are not synced.
 
+## Stereo linking
+
+**Link and unlink stereo pairs to match Stagewire** (`sync_stereo`, off by default, separate from
+soft patch / routing) sets the console's `ch.N.link.linked` from the pairs in Stagewire's channel
+list, and unlinks a pair Stagewire no longer has. It only touches channels that are in the list.
+It needs a console with link switches (CQ, Qu; the GLD has none, its inputs are all mono), which Link
+reads from Mixing Station and shows as a "Stereo linking" chip on the utilities page.
+
+These consoles pair fixed neighbours (1+2, 3+4, ...): writing either strip flips both, so a
+Stagewire pair such as 2+3 cannot exist there. Link reports it and leaves the strips alone instead
+of linking 1+2, and it reads both strips back after each write and undoes a link the console did not
+make as expected. Linking itself only sets the flag: it does not copy, reset or overwrite any
+setting on either strip (measured on an offline Qu16), and afterwards editing one leg does not
+move the other in Mixing Station.
+
+**Copy the primary's EQ, dynamics, gate and delay to the secondary when linking**
+(`sync_stereo_copy`, also off by default, needs `sync_stereo`) makes the two legs match at the
+moment Link links them, through Mixing Station's channel presets. It copies from the lower
+channel (Stagewire's primary) onto the higher one, only for a pair Link has just linked (a pair
+that was already linked is never overwritten), and only those four sections: not the preamp gain or
+48V (those belong to each leg's own socket), not routing, the input source, name, sends or the
+fader / pan / mute. Only the secondary strip is written: on an offline Qu16 the copy changed 0 of
+3229 parameters anywhere else on the mixer, so no other channel is affected. Recall is
+asynchronous and the console clamps out-of-range values.
+
 ## Clearing stale labels
 
 **Sync utilities → Settings → Clear stale labels** (also available per utility in a channel

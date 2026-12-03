@@ -727,6 +727,7 @@ function consoleFeatures(utility) {
   return [
     { key: 'colors', ok: !!info.colors?.length, label: t('syncUtilities.cap.colors', { n: info.colors?.length || 0 }) },
     { key: 'phantom', ok: !!info.phantom, label: t('syncUtilities.cap.phantom') },
+    { key: 'stereo', ok: !!info.stereo, label: t('syncUtilities.cap.stereo') },
     { key: 'dca', ok: info.dca > 0, label: t('syncUtilities.cap.dca', { n: info.dca ?? 0 }) },
     { key: 'sends', ok: info.sends > 0, label: t('syncUtilities.cap.sends', { n: info.sends ?? 0 }) },
     {

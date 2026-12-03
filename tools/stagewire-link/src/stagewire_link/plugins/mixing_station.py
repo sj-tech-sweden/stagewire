@@ -84,8 +84,92 @@ async def clear_stale(engine, console) -> int:
         return cleared
 
 
+# The parts of a channel copied from the primary onto the secondary of a newly linked pair: the
+# processing that makes the two legs sound alike. Matched against the console's own preset-scope
+# names. Left out on purpose: Headamp (gain / 48V belong to each leg's own socket), Routing,
+# Config (on a Qu it also holds the input source and trim) and Name. Sends and Main (fader, pan,
+# mute) are left out too: a copied pan would collapse a linked pair, and a copied send level can
+# jump in a monitor mix. Verified on an offline Qu16: a copy with these scopes changed only the
+# target channel (0 of 3229 parameters elsewhere).
+_COPY_SCOPES = {"eq", "dyn", "dynamics", "gate", "delay"}
+
+
+async def _copy_processing(console, source: int, target: int, errors: list) -> None:
+    """Copy EQ / dynamics / gate / delay from strip ``source`` onto ``target`` (both 0-based)."""
+    from ..presets import retarget
+
+    mask = sum(
+        scope["bit"]
+        for scope in await console.preset_scopes()
+        if str(scope.get("name", "")).strip().lower() in _COPY_SCOPES
+    )
+    if not mask:
+        errors.append(f"ch {source + 1}+{target + 1}: this console cannot copy channel settings")
+        return
+    try:
+        blob = await console.create_channel_preset(source, mask)
+        await console.apply_channel_preset(retarget(blob, target))
+    except Exception as exc:  # noqa: BLE001 - the link itself already succeeded
+        errors.append(f"ch {target + 1} copy from ch {source + 1}: {exc}")
+
+
+async def apply_stereo(engine, console, errors) -> bool:
+    """Link or unlink the console's stereo pairs to match Stagewire. True if writes must stop.
+
+    A console pairs fixed neighbouring strips (A&H: 1+2, 3+4, ...): writing ``link.linked`` on
+    either leg flips both. So the pair is decided from its odd (first) leg, and a Stagewire pair
+    that does not fit that (2+3, or a primary on an even channel) is reported and left alone
+    instead of linking the wrong strips. After every write both legs are read back; a console that
+    paired differently than assumed gets the write undone. Stagewire's ``primary`` is the lower
+    number, so the copy option (``sync_stereo_copy``) copies from the first leg onto the second,
+    and only when this apply is what linked them: an already-linked pair is never overwritten.
+    """
+    desired = engine.desired
+    for number in sorted(desired):
+        if number % 2 == 0:  # the second leg of a pair is handled with its first
+            continue
+        first, second = desired[number], desired.get(number + 1)
+        index = number - 1
+        path = f"ch.{index}.link.linked"
+        before = await console.get_value(path)
+        if before is None:
+            continue  # beyond the console's inputs, or no link switch on this strip
+        wants = first.get("stereo_role") == "primary"
+        if wants and int(first.get("stereo_partner") or 0) != number + 1:
+            errors.append(f"ch {number}: cannot link to ch {first.get('stereo_partner')} here")
+            continue
+        if second is not None and second.get("stereo_role") == "primary":
+            # ch N+1 claims to be a primary: it would pair with N+2, which this console never does
+            errors.append(
+                f"ch {number + 1}+{second.get('stereo_partner')}: "
+                f"this console links {number}+{number + 1}, not {number + 1}+{number + 2}"
+            )
+            continue
+        if bool(before) == wants:
+            continue
+        if await engine._set(console, path, wants, "bool", f"ch {number} stereo link", errors):
+            return True
+        partner = await console.get_value(f"ch.{index + 1}.link.linked")
+        if partner is None or bool(partner) != wants:
+            await console.set_value(path, bool(before), "bool")  # not paired as assumed: undo
+            errors.append(f"ch {number}: the console did not link ch {number}+{number + 1}")
+            continue
+        # Linking can change the shared fields (name, colour): re-read both legs so the name and
+        # colour step that follows compares against what the console holds now.
+        for offset in (0, 1):
+            if number + offset in engine.current:
+                engine.current[number + offset] = await console.get_channel(index + offset)
+        if wants and engine.config.sync_stereo_copy:
+            await _copy_processing(console, index, index + 1, errors)
+    return False
+
+
 async def apply(engine, console, errors) -> bool:
     """Write the snapshot to Mixing Station. Return True if writes must stop."""
+    # Stereo first: linking can change the fields the steps below compare and write.
+    if engine.config.sync_stereo and engine.caps.stereo_link:
+        if await apply_stereo(engine, console, errors):
+            return True
     for number, wanted in engine.desired.items():
         index = number - 1
         before = engine.current.get(number, {}) if hasattr(engine, "current") else {}

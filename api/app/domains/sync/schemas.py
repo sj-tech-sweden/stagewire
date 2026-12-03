@@ -47,7 +47,9 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #    which is wrong on other mixers (e.g. CQ), so it is flagged outdated.
 # 9: a fetch for a rundown Ontime no longer has is answered with `code: rundown_missing` and the
 #    real rundown list (older Links return a bare 404 error, leaving the picker empty).
-LATEST_LINK_PROTOCOL = 9
+# 10: stereo linking: `stereo_role` / `stereo_partner` in the channel snapshot, and Link links /
+#     unlinks pairs (and can copy EQ / dynamics) when its sync_stereo setting is on.
+LATEST_LINK_PROTOCOL = 10
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7
@@ -153,6 +155,11 @@ class ChannelSnapshot(BaseModel):
     # 24 for the first expansion, 32 for the second, ...).
     patch_base: int = 0
     tap_point: str = ""
+    # Stereo link, as Stagewire models it: "primary" is the lower channel number. ``stereo_partner``
+    # is the other leg's channel number (0 when not linked). Link uses them only when its stereo
+    # sync is switched on.
+    stereo_role: str = ""
+    stereo_partner: int = 0
 
 
 class DcaSnapshot(BaseModel):

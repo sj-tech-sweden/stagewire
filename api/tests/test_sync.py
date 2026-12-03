@@ -172,6 +172,46 @@ async def test_push_assignment_builds_snapshot(auth_headers: dict, monkeypatch) 
         assert len(again.json()) == 1
 
 
+async def test_snapshot_carries_the_stereo_link_with_the_partners_channel_number(
+    auth_headers: dict, monkeypatch
+) -> None:
+    published: list[dict] = []
+
+    async def capture(utility_id, message):
+        published.append(message)
+
+    monkeypatch.setattr("app.domains.sync.router.publish_utility_event", capture)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
+        utility = (await c.post(f"{BASE}/sync/utilities", json={"name": "Stereo"})).json()
+        job_id, list_id = await _seed_job_list_channel(c)
+        ids = []
+        for number, label in ((2, "Keys R"), (3, "Vox")):
+            made = await c.post(
+                f"{BASE}/jobs/{job_id}/channel-lists/{list_id}/channels",
+                json={"channel_number": number, "source_label": label},
+            )
+            ids.append(made.json()["id"])
+        first = (await c.get(f"{BASE}/jobs/{job_id}/channel-lists")).json()[0]["channels"]
+        ch1 = next(x for x in first if x["channel_number"] == 1)
+        linked = await c.post(
+            f"{BASE}/jobs/{job_id}/channel-lists/{list_id}/console/link",
+            json={"primary_channel_id": ch1["id"]},
+        )
+        assert linked.status_code == 200, linked.text
+        published.clear()
+        await c.post(
+            f"{BASE}/sync/assignments",
+            json={"utility_id": utility["id"], "job_id": job_id, "list_id": list_id},
+        )
+
+    by_number = {ch["channel_number"]: ch for ch in published[0]["payload"]["snapshot"]["channels"]}
+    assert (by_number[1]["stereo_role"], by_number[1]["stereo_partner"]) == ("primary", 2)
+    assert (by_number[2]["stereo_role"], by_number[2]["stereo_partner"]) == ("secondary", 1)
+    # an unlinked channel carries no stereo information at all
+    assert (by_number[3]["stereo_role"], by_number[3]["stereo_partner"]) == ("", 0)
+
+
 async def test_push_assignment_rejects_unknown_job_and_list(auth_headers: dict) -> None:
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
