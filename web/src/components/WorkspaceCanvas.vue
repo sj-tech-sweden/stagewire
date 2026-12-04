@@ -297,7 +297,7 @@ const props = defineProps({
   // outside the venue, and let the background be dragged to pan there.
   freeSpace: { type: Boolean, default: false },
 });
-const emit = defineEmits(['select', 'move', 'connect', 'pan', 'move-outlet', 'select-outlet', 'draw-point', 'audience-point', 'reroute-point']);
+const emit = defineEmits(['select', 'move', 'connect', 'pan', 'resize', 'move-outlet', 'select-outlet', 'draw-point', 'audience-point', 'reroute-point']);
 
 const $q = useQuasar();
 const { t } = useI18n({ useScope: 'global' });
@@ -827,7 +827,10 @@ function onDrop(device, event) {
 
 onMounted(() => {
   const fit = () => {
+    const before = hostWidth.value;
     hostWidth.value = Math.max(280, host.value?.clientWidth || 800);
+    // the page decides whether to refit the zoom to the new width (see JobWorkspacePage)
+    if (hostWidth.value !== before) emit('resize', hostWidth.value);
   };
   fit();
   observer = new ResizeObserver(fit);

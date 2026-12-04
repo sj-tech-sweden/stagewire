@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_db
 from app.domains.audio import schemas as audio_schemas
 from app.domains.audio import service as audio_service
-from app.domains.audio.ws import publish_job_event
+from app.domains.audio.models import ProductionJob
+from app.domains.audio.ws import publish_job_event, publish_venue_event
 from app.domains.auth.deps import get_current_user
 from app.domains.connectors.service import refresh_power_connectors
 from app.domains.graph.models import GraphDevice
@@ -69,7 +70,11 @@ async def update_venue(
 ) -> schemas.VenueRead:
     venue = await _get_venue_or_404(db, venue_id)
     venue = await service.update_venue(db, venue, payload.model_dump(exclude_unset=True))
-    return schemas.VenueRead.model_validate(venue)
+    read = schemas.VenueRead.model_validate(venue)
+    # the base-rig editor of anyone else open on this venue follows (size, stage, audience, cable
+    # plan); jobs keep their own copy of these until a propagate, so no job event is sent
+    await publish_venue_event(venue_id, "venue.update", read)
+    return read
 
 
 @router.delete("/venues/{venue_id}", status_code=204)
@@ -266,6 +271,18 @@ async def delete_power_group(
     await db.commit()
 
 
+async def _publish_outlet(db: AsyncSession, venue_id: UUID, event_type: str, payload) -> None:
+    """Tell everyone looking at this venue's outlets: the base-rig editor (venue room) and every
+    job workspace in the venue (job rooms), since a job's map draws the venue's outlets too.
+    ``outlet.upsert`` carries the outlet row, ``outlet.delete`` just ``{"id"}``."""
+    await publish_venue_event(venue_id, event_type, payload)
+    job_ids = (
+        await db.execute(select(ProductionJob.id).where(ProductionJob.venue_id == venue_id))
+    ).scalars()
+    for job_id in job_ids:
+        await publish_job_event(job_id, event_type, payload)
+
+
 @router.get("/venues/{venue_id}/power-outlets", response_model=list[schemas.VenuePowerOutletRead])
 async def list_power_outlets(venue_id: UUID, db: AsyncSession = Depends(get_db)):
     await _get_venue_or_404(db, venue_id)
@@ -293,6 +310,9 @@ async def create_power_outlet(
     db.add(outlet)
     await db.commit()
     await db.refresh(outlet)
+    await _publish_outlet(
+        db, venue_id, "outlet.upsert", schemas.VenuePowerOutletRead.model_validate(outlet)
+    )
     return outlet
 
 
@@ -319,6 +339,9 @@ async def update_power_outlet(
         setattr(outlet, key, value)
     await db.commit()
     await db.refresh(outlet)
+    await _publish_outlet(
+        db, venue_id, "outlet.upsert", schemas.VenuePowerOutletRead.model_validate(outlet)
+    )
     return outlet
 
 
@@ -332,6 +355,7 @@ async def delete_power_outlet(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Outlet not found")
     await db.delete(outlet)
     await db.commit()
+    await _publish_outlet(db, venue_id, "outlet.delete", {"id": str(outlet_id)})
 
 
 @router.get("/venues/{venue_id}/power-load", response_model=schemas.VenuePowerLoadRead)

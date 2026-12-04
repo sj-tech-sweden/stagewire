@@ -22,6 +22,8 @@ Field contract (Stockwire product ``specs`` object, all optional):
 A manual override on the device wins, then these values, then the patch list.
 """
 
+import math
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -211,14 +213,52 @@ def product_io_specs(product: dict | None) -> dict:
     }
 
 
-def _positive(value: Any) -> float | None:
+def parse_decimal(value: Any) -> float | None:
+    """A number that arrived as text, with a decimal point (``"45.5"``) or comma (``"45,5"``).
+
+    Same rule as the frontend's ``utils/decimal.js``: when both separators appear, the last is the
+    decimal mark and the other groups thousands (``"1.234,5"`` and ``"1,234.5"`` are 1234.5); one
+    kind repeated is thousands grouping (``"1.234.567"``); a lone comma or point is a decimal mark.
+    Spaces (also non-breaking and thin ones) and a trailing unit are ignored. Not a finite number
+    gives ``None``. ``float("45,5")`` raises, which used to make such a size or weight vanish.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) if math.isfinite(value) else None
     if value is None:
         return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
+    text = re.sub(r"[\s\u00a0\u202f]", "", str(value))
+    match = re.match(r"[-+]?[\d.,]*\d[\d.,]*", text)
+    if not match:
         return None
-    return number if number > 0 else None
+    text = match.group(0)
+    sign = "-" if text.startswith("-") else ""
+    body = text.lstrip("+-")
+    last_point, last_comma = body.rfind("."), body.rfind(",")
+    if last_point >= 0 and last_comma >= 0:
+        decimal_at = max(last_point, last_comma)
+    elif last_point >= 0 and body.find(".") == last_point:
+        decimal_at = last_point
+    elif last_comma >= 0 and body.find(",") == last_comma:
+        decimal_at = last_comma
+    else:
+        decimal_at = -1
+
+    def digits(part: str) -> str:
+        return part.replace(".", "").replace(",", "")
+
+    try:
+        if decimal_at < 0:
+            return float(sign + digits(body))
+        return float(f"{sign}{digits(body[:decimal_at])}.{digits(body[decimal_at + 1 :])}")
+    except ValueError:
+        return None
+
+
+def _positive(value: Any) -> float | None:
+    number = parse_decimal(value)
+    return number if number is not None and number > 0 else None
 
 
 def product_physical_specs(product: dict | None) -> dict:

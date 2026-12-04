@@ -553,8 +553,41 @@ function scheduleMicPlan() {
   planTimer = setTimeout(loadMicPlan, 400);
 }
 
+// The map frame (venue and stage size, stairs, audience, polygons) comes from the job in
+// /mobile-view and was only read once, so a stage resized or an audience redrawn mid-show never
+// reached the crew. A `job.update` (or an undo / restore, which can move many things) re-reads that
+// token-scoped endpoint rather than merging the event's payload, so the crew view keeps showing
+// exactly what its link is allowed to. Debounced: an edit burst is one read.
+let viewTimer = null;
+let viewWantsGraph = false;
+async function reloadView() {
+  const withGraph = viewWantsGraph;
+  viewWantsGraph = false;
+  try {
+    const { data } = await shareApi.get(`/jobs/${jobId}/mobile-view`, { params: { token } });
+    job.value = data.job;
+    if (withGraph) {
+      devices.value = data.graph.devices;
+      edges.value = data.graph.edges || [];
+    }
+  } catch {
+    // keep what is shown; the next event tries again
+  }
+}
+function scheduleView(withGraph = false) {
+  viewWantsGraph = viewWantsGraph || withGraph;
+  clearTimeout(viewTimer);
+  viewTimer = setTimeout(reloadView, 300);
+}
+
 function handleSocketEvent(event) {
   if (!event || !event.type) return;
+  if (event.type === 'job.update') scheduleView();
+  if (event.type === 'history.restore') {
+    scheduleView(true);
+    scheduleSheets();
+    scheduleMicPlan();
+  }
   if (SHEET_EVENT.test(event.type)) {
     scheduleSheets();
     scheduleMicPlan();
@@ -568,6 +601,12 @@ function handleSocketEvent(event) {
   } else if (event.type === 'graph.device.delete' || event.type === 'device.delete') {
     const id = typeof event.payload === 'object' && event.payload ? event.payload.id : event.payload;
     devices.value = devices.value.filter((d) => d.id !== id);
+    // the cables that went with the device go too (the event names them), so none is left drawn
+    // between a device that no longer exists
+    const gone = new Set((event.payload && event.payload.edge_ids) || []);
+    edges.value = edges.value.filter(
+      (edge) => !gone.has(edge.id) && edge.src_device_id !== id && edge.dst_device_id !== id,
+    );
   } else if (event.type === 'graph.edge.upsert') {
     const payload = event.payload;
     const idx = edges.value.findIndex((edge) => edge.id === payload.id);
@@ -701,6 +740,7 @@ onBeforeUnmount(() => {
   clearTimeout(sheetsTimer);
   clearTimeout(micTimer);
   clearTimeout(planTimer);
+  clearTimeout(viewTimer);
 });
 
 // Fit the stage frame to the panel once the map is shown or the job (and thus frame) arrives.

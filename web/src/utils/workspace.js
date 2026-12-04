@@ -1,3 +1,6 @@
+// Relative, not '@/': e2e/unit specs import this file in plain Node, where the alias is unknown.
+import { positiveDecimal } from './decimal';
+
 export const DOMAINS = ['audio', 'lighting', 'video', 'power'];
 
 export const DOMAIN_SIGNAL = { audio: 'audio', lighting: 'dmx', video: 'video', power: 'power' };
@@ -108,8 +111,19 @@ export function digitalIoGroupsFromProduct(product) {
 
 export function deviceFromProduct(product, { parentId = null } = {}) {
   const attributes = {};
-  if (product.power_consumption_watts) attributes.power_w = Number(product.power_consumption_watts);
-  if (product.weight_kg) attributes.weight_kg = Number(product.weight_kg);
+  const watts = positiveDecimal(product.power_consumption_watts);
+  if (watts) attributes.power_w = watts;
+  const kilos = positiveDecimal(product.weight_kg);
+  if (kilos) attributes.weight_kg = kilos;
+  // The plot is a plan view, so the product's footprint is its width and depth (Stockwire's own
+  // height is the vertical size and means nothing here). A device's box uses width_cm and
+  // height_cm, so the depth becomes height_cm. Stockwire sends the numbers as strings, with a point
+  // ("45.50") or a decimal comma ("45,5"), and 0 / null for unknown, which must not become a
+  // zero-sized box (see utils/decimal.js).
+  const widthCm = positiveDecimal(product.width_cm ?? product.specs?.width_cm);
+  const depthCm = positiveDecimal(product.depth_cm ?? product.specs?.depth_cm);
+  if (widthCm) attributes.width_cm = widthCm;
+  if (depthCm) attributes.height_cm = depthCm;
   const domain = domainForCategory(product.category);
   const inlet = String(product.specs?.power_inlet || '').trim().toLowerCase();
   if (inlet) attributes.power_inlet = inlet;
@@ -259,6 +273,39 @@ export const DEVICE_BOX_CM = { w: 60, h: 30 };
 const MIN_BOX_PX = { w: 28, h: 16 };
 
 export const isPlotElement = (device) => device.kind === 'plot_element';
+
+// How far (stage cm) a duplicate lands from the object it was copied from, so the copy is visible
+// and not hidden underneath it. Repeated duplicates of the copy step further each time.
+export const DUPLICATE_OFFSET_CM = 40;
+
+// The create payload for a copy of `device`: same kind, size, rotation, notes, ports and settings,
+// placed `DUPLICATE_OFFSET_CM` down and right of the original. Nothing that identifies one physical
+// unit is carried over: the booked Stockwire unit, a scanned asset's code/tag/serial/barcode, the
+// old row id and NetBox link would otherwise make two objects claim the same real thing. Cables
+// are not copied either (a copy starts unconnected). Virtual nodes (channels, lists, buses) are
+// not placeable objects, so they are not duplicated here.
+export function duplicateDevicePayload(device, name) {
+  const attributes = Object.fromEntries(
+    Object.entries(device.attributes || {}).filter(
+      ([key]) => !/^(stockwire_asset_|netbox_)/.test(key) && !['legacy_id', 'legacy_ref'].includes(key),
+    ),
+  );
+  const placed = device.canvas_x_cm != null && device.canvas_y_cm != null;
+  return {
+    domain: device.domain,
+    kind: device.kind || '',
+    name,
+    notes: device.notes || '',
+    position: device.position || 0,
+    attributes: JSON.parse(JSON.stringify(attributes)),
+    ports: JSON.parse(JSON.stringify(device.ports || [])),
+    canvas_x_cm: placed ? device.canvas_x_cm + DUPLICATE_OFFSET_CM : null,
+    canvas_y_cm: placed ? device.canvas_y_cm + DUPLICATE_OFFSET_CM : null,
+    canvas_rotation: device.canvas_rotation || 0,
+    stockwire_product_id: device.stockwire_product_id || null,
+    stockwire_product_name: device.stockwire_product_name || null,
+  };
+}
 
 // Devices that already appear on the plot through an element are drawn as that element.
 export function devicesShownAsElements(edges) {

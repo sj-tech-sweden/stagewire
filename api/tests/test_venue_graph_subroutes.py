@@ -291,3 +291,72 @@ async def test_venue_create_power_node(auth_headers):
         assert node.status_code == 201, node.text
         body = node.json()
         assert "id" in body and "attributes" in body
+
+
+async def test_venue_device_and_edge_writes_are_published_to_the_venue_room(
+    auth_headers, monkeypatch
+):
+    """Every device / edge write on a base rig reaches the venue room with the same event types a
+    job uses, so a second editor follows live (AGENTS.md section 11) and the page's graph store
+    applies them unchanged."""
+    seen: list[tuple[str, str, dict]] = []
+
+    async def spy(venue_id, event_type, payload):
+        seen.append((str(venue_id), event_type, payload))
+
+    monkeypatch.setattr("app.domains.graph.router.publish_venue_event", spy)
+    port = {"id": "p", "direction": "out", "signal": "audio", "connector": "xlr3"}
+    port_in = {"id": "p", "direction": "in", "signal": "audio", "connector": "xlr3"}
+    async with _client() as client:
+        venue_id = await _make_venue(client, auth_headers)
+        g = f"{BASE}/venues/{venue_id}/graph"
+        a = (
+            await client.post(
+                f"{g}/devices",
+                json={"domain": "audio", "name": "Mic", "ports": [port]},
+                headers=auth_headers,
+            )
+        ).json()
+        batch = await client.post(
+            f"{g}/devices/batch",
+            json=[{"domain": "audio", "name": "Desk", "ports": [port_in]}],
+            headers=auth_headers,
+        )
+        b = batch.json()[0]
+        moved = await client.patch(
+            f"{g}/devices/{a['id']}",
+            json={"canvas_x_cm": 10, "canvas_y_cm": 20, "expected_revision": a["revision"]},
+            headers=auth_headers,
+        )
+        assert moved.status_code == 200, moved.text
+        edge = await client.post(
+            f"{g}/edges",
+            json={
+                "signal": "audio",
+                "src_device_id": a["id"],
+                "src_port": "p",
+                "dst_device_id": b["id"],
+                "dst_port": "p",
+            },
+            headers=auth_headers,
+        )
+        assert edge.status_code == 201, edge.text
+        edge_id = edge.json()["id"]
+        gone = await client.delete(
+            f"{g}/devices/{a['id']}",
+            params={"expected_revision": moved.json()["revision"]},
+            headers=auth_headers,
+        )
+        assert gone.status_code == 204, gone.text
+
+    assert {v for v, _, _ in seen} == {venue_id}
+    assert [e for _, e, _ in seen] == [
+        "graph.device.upsert",  # create
+        "graph.device.upsert",  # batch create
+        "graph.device.upsert",  # move
+        "graph.edge.upsert",
+        "graph.device.delete",
+    ]
+    assert seen[2][2]["canvas_x_cm"] == 10
+    # deleting a device also reports the edges that went with it, so clients drop them too
+    assert seen[-1][2] == {"id": a["id"], "edge_ids": [edge_id]}

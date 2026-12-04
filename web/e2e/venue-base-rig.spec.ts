@@ -392,3 +392,122 @@ test('the base rig canvas has a hand tool and free room around the venue', async
   await hand.click();
   await expect(hand).not.toHaveClass(/bg-primary/);
 });
+
+test('outlets placed or moved elsewhere appear on the venue map live', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Outlets ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+  });
+  const venue = await venueRes.json();
+  const url = `${API_BASE}/api/v1/venues/${venue.id}/power-outlets`;
+  // The venue socket opens only after the page has loaded, and an event reaches only a connected
+  // socket: wait for it (plus the handshake) before another "client" writes.
+  const socket = page.waitForEvent('websocket', (ws) => ws.url().includes(`/ws/venues/${venue.id}`));
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await socket;
+  await page.waitForTimeout(800);
+  await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-outlets', '0');
+  // another client places an outlet: it shows up without a reload (outlet.upsert over the socket)
+  const created = await request.post(url, {
+    headers,
+    data: { name: 'SL 1', connector: 'schuko', x_cm: 100, y_cm: 100 },
+  });
+  expect(created.status()).toBe(201);
+  const outlet = await created.json();
+  await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-outlets', '1');
+  // ... and removing it takes it off the map again (outlet.delete)
+  const removed = await request.delete(`${url}/${outlet.id}`, { headers });
+  expect(removed.status()).toBe(204);
+  await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-outlets', '0');
+});
+
+test('a selected object can be duplicated on the venue map', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Duplicate ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+  });
+  const venue = await venueRes.json();
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByRole('button', { name: 'Add gear' }).click();
+  await page.getByTestId('add-gear-speaker_main').click();
+  // nothing selected yet: the button is disabled
+  await expect(page.getByTestId('venue-duplicate')).toBeDisabled();
+  await page.getByRole('tab', { name: 'All gear' }).click();
+  const row = page
+    .getByTestId('workspace-table')
+    .locator('tr')
+    .filter({ has: page.locator('input[value="Main speaker"]') });
+  await row.locator('td').nth(1).click();
+  await page.getByRole('tab', { name: 'Stage' }).click();
+  await expect(page.getByTestId('venue-duplicate')).toBeEnabled();
+  await page.getByTestId('venue-duplicate').click();
+  await expect
+    .poll(async () => {
+      const res = await request.get(`${API_BASE}/api/v1/venues/${venue.id}/graph`, { headers });
+      const devices = ((await res.json()).devices || []) as { name: string }[];
+      return devices.map((d) => d.name).sort();
+    })
+    .toEqual(['Main speaker', 'Main speaker copy']);
+});
+
+test('an outlet picked on the venue map opens its inspector and edits it', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Outlet inspector ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+  });
+  const venue = await venueRes.json();
+  const url = `${API_BASE}/api/v1/venues/${venue.id}/power-outlets`;
+  const created = await request.post(url, {
+    headers,
+    data: { name: 'SL 1', connector: 'schuko', x_cm: 100, y_cm: 100 },
+  });
+  const outlet = await created.json();
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  const canvas = page.getByTestId('workspace-canvas');
+  await expect(canvas).toHaveAttribute('data-outlets', '1');
+
+  // The editor keeps 200 cm of free room left of and above the venue (the map is not zoomed in, so
+  // it is not panned): the marker sits at (200 + x) cm and (200 + y) cm times the zoom.
+  const zoom = Number(await canvas.getAttribute('data-zoom'));
+  await canvas.click({ position: { x: (200 + 100) * zoom, y: (200 + 100) * zoom } });
+  const inspector = page.getByTestId('outlet-inspector');
+  await expect(inspector).toBeVisible();
+  await expect(page.getByTestId('outlet-name')).toHaveValue('SL 1');
+  // there is no job here, so the job-only "use in this job's power tree" action is not offered
+  await expect(page.getByTestId('outlet-use')).toHaveCount(0);
+
+  await page.getByTestId('outlet-name').fill('SL 2');
+  await page.getByTestId('outlet-name').blur();
+  await expect
+    .poll(async () => {
+      const list = await (await request.get(url, { headers })).json();
+      return list.find((o: { id: string }) => o.id === outlet.id)?.name;
+    })
+    .toBe('SL 2');
+});
+
+test('Update from Stockwire is offered on the base rig and reports the result', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Specs ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+  });
+  const venue = await venueRes.json();
+  let posted = 0;
+  await page.route(`**/api/v1/venues/${venue.id}/graph/stockwire-specs`, (route) => {
+    posted += 1;
+    return route.fulfill({ json: { checked: 3, updated: 3, failed_products: 0 } });
+  });
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByTestId('venue-stockwire-specs').click();
+  await expect(page.getByText(/updated 3 devices from stockwire|uppdaterade 3 enheter från stockwire/i)).toBeVisible();
+  expect(posted).toBe(1);
+});

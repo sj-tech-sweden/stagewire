@@ -771,6 +771,16 @@
       </q-expansion-item>
 
       <q-btn
+        v-if="canDuplicate"
+        flat
+        no-caps
+        icon="content_copy"
+        class="q-mt-md q-mr-sm"
+        :label="t('workspace.duplicate')"
+        data-testid="device-duplicate"
+        @click="emit('duplicate', device)"
+      />
+      <q-btn
         flat
         color="negative"
         no-caps
@@ -855,7 +865,9 @@ const props = defineProps({
   canBindAssets: { type: Boolean, default: false },
   graphData: { type: Object, default: null },
 });
-const emit = defineEmits(['request-booking', 'remove', 'select', 'asset-bound', 'close']);
+const emit = defineEmits(['request-booking', 'remove', 'duplicate', 'select', 'asset-bound', 'close']);
+// only placeable objects are copied; channels, lists and buses are rows of a list, not map objects
+const canDuplicate = computed(() => !isVirtual(props.device));
 
 const { t } = useI18n();
 const $q = useQuasar();

@@ -250,3 +250,52 @@ def test_physical_specs_give_the_plot_footprint_and_treat_zero_as_unknown():
     # Stockwire stores 0 for "not filled in": that must not become a 0 cm box
     empty = product_physical_specs({"width_cm": "0.00", "depth_cm": None})
     assert empty["width_cm"] is None and empty["depth_cm"] is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("45.5", 45.5),
+        ("45,5", 45.5),  # a decimal comma
+        ("120,00", 120.0),
+        ("1.234,5", 1234.5),  # thousands point, decimal comma
+        ("1,234.5", 1234.5),  # thousands comma, decimal point
+        ("1.234.567", 1234567.0),  # one kind repeated is grouping
+        ("1 234,5", 1234.5),  # a space groups thousands too
+        ("1 234,5", 1234.5),  # non-breaking space
+        ("45,5 cm", 45.5),  # a unit after the number is ignored
+        ("-3,5", -3.5),
+        (12, 12.0),
+        (4.5, 4.5),
+        ("", None),
+        ("abc", None),
+        (None, None),
+        (True, None),
+        (float("nan"), None),
+    ],
+)
+def test_parse_decimal_accepts_point_and_comma(text, expected):
+    from app.domains.audio.device_specs import parse_decimal
+
+    assert parse_decimal(text) == expected
+
+
+def test_physical_specs_read_decimal_commas():
+    from app.domains.audio.device_specs import product_physical_specs
+
+    got = product_physical_specs(
+        {
+            "width_cm": "120,5",
+            "depth_cm": "45,5",
+            "weight_kg": "5,550",
+            "power_consumption_watts": "1.200,5",
+        }
+    )
+    assert got == {
+        "weight_kg": 5.55,
+        "power_watts": 1200.5,
+        "width_cm": 120.5,
+        "depth_cm": 45.5,
+    }
+    # zero in either spelling is still "unknown"
+    assert product_physical_specs({"width_cm": "0,00"})["width_cm"] is None

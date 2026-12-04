@@ -236,6 +236,18 @@
             </q-list>
           </q-btn-dropdown>
           <q-btn
+            v-if="stockwireStore.isEnabled"
+            flat
+            no-caps
+            icon="sync"
+            :label="t('workspace.stockwireSpecs')"
+            :loading="specsBusy"
+            data-testid="stockwire-specs"
+            @click="updateFromStockwire"
+          >
+            <q-tooltip>{{ t('workspace.stockwireSpecsHint') }}</q-tooltip>
+          </q-btn>
+          <q-btn
             flat
             no-caps
             icon="picture_as_pdf"
@@ -301,6 +313,18 @@
                   <q-icon name="inventory" />
                 </q-item-section>
                 <q-item-section>{{ t('stockwire.availabilityTitle') }}</q-item-section>
+              </q-item>
+              <q-item
+                v-if="stockwireStore.isEnabled"
+                v-close-popup
+                clickable
+                data-testid="more-stockwire-specs"
+                @click="updateFromStockwire"
+              >
+                <q-item-section avatar>
+                  <q-icon name="sync" />
+                </q-item-section>
+                <q-item-section>{{ t('workspace.stockwireSpecs') }}</q-item-section>
               </q-item>
               <q-item
                 v-close-popup
@@ -828,6 +852,7 @@
               @draw-point="(p) => drawPoints.push(p)"
               @pan="(p) => (pan = p)"
               @move-outlet="moveOutlet"
+              @resize="onCanvasResize"
               @select-outlet="selectOutlet"
               @select="select"
               @move="move"
@@ -922,6 +947,7 @@
             :device="graph.selectedDevice"
             @request-booking="requestBooking"
             @remove="removeDevice"
+            @duplicate="duplicateDevice"
             @select="(id) => (graph.selectedDeviceId = id)"
             @close="closeInspector"
           />
@@ -951,6 +977,7 @@
           :device="graph.selectedDevice"
           @request-booking="requestBooking"
           @remove="removeDevice"
+          @duplicate="duplicateDevice"
           @select="(id) => (graph.selectedDeviceId = id)"
           @close="closeInspector"
         />
@@ -1181,11 +1208,12 @@ import { elementsFromGraph, legacyId } from '@/utils/graphLegacy';
 import { usePlotFrame } from '@/composables/usePlotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '@/utils/plotObjects';
 import { useStagePlotStore } from '@/stores/stageplot';
-import { fitWidthZoom, stageCentre, stagePosition } from '@/utils/plotFrame';
+import { applyOutletEvent, fitWidthZoom, stageCentre, stagePosition } from '@/utils/plotFrame';
 import { computed, onBeforeUnmount, onMounted, ref, watch, reactive } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
+import { notifySpecsFill } from '@/utils/stockwireSpecs';
 import { api } from '@/boot/api';
 import { useGraphStore } from '@/stores/graph';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
@@ -1197,6 +1225,7 @@ import {
   PRODUCT_MIME,
   channelsOf,
   deviceFromProduct,
+  duplicateDevicePayload,
   devicesShownAsElements,
   isPlotElement,
   isVirtual,
@@ -1268,6 +1297,14 @@ function formatEventDate(value) {
 }
 
 function onKey(event) {
+  // Ctrl/Cmd+D duplicates the selected object (the browser would bookmark the page otherwise)
+  if (event.type === 'keydown' && event.code === 'KeyD' && (event.ctrlKey || event.metaKey) && !typing(event)) {
+    if (graph.selectedDevice) {
+      event.preventDefault();
+      duplicateDevice(graph.selectedDevice);
+    }
+    return;
+  }
   if (event.code !== 'Space' || typing(event) || graph.mode !== 'canvas') return;
   event.preventDefault();
   spaceHeld.value = event.type === 'keydown';
@@ -1408,11 +1445,11 @@ function onHistoryRestore() {
 const PLOT_JOB_KEYS = [
   'venue_id',
   'stage_width_cm',
-  'stage_depth_cm',
+  'stage_height_cm',
   'stage_x_cm',
   'stage_y_cm',
   'venue_width_cm',
-  'venue_depth_cm',
+  'venue_height_cm',
   'venue_footprint_shape',
   'venue_stage_shape',
   'cable_plan',
@@ -1475,6 +1512,9 @@ const socket = useJobSocket(jobId, (event) => {
     onHistoryRestore();
   } else if (event.type === 'job.update') {
     onJobChanged(event.payload);
+  } else if (event.type === 'outlet.upsert' || event.type === 'outlet.delete') {
+    // the venue's outlets changed (placed, moved, removed) in another client or the base-rig editor
+    plotFrame.outlets.value = applyOutletEvent(plotFrame.outlets.value, event, true);
   } else if (event.type === 'micplan.upsert') {
     // A co-editor (or Link) changed a mic plan. The event carries ids only; the store re-reads
     // the plan through the authenticated GET if this client has that list open.
@@ -1640,6 +1680,21 @@ async function connectDevices({ srcId, dstId }) {
   }
 }
 
+const specsBusy = ref(false);
+
+// Fill empty size / weight / power on this job's Stockwire gear from the catalog, then say how
+// many devices changed. Realtime events update the canvas; nothing is overwritten server-side.
+async function updateFromStockwire() {
+  specsBusy.value = true;
+  try {
+    notifySpecsFill($q, t, await graph.fillStockwireSpecs(jobId));
+  } catch (err) {
+    $q.notify({ type: 'negative', message: errorText(err) });
+  } finally {
+    specsBusy.value = false;
+  }
+}
+
 async function onProductDrop(event) {
   const raw = event.dataTransfer?.getData(PRODUCT_MIME);
   if (!raw) return;
@@ -1669,9 +1724,22 @@ async function onProductDrop(event) {
   }
 }
 
+// The map's column changes width when the inspector opens or closes (and on a window resize). A
+// map that was showing the whole venue at the fitted zoom would otherwise end up wider than its
+// column, so the canvas switches to a panned viewport pinned to the top-left corner and shows only
+// the stage. So while the zoom is still the one fitCanvas chose, a new width refits it; a zoom the
+// user chose themselves is left alone.
+let fittedZoom = null;
 function fitCanvas() {
   const width = document.querySelector('[data-testid="workspace-canvas"]')?.clientWidth || 800;
   zoom.value = fitWidthZoom(plotFrame.frame.value, width);
+  fittedZoom = zoom.value;
+}
+watch(zoom, (value) => {
+  if (value !== fittedZoom) fittedZoom = null;
+});
+function onCanvasResize() {
+  if (fittedZoom !== null && plotFrame.frame.value) fitCanvas();
 }
 
 async function placeGear(device) {
@@ -2191,6 +2259,22 @@ async function requestBooking(device) {
         ? t('workspace.requestNoJob')
         : `${t('workspace.requestFailed')}: ${errorText(err)}`;
     $q.notify({ type: 'negative', message });
+  }
+}
+
+// Copy a placeable object (gear, stage plot element) next to the original and select the copy. The
+// create goes through the same batch route as adding gear, so the copy is realtime-synced to other
+// clients like any new device.
+async function duplicateDevice(device) {
+  if (!device || isVirtual(device)) return;
+  try {
+    const [created] = await graph.createDevices(jobId, [
+      duplicateDevicePayload(device, t('workspace.duplicateName', { name: device.name })),
+    ]);
+    graph.selectedDeviceId = created.id;
+    scheduleChecks();
+  } catch (err) {
+    $q.notify({ type: 'negative', message: errorText(err) });
   }
 }
 

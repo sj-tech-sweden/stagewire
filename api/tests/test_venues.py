@@ -752,3 +752,29 @@ async def test_propagate_pushes_base_rig_into_jobs(auth_headers):
         )
         final = (await client.get(f"{BASE}/jobs/{job['id']}/graph", headers=auth_headers)).json()
         assert any(d["name"] == "Renamed Speaker" for d in final["devices"])
+
+
+async def test_updating_a_venue_is_published_to_its_room(auth_headers, monkeypatch):
+    """A second editor of the same base rig gets the new venue (size, audience, cable plan) live."""
+    seen: list[tuple[str, str, dict]] = []
+
+    async def spy(venue_id, event_type, payload):
+        seen.append((str(venue_id), event_type, payload.model_dump(mode="json")))
+
+    monkeypatch.setattr("app.domains.venues.router.publish_venue_event", spy)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        venue = (
+            await client.post(f"{BASE}/venues", json={"name": "Live hall"}, headers=auth_headers)
+        ).json()
+        audience = [[0, 0], [100, 0], [100, 100]]
+        res = await client.patch(
+            f"{BASE}/venues/{venue['id']}",
+            json={"venue_width_cm": 900, "audience_polygon": audience},
+            headers=auth_headers,
+        )
+        assert res.status_code == 200, res.text
+    updates = [(v, p) for v, e, p in seen if e == "venue.update"]
+    assert len(updates) == 1
+    assert updates[0][0] == venue["id"]
+    assert updates[0][1]["venue_width_cm"] == 900
+    assert updates[0][1]["audience_polygon"] == audience

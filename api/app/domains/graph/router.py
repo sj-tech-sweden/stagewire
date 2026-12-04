@@ -20,7 +20,7 @@ from app.domains.audio.console import (
 )
 from app.domains.audio.exports import get_exporter, list_exporters
 from app.domains.audio.models import ProductionJob, StockwireRequirementLink
-from app.domains.audio.ws import publish_job_event
+from app.domains.audio.ws import publish_job_event, publish_venue_event
 from app.domains.audio.wwb import match_wireless_rows, parse_wwb_show_file
 from app.domains.auth.deps import get_current_user
 from app.domains.connectors.service import refresh_power_connectors
@@ -36,6 +36,7 @@ from app.domains.graph import (
     readers,
     rigging_native,
     schemas,
+    stockwire_specs,
     topology,
     video_native,
 )
@@ -1162,6 +1163,26 @@ async def request_stockwire_booking(
     return device
 
 
+@router.post("/stockwire-specs", response_model=schemas.StockwireSpecsFillRead)
+async def fill_stockwire_specs(
+    job_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    sw: StockwireClient = Depends(get_stockwire_client),
+) -> schemas.StockwireSpecsFillRead:
+    """Fill empty size / weight / power on this job's Stockwire devices from their product."""
+    await _require_job(db, job_id)
+    result = await stockwire_specs.fill_missing_specs(await _all_devices(db, job_id), sw)
+    await db.commit()
+    for device in result.changed:
+        await db.refresh(device)
+        await publish_job_event(job_id, "graph.device.upsert", _device_payload(device))
+    return schemas.StockwireSpecsFillRead(
+        checked=result.checked,
+        updated=len(result.changed),
+        failed_products=result.failed_products,
+    )
+
+
 @router.post("/backfill", response_model=schemas.BackfillRead)
 async def backfill_graph(job_id: UUID, db: AsyncSession = Depends(get_db)) -> schemas.BackfillRead:
     await _require_job(db, job_id)
@@ -1429,9 +1450,11 @@ async def import_wireless_workbench(
 # PowerPanel + patch drawer) so it gets the identical rigging/power treatment. The whole-graph GET
 # that the store reads lives on the venues router (`GET /venues/{venue_id}/graph`, which 404s for an
 # unknown venue); these routes provide the incremental device/edge edits (the same ones a job makes)
-# and skip the job-only machinery (mirror/backfill/publish) because a venue has no legacy rows, no
-# per-job websocket and no job lock. Every write is scoped by `venue_id` (job_id is always None), so
-# a venue and a job never share rows, and the job path above is untouched.
+# and skip the job-only machinery (mirror/backfill, job lock) because a venue has no legacy rows.
+# Device and edge writes DO publish to the venue room (`publish_venue_event`, the event types a job
+# uses), so a second person editing the same base rig follows live. Every write is scoped by
+# `venue_id` (job_id is always None), so a venue and a job never share rows, and the job path above
+# is untouched.
 venue_router = APIRouter(
     prefix="/venues/{venue_id}/graph",
     tags=["graph:venue"],
@@ -1474,6 +1497,7 @@ async def create_device_venue(
     db.add(device)
     await db.commit()
     await db.refresh(device)
+    await publish_venue_event(venue_id, "graph.device.upsert", _device_payload(device))
     return device
 
 
@@ -1493,6 +1517,7 @@ async def create_devices_batch_venue(
     await db.commit()
     for device in devices:
         await db.refresh(device)
+        await publish_venue_event(venue_id, "graph.device.upsert", _device_payload(device))
     return devices
 
 
@@ -1525,7 +1550,7 @@ async def update_device_venue(
         await db.refresh(device)
         return device
 
-    return await run_versioned_write(
+    device = await run_versioned_write(
         db,
         device,
         payload.expected_revision,
@@ -1533,6 +1558,8 @@ async def update_device_venue(
         apply,
         lambda: db.get(GraphDevice, device_id),
     )
+    await publish_venue_event(venue_id, "graph.device.upsert", _device_payload(device))
+    return device
 
 
 @venue_router.delete("/devices/{device_id}", status_code=204)
@@ -1576,6 +1603,11 @@ async def delete_device_venue(
         remove,
         lambda: db.get(GraphDevice, device_id),
     )
+    await publish_venue_event(
+        venue_id,
+        "graph.device.delete",
+        {"id": str(device_id), "edge_ids": [str(e.id) for e in touching]},
+    )
 
 
 @venue_router.post("/edges", response_model=schemas.ConnectionEdgeRead, status_code=201)
@@ -1612,6 +1644,11 @@ async def create_edge_venue(
     db.add(edge)
     await db.commit()
     await db.refresh(edge)
+    await publish_venue_event(
+        venue_id,
+        "graph.edge.upsert",
+        schemas.ConnectionEdgeRead.model_validate(edge).model_dump(mode="json"),
+    )
     return edge
 
 
@@ -1636,7 +1673,7 @@ async def update_edge_venue(
         await db.refresh(edge)
         return edge
 
-    return await run_versioned_write(
+    edge = await run_versioned_write(
         db,
         edge,
         payload.expected_revision,
@@ -1644,6 +1681,12 @@ async def update_edge_venue(
         apply,
         lambda: db.get(ConnectionEdge, edge_id),
     )
+    await publish_venue_event(
+        venue_id,
+        "graph.edge.upsert",
+        schemas.ConnectionEdgeRead.model_validate(edge).model_dump(mode="json"),
+    )
+    return edge
 
 
 @venue_router.delete("/edges/{edge_id}", status_code=204)
@@ -1672,6 +1715,7 @@ async def delete_edge_venue(
         remove,
         lambda: db.get(ConnectionEdge, edge_id),
     )
+    await publish_venue_event(venue_id, "graph.edge.delete", {"id": str(edge_id)})
 
 
 async def _require_venue(db: AsyncSession, venue_id: UUID) -> None:
@@ -1694,6 +1738,26 @@ async def _venue_all_devices(db: AsyncSession, venue_id: UUID) -> list[GraphDevi
                 .order_by(GraphDevice.position, GraphDevice.created_at)
             )
         ).all()
+    )
+
+
+@venue_router.post("/stockwire-specs", response_model=schemas.StockwireSpecsFillRead)
+async def fill_stockwire_specs_venue(
+    venue_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    sw: StockwireClient = Depends(get_stockwire_client),
+) -> schemas.StockwireSpecsFillRead:
+    """Venue twin of the job route: fill empty size / weight / power from the Stockwire product."""
+    await _require_venue(db, venue_id)
+    result = await stockwire_specs.fill_missing_specs(await _venue_all_devices(db, venue_id), sw)
+    await db.commit()
+    for device in result.changed:
+        await db.refresh(device)
+        await publish_venue_event(venue_id, "graph.device.upsert", _device_payload(device))
+    return schemas.StockwireSpecsFillRead(
+        checked=result.checked,
+        updated=len(result.changed),
+        failed_products=result.failed_products,
     )
 
 

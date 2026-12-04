@@ -311,7 +311,7 @@ test('catalog items can be dragged onto the canvas and cases are picked from a l
     route.fulfill({
       json: {
         items: [
-          { id: 7, name: 'Dragged Spot', category: 'Moving lights', manufacturer: 'Elation', available_qty: 3, booked: false, booked_qty: 0 },
+          { id: 7, name: 'Dragged Spot', category: 'Moving lights', manufacturer: 'Elation', available_qty: 3, booked: false, booked_qty: 0, width_cm: '120,00', depth_cm: '45,5', height_cm: '80,00', weight_kg: '5,550' },
         ],
         total: 1,
         facets: { category: { 'Moving lights': 1 }, manufacturer: { Elation: 1 } },
@@ -345,6 +345,12 @@ test('catalog items can be dragged onto the canvas and cases are picked from a l
     (d: { name: string }) => d.name === 'Dragged Spot',
   );
   expect(dropped).toMatchObject({ domain: 'lighting', stockwire_product_id: '7' });
+  // the map draws it at the product's real footprint: Stockwire's width x depth (its height is the
+  // vertical size, which a plan view ignores)
+  expect(dropped.attributes.width_cm).toBe(120);
+  expect(dropped.attributes.height_cm).toBe(45.5);
+  // the catalog wrote them with a decimal comma ("120,00", "45,5", "5,550"): read, not dropped
+  expect(dropped.attributes.weight_kg).toBe(5.55);
   // drop point (400, 300) px at the canvas zoom, relative to the stage and snapped to the 10 cm grid
   const zoom = await fittedZoom(page);
   expect(Math.abs(dropped.canvas_x_cm - 400 / zoom)).toBeLessThanOrEqual(10);
@@ -2839,5 +2845,70 @@ test('the connect-to-device picker offers real gear only, not channels or buses'
   await expect(menu.locator('.q-item')).toHaveCount(1);
 });
 
+test('opening the inspector refits the map to its narrower column instead of cropping to the stage', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const { jobId } = await seedGraph(page, request);
+  await page.goto(`/jobs/${jobId}/workspace`);
+  const before = await canvasGeometry(page);
+  // selecting a device opens the inspector column, which makes the map column narrower
+  await page.getByTestId('patch-edit-from').first().click();
+  await expect(page.getByTestId('inspector-panel')).toBeVisible();
+  const after = await canvasGeometry(page, { fit: false });
+  expect(after.box.width).toBeLessThan(before.box.width);
+  // the zoom follows the width, so the whole venue still fits (it used to keep the old zoom and
+  // show only the top-left part, the stage, until the next selection)
+  expect(after.zoom).toBeLessThan(before.zoom);
+  expect(after.zoom * (before.box.width / before.zoom)).toBeLessThanOrEqual(after.box.width + 2);
+  // closing it hands the width back and the map grows again
+  await page.getByTestId('inspector-close').click();
+  const closed = await canvasGeometry(page, { fit: false });
+  expect(closed.zoom).toBeGreaterThan(after.zoom);
+});
+
+test('a selected object can be duplicated from the inspector and with Ctrl+D', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const { jobId } = await seedGraph(page, request);
+  const headers = await authedHeaders(page);
+  const names = async () => {
+    const res = await request.get(`${API_BASE}/api/v1/jobs/${jobId}/graph`, { headers });
+    return ((await res.json()).devices as { name: string }[]).map((d) => d.name).filter((n) => n.startsWith('Lead mic'));
+  };
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('mode-toggle').getByText(/^(all gear|all utrustning)$/i).click();
+  await dataRows(page).first().locator('td').nth(1).click();
+  await expect(page.getByTestId('inspector-name')).toHaveValue('Lead mic');
+
+  // the button copies it and selects the copy
+  await page.getByTestId('device-duplicate').click();
+  await expect(page.getByTestId('inspector-name')).toHaveValue('Lead mic copy');
+  await expect.poll(names).toEqual(['Lead mic', 'Lead mic copy']);
+
+  // Ctrl+D does the same for the selected copy (a copy of a copy)
+  await page.getByTestId('device-duplicate').focus();
+  await page.keyboard.press('Control+d');
+  await expect.poll(async () => (await names()).length).toBe(3);
+});
 
 
+
+
+test('Update from Stockwire reports how many devices were filled in', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const { jobId } = await seedGraph(page, request);
+  // The fill itself runs server-side against Stockwire (pytest covers it); here the browser flow:
+  // the header button posts to the job route and the result is reported, in both outcomes.
+  let reply = { checked: 1, updated: 1, failed_products: 0 };
+  let posted = 0;
+  await page.route(`**/api/v1/jobs/${jobId}/graph/stockwire-specs`, (route) => {
+    posted += 1;
+    return route.fulfill({ json: reply });
+  });
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('stockwire-specs').click();
+  await expect(page.getByText(/updated 1 devices from stockwire|uppdaterade 1 enheter från stockwire/i)).toBeVisible();
+  reply = { checked: 1, updated: 0, failed_products: 2 };
+  await page.getByTestId('stockwire-specs').click();
+  await expect(page.getByText(/nothing to update|inget att uppdatera/i)).toBeVisible();
+  await expect(page.getByText(/2 products could not be read|2 produkter kunde inte läsas/i)).toBeVisible();
+  expect(posted).toBe(2);
+});
