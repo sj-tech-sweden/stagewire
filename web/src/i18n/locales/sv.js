@@ -2818,6 +2818,12 @@ export default {
     pin: "Egen mik",
     toggleIgnore: "Dölj eller visa det här namnet",
     suggest: "Föreslå mikar",
+    // Mic preference labels shown in the stagebox link target picker
+    micPref: "Föredrar: {person}",
+    micPrefConsole: "Mixer (console)",
+    micPrefStagebox: "Föredrar: {person} · P{priority}",
+    micPrefGeneral: "Föredrar: P{priority}",
+    editPref: "Redigera pref",
     review: "Granska förslag",
     upToDate: "Inget att ändra.",
     rundownChanged: "Körschemat i Ontime har ändrats. Kontrollera mikplanen för ”{list}” igen.",

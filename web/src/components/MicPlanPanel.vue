@@ -358,6 +358,34 @@
               :data-testid="`micplan-device-${channel.number}`"
             >{{ sourceInfo[channel.id]?.device || '\u00a0' }}</span>
             <span class="mic-names">{{ channel.performer_name || '\u00a0' }}</span>
+            <!-- Mic preference: who this mic should go to, and how strongly -->
+            <div class="mic-pref">
+              <q-select
+                :value="prefPerson(channel.id)"
+                :options="personOptions"
+                emit-value
+                map-options
+                outlined
+                dense
+                class="col-12 col-sm-6"
+                :label="t('micplan.prefMic')"
+                :data-testid="`micplan-pref-person-${channel.id}`"
+                @update:model-value="v => setPrefPerson(channel.id, v)"
+                @click.stop
+              />
+              <q-input
+                type="number"
+                min="0"
+                max="5"
+                :value="prefPriority(channel.id)"
+                outlined
+                dense
+                class="col-12 col-sm-6"
+                :label="t('micplan.prefPriority')"
+                @input="v => setPrefPriority(channel.id, Number(v))"
+                @click.stop
+              />
+            </div>
             <q-tooltip
               :delay="400"
               anchor="top middle"
@@ -902,6 +930,10 @@ const rundownOptions = computed(() => [
 const channelOptions = computed(() =>
   (plan.value?.channels || []).map((c) => ({ label: `${c.number} · ${c.label}`, value: c.id })),
 );
+// Person options for mic preference pickers
+const personOptions = computed(() =>
+  (plan.value?.people || []).map((p) => ({ label: p.display, value: p.key })),
+);
 // What each channel is and what is plugged into it, read live from the graph store (the same
 // rule as the channel list: the linked source device, else the channel's own device, else its
 // Stockwire product). The plan read model does not carry it, so edits show without a reload.
@@ -922,6 +954,46 @@ const sourceInfo = computed(() => {
 });
 const channelLabel = (id) => plan.value?.channels.find((c) => c.id === id)?.label || '';
 
+// Mic preference helpers: per-channel preference for who this mic should go to
+const micPreferences = reactive({});
+
+// Initialize from plan config when it loads
+watch(
+  () => plan.value,
+  (p) => {
+    if (p) micPreferences.value = { ...(p.config.mic_preferences || {}) };
+  },
+  { immediate: true }
+);
+
+function prefPerson(deviceId) {
+  return micPreferences.value[deviceId]?.person_key || null;
+}
+
+function prefPriority(deviceId) {
+  return micPreferences.value[deviceId]?.priority || 0;
+}
+
+function setPrefPerson(deviceId, value) {
+  micPreferences.value[deviceId] = {
+    ...micPreferences.value[deviceId] || {},
+    person_key: value,
+  };
+  saveMicPreferences();
+}
+
+function setPrefPriority(deviceId, value) {
+  micPreferences.value[deviceId] = {
+    ...micPreferences.value[deviceId] || {},
+    priority: Number(value) || 0,
+  };
+  saveMicPreferences();
+}
+
+function saveMicPreferences() {
+  return store.saveConfig(props.jobId, props.listId, configBody());
+}
+
 function configBody(overrides = {}) {
   return {
     utility_id: form.utility_id || null,
@@ -934,6 +1006,7 @@ function configBody(overrides = {}) {
       .filter((r) => r.field.trim())
       .map((r) => ({ field: r.field.trim(), channel_id: r.channel_id || null })),
     ignored: plan.value?.config.ignored || [],
+    mic_preferences: micPreferences.value,
     ...overrides,
   };
 }
