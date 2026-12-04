@@ -2716,6 +2716,8 @@ export default {
   presets: {
     title: "Person presets",
     hint: "EQ and compressor that follow the singer: when a person takes a mic, their settings are recalled on it, and the mic goes back to its baseline when they leave. Link does this on the console by itself during the show.",
+    expand: "Show preset actions",
+    collapse: "Hide preset actions",
     edit: "Edit",
     captureBaseline: "Capture this mic's own baseline",
     readFromMic: "Read from {mic}",

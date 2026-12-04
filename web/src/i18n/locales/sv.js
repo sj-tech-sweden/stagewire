@@ -2723,6 +2723,8 @@ export default {
     title: "Personpresets",
     hint: "EQ och kompressor som följer sångaren: när en person tar en mik hämtas deras inställningar upp på den, och miken går tillbaka till sin baslinje när personen lämnar den. Link gör detta på mixerbordet själv under showen.",
     edit: "Redigera",
+    expand: "Visa preset-åtgärder",
+    collapse: "Dölj preset-åtgärder",
     captureBaseline: "Spela in den här mikens egen baslinje",
     readFromMic: "Läs från {mic}",
     editor: {
