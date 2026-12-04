@@ -1,5 +1,16 @@
 <template>
   <q-page padding>
+    <AcousticsDialog
+      v-model="acousticsOpen"
+      v-model:ear-cm="plotFrame.earCm.value"
+      v-model:min-spl="plotFrame.minSpl.value"
+      scope="jobs"
+      :scope-id="jobId"
+      :ceiling-cm="Number(plotFrame.job.value?.venue_ceiling_height_cm) || 0"
+      :coverage="plotFrame.coverage.value"
+      :plot-key="acousticsPlotKey"
+      @saved="plotFrame.load()"
+    />
     <ReportGenerationDialog
       v-model="reportDialog"
       :job-id="jobId"
@@ -701,6 +712,26 @@
                 data-testid="layer-coverage"
                 @click="plotFrame.show.coverage.value = !plotFrame.show.coverage.value"
               />
+              <q-chip
+                v-if="plotFrame.show.coverage.value && plotFrame.coverage.value?.speaker_count"
+                dense
+                square
+                data-testid="coverage-stats"
+              >
+                {{ t('acoustics.chip', {
+                  avg: plotFrame.coverage.value.avg_db,
+                  pct: plotFrame.coverage.value.covered_pct,
+                  target: plotFrame.minSpl.value,
+                }) }}
+              </q-chip>
+              <q-btn
+                dense
+                no-caps
+                icon="tune"
+                :label="t('acoustics.open')"
+                data-testid="open-acoustics"
+                @click="acousticsOpen = true"
+              />
               <q-btn
                 dense
                 no-caps
@@ -1204,6 +1235,7 @@ import { useStockwireStore } from '@/stores/stockwire';
 import StageVenueDialog from '@/components/StageVenueDialog.vue';
 import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ReportGenerationDialog from '@/components/ReportGenerationDialog.vue';
+import AcousticsDialog from '@/components/AcousticsDialog.vue';
 import { elementsFromGraph, legacyId } from '@/utils/graphLegacy';
 import { usePlotFrame } from '@/composables/usePlotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '@/utils/plotObjects';
@@ -1458,6 +1490,9 @@ const PLOT_JOB_KEYS = [
   'venue_stage_polygon',
   'venue_stage_deck_height_cm',
   'venue_stage_stairs',
+  'venue_ceiling_height_cm',
+  'target_spl_db',
+  'listening_height_cm',
 ];
 let plotTimer = null;
 function onJobChanged(payload) {
@@ -2305,6 +2340,19 @@ onBeforeUnmount(() => {
 watch(
   () => graph.edges.length,
   () => scheduleChecks(),
+);
+
+// The acoustics dialog needs the level result (its summary) while it is open, even with the layer
+// off; its sub coupling follows where the subs stand.
+const acousticsOpen = ref(false);
+watch(acousticsOpen, (open) => {
+  plotFrame.needCoverage.value = open;
+});
+const acousticsPlotKey = computed(() =>
+  graph.devices
+    .filter((d) => d.attributes?.element_type === 'speaker_sub')
+    .map((d) => [d.id, d.canvas_x_cm, d.canvas_y_cm, d.attributes?.mount_height_cm].join(':'))
+    .join('|'),
 );
 
 // Coverage comes from the placed speakers and cameras, so it is recomputed when they change.

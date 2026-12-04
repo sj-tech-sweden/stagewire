@@ -83,13 +83,25 @@ export const useReportsStore = defineStore('reports', () => {
   }
 
   async function fetchStagePlotData(jobId, job = {}) {
-    const [{ data: elements }, { data: lists }, { data: devices }, { data: videoLists }, { data: cameras }] =
+    const [
+      { data: elements },
+      { data: lists },
+      { data: devices },
+      { data: videoLists },
+      { data: cameras },
+      levels,
+    ] =
       await Promise.all([
         api.get(`/jobs/${jobId}/plot-elements`),
         api.get(`/jobs/${jobId}/channel-lists`),
         api.get(`/jobs/${jobId}/devices`),
         api.get(`/jobs/${jobId}/video-lists`),
         api.get(`/jobs/${jobId}/camera-specs`),
+        // the speaker level map the coverage layer draws (null when it cannot be computed)
+        api
+          .get(`/jobs/${jobId}/coverage-level`, { params: { cell_cm: 100 } })
+          .then((res) => res.data)
+          .catch(() => null),
       ])
     const cables = buildCableRows({
       lists,
@@ -102,7 +114,7 @@ export const useReportsStore = defineStore('reports', () => {
     })
       .filter((cable) => cable.placed && !cable.hidden)
       .map(({ key, points }) => ({ id: key, points }))
-    return { elements, cables, devices, cameras: cameras || {} }
+    return { elements, cables, devices, cameras: cameras || {}, levels }
   }
 
   async function fetchPatchSheets(scope) {

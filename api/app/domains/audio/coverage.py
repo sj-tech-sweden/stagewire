@@ -22,14 +22,15 @@ class SpeakerSector:
     half_angle_rad: float
 
 
-def sector_for(element: dict, stage_x_cm: float, stage_y_cm: float) -> SpeakerSector | None:
-    if element.get("element_type") not in SPEAKER_TYPES:
-        return None
-    angle_deg = float(element.get("coverage_angle_h") or 0)
-    distance_m = float(element.get("coverage_distance_m") or 0)
-    if angle_deg <= 0 or distance_m <= 0:
-        return None
+def element_apex_and_front(
+    element: dict, stage_x_cm: float, stage_y_cm: float
+) -> tuple[float, float, float, float]:
+    """A plot element's centre in venue cm and the unit vector it faces (rotation 0 = up / -y).
 
+    Elements rotate about their top-left corner, so the centre is the half-size offset rotated by
+    the element's rotation. Shared by the flat sector and the acoustic model so both put a speaker
+    in exactly the same place.
+    """
     theta = math.radians(float(element.get("rotation") or 0))
     cos_t, sin_t = math.cos(theta), math.sin(theta)
     half_w = float(element.get("width_cm") or 0) / 2
@@ -38,12 +39,23 @@ def sector_for(element: dict, stage_x_cm: float, stage_y_cm: float) -> SpeakerSe
     centre_dy = half_w * sin_t + half_h * cos_t
     apex_x = float(element.get("position_x") or 0) + centre_dx + stage_x_cm
     apex_y = float(element.get("position_y") or 0) + centre_dy + stage_y_cm
+    return apex_x, apex_y, sin_t, -cos_t
 
+
+def sector_for(element: dict, stage_x_cm: float, stage_y_cm: float) -> SpeakerSector | None:
+    if element.get("element_type") not in SPEAKER_TYPES:
+        return None
+    angle_deg = float(element.get("coverage_angle_h") or 0)
+    distance_m = float(element.get("coverage_distance_m") or 0)
+    if angle_deg <= 0 or distance_m <= 0:
+        return None
+
+    apex_x, apex_y, front_x, front_y = element_apex_and_front(element, stage_x_cm, stage_y_cm)
     return SpeakerSector(
         apex_x=apex_x,
         apex_y=apex_y,
-        front_x=sin_t,
-        front_y=-cos_t,
+        front_x=front_x,
+        front_y=front_y,
         radius_cm=distance_m * 100,
         half_angle_rad=min(math.radians(angle_deg), 2 * math.pi) / 2,
     )

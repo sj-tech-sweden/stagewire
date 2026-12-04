@@ -81,12 +81,22 @@
               vector-effect="non-scaling-stroke"
             />
           </template>
+          <image
+            v-if="levelImage"
+            :href="levelImage"
+            x="0"
+            y="0"
+            :width="plotWidth * stagePlotScale"
+            :height="plotHeight * stagePlotScale"
+            preserveAspectRatio="none"
+            style="image-rendering: pixelated"
+          />
           <template
             v-for="element in stagePlotElements"
             :key="`coverage-${element.id}`"
           >
             <path
-              v-if="stagePlotOptions.show_coverage && coveragePath(element)"
+              v-if="stagePlotOptions.show_coverage && !levelImage && coveragePath(element)"
               :d="coveragePath(element)"
               fill="rgba(255, 183, 77, 0.18)"
               stroke="rgba(216, 137, 32, 0.75)"
@@ -165,6 +175,7 @@ import { computed, defineComponent, h, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { elementCentre } from '@/utils/cables'
 import { coverageFocals, horizontalFovDeg, viewPolygon } from '@/utils/camera'
+import { buildLevelCanvas } from '@/utils/acoustics'
 import {
   IMAGE_ASPECT,
   fillDistanceRangeM,
@@ -188,6 +199,8 @@ const props = defineProps({
   stagePlotCables: { type: Array, default: () => [] },
   stagePlotDevices: { type: Array, default: () => [] },
   stagePlotCameras: { type: Object, default: () => ({}) },
+  // the speaker level map (api /jobs/{id}/coverage-level); drawn instead of the wedges when present
+  stagePlotLevels: { type: Object, default: null },
   stageWidth: { type: Number, default: 0 },
   stageHeight: { type: Number, default: 0 },
   venueWidth: { type: Number, default: 0 },
@@ -211,6 +224,13 @@ const useVenue = computed(
     props.venueWidth > 0 &&
     props.venueHeight > 0,
 )
+// The level map as an image over the whole plot, like the PDF. Only on the venue-wide plot: the
+// map is in venue coordinates, so a stage-only plot falls back to the flat wedges.
+const levelImage = computed(() => {
+  const levels = props.stagePlotLevels
+  if (!props.stagePlotOptions.show_coverage || !useVenue.value || !levels?.cols) return ''
+  return buildLevelCanvas(levels, levels.min_spl_db).toDataURL()
+})
 const plotWidth = computed(() => (useVenue.value ? props.venueWidth : props.stageWidth))
 const plotHeight = computed(() => (useVenue.value ? props.venueHeight : props.stageHeight))
 const plotOffsetX = computed(() => (useVenue.value ? props.stageX : 0))

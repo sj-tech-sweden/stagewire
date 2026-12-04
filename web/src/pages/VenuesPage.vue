@@ -309,6 +309,15 @@
             </div>
           </template>
 
+          <q-input
+            v-model.number="form.ceiling_height_cm"
+            type="number"
+            min="0"
+            :label="t('venues.ceilingHeight')"
+            :hint="t('venues.ceilingHeightHint')"
+            dense
+            data-test="ceiling-height"
+          />
           <div class="text-subtitle2">
             {{ t('venues.stairsSection') }}
           </div>
@@ -583,6 +592,7 @@ const EMPTY = {
   footprint_polygon: [],
   stage_polygon: [],
   stage_deck_height_cm: 0,
+  ceiling_height_cm: 0,
   stage_stairs: [],
   background_image_url: '',
 };
@@ -692,6 +702,7 @@ function openEdit(v) {
     footprint_polygon: v.footprint_polygon || [],
     stage_polygon: v.stage_polygon || [],
     stage_deck_height_cm: v.stage_deck_height_cm || 0,
+    ceiling_height_cm: v.ceiling_height_cm || 0,
     // deep copy: the dialog edits rows in place and must not touch the stored venue until saved
     stage_stairs: (v.stage_stairs || []).map((st) => ({ ...st })),
     background_image_url: v.background_image_url || '',
@@ -785,6 +796,7 @@ function payload() {
     stage_width_cm: Number(form.stage_width_cm) || 0,
     stage_height_cm: Number(form.stage_height_cm) || 0,
     stage_deck_height_cm: Number(form.stage_deck_height_cm) || 0,
+    ceiling_height_cm: Number(form.ceiling_height_cm) || 0,
     stage_stairs: form.stage_stairs
       .filter((st) => Number(st.w) > 0 && Number(st.h) > 0)
       .map((st) => ({

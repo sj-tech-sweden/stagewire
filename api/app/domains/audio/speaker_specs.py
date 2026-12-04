@@ -3,6 +3,12 @@
 Field contract (Stockwire product ``specs`` object, all optional):
 - ``dispersion_h_deg``: horizontal coverage angle in degrees.
 - ``throw_m``: throw distance in metres.
+- ``dispersion_v_deg``: vertical coverage angle in degrees.
+- ``spk_sensitivity_db``: dB SPL at 1 W / 1 m.
+- ``spk_power_w``: the power the speaker is driven with (programme), in watts.
+
+Mount height and tilt are properties of a placement, not of a product, so they are only ever
+typed on the element.
 
 Values from the product win over the manual values on the element. A missing or
 unreachable product falls back to the manual values, so the view works without
@@ -35,6 +41,14 @@ def product_speaker_specs(product: dict | None) -> dict[str, float]:
     distance = _number(specs.get("throw_m"))
     if distance is not None:
         out["coverage_distance_m"] = distance
+    for spec_key, field in (
+        ("dispersion_v_deg", "coverage_angle_v"),
+        ("spk_sensitivity_db", "sensitivity_db"),
+        ("spk_power_w", "rated_power_w"),
+    ):
+        value = _number(specs.get(spec_key))
+        if value is not None:
+            out[field] = value
     return out
 
 
@@ -75,5 +89,9 @@ async def resolve_speaker_specs(
             "coverage_distance_m": from_product.get(
                 "coverage_distance_m", float(el.get("coverage_distance_m") or 0)
             ),
+            **{
+                key: from_product.get(key, float(el.get(key) or 0))
+                for key in ("coverage_angle_v", "sensitivity_db", "rated_power_w")
+            },
         }
     return result

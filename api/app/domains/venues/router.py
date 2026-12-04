@@ -1,11 +1,12 @@
 from collections import defaultdict
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
+from app.domains.audio import acoustics_service
 from app.domains.audio import schemas as audio_schemas
 from app.domains.audio import service as audio_service
 from app.domains.audio.models import ProductionJob
@@ -466,3 +467,47 @@ async def venue_patch_sheets(
             )
         )
     return out
+
+
+# ---- speaker level map and room modes of the base rig -----------------------------------------
+# Same answers as a job's (audio/router.py), computed from the venue's own room, stage, audience
+# area and base-rig speakers; the maths is shared through audio/acoustics_service.py.
+
+
+@router.get("/venues/{venue_id}/coverage-level")
+async def get_venue_coverage_level(
+    venue_id: UUID,
+    cell_cm: float = Query(50, ge=5, le=1000),
+    ear_cm: float | None = Query(None, ge=0, le=1000),
+    min_spl_db: float | None = Query(None, ge=0, le=160),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Speaker level over the venue; ``ear_cm`` / ``min_spl_db`` default to the venue's stored
+    listening height and target level."""
+    scope = acoustics_service.venue_scope(await _get_venue_or_404(db, venue_id))
+    emitters = await acoustics_service.venue_emitters(db, venue_id, scope)
+    return await acoustics_service.level_response(scope, emitters, cell_cm, ear_cm, min_spl_db)
+
+
+@router.get("/venues/{venue_id}/room-modes")
+async def get_venue_room_modes(
+    venue_id: UUID,
+    max_hz: float = Query(200, ge=20, le=500),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    scope = acoustics_service.venue_scope(await _get_venue_or_404(db, venue_id))
+    missing = acoustics_service.room_of(scope)["missing"]
+    emitters = [] if missing else await acoustics_service.venue_emitters(db, venue_id, scope)
+    return await acoustics_service.modes_response(scope, emitters, max_hz)
+
+
+@router.get("/venues/{venue_id}/room-modes/pressure")
+async def get_venue_room_mode_pressure(
+    venue_id: UUID,
+    mode: str = Query(..., pattern=r"^\d{1,2},\d{1,2},\d{1,2}$"),
+    cell_cm: float = Query(50, ge=5, le=1000),
+    ear_cm: float | None = Query(None, ge=0, le=1000),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    scope = acoustics_service.venue_scope(await _get_venue_or_404(db, venue_id))
+    return await acoustics_service.pressure_response(scope, mode, cell_cm, ear_cm)

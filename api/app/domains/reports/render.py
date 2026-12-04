@@ -33,6 +33,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.domains.audio import acoustics
 from app.domains.reports.cable_routing import element_centre
 from app.domains.reports.models import ReportLetterhead, ReportTemplate
 from app.domains.reports.plot_geometry import (
@@ -305,7 +306,41 @@ def _stage_plot_drawing(
         "maxY": drawing_height_cm - offset_y,
     }
 
-    if selected_options["show_coverage"]:
+    levels = context.get("speaker_levels")
+    if selected_options["show_coverage"] and levels and use_venue:
+        # the same level map the workspace shows: one tinted cell per grid cell, venue cm -> points
+        cell = levels["cell_cm"] * scale
+        target = levels["min_spl_db"]
+        for row_index, line in enumerate(levels["levels"]):
+            for col_index, db in enumerate(line):
+                red, green, blue, alpha = acoustics.level_color(db, target)
+                if not alpha:
+                    continue
+                drawing.add(
+                    Rect(
+                        col_index * cell,
+                        drawing_height - (row_index + 1) * cell,
+                        cell,
+                        cell,
+                        strokeColor=None,
+                        strokeWidth=0,
+                        fillColor=colors.Color(
+                            red / 255, green / 255, blue / 255, alpha=alpha / 255
+                        ),
+                    )
+                )
+        if drawing_width > 120:
+            drawing.add(
+                String(
+                    4,
+                    3,
+                    f"Speaker level at {levels['ear_cm'] / 100:g} m (green: {target:g} dB or more)",
+                    fontName="Helvetica",
+                    fontSize=min(6, drawing_width / 90),
+                    fillColor=colors.HexColor("#455a64"),
+                )
+            )
+    elif selected_options["show_coverage"]:
         speaker_types = {"speaker", "speaker_main", "speaker_sub", "speaker_delay"}
         for element in context.get("elements", []):
             if element.element_type not in speaker_types:

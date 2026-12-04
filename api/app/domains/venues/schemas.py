@@ -30,6 +30,9 @@ class VenueBase(BaseModel):
     footprint_polygon: list[list[float]] = Field(default_factory=list)
     stage_polygon: list[list[float]] = Field(default_factory=list)
     stage_deck_height_cm: float = Field(0.0, ge=0)
+    ceiling_height_cm: float = Field(0.0, ge=0)
+    target_spl_db: float = Field(95.0, ge=0, le=160)
+    listening_height_cm: float = Field(170.0, ge=0, le=1000)
     stage_stairs: list[StageStair] = Field(default_factory=list, max_length=20)
     # Cable raceways and routing settings for the venue's Standard Base Rig, mirroring a job's
     # cable_plan (a `cableways` array plus routing `settings`). Jobs start from these cableways and
@@ -67,6 +70,9 @@ class VenueUpdate(BaseModel):
     footprint_polygon: list[list[float]] | None = None
     stage_polygon: list[list[float]] | None = None
     stage_deck_height_cm: float | None = Field(None, ge=0)
+    ceiling_height_cm: float | None = Field(None, ge=0)
+    target_spl_db: float | None = Field(None, ge=0, le=160)
+    listening_height_cm: float | None = Field(None, ge=0, le=1000)
     stage_stairs: list[StageStair] | None = Field(None, max_length=20)
     # Cable raceways + routing settings for the venue's Standard Base Rig. Mirrors the job's
     # `cable_plan`. An explicit `null` resets to the empty plan ({}) rather than writing NULL,

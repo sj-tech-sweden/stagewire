@@ -8,7 +8,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.versioning import run_versioned_delete, run_versioned_write
-from app.domains.audio import base_file_store, console_service, schemas, service, wwb_store
+from app.domains.audio import (
+    acoustics,
+    acoustics_service,
+    base_file_store,
+    console_service,
+    schemas,
+    service,
+    wwb_store,
+)
 from app.domains.audio.camera_specs import resolve_camera_specs
 from app.domains.audio.coverage import coverage_grid, sector_for
 from app.domains.audio.device_specs import (
@@ -913,6 +921,68 @@ async def get_coverage(
     longest = max(job.venue_width_cm, job.venue_height_cm)
     cell = max(cell_cm, longest / MAX_COVERAGE_CELLS_PER_AXIS)
     return coverage_grid(job.venue_width_cm, job.venue_height_cm, sectors, cell)
+
+
+async def job_emitters(db: AsyncSession, job: ProductionJob) -> list[acoustics.Emitter]:
+    """The job's speakers as acoustic emitters, with Stockwire product values over manual ones."""
+    elements = await service.list_plot_elements(db, job.id)
+    specs = await _speaker_spec_map(db, job.id, elements)
+    return acoustics_service.emitters_from_elements(
+        elements, acoustics_service.job_scope(job), specs
+    )
+
+
+async def _require_job(db: AsyncSession, job_id: UUID) -> ProductionJob:
+    job = await service.get_job(db, job_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    return job
+
+
+@router.get("/{job_id}/coverage-level")
+async def get_coverage_level(
+    job_id: UUID,
+    cell_cm: float = Query(50, ge=5, le=1000),
+    ear_cm: float | None = Query(None, ge=0, le=1000),
+    min_spl_db: float | None = Query(None, ge=0, le=160),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Speaker level (dB SPL) at listening height over the venue, and how much of the audience area
+    reaches the target level. ``ear_cm`` / ``min_spl_db`` default to the job's stored listening
+    height and target level. A planning estimate; see ``audio/acoustics.py`` for the model."""
+    job = await _require_job(db, job_id)
+    return await acoustics_service.level_response(
+        acoustics_service.job_scope(job), await job_emitters(db, job), cell_cm, ear_cm, min_spl_db
+    )
+
+
+@router.get("/{job_id}/room-modes")
+async def get_room_modes(
+    job_id: UUID,
+    max_hz: float = Query(200, ge=20, le=500),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Standing-wave modes of the venue treated as a box (venue width x depth x ceiling), and how
+    well each subwoofer on the plot excites the low ones."""
+    job = await _require_job(db, job_id)
+    scope = acoustics_service.job_scope(job)
+    emitters = [] if acoustics_service.room_of(scope)["missing"] else await job_emitters(db, job)
+    return await acoustics_service.modes_response(scope, emitters, max_hz)
+
+
+@router.get("/{job_id}/room-modes/pressure")
+async def get_room_mode_pressure(
+    job_id: UUID,
+    mode: str = Query(..., pattern=r"^\d{1,2},\d{1,2},\d{1,2}$"),
+    cell_cm: float = Query(50, ge=5, le=1000),
+    ear_cm: float | None = Query(None, ge=0, le=1000),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The pressure pattern (0..1) of one mode, ``mode`` = ``nx,ny,nz``, over the venue plan."""
+    job = await _require_job(db, job_id)
+    return await acoustics_service.pressure_response(
+        acoustics_service.job_scope(job), mode, cell_cm, ear_cm
+    )
 
 
 @router.patch(

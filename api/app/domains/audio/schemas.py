@@ -49,6 +49,9 @@ class ProductionJobBase(BaseModel):
     venue_footprint_polygon: list[list[float]] = Field(default_factory=list)
     venue_stage_polygon: list[list[float]] = Field(default_factory=list)
     venue_stage_deck_height_cm: float = Field(0.0, ge=0)
+    venue_ceiling_height_cm: float = Field(0.0, ge=0)
+    target_spl_db: float = Field(95.0, ge=0, le=160)
+    listening_height_cm: float = Field(170.0, ge=0, le=1000)
     venue_stage_stairs: list[StageStair] = Field(default_factory=list, max_length=20)
     cable_plan: dict = Field(default_factory=dict)
     netbox_enabled: bool = False
@@ -84,6 +87,9 @@ class ProductionJobUpdate(BaseModel):
     venue_footprint_polygon: list[list[float]] | None = None
     venue_stage_polygon: list[list[float]] | None = None
     venue_stage_deck_height_cm: float | None = Field(None, ge=0)
+    venue_ceiling_height_cm: float | None = Field(None, ge=0)
+    target_spl_db: float | None = Field(None, ge=0, le=160)
+    listening_height_cm: float | None = Field(None, ge=0, le=1000)
     venue_stage_stairs: list[StageStair] | None = Field(None, max_length=20)
     netbox_enabled: bool | None = None
 
@@ -390,16 +396,36 @@ class StagePlotElementBase(BaseModel):
     focal_mm: float | None = None
     coverage_angle_h: float = 0.0
     coverage_distance_m: float = 0.0
+    # Acoustic model inputs (audio/acoustics.py). 0 = not filled in; heights are above the floor.
+    # Plain floats here on purpose: this base is also the READ model, and the graph attributes a
+    # read is built from can hold any number (the inspector writes them without going through
+    # this schema). A bound on the read side would turn one stray value into a 500 for the whole
+    # plot. The bounds live on the write models (``_AcousticBounds``); ``emitter_for`` clamps too.
+    mount_height_cm: float = 0.0
+    tilt_deg: float = 0.0  # downwards positive
+    coverage_angle_v: float = 0.0
+    sensitivity_db: float = 0.0  # dB SPL at 1 W / 1 m
+    rated_power_w: float = 0.0
     graph_device_id: UUID | None = None
     graph_source_id: UUID | None = None
     graph_source_role: str | None = None
 
 
-class StagePlotElementCreate(StagePlotElementBase):
+class _AcousticBounds(BaseModel):
+    """The limits of the acoustic inputs, applied to what a client writes (not to what is read)."""
+
+    mount_height_cm: float = Field(0.0, ge=0, le=100000)
+    tilt_deg: float = Field(0.0, ge=-90, le=90)
+    coverage_angle_v: float = Field(0.0, ge=0, le=360)
+    sensitivity_db: float = Field(0.0, ge=0, le=140)
+    rated_power_w: float = Field(0.0, ge=0, le=1000000)
+
+
+class StagePlotElementCreate(_AcousticBounds, StagePlotElementBase):
     pass
 
 
-class StagePlotElementUpdate(StagePlotElementBase):
+class StagePlotElementUpdate(_AcousticBounds, StagePlotElementBase):
     element_type: str | None = None
 
 
