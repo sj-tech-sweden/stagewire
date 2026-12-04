@@ -948,6 +948,7 @@ export default {
     busNotes: "Anteckningar",
     busTapPoint: "Tap-punkt",
     busTapPoints: "Tap-punkter per buss",
+    busTapPointsEmpty: "Den här kanalen skickar inte till någon buss än. Välj dess bussar under Bussar → Sändningar i konsolen.",
     tapPoint: { pre_eq: "Pre-EQ", post_eq: "Post-EQ", post_fade: "Post-fade" },
     talkbackPresets: "Talkback-presets",
     talkbackPresetsHelp: "Namngivna presets som routar talkback till flera destinationer (alla bussar/outputs utom FX-sends).",

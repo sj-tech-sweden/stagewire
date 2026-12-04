@@ -1399,3 +1399,26 @@ test('bus sends live in the Buses tab; the bus tap point resets its channels, on
   const onChannels = lists[0].channels.map((c: { bus_tap_points: Record<string, string> }) => c.bus_tap_points[aux]);
   expect(onChannels.sort()).toEqual(['post_eq', 'pre_eq']);
 });
+
+test("a channel's tap-point dialog lists only the buses it sends to", async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId } = await seed(request, headers);
+  const base = `/jobs/${jobId}/channel-lists/${listId}`;
+  await call(request, headers, 'put', `${base}/console-profile`, { preset: 'gld-80' });
+  const aux = await call(request, headers, 'post', `${base}/outputs`, { name: 'Wedge 1', role: 'aux' });
+  await call(request, headers, 'post', `${base}/outputs`, { name: 'Wedge 2', role: 'aux' });
+  const channels = await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/channel-lists`, { headers })).json();
+  const first = channels[0].channels.find((c: { channel_number: number }) => c.channel_number === 1);
+  await call(request, headers, 'put', `${base}/bus-sends`, { sends: { [aux.id]: [first.id] } });
+  await openConsole(page, jobId);
+  const buttons = page.getByTestId('channel-bus-tap-points');
+  // channel 1 sends to Wedge 1 only
+  await buttons.nth(0).click();
+  await expect(page.getByRole('dialog')).toContainText('Wedge 1');
+  await expect(page.getByRole('dialog')).not.toContainText('Wedge 2');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  // channel 2 sends nowhere, which the dialog says instead of showing an empty box
+  await buttons.nth(1).click();
+  await expect(page.getByTestId('channel-bus-tap-empty')).toBeVisible();
+});

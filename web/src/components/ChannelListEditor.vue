@@ -839,6 +839,13 @@
         </q-card-section>
         <q-card-section>
           <div
+            v-if="!busesForTapOf(tapPointBusChannel).length"
+            class="text-grey-7"
+            data-testid="channel-bus-tap-empty"
+          >
+            {{ t("console.busTapPointsEmpty") }}
+          </div>
+          <div
             v-for="b in busesForTapOf(tapPointBusChannel)"
             :key="b.id"
             class="row items-center q-gutter-sm q-mb-sm"
@@ -1110,7 +1117,8 @@ function busesForTapOf(row) {
   // bus_sends are keyed by
   const all = (outputs.value || []).map((o) => ({ id: legacyId(o), name: o.name || legacyId(o) }));
   if (!sends || !Object.keys(sends).length) return all;
-  const own = (o) => (sends[o.id] || []).includes(legacyId(row));
+  // an earlier build stored {id, tap} objects instead of plain ids
+  const own = (o) => (sends[o.id] || []).some((s) => (s?.id ?? s) === legacyId(row));
   return all.filter((o) => own(o));
 }
 function openBusTapPoints(row) {

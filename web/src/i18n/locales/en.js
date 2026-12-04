@@ -948,6 +948,7 @@ export default {
     busNotes: "Notes",
     busTapPoint: "Tap point",
     busTapPoints: "Per-bus tap points",
+    busTapPointsEmpty: "This channel does not send to any bus yet. Choose its buses under Buses → Sends in the console.",
     tapPoint: { pre_eq: "Pre-EQ", post_eq: "Post-EQ", post_fade: "Post-fade" },
     talkbackPresets: "Talkback presets",
     talkbackPresetsHelp: "Named presets routing talkback to multiple destinations (any bus/output except FX sends).",
