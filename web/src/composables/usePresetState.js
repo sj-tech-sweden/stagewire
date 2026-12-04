@@ -12,7 +12,15 @@ export function usePresetState(listId) {
   const plan = computed(() => store.plans[listId.value ?? listId] || null);
   const presets = computed(() => plan.value?.presets || {});
   const cfg = computed(
-    () => plan.value?.config.presets || { enabled: false, scope: 24, reapply_same: false },
+    () =>
+      plan.value?.config.presets || {
+        enabled: false,
+        scope: 24,
+        reapply_same: false,
+        fade_enabled: false,
+        fade_ms: 400,
+        fade_sections: ['eq'],
+      },
   );
   const busy = computed(() => !!store.busy[listId.value ?? listId]);
   const utility = computed(
@@ -22,6 +30,12 @@ export function usePresetState(listId) {
   const canCapture = computed(
     () => !!utility.value?.connected && !busy.value && !presets.value.pending,
   );
+  // Fading presets needs Link protocol >= 11 (it carries the fade config and ramps on the console). An
+  // older Link ignores the settings and snaps, so the controls are shown but disabled until updated.
+  const fadeSupported = computed(() => {
+    const protocol = utility.value?.capabilities?.protocol;
+    return typeof protocol === 'number' && protocol >= 11;
+  });
   const common = computed(() => presets.value.common || null);
   const stored = computed(() => presets.value.people || {});
   const mics = computed(() => (plan.value?.channels || []).filter((c) => c.applicable));
@@ -65,6 +79,7 @@ export function usePresetState(listId) {
     busy,
     utility,
     canCapture,
+    fadeSupported,
     common,
     stored,
     mics,

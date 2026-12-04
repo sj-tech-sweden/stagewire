@@ -1985,6 +1985,9 @@ async def test_presets_are_off_by_default(client, sent):
         "reapply_same": False,
         "common_channel_ids": None,  # the common baseline covers every mic until selected
         "learn": False,  # learning from the show is opt-in
+        "fade_enabled": False,
+        "fade_ms": 400,
+        "fade_sections": ["eq"],
     }
 
 
@@ -2614,6 +2617,9 @@ async def test_saving_the_connection_form_never_resets_the_person_presets_settin
         "reapply_same": True,
         "learn": True,
         "common_channel_ids": selection,
+        "fade_enabled": False,
+        "fade_ms": 400,
+        "fade_sections": ["eq"],
     }
     await _configure(client, job_id, list_id, utility["id"], presets=custom)
     stored = (await client.get(_plan(job_id, list_id))).json()["config"]["presets"]

@@ -49,7 +49,11 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #    real rundown list (older Links return a bare 404 error, leaving the picker empty).
 # 10: stereo linking: `stereo_role` / `stereo_partner` in the channel snapshot, and Link links /
 #     unlinks pairs (and can copy EQ / dynamics) when its sync_stereo setting is on.
-LATEST_LINK_PROTOCOL = 10
+# 11: person presets fade between two presets ramping the chosen sections over a duration, instead
+#     of snapping every parameter at once. The `ontime.presets` payload now carries `fade_enabled`,
+#     `fade_ms` and `fade_sections`; an older Link ignores them and snaps, so the UI only shows the
+#     fade controls from this protocol on.
+LATEST_LINK_PROTOCOL = 11
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7
