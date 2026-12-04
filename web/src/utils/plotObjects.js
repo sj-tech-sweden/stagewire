@@ -6,6 +6,8 @@ export const OBJECT_TYPES = [
   { type: 'instrument', labelKey: 'stagePlot.types.instrument', icon: 'music_note', color: '#26A69A', w: 90, h: 60 },
   { type: 'table', label: 'Table', labelKey: 'workspace.objectTable', icon: 'table_restaurant', color: '#8D6E63', w: 160, h: 80 },
   { type: 'chair', label: 'Chair', labelKey: 'workspace.objectChair', icon: 'chair', color: '#A1887F', w: 45, h: 45 },
+  // 180 x 40 cm: a seating-row bench; resize it per row in the inspector
+  { type: 'bench', label: 'Bench', labelKey: 'workspace.objectBench', icon: 'event_seat', color: '#6D4C41', w: 180, h: 40 },
   { type: 'riser', labelKey: 'stagePlot.types.riser', icon: 'layers', color: '#607D8B', w: 180, h: 90 },
   { type: 'dais', labelKey: 'stagePlot.types.dais', icon: 'crop_16_9', color: '#78909C', w: 220, h: 120 },
   { type: 'screen', labelKey: 'stagePlot.types.screen', icon: 'tv', color: '#78909C', w: 200, h: 20 },

@@ -51,6 +51,9 @@ class ProductionJob(Base):
     audience_polygon: Mapped[list] = mapped_column(JSON, default=list)
     venue_footprint_polygon: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     venue_stage_polygon: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    # Snapshot of the venue's stage deck height and stairs (see Venue.stage_stairs).
+    venue_stage_deck_height_cm: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    venue_stage_stairs: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     cable_plan: Mapped[dict] = mapped_column(JSON, default=dict)
     # Per-job NetBox integration toggle. The global integration must also be
     # enabled; this lets individual jobs opt out (or in) of device mirroring and

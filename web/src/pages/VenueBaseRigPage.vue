@@ -304,6 +304,14 @@
             :label="t('stagePlot.audienceDraw')"
             @click="startAudience"
           />
+          <q-btn
+            dense
+            no-caps
+            icon="pin_drop"
+            :label="t('stagePlot.audienceEditPoints')"
+            data-testid="audience-edit-points"
+            @click="audiencePointsOpen = true"
+          />
           <template v-if="audienceDrawing">
             <q-btn
               dense
@@ -334,6 +342,12 @@
           />
         </div>
 
+        <PolygonPointsDialog
+          v-model="audiencePointsOpen"
+          :title="t('stagePlot.audienceEditPoints')"
+          :polygon="venue?.audience_polygon || []"
+          @save="saveAudience"
+        />
         <WorkspaceCanvas
           :frame="frame"
           :devices="graph.devices"
@@ -400,6 +414,26 @@
             />
             <div class="text-caption q-mt-sm text-grey-7">
               {{ graph.selectedDevice.domain }} / {{ graph.selectedDevice.kind || '—' }}
+            </div>
+            <div class="row q-gutter-xs q-mt-sm">
+              <q-input
+                dense
+                type="number"
+                class="col"
+                :label="t('workspace.positionX')"
+                :model-value="graph.selectedDevice.canvas_x_cm"
+                data-testid="device-pos-x"
+                @change="(v) => moveSelected('canvas_x_cm', v)"
+              />
+              <q-input
+                dense
+                type="number"
+                class="col"
+                :label="t('workspace.positionY')"
+                :model-value="graph.selectedDevice.canvas_y_cm"
+                data-testid="device-pos-y"
+                @change="(v) => moveSelected('canvas_y_cm', v)"
+              />
             </div>
             <div class="row q-gutter-xs q-mt-sm">
               <q-input
@@ -750,6 +784,7 @@ import { useNetboxStore } from '@/stores/netbox';
 import { useVenueSocket } from '@/composables/useVenueSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
+import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ChannelListEditor from '@/components/ChannelListEditor.vue';
 import MultiDomainPatchDrawer from '@/components/MultiDomainPatchDrawer.vue';
 import RiggingEditor from '@/components/RiggingEditor.vue';
@@ -1204,6 +1239,12 @@ function fitCanvas() {
 
 // Per-device dimensions can be overridden precisely (e.g. an unusual box) without losing the
 // catalog colour/type carried in the rest of the attributes object.
+// Typed-in position (stage-relative cm), the same fields a drag writes.
+function moveSelected(key, value) {
+  if (!graph.selectedDeviceId || value === '' || !Number.isFinite(Number(value))) return;
+  graph.updateDevice(venueId.value, graph.selectedDeviceId, { [key]: Math.round(Number(value)) });
+}
+
 function updateDeviceSize(key, value) {
   if (!graph.selectedDeviceId) return;
   graph.updateDevice(venueId.value, graph.selectedDeviceId, {
@@ -1286,6 +1327,8 @@ function onConnect({ srcId, dstId }) {
 }
 
 // --- Audience area ---------------------------------------------------------------------------
+// typed-in corner coordinates (see PolygonPointsDialog)
+const audiencePointsOpen = ref(false);
 function startAudience() {
   audienceDrawing.value = true;
   connectMode.value = false;

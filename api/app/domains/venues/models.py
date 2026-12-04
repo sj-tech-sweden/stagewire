@@ -31,6 +31,12 @@ class Venue(Base):
     audience_polygon: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     footprint_polygon: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     stage_polygon: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    # Stage deck height above the floor, and the staircases up to it. A stair is a footprint
+    # rectangle on the floor placed anywhere (stage-relative cm, see audio.schemas.StageStair), so
+    # it need not span a whole side of the stage. The plot shows the stage outline (usable on-stage
+    # area) and the stairs' footprints (floor they take) separately.
+    stage_deck_height_cm: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    stage_stairs: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     # Cable raceways and routing settings for the venue's Standard Base Rig, stored the same way as
     # a job's cable_plan (a `cableways` array plus routing `settings`). Jobs clone the venue's
     # cableways as a starting point and add their own runs on top, so the venue defines the fixed

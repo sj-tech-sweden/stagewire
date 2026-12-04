@@ -289,6 +289,50 @@ async def test_venue_custom_polygons(auth_headers):
         assert assigned.json()["venue_stage_shape"] == "custom_polygon"
 
 
+async def test_venue_stage_stairs_snapshot_onto_job(auth_headers):
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # A stair need not span a side: this one is 120 cm wide, off-centre on a wider stage.
+        stair = {"id": "s1", "x": 150, "y": 400, "w": 120, "h": 90, "steps": 3, "dir": "front"}
+        created = await client.post(
+            f"{BASE}/venues",
+            json={**VENUE, "stage_deck_height_cm": 80, "stage_stairs": [stair]},
+            headers=auth_headers,
+        )
+        assert created.status_code == 201, created.text
+        body = created.json()
+        assert body["stage_deck_height_cm"] == 80
+        assert body["stage_stairs"] == [stair]
+
+        # Defaults: no stairs.
+        plain = (await client.post(f"{BASE}/venues", json=VENUE, headers=auth_headers)).json()
+        assert plain["stage_stairs"] == []
+
+        bad = await client.patch(
+            f"{BASE}/venues/{body['id']}",
+            json={"stage_stairs": [{**stair, "dir": "diagonal"}]},
+            headers=auth_headers,
+        )
+        assert bad.status_code == 422
+        zero = await client.patch(
+            f"{BASE}/venues/{body['id']}",
+            json={"stage_stairs": [{**stair, "w": 0}]},
+            headers=auth_headers,
+        )
+        assert zero.status_code == 422
+
+        job = (
+            await client.post(f"{BASE}/jobs", json={"title": "Stairs Job"}, headers=auth_headers)
+        ).json()
+        assigned = await client.put(
+            f"{BASE}/jobs/{job['id']}/venue", json={"venue_id": body["id"]}, headers=auth_headers
+        )
+        assert assigned.status_code == 200, assigned.text
+        snap = assigned.json()
+        assert snap["venue_stage_deck_height_cm"] == 80
+        assert snap["venue_stage_stairs"] == [stair]
+
+
 async def test_base_rig_is_cloned_on_assign(auth_headers):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:

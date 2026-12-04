@@ -21,6 +21,9 @@ SNAPSHOT_FIELDS = (
 SNAPSHOT_SHAPE_MAP = {
     "footprint_shape": "venue_footprint_shape",
     "stage_shape": "venue_stage_shape",
+    # The job column carries a venue_ prefix, so this cannot sit in SNAPSHOT_FIELDS (which copies
+    # under the same name).
+    "stage_deck_height_cm": "venue_stage_deck_height_cm",
 }
 
 # Custom-polygon outlines (footprint in venue cm, stage in stage-relative cm) copied
@@ -28,6 +31,7 @@ SNAPSHOT_SHAPE_MAP = {
 SNAPSHOT_POLYGON_MAP = {
     "footprint_polygon": "venue_footprint_polygon",
     "stage_polygon": "venue_stage_polygon",
+    "stage_stairs": "venue_stage_stairs",
 }
 
 

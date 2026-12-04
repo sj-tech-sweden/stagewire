@@ -217,3 +217,82 @@ test('venue channel list reuses the editor and imports a Wireless Workbench file
   );
   expect(channel?.attributes?.wireless_frequency_mhz).toBe(559.825);
 });
+
+test('audience corners can be typed in as coordinates and persist', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: {
+      name: `E2E Audience Points ${Date.now()}`,
+      venue_width_cm: 1000,
+      venue_height_cm: 800,
+      audience_polygon: [[100, 100], [500, 100], [500, 400]],
+    },
+  });
+  const venue = await venueRes.json();
+
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByTestId('audience-edit-points').click();
+  const rows = page.getByTestId('polygon-point-row');
+  await expect(rows).toHaveCount(3);
+  // a fourth corner, then move it to a measured spot
+  await page.getByTestId('polygon-add-point').click();
+  await expect(rows).toHaveCount(4);
+  await rows.nth(3).locator('input').nth(0).fill('100');
+  await rows.nth(3).locator('input').nth(1).fill('400');
+  await page.getByTestId('polygon-save').click();
+
+  await expect
+    .poll(async () => {
+      const res = await request.get(`${API_BASE}/api/v1/venues/${venue.id}`, { headers });
+      return (await res.json()).audience_polygon;
+    })
+    .toEqual([[100, 100], [500, 100], [500, 400], [100, 400]]);
+});
+
+test('the canvas has rulers, a measure tool and distance guides', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Measure ${Date.now()}`, venue_width_cm: 1000, venue_height_cm: 800 },
+  });
+  const venue = await venueRes.json();
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await expect(page.getByTestId('tool-rulers')).toBeVisible();
+  await expect(page.getByTestId('tool-measure')).toBeVisible();
+  await expect(page.getByTestId('tool-distances')).toBeVisible();
+});
+
+test('measuring helpers: shortest link, neighbour gaps, ticks and stair treads', async ({ page }) => {
+  await login(page);
+  const out = await page.evaluate(async () => {
+    const m = await import('/src/utils/plotMeasure.js');
+    const f = await import('/src/utils/plotFrame.js');
+    const a = { x: 0, y: 0, w: 100, h: 50 };
+    const b = { x: 300, y: 10, w: 100, h: 50 };
+    const link = m.shortestLink(a, b);
+    // a bench between the stage's left edge and another item, on the same row
+    const gaps = m.neighbourGaps(
+      { x: 100, y: 100, w: 180, h: 40 },
+      [{ x: 400, y: 90, w: 50, h: 60 }],
+      { x: 0, y: 0, w: 1000, h: 600 },
+    );
+    const bySide = Object.fromEntries(gaps.map((g) => [g.side, g.cm]));
+    const treads = f.stairTreads({ x: 0, y: 0, w: 100, h: 90, steps: 3, dir: 'front' });
+    return {
+      linkCm: link.cm,
+      bySide,
+      tick: [m.tickStep(0.1), m.tickStep(2)],
+      fmt: [m.formatLength(85), m.formatLength(125)],
+      treadYs: treads.map((t) => t.y),
+    };
+  });
+  expect(out.linkCm).toBe(200);
+  // left: stage edge 100 away; right: the other item 120 away; up/down: stage edges
+  expect(out.bySide).toMatchObject({ left: 100, right: 120, up: 100, down: 460 });
+  expect(out.tick).toEqual([500, 50]);
+  expect(out.fmt).toEqual(['85 cm', '1.25 m']);
+  expect(out.treadYs).toEqual([0, 30, 60]);
+});

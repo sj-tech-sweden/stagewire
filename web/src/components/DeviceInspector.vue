@@ -253,6 +253,31 @@
         data-testid="inspector-inlet"
         @update:model-value="(v) => save({ attributes: { power_inlet: v } })"
       />
+      <div
+        v-if="device.canvas_x_cm != null && device.canvas_y_cm != null"
+        class="row q-col-gutter-sm q-mb-sm"
+      >
+        <q-input
+          :model-value="device.canvas_x_cm"
+          class="col-6"
+          dense
+          outlined
+          type="number"
+          :label="t('workspace.positionX')"
+          data-testid="inspector-pos-x"
+          @change="(v) => v !== '' && save({ canvas_x_cm: Math.round(Number(v)) })"
+        />
+        <q-input
+          :model-value="device.canvas_y_cm"
+          class="col-6"
+          dense
+          outlined
+          type="number"
+          :label="t('workspace.positionY')"
+          data-testid="inspector-pos-y"
+          @change="(v) => v !== '' && save({ canvas_y_cm: Math.round(Number(v)) })"
+        />
+      </div>
       <div class="row q-col-gutter-sm q-mb-sm">
         <q-input
           :model-value="device.attributes?.width_cm"

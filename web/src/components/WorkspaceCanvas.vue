@@ -28,7 +28,21 @@
             v-if="footprintLine"
             :config="footprintLine"
           />
-          <v-rect :config="stageConfig" />
+          <!-- a drawn stage outline replaces the rectangle; painting both showed two stages -->
+          <v-rect
+            v-if="!stageLine"
+            :config="stageConfig"
+          />
+          <v-rect
+            v-for="(tread, i) in treadRects"
+            :key="`tread-${i}`"
+            :config="tread"
+          />
+          <v-text
+            v-for="label in treadLabels"
+            :key="`stair-label-${label.id}`"
+            :config="label"
+          />
           <v-line
             v-if="stageLine"
             :config="stageLine"
@@ -104,10 +118,10 @@
             x: (device.canvas_x_cm + origin.x) * zoom,
             y: (device.canvas_y_cm + origin.y) * zoom,
             rotation: device.canvas_rotation || 0,
-            draggable: !props.readonly && !connectMode && !panning,
+            draggable: !props.readonly && !connectMode && !panning && !measureMode,
           }"
-          @click="emit('select', device.id)"
-          @tap="emit('select', device.id)"
+          @click="onDeviceClick(device)"
+          @tap="onDeviceClick(device)"
           @dragend="(e) => onDrop(device, e)"
           @mousedown="startLink(device)"
           @touchstart="startLink(device)"
@@ -137,16 +151,105 @@
             }"
           />
         </v-group>
+        <template v-if="frame">
+          <!-- distances from the selected item to the stage edges and its neighbours -->
+          <template
+            v-for="(gap, i) in gapMarks"
+            :key="`gap-${i}`"
+          >
+            <v-line :config="gap.line" />
+            <v-text :config="gap.label" />
+          </template>
+          <!-- the measure tool: the shortest line between the two things picked -->
+          <template v-if="measureShape">
+            <v-line :config="measureShape.line" />
+            <v-circle
+              v-for="(dot, i) in measureShape.dots"
+              :key="`dot-${i}`"
+              :config="dot"
+            />
+            <v-text
+              v-if="measureShape.label"
+              :config="measureShape.label"
+            />
+          </template>
+          <!-- rulers along the top and left edge; 0 is the venue corner, green marks the stage -->
+          <template v-if="showRulers">
+            <v-rect :config="rulerBands.top" />
+            <v-rect :config="rulerBands.left" />
+            <v-line
+              v-for="tick in rulerTicks.lines"
+              :key="tick.id"
+              :config="tick.config"
+            />
+            <v-text
+              v-for="tick in rulerTicks.labels"
+              :key="tick.id"
+              :config="tick.config"
+            />
+          </template>
+        </template>
       </v-layer>
     </v-stage>
+    <div
+      class="canvas-tools"
+      data-testid="canvas-tools"
+    >
+      <q-btn
+        dense
+        round
+        size="sm"
+        icon="straighten"
+        :color="showRulers ? 'primary' : 'grey-8'"
+        :aria-label="t('workspace.toolRulers')"
+        data-testid="tool-rulers"
+        @click="showRulers = !showRulers"
+      >
+        <q-tooltip>{{ t('workspace.toolRulers') }}</q-tooltip>
+      </q-btn>
+      <q-btn
+        dense
+        round
+        size="sm"
+        icon="square_foot"
+        :color="measureMode ? 'primary' : 'grey-8'"
+        :aria-label="t('workspace.toolMeasure')"
+        data-testid="tool-measure"
+        @click="toggleMeasure"
+      >
+        <q-tooltip>{{ t('workspace.toolMeasureHint') }}</q-tooltip>
+      </q-btn>
+      <q-btn
+        dense
+        round
+        size="sm"
+        icon="social_distance"
+        :color="showDistances ? 'primary' : 'grey-8'"
+        :aria-label="t('workspace.toolDistances')"
+        data-testid="tool-distances"
+        @click="showDistances = !showDistances"
+      >
+        <q-tooltip>{{ t('workspace.toolDistancesHint') }}</q-tooltip>
+      </q-btn>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
+import { useI18n } from 'vue-i18n';
+import { stairTreads } from '@/utils/plotFrame';
 import { objectColor } from '@/utils/plotObjects';
-import { SIGNAL_COLOR, boxFor, centerOf, isPlotElement, needsBookingRequest } from '@/utils/workspace';
+import {
+  DEVICE_BOX_CM,
+  SIGNAL_COLOR,
+  boxFor,
+  centerOf,
+  isPlotElement,
+  needsBookingRequest,
+} from '@/utils/workspace';
+import { deviceRectCm, formatLength, neighbourGaps, shortestLink, tickStep } from '@/utils/plotMeasure';
 
 // ``frame`` (see utils/plotFrame.js) is the venue/stage the gear sits in. Without it the canvas is
 // a plain board. Gear coordinates are stage-relative, so everything is drawn at (origin + x) and
@@ -187,6 +290,7 @@ const props = defineProps({
 const emit = defineEmits(['select', 'move', 'connect', 'pan', 'move-outlet', 'select-outlet', 'draw-point', 'audience-point', 'reroute-point']);
 
 const $q = useQuasar();
+const { t } = useI18n({ useScope: 'global' });
 const host = ref(null);
 const stageRef = ref(null);
 const link = reactive({ from: null, points: [0, 0, 0, 0] });
@@ -259,6 +363,36 @@ const stageConfig = computed(() => ({
   strokeWidth: 2,
   listening: false,
 }));
+// Stairs, drawn on the floor wherever they were placed. Each tread is a little darker than the one
+// above it so the descent reads at a glance in 2D; the label gives step count and deck height.
+const treadRects = computed(() =>
+  (props.frame?.stairs || []).flatMap((stair) =>
+    stairTreads(stair).map((tr, i) => ({
+      x: (tr.x + origin.value.x) * props.zoom,
+      y: (tr.y + origin.value.y) * props.zoom,
+      width: tr.w * props.zoom,
+      height: tr.h * props.zoom,
+      fill: $q.dark.isActive
+        ? `rgba(144, 164, 174, ${0.18 + (i / stair.steps) * 0.3})`
+        : `rgba(96, 125, 139, ${0.15 + (i / stair.steps) * 0.3})`,
+      stroke: '#546e7a',
+      strokeWidth: 1,
+      listening: false,
+    })),
+  ),
+);
+const treadLabels = computed(() =>
+  (props.frame?.stairs || []).map((stair) => ({
+    id: stair.id,
+    x: (stair.x + origin.value.x) * props.zoom + 3,
+    y: (stair.y + origin.value.y) * props.zoom + 3,
+    width: Math.max(10, stair.w * props.zoom - 6),
+    text: t('workspace.stairLabel', { n: stair.steps, h: props.frame.deckHeight }),
+    fontSize: 11,
+    fill: $q.dark.isActive ? '#cfd8dc' : '#263238',
+    listening: false,
+  })),
+);
 // A drawn footprint replaces the rectangular venue outline with the polygon the user traced.
 const footprintLine = computed(() => {
   const poly = props.frame?.footprintPolygon;
@@ -340,7 +474,141 @@ const draftLine = computed(() =>
 );
 
 // While a cableway is being drawn a click on the map adds a point (stage-relative cm).
+// --- Measuring ---------------------------------------------------------------------------------
+// Rulers, the two-point measure tool and the distance guides are view aids kept inside the canvas,
+// so the job workspace, the base rig and the crew view all get them without wiring.
+const showRulers = ref(true);
+const showDistances = ref(false);
+const measureMode = ref(false);
+// the two picked things, each a rect {x, y, w, h} in stage-relative cm (a point has w = h = 0)
+const measureA = ref(null);
+const measureB = ref(null);
+
+const rectOf = (device) =>
+  isPlotElement(device)
+    ? deviceRectCm(device, 1, { w: 60, h: 60 })
+    : deviceRectCm(device, props.deviceScale, DEVICE_BOX_CM);
+
+function toggleMeasure() {
+  measureMode.value = !measureMode.value;
+  measureA.value = null;
+  measureB.value = null;
+}
+// The first pick starts a measurement, the second completes it, a third starts over.
+function pickMeasure(rect) {
+  if (!measureA.value || measureB.value) {
+    measureA.value = rect;
+    measureB.value = null;
+  } else {
+    measureB.value = rect;
+  }
+}
+function onDeviceClick(device) {
+  if (measureMode.value) {
+    pickMeasure(rectOf(device));
+    return;
+  }
+  emit('select', device.id);
+}
+
+const px = (cm) => ({ x: (cm[0] + origin.value.x) * props.zoom, y: (cm[1] + origin.value.y) * props.zoom });
+const guideLabel = (at, text, color) => ({
+  x: at.x + 4,
+  y: at.y + 2,
+  text,
+  fontSize: 11,
+  fontStyle: 'bold',
+  fill: color,
+  listening: false,
+});
+
+const measureShape = computed(() => {
+  const a = measureA.value;
+  if (!a) return null;
+  const b = measureB.value;
+  const dot = (p) => ({ x: p.x, y: p.y, radius: 4, fill: '#FFB300', listening: false });
+  if (!b) return { line: { points: [], listening: false }, dots: [dot(px([a.x + a.w / 2, a.y + a.h / 2]))], label: null };
+  const link = shortestLink(a, b);
+  const from = px(link.from);
+  const to = px(link.to);
+  return {
+    line: { points: [from.x, from.y, to.x, to.y], stroke: '#FFB300', strokeWidth: 2, dash: [6, 4], listening: false },
+    dots: [dot(from), dot(to)],
+    label: guideLabel(
+      { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
+      `${formatLength(link.cm)} (${t('workspace.centreToCentre')} ${formatLength(link.centre)})`,
+      '#FFB300',
+    ),
+  };
+});
+
+// The gaps to the stage edges and to the nearest item in each direction, for the selected item.
+const gapMarks = computed(() => {
+  if (!showDistances.value || !props.frame || !props.selectedId) return [];
+  const sel = props.devices.find((d) => d.id === props.selectedId);
+  if (!sel || sel.canvas_x_cm == null || sel.canvas_y_cm == null) return [];
+  const others = props.devices
+    .filter((d) => d.id !== sel.id && d.canvas_x_cm != null && d.canvas_y_cm != null)
+    .map(rectOf);
+  const stage = { x: 0, y: 0, w: props.frame.stageW, h: props.frame.stageH };
+  return neighbourGaps(rectOf(sel), others, stage)
+    .filter((g) => g.cm > 0.5)
+    .map((g) => {
+      const from = px(g.from);
+      const to = px(g.to);
+      return {
+        line: { points: [from.x, from.y, to.x, to.y], stroke: '#26C6DA', strokeWidth: 1.5, dash: [4, 3], listening: false },
+        label: guideLabel({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, formatLength(g.cm), '#26C6DA'),
+      };
+    });
+});
+
+// Rulers: a thin band with a tick and a label every `step` cm along the top and left edge. Labels
+// are in the venue's own coordinates (0 at its top-left corner), the same ones audience points use;
+// the green tick marks where the stage's 0 sits, which is the origin gear positions count from.
+const RULER_PX = 14;
+const rulerBands = computed(() => {
+  const dark = $q.dark.isActive;
+  const fill = dark ? 'rgba(12, 17, 20, 0.82)' : 'rgba(245, 245, 245, 0.88)';
+  return {
+    top: { x: 0, y: 0, width: (props.frame?.width || 0) * props.zoom, height: RULER_PX, fill, listening: false },
+    left: { x: 0, y: 0, width: RULER_PX, height: (props.frame?.height || 0) * props.zoom, fill, listening: false },
+  };
+});
+const rulerTicks = computed(() => {
+  const lines = [];
+  const labels = [];
+  if (!props.frame) return { lines, labels };
+  const step = tickStep(props.zoom);
+  const ink = $q.dark.isActive ? '#90a4ae' : '#546e7a';
+  const text = (v) => (step >= 100 ? `${v / 100}m` : `${v}`);
+  const mark = (id, points, color = ink) =>
+    lines.push({ id, config: { points, stroke: color, strokeWidth: 1, listening: false } });
+  for (let v = 0; v <= props.frame.width; v += step) {
+    const x = v * props.zoom;
+    mark(`tx${v}`, [x, 0, x, RULER_PX - 3]);
+    labels.push({ id: `lx${v}`, config: { x: x + 2, y: 1, text: text(v), fontSize: 9, fill: ink, listening: false } });
+  }
+  for (let v = step; v <= props.frame.height; v += step) {
+    const y = v * props.zoom;
+    mark(`ty${v}`, [0, y, RULER_PX - 3, y]);
+    labels.push({ id: `ly${v}`, config: { x: 1, y: y + 1, text: text(v), fontSize: 9, fill: ink, listening: false } });
+  }
+  const sx = props.frame.stageX * props.zoom;
+  const sy = props.frame.stageY * props.zoom;
+  mark('sx', [sx, 0, sx, RULER_PX], '#35A853');
+  mark('sy', [0, sy, RULER_PX, sy], '#35A853');
+  return { lines, labels };
+});
+
 function onStageClick(event) {
+  if (measureMode.value) {
+    // any empty spot is measurable too (an edge of the stage, a wall); gear picks go via onDeviceClick
+    if (event.target !== stageRef.value?.getStage()) return;
+    const pos = stageRef.value.getStage().getRelativePointerPosition();
+    pickMeasure({ x: pos.x / props.zoom - origin.value.x, y: pos.y / props.zoom - origin.value.y, w: 0, h: 0 });
+    return;
+  }
   const drawingAny = props.drawing || props.audienceDrawing || props.rerouting;
   if (!drawingAny || event.target !== stageRef.value?.getStage()) return;
   const pos = stageRef.value.getStage().getRelativePointerPosition();
@@ -467,10 +735,19 @@ onBeforeUnmount(() => observer?.disconnect());
 
 <style scoped>
 .canvas-host {
+  position: relative;
   width: 100%;
   overflow: hidden;
   border-radius: 4px;
   touch-action: none;
+}
+.canvas-tools {
+  position: absolute;
+  top: 18px;
+  right: 6px;
+  z-index: 2;
+  display: flex;
+  gap: 4px;
 }
 .hand-cursor :deep(canvas) {
   cursor: grab;

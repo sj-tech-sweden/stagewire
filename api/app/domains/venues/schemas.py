@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.domains.audio.polygon import check_polygon
+from app.domains.audio.schemas import StageStair
 from app.domains.graph.schemas import Domain, Port, Signal
 
 FootprintShape = Literal["rectangular", "arena_circular", "amphitheater", "custom_polygon"]
@@ -28,6 +29,8 @@ class VenueBase(BaseModel):
     # stage-relative cm for the stage) when the matching *_shape is "custom_polygon".
     footprint_polygon: list[list[float]] = Field(default_factory=list)
     stage_polygon: list[list[float]] = Field(default_factory=list)
+    stage_deck_height_cm: float = Field(0.0, ge=0)
+    stage_stairs: list[StageStair] = Field(default_factory=list, max_length=20)
     # Cable raceways and routing settings for the venue's Standard Base Rig, mirroring a job's
     # cable_plan (a `cableways` array plus routing `settings`). Jobs start from these cableways and
     # add their own runs, so the venue owns the fixed infrastructure (trays, conduits).
@@ -63,6 +66,8 @@ class VenueUpdate(BaseModel):
     audience_polygon: list[list[float]] | None = None
     footprint_polygon: list[list[float]] | None = None
     stage_polygon: list[list[float]] | None = None
+    stage_deck_height_cm: float | None = Field(None, ge=0)
+    stage_stairs: list[StageStair] | None = Field(None, max_length=20)
     # Cable raceways + routing settings for the venue's Standard Base Rig. Mirrors the job's
     # `cable_plan`. An explicit `null` resets to the empty plan ({}) rather than writing NULL,
     # because the column is NOT NULL.
