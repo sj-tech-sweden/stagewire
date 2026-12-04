@@ -1376,13 +1376,13 @@ test('bus sends live in the Buses tab; the bus tap point resets its channels, on
   // the bus-wide tap point resets every channel on it ...
   await sends.nth(0).getByTestId('console-send-tap-all').click();
   await page.getByRole('option', { name: 'Pre-EQ' }).click();
-  await expect(sends.nth(0).getByTestId('console-send-tap').first()).toContainText('Pre-EQ');
-  await expect(sends.nth(0).getByTestId('console-send-tap').nth(1)).toContainText('Pre-EQ');
+  await expect(sends.nth(0).getByTestId('console-send-tap').first()).toHaveValue('Pre-EQ');
+  await expect(sends.nth(0).getByTestId('console-send-tap').nth(1)).toHaveValue('Pre-EQ');
   // ... and one channel can then differ
   await sends.nth(0).getByTestId('console-send-tap').nth(1).click();
   await page.getByRole('option', { name: 'Post-EQ' }).click();
-  await expect(sends.nth(0).getByTestId('console-send-tap').nth(1)).toContainText('Post-EQ');
-  await expect(sends.nth(0).getByTestId('console-send-tap').first()).toContainText('Pre-EQ');
+  await expect(sends.nth(0).getByTestId('console-send-tap').nth(1)).toHaveValue('Post-EQ');
+  await expect(sends.nth(0).getByTestId('console-send-tap').first()).toHaveValue('Pre-EQ');
 
   // the matrix is fed by the aux bus
   await sends.nth(1).click();
