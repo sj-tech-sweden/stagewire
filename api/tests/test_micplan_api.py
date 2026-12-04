@@ -133,6 +133,23 @@ async def _ingest(utility_id, job_id, list_id, events=SHOW, **kw):
         )
 
 
+def _settle(ws):
+    """Return once the server has finished everything sent on ``ws`` so far.
+
+    The tests below run the app on TestClient's own loop and thread, poll the result over REST and
+    then leave the ``with`` block. The socket handler keeps working after the row they poll for is
+    committed (publishing, building Link's tables), so leaving at once can tear the loop down while
+    it is mid-way and leave its long-lived DB session open, which then blocks the NEXT test's
+    commit ("database is locked" in CI). The handler takes messages one at a time, so the reply to
+    a hello proves everything before it is done.
+    """
+    ws.send_json({"type": "sync.hello", "payload": {"capabilities": {"ontime": True}}})
+    for _ in range(50):
+        if ws.receive_json()["type"] == "sync.ready":
+            return
+    raise AssertionError("the utility socket never answered the hello")
+
+
 def _plan(job_id, list_id):
     return f"{BASE}/jobs/{job_id}/mic-plan/{list_id}"
 
@@ -315,6 +332,79 @@ async def test_ignored_names_take_no_mic(client):
     await _ingest(utility["id"], job_id, list_id, events=[_event("s1", "One", solist="Anna, Bo")])
     proposal = (await client.get(_plan(job_id, list_id))).json()["proposal"]
     assert [a["person"] for a in proposal["assignments"]] == ["Anna"]
+
+
+# --- mic preferences -----------------------------------------------------------------------
+
+
+async def test_mic_preferences_are_stored_cleaned_and_kept_when_a_save_omits_them(client):
+    job_id, list_id, ids, utility = await _setup(client, mics=3, tick=3)
+    state = await _configure(
+        client,
+        job_id,
+        list_id,
+        utility["id"],
+        mic_preferences={
+            ids[0]: {"person_key": "  Dan ", "priority": 3},  # name stored as a key
+            ids[1]: {"person_key": None, "priority": 0},  # says nothing: dropped
+            ids[2]: {"person_key": None, "priority": 4},  # a general rank
+            "not-a-channel": {"person_key": "x", "priority": 2},  # forgotten
+        },
+    )
+    expected = {
+        ids[0]: {"person_key": "dan", "priority": 3},
+        ids[2]: {"person_key": None, "priority": 4},
+    }
+    assert state["config"]["mic_preferences"] == expected
+
+    # the connection form and the live-names switch do not send the map: it must survive them
+    state = await _configure(client, job_id, list_id, utility["id"], ignored=["Zed"])
+    assert state["config"]["mic_preferences"] == expected
+    # sending an empty map clears them
+    state = await _configure(client, job_id, list_id, utility["id"], mic_preferences={})
+    assert state["config"]["mic_preferences"] == {}
+
+
+async def test_a_priority_out_of_range_is_rejected(client):
+    job_id, list_id, ids, utility = await _setup(client)
+    res = await client.put(
+        f"{BASE}/jobs/{job_id}/mic-plan/{list_id}/config",
+        json={
+            "utility_id": utility["id"],
+            "solist_field": "Solist",
+            "write_field": "Ljud",
+            "roles": [],
+            "ignored": [],
+            "mic_preferences": {ids[0]: {"person_key": "dan", "priority": 9}},
+        },
+    )
+    assert res.status_code == 422
+
+
+async def test_a_mic_preference_steers_the_suggestion(client):
+    job_id, list_id, ids, utility = await _setup(client, mics=3, tick=3)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    before = {
+        a["person"]: a["channel_id"]
+        for a in (await _proposal(client, job_id, list_id))["assignments"]
+    }
+    wanted = next(i for i in ids if i != before["Dan"])  # a mic Dan did not get by default
+
+    await _configure(
+        client,
+        job_id,
+        list_id,
+        utility["id"],
+        mic_preferences={wanted: {"person_key": "dan", "priority": 3}},
+    )
+    after = {
+        a["person"]: a["channel_id"]
+        for a in (await _proposal(client, job_id, list_id))["assignments"]
+    }
+    assert after["Dan"] == wanted
+    # a preference is only a preference: nobody who sings with Bo shares Bo's mic
+    assert after["Bo"] != after["Anna"] and after["Bo"] != after["Cia"]
 
 
 # --- accept / decline ----------------------------------------------------------------------
@@ -660,6 +750,7 @@ async def test_link_gets_its_watches_on_connect_and_reports_a_rundown_over_the_s
                 if state["proposal"]:
                     break
                 time.sleep(0.05)
+            _settle(ws)
     assert state["proposal"] is not None
     assert state["snapshot"]["song_count"] == 3
     # a rundown message must not have touched any channel
@@ -722,6 +813,7 @@ async def test_a_write_result_over_a_long_lived_socket_still_matches_an_accept_m
                 if state["last_write"]["status"] == "done":
                     break
                 time.sleep(0.05)
+            _settle(ws)
     assert state["last_write"]["status"] == "done"
 
 
@@ -763,6 +855,7 @@ async def test_a_rundown_over_a_long_lived_socket_uses_the_current_config(client
                 if [p["key"] for p in state["people"]] == ["eva"]:
                     break
                 time.sleep(0.05)
+            _settle(ws)
     assert [p["key"] for p in state["people"]] == ["eva"]
 
 

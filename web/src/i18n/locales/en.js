@@ -2804,6 +2804,18 @@ export default {
     noPeople: "No names found yet. Fetch the rundown first.",
     songsCount: "{n} songs",
     pin: "Own mic",
+    // Soft mic preferences (a person's mic, or the best mics): a nudge for the suggestion, never a rule.
+    pref: {
+      none: "No preference",
+      edit: "Mic preference",
+      person: "Give this mic to",
+      anyone: "Nobody in particular",
+      priority: "Priority",
+      hint: "Only a preference: the suggestion tries to follow it, but never at the cost of two people sharing a mic in the same song. With a person, they should get this mic if possible. Without, mics with a higher priority are used first.",
+      forPerson: "{person} · priority {priority}",
+      rank: "Priority {priority}",
+      clear: "Clear",
+    },
     toggleIgnore: "Hide or show this name",
     suggest: "Suggest mics",
     review: "Review suggestion",

@@ -58,7 +58,18 @@ Two channel attributes (plain JSON attributes, no schema change):
   pianists) is also written as a performer of that instrument's mic, whether or not they sing solo;
   they are not added to the `Ljud` block, which lists only who sings in the song.
 - Soft preferences, in order: a gap between different people on one mic, keep the previously
-  accepted mic, fewer mics. Past a node budget the result is "best found" (`exact: false`).
+  accepted mic, fewer mics, and the **mic preferences** below. Past a node budget the result is
+  "best found" (`exact: false`).
+- **Mic preferences** (config `mic_preferences`, mic channel id → `{person_key, priority}`, set from
+  the small control under each ticked mic tile). Two kinds: with a person, "this person should get
+  this mic if possible" (priority 1-5, a 0 counts as 1); without one, a rank, "this is one of the
+  best mics, use it first" (only the difference between mics matters, so ranking every mic the same
+  changes nothing). They are *costs*, never rules: they cannot make a plan infeasible, lend a
+  pinned mic, or put two co-singers on one mic. A priority-1 wish (cost 5) is not worth moving
+  someone off their accepted mic (20), a priority-5 wish (25) is. They are costs on purpose: the
+  search prunes on "cost so far >= best", which stays exact only while no step can lower the total.
+  Saving the connection form or the live-names switch leaves the stored map alone; only a save that
+  sends `mic_preferences` replaces it.
 - If the ticked mics are not enough the proposal reports `needed_mics`, assigns whom it can and
   **cannot be accepted**.
 

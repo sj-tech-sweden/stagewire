@@ -142,6 +142,12 @@ async def put_config(
             if payload.presets is not None
             else before["presets"]
         ),
+        # An omitted map keeps what is stored; a sent one replaces it (see the schema).
+        "mic_preferences": (
+            service.clean_mic_preferences(payload.mic_preferences, channel_ids)
+            if payload.mic_preferences is not None
+            else before["mic_preferences"]
+        ),
     }
     # The stored rundown was parsed with the old field names, so a change of those (or of the
     # utility / rundown) invalidates it: clear it and refetch rather than trust stale keys.

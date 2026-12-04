@@ -13,7 +13,7 @@ from app.domains.micplan.parsing import (
     resolve_field_key,
     split_names,
 )
-from app.domains.micplan.solver import Mic, solve
+from app.domains.micplan.solver import Mic, MicPref, solve
 
 CUSTOM_FIELDS = {
     "Ljud": {"type": "text", "label": "Ljud"},
@@ -577,3 +577,90 @@ def test_own_mics_are_left_out_of_the_change_lists_even_when_the_player_changes(
     cia = {"channel_number": 8, "name": "Cia", "persons": ["cia"]}
     taken = {**table, "s0": [*table["s0"], cia]}
     assert [c["to"] for c in song_changes(order, taken, labels, own)["s1"]] == ["Bo"]
+
+
+# --- mic preferences (docs/ontime-mic-plan.md): soft, never beat a hard rule ------------------
+
+
+def test_a_person_gets_the_mic_that_is_preferred_for_them():
+    songs = _songs(["anna"], ["bob"])
+    assert solve(songs, _mics(3)).assignments["bob"] == "m2"  # the default, for comparison
+    plan = solve(songs, _mics(3), mic_prefs={"m3": MicPref(person_key="bob", priority=3)})
+    assert plan.feasible and plan.assignments["bob"] == "m3"
+
+
+def test_a_person_named_on_two_mics_gets_the_stronger_wish():
+    songs = _songs(["anna"], ["bob"])
+    prefs = {"m1": MicPref(person_key="anna", priority=2), "m2": MicPref("anna", 4)}
+    assert solve(songs, _mics(2), mic_prefs=prefs).assignments["anna"] == "m2"
+
+
+def test_a_wish_gives_way_to_the_hard_rule_and_to_a_costlier_move():
+    """Anna and Bob sing together, so they cannot share. Bob is already on m1 (moving him costs
+    20); a priority-1 wish (5) is not worth that, so Anna takes the other mic."""
+    songs = _songs(["anna", "bob"])
+    plan = solve(
+        songs,
+        _mics(2),
+        previous={"bob": "m1"},
+        mic_prefs={"m1": MicPref(person_key="anna", priority=1)},
+    )
+    _no_one_shares(plan, songs)
+    assert (plan.assignments["bob"], plan.assignments["anna"]) == ("m1", "m2")
+
+
+def test_a_general_priority_makes_that_mic_the_one_to_use():
+    songs = _songs(["anna"], ["bob"])
+    assert solve(songs, _mics(2)).assignments["anna"] == "m1"  # default
+    plan = solve(songs, _mics(2), mic_prefs={"m2": MicPref(priority=4)})
+    # the best mic is used first, and (one mic, a gap song-to-song) the other singer takes m1
+    assert plan.assignments["anna"] == "m2"
+    assert plan.assignments["bob"] == "m1"
+
+
+def test_general_ranks_only_matter_relative_to_each_other():
+    songs = _songs(["anna"], ["bob"], ["cia"])
+    prefs = {"m1": MicPref(priority=1), "m2": MicPref(priority=5), "m3": MicPref(priority=3)}
+    plan = solve(songs, _mics(3), mic_prefs=prefs)
+    used = set(plan.assignments.values())
+    assert "m2" in used  # the best mic is always in use
+    # priorities set to the same value on every mic change nothing
+    same = {m.id: MicPref(priority=4) for m in _mics(3)}
+    assert solve(songs, _mics(3), mic_prefs=same).assignments == solve(songs, _mics(3)).assignments
+
+
+def test_a_weak_wish_does_not_move_someone_off_their_accepted_mic_but_a_strong_one_does():
+    songs = _songs(["anna"], ["anna"])
+    previous = {"anna": "m1"}
+    weak = {"m2": MicPref(person_key="anna", priority=1)}
+    strong = {"m2": MicPref(person_key="anna", priority=5)}
+    assert solve(songs, _mics(2), previous=previous, mic_prefs=weak).assignments["anna"] == "m1"
+    assert solve(songs, _mics(2), previous=previous, mic_prefs=strong).assignments["anna"] == "m2"
+
+
+def test_preferences_never_make_a_plan_infeasible_or_unlock_a_pinned_mic():
+    songs = _songs(["anna", "bob"], ["bob", "cia"])
+    prefs = {"m1": MicPref(person_key="anna", priority=5), "m9": MicPref(person_key="bob")}
+    plan = solve(songs, _mics(3), pins={"cia": "m1"}, mic_prefs=prefs)
+    _no_one_shares(plan, songs)
+    assert plan.feasible
+    # m1 is cia's own mic and stays exclusive, so anna's wish for it cannot be met; m9 is not a
+    # mic of this plan at all and is ignored
+    assert plan.assignments["anna"] != "m1" and "m9" not in plan.assignments.values()
+    # and with too few mics the answer is still "infeasible", not something that bends a rule
+    tight = solve(songs, _mics(1), mic_prefs={"m1": MicPref(person_key="anna", priority=5)})
+    assert not tight.feasible and tight.needed_mics == 2
+
+
+def test_the_search_stays_exact_with_preferences():
+    """Preferences are costs, so pruning on 'cost so far >= best' still finds the cheapest plan."""
+    songs = _songs(*[[f"p{i}", f"p{i + 1}"] for i in range(6)])
+    prefs = {
+        "m1": MicPref(person_key="p3", priority=4),
+        "m2": MicPref(priority=2),
+        "m3": MicPref(person_key="p0", priority=3),
+    }
+    plan = solve(songs, _mics(4), mic_prefs=prefs)
+    assert plan.exact and plan.feasible
+    _no_one_shares(plan, songs)
+    assert plan.assignments["p3"] == "m1" and plan.assignments["p0"] == "m3"

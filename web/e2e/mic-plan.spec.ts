@@ -1375,6 +1375,63 @@ test('the live-names switch saves only itself and keeps what is still being type
   }
 });
 
+test('a mic preference is saved with the plan, shown on the tile, and a co-editor sees it live', async ({
+  page,
+  browser,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId, channels, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  const stored = async () =>
+    (
+      await (
+        await request.get(`${API_BASE}/api/v1/jobs/${jobId}/mic-plan/${listId}`, { headers })
+      ).json()
+    ).config;
+  try {
+    const other = await (await browser.newContext()).newPage();
+    await login(other);
+    await openMicPlan(other, jobId);
+
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click();
+    await page.getByTestId('micplan-tick-2').click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+    await expect(page.getByTestId('micplan-pref-summary-1')).toHaveText('No preference');
+    // only a ticked mic is used by the plan, so only a ticked mic has a preference to set
+    await expect(page.getByTestId('micplan-pref-3')).toHaveCount(0);
+
+    // "Dan should get mic 1 if possible"
+    await page.getByTestId('micplan-pref-edit-1').click();
+    await page.getByTestId('micplan-pref-person-1').click();
+    await page.getByRole('option', { name: 'Dan' }).click();
+    await expect.poll(async () => (await stored()).mic_preferences).toEqual({
+      [channels[0]]: { person_key: 'dan', priority: 3 },
+    });
+    await expect(page.getByTestId('micplan-pref-summary-1')).toContainText('Dan');
+    await expect(other.getByTestId('micplan-pref-summary-1')).toContainText('Dan');
+
+    // Saving the connection form afterwards must not wipe it
+    await page.keyboard.press('Escape');
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-pref-summary-1')).toContainText('Dan');
+    expect(Object.keys((await stored()).mic_preferences)).toEqual([channels[0]]);
+
+    // and it can be cleared
+    await page.getByTestId('micplan-pref-edit-1').click();
+    await page.getByTestId('micplan-pref-clear-1').click();
+    await expect.poll(async () => (await stored()).mic_preferences).toEqual({});
+    await expect(page.getByTestId('micplan-pref-summary-1')).toHaveText('No preference');
+  } finally {
+    link.close();
+  }
+});
+
 // --- person presets ------------------------------------------------------------------------
 
 

@@ -2809,6 +2809,18 @@ export default {
     noPeople: "Inga namn hittade än. Hämta körschemat först.",
     songsCount: "{n} låtar",
     pin: "Egen mik",
+    // Mjuka mikpreferenser (en persons mik, eller de bästa mikarna): en knuff för förslaget, aldrig en regel.
+    pref: {
+      none: "Ingen preferens",
+      edit: "Mikpreferens",
+      person: "Ge den här miken till",
+      anyone: "Ingen särskild",
+      priority: "Prioritet",
+      hint: "Bara en preferens: förslaget försöker följa den, men aldrig så att två personer delar mik i samma låt. Med en person ska hen få miken om det går. Utan person används mikar med högre prioritet först.",
+      forPerson: "{person} · prioritet {priority}",
+      rank: "Prioritet {priority}",
+      clear: "Rensa",
+    },
     toggleIgnore: "Dölj eller visa det här namnet",
     suggest: "Föreslå mikar",
     review: "Granska förslag",

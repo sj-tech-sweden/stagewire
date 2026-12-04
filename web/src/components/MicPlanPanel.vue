@@ -378,6 +378,15 @@
               </div>
             </q-tooltip>
           </button>
+          <!-- Soft preference: who should get this mic, or how good it is (only ticked mics are used) -->
+          <MicPreferenceFooter
+            v-if="channel.applicable"
+            :channel="channel"
+            :pref="plan.config.mic_preferences?.[channel.id] || null"
+            :people="plan.people"
+            :disabled="busy"
+            @change="(pref) => saveMicPreference(channel.id, pref)"
+          />
           <!-- Person presets: the baseline this mic returns to, kept with the mic it belongs to -->
           <MicPresetFooter
             v-if="channel.applicable"
@@ -745,6 +754,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
 import MicPlanPresets from '@/components/MicPlanPresets.vue';
+import MicPreferenceFooter from '@/components/MicPreferenceFooter.vue';
 import MicPresetFooter from '@/components/MicPresetFooter.vue';
 import PersonPresetFooter from '@/components/PersonPresetFooter.vue';
 import PresetEditorDialog from '@/components/PresetEditorDialog.vue';
@@ -973,6 +983,33 @@ const saveLiveNames = () =>
         live_names: form.live_names,
       });
       await nextTick(); // let the watcher above see the new copy before edits are re-seeded again
+    } finally {
+      keepFormEdits = false;
+    }
+  });
+// A mic's soft preference (null clears it). Like the live-names switch this sends the STORED config
+// with only the preferences changed, never the form: a half-typed field name must not be saved with
+// it, and the server replaces the whole preference map, so it is built from the current one.
+const saveMicPreference = (channelId, pref) =>
+  run(async () => {
+    const stored = plan.value.config;
+    const next = { ...(stored.mic_preferences || {}) };
+    if (pref && (pref.person_key || pref.priority)) next[channelId] = pref;
+    else delete next[channelId];
+    keepFormEdits = true;
+    try {
+      await store.saveConfig(props.jobId, props.listId, {
+        utility_id: plan.value.utility_id || null,
+        rundown_id: plan.value.rundown_id || '',
+        solist_field: stored.solist_field,
+        write_field: stored.write_field,
+        changes_field: stored.changes_field ?? '',
+        roles: stored.roles.map((r) => ({ field: r.field, channel_id: r.channel_id || null })),
+        ignored: stored.ignored || [],
+        live_names: stored.live_names,
+        mic_preferences: next,
+      });
+      await nextTick();
     } finally {
       keepFormEdits = false;
     }
