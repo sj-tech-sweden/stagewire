@@ -311,7 +311,7 @@ test('catalog items can be dragged onto the canvas and cases are picked from a l
     route.fulfill({
       json: {
         items: [
-          { id: 7, name: 'Dragged Spot', category: 'Moving lights', manufacturer: 'Elation', available_qty: 3, booked: false, booked_qty: 0, width_cm: '120.00', depth_cm: '45.50', height_cm: '80.00' },
+          { id: 7, name: 'Dragged Spot', category: 'Moving lights', manufacturer: 'Elation', available_qty: 3, booked: false, booked_qty: 0, width_cm: '120,00', depth_cm: '45,5', height_cm: '80,00', weight_kg: '5,550' },
         ],
         total: 1,
         facets: { category: { 'Moving lights': 1 }, manufacturer: { Elation: 1 } },
@@ -349,6 +349,8 @@ test('catalog items can be dragged onto the canvas and cases are picked from a l
   // vertical size, which a plan view ignores)
   expect(dropped.attributes.width_cm).toBe(120);
   expect(dropped.attributes.height_cm).toBe(45.5);
+  // the catalog wrote them with a decimal comma ("120,00", "45,5", "5,550"): read, not dropped
+  expect(dropped.attributes.weight_kg).toBe(5.55);
   // drop point (400, 300) px at the canvas zoom, relative to the stage and snapped to the 10 cm grid
   const zoom = await fittedZoom(page);
   expect(Math.abs(dropped.canvas_x_cm - 400 / zoom)).toBeLessThanOrEqual(10);
