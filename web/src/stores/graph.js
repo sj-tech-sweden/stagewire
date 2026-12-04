@@ -309,6 +309,13 @@ export const useGraphStore = defineStore('graph', {
       this.issues = issues.data;
       this.loads = loads.data;
     },
+    // "Update from Stockwire": the server fills only EMPTY size / weight / power on this scope's
+    // Stockwire devices and publishes each changed one as graph.device.upsert, which the socket
+    // applies to this store (and to other editors). No local patching needed here.
+    async fillStockwireSpecs(jobId) {
+      const { data } = await api.post(`${baseFor(this, jobId)}/stockwire-specs`);
+      return data;
+    },
     async backfill(jobId) {
       const { data } = await api.post(`${baseFor(this, jobId)}/backfill`);
       await this.fetchGraph(this.scopeId, this.scopeKind);

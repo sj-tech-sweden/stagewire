@@ -36,6 +36,7 @@ from app.domains.graph import (
     readers,
     rigging_native,
     schemas,
+    stockwire_specs,
     topology,
     video_native,
 )
@@ -1162,6 +1163,26 @@ async def request_stockwire_booking(
     return device
 
 
+@router.post("/stockwire-specs", response_model=schemas.StockwireSpecsFillRead)
+async def fill_stockwire_specs(
+    job_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    sw: StockwireClient = Depends(get_stockwire_client),
+) -> schemas.StockwireSpecsFillRead:
+    """Fill empty size / weight / power on this job's Stockwire devices from their product."""
+    await _require_job(db, job_id)
+    result = await stockwire_specs.fill_missing_specs(await _all_devices(db, job_id), sw)
+    await db.commit()
+    for device in result.changed:
+        await db.refresh(device)
+        await publish_job_event(job_id, "graph.device.upsert", _device_payload(device))
+    return schemas.StockwireSpecsFillRead(
+        checked=result.checked,
+        updated=len(result.changed),
+        failed_products=result.failed_products,
+    )
+
+
 @router.post("/backfill", response_model=schemas.BackfillRead)
 async def backfill_graph(job_id: UUID, db: AsyncSession = Depends(get_db)) -> schemas.BackfillRead:
     await _require_job(db, job_id)
@@ -1717,6 +1738,26 @@ async def _venue_all_devices(db: AsyncSession, venue_id: UUID) -> list[GraphDevi
                 .order_by(GraphDevice.position, GraphDevice.created_at)
             )
         ).all()
+    )
+
+
+@venue_router.post("/stockwire-specs", response_model=schemas.StockwireSpecsFillRead)
+async def fill_stockwire_specs_venue(
+    venue_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    sw: StockwireClient = Depends(get_stockwire_client),
+) -> schemas.StockwireSpecsFillRead:
+    """Venue twin of the job route: fill empty size / weight / power from the Stockwire product."""
+    await _require_venue(db, venue_id)
+    result = await stockwire_specs.fill_missing_specs(await _venue_all_devices(db, venue_id), sw)
+    await db.commit()
+    for device in result.changed:
+        await db.refresh(device)
+        await publish_venue_event(venue_id, "graph.device.upsert", _device_payload(device))
+    return schemas.StockwireSpecsFillRead(
+        checked=result.checked,
+        updated=len(result.changed),
+        failed_products=result.failed_products,
     )
 
 

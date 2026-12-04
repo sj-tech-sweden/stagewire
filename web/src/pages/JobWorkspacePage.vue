@@ -236,6 +236,18 @@
             </q-list>
           </q-btn-dropdown>
           <q-btn
+            v-if="stockwireStore.isEnabled"
+            flat
+            no-caps
+            icon="sync"
+            :label="t('workspace.stockwireSpecs')"
+            :loading="specsBusy"
+            data-testid="stockwire-specs"
+            @click="updateFromStockwire"
+          >
+            <q-tooltip>{{ t('workspace.stockwireSpecsHint') }}</q-tooltip>
+          </q-btn>
+          <q-btn
             flat
             no-caps
             icon="picture_as_pdf"
@@ -301,6 +313,18 @@
                   <q-icon name="inventory" />
                 </q-item-section>
                 <q-item-section>{{ t('stockwire.availabilityTitle') }}</q-item-section>
+              </q-item>
+              <q-item
+                v-if="stockwireStore.isEnabled"
+                v-close-popup
+                clickable
+                data-testid="more-stockwire-specs"
+                @click="updateFromStockwire"
+              >
+                <q-item-section avatar>
+                  <q-icon name="sync" />
+                </q-item-section>
+                <q-item-section>{{ t('workspace.stockwireSpecs') }}</q-item-section>
               </q-item>
               <q-item
                 v-close-popup
@@ -1189,6 +1213,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
+import { notifySpecsFill } from '@/utils/stockwireSpecs';
 import { api } from '@/boot/api';
 import { useGraphStore } from '@/stores/graph';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
@@ -1652,6 +1677,21 @@ async function connectDevices({ srcId, dstId }) {
     } else {
       $q.notify({ type: 'negative', message: typeof detail === 'string' ? detail : err.message });
     }
+  }
+}
+
+const specsBusy = ref(false);
+
+// Fill empty size / weight / power on this job's Stockwire gear from the catalog, then say how
+// many devices changed. Realtime events update the canvas; nothing is overwritten server-side.
+async function updateFromStockwire() {
+  specsBusy.value = true;
+  try {
+    notifySpecsFill($q, t, await graph.fillStockwireSpecs(jobId));
+  } catch (err) {
+    $q.notify({ type: 'negative', message: errorText(err) });
+  } finally {
+    specsBusy.value = false;
   }
 }
 

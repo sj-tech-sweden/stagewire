@@ -487,3 +487,22 @@ test('an outlet picked on the venue map opens its inspector and edits it', async
     })
     .toBe('SL 2');
 });
+
+test('Update from Stockwire is offered on the base rig and reports the result', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Specs ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+  });
+  const venue = await venueRes.json();
+  let posted = 0;
+  await page.route(`**/api/v1/venues/${venue.id}/graph/stockwire-specs`, (route) => {
+    posted += 1;
+    return route.fulfill({ json: { checked: 3, updated: 3, failed_products: 0 } });
+  });
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByTestId('venue-stockwire-specs').click();
+  await expect(page.getByText(/updated 3 devices from stockwire|uppdaterade 3 enheter från stockwire/i)).toBeVisible();
+  expect(posted).toBe(1);
+});

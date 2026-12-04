@@ -188,3 +188,12 @@ class BackfillRead(BaseModel):
     updated: int = 0
     removed: int = 0
     notes: list[str] = []
+
+
+class StockwireSpecsFillRead(BaseModel):
+    """Result of "Update from Stockwire": how many Stockwire-linked devices were looked at, how many
+    gained size / weight / power, and how many products Stockwire could not return."""
+
+    checked: int
+    updated: int
+    failed_products: int = 0

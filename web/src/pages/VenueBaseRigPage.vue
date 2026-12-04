@@ -359,6 +359,17 @@
           <q-btn
             dense
             outline
+            icon="sync"
+            :loading="specsBusy"
+            :label="t('workspace.stockwireSpecs')"
+            data-testid="venue-stockwire-specs"
+            @click="updateFromStockwire"
+          >
+            <q-tooltip>{{ t('workspace.stockwireSpecsHint') }}</q-tooltip>
+          </q-btn>
+          <q-btn
+            dense
+            outline
             color="negative"
             icon="delete"
             :disable="!graph.selectedDeviceId"
@@ -803,6 +814,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
+import { notifySpecsFill } from '@/utils/stockwireSpecs';
 import { duplicateDevicePayload, isVirtual } from '@/utils/workspace';
 import { applyOutletEvent, frameFromVenue, stageCentre } from '@/utils/plotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '@/utils/plotObjects';
@@ -833,6 +845,21 @@ const $q = useQuasar();
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
+
+const specsBusy = ref(false);
+
+// Fill empty size / weight / power on this base rig's Stockwire gear from the catalog and report
+// how many devices changed. The server publishes each change, so the canvas updates via the socket.
+async function updateFromStockwire() {
+  specsBusy.value = true;
+  try {
+    notifySpecsFill($q, t, await graph.fillStockwireSpecs(venueId.value));
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  } finally {
+    specsBusy.value = false;
+  }
+}
 // The venue Standard Base Rig reuses the job graph editing store, scoped to the venue: the same
 // components (canvas, editors, power panel, patch drawer, cable routing) serve both, so a venue gets
 // the identical rigging/power/lighting/video treatment a job does. Edits commit immediately through

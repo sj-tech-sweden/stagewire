@@ -2891,3 +2891,24 @@ test('a selected object can be duplicated from the inspector and with Ctrl+D', a
 
 
 
+
+test('Update from Stockwire reports how many devices were filled in', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const { jobId } = await seedGraph(page, request);
+  // The fill itself runs server-side against Stockwire (pytest covers it); here the browser flow:
+  // the header button posts to the job route and the result is reported, in both outcomes.
+  let reply = { checked: 1, updated: 1, failed_products: 0 };
+  let posted = 0;
+  await page.route(`**/api/v1/jobs/${jobId}/graph/stockwire-specs`, (route) => {
+    posted += 1;
+    return route.fulfill({ json: reply });
+  });
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('stockwire-specs').click();
+  await expect(page.getByText(/updated 1 devices from stockwire|uppdaterade 1 enheter från stockwire/i)).toBeVisible();
+  reply = { checked: 1, updated: 0, failed_products: 2 };
+  await page.getByTestId('stockwire-specs').click();
+  await expect(page.getByText(/nothing to update|inget att uppdatera/i)).toBeVisible();
+  await expect(page.getByText(/2 products could not be read|2 produkter kunde inte läsas/i)).toBeVisible();
+  expect(posted).toBe(2);
+});
