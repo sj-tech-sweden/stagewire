@@ -225,7 +225,7 @@ async def test_a_utility_reports_ontime_support_only_after_its_hello_says_so(cli
 
 
 async def test_plan_utilities_expose_capabilities_for_fade_gating(client):
-    # The presets UI reads the Link's protocol from the plan's utility list to enable fading. Without
+    # The presets UI reads the Link protocol from the plan's utility list to gate fading. Without
     # it the fade controls stay disabled even on an up-to-date Link.
     from app.domains.sync.schemas import LATEST_LINK_PROTOCOL
 
@@ -254,9 +254,10 @@ async def test_plan_utilities_expose_capabilities_for_fade_gating(client):
                 if caps and caps.get("protocol") == LATEST_LINK_PROTOCOL:
                     break
                 time.sleep(0.05)
-    assert mine((await client.get(_plan(job_id, list_id))).json())["capabilities"][
-        "protocol"
-    ] == LATEST_LINK_PROTOCOL
+    assert (
+        mine((await client.get(_plan(job_id, list_id))).json())["capabilities"]["protocol"]
+        == LATEST_LINK_PROTOCOL
+    )
 
 
 async def test_a_role_channel_must_belong_to_the_list(client):

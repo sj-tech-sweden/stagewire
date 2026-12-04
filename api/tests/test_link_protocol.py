@@ -70,7 +70,7 @@ def test_the_presence_event_after_hello_carries_can_restart():
 
 
 def test_the_presence_event_carries_capabilities_for_fade_gating():
-    """The presets UI reads the Link's protocol from this event to enable fading without a reload."""
+    """Presence carries capabilities so the presets UI can gate fading without a reload."""
     from starlette.testclient import TestClient
 
     from app.main import app
