@@ -3250,3 +3250,122 @@ def test_fit_counts_native_stereo_inputs_towards_a_fixed_consoles_capacity():
     assert fit["headroom"]["strips"] == 0
     over, _ = _need_for(20, [])
     assert console.fit_mixer(over, [], cq)["reasons"] == ["19 inputs, 20 needed"]
+
+
+def test_validate_bus_sends_channels_feed_buses_and_buses_feed_matrices():
+    buses = [
+        {"id": "a1", "name": "Aux 1", "role": "aux"},
+        {"id": "g1", "name": "Group 1", "role": "group"},
+        {"id": "m1", "name": "Matrix 1", "role": "matrix"},
+        {"id": "x1", "name": "FX", "role": "fx_send"},
+    ]
+    ok = console.validate_bus_sends(
+        {"a1": ["c1", "c2"], "g1": [], "m1": ["a1", "g1"]}, buses, {"c1", "c2"}
+    )
+    # an empty bus is not stored
+    assert ok == {"a1": ["c1", "c2"], "m1": ["a1", "g1"]}
+    for config in (
+        {"nope": ["c1"]},  # unknown bus
+        {"x1": ["c1"]},  # FX sends live in the FX config
+        {"a1": ["ghost"]},  # unknown channel
+        {"a1": ["c1", "c1"]},  # twice
+        {"m1": ["c1"]},  # a channel cannot feed a matrix directly
+        {"m1": ["m1"]},  # a matrix never feeds a matrix
+    ):
+        with pytest.raises(ValueError):
+            console.validate_bus_sends(config, buses, {"c1", "c2"})
+
+
+def test_live_bus_sends_drops_what_no_longer_exists():
+    buses = [
+        {"id": "a1", "name": "Aux 1", "role": "aux"},
+        {"id": "m1", "name": "Matrix 1", "role": "matrix"},
+    ]
+    stored = {"a1": ["c1", "gone"], "m1": ["a1", "deleted-bus"], "deleted-bus": ["c1"]}
+    assert console.live_bus_sends(stored, buses, {"c1"}) == {"a1": ["c1"], "m1": ["a1"]}
+
+
+@pytest.mark.asyncio
+async def test_bus_sends_endpoint_saves_prunes_and_keeps_channel_taps_in_step(auth_headers):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        h = auth_headers
+        _, api, post, lst = await _job(client, h)
+        base = f"{api}/channel-lists/{lst['id']}"
+        ch = await _channels(post, lst["id"], 3)
+        aux = await post(f"channel-lists/{lst['id']}/outputs", {"name": "Aux 1", "role": "aux"})
+        mtx = await post(f"channel-lists/{lst['id']}/outputs", {"name": "Mtx", "role": "matrix"})
+        c0, c1, c2 = (c["id"] for c in ch)
+
+        async def channel_taps():
+            listed = (await client.get(f"{api}/channel-lists", headers=h)).json()[0]["channels"]
+            return {c["id"]: c.get("bus_tap_points") for c in listed}
+
+        res = await client.put(
+            f"{base}/bus-sends",
+            json={"sends": {aux["id"]: [c0, c1], mtx["id"]: [aux["id"]]}},
+            headers=h,
+        )
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["bus_sends"] == {aux["id"]: [c0, c1], mtx["id"]: [aux["id"]]}
+        # a new send starts at the bus's tap point, stored on the channel (what the inputs edit)
+        assert body["bus_taps"] == {aux["id"]: {c0: "post_fade", c1: "post_fade"}}
+        assert (await channel_taps())[c0] == {aux["id"]: "post_fade"}
+
+        # one channel can differ from the rest
+        res = await client.put(
+            f"{base}/bus-taps",
+            json={"bus_id": aux["id"], "channel_id": c1, "tap_point": "pre_eq"},
+            headers=h,
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["bus_taps"][aux["id"]] == {c0: "post_fade", c1: "pre_eq"}
+        assert (await channel_taps())[c1] == {aux["id"]: "pre_eq"}
+
+        # the bus-wide toggle resets every channel on the bus, including the odd one out
+        res = await client.put(
+            f"{base}/bus-taps", json={"bus_id": aux["id"], "tap_point": "post_eq"}, headers=h
+        )
+        assert res.json()["bus_taps"][aux["id"]] == {c0: "post_eq", c1: "post_eq"}
+        outputs = (await client.get(f"{api}/channel-lists", headers=h)).json()[0]["outputs"]
+        assert next(o for o in outputs if o["id"] == aux["id"])["tap_point"] == "post_eq"
+
+        # a channel added later takes the bus's tap point; a removed one forgets it
+        res = await client.put(
+            f"{base}/bus-sends", json={"sends": {aux["id"]: [c1, c2]}}, headers=h
+        )
+        taps = await channel_taps()
+        assert taps[c2] == {aux["id"]: "post_eq"}
+        assert not taps[c0]
+        assert res.json()["bus_taps"][aux["id"]] == {c1: "post_eq", c2: "post_eq"}
+
+        # rules: a real tap point, a member channel, a bus that takes channel sends
+        for body in (
+            {"bus_id": aux["id"], "tap_point": "mid"},
+            {"bus_id": aux["id"], "channel_id": c0, "tap_point": "pre_eq"},
+            {"bus_id": mtx["id"], "tap_point": "pre_eq"},
+        ):
+            assert (await client.put(f"{base}/bus-taps", json=body, headers=h)).status_code in (
+                404,
+                422,
+            )
+        # a channel straight into a matrix is refused
+        bad = await client.put(f"{base}/bus-sends", json={"sends": {mtx["id"]: [c0]}}, headers=h)
+        assert bad.status_code == 422
+
+        # deleting a channel drops its send on read, and the bus keeps the rest
+        revision = (await client.get(f"{api}/channel-lists", headers=h)).json()[0]["channels"]
+        revision = next(c["revision"] for c in revision if c["id"] == c1)
+        gone = await client.delete(
+            f"{api}/channels/{c1}", params={"expected_revision": revision}, headers=h
+        )
+        assert gone.status_code == 204, gone.text
+        got = (await client.get(f"{base}/console", headers=h)).json()
+        assert got["bus_sends"][aux["id"]] == [c2]
+
+
+def test_live_bus_sends_reads_the_earlier_object_shape():
+    # a database written by the first build holds {"id", "tap"} objects; they must not break reads
+    buses = [{"id": "a1", "name": "Aux 1", "role": "aux", "tap_point": "post_fade"}]
+    stored = {"a1": [{"id": "c1", "tap": "pre"}, "c2"]}
+    assert console.live_bus_sends(stored, buses, {"c1", "c2"}) == {"a1": ["c1", "c2"]}

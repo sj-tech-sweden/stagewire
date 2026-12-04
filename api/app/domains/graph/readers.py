@@ -76,6 +76,7 @@ def list_view(device: GraphDevice) -> SimpleNamespace:
         fader_layout=attrs.get("fader_layout"),
         dca_config=attrs.get("dca_config"),
         fx_config=attrs.get("fx_config"),
+        bus_sends=attrs.get("bus_sends"),
         expansion_installed=attrs.get("expansion_installed"),
         bundled_accessories=attrs.get("bundled_accessories") or [],
     )

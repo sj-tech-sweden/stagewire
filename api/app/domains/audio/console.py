@@ -1236,6 +1236,83 @@ def validate_fx_config(
     return [e for e in clean if fx_is_configured(e)]
 
 
+# --- bus sends (which channels feed which bus, which buses feed a matrix) ------------------------
+
+# The tap points a send can leave from; the same vocabulary as a channel's ``tap_point`` and the
+# per-bus ``bus_tap_points`` overrides on a channel, which is where each send's tap is stored (one
+# source of truth, so the input list and the Buses tab cannot disagree).
+TAP_POINTS = ("pre_eq", "post_eq", "post_fade")
+DEFAULT_TAP = "post_fade"
+# Roles that can have sources chosen here. FX sends are configured per engine (``fx_config``), so
+# they are not repeated in the bus tab.
+SEND_TARGET_ROLES = ("aux", "group", "main", "matrix")
+# Roles that may feed a matrix; a matrix never feeds a matrix.
+MATRIX_SOURCE_ROLES = ("aux", "group", "main")
+
+
+def source_ids(sources: list | None) -> list[str]:
+    """Source ids of a stored send list. An earlier build stored ``{"id", "tap"}`` objects (the tap
+    now lives on the channel), so those are read as their id instead of failing."""
+    return [str(s.get("id")) if isinstance(s, dict) else str(s) for s in sources or []]
+
+
+def validate_bus_sends(
+    config: dict, buses: list[dict], channel_ids: set[str]
+) -> dict[str, list[str]]:
+    """Bus sends normalised: ``{bus_id: [source id]}``, membership only (taps live on channels).
+
+    Channels (the primary of a linked pair) feed aux, group and main buses; a matrix is fed by
+    buses instead (aux, group, main, never another matrix) because that is how a console matrix
+    works. A source may appear once per bus. ``ValueError`` names the first broken rule. Empty
+    buses are not stored, so storage only holds what the engineer set up.
+    """
+    by_id = {b["id"]: b for b in buses}
+    clean: dict[str, list[str]] = {}
+    for bus_id, sources in (config or {}).items():
+        bus = by_id.get(str(bus_id))
+        if bus is None:
+            raise ValueError(f"Unknown bus: {bus_id}")
+        role = bus.get("role") or "aux"
+        if role not in SEND_TARGET_ROLES:
+            raise ValueError(f"{bus['name']} is an {role} bus: its sends are not set here")
+        seen: set[str] = set()
+        for source in sources or []:
+            source_id = str(source)
+            if source_id in seen:
+                raise ValueError(f"{bus['name']} lists a source twice")
+            seen.add(source_id)
+            if role == "matrix":
+                feeder = by_id.get(source_id)
+                if feeder is None or (feeder.get("role") or "aux") not in MATRIX_SOURCE_ROLES:
+                    raise ValueError(f"{bus['name']} can only be fed by aux, group or main buses")
+            elif source_id not in channel_ids:
+                raise ValueError(f"{bus['name']} is fed by an unknown channel: {source_id}")
+        if seen:
+            clean[str(bus_id)] = [str(x) for x in sources]
+    return clean
+
+
+def live_bus_sends(
+    config: dict | None, buses: list[dict], channel_ids: set[str]
+) -> dict[str, list[str]]:
+    """The stored sends minus anything that no longer exists (a deleted channel or bus, a bus
+    whose role changed). Read-side pruning, like the DCA members: a delete leaves no stale id."""
+    by_id = {b["id"]: b for b in buses}
+    live: dict[str, list[str]] = {}
+    for bus_id, stored in (config or {}).items():
+        bus = by_id.get(bus_id)
+        if bus is None or (bus.get("role") or "aux") not in SEND_TARGET_ROLES:
+            continue
+        sources = source_ids(stored)
+        if bus["role"] == "matrix":
+            ok = [s for s in sources if s in by_id and by_id[s]["role"] in MATRIX_SOURCE_ROLES]
+        else:
+            ok = [s for s in sources if s in channel_ids]
+        if ok:
+            live[bus_id] = ok
+    return live
+
+
 # --- expansion slots ---------------------------------------------------------------------------
 
 
