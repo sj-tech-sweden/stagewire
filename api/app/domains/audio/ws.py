@@ -165,6 +165,10 @@ async def job_ws(websocket: WebSocket, job_id: str, db: AsyncSession = Depends(g
                 claims = None
             if claims is not None and str(claims.get("job_id")) == str(job_id):
                 share_job_id = claims.get("job_id")
+    # The session was only needed to look the account up. Authenticating began a transaction on it,
+    # and a socket can stay open for hours: hand the connection back now instead of holding it
+    # (idle in transaction) until the tab closes. See tests/test_ws_idle_session.py.
+    await db.close()
     if user_id is None and share_job_id is None:
         await websocket.close(code=1008)
         return
@@ -196,6 +200,7 @@ async def venue_ws(websocket: WebSocket, venue_id: str, db: AsyncSession = Depen
                 user_id = candidate.id
         except (JWTError, KeyError, ValueError):
             user_id = None
+    await db.close()  # authenticating is all this session was for (see job_ws)
     if user_id is None:
         await websocket.close(code=1008)
         return
