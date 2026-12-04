@@ -374,3 +374,20 @@ test('the base rig tolerates gear arriving before the venue has loaded', async (
   await page.waitForTimeout(2500);
   expect(errors.filter((m) => m.includes("reading 'audience'"))).toEqual([]);
 });
+
+test('the base rig canvas has a hand tool and free room around the venue', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Pan ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+  });
+  const venue = await venueRes.json();
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  const hand = page.getByTestId('hand-tool');
+  await expect(hand).toBeVisible();
+  await hand.click();
+  // the venue opens flush at the top-left of the view (pan = minus the free room), not centred in it
+  const canvas = page.getByTestId('workspace-canvas');
+  await expect(canvas).toHaveAttribute('data-pan', /^-\d+,-\d+$/);
+});

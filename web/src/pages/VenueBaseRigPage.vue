@@ -175,6 +175,17 @@
           />
           <q-btn
             dense
+            no-caps
+            icon="pan_tool"
+            :color="handTool ? 'primary' : undefined"
+            :label="t('workspace.handTool')"
+            data-testid="hand-tool"
+            @click="handTool = !handTool"
+          >
+            <q-tooltip>{{ t('workspace.handToolHint') }}</q-tooltip>
+          </q-btn>
+          <q-btn
+            dense
             icon="fit_screen"
             aria-label="fit"
             @click="fitCanvas"
@@ -350,6 +361,8 @@
         />
         <WorkspaceCanvas
           :frame="frame"
+          :hand="handTool || spaceHeld"
+          free-space
           :devices="graph.devices"
           :edges="graph.edges"
           :outlets="outlets"
@@ -760,7 +773,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
@@ -1362,5 +1375,26 @@ function goBack() {
   router.push({ path: '/venues' });
 }
 
+// The hand tool pans the map by dragging; holding Space does the same until released. Dragging the
+// empty background pans too (free-space canvas), so this is the explicit way, e.g. when the
+// background is covered by an item.
+const handTool = ref(false);
+const spaceHeld = ref(false);
+const typing = (event) =>
+  ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName) || event.target?.isContentEditable;
+function onKey(event) {
+  if (event.code !== 'Space' || typing(event) || graph.mode !== 'canvas') return;
+  event.preventDefault();
+  spaceHeld.value = event.type === 'keydown';
+}
+onMounted(() => {
+  // capture phase: Quasar buttons stop Space from bubbling when one has focus
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('keyup', onKey, true);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey, true);
+  window.removeEventListener('keyup', onKey, true);
+});
 onMounted(load);
 </script>

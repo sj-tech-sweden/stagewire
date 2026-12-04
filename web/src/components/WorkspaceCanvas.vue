@@ -11,7 +11,7 @@
   >
     <v-stage
       ref="stageRef"
-      :config="{ width: size.width, height: size.height, x: pan.x + pad.l * zoom, y: pan.y + pad.t * zoom, draggable: panning }"
+      :config="{ width: size.width, height: size.height, x: pan.x + pad.l * zoom, y: pan.y + pad.t * zoom, draggable: panning || backgroundPan }"
       @click="onStageClick"
       @tap="onStageClick"
       @dragend="onStagePanEnd"
@@ -293,6 +293,9 @@ const props = defineProps({
   // read-only views (e.g. the crew share link) keep the same look and the tap-to-select
   // interaction, but disable dragging gear, panning by hand, and cable linking.
   readonly: { type: Boolean, default: false },
+  // Editors (the base rig) keep empty room around everything, so a cableway or an item can be put
+  // outside the venue, and let the background be dragged to pan there.
+  freeSpace: { type: Boolean, default: false },
 });
 const emit = defineEmits(['select', 'move', 'connect', 'pan', 'move-outlet', 'select-outlet', 'draw-point', 'audience-point', 'reroute-point']);
 
@@ -311,6 +314,8 @@ const hostWidth = ref(800);
 // lands left of the venue) and nothing else has to know about the extra room. 40 cm of margin is
 // kept past the outermost thing so it is not flush against the edge of the canvas.
 const OUTSIDE_MARGIN_CM = 40;
+// With `freeSpace`, this much empty board is always kept beyond the outermost thing on every side
+const FREE_SPACE_CM = 200;
 const pad = computed(() => {
   const f = props.frame;
   const none = { l: 0, t: 0, r: 0, b: 0 };
@@ -336,12 +341,16 @@ const pad = computed(() => {
   for (const o of props.outlets) grow(o.x_cm + ox, o.y_cm + oy, o.x_cm + ox, o.y_cm + oy);
   for (const st of f.stairs || []) grow(st.x + ox, st.y + oy, st.x + st.w + ox, st.y + st.h + oy);
   for (const [x, y] of f.audience || []) grow(x, y, x, y);
+  // cableways and the one being drawn (stage-relative points), so a run outside the venue stays in view
+  for (const way of props.cableways) for (const [x, y] of way.points || []) grow(x + ox, y + oy, x + ox, y + oy);
+  for (const [x, y] of props.drawPoints) grow(x + ox, y + oy, x + ox, y + oy);
   const m = (inside, edge) => (inside === edge ? 0 : Math.ceil(Math.abs(inside - edge) + OUTSIDE_MARGIN_CM));
+  const free = props.freeSpace ? FREE_SPACE_CM : 0;
   return {
-    l: minX < 0 ? m(minX, 0) : 0,
-    t: minY < 0 ? m(minY, 0) : 0,
-    r: maxX > f.width ? m(maxX, f.width) : 0,
-    b: maxY > f.height ? m(maxY, f.height) : 0,
+    l: (minX < 0 ? m(minX, 0) : 0) + free,
+    t: (minY < 0 ? m(minY, 0) : 0) + free,
+    r: (maxX > f.width ? m(maxX, f.width) : 0) + free,
+    b: (maxY > f.height ? m(maxY, f.height) : 0) + free,
   };
 });
 const mapSize = computed(() => ({
@@ -350,8 +359,15 @@ const mapSize = computed(() => ({
 }));
 // Zoomed in = the venue itself is wider than the host. Room added only for things outside the
 // venue (see `pad`) does not count: that makes the board scroll instead of clipping it.
-const zoomedIn = computed(() => Boolean(props.frame) && props.frame.width * props.zoom > hostWidth.value + 1);
+const zoomedIn = computed(
+  () =>
+    Boolean(props.frame) &&
+    (props.freeSpace ? mapSize.value.width : props.frame.width * props.zoom) > hostWidth.value + 1,
+);
 const panning = computed(() => (props.hand || props.readonly) && zoomedIn.value);
+// In an editor the background can always be dragged to pan; gear stays draggable because it is a
+// draggable node of its own (unlike `panning`, which turns gear dragging off for the hand tool).
+const backgroundPan = computed(() => props.freeSpace && zoomedIn.value);
 const viewportHeight = computed(() => Math.max(300, Math.round(window.innerHeight * 0.7)));
 const size = computed(() => {
   const minHeight = $q.screen.lt.sm ? 380 : 520;
@@ -384,6 +400,17 @@ function onStagePanEnd(event) {
   event.target.position({ x: pan.x + pad.value.l * props.zoom, y: pan.y + pad.value.t * props.zoom });
 }
 watch([() => props.zoom, hostWidth, () => props.frame?.width, () => props.frame?.height, mapSize], clampPan);
+// An editor opens with the venue's corner at the top-left of the view (not the empty free room).
+watch(
+  () => Boolean(props.frame),
+  (has) => {
+    if (!has || !props.freeSpace) return;
+    pan.x = -pad.value.l * props.zoom;
+    pan.y = -pad.value.t * props.zoom;
+    clampPan();
+  },
+  { immediate: true },
+);
 
 let observer = null;
 
@@ -627,17 +654,19 @@ const gapMarks = computed(() => {
 // are in the venue's own coordinates (0 at its top-left corner), the same ones audience points use;
 // the green tick marks where the stage's 0 sits, which is the origin gear positions count from.
 const RULER_PX = 14;
+// The rulers are pinned to the visible top and left edge of the view (the stage is shifted by pan and
+// pad, so that edge sits at -(pan + pad) in the shapes' own coordinates) and re-label as you pan.
+const viewOrigin = computed(() => ({
+  x: -(pan.x + pad.value.l * props.zoom),
+  y: -(pan.y + pad.value.t * props.zoom),
+}));
 const rulerBands = computed(() => {
   const dark = $q.dark.isActive;
   const fill = dark ? 'rgba(12, 17, 20, 0.82)' : 'rgba(245, 245, 245, 0.88)';
-  const f = props.frame;
-  const x0 = -pad.value.l * props.zoom;
-  const y0 = -pad.value.t * props.zoom;
-  const w = f ? (f.width + pad.value.l + pad.value.r) * props.zoom : 0;
-  const h = f ? (f.height + pad.value.t + pad.value.b) * props.zoom : 0;
+  const { x, y } = viewOrigin.value;
   return {
-    top: { x: x0, y: y0, width: w, height: RULER_PX, fill, listening: false },
-    left: { x: x0, y: y0, width: RULER_PX, height: h, fill, listening: false },
+    top: { x, y, width: size.value.width, height: RULER_PX, fill, listening: false },
+    left: { x, y, width: RULER_PX, height: size.value.height, fill, listening: false },
   };
 });
 const rulerTicks = computed(() => {
@@ -647,21 +676,21 @@ const rulerTicks = computed(() => {
   const step = tickStep(props.zoom);
   const ink = $q.dark.isActive ? '#90a4ae' : '#546e7a';
   const text = (v) => (step >= 100 ? `${v / 100}m` : `${v}`);
-  const x0 = -pad.value.l * props.zoom;
-  const y0 = -pad.value.t * props.zoom;
+  const { x: x0, y: y0 } = viewOrigin.value;
   const mark = (id, points, color = ink) =>
     lines.push({ id, config: { points, stroke: color, strokeWidth: 1, listening: false } });
-  // ticks at multiples of `step` in venue cm, from the left/top edge of the board to the far side
-  const fromX = Math.ceil(-pad.value.l / step) * step;
-  for (let v = fromX; v <= props.frame.width + pad.value.r; v += step) {
+  // ticks at multiples of `step` in venue cm across the visible part of each ruler
+  const leftCm = x0 / props.zoom;
+  for (let v = Math.ceil(leftCm / step) * step; v <= leftCm + size.value.width / props.zoom; v += step) {
     const x = v * props.zoom;
     mark(`tx${v}`, [x, y0, x, y0 + RULER_PX - 3]);
     labels.push({ id: `lx${v}`, config: { x: x + 2, y: y0 + 1, text: text(v), fontSize: 9, fill: ink, listening: false } });
   }
-  const fromY = Math.ceil(-pad.value.t / step) * step;
-  for (let v = fromY; v <= props.frame.height + pad.value.b; v += step) {
-    if (v === 0) continue; // the corner label is already drawn by the top ruler
+  const topCm = y0 / props.zoom;
+  for (let v = Math.ceil(topCm / step) * step; v <= topCm + size.value.height / props.zoom; v += step) {
     const y = v * props.zoom;
+    // the first label of the left ruler would sit under the top ruler
+    if (y - y0 < RULER_PX) continue;
     mark(`ty${v}`, [x0, y, x0 + RULER_PX - 3, y]);
     labels.push({ id: `ly${v}`, config: { x: x0 + 1, y: y + 1, text: text(v), fontSize: 9, fill: ink, listening: false } });
   }
