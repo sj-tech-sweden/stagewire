@@ -506,6 +506,8 @@ export default {
     existingConnections: "Redan kopplade",
     removeConnection: "Ta bort koppling",
     remove: "Ta bort enhet",
+    duplicate: "Duplicera",
+    duplicateName: "{name} kopia",
     removeFail: "Kunde inte ta bort",
     tabAudio: "Ljud",
     tabDmx: "DMX",

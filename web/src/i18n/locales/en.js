@@ -504,6 +504,8 @@ export default {
     existingConnections: "Already connected",
     removeConnection: "Remove connection",
     remove: "Remove device",
+    duplicate: "Duplicate",
+    duplicateName: "{name} copy",
     removeFail: "Could not remove",
     tabAudio: "Audio",
     tabDmx: "DMX",

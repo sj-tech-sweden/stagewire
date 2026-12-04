@@ -2839,5 +2839,29 @@ test('the connect-to-device picker offers real gear only, not channels or buses'
   await expect(menu.locator('.q-item')).toHaveCount(1);
 });
 
+test('a selected object can be duplicated from the inspector and with Ctrl+D', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const { jobId } = await seedGraph(page, request);
+  const headers = await authedHeaders(page);
+  const names = async () => {
+    const res = await request.get(`${API_BASE}/api/v1/jobs/${jobId}/graph`, { headers });
+    return ((await res.json()).devices as { name: string }[]).map((d) => d.name).filter((n) => n.startsWith('Lead mic'));
+  };
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('mode-toggle').getByText(/^(all gear|all utrustning)$/i).click();
+  await dataRows(page).first().locator('td').nth(1).click();
+  await expect(page.getByTestId('inspector-name')).toHaveValue('Lead mic');
+
+  // the button copies it and selects the copy
+  await page.getByTestId('device-duplicate').click();
+  await expect(page.getByTestId('inspector-name')).toHaveValue('Lead mic copy');
+  await expect.poll(names).toEqual(['Lead mic', 'Lead mic copy']);
+
+  // Ctrl+D does the same for the selected copy (a copy of a copy)
+  await page.getByTestId('device-duplicate').focus();
+  await page.keyboard.press('Control+d');
+  await expect.poll(async () => (await names()).length).toBe(3);
+});
+
 
 

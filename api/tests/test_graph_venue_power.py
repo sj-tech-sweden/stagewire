@@ -278,3 +278,43 @@ async def test_power_groups_form_a_nested_tree_with_an_incoming_supply(auth_head
         remaining = {g["id"]: g for g in groups}
         assert panel_b["id"] in remaining
         assert remaining[panel_b["id"]]["parent_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_outlet_changes_are_published_to_the_venue_and_its_jobs(auth_headers, monkeypatch):
+    """Placing, moving and removing an outlet reaches the base-rig editor (venue room) and every job
+    workspace in the venue (job rooms), so a second client follows live (AGENTS.md section 11)."""
+    seen: list[tuple[str, str, str, dict]] = []
+
+    def _plain(payload):
+        return payload.model_dump(mode="json") if hasattr(payload, "model_dump") else payload
+
+    async def venue_spy(venue_id, event_type, payload):
+        seen.append(("venue", str(venue_id), event_type, _plain(payload)))
+
+    async def job_spy(job_id, event_type, payload):
+        seen.append(("job", str(job_id), event_type, _plain(payload)))
+
+    monkeypatch.setattr("app.domains.venues.router.publish_venue_event", venue_spy)
+    monkeypatch.setattr("app.domains.venues.router.publish_job_event", job_spy)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        h = auth_headers
+        venue_id, job_id = await _venue_job(client, h)
+        url = f"{BASE}/venues/{venue_id}/power-outlets"
+        created = await client.post(url, json={"name": "SL 1", "connector": "schuko"}, headers=h)
+        outlet = created.json()
+        moved = await client.patch(
+            f"{url}/{outlet['id']}", json={"x_cm": 120, "y_cm": -40}, headers=h
+        )
+        assert moved.status_code == 200, moved.text
+        assert (await client.delete(f"{url}/{outlet['id']}", headers=h)).status_code == 204
+
+    for scope in ("venue", "job"):
+        events = [e for s, _, e, _ in seen if s == scope and e.startswith("outlet.")]
+        assert events == ["outlet.upsert", "outlet.upsert", "outlet.delete"]
+    assert {rid for scope, rid, e, _ in seen if scope == "job" and e.startswith("outlet.")} == {
+        job_id
+    }
+    move = next(p for _, _, e, p in seen if e == "outlet.upsert" and p["x_cm"] == 120)
+    assert move["y_cm"] == -40 and move["id"] == outlet["id"]
+    assert next(p for _, _, e, p in seen if e == "outlet.delete") == {"id": outlet["id"]}

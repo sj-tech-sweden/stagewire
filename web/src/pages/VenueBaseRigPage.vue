@@ -345,6 +345,15 @@
           <q-btn
             dense
             outline
+            icon="content_copy"
+            :disable="!duplicable"
+            :label="t('workspace.duplicate')"
+            data-testid="venue-duplicate"
+            @click="duplicateSelected"
+          />
+          <q-btn
+            dense
+            outline
             color="negative"
             icon="delete"
             :disable="!graph.selectedDeviceId"
@@ -383,6 +392,7 @@
           :audience-drawing="audienceDrawing"
           @select="onSelect"
           @move="onMove"
+          @move-outlet="moveOutlet"
           @connect="onConnect"
           @audience-point="onAudiencePoint"
           @draw-point="(p) => drawPoints.push(p)"
@@ -779,7 +789,8 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
-import { frameFromVenue, stageCentre } from '@/utils/plotFrame';
+import { duplicateDevicePayload, isVirtual } from '@/utils/workspace';
+import { applyOutletEvent, frameFromVenue, stageCentre } from '@/utils/plotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '@/utils/plotObjects';
 import { buildCableRowsFromGraph } from '@/utils/graphLegacy';
 import { emptyCablePlan } from '@/utils/cables';
@@ -1057,7 +1068,11 @@ async function confirmVenueWwb() {
 // connect() is invoked further down once the venue graph has loaded.
 const venueSocket = useVenueSocket(venueId.value, (event) => {
   if (event.type === 'history.restore') load(); // an undo / restore changed many rows: reload
-  else graph.applyRealtimeEvent(event);
+  else if (event.type === 'outlet.upsert' || event.type === 'outlet.delete') {
+    // another client placed, moved or removed an outlet (also our own move, echoed back)
+    outlets.value = applyOutletEvent(outlets.value, event, true);
+    powerOutlets.value = applyOutletEvent(powerOutlets.value, event);
+  } else graph.applyRealtimeEvent(event);
   // other people's writes change what can be undone: keep the undo / redo state current
   if (/^(graph\.|venue\.|history\.)/.test(event.type || '')) history.scheduleRefresh(800);
 });
@@ -1194,6 +1209,20 @@ async function load() {
   // Open the venue realtime room so NetBox IP-assignment / conflict events update the
   // selected device live, matching the job workspace's behaviour.
   venueSocket.connect();
+}
+
+// An outlet dragged on the map is saved on the venue (stage-relative cm, like the job workspace).
+// The canvas already moved the marker, so the local copy follows at once; a failed save puts the
+// stored position back instead of leaving a spot on screen that was never saved.
+async function moveOutlet({ id, x, y }) {
+  const before = outlets.value;
+  outlets.value = before.map((o) => (o.id === id ? { ...o, x_cm: x, y_cm: y } : o));
+  try {
+    await api.patch(`/venues/${venueId.value}/power-outlets/${id}`, { x_cm: x, y_cm: y });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+    await reloadOutlets();
+  }
 }
 
 // The power panel mutates the venue's circuits/outlets; refresh the canvas layer and the
@@ -1367,6 +1396,30 @@ async function clearAudienceDraft() {
 function deleteSelected() {
   if (graph.selectedDeviceId) graph.deleteDevice(venueId.value, graph.selectedDeviceId);
 }
+// Copy the selected object next to the original (same rules as the job map: see
+// duplicateDevicePayload) and select the copy. Goes through the venue-scoped batch create.
+const duplicable = computed(() => !!graph.selectedDevice && !isVirtual(graph.selectedDevice));
+async function duplicateSelected() {
+  const device = graph.selectedDevice;
+  if (!device || isVirtual(device)) return;
+  try {
+    const [created] = await graph.createDevices(venueId.value, [
+      duplicateDevicePayload(device, t('workspace.duplicateName', { name: device.name })),
+    ]);
+    graph.selectedDeviceId = created.id;
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+// Ctrl/Cmd+D, like the job map; ignored while typing in a field
+function onDuplicateKey(event) {
+  const field = ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName) || event.target?.isContentEditable;
+  if (event.code !== 'KeyD' || !(event.ctrlKey || event.metaKey) || field || !duplicable.value) return;
+  event.preventDefault();
+  duplicateSelected();
+}
+onMounted(() => window.addEventListener('keydown', onDuplicateKey));
+onBeforeUnmount(() => window.removeEventListener('keydown', onDuplicateKey));
 // Venues have no Stockwire integration, so requesting gear from Stockwire is unavailable here.
 function requestBooking() {
   $q.notify({ type: 'info', message: t('venues.baseRig.noStockwire') });

@@ -392,3 +392,59 @@ test('the base rig canvas has a hand tool and free room around the venue', async
   await hand.click();
   await expect(hand).not.toHaveClass(/bg-primary/);
 });
+
+test('outlets placed or moved elsewhere appear on the venue map live', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Outlets ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+  });
+  const venue = await venueRes.json();
+  const url = `${API_BASE}/api/v1/venues/${venue.id}/power-outlets`;
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-outlets', '0');
+  // another client places an outlet: it shows up without a reload (outlet.upsert over the socket)
+  const created = await request.post(url, {
+    headers,
+    data: { name: 'SL 1', connector: 'schuko', x_cm: 100, y_cm: 100 },
+  });
+  expect(created.status()).toBe(201);
+  const outlet = await created.json();
+  await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-outlets', '1');
+  // ... and removing it takes it off the map again (outlet.delete)
+  const removed = await request.delete(`${url}/${outlet.id}`, { headers });
+  expect(removed.status()).toBe(204);
+  await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-outlets', '0');
+});
+
+test('a selected object can be duplicated on the venue map', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Duplicate ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+  });
+  const venue = await venueRes.json();
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByRole('button', { name: 'Add gear' }).click();
+  await page.getByTestId('add-gear-speaker_main').click();
+  // nothing selected yet: the button is disabled
+  await expect(page.getByTestId('venue-duplicate')).toBeDisabled();
+  await page.getByRole('tab', { name: 'All gear' }).click();
+  const row = page
+    .getByTestId('workspace-table')
+    .locator('tr')
+    .filter({ has: page.locator('input[value="Main speaker"]') });
+  await row.locator('td').nth(1).click();
+  await page.getByRole('tab', { name: 'Stage' }).click();
+  await expect(page.getByTestId('venue-duplicate')).toBeEnabled();
+  await page.getByTestId('venue-duplicate').click();
+  await expect
+    .poll(async () => {
+      const res = await request.get(`${API_BASE}/api/v1/venues/${venue.id}/graph`, { headers });
+      const devices = ((await res.json()).devices || []) as { name: string }[];
+      return devices.map((d) => d.name).sort();
+    })
+    .toEqual(['Main speaker', 'Main speaker copy']);
+});

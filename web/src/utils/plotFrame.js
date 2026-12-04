@@ -225,3 +225,17 @@ export function buildCoverageCanvas(data) {
   ctx.putImageData(pixels, 0, 0);
   return canvas;
 }
+
+// Apply a realtime `outlet.upsert` / `outlet.delete` event (api venues/router.py) to a list of venue
+// outlets. Pure, and idempotent, because the client that made the change also receives its own
+// event. `placedOnly` keeps only outlets that have a map position (what the canvas draws); the
+// power panel's list keeps unplaced ones too.
+export function applyOutletEvent(list, event, placedOnly = false) {
+  const payload = event?.payload || {};
+  const others = list.filter((o) => o.id !== payload.id);
+  if (event?.type === 'outlet.delete') return others;
+  if (placedOnly && (payload.x_cm == null || payload.y_cm == null)) return others;
+  const at = list.findIndex((o) => o.id === payload.id);
+  if (at < 0) return [...list, payload];
+  return list.map((o, i) => (i === at ? payload : o));
+}
