@@ -2724,6 +2724,7 @@ const LIST_CONSOLE_KEYS = [
   'fader_layout',
   'dca_config',
   'fx_config',
+  'bus_sends',
   'expansion_installed',
   'bundled_accessories',
   'mixer_product_id',
@@ -2740,6 +2741,7 @@ export function consoleSignatureOf(list, channels, outputs, devices) {
       o.position,
       o.attributes?.mode,
       o.attributes?.role,
+      o.attributes?.tap_point ?? null,
       o.attributes?.out_endpoints ?? null,
     ]),
     (channels || []).map((c) => [
@@ -2753,6 +2755,7 @@ export function consoleSignatureOf(list, channels, outputs, devices) {
       c.attributes?.phantom_power,
       c.attributes?.dsp_source ?? null,
       c.attributes?.direct_out ?? null,
+      c.attributes?.bus_tap_points ?? null,
     ]),
     (devices || [])
       .filter((d) => String(d.legacy_ref || '').startsWith('device:'))

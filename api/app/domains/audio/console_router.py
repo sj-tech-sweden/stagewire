@@ -96,6 +96,8 @@ def _summary(row: Any) -> dict:
         "dca_count": profile.dcas if profile else 0,
         "fx": _live_fx(row, {str(c.id) for c in row.channels}),
         "fx_capacity": profile.dsp_inputs.fx_returns if profile else 0,
+        "bus_sends": _live_bus_sends(row),
+        "bus_taps": _bus_taps(row),
     }
 
 
@@ -274,6 +276,31 @@ def _live_dcas(row: Any, live: set[str]) -> dict:
     }
 
 
+def _live_bus_sends(row: Any) -> dict:
+    channel_ids = {str(c.id) for c in row.channels if c.stereo_link_role != "secondary"}
+    return console.live_bus_sends(row.bus_sends, console_service.buses_of(row.outputs), channel_ids)
+
+
+def _bus_taps(row: Any) -> dict:
+    """``{bus_id: {channel_id: tap}}`` for the channels that send to each bus, read from the
+    channels' ``bus_tap_points`` (what the input list edits), falling back to the channel's own tap
+    point and then the bus's, so a send with no override still shows what it really uses."""
+    sends = _live_bus_sends(row)
+    buses = {b["id"]: b for b in console_service.buses_of(row.outputs)}
+    channels = {str(c.id): c for c in row.channels}
+    out: dict[str, dict[str, str]] = {}
+    for bus_id, members in sends.items():
+        if buses[bus_id]["role"] == "matrix":
+            continue
+        out[bus_id] = {
+            cid: (getattr(channels[cid], "bus_tap_points", None) or {}).get(bus_id)
+            or getattr(channels[cid], "tap_point", None)
+            or buses[bus_id]["tap_point"]
+            for cid in members
+        }
+    return out
+
+
 class DcaConfigSet(BaseModel):
     # DCA number -> {"name": str, "members": [strip ids]}; replaces the whole configuration
     dcas: dict[str, dict] = Field(default_factory=dict)
@@ -290,6 +317,19 @@ class FxEngine(BaseModel):
 
 class FxConfigSet(BaseModel):
     fx: list[FxEngine] = Field(default_factory=list)
+
+
+class BusSendsSet(BaseModel):
+    # bus id -> sources (channel ids; bus ids for a matrix); replaces every send of the list
+    sends: dict[str, list[str]] = Field(default_factory=dict)
+
+
+class BusTapSet(BaseModel):
+    # The tap point to set on a bus's sends. With ``channel_id`` only that channel's send changes;
+    # without it every channel on the bus is reset to it (and it becomes the bus's own tap point).
+    bus_id: str
+    tap_point: str
+    channel_id: str | None = None
 
 
 class FaderLayoutSet(BaseModel):
@@ -797,6 +837,117 @@ async def set_dcas(
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     updated = await _store(db, job_id, list_id, row, {"dca_config": stored or None})
+    return _summary(updated)
+
+
+async def _write_taps(db: AsyncSession, job_id: UUID, row: Any, taps: dict[str, dict]) -> list:
+    """Write ``bus_tap_points`` onto channels (``{channel_id: map or None}``); returns the nodes."""
+    nodes = []
+    for channel_id, points in taps.items():
+        await audio_native.update_channel(db, UUID(channel_id), {"bus_tap_points": points or None})
+        nodes.append(await console_service.channel_node_of(db, job_id, UUID(channel_id)))
+    return nodes
+
+
+@router.put("/{job_id}/channel-lists/{list_id}/bus-sends")
+async def set_bus_sends(
+    job_id: UUID, list_id: UUID, payload: BusSendsSet, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Choose which channels feed each bus and which buses feed each matrix (replaces them all).
+
+    Sends that point at a channel or bus deleted since the client loaded its draft are dropped
+    quietly (the read side prunes them too); any other unknown id is a 422. A channel's tap for a
+    bus lives on the channel (``bus_tap_points``): a newly added channel starts at its existing
+    tap for that bus, else the bus's tap point, and a removed one forgets it.
+    """
+    row = await _require_list(db, job_id, list_id)
+    buses = console_service.buses_of(row.outputs)
+    bus_by_id = {b["id"]: b for b in buses}
+    channel_ids = {str(c.id) for c in row.channels if c.stereo_link_role != "secondary"}
+    live_ids = channel_ids | set(bus_by_id)
+    previous = {s for srcs in (row.bus_sends or {}).values() for s in srcs}
+    previous_buses = set(row.bus_sends or {})
+    cleaned = {
+        bus_id: [s for s in sources if s in live_ids or s not in previous]
+        for bus_id, sources in payload.sends.items()
+        if bus_id in bus_by_id or bus_id not in previous_buses
+    }
+    try:
+        stored = console.validate_bus_sends(cleaned, buses, channel_ids)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+
+    # keep each channel's per-bus tap in step with who is on the bus
+    old_live = _live_bus_sends(row)
+    channels = {str(c.id): c for c in row.channels}
+    taps: dict[str, dict] = {}
+    for bus_id in set(old_live) | set(stored):
+        if bus_by_id.get(bus_id, {}).get("role") == "matrix":
+            continue
+        before, after = set(old_live.get(bus_id, [])), set(stored.get(bus_id, []))
+        for cid in (before | after) & channel_ids:
+            if (cid in before) == (cid in after):
+                continue
+            points = taps.setdefault(
+                cid, dict(getattr(channels[cid], "bus_tap_points", None) or {})
+            )
+            if cid in after:
+                points.setdefault(bus_id, bus_by_id[bus_id]["tap_point"])
+            else:
+                points.pop(bus_id, None)
+    nodes = await _write_taps(db, job_id, row, taps)
+    updated = await _store(db, job_id, list_id, row, {"bus_sends": stored or None})
+    await _publish_channels(db, job_id, nodes)
+    return _summary(await _require_list(db, job_id, list_id) if nodes else updated)
+
+
+@router.put("/{job_id}/channel-lists/{list_id}/bus-taps")
+async def set_bus_tap(
+    job_id: UUID, list_id: UUID, payload: BusTapSet, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Set the tap point of a bus's sends: one channel's, or every channel on the bus at once.
+
+    The bus-wide form resets all the bus's channels to the tap (and stores it as the bus's own tap
+    point), after which a single channel can still be changed with ``channel_id``. The tap is the
+    channel's ``bus_tap_points`` entry, the same value the input list's tap-point dialog edits.
+    """
+    row = await _require_list(db, job_id, list_id)
+    if payload.tap_point not in console.TAP_POINTS:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"tap_point must be one of {', '.join(console.TAP_POINTS)}",
+        )
+    buses = {b["id"]: b for b in console_service.buses_of(row.outputs)}
+    bus = buses.get(payload.bus_id)
+    if bus is None or bus["role"] == "matrix" or bus["role"] not in console.SEND_TARGET_ROLES:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Bus has no channel sends")
+    members = _live_bus_sends(row).get(payload.bus_id, [])
+    if payload.channel_id is not None and payload.channel_id not in members:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Channel does not send to the bus"
+        )
+    targets = [payload.channel_id] if payload.channel_id else members
+    channels = {str(c.id): c for c in row.channels}
+    taps = {
+        cid: {
+            **(getattr(channels[cid], "bus_tap_points", None) or {}),
+            payload.bus_id: payload.tap_point,
+        }
+        for cid in targets
+    }
+    nodes = await _write_taps(db, job_id, row, taps)
+    bus_node = None
+    if payload.channel_id is None:
+        await audio_native.update_output(
+            db, UUID(payload.bus_id), {"tap_point": payload.tap_point}, job_id
+        )
+        bus_node = await console_service.output_node_of(db, job_id, UUID(payload.bus_id))
+    await db.commit()
+    await _publish_channels(db, job_id, nodes)
+    if bus_node is not None:
+        await audio_native.publish_nodes(db, job_id, [bus_node.id])
+    updated = await _require_list(db, job_id, list_id)
+    await publish_job_event(job_id, "list.upsert", schemas.ChannelListRead.model_validate(updated))
     return _summary(updated)
 
 

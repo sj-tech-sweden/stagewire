@@ -41,6 +41,8 @@ def buses_of(outputs: list[Any]) -> list[dict]:
             "mode": getattr(o, "mode", None) or "mono",
             "role": getattr(o, "role", None) or "aux",
             "position": o.position or 0,
+            # the bus-wide tap point: what a send gets when it is added or the bus is reset
+            "tap_point": getattr(o, "tap_point", None) or "post_fade",
         }
         for o in sorted(outputs, key=lambda o: o.position or 0)
     ]

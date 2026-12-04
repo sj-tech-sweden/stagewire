@@ -1348,3 +1348,54 @@ test('a cable that would break the dSnake topology is refused with the reason', 
   await row.getByTestId('console-connect-stagebox').click();
   await expect(page.locator('.q-notification')).toContainText(/port|cable|already/i);
 });
+
+test('bus sends live in the Buses tab; the bus tap point resets its channels, one can still differ', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId } = await seed(request, headers);
+  const base = `/jobs/${jobId}/channel-lists/${listId}`;
+  await call(request, headers, 'put', `${base}/console-profile`, { preset: 'gld-80' });
+  await call(request, headers, 'post', `${base}/outputs`, { name: 'Wedge 1', role: 'aux' });
+  await call(request, headers, 'post', `${base}/outputs`, { name: 'Sub matrix', role: 'matrix' });
+  await openConsole(page, jobId);
+  await page.getByTestId('console-tab-buses').click();
+  const sends = page.getByTestId('console-bus-sends');
+  await expect(sends).toHaveCount(2);
+
+  // both channels into the aux bus
+  await sends.nth(0).click();
+  await sends.nth(0).getByTestId('strip-picker-open').click();
+  await page.getByTestId('strip-picker-tile').nth(0).click();
+  await page.getByTestId('strip-picker-tile').nth(1).click();
+  await page.getByTestId('strip-picker-done').click();
+  await expect(sends.nth(0).getByTestId('console-send-row')).toHaveCount(2);
+
+  // the bus-wide tap point resets every channel on it ...
+  await sends.nth(0).getByTestId('console-send-tap-all').click();
+  await page.getByRole('option', { name: 'Pre-EQ' }).click();
+  await expect(sends.nth(0).getByTestId('console-send-tap').first()).toContainText('Pre-EQ');
+  await expect(sends.nth(0).getByTestId('console-send-tap').nth(1)).toContainText('Pre-EQ');
+  // ... and one channel can then differ
+  await sends.nth(0).getByTestId('console-send-tap').nth(1).click();
+  await page.getByRole('option', { name: 'Post-EQ' }).click();
+  await expect(sends.nth(0).getByTestId('console-send-tap').nth(1)).toContainText('Post-EQ');
+  await expect(sends.nth(0).getByTestId('console-send-tap').first()).toContainText('Pre-EQ');
+
+  // the matrix is fed by the aux bus
+  await sends.nth(1).click();
+  await sends.nth(1).getByTestId('strip-picker-open').click();
+  await page.getByTestId('strip-picker-tile').first().click();
+  await page.getByTestId('strip-picker-done').click();
+  await expect(page.getByTestId('console-save-status')).toHaveAttribute('data-status', 'saved');
+
+  // the same taps are on the channels themselves, which is what the input list edits
+  const body = await (await request.get(`${API_BASE}/api/v1${base}/console`, { headers })).json();
+  const aux = Object.keys(body.bus_taps)[0];
+  expect(Object.values(body.bus_taps[aux]).sort()).toEqual(['post_eq', 'pre_eq']);
+  const lists = await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/channel-lists`, { headers })).json();
+  const onChannels = lists[0].channels.map((c: { bus_tap_points: Record<string, string> }) => c.bus_tap_points[aux]);
+  expect(onChannels.sort()).toEqual(['post_eq', 'pre_eq']);
+});

@@ -456,194 +456,260 @@
           separator
           class="q-mb-sm"
         >
-          <q-item
+          <div
             v-for="bus in buses"
             :key="bus.id"
-            data-testid="console-bus"
           >
-            <q-item-section>
-              <div class="row items-center q-gutter-xs">
-                <q-btn
-                  dense
-                  flat
-                  no-caps
-                  class="channel-swatch"
-                  :class="{ 'channel-swatch--unset': !bus.color_code }"
-                  :style="busSwatchStyle(bus.color_code)"
-                  :aria-label="t('workspace.colourPick')"
-                  data-testid="bus-colour"
-                >
-                  <q-tooltip>
-                    {{ bus.color_code || t("workspace.colourUnset") }}
-                  </q-tooltip>
-                  <q-popup-proxy @hide="commitBusColour(bus)">
-                    <q-card
-                      class="q-pa-sm"
-                      style="width: 260px"
-                    >
-                      <div class="row q-gutter-xs q-mb-sm">
-                        <q-btn
-                          v-for="preset in PRESET_COLOURS"
-                          :key="preset"
-                          dense
-                          unelevated
-                          round
-                          size="sm"
-                          :style="{ background: preset }"
-                          :aria-label="preset"
-                          @click="pickBusPreset(bus, preset)"
-                        />
-                      </div>
-                      <q-color
-                        :model-value="busColourDraft(bus)"
-                        format-model="hex"
-                        no-header
-                        no-footer
-                        default-view="spectrum"
-                        flat
-                        @update:model-value="(v) => (pendingBusColour = { id: bus.id, value: v })"
-                        @change="(v) => setBusColour(bus, v)"
-                      />
-                      <q-btn
-                        v-close-popup
-                        flat
-                        dense
-                        no-caps
-                        icon="format_color_reset"
-                        :label="t('workspace.colourClear')"
-                        :disable="!bus.color_code"
-                        @click="setBusColour(bus, null)"
-                      />
-                    </q-card>
-                  </q-popup-proxy>
-                </q-btn>
-                <q-input
-                  :model-value="bus.name"
-                  dense
-                  borderless
-                  class="col"
-                  @change="(v) => updateBus(bus, { name: v })"
-                />
-                <!-- Bus notes: rendered as markdown (the common NotesDisplay, with a read-more
-                     toggle); editing opens the shared markdown editor (MarkdownEditorDialog). -->
-                <div class="col-12 q-mt-xs row items-start q-gutter-xs">
-                  <NotesDisplay
-                    v-if="bus.notes"
-                    class="col"
-                    :notes="bus.notes"
-                    :rows="3"
-                  />
+            <q-item data-testid="console-bus">
+              <q-item-section>
+                <div class="row items-center q-gutter-xs">
                   <q-btn
                     dense
                     flat
                     no-caps
-                    size="sm"
-                    :icon="bus.notes ? 'edit' : 'add'"
-                    :label="bus.notes ? undefined : t('console.busNotes')"
-                    :aria-label="t('app.actions.edit')"
-                    data-testid="console-bus-edit-notes"
-                    @click="openBusNotes(bus)"
+                    class="channel-swatch"
+                    :class="{ 'channel-swatch--unset': !bus.color_code }"
+                    :style="busSwatchStyle(bus.color_code)"
+                    :aria-label="t('workspace.colourPick')"
+                    data-testid="bus-colour"
+                  >
+                    <q-tooltip>
+                      {{ bus.color_code || t("workspace.colourUnset") }}
+                    </q-tooltip>
+                    <q-popup-proxy @hide="commitBusColour(bus)">
+                      <q-card
+                        class="q-pa-sm"
+                        style="width: 260px"
+                      >
+                        <div class="row q-gutter-xs q-mb-sm">
+                          <q-btn
+                            v-for="preset in PRESET_COLOURS"
+                            :key="preset"
+                            dense
+                            unelevated
+                            round
+                            size="sm"
+                            :style="{ background: preset }"
+                            :aria-label="preset"
+                            @click="pickBusPreset(bus, preset)"
+                          />
+                        </div>
+                        <q-color
+                          :model-value="busColourDraft(bus)"
+                          format-model="hex"
+                          no-header
+                          no-footer
+                          default-view="spectrum"
+                          flat
+                          @update:model-value="(v) => (pendingBusColour = { id: bus.id, value: v })"
+                          @change="(v) => setBusColour(bus, v)"
+                        />
+                        <q-btn
+                          v-close-popup
+                          flat
+                          dense
+                          no-caps
+                          icon="format_color_reset"
+                          :label="t('workspace.colourClear')"
+                          :disable="!bus.color_code"
+                          @click="setBusColour(bus, null)"
+                        />
+                      </q-card>
+                    </q-popup-proxy>
+                  </q-btn>
+                  <q-input
+                    :model-value="bus.name"
+                    dense
+                    borderless
+                    class="col"
+                    @change="(v) => updateBus(bus, { name: v })"
+                  />
+                  <!-- Bus notes: rendered as markdown (the common NotesDisplay, with a read-more
+                     toggle); editing opens the shared markdown editor (MarkdownEditorDialog). -->
+                  <div class="col-12 q-mt-xs row items-start q-gutter-xs">
+                    <NotesDisplay
+                      v-if="bus.notes"
+                      class="col"
+                      :notes="bus.notes"
+                      :rows="3"
+                    />
+                    <q-btn
+                      dense
+                      flat
+                      no-caps
+                      size="sm"
+                      :icon="bus.notes ? 'edit' : 'add'"
+                      :label="bus.notes ? undefined : t('console.busNotes')"
+                      :aria-label="t('app.actions.edit')"
+                      data-testid="console-bus-edit-notes"
+                      @click="openBusNotes(bus)"
+                    />
+                  </div>
+                </div>
+                <q-item-label
+                  v-if="slotLabel(bus)"
+                  caption
+                >
+                  {{ slotLabel(bus) }}
+                </q-item-label>
+                <q-item-label
+                  v-if="talkbackForBus(bus.id).length"
+                  caption
+                  class="q-mt-xs text-grey-7"
+                >
+                  <q-icon
+                    name="campaign"
+                    size="xs"
+                    class="q-mr-xs"
+                  />
+                  {{ t("console.talkbackFeeds", { names: talkbackForBus(bus.id).join(", ") }) }}
+                </q-item-label>
+              </q-item-section>
+              <q-item-section
+                side
+                style="min-width: 110px"
+              >
+                <q-select
+                  :model-value="bus.mode"
+                  :options="busModes"
+                  dense
+                  outlined
+                  emit-value
+                  map-options
+                  :label="t('console.mode')"
+                  data-testid="console-bus-mode"
+                  @update:model-value="(v) => updateBus(bus, { mode: v })"
+                />
+              </q-item-section>
+              <q-item-section
+                v-if="!simple"
+                side
+                style="min-width: 120px"
+              >
+                <q-select
+                  :model-value="bus.role"
+                  :options="roles"
+                  dense
+                  outlined
+                  :label="t('console.role')"
+                  data-testid="console-bus-role"
+                  @update:model-value="(v) => updateBus(bus, { role: v })"
+                />
+              </q-item-section>
+              <q-item-section
+                side
+                style="min-width: 140px"
+              >
+                <q-select
+                  :model-value="bus.tap_point"
+                  :options="tapPoints"
+                  dense
+                  outlined
+                  emit-value
+                  map-options
+                  :label="t('console.busTapPoint')"
+                  data-testid="console-bus-tap-point"
+                  @update:model-value="(v) => updateBus(bus, { tap_point: v })"
+                />
+              </q-item-section>
+              <q-item-section side>
+                <div class="row">
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    icon="route"
+                    :aria-label="t('workspace.editChain')"
+                    data-testid="console-bus-edit-chain"
+                    @click="openBusChain(bus)"
+                  />
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    icon="account_tree"
+                    :aria-label="t('workspace.showFlow')"
+                    data-testid="console-bus-show-flow"
+                    @click="openBusFlow(bus)"
+                  />
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    color="negative"
+                    icon="delete"
+                    :aria-label="t('workspace.remove')"
+                    @click="removeBus(bus)"
                   />
                 </div>
+              </q-item-section>
+            </q-item>
+            <!-- Sends: who feeds this bus (channels), or which buses feed this matrix -->
+            <q-expansion-item
+              v-if="!simple && isSendTarget(bus)"
+              dense
+              dense-toggle
+              class="bus-sends"
+              :label="`${t('console.sendsTitle')} (${sendIds(bus.id).length})`"
+              data-testid="console-bus-sends"
+            >
+              <div class="q-pa-sm">
+                <div class="text-caption text-grey-7 q-mb-xs">
+                  {{ bus.role === "matrix" ? t("console.sendsMatrixHelp") : t("console.sendsHelp") }}
+                </div>
+                <StripPicker
+                  :model-value="sendIds(bus.id)"
+                  :items="bus.role === 'matrix' ? matrixSourceItems : inputItems"
+                  :label="bus.role === 'matrix' ? t('console.sendsFedBy') : t('console.sendsChannels')"
+                  :title="t('console.sendsPickTitle', { name: bus.name })"
+                  data-testid="console-send-sources"
+                  @update:model-value="(ids) => setSendIds(bus.id, ids)"
+                />
+                <!-- One tap point for the whole bus: setting it resets every channel on the bus to it.
+                   A single channel can still be changed afterwards (the rows below). -->
+                <q-select
+                  v-if="bus.role !== 'matrix' && sendIds(bus.id).length"
+                  :model-value="allTap(bus.id)"
+                  :options="tapPoints"
+                  emit-value
+                  map-options
+                  dense
+                  outlined
+                  class="q-mt-sm"
+                  :label="t('console.sendsAllTap')"
+                  :placeholder="t('console.sendsMixed')"
+                  :disable="tapBusy"
+                  data-testid="console-send-tap-all"
+                  @update:model-value="(v) => setBusTap(bus.id, v)"
+                />
+                <template v-if="bus.role !== 'matrix'">
+                  <div
+                    v-for="cid in sendIds(bus.id)"
+                    :key="cid"
+                    class="row items-center q-mt-xs q-col-gutter-sm"
+                    data-testid="console-send-row"
+                  >
+                    <div class="col ellipsis">
+                      {{ sendLabel(cid) }}
+                    </div>
+                    <div class="col-6 col-sm-4">
+                      <q-select
+                        :model-value="busTaps(bus.id)[cid] || bus.tap_point"
+                        :options="tapPoints"
+                        emit-value
+                        map-options
+                        dense
+                        outlined
+                        :disable="tapBusy"
+                        data-testid="console-send-tap"
+                        @update:model-value="(v) => setBusTap(bus.id, v, cid)"
+                      />
+                    </div>
+                  </div>
+                </template>
               </div>
-              <q-item-label
-                v-if="slotLabel(bus)"
-                caption
-              >
-                {{ slotLabel(bus) }}
-              </q-item-label>
-              <q-item-label
-                v-if="talkbackForBus(bus.id).length"
-                caption
-                class="q-mt-xs text-grey-7"
-              >
-                <q-icon
-                  name="campaign"
-                  size="xs"
-                  class="q-mr-xs"
-                />
-                {{ t("console.talkbackFeeds", { names: talkbackForBus(bus.id).join(", ") }) }}
-              </q-item-label>
-            </q-item-section>
-            <q-item-section
-              side
-              style="min-width: 110px"
-            >
-              <q-select
-                :model-value="bus.mode"
-                :options="busModes"
-                dense
-                outlined
-                emit-value
-                map-options
-                :label="t('console.mode')"
-                data-testid="console-bus-mode"
-                @update:model-value="(v) => updateBus(bus, { mode: v })"
-              />
-            </q-item-section>
-            <q-item-section
-              v-if="!simple"
-              side
-              style="min-width: 120px"
-            >
-              <q-select
-                :model-value="bus.role"
-                :options="roles"
-                dense
-                outlined
-                :label="t('console.role')"
-                data-testid="console-bus-role"
-                @update:model-value="(v) => updateBus(bus, { role: v })"
-              />
-            </q-item-section>
-            <q-item-section
-              side
-              style="min-width: 140px"
-            >
-              <q-select
-                :model-value="bus.tap_point"
-                :options="tapPoints"
-                dense
-                outlined
-                emit-value
-                map-options
-                :label="t('console.busTapPoint')"
-                data-testid="console-bus-tap-point"
-                @update:model-value="(v) => updateBus(bus, { tap_point: v })"
-              />
-            </q-item-section>
-            <q-item-section side>
-              <div class="row">
-                <q-btn
-                  flat
-                  dense
-                  round
-                  icon="route"
-                  :aria-label="t('workspace.editChain')"
-                  data-testid="console-bus-edit-chain"
-                  @click="openBusChain(bus)"
-                />
-                <q-btn
-                  flat
-                  dense
-                  round
-                  icon="account_tree"
-                  :aria-label="t('workspace.showFlow')"
-                  data-testid="console-bus-show-flow"
-                  @click="openBusFlow(bus)"
-                />
-                <q-btn
-                  flat
-                  dense
-                  round
-                  color="negative"
-                  icon="delete"
-                  :aria-label="t('workspace.remove')"
-                  @click="removeBus(bus)"
-                />
-              </div>
-            </q-item-section>
-          </q-item>
+            </q-expansion-item>
+          </div>
           <q-item v-if="!buses.length">
             <q-item-section class="text-grey-6">
               {{ t("workspace.noOutputs") }}
@@ -2801,6 +2867,7 @@ const dragFrom = ref(null);
 // them while no edit is pending (so typing is never overwritten).
 const dcaDraft = ref({});
 const fxDraft = ref([]);
+const sendsDraft = ref({});
 const accessoryRows = ref([]);
 const accLoaded = ref(false);
 const manualOpen = ref(false);
@@ -2840,15 +2907,17 @@ function makeSaver(name, save, delay = 600) {
 }
 const dcaSaver = makeSaver("dca", persistDcas);
 const fxSaver = makeSaver("fx", persistFx, 400);
+const sendsSaver = makeSaver("sends", persistSends, 400);
 const accSaver = makeSaver("acc", persistAccessories);
 const expSaver = makeSaver("exp", persistExpansion);
 const faderSaver = makeSaver("fader", persistFader, 0);
 const dcaDirty = computed(() => !!saverStates.dca?.dirty);
 const fxDirty = computed(() => !!saverStates.fx?.dirty);
+const sendsDirty = computed(() => !!saverStates.sends?.dirty);
 const accDirty = computed(() => !!saverStates.acc?.dirty);
 const expDirty = computed(() => !!saverStates.exp?.dirty);
 const saveStatus = computed(() => combineStatus(saverStates));
-const savers = [dcaSaver, fxSaver, accSaver, expSaver, faderSaver];
+const savers = [dcaSaver, fxSaver, sendsSaver, accSaver, expSaver, faderSaver];
 const settleAll = () => Promise.all(savers.map((x) => x.settle()));
 const retrySaves = () => savers.filter((x) => x.state.error).forEach((x) => x.retry());
 // a 4xx is the server refusing the draft (a rule, not an outage): show why, then fall back to the
@@ -3307,6 +3376,7 @@ watch(summary, (s) => {
   if (!s) return;
   if (!dcaDirty.value) dcaDraft.value = dcaFrom(s);
   if (!fxDirty.value) fxDraft.value = fxFrom(s);
+  if (!sendsDirty.value) sendsDraft.value = sendsFrom(s);
 });
 // What a DCA can hold: input strips (a linked pair is its primary), FX returns, mixes and FX sends,
 // in the same order as the fader map. Built from the local drafts so a new engine is pickable
@@ -3328,6 +3398,69 @@ const dcaItems = computed(() => [
   ...buses.value.map((b) => ({ id: b.id, kind: "mix", label: b.name, number: b.role || "aux", stereo: b.mode !== "mono" })),
   ...fxDraft.value.map((e) => ({ id: `fxs-${e.id}`, kind: "fxsend", label: `${e.name || e.id} send`, number: "FX send" })),
 ]);
+// --- Bus sends ---------------------------------------------------------------------------------
+// {bus id: [{id, tap}]}: channels feed aux / group / main buses, buses feed a matrix. FX sends are
+// set per engine (FX tab), so FX buses are not listed here.
+const isSendTarget = (b) => ["aux", "group", "main", "matrix"].includes(b.role);
+const matrixSourceItems = computed(() =>
+  buses.value
+    .filter((b) => ["aux", "group", "main"].includes(b.role))
+    .map((b) => ({ id: b.id, kind: "mix", label: b.name, number: b.role, stereo: b.mode !== "mono" })),
+);
+const sendsFrom = (s) => Object.fromEntries(Object.entries(s?.bus_sends || {}).map(([bus, ids]) => [bus, [...ids]]));
+const sendIds = (busId) => sendsDraft.value[busId] || [];
+function setSendIds(busId, ids) {
+  sendsDraft.value = { ...sendsDraft.value, [busId]: ids };
+  sendsSaver.flush();
+}
+// Each send's tap point is the channel's own per-bus tap (the input list's tap-point dialog edits
+// the same value), so the server's summary is the only copy here: nothing to keep in step.
+const busTaps = (busId) => summary.value?.bus_taps?.[busId] || {};
+const allTap = (busId) => {
+  const taps = [...new Set(sendIds(busId).map((id) => busTaps(busId)[id]).filter(Boolean))];
+  return taps.length === 1 ? taps[0] : null;
+};
+const tapBusy = ref(false);
+async function setBusTap(busId, tap, channelId = null) {
+  if (!tap) return;
+  tapBusy.value = true;
+  try {
+    // the sends draft is saved first so the tap is set on the channels the screen shows
+    if (sendsDirty.value) await sendsSaver.flush();
+    const { data } = await api.put(`${lb.value}/bus-taps`, {
+      bus_id: busId,
+      tap_point: tap,
+      ...(channelId ? { channel_id: channelId } : {}),
+    });
+    summary.value = data;
+    await changed();
+  } catch (err) {
+    failed(err);
+  } finally {
+    tapBusy.value = false;
+  }
+}
+const sendLabel = (id) => {
+  const item = inputItems.value.find((i) => i.id === id);
+  return item ? `${item.number} ${item.label}`.trim() : id;
+};
+async function persistSends() {
+  const sends = {};
+  for (const [bus, list] of Object.entries(sendsDraft.value)) if (list.length) sends[bus] = list;
+  try {
+    const { data } = await api.put(`${lb.value}/bus-sends`, { sends });
+    summary.value = data;
+    await changed();
+    return true;
+  } catch (err) {
+    failed(err);
+    if (!isRefusal(err)) return false;
+    sendsSaver.reset();
+    await load();
+    sendsDraft.value = sendsFrom(summary.value || {});
+    return true;
+  }
+}
 // FX sends come from input channels only.
 const sendItems = inputItems;
 async function persistDcas() {

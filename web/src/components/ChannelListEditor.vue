@@ -839,7 +839,7 @@
         </q-card-section>
         <q-card-section>
           <div
-            v-for="b in busesForTap"
+            v-for="b in busesForTapOf(tapPointBusChannel)"
             :key="b.id"
             class="row items-center q-gutter-sm q-mb-sm"
           >
@@ -908,6 +908,7 @@ import {
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useQuasar } from "quasar";
+import { legacyId } from '@/utils/graphLegacy';
 import { useGraphStore } from "@/stores/graph";
 import { useStockwireStore } from "@/stores/stockwire";
 import ChainDialog from "@/components/ChainDialog.vue";
@@ -1100,12 +1101,23 @@ function openChannelEdit(node) {
 const tapPointBusDialog = ref(false);
 const tapPointBusChannel = ref(null);
 const tapPointBusDraft = ref({});
-const busesForTap = computed(() => (outputs.value || []).map((o) => ({ id: o.id, name: o.name || o.id })));
+// A channel's tap points are only meaningful for the buses it sends to. Once the list has bus sends
+// (Buses tab of the console) the dialog shows just those, so it always agrees with the Buses tab;
+// a list without any (and a venue rig) keeps offering every bus, as before.
+function busesForTapOf(row) {
+  const sends = list.value?.attributes?.bus_sends;
+  // ids as the API knows them (the legacy id of a migrated row), which is what bus_tap_points and
+  // bus_sends are keyed by
+  const all = (outputs.value || []).map((o) => ({ id: legacyId(o), name: o.name || legacyId(o) }));
+  if (!sends || !Object.keys(sends).length) return all;
+  const own = (o) => (sends[o.id] || []).includes(legacyId(row));
+  return all.filter((o) => own(o));
+}
 function openBusTapPoints(row) {
   tapPointBusChannel.value = row;
   const existing = row.attributes?.bus_tap_points || {};
   const draft = {};
-  for (const b of busesForTap.value) {
+  for (const b of busesForTapOf(row)) {
     draft[b.id] = existing[b.id] || row.attributes?.tap_point || 'post_fade';
   }
   tapPointBusDraft.value = draft;
