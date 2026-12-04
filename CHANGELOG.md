@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.14.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.13.1...stagewire-v1.14.0) (2026-12-04)
+
+
+### Features
+
+* **backend:** support stagebox target preferences in soft-patch connect ([c03d74a](https://github.com/sj-tech-sweden/stagewire/commit/c03d74a15c23d0c6da604d8431922464a57473f2))
+* **console:** choose which channels feed each bus and which buses feed a matrix ([#232](https://github.com/sj-tech-sweden/stagewire/issues/232)) ([f6156d2](https://github.com/sj-tech-sweden/stagewire/commit/f6156d2ccd74f4a0742f8ea0bda478e429d16174))
+* **link:** link and unlink stereo pairs from Stagewire, with an optional copy when unlinking (protocol 10) ([93c6384](https://github.com/sj-tech-sweden/stagewire/commit/93c6384121564903795f9a62f3a051c60cfd2f52))
+* **link:** link and unlink stereo pairs from Stagewire, with an optional settings copy (protocol 10) ([c52f1e9](https://github.com/sj-tech-sweden/stagewire/commit/c52f1e9719cfae70c214167a90d6ca2c914c36d3))
+* **micplan:** calculate how many mics a show needs ([#230](https://github.com/sj-tech-sweden/stagewire/issues/230)) ([9dbb2b8](https://github.com/sj-tech-sweden/stagewire/commit/9dbb2b81a1c1e69914cb9fa94a2ed117681770b8))
+* **micplan:** mic preferences (a person's mic, and the best mics) ([8e6b0d3](https://github.com/sj-tech-sweden/stagewire/commit/8e6b0d3de737bfd904623705763f4951ad23c406))
+* single venue stage, stage stairs, rulers/measure tools, coordinate editing, bench ([#229](https://github.com/sj-tech-sweden/stagewire/issues/229)) ([d51aa92](https://github.com/sj-tech-sweden/stagewire/commit/d51aa928ad25c2560685bb2f6ad0f89a20ff5e10))
+* **sync:** tell users when a change needs a new send to the utility ([aadb27d](https://github.com/sj-tech-sweden/stagewire/commit/aadb27d41b445f24136566863d2007460d45ad58))
+* **sync:** tell users when a change needs a new send to the utility, and document Link/Ontime versions ([1469da9](https://github.com/sj-tech-sweden/stagewire/commit/1469da97ca1e5d1c88be36e1a452588ba18aa5a0))
+* **web:** add stagebox link target preferences to console panel ([9ef5a15](https://github.com/sj-tech-sweden/stagewire/commit/9ef5a153873e24b36619300de3250850f70b6fa7))
+* **web:** add Stagewire Link download link to sync utilities page ([d502486](https://github.com/sj-tech-sweden/stagewire/commit/d502486d008428d8a49186acf412ed4cbcfa26dd))
+* **web:** add Stagewire Link download link to the link page ([b743265](https://github.com/sj-tech-sweden/stagewire/commit/b743265f18cbff1e9ad97bdd6d96dca26b2de462))
+* **web:** mic stagebox preference picker in console panel ([18833be](https://github.com/sj-tech-sweden/stagewire/commit/18833be27e55c2e23584d4304aa9687e3104d38c))
+
+
+### Bug Fixes
+
+* **link:** copy the primary's settings to the secondary when unlinking, not when linking ([545c342](https://github.com/sj-tech-sweden/stagewire/commit/545c34278fddce4287f9bbf9fa4bbbfbcd466ce1))
+* **micplan:** finish mic preferences (issue [#207](https://github.com/sj-tech-sweden/stagewire/issues/207)) on a sound footing ([67cba5d](https://github.com/sj-tech-sweden/stagewire/commit/67cba5d36298d345137f61fdf8d9a4deb6e6cb97))
+* **web:** keep the mic preference label free of the icon's ligature text ([fbb4a5b](https://github.com/sj-tech-sweden/stagewire/commit/fbb4a5b63447d0a97c2e95aa008538f57724e87a))
+* **web:** show edit and delete buttons on phone device list ([160aa83](https://github.com/sj-tech-sweden/stagewire/commit/160aa833021aa51f4ca5ec2c3070e590bc94852f))
+* **web:** show edit and delete buttons on phone device list ([#225](https://github.com/sj-tech-sweden/stagewire/issues/225)) ([301cd87](https://github.com/sj-tech-sweden/stagewire/commit/301cd872e6e9346880027e342681ff1c9a76072e))
+* **ws:** do not hold a database connection for as long as a websocket is open ([#228](https://github.com/sj-tech-sweden/stagewire/issues/228)) ([d227325](https://github.com/sj-tech-sweden/stagewire/commit/d227325635648198adc499a8589dab36abf0c694))
+
+
+### Other
+
+* run the test database in WAL mode and settle websocket tests before they exit ([b923b01](https://github.com/sj-tech-sweden/stagewire/commit/b923b01e3162fe557e35133e2fc6586fcceda40b))
+
 ## [1.13.1](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.13.0...stagewire-v1.13.1) (2026-12-03)
 
 
