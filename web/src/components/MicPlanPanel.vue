@@ -66,7 +66,10 @@
       />
 
       <!-- 6. Person presets: EQ / compressor that follow the singer + common baseline. -->
-      <MicPlanPresetsCard @edit="openEditor" />
+      <MicPlanPresetsCard
+        v-model:collapsed="presetsCollapsed"
+        @edit="openEditor"
+      />
     </q-card-section>
 
     <!-- Review dialog: exactly what accepting would change, nothing applied before ----------->
@@ -265,12 +268,14 @@ const mode = ref('plan');
 const connectionCollapsed = ref(false);
 const needCollapsed = ref(false);
 const writeCollapsed = ref(false);
+const presetsCollapsed = ref(false);
 const hideUnticked = ref(false);
 watch(mode, (m) => {
   const show = m === 'show';
   connectionCollapsed.value = show;
   needCollapsed.value = show;
   writeCollapsed.value = show;
+  presetsCollapsed.value = show;
   hideUnticked.value = show;
 });
 
