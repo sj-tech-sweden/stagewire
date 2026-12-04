@@ -2238,7 +2238,11 @@ export default {
       custom_polygon: "Anpassad polygon",
     },
     geometry: {
-      drawFootprint: "Rita lokalform",
+      editFootprintCorners: "Redigera lokalens hörn",
+    editStageCorners: "Redigera scenens hörn",
+    footprintCornersHint: "Hörnens koordinater i cm, mätta från lokalens hörn (0, 0). Varje rad visar längden till nästa hörn.",
+    stageCornersHint: "Hörnens koordinater i cm, mätta från scenens hörn (0, 0), som ligger på scenens position nedan. Varje rad visar längden till nästa hörn.",
+    drawFootprint: "Rita lokalform",
       drawStage: "Rita scenform",
       clear: "Rensa ritning",
       hint: "Dra scenen inuti lokalen; använd hörnhandtaget för att ändra storlek.",

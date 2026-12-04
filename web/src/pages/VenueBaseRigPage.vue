@@ -432,19 +432,15 @@
               />
             </div>
             <div class="row q-gutter-xs q-mt-sm">
-              <q-input
-                dense
-                type="number"
+              <CalcInput
                 class="col"
-                :label="t('venues.geometry.xCm')"
+                :label="t('workspace.plotWidth')"
                 :model-value="graph.selectedDevice.attributes?.width_cm"
                 @update:model-value="(v) => updateDeviceSize('width_cm', v)"
               />
-              <q-input
-                dense
-                type="number"
+              <CalcInput
                 class="col"
-                :label="t('venues.geometry.yCm')"
+                :label="t('workspace.plotHeight')"
                 :model-value="graph.selectedDevice.attributes?.height_cm"
                 @update:model-value="(v) => updateDeviceSize('height_cm', v)"
               />
@@ -1083,8 +1079,10 @@ const drawPoints = ref([]);
 const rerouteKey = ref(null);
 const cablePlan = computed(() => emptyCablePlan(venue.value?.cable_plan));
 const cableRows = computed(() => {
-  if (!graph.devices.length) return [];
+  // `frame` is null until the venue has loaded, and the gear can arrive first (the graph loads on
+  // its own, or is still in the store from a previous visit): wait for the venue rather than crash.
   const f = frame.value;
+  if (!graph.devices.length || !f) return [];
   return buildCableRowsFromGraph({
     devices: graph.devices,
     edges: graph.edges,

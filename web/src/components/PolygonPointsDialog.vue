@@ -13,7 +13,7 @@
       </q-card-section>
       <q-card-section class="q-pt-none">
         <div class="text-caption text-grey q-mb-sm">
-          {{ t('stagePlot.pointsHint') }}
+          {{ hint || t('stagePlot.pointsHint') }}
         </div>
         <div
           v-for="(pt, i) in rows"
@@ -100,6 +100,8 @@ import { formatLength } from '@/utils/plotMeasure';
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   title: { type: String, default: '' },
+  // overrides the default explanation (e.g. when the corners are relative to the stage)
+  hint: { type: String, default: '' },
   // the polygon as [[x, y], ...]
   polygon: { type: Array, default: () => [] },
 });

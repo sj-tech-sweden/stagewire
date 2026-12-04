@@ -274,11 +274,10 @@ test('measuring helpers: shortest link, neighbour gaps, ticks and stair treads',
     const b = { x: 300, y: 10, w: 100, h: 50 };
     const link = m.shortestLink(a, b);
     // a bench between the stage's left edge and another item, on the same row
-    const gaps = m.neighbourGaps(
-      { x: 100, y: 100, w: 180, h: 40 },
-      [{ x: 400, y: 90, w: 50, h: 60 }],
-      { x: 0, y: 0, w: 1000, h: 600 },
-    );
+    const gaps = m.neighbourGaps({ x: 100, y: 100, w: 180, h: 40 }, [
+      { kind: 'item', points: m.rectPolygon({ x: 400, y: 90, w: 50, h: 60 }) },
+      { kind: 'stage', points: m.rectPolygon({ x: 0, y: 0, w: 1000, h: 600 }) },
+    ]);
     const bySide = Object.fromEntries(gaps.map((g) => [g.side, g.cm]));
     const treads = f.stairTreads({ x: 0, y: 0, w: 100, h: 90, steps: 3, dir: 'front' });
     return {
@@ -337,12 +336,41 @@ test('calculator and outline-distance helpers', async ({ page }) => {
     const bench = { x: 100, y: 550, w: 180, h: 40 };
     return {
       calc: ['1200-350', '(420+60)/2', '2m+35', '-50', '2*(3', 'abc'].map((s) => calc.evalExpression(s)),
-      toStage: m.nearestOnOutline(bench, stage)?.cm,
-      // an item on the stage has nothing to measure to
-      onStage: m.nearestOnOutline({ x: 100, y: 100, w: 50, h: 50 }, stage),
+      // straight line up from a bench in front of the stage to the stage edge
+      benchUp: m.neighbourGaps(bench, [{ kind: 'stage', points: stage }]).find((g) => g.side === 'up'),
+      // a bench beside the stage: the straight guide is horizontal, never a diagonal
+      beside: m
+        .neighbourGaps({ x: 700, y: 100, w: 40, h: 40 }, [{ kind: 'stage', points: stage }])
+        .map((g) => [g.side, g.cm]),
     };
   });
   expect(out.calc).toEqual([850, 240, 235, -50, null, null]);
-  expect(out.toStage).toBe(150);
-  expect(out.onStage).toBeNull();
+  expect(out.benchUp).toMatchObject({ cm: 150, kind: 'stage', from: [expect.any(Number), 550] });
+  expect(out.beside).toEqual([['left', 100]]);
+});
+
+test('the base rig tolerates gear arriving before the venue has loaded', async ({ page, request }) => {
+  // Regression: cableRows read the (still null) frame and threw "Cannot read properties of null
+  // (reading 'audience')".
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Slow Venue ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+  });
+  const venue = await venueRes.json();
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByRole('button', { name: 'Add gear' }).click();
+  await page.getByTestId('add-gear-speaker_main').click();
+
+  // reload with the venue request held back so the gear is there first
+  await page.route(`**/api/v1/venues/${venue.id}`, async (route) => {
+    if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await page.reload();
+  await page.waitForTimeout(2500);
+  expect(errors.filter((m) => m.includes("reading 'audience'"))).toEqual([]);
 });

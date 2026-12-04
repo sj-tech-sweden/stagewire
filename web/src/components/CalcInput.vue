@@ -5,6 +5,7 @@
     :dense="dense"
     :outlined="outlined"
     :hint="hint"
+    :placeholder="placeholder"
     :error="invalid"
     :error-message="t('app.calcInvalid')"
     :disable="disable"
@@ -40,6 +41,9 @@ const props = defineProps({
   dense: { type: Boolean, default: true },
   outlined: { type: Boolean, default: false },
   disable: { type: Boolean, default: false },
+  placeholder: { type: String, default: '' },
+  // an empty field means "no value" (emits null) instead of being put back as it was
+  clearable: { type: Boolean, default: false },
 });
 const emit = defineEmits(['update:modelValue']);
 const { t } = useI18n({ useScope: 'global' });
@@ -77,8 +81,13 @@ function commit() {
   const s = text.value.trim();
   if (s === committed.trim()) return;
   if (s === '') {
-    // an empty field is left as it was; clearing a coordinate is not meaningful
-    text.value = committed;
+    if (props.clearable) {
+      committed = '';
+      emit('update:modelValue', null);
+    } else {
+      // an empty coordinate is not meaningful: put the old value back
+      text.value = committed;
+    }
     return;
   }
   const v = evalExpression(s);

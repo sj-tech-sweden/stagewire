@@ -54,69 +54,6 @@ export function shortestLink(a, b) {
   return { from, to, cm, centre };
 }
 
-// For a placed rectangle: the clear distance in each of the four directions to the nearest other
-// rectangle that sits in that direction (overlapping it on the other axis), or to the stage edge
-// when nothing is in the way. `stage` is {x:0, y:0, w, h}; sides with neither are left out.
-export function neighbourGaps(sel, others, stage) {
-  const out = [];
-  const overlapX = (r) => r.x < sel.x + sel.w && r.x + r.w > sel.x;
-  const overlapY = (r) => r.y < sel.y + sel.h && r.y + r.h > sel.y;
-  const midX = sel.x + sel.w / 2;
-  const midY = sel.y + sel.h / 2;
-  const sides = [
-    {
-      side: 'left',
-      hits: others.filter((r) => overlapY(r) && r.x + r.w <= sel.x).map((r) => r.x + r.w),
-      edge: stage ? stage.x : null,
-      pick: Math.max,
-      line: (at) => [[at, midY], [sel.x, midY]],
-      dist: (at) => sel.x - at,
-      inside: stage && sel.x >= stage.x,
-    },
-    {
-      side: 'right',
-      hits: others.filter((r) => overlapY(r) && r.x >= sel.x + sel.w).map((r) => r.x),
-      edge: stage ? stage.x + stage.w : null,
-      pick: Math.min,
-      line: (at) => [[sel.x + sel.w, midY], [at, midY]],
-      dist: (at) => at - (sel.x + sel.w),
-      inside: stage && sel.x + sel.w <= stage.x + stage.w,
-    },
-    {
-      side: 'up',
-      hits: others.filter((r) => overlapX(r) && r.y + r.h <= sel.y).map((r) => r.y + r.h),
-      edge: stage ? stage.y : null,
-      pick: Math.max,
-      line: (at) => [[midX, at], [midX, sel.y]],
-      dist: (at) => sel.y - at,
-      inside: stage && sel.y >= stage.y,
-    },
-    {
-      side: 'down',
-      hits: others.filter((r) => overlapX(r) && r.y >= sel.y + sel.h).map((r) => r.y),
-      edge: stage ? stage.y + stage.h : null,
-      pick: Math.min,
-      line: (at) => [[midX, sel.y + sel.h], [midX, at]],
-      dist: (at) => at - (sel.y + sel.h),
-      inside: stage && sel.y + sel.h <= stage.y + stage.h,
-    },
-  ];
-  for (const s of sides) {
-    // a neighbour is only "in the way" if it is closer than the stage edge (or there is no edge)
-    let at = s.hits.length ? s.pick(...s.hits) : null;
-    const edgeOk = s.edge !== null && s.inside;
-    if (at === null && edgeOk) at = s.edge;
-    else if (at !== null && edgeOk && Math.abs(s.edge - at) > 0) {
-      const nearer = s.pick(at, s.edge);
-      at = nearer;
-    }
-    if (at === null) continue;
-    const [from, to] = s.line(at);
-    out.push({ side: s.side, from, to, cm: s.dist(at) });
-  }
-  return out;
-}
-
 export const rectPolygon = (r) => [
   [r.x, r.y],
   [r.x + r.w, r.y],
@@ -124,39 +61,62 @@ export const rectPolygon = (r) => [
   [r.x, r.y + r.h],
 ];
 
-function insidePolygon([px, py], poly) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
-    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+// How far a ray from (x0, y0) travelling `dir` ('left' | 'right' | 'up' | 'down') goes before it
+// crosses the outline of `points`, or null if it never does. Only crossings ahead of the start count.
+function rayDistance(x0, y0, dir, points) {
+  const horizontal = dir === 'left' || dir === 'right';
+  const sign = dir === 'right' || dir === 'down' ? 1 : -1;
+  let best = null;
+  for (let i = 0; i < points.length; i += 1) {
+    const [x1, y1] = points[i];
+    const [x2, y2] = points[(i + 1) % points.length];
+    // the outline edge that crosses the ray's line (edges parallel to the ray never do)
+    const [a1, b1, a2, b2] = horizontal ? [y1, x1, y2, x2] : [x1, y1, x2, y2];
+    const along = horizontal ? y0 : x0;
+    if (a1 === a2 || along < Math.min(a1, a2) || along > Math.max(a1, a2)) continue;
+    const hit = b1 + ((along - a1) * (b2 - b1)) / (a2 - a1);
+    const d = (hit - (horizontal ? x0 : y0)) * sign;
+    if (d > 0.5 && (best === null || d < best)) best = d;
   }
-  return inside;
+  return best;
 }
 
-// The closest the rectangle `sel` gets to the outline of `polygon` ([[x, y], ...], any shape: a
-// stage, or a stair's footprint): the segment from the rectangle to the nearest point on the
-// outline, or null when the rectangle touches it or sits inside it (then there is nothing to
-// measure: it is on the stage). The outline is sampled every 2 cm, which is far finer than anything
-// is placed, and keeps this simple for drawn (non-rectangular) stages.
-export function nearestOnOutline(sel, polygon) {
-  const cx = sel.x + sel.w / 2;
-  const cy = sel.y + sel.h / 2;
-  if (insidePolygon([cx, cy], polygon)) return null;
-  let best = null;
-  for (let i = 0; i < polygon.length; i += 1) {
-    const [x1, y1] = polygon[i];
-    const [x2, y2] = polygon[(i + 1) % polygon.length];
-    const len = Math.hypot(x2 - x1, y2 - y1);
-    const n = Math.max(1, Math.ceil(len / 2));
+// Straight (horizontal / vertical) distances from a placed rectangle to whatever is nearest in each
+// of the four directions, which is what you read off a floor plan and measure with a tape. `targets`
+// are outlines, `{ kind, points: [[x, y], ...] }`: the stage (any drawn shape), stair footprints and
+// other placed items (use rectPolygon). A direction is probed along the rectangle's whole side (every
+// 5 cm), so a thing only partly in front of it still counts, and the nearest hit wins; from inside the
+// stage this gives the distance to the stage edge. There are no diagonals by design. Sides with
+// nothing in the way are left out.
+export function neighbourGaps(sel, targets) {
+  const out = [];
+  const sides = [
+    { side: 'left', horizontal: true, edge: sel.x, span: [sel.y, sel.y + sel.h] },
+    { side: 'right', horizontal: true, edge: sel.x + sel.w, span: [sel.y, sel.y + sel.h] },
+    { side: 'up', horizontal: false, edge: sel.y, span: [sel.x, sel.x + sel.w] },
+    { side: 'down', horizontal: false, edge: sel.y + sel.h, span: [sel.x, sel.x + sel.w] },
+  ];
+  for (const s of sides) {
+    const n = Math.max(1, Math.ceil((s.span[1] - s.span[0]) / 5));
+    let best = null;
     for (let k = 0; k <= n; k += 1) {
-      const px = x1 + ((x2 - x1) * k) / n;
-      const py = y1 + ((y2 - y1) * k) / n;
-      const qx = Math.min(Math.max(px, sel.x), sel.x + sel.w);
-      const qy = Math.min(Math.max(py, sel.y), sel.y + sel.h);
-      const d = Math.hypot(px - qx, py - qy);
-      if (!best || d < best.cm) best = { from: [qx, qy], to: [px, py], cm: d };
+      const at = s.span[0] + ((s.span[1] - s.span[0]) * k) / n;
+      const [x0, y0] = s.horizontal ? [s.edge, at] : [at, s.edge];
+      for (const t of targets) {
+        const d = rayDistance(x0, y0, s.side, t.points);
+        if (d !== null && (best === null || d < best.cm)) best = { cm: d, at, kind: t.kind };
+      }
     }
+    if (!best) continue;
+    const sign = s.side === 'right' || s.side === 'down' ? 1 : -1;
+    const far = s.edge + sign * best.cm;
+    out.push({
+      side: s.side,
+      kind: best.kind,
+      cm: best.cm,
+      from: s.horizontal ? [s.edge, best.at] : [best.at, s.edge],
+      to: s.horizontal ? [far, best.at] : [best.at, far],
+    });
   }
-  return best && best.cm > 0 ? best : null;
+  return out;
 }

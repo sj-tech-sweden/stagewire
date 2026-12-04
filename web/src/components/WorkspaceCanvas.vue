@@ -252,7 +252,6 @@ import {
 import {
   deviceRectCm,
   formatLength,
-  nearestOnOutline,
   neighbourGaps,
   rectPolygon,
   shortestLink,
@@ -349,7 +348,9 @@ const mapSize = computed(() => ({
   width: props.frame ? (props.frame.width + pad.value.l + pad.value.r) * props.zoom : hostWidth.value,
   height: props.frame ? (props.frame.height + pad.value.t + pad.value.b) * props.zoom : 0,
 }));
-const zoomedIn = computed(() => Boolean(props.frame) && mapSize.value.width > hostWidth.value + 1);
+// Zoomed in = the venue itself is wider than the host. Room added only for things outside the
+// venue (see `pad`) does not count: that makes the board scroll instead of clipping it.
+const zoomedIn = computed(() => Boolean(props.frame) && props.frame.width * props.zoom > hostWidth.value + 1);
 const panning = computed(() => (props.hand || props.readonly) && zoomedIn.value);
 const viewportHeight = computed(() => Math.max(300, Math.round(window.innerHeight * 0.7)));
 const size = computed(() => {
@@ -358,7 +359,7 @@ const size = computed(() => {
   if (zoomedIn.value) {
     return { width: hostWidth.value, height: Math.min(mapSize.value.height, viewportHeight.value) };
   }
-  return { width: hostWidth.value, height: Math.max(minHeight, mapSize.value.height) };
+  return { width: Math.max(hostWidth.value, mapSize.value.width), height: Math.max(minHeight, mapSize.value.height) };
 });
 
 // Pan offset of the map inside its viewport, kept so the map always covers the viewport.
@@ -371,7 +372,8 @@ function clampPan() {
     pan.x = Math.min(0, Math.max(hostWidth.value - mapSize.value.width, pan.x));
     pan.y = Math.min(0, Math.max(size.value.height - mapSize.value.height, pan.y));
   }
-  emit('pan', { x: pan.x, y: pan.y });
+  // reported with the left/top pad added, so pages can turn a screen position into stage cm
+  emit('pan', { x: pan.x + pad.value.l * props.zoom, y: pan.y + pad.value.t * props.zoom });
 }
 function onStagePanEnd(event) {
   if (event.target !== stageRef.value?.getStage()) return;
@@ -590,50 +592,35 @@ const measureShape = computed(() => {
   };
 });
 
-// The guides for the selected item: the gap to its nearest neighbour (or the stage edge, when it
-// is on the stage) in each direction, plus the shortest distance to the stage outline and to the
-// stairs, which is what you want when placing something beside the stage (a bench in the first
-// row): that distance runs from the item to the nearest stage edge or stair end, however it is cut.
-const stageOutline = computed(() => {
-  const f = props.frame;
-  if (!f) return [];
-  const poly = f.stageShape === 'custom_polygon' && f.stagePolygon.length >= 3;
-  return poly ? f.stagePolygon : rectPolygon({ x: 0, y: 0, w: f.stageW, h: f.stageH });
-});
+// The guides for the selected item: the straight distance in each direction to whatever is nearest,
+// the stage edge, a stair end or another item (colour says which). Only horizontal / vertical
+// lines are drawn, like a tape measure on the floor; see neighbourGaps.
+const GUIDE_COLOR = { stage: '#FFB74D', stairs: '#BA68C8', item: '#26C6DA' };
 const gapMarks = computed(() => {
   if (!showDistances.value || !props.frame || !props.selectedId) return [];
+  const f = props.frame;
   const sel = props.devices.find((d) => d.id === props.selectedId);
   if (!sel || sel.canvas_x_cm == null || sel.canvas_y_cm == null) return [];
-  const selRect = rectOf(sel);
-  const stairs = props.frame.stairs || [];
-  const others = [
+  const stagePoints =
+    f.stageShape === 'custom_polygon' && f.stagePolygon.length >= 3
+      ? f.stagePolygon
+      : rectPolygon({ x: 0, y: 0, w: f.stageW, h: f.stageH });
+  const targets = [
+    { kind: 'stage', points: stagePoints },
+    ...(f.stairs || []).map((st) => ({ kind: 'stairs', points: rectPolygon(st) })),
     ...props.devices
       .filter((d) => d.id !== sel.id && d.canvas_x_cm != null && d.canvas_y_cm != null)
-      .map(rectOf),
-    ...stairs,
+      .map((d) => ({ kind: 'item', points: rectPolygon(rectOf(d)) })),
   ];
-  const stage = { x: 0, y: 0, w: props.frame.stageW, h: props.frame.stageH };
-  const mark = (g, color, prefix = '') => {
+  return neighbourGaps(rectOf(sel), targets).map((g) => {
+    const color = GUIDE_COLOR[g.kind];
     const from = px(g.from);
     const to = px(g.to);
     return {
       line: { points: [from.x, from.y, to.x, to.y], stroke: color, strokeWidth: 1.5, dash: [4, 3], listening: false },
-      label: guideLabel({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, `${prefix}${formatLength(g.cm)}`, color),
+      label: guideLabel({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, formatLength(g.cm), color),
     };
-  };
-  const marks = neighbourGaps(selRect, others, stage)
-    .filter((g) => g.cm > 0.5)
-    .map((g) => mark(g, '#26C6DA'));
-  // nearest stage edge and nearest stair; nothing when the item is on the stage / on the stair
-  const toStage = nearestOnOutline(selRect, stageOutline.value);
-  if (toStage) marks.push(mark(toStage, '#FFB74D', `${t('workspace.guideStage')} `));
-  let toStair = null;
-  for (const st of stairs) {
-    const g = nearestOnOutline(selRect, rectPolygon(st));
-    if (g && (!toStair || g.cm < toStair.cm)) toStair = g;
-  }
-  if (toStair) marks.push(mark(toStair, '#BA68C8', `${t('workspace.guideStairs')} `));
-  return marks;
+  });
 });
 
 // Rulers: a thin band with a tick and a label every `step` cm along the top and left edge. Labels
@@ -821,7 +808,8 @@ onBeforeUnmount(() => observer?.disconnect());
 .canvas-host {
   position: relative;
   width: 100%;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   border-radius: 4px;
   touch-action: none;
 }

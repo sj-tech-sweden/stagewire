@@ -2234,7 +2234,11 @@ export default {
       custom_polygon: "Custom polygon",
     },
     geometry: {
-      drawFootprint: "Draw footprint",
+      editFootprintCorners: "Edit venue corners",
+    editStageCorners: "Edit stage corners",
+    footprintCornersHint: "Corner coordinates in cm, measured from the venue corner (0, 0). Each row shows the length of the edge to the next corner.",
+    stageCornersHint: "Corner coordinates in cm, measured from the stage corner (0, 0), which sits at the stage position set below. Each row shows the length of the edge to the next corner.",
+    drawFootprint: "Draw footprint",
       drawStage: "Draw stage",
       clear: "Clear drawing",
       hint: "Drag the stage inside the venue; use the corner handle to resize.",

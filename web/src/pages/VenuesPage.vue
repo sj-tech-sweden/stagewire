@@ -173,8 +173,38 @@
               :disable="form.footprint_shape !== 'custom_polygon' && form.stage_shape !== 'custom_polygon'"
               @click="clearAll"
             />
+            <q-btn
+              dense
+              no-caps
+              flat
+              color="grey-7"
+              icon="pin_drop"
+              :label="t('venues.geometry.editFootprintCorners')"
+              :disable="form.footprint_shape !== 'custom_polygon'"
+              data-test="edit-footprint-corners"
+              @click="cornersOpen = 'footprint'"
+            />
+            <q-btn
+              dense
+              no-caps
+              flat
+              color="grey-7"
+              icon="pin_drop"
+              :label="t('venues.geometry.editStageCorners')"
+              :disable="form.stage_shape !== 'custom_polygon'"
+              data-test="edit-stage-corners"
+              @click="cornersOpen = 'stage'"
+            />
           </div>
 
+          <PolygonPointsDialog
+            :model-value="cornersOpen !== null"
+            :title="cornersOpen === 'stage' ? t('venues.geometry.editStageCorners') : t('venues.geometry.editFootprintCorners')"
+            :hint="cornersOpen === 'stage' ? t('venues.geometry.stageCornersHint') : t('venues.geometry.footprintCornersHint')"
+            :polygon="cornersOpen === 'stage' ? form.stage_polygon : form.footprint_polygon"
+            @update:model-value="(open) => !open && (cornersOpen = null)"
+            @save="onCornersSaved"
+          />
           <VenueGeometryCanvas
             :venue-width="form.venue_width_cm"
             :venue-height="form.venue_height_cm"
@@ -504,6 +534,7 @@ import { frameFromVenue, polygonBounds, stageAreas } from '@/utils/plotFrame';
 import { useVenuesStore } from '@/stores/venues';
 import VenueGeometryCanvas from '@/components/VenueGeometryCanvas.vue';
 import CalcInput from '@/components/CalcInput.vue';
+import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { formatDateTime } from '@/utils/datetime';
@@ -530,6 +561,13 @@ const notesOpen = ref(false);
 // array that is never rendered, so the canvas would appear to do nothing.
 const drawFootprint = ref(false);
 const drawStage = ref(false);
+// which polygon's corners are being typed in ('footprint' | 'stage' | null), see PolygonPointsDialog
+const cornersOpen = ref(null);
+// Routed through onGeometryChange so the venue/stage size fields follow the new outline exactly as
+// they do after a drag.
+function onCornersSaved(points) {
+  onGeometryChange(cornersOpen.value === 'stage' ? { stage_polygon: points } : { footprint_polygon: points });
+}
 
 const EMPTY = {
   name: '',

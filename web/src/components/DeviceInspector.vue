@@ -275,29 +275,25 @@
         />
       </div>
       <div class="row q-col-gutter-sm q-mb-sm">
-        <q-input
+        <CalcInput
           :model-value="device.attributes?.width_cm"
           class="col-6"
-          dense
           outlined
-          type="number"
-          min="5"
+          clearable
           :label="t('workspace.plotWidth')"
           :placeholder="String(DEVICE_BOX_CM.w)"
           data-testid="inspector-width"
-          @change="(v) => save({ attributes: { width_cm: v === '' ? null : Number(v) } })"
+          @update:model-value="(v) => save({ attributes: { width_cm: v } })"
         />
-        <q-input
+        <CalcInput
           :model-value="device.attributes?.height_cm"
           class="col-6"
-          dense
           outlined
-          type="number"
-          min="5"
+          clearable
           :label="t('workspace.plotHeight')"
           :placeholder="String(DEVICE_BOX_CM.h)"
           data-testid="inspector-height"
-          @change="(v) => save({ attributes: { height_cm: v === '' ? null : Number(v) } })"
+          @update:model-value="(v) => save({ attributes: { height_cm: v } })"
         />
       </div>
       <div class="text-caption text-grey-6 q-mb-sm">
