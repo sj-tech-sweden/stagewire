@@ -77,7 +77,10 @@
     <div class="text-caption text-grey-6 q-mb-sm">
       {{ t('workspace.outletHint') }}
     </div>
+    <!-- bringing an outlet into a job's power tree only makes sense inside a job; the venue's own
+         base-rig editor has no job, so it edits the outlet and stops there -->
     <q-btn
+      v-if="jobId"
       color="primary"
       no-caps
       icon="bolt"
@@ -103,7 +106,7 @@ const props = defineProps({
   outlet: { type: Object, required: true },
   groups: { type: Array, default: () => [] },
   venueId: { type: String, required: true },
-  jobId: { type: String, required: true },
+  jobId: { type: String, default: '' },
 });
 const emit = defineEmits(['close', 'changed']);
 const { t } = useI18n();

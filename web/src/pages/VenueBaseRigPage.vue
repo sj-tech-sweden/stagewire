@@ -398,6 +398,7 @@
           @select="onSelect"
           @move="onMove"
           @move-outlet="moveOutlet"
+          @select-outlet="selectOutlet"
           @connect="onConnect"
           @audience-point="onAudiencePoint"
           @draw-point="(p) => drawPoints.push(p)"
@@ -431,7 +432,15 @@
           flat
           bordered
         >
-          <q-card-section v-if="graph.selectedDevice">
+          <OutletInspector
+            v-if="selectedOutlet"
+            :outlet="selectedOutlet"
+            :groups="powerGroups"
+            :venue-id="venueId"
+            @close="selectedOutletId = null"
+            @changed="reloadOutlets"
+          />
+          <q-card-section v-else-if="graph.selectedDevice">
             <div class="text-subtitle2">
               {{ t('venues.baseRig.name') }}
             </div>
@@ -807,6 +816,7 @@ import HistoryControls from '@/components/HistoryControls.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import CalcInput from '@/components/CalcInput.vue';
 import ConflictDialog from '@/components/ConflictDialog.vue';
+import OutletInspector from '@/components/OutletInspector.vue';
 import { isRevisionConflict } from '@/utils/graph';
 import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ChannelListEditor from '@/components/ChannelListEditor.vue';
@@ -1239,8 +1249,9 @@ async function load() {
 // The canvas already moved the marker, so the local copy follows at once; a failed save puts the
 // stored position back instead of leaving a spot on screen that was never saved.
 async function moveOutlet({ id, x, y }) {
-  const before = outlets.value;
-  outlets.value = before.map((o) => (o.id === id ? { ...o, x_cm: x, y_cm: y } : o));
+  const moved = (list) => list.map((o) => (o.id === id ? { ...o, x_cm: x, y_cm: y } : o));
+  outlets.value = moved(outlets.value);
+  powerOutlets.value = moved(powerOutlets.value); // the open outlet inspector reads this list
   try {
     await api.patch(`/venues/${venueId.value}/power-outlets/${id}`, { x_cm: x, y_cm: y });
   } catch (err) {
@@ -1387,8 +1398,20 @@ function setPowerTarget(targetId) {
   return guarded(() => graph.updateDevice(venueId.value, graph.selectedDeviceId, { attributes }));
 }
 
+// An outlet picked on the map opens its inspector in place of a device's (one selection at a time,
+// like the job map). The outlet is read from the list the map draws, so a move or edit made by
+// someone else (outlet.upsert) shows in the open inspector too.
+const selectedOutletId = ref(null);
+const selectedOutlet = computed(
+  () => powerOutlets.value.find((o) => o.id === selectedOutletId.value) || null,
+);
+function selectOutlet(id) {
+  selectedOutletId.value = id;
+  graph.selectedDeviceId = null;
+}
 function onSelect(id) {
   graph.selectedDeviceId = id;
+  if (id) selectedOutletId.value = null;
 }
 function onMove({ id, x, y }) {
   return guarded(() => graph.updateDevice(venueId.value, id, { canvas_x_cm: x, canvas_y_cm: y }));

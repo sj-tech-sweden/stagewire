@@ -448,3 +448,42 @@ test('a selected object can be duplicated on the venue map', async ({ page, requ
     })
     .toEqual(['Main speaker', 'Main speaker copy']);
 });
+
+test('an outlet picked on the venue map opens its inspector and edits it', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Outlet inspector ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+  });
+  const venue = await venueRes.json();
+  const url = `${API_BASE}/api/v1/venues/${venue.id}/power-outlets`;
+  const created = await request.post(url, {
+    headers,
+    data: { name: 'SL 1', connector: 'schuko', x_cm: 100, y_cm: 100 },
+  });
+  const outlet = await created.json();
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  const canvas = page.getByTestId('workspace-canvas');
+  await expect(canvas).toHaveAttribute('data-outlets', '1');
+
+  // The editor keeps 200 cm of free room left of and above the venue (the map is not zoomed in, so
+  // it is not panned): the marker sits at (200 + x) cm and (200 + y) cm times the zoom.
+  const zoom = Number(await canvas.getAttribute('data-zoom'));
+  await canvas.click({ position: { x: (200 + 100) * zoom, y: (200 + 100) * zoom } });
+  const inspector = page.getByTestId('outlet-inspector');
+  await expect(inspector).toBeVisible();
+  await expect(page.getByTestId('outlet-name')).toHaveValue('SL 1');
+  // there is no job here, so the job-only "use in this job's power tree" action is not offered
+  await expect(page.getByTestId('outlet-use')).toHaveCount(0);
+
+  await page.getByTestId('outlet-name').fill('SL 2');
+  await page.getByTestId('outlet-name').blur();
+  await expect
+    .poll(async () => {
+      const list = await (await request.get(url, { headers })).json();
+      return list.find((o: { id: string }) => o.id === outlet.id)?.name;
+    })
+    .toBe('SL 2');
+});

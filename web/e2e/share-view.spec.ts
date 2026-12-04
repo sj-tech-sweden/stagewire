@@ -866,3 +866,25 @@ test('the share dialog sets how long the link lives, and 0 means it never expire
   await expect(page.getByText('Enter 0 to 720 hours, or leave empty.')).toBeVisible();
   await expect(page.getByTestId('share-link')).toHaveValue(current);
 });
+
+test('the crew map follows the stage frame when the venue is resized while it is open', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const jobId = (await post(request, headers, '/jobs', { title: `Share frame ${Date.now()}` })).id;
+  const share = await request.post(`${API_BASE}/api/v1/jobs/${jobId}/share`, { headers });
+  const { token } = await share.json();
+  await page.goto(`/jobs/${jobId}/view?token=${token}`);
+  await page.getByTestId('share-tab-map').click();
+  const canvas = page.getByTestId('workspace-canvas');
+  await expect(canvas).toBeVisible();
+  const before = Number(await canvas.getAttribute('data-zoom'));
+
+  // someone makes the venue three times as wide: the map is fitted to the new frame, with no reload
+  const patched = await request.patch(`${API_BASE}/api/v1/jobs/${jobId}`, {
+    headers,
+    data: { venue_width_cm: 6000 },
+  });
+  expect(patched.status(), await patched.text()).toBeLessThan(300);
+  await expect.poll(async () => Number(await canvas.getAttribute('data-zoom'))).toBeLessThan(before * 0.8);
+});
