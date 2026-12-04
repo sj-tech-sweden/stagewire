@@ -8,13 +8,13 @@
     <span
       :class="['mic-pref-text', { 'is-set': isSet }]"
       :title="summary"
-      :data-testid="`micplan-pref-summary-${channel.number}`"
     >
       <q-icon
         name="star"
         size="12px"
       />
-      {{ summary }}
+      <!-- the test id is on the label alone: the icon is a font ligature whose name is also text -->
+      <span :data-testid="`micplan-pref-summary-${channel.number}`">{{ summary }}</span>
     </span>
     <q-btn
       flat
