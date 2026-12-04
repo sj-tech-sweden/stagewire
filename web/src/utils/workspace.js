@@ -110,6 +110,18 @@ export function deviceFromProduct(product, { parentId = null } = {}) {
   const attributes = {};
   if (product.power_consumption_watts) attributes.power_w = Number(product.power_consumption_watts);
   if (product.weight_kg) attributes.weight_kg = Number(product.weight_kg);
+  // The plot is a plan view, so the product's footprint is its width and depth (Stockwire's own
+  // height is the vertical size and means nothing here). A device's box uses width_cm and
+  // height_cm, so the depth becomes height_cm. Stockwire sends the numbers as strings ("45.50") and
+  // 0 / null for unknown, which must not become a zero-sized box.
+  const footprint = (value) => {
+    const cm = Number(value);
+    return Number.isFinite(cm) && cm > 0 ? cm : null;
+  };
+  const widthCm = footprint(product.width_cm ?? product.specs?.width_cm);
+  const depthCm = footprint(product.depth_cm ?? product.specs?.depth_cm);
+  if (widthCm) attributes.width_cm = widthCm;
+  if (depthCm) attributes.height_cm = depthCm;
   const domain = domainForCategory(product.category);
   const inlet = String(product.specs?.power_inlet || '').trim().toLowerCase();
   if (inlet) attributes.power_inlet = inlet;

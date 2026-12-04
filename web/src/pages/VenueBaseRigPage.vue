@@ -3,6 +3,11 @@
     padding
     class="column"
   >
+    <ConflictDialog
+      :conflict="graph.conflict"
+      @resolve="resolveConflict"
+      @discard="graph.clearConflict()"
+    />
     <div class="row items-center q-col-gutter-sm q-mb-md">
       <q-btn
         flat
@@ -801,6 +806,8 @@ import { useVenueSocket } from '@/composables/useVenueSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import CalcInput from '@/components/CalcInput.vue';
+import ConflictDialog from '@/components/ConflictDialog.vue';
+import { isRevisionConflict } from '@/utils/graph';
 import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ChannelListEditor from '@/components/ChannelListEditor.vue';
 import MultiDomainPatchDrawer from '@/components/MultiDomainPatchDrawer.vue';
@@ -1068,7 +1075,11 @@ async function confirmVenueWwb() {
 // connect() is invoked further down once the venue graph has loaded.
 const venueSocket = useVenueSocket(venueId.value, (event) => {
   if (event.type === 'history.restore') load(); // an undo / restore changed many rows: reload
-  else if (event.type === 'outlet.upsert' || event.type === 'outlet.delete') {
+  else if (event.type === 'venue.update') {
+    // another client changed the venue itself (size, stage, audience, cable plan); also our own save
+    const { cable_plan: plan, ...rest } = event.payload || {};
+    venue.value = { ...venue.value, ...rest, ...(planSaves > 0 ? {} : { cable_plan: plan }) };
+  } else if (event.type === 'outlet.upsert' || event.type === 'outlet.delete') {
     // another client placed, moved or removed an outlet (also our own move, echoed back)
     outlets.value = applyOutletEvent(outlets.value, event, true);
     powerOutlets.value = applyOutletEvent(powerOutlets.value, event);
@@ -1120,12 +1131,25 @@ const cableRows = computed(() => {
   });
 });
 const rerouteWaypoints = computed(() => cablePlan.value.routes[rerouteKey.value]?.waypoints || []);
+// The plan is saved as a whole, so it is applied to the screen first (like the job map): two quick
+// waypoint clicks then each build on the one before instead of the second one reading the
+// not-yet-saved plan and dropping the first. A counter keeps a save that finishes late from bringing
+// back an older plan, and a failed save shows what is really stored again, with the reason.
+let planSeq = 0;
+let planSaves = 0; // saves in flight: while any is, an incoming venue.update must not replace the plan
 async function savePlan(next) {
+  const seq = ++planSeq;
+  planSaves += 1;
+  const previous = venue.value?.cable_plan;
+  venue.value = { ...venue.value, cable_plan: next };
   try {
     const { data } = await api.patch(`/venues/${venueId.value}`, { cable_plan: next });
-    venue.value = { ...venue.value, cable_plan: data.cable_plan };
+    if (seq === planSeq) venue.value = { ...venue.value, cable_plan: data.cable_plan };
   } catch (err) {
+    if (seq === planSeq) venue.value = { ...venue.value, cable_plan: previous };
     $q.notify({ type: 'negative', message: `${t('cables.saveFailed')}: ${apiErrorText(err)}` });
+  } finally {
+    planSaves -= 1;
   }
 }
 function startDrawWay() {
@@ -1279,23 +1303,27 @@ function fitCanvas() {
 // Typed-in position (stage-relative cm), the same fields a drag writes.
 function moveSelected(key, value) {
   if (!graph.selectedDeviceId || value === '' || !Number.isFinite(Number(value))) return;
-  graph.updateDevice(venueId.value, graph.selectedDeviceId, { [key]: Math.round(Number(value)) });
+  guarded(() => graph.updateDevice(venueId.value, graph.selectedDeviceId, { [key]: Math.round(Number(value)) }));
 }
 
 function updateDeviceSize(key, value) {
   if (!graph.selectedDeviceId) return;
-  graph.updateDevice(venueId.value, graph.selectedDeviceId, {
-    attributes: { [key]: Number(value) || 0 },
-  });
+  guarded(() =>
+    graph.updateDevice(venueId.value, graph.selectedDeviceId, {
+      attributes: { [key]: Number(value) || 0 },
+    }),
+  );
 }
 
 // Assign a base-rig device the power rating (watts) it draws, into the device's attributes so it
 // drives the venue's server-side over-limit check just like a job device does.
 function updateDeviceAttr(key, value) {
   if (!graph.selectedDeviceId) return;
-  graph.updateDevice(venueId.value, graph.selectedDeviceId, {
-    attributes: { [key]: value },
-  });
+  guarded(() =>
+    graph.updateDevice(venueId.value, graph.selectedDeviceId, {
+      attributes: { [key]: value },
+    }),
+  );
 }
 
 // The outlet/group a device is plugged into. Stored in attributes so the device-driven load
@@ -1326,6 +1354,23 @@ const powerTargets = computed(() => {
 });
 
 // Setting the inlet clears the other side: a device is on an outlet OR a group, never both.
+// Every edit here is saved straight away, so a failed one must say so: without this a move that
+// the server refused stayed where it was dropped (and was gone after a reload) with no message. A
+// revision conflict is not an error toast: the store keeps it in graph.conflict and the dialog above
+// lets the user settle it.
+async function guarded(action) {
+  try {
+    return await action();
+  } catch (err) {
+    if (!isRevisionConflict(err)) $q.notify({ type: 'negative', message: apiErrorText(err) });
+    return undefined;
+  }
+}
+// The user's own changes after a conflict are sent again; if that fails they are told why.
+async function resolveConflict(resolution) {
+  await guarded(() => graph.resolveConflict(resolution));
+}
+
 function setPowerTarget(targetId) {
   if (!graph.selectedDeviceId) return;
   const attributes = { ...(graph.selectedDevice.attributes || {}) };
@@ -1339,27 +1384,29 @@ function setPowerTarget(targetId) {
       attributes.venue_outlet_id = targetId;
     }
   }
-  graph.updateDevice(venueId.value, graph.selectedDeviceId, { attributes });
+  return guarded(() => graph.updateDevice(venueId.value, graph.selectedDeviceId, { attributes }));
 }
 
 function onSelect(id) {
   graph.selectedDeviceId = id;
 }
 function onMove({ id, x, y }) {
-  graph.updateDevice(venueId.value, id, { canvas_x_cm: x, canvas_y_cm: y });
+  return guarded(() => graph.updateDevice(venueId.value, id, { canvas_x_cm: x, canvas_y_cm: y }));
 }
 function onConnect({ srcId, dstId }) {
   if (srcId === dstId) return;
   const src = graph.devices.find((d) => d.id === srcId);
-  graph.createEdge(venueId.value, {
-    signal: DOMAIN_SIGNAL[src?.domain] || 'audio',
-    src_device_id: srcId,
-    src_port: '',
-    dst_device_id: dstId,
-    dst_port: '',
-    channels: 1,
-    phase: null,
-  });
+  guarded(() =>
+    graph.createEdge(venueId.value, {
+      signal: DOMAIN_SIGNAL[src?.domain] || 'audio',
+      src_device_id: srcId,
+      src_port: '',
+      dst_device_id: dstId,
+      dst_port: '',
+      channels: 1,
+      phase: null,
+    }),
+  );
   connectMode.value = false;
 }
 
@@ -1376,25 +1423,31 @@ function onAudiencePoint(point) {
   audienceDraft.value.push(point);
 }
 // Persist the drawn outline as the venue's audience polygon (venue coordinates, no stage offset).
+// Returns whether it was saved. A failed save keeps the drawing on screen so the corners are not lost
+// and the user can finish again, and it says why instead of staying silent.
 async function saveAudience(polygon) {
-  const { data } = await api.patch(`/venues/${venueId.value}`, { audience_polygon: polygon });
-  venue.value = { ...venue.value, audience_polygon: data.audience_polygon ?? polygon };
+  try {
+    const { data } = await api.patch(`/venues/${venueId.value}`, { audience_polygon: polygon });
+    venue.value = { ...venue.value, audience_polygon: data.audience_polygon ?? polygon };
+    return true;
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+    return false;
+  }
 }
 async function finishAudience() {
   if (audienceDraft.value.length < 3) return;
-  await saveAudience(audienceDraft.value);
+  if (!(await saveAudience(audienceDraft.value))) return;
   audienceDrawing.value = false;
   audienceDraft.value = [];
 }
 async function clearAudienceDraft() {
+  if (venue.value?.audience_polygon?.length && !(await saveAudience([]))) return;
   audienceDraft.value = [];
-  if (venue.value?.audience_polygon?.length) {
-    await saveAudience([]);
-  }
   audienceDrawing.value = false;
 }
 function deleteSelected() {
-  if (graph.selectedDeviceId) graph.deleteDevice(venueId.value, graph.selectedDeviceId);
+  if (graph.selectedDeviceId) guarded(() => graph.deleteDevice(venueId.value, graph.selectedDeviceId));
 }
 // Copy the selected object next to the original (same rules as the job map: see
 // duplicateDevicePayload) and select the copy. Goes through the venue-scoped batch create.

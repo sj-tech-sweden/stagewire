@@ -70,7 +70,11 @@ async def update_venue(
 ) -> schemas.VenueRead:
     venue = await _get_venue_or_404(db, venue_id)
     venue = await service.update_venue(db, venue, payload.model_dump(exclude_unset=True))
-    return schemas.VenueRead.model_validate(venue)
+    read = schemas.VenueRead.model_validate(venue)
+    # the base-rig editor of anyone else open on this venue follows (size, stage, audience, cable
+    # plan); jobs keep their own copy of these until a propagate, so no job event is sent
+    await publish_venue_event(venue_id, "venue.update", read)
+    return read
 
 
 @router.delete("/venues/{venue_id}", status_code=204)

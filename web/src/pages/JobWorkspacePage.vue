@@ -828,6 +828,7 @@
               @draw-point="(p) => drawPoints.push(p)"
               @pan="(p) => (pan = p)"
               @move-outlet="moveOutlet"
+              @resize="onCanvasResize"
               @select-outlet="selectOutlet"
               @select="select"
               @move="move"
@@ -1419,11 +1420,11 @@ function onHistoryRestore() {
 const PLOT_JOB_KEYS = [
   'venue_id',
   'stage_width_cm',
-  'stage_depth_cm',
+  'stage_height_cm',
   'stage_x_cm',
   'stage_y_cm',
   'venue_width_cm',
-  'venue_depth_cm',
+  'venue_height_cm',
   'venue_footprint_shape',
   'venue_stage_shape',
   'cable_plan',
@@ -1683,9 +1684,22 @@ async function onProductDrop(event) {
   }
 }
 
+// The map's column changes width when the inspector opens or closes (and on a window resize). A
+// map that was showing the whole venue at the fitted zoom would otherwise end up wider than its
+// column, so the canvas switches to a panned viewport pinned to the top-left corner and shows only
+// the stage. So while the zoom is still the one fitCanvas chose, a new width refits it; a zoom the
+// user chose themselves is left alone.
+let fittedZoom = null;
 function fitCanvas() {
   const width = document.querySelector('[data-testid="workspace-canvas"]')?.clientWidth || 800;
   zoom.value = fitWidthZoom(plotFrame.frame.value, width);
+  fittedZoom = zoom.value;
+}
+watch(zoom, (value) => {
+  if (value !== fittedZoom) fittedZoom = null;
+});
+function onCanvasResize() {
+  if (fittedZoom !== null && plotFrame.frame.value) fitCanvas();
 }
 
 async function placeGear(device) {

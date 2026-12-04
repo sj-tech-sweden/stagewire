@@ -311,7 +311,7 @@ test('catalog items can be dragged onto the canvas and cases are picked from a l
     route.fulfill({
       json: {
         items: [
-          { id: 7, name: 'Dragged Spot', category: 'Moving lights', manufacturer: 'Elation', available_qty: 3, booked: false, booked_qty: 0 },
+          { id: 7, name: 'Dragged Spot', category: 'Moving lights', manufacturer: 'Elation', available_qty: 3, booked: false, booked_qty: 0, width_cm: '120.00', depth_cm: '45.50', height_cm: '80.00' },
         ],
         total: 1,
         facets: { category: { 'Moving lights': 1 }, manufacturer: { Elation: 1 } },
@@ -345,6 +345,10 @@ test('catalog items can be dragged onto the canvas and cases are picked from a l
     (d: { name: string }) => d.name === 'Dragged Spot',
   );
   expect(dropped).toMatchObject({ domain: 'lighting', stockwire_product_id: '7' });
+  // the map draws it at the product's real footprint: Stockwire's width x depth (its height is the
+  // vertical size, which a plan view ignores)
+  expect(dropped.attributes.width_cm).toBe(120);
+  expect(dropped.attributes.height_cm).toBe(45.5);
   // drop point (400, 300) px at the canvas zoom, relative to the stage and snapped to the 10 cm grid
   const zoom = await fittedZoom(page);
   expect(Math.abs(dropped.canvas_x_cm - 400 / zoom)).toBeLessThanOrEqual(10);
@@ -2837,6 +2841,26 @@ test('the connect-to-device picker offers real gear only, not channels or buses'
   // ...and it is the ONLY option: the source mixer (FOH Mixer), the channel (Ch 1) and the bus
   // (Bus 1) are all excluded — channels/buses are virtual nodes, never patch targets.
   await expect(menu.locator('.q-item')).toHaveCount(1);
+});
+
+test('opening the inspector refits the map to its narrower column instead of cropping to the stage', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const { jobId } = await seedGraph(page, request);
+  await page.goto(`/jobs/${jobId}/workspace`);
+  const before = await canvasGeometry(page);
+  // selecting a device opens the inspector column, which makes the map column narrower
+  await page.getByTestId('patch-edit-from').first().click();
+  await expect(page.getByTestId('inspector-panel')).toBeVisible();
+  const after = await canvasGeometry(page, { fit: false });
+  expect(after.box.width).toBeLessThan(before.box.width);
+  // the zoom follows the width, so the whole venue still fits (it used to keep the old zoom and
+  // show only the top-left part, the stage, until the next selection)
+  expect(after.zoom).toBeLessThan(before.zoom);
+  expect(after.zoom * (before.box.width / before.zoom)).toBeLessThanOrEqual(after.box.width + 2);
+  // closing it hands the width back and the map grows again
+  await page.getByTestId('inspector-close').click();
+  const closed = await canvasGeometry(page, { fit: false });
+  expect(closed.zoom).toBeGreaterThan(after.zoom);
 });
 
 test('a selected object can be duplicated from the inspector and with Ctrl+D', async ({ page, request }) => {
