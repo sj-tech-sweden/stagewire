@@ -2899,6 +2899,8 @@ export default {
     // Soft mic preferences (a person's mic, or the best mics): a nudge for the suggestion, never a rule.
     pref: {
       none: "No preference",
+      expand: "Show mic preference",
+      collapse: "Hide mic preference",
       edit: "Mic preference",
       person: "Give this mic to",
       anyone: "Nobody in particular",

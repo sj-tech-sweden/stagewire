@@ -43,7 +43,6 @@
     <div
       v-else-if="plan"
       class="person-grid q-mb-md"
-      data-testid="micplan-people"
     >
       <q-card
         v-for="person in visiblePeople"

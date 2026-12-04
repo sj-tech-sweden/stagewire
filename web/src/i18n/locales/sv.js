@@ -2905,6 +2905,8 @@ export default {
     pref: {
       none: "Ingen preferens",
       edit: "Mikpreferens",
+      expand: "Visa mikpreferens",
+      collapse: "Dölj mikpreferens",
       person: "Ge den här miken till",
       anyone: "Ingen särskild",
       priority: "Prioritet",

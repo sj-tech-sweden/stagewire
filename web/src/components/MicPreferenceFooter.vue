@@ -5,7 +5,15 @@
     class="mic-pref"
     :data-testid="`micplan-pref-${channel.number}`"
   >
+    <q-icon
+      :name="collapsed ? 'chevron_right' : 'expand_more'"
+      size="14px"
+      class="cursor-pointer mic-pref-toggle"
+      :aria-label="collapsed ? t('micplan.pref.expand') : t('micplan.pref.collapse')"
+      @click="collapsed = !collapsed"
+    />
     <span
+      v-if="!collapsed"
       :class="['mic-pref-text', { 'is-set': isSet }]"
       :title="summary"
     >
@@ -75,7 +83,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const props = defineProps({
@@ -89,6 +97,9 @@ const props = defineProps({
 // 'change' carries the new {person_key, priority}, or null to clear; the panel saves it.
 const emit = defineEmits(['change']);
 const { t } = useI18n();
+// Collapse is local UI state only: it hides the summary text but keeps the edit (tune) button
+// reachable, and it must survive a plan reload and behave identically in Plan and Show modes.
+const collapsed = ref(false);
 
 const person = computed(() => props.pref?.person_key || null);
 const priority = computed(() => props.pref?.priority || 0);
