@@ -49,7 +49,9 @@ def describable(blob_data: dict) -> dict[str, list[str]]:
         values = values_of(blob_data, section)
         if values is not None:
             out[section] = [
-                key for key, value in values.items() if isinstance(value, (bool, int, float))
+                key
+                for key, value in values.items()
+                if isinstance(value, (bool, int, float))
             ]
     return out
 
@@ -96,6 +98,7 @@ def plan_definitions(
             assignments.append((section, key, cache))
     return paths, assignments
 
+
 @dataclass(frozen=True)
 class Action:
     kind: str  # "apply" | "restore" | "forget"
@@ -131,11 +134,15 @@ def plan_actions(
     for number in sorted(set(desired) | set(applied)):
         persons = desired.get(number, [])
         person = persons[0] if len(persons) == 1 else None
-        wanted = person if enabled and person in people and number in baselines else None
+        wanted = (
+            person if enabled and person in people and number in baselines else None
+        )
         current = applied.get(number)
         if wanted is None:
             if current is not None:
-                restores.append(Action("restore" if number in baselines else "forget", number))
+                restores.append(
+                    Action("restore" if number in baselines else "forget", number)
+                )
         elif current == wanted:
             if reapply_same:
                 applies.append(Action("apply", number, wanted))
@@ -187,5 +194,85 @@ def classify(diffs: list[str]) -> str:
     value to its range); ``failed`` for anything structural (a section did not apply at all)."""
     if not diffs:
         return "ok"
-    structural = [d for d in diffs if "(missing)" in d or "(length)" in d or ": " not in d]
+    structural = [
+        d for d in diffs if "(missing)" in d or "(length)" in d or ": " not in d
+    ]
     return "failed" if structural else "adjusted"
+
+
+@dataclass(frozen=True)
+class FadePlan:
+    """The operator's intent for fading a preset swap: which sections to ramp, and for how long."""
+
+    sections: tuple[str, ...]
+    duration_ms: int
+
+
+def _del_path(node: dict, path: tuple) -> None:
+    """Remove the leaf at ``path`` from a nested dict (no-op if the path is not present)."""
+    for step in path[:-1]:
+        node = node.get(step)
+        if not isinstance(node, dict):
+            return
+    node.pop(path[-1], None)
+
+
+def _prune_empty(node: dict) -> None:
+    """Drop dict keys whose subtree is now empty, so a faded-out section is not sent to recall."""
+    for key in list(node.keys()):
+        child = node[key]
+        if isinstance(child, dict):
+            _prune_empty(child)
+            if not child:
+                del node[key]
+
+
+def flatten_blob(index: int, blob_data: dict) -> list[dict]:
+    """Every scalar leaf of a captured preset, as a console leaf.
+
+    Returns a list of ``{"section", "key", "console_path", "blob_path", "value"}``. ``console_path``
+    is what ``set_value`` expects (``ch.N.<prefix>.<key>``); ``blob_path`` is the tuple into
+    ``blob_data`` for removing just that leaf (so a non-ramped section can be recalled atomically).
+    Sections Mixing Station does not expose as leaves (``routing``, ``name``) are absent from
+    ``EDITABLE`` and therefore never appear here.
+    """
+    wanted = describable(blob_data)
+    paths, assignments = plan_definitions(index, wanted)
+    leaves: list[dict] = []
+    for section, key, cache in assignments:
+        console_path = paths.get(cache)
+        if not console_path:
+            continue
+        node = blob_data
+        for step in EDITABLE[section][0]:
+            node = node.get(step) if isinstance(node, dict) else None
+        if not isinstance(node, dict) or key not in node:
+            continue
+        leaves.append(
+            {
+                "section": section,
+                "key": key,
+                "console_path": console_path,
+                "blob_path": EDITABLE[section][0] + (key,),
+                "value": node[key],
+            }
+        )
+    return leaves
+
+
+def build_snap_blob(blob: dict, fade_blob_paths: list[tuple]) -> dict:
+    """A copy of ``blob`` with the given leaf paths removed, for atomic recall of everything else.
+
+    The chosen fade leaves are taken out so ``apply_channel_preset`` on the result sets every *other*
+    parameter instantly, and the fade leaves are ramped separately. ``channel`` is kept so the recall
+    still aims at the right mic.
+    """
+    data = copy.deepcopy(blob.get("data") or {})
+    for path in fade_blob_paths:
+        _del_path(data, path)
+    _prune_empty(data)
+    return {
+        "data": data,
+        "scope": blob.get("scope"),
+        "channel": blob.get("channel"),
+    }

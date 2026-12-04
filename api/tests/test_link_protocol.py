@@ -67,3 +67,34 @@ def test_the_presence_event_after_hello_carries_can_restart():
                         assert event["payload"]["can_restart"] is True
                         return
                 raise AssertionError("no presence event with can_restart after hello")
+
+
+def test_the_presence_event_carries_capabilities_for_fade_gating():
+    """Presence carries capabilities so the presets UI can gate fading without a reload."""
+    from starlette.testclient import TestClient
+
+    from app.main import app
+    from tests.test_sync import BASE, _seed_token
+
+    raw, headers = _seed_token()
+    jwt = headers["Authorization"].split(" ", 1)[1]
+    with TestClient(app) as client:
+        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={jwt}") as observer:
+            with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}") as link:
+                link.send_json(
+                    {
+                        "type": "sync.hello",
+                        "payload": {
+                            "capabilities": {
+                                "protocol": LATEST_LINK_PROTOCOL,
+                                "console": {"model": "GLD"},
+                            }
+                        },
+                    }
+                )
+                for _ in range(5):
+                    event = observer.receive_json()
+                    if event["type"] == "sync.presence" and "capabilities" in event["payload"]:
+                        assert event["payload"]["capabilities"]["protocol"] == LATEST_LINK_PROTOCOL
+                        return
+                raise AssertionError("no presence event with capabilities after hello")

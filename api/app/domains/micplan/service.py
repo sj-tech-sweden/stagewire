@@ -85,6 +85,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "reapply_same": False,
         "common_channel_ids": None,
         "learn": False,
+        "fade_enabled": False,
+        "fade_ms": 400,
+        "fade_sections": ["eq"],
     },
 }
 
@@ -1467,6 +1470,11 @@ def presets_payload(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]
         "reapply_same": bool(cfg["reapply_same"]),
         # Link watches the mics people are on and reports tweaks (persons only, never baselines)
         "learn": bool(cfg.get("learn")),
+        # Fade between presets: which sections to ramp, and how long. The rest (and any section the
+        # console cannot set live) is applied instantly; an empty ``fade_sections`` snaps instead.
+        "fade_enabled": bool(cfg.get("fade_enabled")),
+        "fade_ms": int(cfg.get("fade_ms") or 400),
+        "fade_sections": list(cfg.get("fade_sections") or ["eq"]),
         "people": {
             key: entry["blob"]
             for key, entry in data["people"].items()
@@ -1819,6 +1827,9 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
             "supports_ontime": bool((u.capabilities or {}).get("ontime")),
             "version": u.version or "",
             "outdated": link_is_outdated(u.capabilities),
+            # Carried whole so the preset UI can read the Link's protocol (fade gating) without a
+            # second registry fetch; the sync-utilities store mirrors this shape.
+            "capabilities": u.capabilities or {},
         }
         for u in utility_rows
     ]

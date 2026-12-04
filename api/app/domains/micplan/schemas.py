@@ -26,6 +26,18 @@ class PresetsConfig(BaseModel):
     # Learn from the show: tweaks made on the console while a person is on a mic update **that
     # person's** preset (and create it if they had none). Never the baselines.
     learn: bool = False
+    # Fade between presets: ramp chosen sections over ``fade_ms`` instead of snapping when a person
+    # takes or leaves a mic. Only ``fade_sections`` are ramped; everything else (and any section a
+    # console cannot set live, e.g. EQ bands on a Qu) is applied at once. An empty ``fade_sections``
+    # (or ``fade_enabled`` off) falls back to the instant recall.
+    fade_enabled: bool = False
+    # Ramp duration in ms. Bounded so a mistuned value cannot leave a mic chasing for seconds: the
+    # realized fade is ``fade_ms`` plus the console's write overhead, so keep it short.
+    fade_ms: int = Field(400, ge=50, le=5000)
+    # Which processing sections to ramp. Defaults to EQ only: the most audible, smallest section: it
+    # fades smoothest. More sections widen the ramp to more parameters, making each step larger
+    # (steppier) for the same ``fade_ms``.
+    fade_sections: list[str] = Field(default_factory=lambda: ["eq"])
 
 
 class CaptureRequest(BaseModel):

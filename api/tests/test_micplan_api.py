@@ -224,6 +224,42 @@ async def test_a_utility_reports_ontime_support_only_after_its_hello_says_so(cli
     assert mine(state)["supports_ontime"] is True
 
 
+async def test_plan_utilities_expose_capabilities_for_fade_gating(client):
+    # The presets UI reads the Link protocol from the plan's utility list to gate fading. Without
+    # it the fade controls stay disabled even on an up-to-date Link.
+    from app.domains.sync.schemas import LATEST_LINK_PROTOCOL
+
+    job_id, list_id, _, utility = await _setup(client)
+
+    def mine(state):
+        return next(u for u in state["utilities"] if u["id"] == utility["id"])
+
+    with TestClient(app) as test_client:
+        with test_client.websocket_connect(
+            f"/api/v1/ws/sync-utilities?token={utility['token']}"
+        ) as ws:
+            ws.send_json(
+                {
+                    "type": "sync.hello",
+                    "payload": {
+                        "platform": "x",
+                        "version": "1",
+                        "capabilities": {"ontime": True, "protocol": LATEST_LINK_PROTOCOL},
+                    },
+                }
+            )
+            for _ in range(40):
+                state = (await client.get(_plan(job_id, list_id))).json()
+                caps = mine(state).get("capabilities")
+                if caps and caps.get("protocol") == LATEST_LINK_PROTOCOL:
+                    break
+                time.sleep(0.05)
+    assert (
+        mine((await client.get(_plan(job_id, list_id))).json())["capabilities"]["protocol"]
+        == LATEST_LINK_PROTOCOL
+    )
+
+
 async def test_a_role_channel_must_belong_to_the_list(client):
     job_id, list_id, _, utility = await _setup(client)
     res = await client.put(
@@ -1985,6 +2021,9 @@ async def test_presets_are_off_by_default(client, sent):
         "reapply_same": False,
         "common_channel_ids": None,  # the common baseline covers every mic until selected
         "learn": False,  # learning from the show is opt-in
+        "fade_enabled": False,
+        "fade_ms": 400,
+        "fade_sections": ["eq"],
     }
 
 
@@ -2614,6 +2653,9 @@ async def test_saving_the_connection_form_never_resets_the_person_presets_settin
         "reapply_same": True,
         "learn": True,
         "common_channel_ids": selection,
+        "fade_enabled": False,
+        "fade_ms": 400,
+        "fade_sections": ["eq"],
     }
     await _configure(client, job_id, list_id, utility["id"], presets=custom)
     stored = (await client.get(_plan(job_id, list_id))).json()["config"]["presets"]

@@ -44,6 +44,80 @@
       {{ t('presets.learnHint') }}
     </div>
 
+    <!-- Fade between presets: ramp the chosen sections instead of snapping everything at once. -->
+    <div class="text-subtitle2">
+      {{ t('presets.fade') }}
+    </div>
+    <div class="text-caption text-grey-7">
+      {{ t('presets.fadeHint') }}
+    </div>
+    <q-toggle
+      :model-value="cfg.fade_enabled"
+      :label="t('presets.fadeEnabled')"
+      :disable="busy || !fadeSupported"
+      data-testid="presets-fade-enabled"
+      @update:model-value="(v) => savePresets({ fade_enabled: v })"
+    />
+    <div class="text-caption text-grey-7 q-mb-sm">
+      {{ t('presets.fadeEnabledHint') }}
+    </div>
+    <div
+      v-if="!fadeSupported"
+      class="text-caption text-warning q-mb-sm"
+      data-testid="presets-fade-unsupported"
+    >
+      {{ t('presets.fadeUnsupported') }}
+    </div>
+    <div
+      v-if="cfg.fade_enabled"
+      class="q-ml-sm"
+    >
+      <div class="row items-center q-gutter-sm">
+        <q-input
+          :model-value="cfg.fade_ms"
+          type="number"
+          :min="50"
+          :max="5000"
+          :step="50"
+          dense
+          outlined
+          style="width: 150px"
+          :label="t('presets.fadeMs')"
+          :disable="busy || !fadeSupported"
+          data-testid="presets-fade-ms"
+          @update:model-value="(v) => savePresets({ fade_ms: clampFadeMs(v) })"
+        >
+          <template #append>
+            <span class="text-caption">ms</span>
+          </template>
+        </q-input>
+      </div>
+      <div class="text-caption text-grey-7 q-mt-xs">
+        {{ t('presets.fadeMsHint') }}
+      </div>
+      <div class="text-subtitle2 q-mt-sm">
+        {{ t('presets.fadeSections') }}
+      </div>
+      <div class="text-caption text-grey-7 q-mb-xs">
+        {{ t('presets.fadeSectionsHint') }}
+      </div>
+      <div
+        class="row q-gutter-x-md q-gutter-y-xs"
+        data-testid="presets-fade-sections"
+      >
+        <q-checkbox
+          v-for="opt in fadeSectionOptions"
+          :key="opt.value"
+          :model-value="fadeSections.includes(opt.value)"
+          :label="opt.label"
+          dense
+          :disable="busy || !fadeSupported"
+          :data-testid="`presets-fade-${opt.value}`"
+          @update:model-value="(v) => toggleFadeSection(opt.value, v)"
+        />
+      </div>
+    </div>
+
     <!-- Which parts of a channel a preset may touch. The list decides, once. -->
     <div class="text-subtitle2">
       {{ t('presets.scope') }}
@@ -295,12 +369,42 @@ const {
   cfg,
   busy,
   canCapture,
+  fadeSupported,
   common,
   mics,
   micOptions,
   when,
 } = usePresetState(toRef(props, 'listId'));
 const scopes = computed(() => presets.value.scopes || []);
+
+// --- fade between presets: which sections to ramp, and for how long --------------------------
+// Sections a preset may ramp. Offered here are the processing sections; a console that cannot set a
+// section live (e.g. a Qu's EQ bands) is snapped by Link instead. The default is EQ only: the most
+// audible part of a swap and the smallest section, so it fades smoothest.
+const fadeSectionOptions = [
+  { value: 'eq', label: t('presets.editor.section.eq') },
+  { value: 'dyn', label: t('presets.editor.section.dyn') },
+  { value: 'gate', label: t('presets.editor.section.gate') },
+  { value: 'headamp', label: t('presets.editor.section.headamp') },
+  { value: 'delay', label: t('presets.editor.section.delay') },
+];
+const fadeSections = ref(['eq']);
+
+function clampFadeMs(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 400;
+  return Math.min(5000, Math.max(50, Math.round(n)));
+}
+
+function toggleFadeSection(value, on) {
+  const next = on
+    ? [...new Set([...fadeSections.value, value])]
+    : fadeSections.value.filter((s) => s !== value);
+  // Never leave the fade with no sections: with none it would just snap, so keep at least one.
+  if (next.length === 0) return;
+  fadeSections.value = next;
+  savePresets({ fade_sections: [...next] });
+}
 
 // --- the scope: an OR of the console's own bits ---------------------------------------------
 const scopeMask = ref(24);
@@ -321,13 +425,21 @@ function seed() {
   scopeMask.value = cfg.value.scope;
   commonMode.value = cfg.value.common_channel_ids == null ? 'all' : 'selected';
   commonIds.value = [...(cfg.value.common_channel_ids || [])];
+  fadeSections.value = [...(cfg.value.fade_sections || ['eq'])];
 }
 // Re-seed the unsaved scope / common-baseline selection only when the SAVED values change (a
 // co-editor saved, or this client did). Seeding on every plan update threw away a half-made selection
 // whenever anything else happened on the job (a capture answered, a cue reported), which also left
 // the Save button greyed out under the user's hands.
 watch(
-  () => (plan.value ? JSON.stringify([cfg.value.scope, cfg.value.common_channel_ids]) : ''),
+  () =>
+    plan.value
+      ? JSON.stringify([
+          cfg.value.scope,
+          cfg.value.common_channel_ids,
+          cfg.value.fade_sections,
+        ])
+      : '',
   seed,
   { immediate: true },
 );

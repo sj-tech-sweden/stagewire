@@ -1,27 +1,52 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useMicPlanStore } from '@/stores/micplan';
+import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 
 // What the preset controls on the mic tiles, the people cards and the presets card all need, in one
 // place: the plan's preset metadata (never the blobs), which mic uses which baseline, and whether a
 // capture can be started right now.
 export function usePresetState(listId) {
   const store = useMicPlanStore();
+  const syncStore = useSyncUtilitiesStore();
   const { t } = useI18n();
 
   const plan = computed(() => store.plans[listId.value ?? listId] || null);
   const presets = computed(() => plan.value?.presets || {});
   const cfg = computed(
-    () => plan.value?.config.presets || { enabled: false, scope: 24, reapply_same: false },
+    () =>
+      plan.value?.config.presets || {
+        enabled: false,
+        scope: 24,
+        reapply_same: false,
+        fade_enabled: false,
+        fade_ms: 400,
+        fade_sections: ['eq'],
+      },
   );
   const busy = computed(() => !!store.busy[listId.value ?? listId]);
-  const utility = computed(
-    () => plan.value?.utilities.find((u) => u.id === plan.value.utility_id) || null,
-  );
+  // The live registry (syncUtilities) carries the connected Link's capabilities and is updated by the
+  // realtime presence event, so the fade gate reacts to a Link reconnect without a page reload. The
+  // plan's own utility list is the fallback when the registry has not been loaded yet.
+  const utility = computed(() => {
+    const id = plan.value?.utility_id;
+    if (!id) return null;
+    return (
+      syncStore.utilities.find((u) => u.id === id) ||
+      plan.value?.utilities.find((u) => u.id === id) ||
+      null
+    );
+  });
   // A capture reads the console, so it needs a connected Link and none already running.
   const canCapture = computed(
     () => !!utility.value?.connected && !busy.value && !presets.value.pending,
   );
+  // Fading presets needs Link protocol >= 11 (it carries the fade config and ramps on the console). An
+  // older Link ignores the settings and snaps, so the controls are shown but disabled until updated.
+  const fadeSupported = computed(() => {
+    const protocol = utility.value?.capabilities?.protocol;
+    return typeof protocol === 'number' && protocol >= 11;
+  });
   const common = computed(() => presets.value.common || null);
   const stored = computed(() => presets.value.people || {});
   const mics = computed(() => (plan.value?.channels || []).filter((c) => c.applicable));
@@ -65,6 +90,7 @@ export function usePresetState(listId) {
     busy,
     utility,
     canCapture,
+    fadeSupported,
     common,
     stored,
     mics,
