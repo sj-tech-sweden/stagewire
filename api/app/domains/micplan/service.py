@@ -46,7 +46,7 @@ from app.domains.micplan.parsing import (
     resolve_field_key,
     split_names,
 )
-from app.domains.micplan.solver import Mic, solve
+from app.domains.micplan.solver import Mic, MicPref, solve
 from app.domains.sync.models import SyncUtility
 from app.domains.sync.schemas import link_is_outdated
 
@@ -216,7 +216,14 @@ def _plan_inputs(config: dict[str, Any], channels: list[ChannelInfo]):
     }
     mics = [Mic(id=c.id, label=c.label) for c in channels if c.applicable]
     ignored = {person_key(n) for n in config.get("ignored") or []}
-    return pins, roles, mics, ignored
+    mic_prefs = {
+        mic_id: MicPref(
+            person_key=pref.get("person_key") if pref else None,
+            priority=pref.get("priority", 0) if pref else 0,
+        )
+        for mic_id, pref in (config.get("mic_preferences") or {}).items()
+    }
+    return pins, roles, mics, ignored, mic_prefs
 
 
 def build_proposal(
@@ -229,7 +236,7 @@ def build_proposal(
     config = config_of(row)
     parsed = parsed_from_snapshot(snapshot)
     display = parsed.display
-    pins, _roles_by_field, mics, ignored = _plan_inputs(config, channels)
+    pins, _roles_by_field, mics, ignored, mic_prefs = _plan_inputs(config, channels)
     # The solver is keyed by the role's *stored* field key (what the songs carry), so map each
     # configured role onto its resolved Ontime key.
     # A role whose channel was deleted since is ignored: its id would otherwise end up as the
@@ -244,7 +251,13 @@ def build_proposal(
     }
     previous = {p: cid for p, cid in (row.accepted or {}).get("assignments", {}).items() if cid}
     plan = solve(
-        parsed.songs, mics, pins=pins, role_mics=role_mics, ignored=ignored, previous=previous
+        parsed.songs,
+        mics,
+        pins=pins,
+        role_mics=role_mics,
+        ignored=ignored,
+        previous=previous,
+        mic_prefs=mic_prefs,
     )
     by_id = {c.id: c for c in channels}
 
@@ -1460,7 +1473,7 @@ def live_payload(
     config = config_of(row)
     snapshot = row.snapshot or {}
     accepted = {p: cid for p, cid in (row.accepted or {}).get("assignments", {}).items() if cid}
-    pins, _roles, _mics, ignored = _plan_inputs(config, channels)
+    pins, _roles, _mics, ignored, mic_prefs = _plan_inputs(config, channels)
     keys = (snapshot.get("keys") or {}).get("roles") or {}
     channel_ids = {c.id for c in channels}
     role_mics = {

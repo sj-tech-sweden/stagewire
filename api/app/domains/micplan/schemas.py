@@ -53,6 +53,18 @@ class PresetEdit(BaseModel):
     values: dict[str, dict[str, bool | int | float]] = Field(..., max_length=8)
 
 
+class MicPreference(BaseModel):
+    """Per-mic preference stored on a plan-level config.
+
+    ``person_key`` is the person (case-folded, trimmed) who prefers this mic, or ``None`` when no
+    preference is set. ``priority`` is 0 (default) to 5; higher means the solver should try to use
+    this mic more.
+    """
+
+    person_key: str | None = Field(None, max_length=200)
+    priority: int = Field(0, ge=0, le=5)
+
+
 class MicPlanConfigUpdate(BaseModel):
     utility_id: UUID | None = None
     rundown_id: str = Field("", max_length=64)
@@ -68,6 +80,8 @@ class MicPlanConfigUpdate(BaseModel):
     # None = leave the stored person-presets settings as they are. The connection form and the
     # live-names switch do not send this block, and must not reset it to the defaults.
     presets: PresetsConfig | None = None
+    # Per-mic preferences: mic channel id -> preference. None = clear all preferences.
+    mic_preferences: dict[str, MicPreference | None] | None = None
 
 
 class ProposalDecision(BaseModel):

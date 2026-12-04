@@ -142,6 +142,12 @@ async def put_config(
             if payload.presets is not None
             else before["presets"]
         ),
+        # None = leave stored preferences as they are. Otherwise replace the whole dict.
+        "mic_preferences": (
+            {k: v.model_dump(mode="json") for k, v in (payload.mic_preferences or {}).items()}
+            if payload.mic_preferences is not None
+            else before.get("mic_preferences")
+        ),
     }
     # The stored rundown was parsed with the old field names, so a change of those (or of the
     # utility / rundown) invalidates it: clear it and refetch rather than trust stale keys.

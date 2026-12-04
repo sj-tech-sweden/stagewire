@@ -40,6 +40,19 @@ class Mic:
 
 
 @dataclass
+class MicPref:
+    """Preference for a mic.
+
+    ``person_key`` is the person (case-folded, trimmed) who prefers this mic, or ``None`` when the
+    preference is general (not tied to a specific person). ``priority`` is 0-5; higher means the
+    solver should try to use this mic more.
+    """
+
+    person_key: str | None = None
+    priority: int = 0
+
+
+@dataclass
 class Use:
     """One singer on one mic in one song. ``via`` says why that mic."""
 
@@ -75,17 +88,23 @@ def solve(
     role_mics: dict[str, str] | None = None,
     ignored: set[str] | None = None,
     previous: dict[str, str] | None = None,
+    mic_prefs: dict[str, MicPref] | None = None,
     node_budget: int = NODE_BUDGET,
 ) -> Plan:
     """Build a plan. ``pins`` maps person key -> mic id, ``role_mics`` role field -> mic id.
 
     Pinned and role mics need not be in ``mics`` (a pinned channel counts even when it is not
     ticked) but are always removed from the shared pool.
+
+    ``mic_prefs`` maps mic id -> preference. A preference with ``person_key`` set means that person
+    prefers that mic; with ``person_key`` None it is a general preference for that mic regardless of
+    who sings. Higher ``priority`` means the solver tries harder to use that mic.
     """
     pins = pins or {}
     role_mics = role_mics or {}
     ignored = ignored or set()
     previous = previous or {}
+    mic_prefs = mic_prefs or {}
 
     uses: list[Use] = []
     warnings: list[PlanWarning] = []
@@ -134,11 +153,20 @@ def solve(
             adjacency[b].add(a)
 
     assignment, cost, exact = _search(
-        people, adjacency, need, [m.id for m in pool], previous, node_budget
+        people, adjacency, need, [m.id for m in pool], previous, mic_prefs, node_budget
     )
     if assignment is None:
         return _infeasible(
-            songs, uses, warnings, people, adjacency, need, pool, previous, exact=exact
+            songs,
+            uses,
+            warnings,
+            people,
+            adjacency,
+            need,
+            pool,
+            previous,
+            mic_prefs,
+            exact=exact,
         )
 
     for song in songs:
@@ -215,6 +243,7 @@ def _search(
     need: dict[str, set[int]],
     pool: list[str],
     previous: dict[str, str],
+    mic_prefs: dict[str, MicPref],
     node_budget: int,
 ) -> tuple[dict[str, str] | None, int, bool]:
     """Exact DFS + branch-and-bound. Returns ``(assignment | None, cost, exact)``."""
@@ -237,6 +266,15 @@ def _search(
         if key not in pair_cost:
             pair_cost[key] = _gap_cost(need[a], need[b])
         return pair_cost[key]
+
+    def pref_bonus(person: str, mic: str) -> int:
+        """Preference bonus: higher = more attractive. Negative cost adjustment."""
+        pref = mic_prefs.get(mic)
+        if not pref:
+            return 0
+        if pref.person_key is not None and pref.person_key != person:
+            return 0  # this mic is preferred by someone else, not this person
+        return pref.priority * 5  # each priority point is worth 5 cost units
 
     best: dict[str, str] | None = None
     best_cost = 10**9
@@ -268,13 +306,17 @@ def _search(
                 # only the first unused one (plus the person's own previous mic) - this prunes
                 # the symmetric branches that would otherwise explode the search.
                 if first_unused_seen and previous.get(person) != mic:
-                    continue
+                    # Unless this mic has a preference for this person - then we must try it.
+                    pref = mic_prefs.get(mic)
+                    if not (pref and (pref.person_key is None or pref.person_key == person)):
+                        continue
                 first_unused_seen = True
             step = sum(pair(person, other) for other in holders)
             if not holders:
                 step += COST_NEW_MIC
             if person in previous and previous[person] != mic:
                 step += COST_CHANGED_MIC
+            step -= pref_bonus(person, mic)
             options.append((step, rank, mic))
         options.sort()
         for step, _rank, mic in options:
@@ -302,6 +344,7 @@ def _infeasible(
     need: dict[str, set[int]],
     pool: list[Mic],
     previous: dict[str, str],
+    mic_prefs: dict[str, MicPref],
     *,
     exact: bool,
 ) -> Plan:
@@ -311,7 +354,7 @@ def _infeasible(
     synthetic = [mic.id for mic in pool]
     for extra in range(1, len(people) + 1):
         synthetic = [mic.id for mic in pool] + [f"__extra{n}" for n in range(extra)]
-        found, _cost, _ex = _search(people, adjacency, need, synthetic, {}, 50_000)
+        found, _cost, _ex = _search(people, adjacency, need, synthetic, {}, mic_prefs, 50_000)
         if found is not None:
             needed = len(pool) + extra
             break

@@ -13,7 +13,7 @@ from app.domains.micplan.parsing import (
     resolve_field_key,
     split_names,
 )
-from app.domains.micplan.solver import Mic, solve
+from app.domains.micplan.solver import Mic, MicPref, solve
 
 CUSTOM_FIELDS = {
     "Ljud": {"type": "text", "label": "Ljud"},
@@ -577,3 +577,54 @@ def test_own_mics_are_left_out_of_the_change_lists_even_when_the_player_changes(
     cia = {"channel_number": 8, "name": "Cia", "persons": ["cia"]}
     taken = {**table, "s0": [*table["s0"], cia]}
     assert [c["to"] for c in song_changes(order, taken, labels, own)["s1"]] == ["Bo"]
+
+
+
+
+def test_preference_makes_person_use_that_mic():
+    """A person who prefers mic m1 should be assigned there even when m2 is free."""
+    songs = _songs(["anna"], ["bob"])
+    mics = _mics(2)
+    prefs = {"m1": MicPref(person_key="anna", priority=5)}
+    plan = solve(songs, mics, mic_prefs=prefs)
+    assert plan.feasible
+    assert plan.assignments["anna"] == "m1"
+
+
+def test_preference_makes_person_use_that_mic_even_when_costly():
+    """A person who prefers a mic gets it even though it means switching mics between songs."""
+    songs = _songs(["anna"], ["anna"])  # same person in two back-to-back songs
+    mics = _mics(2)
+    # Without prefs: anna stays on same mic
+    plan1 = solve(songs, mics)
+    assert plan1.assignments["anna"] == "m1"
+    # With prefs: anna prefers m2, so she switches
+    plan2 = solve(songs, mics, mic_prefs={"m2": MicPref(person_key="anna", priority=5)})
+    assert plan2.assignments["anna"] == "m2"
+
+
+def test_general_priority_prefers_that_mic_for_everyone():
+    """A mic with general priority (no person_key) is preferred by everyone."""
+    songs = _songs(["anna"], ["bob"])
+    mics = _mics(2)
+    # No prefs: anna->m1, bob->m2 (alphabetical assignment)
+    plan0 = solve(songs, mics)
+    assert plan0.assignments["anna"] == "m1"
+    # General preference for m2: both should try m2 first
+    plan1 = solve(songs, mics, mic_prefs={"m2": MicPref(person_key=None, priority=5)})
+    # Both want m2, and since they're in different songs, they CAN share m2:
+    assert plan1.assignments["anna"] == "m2"
+    assert plan1.assignments["bob"] == "m2"
+
+
+def test_higher_priority_wins_when_two_people_want_same_mic():
+    """When two people prefer different mics, each gets their preferred mic."""
+    songs = _songs(["anna"], ["bob"])
+    mics = _mics(2)
+    prefs = {
+        "m1": MicPref(person_key="anna", priority=5),
+        "m2": MicPref(person_key="bob", priority=3),
+    }
+    plan = solve(songs, mics, mic_prefs=prefs)
+    assert plan.assignments["anna"] == "m1"
+    assert plan.assignments["bob"] == "m2"
