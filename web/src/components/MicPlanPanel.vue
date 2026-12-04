@@ -249,7 +249,7 @@ const props = defineProps({
   listId: { type: String, required: true },
 });
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const $q = useQuasar();
 const store = useMicPlanStore();
 const graph = useGraphStore();
