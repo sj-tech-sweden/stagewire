@@ -45,137 +45,194 @@
     </div>
 
     <!-- Fade between presets: ramp the chosen sections instead of snapping everything at once. -->
-    <div class="text-subtitle2">
-      {{ t('presets.fade') }}
-    </div>
-    <div class="text-caption text-grey-7">
-      {{ t('presets.fadeHint') }}
-    </div>
-    <q-toggle
-      :model-value="cfg.fade_enabled"
-      :label="t('presets.fadeEnabled')"
-      :disable="busy || !fadeSupported"
-      data-testid="presets-fade-enabled"
-      @update:model-value="(v) => savePresets({ fade_enabled: v })"
-    />
-    <div class="text-caption text-grey-7 q-mb-sm">
-      {{ t('presets.fadeEnabledHint') }}
-    </div>
     <div
-      v-if="!fadeSupported"
-      class="text-caption text-warning q-mb-sm"
-      data-testid="presets-fade-unsupported"
+      class="row items-center no-wrap q-gutter-xs q-pa-xs cursor-pointer"
+      data-testid="presets-fade-toggle"
+      @click="fadeCollapsed = !fadeCollapsed"
     >
-      {{ t('presets.fadeUnsupported') }}
+      <q-icon
+        :name="fadeCollapsed ? 'chevron_right' : 'expand_more'"
+        size="14px"
+        class="cursor-pointer"
+        :aria-label="fadeCollapsed ? t('presets.expand') : t('presets.collapse')"
+      />
+      <div class="text-subtitle2">
+        {{ t('presets.fade') }}
+      </div>
     </div>
-    <div
-      v-if="cfg.fade_enabled"
-      class="q-ml-sm"
-    >
-      <div class="row items-center q-gutter-sm">
-        <q-input
-          :model-value="cfg.fade_ms"
-          type="number"
-          :min="50"
-          :max="5000"
-          :step="50"
-          dense
-          outlined
-          style="width: 150px"
-          :label="t('presets.fadeMs')"
-          :disable="busy || !fadeSupported"
-          data-testid="presets-fade-ms"
-          @update:model-value="(v) => savePresets({ fade_ms: clampFadeMs(v) })"
-        >
-          <template #append>
-            <span class="text-caption">ms</span>
-          </template>
-        </q-input>
-      </div>
-      <div class="text-caption text-grey-7 q-mt-xs">
-        {{ t('presets.fadeMsHint') }}
-      </div>
-      <div class="text-subtitle2 q-mt-sm">
-        {{ t('presets.fadeSections') }}
-      </div>
+    <div v-show="!fadeCollapsed">
       <div class="text-caption text-grey-7 q-mb-xs">
-        {{ t('presets.fadeSectionsHint') }}
+        {{ t('presets.fadeHint') }}
+      </div>
+      <q-toggle
+        :model-value="cfg.fade_enabled"
+        :label="t('presets.fadeEnabled')"
+        :disable="busy || !fadeSupported"
+        data-testid="presets-fade-enabled"
+        @update:model-value="(v) => savePresets({ fade_enabled: v })"
+      />
+      <div class="text-caption text-grey-7 q-mb-sm">
+        {{ t('presets.fadeEnabledHint') }}
       </div>
       <div
-        class="row q-gutter-x-md q-gutter-y-xs"
-        data-testid="presets-fade-sections"
+        v-if="!fadeSupported"
+        class="text-caption text-warning q-mb-sm"
+        data-testid="presets-fade-unsupported"
       >
-        <q-checkbox
-          v-for="opt in fadeSectionOptions"
-          :key="opt.value"
-          :model-value="fadeSections.includes(opt.value)"
-          :label="opt.label"
-          dense
-          :disable="busy || !fadeSupported"
-          :data-testid="`presets-fade-${opt.value}`"
-          @update:model-value="(v) => toggleFadeSection(opt.value, v)"
-        />
+        {{ t('presets.fadeUnsupported') }}
+      </div>
+      <div
+        v-if="cfg.fade_enabled"
+        class="q-ml-sm"
+      >
+        <div class="row items-center q-gutter-sm">
+          <q-input
+            :model-value="cfg.fade_ms"
+            type="number"
+            :min="50"
+            :max="5000"
+            :step="50"
+            dense
+            outlined
+            style="width: 150px"
+            :label="t('presets.fadeMs')"
+            :disable="busy || !fadeSupported"
+            data-testid="presets-fade-ms"
+            @update:model-value="(v) => savePresets({ fade_ms: clampFadeMs(v) })"
+          >
+            <template #append>
+              <span class="text-caption">ms</span>
+            </template>
+          </q-input>
+        </div>
+        <div class="text-caption text-grey-7 q-mt-xs">
+          {{ t('presets.fadeMsHint') }}
+        </div>
+        <div class="text-subtitle2 q-mt-sm">
+          {{ t('presets.fadeSections') }}
+        </div>
+        <div class="text-caption text-grey-7 q-mb-xs">
+          {{ t('presets.fadeSectionsHint') }}
+        </div>
+        <div
+          class="row q-gutter-x-md q-gutter-y-xs"
+          data-testid="presets-fade-sections"
+        >
+          <q-checkbox
+            v-for="opt in fadeSectionOptions"
+            :key="opt.value"
+            :model-value="fadeSections.includes(opt.value)"
+            :label="opt.label"
+            dense
+            :disable="busy || !fadeSupported"
+            :data-testid="`presets-fade-${opt.value}`"
+            @update:model-value="(v) => toggleFadeSection(opt.value, v)"
+          />
+        </div>
       </div>
     </div>
 
     <!-- Which parts of a channel a preset may touch. The list decides, once. -->
-    <div class="text-subtitle2">
-      {{ t('presets.scope') }}
-    </div>
-    <div class="text-caption text-grey-7">
-      {{ t('presets.scopeHint') }}
-    </div>
     <div
-      v-if="scopes.length"
-      class="row q-gutter-x-md q-mb-xs"
-      data-testid="presets-scope"
+      class="row items-center no-wrap q-gutter-xs q-pa-xs cursor-pointer"
+      data-testid="presets-scope-toggle"
+      @click="scopeCollapsed = !scopeCollapsed"
     >
-      <q-checkbox
-        v-for="item in scopes"
-        :key="item.bit"
-        :model-value="(scopeMask & item.bit) !== 0"
-        :label="item.name"
+      <q-icon
+        :name="scopeCollapsed ? 'chevron_right' : 'expand_more'"
+        size="14px"
+        class="cursor-pointer"
+        :aria-label="scopeCollapsed ? t('presets.expand') : t('presets.collapse')"
+      />
+      <div class="text-subtitle2">
+        {{ t('presets.scope') }}
+      </div>
+    </div>
+    <div v-show="!scopeCollapsed">
+      <div class="text-caption text-grey-7 q-mb-xs">
+        {{ t('presets.scopeHint') }}
+      </div>
+      <div
+        v-if="scopes.length"
+        class="row q-gutter-x-md q-mb-xs"
+        data-testid="presets-scope"
+      >
+        <q-checkbox
+          v-for="item in scopes"
+          :key="item.bit"
+          :model-value="(scopeMask & item.bit) !== 0"
+          :label="item.name"
+          dense
+          :data-testid="`presets-scope-${item.name}`"
+          @update:model-value="(v) => toggleScope(item.bit, v)"
+        />
+      </div>
+      <div
+        v-else
+        class="text-caption text-warning q-mb-xs"
+        data-testid="presets-no-scopes"
+      >
+        {{ t('presets.noScopes') }}
+      </div>
+      <q-btn
+        v-if="scopes.length"
+        flat
         dense
-        :data-testid="`presets-scope-${item.name}`"
-        @update:model-value="(v) => toggleScope(item.bit, v)"
+        no-caps
+        color="primary"
+        icon="save"
+        :label="t('presets.saveScope')"
+        :disable="busy || scopeMask === cfg.scope || scopeMask === 0"
+        class="q-mb-md"
+        data-testid="presets-save-scope"
+        @click="savePresets({ scope: scopeMask })"
+      />
+      <div
+        v-else
+        class="q-mb-md"
       />
     </div>
-    <div
-      v-else
-      class="text-caption text-warning q-mb-xs"
-      data-testid="presets-no-scopes"
-    >
-      {{ t('presets.noScopes') }}
-    </div>
-    <q-btn
-      v-if="scopes.length"
-      flat
-      dense
-      no-caps
-      color="primary"
-      icon="save"
-      :label="t('presets.saveScope')"
-      :disable="busy || scopeMask === cfg.scope || scopeMask === 0"
-      class="q-mb-md"
-      data-testid="presets-save-scope"
-      @click="savePresets({ scope: scopeMask })"
-    />
-    <div
-      v-else
-      class="q-mb-md"
-    />
 
-    <!-- Common baseline: captured ONCE and used for all mics (or a selection) -->
+    <!-- Common baseline: captured ONCE and used for all mics (or a selection). Collapsible: the
+         header keeps the capture status visible at a glance and the chevron folds the body. -->
     <q-card
       flat
       bordered
       class="q-mb-md"
       data-testid="presets-common"
     >
-      <q-card-section>
+      <div
+        class="row items-center no-wrap q-gutter-xs q-pa-sm cursor-pointer"
+        data-testid="presets-common-toggle"
+        @click="commonCollapsed = !commonCollapsed"
+      >
+        <q-icon
+          :name="commonCollapsed ? 'chevron_right' : 'expand_more'"
+          size="14px"
+          class="cursor-pointer"
+          :aria-label="commonCollapsed ? t('presets.expand') : t('presets.collapse')"
+        />
         <div class="text-subtitle2">
           {{ t('presets.common') }}
         </div>
+        <q-space />
+        <div class="text-caption text-grey-7 ellipsis col">
+          <template v-if="common">
+            {{ t('presets.capturedFrom', { source: common.source, when: when(common.captured_at) }) }}
+            <q-badge
+              v-if="common.stale"
+              color="warning"
+              text-color="dark"
+              :label="t('presets.outOfDate')"
+            />
+          </template>
+          <span
+            v-else
+            class="text-grey-7"
+          >{{ t('presets.none') }}</span>
+        </div>
+      </div>
+      <q-card-section v-show="!commonCollapsed">
         <div class="text-caption text-grey-7 q-mb-sm">
           {{ t('presets.commonHint') }}
         </div>
@@ -348,7 +405,7 @@
 </template>
 
 <script setup>
-import { computed, ref, toRef, watch } from 'vue';
+import { computed, inject, ref, toRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
@@ -376,6 +433,24 @@ const {
   when,
 } = usePresetState(toRef(props, 'listId'));
 const scopes = computed(() => presets.value.scopes || []);
+
+// Mode-aware collapse for the verbose sub-sections. In Show mode they start collapsed (you are
+// operating live, not editing the verbose config); in Plan mode they start expanded. A mode switch
+// re-applies the default so the form always opens in the sensible state. Manual collapse/expand within
+// a mode still works — this only resets the default when the mode changes.
+const ctx = inject('micplan', null);
+const showMode = () => ctx?.mode.value === 'show';
+const fadeCollapsed = ref(showMode());
+const scopeCollapsed = ref(showMode());
+const commonCollapsed = ref(showMode());
+if (ctx) {
+  watch(ctx.mode, (m) => {
+    const s = m === 'show';
+    fadeCollapsed.value = s;
+    scopeCollapsed.value = s;
+    commonCollapsed.value = s;
+  });
+}
 
 // --- fade between presets: which sections to ramp, and for how long --------------------------
 // Sections a preset may ramp. Offered here are the processing sections; a console that cannot set a
