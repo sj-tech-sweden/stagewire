@@ -33,10 +33,12 @@ from stagewire_link.fade import frames, quantize, split_fadeable
 from stagewire_link.ms_client import MixingStationClient
 
 BASE = "http://127.0.0.1:8080"
-# Groups whose leaves we treat as fadeable processing params. On a Qu the EQ bands
-# are not exposed live (only recallable as a whole preset), so "eq" yields nothing
-# here; GLD would populate it as "peq". "sends" is omitted to keep the prototype small.
-GROUPS = ("eq", "dyn", "gate", "headamp", "delay", "mix", "main")
+# First group segment after ``ch.N.`` that we treat as fadeable processing sections.
+# Console naming differs: a Qu exposes EQ only as a whole preset (so "eq" yields
+# nothing live) and calls the fader group "mix"; GLD exposes EQ per-band as "peq" and
+# also uses "mix" for the fader. Both spellings are tried so the same script runs on
+# either offline model. "sends" is omitted to keep the prototype small.
+GROUP_SEGS = ("eq", "peq", "dyn", "gate", "headamp", "delay", "mix", "main")
 
 
 class Counter:
@@ -49,13 +51,23 @@ class Counter:
 
 
 async def discover(c, idx):
-    """Return {path: (min, max, is_int)} for the console's fadeable numeric leaves."""
+    """Return {path: (min, max, is_int)} for the console's fadeable numeric leaves.
+
+    Walks every leaf group under the channel (EQ bands are nested under
+    ``ch.N.peq.bands.M`` on GLD, not a flat ``ch.N.peq``), keeping only leaves whose
+    first group segment is a processing section we fade.
+    """
     tree = await c.parameter_tree()
     out = {}
-    for group in GROUPS:
-        prefix = f"ch.{idx}.{group}"
-        for leaf in tree.get(prefix, []):
-            path = f"{prefix}.{leaf}"
+    prefix = f"ch.{idx}."
+    for group_key in tree:
+        if not group_key.startswith(prefix):
+            continue
+        seg = group_key[len(prefix) :].split(".")[0]
+        if seg not in GROUP_SEGS:
+            continue
+        for leaf in tree[group_key]:
+            path = f"{group_key}.{leaf}"
             d = await c.parameter_definition(path)
             if not d:
                 continue
@@ -81,9 +93,21 @@ async def read_vals(c, paths):
 
 
 async def write_frame(c, counter, frame, is_int):
-    for path, v in frame.items():
-        fmt = "int" if is_int.get(path) else "float"
-        await counter.set(c, path, quantize(v, is_int=is_int.get(path, False)), fmt)
+    # Send every parameter of a frame at once: on a real console the per-frame write must
+    # complete well inside the step interval, so the writes are gathered rather than issued
+    # one at a time (which is what makes the fade lag its intended timeline when there are
+    # many parameters).
+    await asyncio.gather(
+        *(
+            counter.set(
+                c,
+                path,
+                quantize(v, is_int=is_int.get(path, False)),
+                "int" if is_int.get(path) else "float",
+            )
+            for path, v in frame.items()
+        )
+    )
 
 
 async def run_ramp(
@@ -114,6 +138,14 @@ async def main():
             return
 
         original = await read_vals(c, paths)
+        # Some consoles report an "off" value outside the writable range (e.g. GLD's
+        # compressor gain reads -90 while the API min is 0). Clamp to the range the
+        # console will actually accept so fades and the restore stay within bounds.
+        for p in paths:
+            lo, hi, _ = spec[p]
+            v = original[p]
+            if isinstance(v, (int, float)) and lo is not None and hi is not None:
+                original[p] = max(lo, min(hi, v))
         print(
             f"\nPerson A (current): { {k: round(v, 2) if isinstance(v, (int, float)) else v for k, v in original.items()} }"
         )
@@ -208,6 +240,13 @@ async def main():
         chans = range(4)
         specs = {ch: await discover(c, ch) for ch in chans}
         originals = {ch: await read_vals(c, list(specs[ch])) for ch in chans}
+        # Clamp "off" values outside the writable range (see discover note).
+        for ch in chans:
+            for p in specs[ch]:
+                lo, hi, _ = specs[ch][p]
+                v = originals[ch][p]
+                if isinstance(v, (int, float)) and lo is not None and hi is not None:
+                    originals[ch][p] = max(lo, min(hi, v))
         targets = {
             ch: {p: target_for(originals[ch][p], specs[ch][p]) for p in specs[ch]}
             for ch in chans
