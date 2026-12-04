@@ -30,7 +30,7 @@ from app.domains.graph import audio_native, plot_native
 from app.domains.graph import readers as graph_readers
 from app.domains.graph.ids import public_id
 from app.domains.graph.models import GraphDevice
-from app.domains.micplan import ontime_block
+from app.domains.micplan import micneed, ontime_block
 from app.domains.micplan.live import (
     format_changes,
     live_tables,
@@ -67,6 +67,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # default channel name back when the mic is idle. On by default (it only acts on an accepted
     # plan); this is the per-list kill switch.
     "live_names": True,
+    # "How many mics does the show need" rules and per-person mic types (see micneed.py). The
+    # defaults match MicNeedConfig; a handheld is the default type so only exceptions are stored.
+    "need": {
+        "gap_songs": 1,
+        "max_people_per_mic": None,
+        "allow_change": False,
+        "spare_mics": 0,
+        "spare_percent": 0,
+    },
+    "person_types": {},
     # Person presets (docs/person-presets.md): off by default. ``scope`` is the console's own bit
     # mask; the default is EQ + Dyn on a GLD (bits 4 and 3), never faders.
     "presets": {
@@ -224,6 +234,74 @@ def _plan_inputs(config: dict[str, Any], channels: list[ChannelInfo]):
         if isinstance(pref, dict)
     }
     return pins, roles, mics, ignored, mic_prefs
+
+
+def clean_person_types(types: dict[str, str]) -> dict[str, str]:
+    """Stored as person keys; a handheld is the default so it is not stored."""
+    return {
+        person_key(name): kind
+        for name, kind in types.items()
+        if person_key(name) and kind != micneed.DEFAULT_TYPE
+    }
+
+
+def need_view(row: MicPlan, channels: list[ChannelInfo], config: dict[str, Any]) -> dict[str, Any]:
+    """The mic count the tab shows. Pure and CPU-bound (run it off the event loop)."""
+    snapshot = row.snapshot or {}
+    if not snapshot.get("songs"):
+        return {"available": False}
+    parsed = parsed_from_snapshot(snapshot)
+    pins, _by_field, _mics, ignored, _prefs = _plan_inputs(config, channels)
+    resolved = _resolved_roles(config, snapshot.get("keys") or {})
+    channel_ids = {c.id for c in channels}
+    role_mics = {
+        resolved[r["field"]]: str(r["channel_id"])
+        for r in config.get("roles") or []
+        if r.get("channel_id") and r["field"] in resolved and str(r["channel_id"]) in channel_ids
+    }
+    rules = {**DEFAULT_CONFIG["need"], **(config.get("need") or {})}
+    result = micneed.calculate(
+        parsed.songs,
+        pins=pins,
+        role_mics=role_mics,
+        ignored=ignored,
+        types=config.get("person_types") or {},
+        params=micneed.NeedParams(
+            gap_songs=rules["gap_songs"],
+            max_people_per_mic=rules["max_people_per_mic"],
+            allow_change=rules["allow_change"],
+            spare_mics=rules["spare_mics"],
+            spare_percent=rules["spare_percent"],
+        ),
+    )
+    display = parsed.display
+    # The ticked mics that are really in the shared pool: a pinned or role mic is never lent out.
+    own_ids = set(pins.values()) | set(role_mics.values())
+    pool = sum(1 for c in channels if c.applicable and c.id not in own_ids)
+    return {
+        "available": True,
+        "exact": result.exact,
+        "needed": result.needed,
+        "spares": result.spares,
+        "total": result.total,
+        "own_mics": result.own_mics,
+        "one_per_person": result.one_per_person,
+        # ticked mics in the shared pool, and how many more would cover the need plus spares
+        "pool": pool,
+        "missing": max(0, result.total - pool),
+        "types": [
+            {
+                "type": t.type,
+                "needed": t.needed,
+                "lower_bound": t.lower_bound,
+                "spares": t.spares,
+                "exact": t.exact,
+                "people": len(t.people),
+                "mics": [[display.get(k) or k for k in group] for group in t.mics],
+            }
+            for t in result.types
+        ],
+    }
 
 
 def clean_mic_preferences(
@@ -1778,6 +1856,8 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
         "last_fetch": row.last_fetch or {},
         "last_write": row.last_write,
         "live": _live_view(row, channels),
+        # CPU-bound search: keep it off the event loop, like the solver in recompute.
+        "need": await asyncio.to_thread(need_view, row, channels, config),
         "presets": _presets_view(
             row,
             channels,

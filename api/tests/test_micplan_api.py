@@ -2683,3 +2683,72 @@ async def test_a_writer_re_reads_the_presets_so_it_cannot_erase_another_writers_
         # the slow writer takes the lock first, which re-reads: it now sees the report
         await service.lock_row(stale_session, stale)
         assert service.presets_of(stale).get("report") is not None
+
+
+# --- how many mics the show needs ------------------------------------------------------------
+
+
+async def test_the_state_carries_the_mic_need_and_follows_the_rules(client):
+    job_id, list_id, _ids, utility = await _setup(client, mics=3, tick=2)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    # SHOW: Anna+Bo, Bo+Cia, Dan. With the default gap (1) Anna and Cia cannot share (two songs
+    # apart is fine) but Dan follows Cia directly, so the count is what the rules say, not one each.
+    need = (await client.get(_plan(job_id, list_id))).json()["need"]
+    assert need["available"] is True
+    assert need["one_per_person"] == 4
+    assert 1 <= need["needed"] <= 4
+    assert need["pool"] == 2
+    assert need["total"] == need["needed"] + need["spares"]
+    assert need["missing"] == max(0, need["total"] - 2)
+
+    # the rules are stored, per list, and change the answer
+    state = await _configure(
+        client,
+        job_id,
+        list_id,
+        utility["id"],
+        need={"gap_songs": 0, "max_people_per_mic": 1, "allow_change": False, "spare_mics": 2},
+    )
+    need = state["need"]
+    assert need["needed"] == 4  # one mic per person
+    assert need["spares"] == 2 and need["total"] == 6
+    assert state["config"]["need"]["max_people_per_mic"] == 1
+
+
+async def test_mic_types_split_the_count_and_an_omitted_block_keeps_what_is_stored(client):
+    job_id, list_id, _ids, utility = await _setup(client, mics=3, tick=2)
+    await _configure(client, job_id, list_id, utility["id"], need={"gap_songs": 0})
+    await _ingest(utility["id"], job_id, list_id)
+    state = await _configure(
+        client,
+        job_id,
+        list_id,
+        utility["id"],
+        need={"gap_songs": 0},
+        person_types={"Anna": "headset", "Dan": "handheld"},
+    )
+    # names are stored as keys; a handheld is the default so it is not stored
+    assert state["config"]["person_types"] == {"anna": "headset"}
+    assert {t["type"] for t in state["need"]["types"]} == {"handheld", "headset"}
+
+    # the connection form does not send need / person_types: they must survive its save
+    state = await _configure(client, job_id, list_id, utility["id"])
+    assert state["config"]["person_types"] == {"anna": "headset"}
+    assert state["config"]["need"]["gap_songs"] == 0
+
+
+async def test_the_need_rejects_unknown_types_and_out_of_range_rules(client):
+    job_id, list_id, _ids, utility = await _setup(client, mics=2, tick=2)
+    body = {"utility_id": utility["id"], "roles": [], "ignored": []}
+    url = f"{BASE}/jobs/{job_id}/mic-plan/{list_id}/config"
+    assert (await client.put(url, json={**body, "person_types": {"x": "banjo"}})).status_code == 422
+    assert (await client.put(url, json={**body, "need": {"gap_songs": 99}})).status_code == 422
+    assert (
+        await client.put(url, json={**body, "need": {"max_people_per_mic": 0}})
+    ).status_code == 422
+
+
+async def test_there_is_no_need_before_a_rundown(client):
+    job_id, list_id, _ids, _utility = await _setup(client, mics=2, tick=2)
+    assert (await client.get(_plan(job_id, list_id))).json()["need"] == {"available": False}

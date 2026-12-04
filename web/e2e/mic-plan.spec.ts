@@ -2191,3 +2191,50 @@ test('the sends use the screen width: one row on a wide screen, wrapping and nev
     link.close();
   }
 });
+
+test('the mic need follows the per-list rules, spares and mic types', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  try {
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-tick-1').click(); // one ticked mic in the shared pool
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+
+    // Default rule: one song between two people on a mic. Anna, Bo and Cia are pairwise too close
+    // (Anna-Bo and Bo-Cia sing together, Anna and Cia are back to back), Dan can share with Anna.
+    await expect(page.getByTestId('micneed-needed')).toHaveText('3');
+    await expect(page.getByTestId('micneed-pool')).toContainText('2'); // 3 needed, 1 ticked
+
+    // No handover gap: Anna, Cia and Dan can share one mic, only Bo needs another.
+    const gap = page.getByTestId('micneed-gap');
+    await gap.fill('0');
+    await gap.blur();
+    await expect(page.getByTestId('micneed-needed')).toHaveText('2');
+
+    // A spare mic is added on top and shown separately.
+    const spare = page.getByTestId('micneed-spare-mics');
+    await spare.fill('1');
+    await spare.blur();
+    await expect(page.getByTestId('micneed-spares')).toHaveText('+1');
+    await expect(page.getByTestId('micneed-total')).toHaveText('3');
+
+    // A headset is not a handheld: Dan no longer shares, so the headsets are counted apart.
+    await page.getByTestId('micneed-type-select-dan').click();
+    await page.getByRole('option', { name: 'Headset' }).click();
+    await expect(page.getByTestId('micneed-type-headset')).toBeVisible();
+    await expect(page.getByTestId('micneed-needed')).toHaveText('3');
+
+    // The rules are stored with the list, so a reload shows them again.
+    await page.reload();
+    await page.getByTestId('console-tab-micplan').click();
+    await expect(page.getByTestId('micneed-gap')).toHaveValue('0');
+    await expect(page.getByTestId('micneed-spare-mics')).toHaveValue('1');
+  } finally {
+    link.close();
+  }
+});

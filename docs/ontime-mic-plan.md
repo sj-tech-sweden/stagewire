@@ -118,6 +118,31 @@ song 3  Mic 1: Cia → Dan
   again. A Link that never reported a protocol is treated as old.
 - Results are matched by `(event_id, key)`, because one song now has two writes.
 
+## Mics needed (`micneed.py`)
+
+The tab also answers "how many shared mics does this show need?", straight from who sings in
+which song. It is a pure calculation (never touches channels or the stored plan), recalculated on
+every `read_state` and run off the event loop.
+
+Rules, stored per channel list in `config.need` (defaults in `DEFAULT_CONFIG`):
+
+- `gap_songs` (default 1): songs that must lie between two different people on one mic. Measured
+  in songs, not minutes: Ontime timing stays on the LAN. Songs without soloists still count.
+- `max_people_per_mic` (`null` = no limit, 1 = a mic per person).
+- `allow_change`: off = everyone keeps one mic all show (exact graph colouring, with a node budget);
+  on = people may move between mics song by song (greedy; exact only when it reaches the lower bound).
+- `spare_mics` (fixed) and `spare_percent` (of the need, per type, rounded up).
+
+`config.person_types` maps a person key to `handheld|headset|lavalier|instrument` (handheld is the
+default and is not stored). A mic is only shared inside one type, so each type is counted apart.
+Ignored people need none, pinned people and role-instrument mics are counted as "own" mics.
+
+Both blocks are optional in `PUT .../config`: an omitted block keeps the stored value. The read
+model's `need` holds `needed`, `spares`, `total`, `own_mics`, `one_per_person`, `pool` (ticked
+shared-pool mics), `missing` (`max(0, total - pool)`), `exact` and a per-type breakdown. The
+suggestion is only "tick or add N more"; it does not create channels. Saving rules publishes the
+usual `micplan.upsert`, so other clients update live.
+
 ## Protocol (utility ↔ Stagewire, on `/ws/sync-utilities`)
 
 | Direction | Type | Payload |
