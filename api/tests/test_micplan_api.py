@@ -133,6 +133,23 @@ async def _ingest(utility_id, job_id, list_id, events=SHOW, **kw):
         )
 
 
+def _settle(ws):
+    """Return once the server has finished everything sent on ``ws`` so far.
+
+    The tests below run the app on TestClient's own loop and thread, poll the result over REST and
+    then leave the ``with`` block. The socket handler keeps working after the row they poll for is
+    committed (publishing, building Link's tables), so leaving at once can tear the loop down while
+    it is mid-way and leave its long-lived DB session open, which then blocks the NEXT test's
+    commit ("database is locked" in CI). The handler takes messages one at a time, so the reply to
+    a hello proves everything before it is done.
+    """
+    ws.send_json({"type": "sync.hello", "payload": {"capabilities": {"ontime": True}}})
+    for _ in range(50):
+        if ws.receive_json()["type"] == "sync.ready":
+            return
+    raise AssertionError("the utility socket never answered the hello")
+
+
 def _plan(job_id, list_id):
     return f"{BASE}/jobs/{job_id}/mic-plan/{list_id}"
 
@@ -733,6 +750,7 @@ async def test_link_gets_its_watches_on_connect_and_reports_a_rundown_over_the_s
                 if state["proposal"]:
                     break
                 time.sleep(0.05)
+            _settle(ws)
     assert state["proposal"] is not None
     assert state["snapshot"]["song_count"] == 3
     # a rundown message must not have touched any channel
@@ -795,6 +813,7 @@ async def test_a_write_result_over_a_long_lived_socket_still_matches_an_accept_m
                 if state["last_write"]["status"] == "done":
                     break
                 time.sleep(0.05)
+            _settle(ws)
     assert state["last_write"]["status"] == "done"
 
 
@@ -836,6 +855,7 @@ async def test_a_rundown_over_a_long_lived_socket_uses_the_current_config(client
                 if [p["key"] for p in state["people"]] == ["eva"]:
                     break
                 time.sleep(0.05)
+            _settle(ws)
     assert [p["key"] for p in state["people"]] == ["eva"]
 
 

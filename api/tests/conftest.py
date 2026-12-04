@@ -4,7 +4,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./test_stagewire.db")
 os.environ.setdefault("APP_ENV", "test")
 
 import pytest  # noqa: E402
-from sqlalchemy import delete  # noqa: E402
+from sqlalchemy import delete, event  # noqa: E402
 from sqlalchemy.ext.asyncio import (  # noqa: E402
     async_sessionmaker,
     create_async_engine,
@@ -46,6 +46,24 @@ async def _setup_db():
     db_mod.engine = create_async_engine(
         db_mod.settings.database_url, future=True, poolclass=NullPool
     )
+
+    # WAL, so a leaked idle reader can never block the next test's commit. In SQLite's default
+    # journal mode a connection that has read something and not committed holds a shared lock,
+    # and every other connection's COMMIT then waits for it and fails with "database is locked"
+    # after the 5 s busy timeout. The websocket tests (TestClient runs the app on its own loop
+    # and thread) can leave exactly such a session behind when a slow machine tears the loop
+    # down before the handler has closed its long-lived session (seen in CI as the *next* test
+    # failing in the auth_headers fixture). In WAL mode readers and the writer do not block each
+    # other. NORMAL sync is plenty for a throwaway test database and makes commits cheaper.
+    if db_mod.engine.dialect.name == "sqlite":
+
+        @event.listens_for(db_mod.engine.sync_engine, "connect")
+        def _wal(dbapi_connection, _record):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.close()
+
     db_mod.SessionLocal = async_sessionmaker(db_mod.engine, expire_on_commit=False)
 
     async with db_mod.engine.begin() as conn:
@@ -54,10 +72,12 @@ async def _setup_db():
     async with db_mod.engine.begin() as conn:
         await conn.run_sync(db_mod.Base.metadata.drop_all)
     await db_mod.engine.dispose()
-    try:
-        os.remove("./test_stagewire.db")
-    except OSError:
-        pass
+    # WAL mode keeps a -wal and a -shm file next to the database
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            os.remove(f"./test_stagewire.db{suffix}")
+        except OSError:
+            pass
 
 
 @pytest.fixture
