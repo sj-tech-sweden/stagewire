@@ -865,7 +865,7 @@ async def set_bus_sends(
     bus_by_id = {b["id"]: b for b in buses}
     channel_ids = {str(c.id) for c in row.channels if c.stereo_link_role != "secondary"}
     live_ids = channel_ids | set(bus_by_id)
-    previous = {s for srcs in (row.bus_sends or {}).values() for s in srcs}
+    previous = {s for srcs in (row.bus_sends or {}).values() for s in console.source_ids(srcs)}
     previous_buses = set(row.bus_sends or {})
     cleaned = {
         bus_id: [s for s in sources if s in live_ids or s not in previous]

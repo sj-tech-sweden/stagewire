@@ -3362,3 +3362,10 @@ async def test_bus_sends_endpoint_saves_prunes_and_keeps_channel_taps_in_step(au
         assert gone.status_code == 204, gone.text
         got = (await client.get(f"{base}/console", headers=h)).json()
         assert got["bus_sends"][aux["id"]] == [c2]
+
+
+def test_live_bus_sends_reads_the_earlier_object_shape():
+    # a database written by the first build holds {"id", "tap"} objects; they must not break reads
+    buses = [{"id": "a1", "name": "Aux 1", "role": "aux", "tap_point": "post_fade"}]
+    stored = {"a1": [{"id": "c1", "tap": "pre"}, "c2"]}
+    assert console.live_bus_sends(stored, buses, {"c1", "c2"}) == {"a1": ["c1", "c2"]}

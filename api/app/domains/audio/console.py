@@ -1250,6 +1250,12 @@ SEND_TARGET_ROLES = ("aux", "group", "main", "matrix")
 MATRIX_SOURCE_ROLES = ("aux", "group", "main")
 
 
+def source_ids(sources: list | None) -> list[str]:
+    """Source ids of a stored send list. An earlier build stored ``{"id", "tap"}`` objects (the tap
+    now lives on the channel), so those are read as their id instead of failing."""
+    return [str(s.get("id")) if isinstance(s, dict) else str(s) for s in sources or []]
+
+
 def validate_bus_sends(
     config: dict, buses: list[dict], channel_ids: set[str]
 ) -> dict[str, list[str]]:
@@ -1293,10 +1299,11 @@ def live_bus_sends(
     whose role changed). Read-side pruning, like the DCA members: a delete leaves no stale id."""
     by_id = {b["id"]: b for b in buses}
     live: dict[str, list[str]] = {}
-    for bus_id, sources in (config or {}).items():
+    for bus_id, stored in (config or {}).items():
         bus = by_id.get(bus_id)
         if bus is None or (bus.get("role") or "aux") not in SEND_TARGET_ROLES:
             continue
+        sources = source_ids(stored)
         if bus["role"] == "matrix":
             ok = [s for s in sources if s in by_id and by_id[s]["role"] in MATRIX_SOURCE_ROLES]
         else:
