@@ -253,30 +253,47 @@
         data-testid="inspector-inlet"
         @update:model-value="(v) => save({ attributes: { power_inlet: v } })"
       />
+      <div
+        v-if="device.canvas_x_cm != null && device.canvas_y_cm != null"
+        class="row q-col-gutter-sm q-mb-sm"
+      >
+        <CalcInput
+          :model-value="device.canvas_x_cm"
+          class="col-6"
+          outlined
+          :label="t('workspace.positionX')"
+          data-testid="inspector-pos-x"
+          @update:model-value="(v) => save({ canvas_x_cm: Math.round(v) })"
+        />
+        <CalcInput
+          :model-value="device.canvas_y_cm"
+          class="col-6"
+          outlined
+          :label="t('workspace.positionY')"
+          data-testid="inspector-pos-y"
+          @update:model-value="(v) => save({ canvas_y_cm: Math.round(v) })"
+        />
+      </div>
       <div class="row q-col-gutter-sm q-mb-sm">
-        <q-input
+        <CalcInput
           :model-value="device.attributes?.width_cm"
           class="col-6"
-          dense
           outlined
-          type="number"
-          min="5"
+          clearable
           :label="t('workspace.plotWidth')"
           :placeholder="String(DEVICE_BOX_CM.w)"
           data-testid="inspector-width"
-          @change="(v) => save({ attributes: { width_cm: v === '' ? null : Number(v) } })"
+          @update:model-value="(v) => save({ attributes: { width_cm: v } })"
         />
-        <q-input
+        <CalcInput
           :model-value="device.attributes?.height_cm"
           class="col-6"
-          dense
           outlined
-          type="number"
-          min="5"
+          clearable
           :label="t('workspace.plotHeight')"
           :placeholder="String(DEVICE_BOX_CM.h)"
           data-testid="inspector-height"
-          @change="(v) => save({ attributes: { height_cm: v === '' ? null : Number(v) } })"
+          @update:model-value="(v) => save({ attributes: { height_cm: v } })"
         />
       </div>
       <div class="text-caption text-grey-6 q-mb-sm">
@@ -813,6 +830,7 @@ import {
   portLabelOf,
 } from '@/utils/workspace';
 import PortUsage from '@/components/PortUsage.vue';
+import CalcInput from '@/components/CalcInput.vue';
 import DeviceEditDialog from '@/components/DeviceEditDialog.vue';
 import BindStockwireDialog from '@/components/BindStockwireDialog.vue';
 import StockwireAssetSummary from '@/components/StockwireAssetSummary.vue';

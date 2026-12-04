@@ -8,6 +8,24 @@ from app.domains.audio.polygon import check_polygon
 
 FootprintShape = Literal["rectangular", "arena_circular", "amphitheater", "custom_polygon"]
 StageShape = Literal["proscenium", "thrust", "arena_center", "runway", "custom_polygon"]
+StairDir = Literal["front", "back", "left", "right"]
+
+
+class StageStair(BaseModel):
+    """A staircase on the floor next to (or over the edge of) the stage.
+
+    ``x``/``y`` is the top-left corner of its footprint in stage-relative cm, ``w``/``h`` the
+    footprint size, ``steps`` how many treads it is divided into, and ``dir`` the direction you walk
+    down it (front = towards +y, the audience side). The footprint is floor space, not stage space.
+    """
+
+    id: str = Field(..., min_length=1, max_length=64)
+    x: float
+    y: float
+    w: float = Field(..., gt=0)
+    h: float = Field(..., gt=0)
+    steps: int = Field(..., ge=1, le=20)
+    dir: StairDir = "front"
 
 
 class ProductionJobBase(BaseModel):
@@ -30,6 +48,8 @@ class ProductionJobBase(BaseModel):
     audience_polygon: list[list[float]] = Field(default_factory=list)
     venue_footprint_polygon: list[list[float]] = Field(default_factory=list)
     venue_stage_polygon: list[list[float]] = Field(default_factory=list)
+    venue_stage_deck_height_cm: float = Field(0.0, ge=0)
+    venue_stage_stairs: list[StageStair] = Field(default_factory=list, max_length=20)
     cable_plan: dict = Field(default_factory=dict)
     netbox_enabled: bool = False
 
@@ -63,6 +83,8 @@ class ProductionJobUpdate(BaseModel):
     audience_polygon: list[list[float]] | None = None
     venue_footprint_polygon: list[list[float]] | None = None
     venue_stage_polygon: list[list[float]] | None = None
+    venue_stage_deck_height_cm: float | None = Field(None, ge=0)
+    venue_stage_stairs: list[StageStair] | None = Field(None, max_length=20)
     netbox_enabled: bool | None = None
 
     @field_validator("audience_polygon", "venue_footprint_polygon", "venue_stage_polygon")

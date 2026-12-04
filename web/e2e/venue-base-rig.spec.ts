@@ -217,3 +217,178 @@ test('venue channel list reuses the editor and imports a Wireless Workbench file
   );
   expect(channel?.attributes?.wireless_frequency_mhz).toBe(559.825);
 });
+
+test('audience corners can be typed in as coordinates and persist', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: {
+      name: `E2E Audience Points ${Date.now()}`,
+      venue_width_cm: 1000,
+      venue_height_cm: 800,
+      audience_polygon: [[100, 100], [500, 100], [500, 400]],
+    },
+  });
+  const venue = await venueRes.json();
+
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByTestId('audience-edit-points').click();
+  const rows = page.getByTestId('polygon-point-row');
+  await expect(rows).toHaveCount(3);
+  // a fourth corner, then move it to a measured spot
+  await page.getByTestId('polygon-add-point').click();
+  await expect(rows).toHaveCount(4);
+  await rows.nth(3).locator('input').nth(0).fill('100');
+  await rows.nth(3).locator('input').nth(1).fill('400');
+  await page.getByTestId('polygon-save').click();
+
+  await expect
+    .poll(async () => {
+      const res = await request.get(`${API_BASE}/api/v1/venues/${venue.id}`, { headers });
+      return (await res.json()).audience_polygon;
+    })
+    .toEqual([[100, 100], [500, 100], [500, 400], [100, 400]]);
+});
+
+test('the canvas has rulers, a measure tool and distance guides', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Measure ${Date.now()}`, venue_width_cm: 1000, venue_height_cm: 800 },
+  });
+  const venue = await venueRes.json();
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await expect(page.getByTestId('tool-rulers')).toBeVisible();
+  await expect(page.getByTestId('tool-measure')).toBeVisible();
+  await expect(page.getByTestId('tool-distances')).toBeVisible();
+});
+
+test('measuring helpers: shortest link, neighbour gaps, ticks and stair treads', async ({ page }) => {
+  await login(page);
+  const out = await page.evaluate(async () => {
+    const m = await import('/src/utils/plotMeasure.js');
+    const f = await import('/src/utils/plotFrame.js');
+    const a = { x: 0, y: 0, w: 100, h: 50 };
+    const b = { x: 300, y: 10, w: 100, h: 50 };
+    const link = m.shortestLink(a, b);
+    // a bench between the stage's left edge and another item, on the same row
+    const gaps = m.neighbourGaps({ x: 100, y: 100, w: 180, h: 40 }, [
+      { kind: 'item', points: m.rectPolygon({ x: 400, y: 90, w: 50, h: 60 }) },
+      { kind: 'stage', points: m.rectPolygon({ x: 0, y: 0, w: 1000, h: 600 }) },
+    ]);
+    const bySide = Object.fromEntries(gaps.map((g) => [g.side, g.cm]));
+    const treads = f.stairTreads({ x: 0, y: 0, w: 100, h: 90, steps: 3, dir: 'front' });
+    return {
+      linkCm: link.cm,
+      bySide,
+      tick: [m.tickStep(0.1), m.tickStep(2)],
+      fmt: [m.formatLength(85), m.formatLength(125)],
+      treadYs: treads.map((t) => t.y),
+    };
+  });
+  expect(out.linkCm).toBe(200);
+  // left: stage edge 100 away; right: the other item 120 away; up/down: stage edges
+  expect(out.bySide).toMatchObject({ left: 100, right: 120, up: 100, down: 460 });
+  expect(out.tick).toEqual([500, 50]);
+  expect(out.fmt).toEqual(['85 cm', '1.25 m']);
+  expect(out.treadYs).toEqual([0, 30, 60]);
+});
+
+test('coordinate fields accept calculations', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: {
+      name: `E2E Calc ${Date.now()}`,
+      venue_width_cm: 1000,
+      venue_height_cm: 800,
+      audience_polygon: [[100, 100], [500, 100], [500, 400]],
+    },
+  });
+  const venue = await venueRes.json();
+
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByTestId('audience-edit-points').click();
+  const first = page.getByTestId('polygon-point-row').first();
+  // measured from the stage edge: 1200 - 350 + 2 m = 1050
+  await first.locator('input').nth(0).fill('1200-350+2m');
+  await first.locator('input').nth(1).fill('-50');
+  await first.locator('input').nth(1).blur();
+  await page.getByTestId('polygon-save').click();
+
+  await expect
+    .poll(async () => {
+      const res = await request.get(`${API_BASE}/api/v1/venues/${venue.id}`, { headers });
+      return (await res.json()).audience_polygon[0];
+    })
+    .toEqual([1050, -50]);
+});
+
+test('calculator and outline-distance helpers', async ({ page }) => {
+  await login(page);
+  const out = await page.evaluate(async () => {
+    const calc = await import('/src/utils/calc.js');
+    const m = await import('/src/utils/plotMeasure.js');
+    const stage = m.rectPolygon({ x: 0, y: 0, w: 600, h: 400 });
+    const bench = { x: 100, y: 550, w: 180, h: 40 };
+    return {
+      calc: ['1200-350', '(420+60)/2', '2m+35', '-50', '2*(3', 'abc'].map((s) => calc.evalExpression(s)),
+      // straight line up from a bench in front of the stage to the stage edge
+      benchUp: m.neighbourGaps(bench, [{ kind: 'stage', points: stage }]).find((g) => g.side === 'up'),
+      // a bench beside the stage: the straight guide is horizontal, never a diagonal
+      beside: m
+        .neighbourGaps({ x: 700, y: 100, w: 40, h: 40 }, [{ kind: 'stage', points: stage }])
+        .map((g) => [g.side, g.cm]),
+    };
+  });
+  expect(out.calc).toEqual([850, 240, 235, -50, null, null]);
+  expect(out.benchUp).toMatchObject({ cm: 150, kind: 'stage', from: [expect.any(Number), 550] });
+  expect(out.beside).toEqual([['left', 100]]);
+});
+
+test('the base rig tolerates gear arriving before the venue has loaded', async ({ page, request }) => {
+  // Regression: cableRows read the (still null) frame and threw "Cannot read properties of null
+  // (reading 'audience')".
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Slow Venue ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+  });
+  const venue = await venueRes.json();
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByRole('button', { name: 'Add gear' }).click();
+  await page.getByTestId('add-gear-speaker_main').click();
+
+  // reload with the venue request held back so the gear is there first
+  await page.route(`**/api/v1/venues/${venue.id}`, async (route) => {
+    if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await page.reload();
+  await page.waitForTimeout(2500);
+  expect(errors.filter((m) => m.includes("reading 'audience'"))).toEqual([]);
+});
+
+test('the base rig canvas has a hand tool and free room around the venue', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Pan ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+  });
+  const venue = await venueRes.json();
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  const hand = page.getByTestId('hand-tool');
+  await expect(hand).toBeVisible();
+  await hand.click();
+  // the tool is a toggle: it shows as active (primary colour) once pressed
+  await expect(hand).toHaveClass(/bg-primary/);
+  await hand.click();
+  await expect(hand).not.toHaveClass(/bg-primary/);
+});

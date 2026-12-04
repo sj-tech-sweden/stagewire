@@ -133,3 +133,46 @@ test('venue directory supports name search and exposes shape filters', async ({
   await search.fill('');
   await expect(page.getByText(hall, { exact: true })).toBeVisible();
 });
+
+test('stairs are placed by coordinates on the venue and persist', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const name = `E2E Stairs Venue ${Date.now()}`;
+  const created = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name, venue_width_cm: 1000, venue_height_cm: 800, stage_width_cm: 600, stage_height_cm: 400 },
+  });
+  const venue = await created.json();
+
+  await page.goto('/venues');
+  await page.getByText(name, { exact: true }).click();
+  await page.locator('input[data-test="deck-height"]').fill('80');
+  await page.locator('[data-test="add-stair"]').click();
+  // 6 x 4 m stage = 24 m²; one 120 x 90 cm stair = 1.1 m² of floor
+  await expect(page.locator('[data-test="stairs-summary"]')).toContainText('24.0');
+  await expect(page.locator('[data-test="stairs-summary"]')).toContainText('1.1');
+  await page.getByRole('button', { name: /save/i }).click();
+
+  await expect
+    .poll(async () => {
+      const res = await request.get(`${API_BASE}/api/v1/venues/${venue.id}`, { headers });
+      const body = await res.json();
+      return [body.stage_deck_height_cm, body.stage_stairs.length, body.stage_stairs[0]?.w];
+    })
+    .toEqual([80, 1, 120]);
+});
+
+test('a venue with a drawn stage polygon is not given a second default stage', async ({ page }) => {
+  // Regression: the canvas painted the 10 x 6 m default stage rectangle underneath the drawn
+  // outline. The frame's stage size must now be the polygon's extent, not that default.
+  await login(page);
+  const dims = await page.evaluate(async () => {
+    const mod = await import('/src/utils/plotFrame.js');
+    const f = mod.frameFromVenue({
+      stage_shape: 'custom_polygon',
+      stage_polygon: [[0, 0], [300, 0], [300, 200], [0, 200]],
+    });
+    return { w: f.stageW, h: f.stageH };
+  });
+  expect(dims).toEqual({ w: 300, h: 200 });
+});

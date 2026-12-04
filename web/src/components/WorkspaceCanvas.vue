@@ -11,7 +11,7 @@
   >
     <v-stage
       ref="stageRef"
-      :config="{ width: size.width, height: size.height, x: pan.x, y: pan.y, draggable: panning }"
+      :config="{ width: size.width, height: size.height, x: pan.x + pad.l * zoom, y: pan.y + pad.t * zoom, draggable: panning || backgroundPan }"
       @click="onStageClick"
       @tap="onStageClick"
       @dragend="onStagePanEnd"
@@ -21,14 +21,28 @@
       @touchend="endLink"
     >
       <v-layer>
-        <v-rect :config="{ x: 0, y: 0, width: size.width, height: size.height, fill: bg, listening: false }" />
+        <v-rect :config="{ x: -pad.l * zoom - pan.x, y: -pad.t * zoom - pan.y, width: size.width, height: size.height, fill: bg, listening: false }" />
         <template v-if="frame">
           <v-rect :config="venueConfig" />
           <v-line
             v-if="footprintLine"
             :config="footprintLine"
           />
-          <v-rect :config="stageConfig" />
+          <!-- a drawn stage outline replaces the rectangle; painting both showed two stages -->
+          <v-rect
+            v-if="!stageLine"
+            :config="stageConfig"
+          />
+          <v-rect
+            v-for="(tread, i) in treadRects"
+            :key="`tread-${i}`"
+            :config="tread"
+          />
+          <v-text
+            v-for="label in treadLabels"
+            :key="`stair-label-${label.id}`"
+            :config="label"
+          />
           <v-line
             v-if="stageLine"
             :config="stageLine"
@@ -104,10 +118,10 @@
             x: (device.canvas_x_cm + origin.x) * zoom,
             y: (device.canvas_y_cm + origin.y) * zoom,
             rotation: device.canvas_rotation || 0,
-            draggable: !props.readonly && !connectMode && !panning,
+            draggable: !props.readonly && !connectMode && !panning && !measureMode,
           }"
-          @click="emit('select', device.id)"
-          @tap="emit('select', device.id)"
+          @click="onDeviceClick(device)"
+          @tap="onDeviceClick(device)"
           @dragend="(e) => onDrop(device, e)"
           @mousedown="startLink(device)"
           @touchstart="startLink(device)"
@@ -137,16 +151,112 @@
             }"
           />
         </v-group>
+        <template v-if="frame">
+          <!-- distances from the selected item to the stage edges and its neighbours -->
+          <template
+            v-for="(gap, i) in gapMarks"
+            :key="`gap-${i}`"
+          >
+            <v-line :config="gap.line" />
+            <v-text :config="gap.label" />
+          </template>
+          <!-- the measure tool: the shortest line between the two things picked -->
+          <template v-if="measureShape">
+            <v-line :config="measureShape.line" />
+            <v-circle
+              v-for="(dot, i) in measureShape.dots"
+              :key="`dot-${i}`"
+              :config="dot"
+            />
+            <v-text
+              v-if="measureShape.label"
+              :config="measureShape.label"
+            />
+          </template>
+          <!-- rulers along the top and left edge; 0 is the venue corner, green marks the stage -->
+          <template v-if="showRulers">
+            <v-rect :config="rulerBands.top" />
+            <v-rect :config="rulerBands.left" />
+            <v-line
+              v-for="tick in rulerTicks.lines"
+              :key="tick.id"
+              :config="tick.config"
+            />
+            <v-text
+              v-for="tick in rulerTicks.labels"
+              :key="tick.id"
+              :config="tick.config"
+            />
+          </template>
+        </template>
       </v-layer>
     </v-stage>
+    <div
+      class="canvas-tools"
+      data-testid="canvas-tools"
+    >
+      <q-btn
+        dense
+        round
+        size="sm"
+        icon="straighten"
+        :color="showRulers ? 'primary' : 'grey-8'"
+        :aria-label="t('workspace.toolRulers')"
+        data-testid="tool-rulers"
+        @click="showRulers = !showRulers"
+      >
+        <q-tooltip>{{ t('workspace.toolRulers') }}</q-tooltip>
+      </q-btn>
+      <q-btn
+        dense
+        round
+        size="sm"
+        icon="square_foot"
+        :color="measureMode ? 'primary' : 'grey-8'"
+        :aria-label="t('workspace.toolMeasure')"
+        data-testid="tool-measure"
+        @click="toggleMeasure"
+      >
+        <q-tooltip>{{ t('workspace.toolMeasureHint') }}</q-tooltip>
+      </q-btn>
+      <q-btn
+        dense
+        round
+        size="sm"
+        icon="social_distance"
+        :color="showDistances ? 'primary' : 'grey-8'"
+        :aria-label="t('workspace.toolDistances')"
+        data-testid="tool-distances"
+        @click="showDistances = !showDistances"
+      >
+        <q-tooltip>{{ t('workspace.toolDistancesHint') }}</q-tooltip>
+      </q-btn>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
+import { useI18n } from 'vue-i18n';
+import { stairTreads } from '@/utils/plotFrame';
 import { objectColor } from '@/utils/plotObjects';
-import { SIGNAL_COLOR, boxFor, centerOf, isPlotElement, needsBookingRequest } from '@/utils/workspace';
+import {
+  DEVICE_BOX_CM,
+  SIGNAL_COLOR,
+  boxFor,
+  centerOf,
+  isPlotElement,
+  needsBookingRequest,
+} from '@/utils/workspace';
+import {
+  deviceRectCm,
+  formatLength,
+  neighbourGaps,
+  rectPolygon,
+  shortestLink,
+  tickStep,
+} from '@/utils/plotMeasure';
 
 // ``frame`` (see utils/plotFrame.js) is the venue/stage the gear sits in. Without it the canvas is
 // a plain board. Gear coordinates are stage-relative, so everything is drawn at (origin + x) and
@@ -183,10 +293,14 @@ const props = defineProps({
   // read-only views (e.g. the crew share link) keep the same look and the tap-to-select
   // interaction, but disable dragging gear, panning by hand, and cable linking.
   readonly: { type: Boolean, default: false },
+  // Editors (the base rig) keep empty room around everything, so a cableway or an item can be put
+  // outside the venue, and let the background be dragged to pan there.
+  freeSpace: { type: Boolean, default: false },
 });
 const emit = defineEmits(['select', 'move', 'connect', 'pan', 'move-outlet', 'select-outlet', 'draw-point', 'audience-point', 'reroute-point']);
 
 const $q = useQuasar();
+const { t } = useI18n({ useScope: 'global' });
 const host = ref(null);
 const stageRef = ref(null);
 const link = reactive({ from: null, points: [0, 0, 0, 0] });
@@ -194,12 +308,74 @@ const hostWidth = ref(800);
 // The map is drawn at full size and the page scrolls, so there are no scrollbars on the map. Only
 // when it is zoomed in beyond the standard fit (the venue as wide as the page) does the map get a
 // viewport of its own and move by panning with the hand tool.
+// The rectangle (stage-relative cm) a device covers. Declared before `pad` and the watchers below
+// on purpose: they evaluate it during setup, and a `const` used before its line is a ReferenceError
+// (it broke every canvas that mounted with gear already loaded, e.g. the crew view).
+const rectOf = (device) =>
+  isPlotElement(device)
+    ? deviceRectCm(device, 1, { w: 60, h: 60 })
+    : deviceRectCm(device, props.deviceScale, DEVICE_BOX_CM);
+
+// Things can sit outside the venue (a tech closet at (-50, 60), gear beyond the far wall). The
+// board grows to enclose them: `pad` is the extra room (cm) on each side. The Konva stage is
+// shifted by the left/top pad, so every shape keeps its plain venue coordinates (a negative x just
+// lands left of the venue) and nothing else has to know about the extra room. 40 cm of margin is
+// kept past the outermost thing so it is not flush against the edge of the canvas.
+const OUTSIDE_MARGIN_CM = 40;
+// With `freeSpace`, this much empty board is always kept beyond the outermost thing on every side
+const FREE_SPACE_CM = 200;
+const pad = computed(() => {
+  const f = props.frame;
+  const none = { l: 0, t: 0, r: 0, b: 0 };
+  if (!f) return none;
+  let minX = 0;
+  let minY = 0;
+  let maxX = f.width;
+  let maxY = f.height;
+  const grow = (x0, y0, x1, y1) => {
+    minX = Math.min(minX, x0);
+    minY = Math.min(minY, y0);
+    maxX = Math.max(maxX, x1);
+    maxY = Math.max(maxY, y1);
+  };
+  const ox = f.stageX || 0;
+  const oy = f.stageY || 0;
+  grow(ox, oy, ox + f.stageW, oy + f.stageH);
+  for (const d of props.devices) {
+    if (d.canvas_x_cm == null || d.canvas_y_cm == null) continue;
+    const r = rectOf(d);
+    grow(r.x + ox, r.y + oy, r.x + r.w + ox, r.y + r.h + oy);
+  }
+  for (const o of props.outlets) grow(o.x_cm + ox, o.y_cm + oy, o.x_cm + ox, o.y_cm + oy);
+  for (const st of f.stairs || []) grow(st.x + ox, st.y + oy, st.x + st.w + ox, st.y + st.h + oy);
+  for (const [x, y] of f.audience || []) grow(x, y, x, y);
+  // cableways and the one being drawn (stage-relative points), so a run outside the venue stays in view
+  for (const way of props.cableways) for (const [x, y] of way.points || []) grow(x + ox, y + oy, x + ox, y + oy);
+  for (const [x, y] of props.drawPoints) grow(x + ox, y + oy, x + ox, y + oy);
+  const m = (inside, edge) => (inside === edge ? 0 : Math.ceil(Math.abs(inside - edge) + OUTSIDE_MARGIN_CM));
+  const free = props.freeSpace ? FREE_SPACE_CM : 0;
+  return {
+    l: (minX < 0 ? m(minX, 0) : 0) + free,
+    t: (minY < 0 ? m(minY, 0) : 0) + free,
+    r: (maxX > f.width ? m(maxX, f.width) : 0) + free,
+    b: (maxY > f.height ? m(maxY, f.height) : 0) + free,
+  };
+});
 const mapSize = computed(() => ({
-  width: props.frame ? props.frame.width * props.zoom : hostWidth.value,
-  height: props.frame ? props.frame.height * props.zoom : 0,
+  width: props.frame ? (props.frame.width + pad.value.l + pad.value.r) * props.zoom : hostWidth.value,
+  height: props.frame ? (props.frame.height + pad.value.t + pad.value.b) * props.zoom : 0,
 }));
-const zoomedIn = computed(() => Boolean(props.frame) && mapSize.value.width > hostWidth.value + 1);
+// Zoomed in = the venue itself is wider than the host. Room added only for things outside the
+// venue (see `pad`) does not count: that makes the board scroll instead of clipping it.
+const zoomedIn = computed(
+  () =>
+    Boolean(props.frame) &&
+    (props.freeSpace ? mapSize.value.width : props.frame.width * props.zoom) > hostWidth.value + 1,
+);
 const panning = computed(() => (props.hand || props.readonly) && zoomedIn.value);
+// In an editor the background can always be dragged to pan; gear stays draggable because it is a
+// draggable node of its own (unlike `panning`, which turns gear dragging off for the hand tool).
+const backgroundPan = computed(() => props.freeSpace && zoomedIn.value);
 const viewportHeight = computed(() => Math.max(300, Math.round(window.innerHeight * 0.7)));
 const size = computed(() => {
   const minHeight = $q.screen.lt.sm ? 380 : 520;
@@ -207,7 +383,7 @@ const size = computed(() => {
   if (zoomedIn.value) {
     return { width: hostWidth.value, height: Math.min(mapSize.value.height, viewportHeight.value) };
   }
-  return { width: hostWidth.value, height: Math.max(minHeight, mapSize.value.height) };
+  return { width: Math.max(hostWidth.value, mapSize.value.width), height: Math.max(minHeight, mapSize.value.height) };
 });
 
 // Pan offset of the map inside its viewport, kept so the map always covers the viewport.
@@ -220,16 +396,29 @@ function clampPan() {
     pan.x = Math.min(0, Math.max(hostWidth.value - mapSize.value.width, pan.x));
     pan.y = Math.min(0, Math.max(size.value.height - mapSize.value.height, pan.y));
   }
-  emit('pan', { x: pan.x, y: pan.y });
+  // reported with the left/top pad added, so pages can turn a screen position into stage cm
+  emit('pan', { x: pan.x + pad.value.l * props.zoom, y: pan.y + pad.value.t * props.zoom });
 }
 function onStagePanEnd(event) {
   if (event.target !== stageRef.value?.getStage()) return;
-  pan.x = event.target.x();
-  pan.y = event.target.y();
+  // the stage sits at pan + pad (see `pad`), so take the pad back off to get the pan
+  pan.x = event.target.x() - pad.value.l * props.zoom;
+  pan.y = event.target.y() - pad.value.t * props.zoom;
   clampPan();
-  event.target.position({ x: pan.x, y: pan.y });
+  event.target.position({ x: pan.x + pad.value.l * props.zoom, y: pan.y + pad.value.t * props.zoom });
 }
-watch([() => props.zoom, hostWidth, () => props.frame?.width, () => props.frame?.height], clampPan);
+watch([() => props.zoom, hostWidth, () => props.frame?.width, () => props.frame?.height, mapSize], clampPan);
+// An editor opens with the venue's corner at the top-left of the view (not the empty free room).
+watch(
+  () => Boolean(props.frame),
+  (has) => {
+    if (!has || !props.freeSpace) return;
+    pan.x = -pad.value.l * props.zoom;
+    pan.y = -pad.value.t * props.zoom;
+    clampPan();
+  },
+  { immediate: true },
+);
 
 let observer = null;
 
@@ -259,6 +448,36 @@ const stageConfig = computed(() => ({
   strokeWidth: 2,
   listening: false,
 }));
+// Stairs, drawn on the floor wherever they were placed. Each tread is a little darker than the one
+// above it so the descent reads at a glance in 2D; the label gives step count and deck height.
+const treadRects = computed(() =>
+  (props.frame?.stairs || []).flatMap((stair) =>
+    stairTreads(stair).map((tr, i) => ({
+      x: (tr.x + origin.value.x) * props.zoom,
+      y: (tr.y + origin.value.y) * props.zoom,
+      width: tr.w * props.zoom,
+      height: tr.h * props.zoom,
+      fill: $q.dark.isActive
+        ? `rgba(144, 164, 174, ${0.18 + (i / stair.steps) * 0.3})`
+        : `rgba(96, 125, 139, ${0.15 + (i / stair.steps) * 0.3})`,
+      stroke: '#546e7a',
+      strokeWidth: 1,
+      listening: false,
+    })),
+  ),
+);
+const treadLabels = computed(() =>
+  (props.frame?.stairs || []).map((stair) => ({
+    id: stair.id,
+    x: (stair.x + origin.value.x) * props.zoom + 3,
+    y: (stair.y + origin.value.y) * props.zoom + 3,
+    width: Math.max(10, stair.w * props.zoom - 6),
+    text: t('workspace.stairLabel', { n: stair.steps, h: props.frame.deckHeight }),
+    fontSize: 11,
+    fill: $q.dark.isActive ? '#cfd8dc' : '#263238',
+    listening: false,
+  })),
+);
 // A drawn footprint replaces the rectangular venue outline with the polygon the user traced.
 const footprintLine = computed(() => {
   const poly = props.frame?.footprintPolygon;
@@ -340,7 +559,159 @@ const draftLine = computed(() =>
 );
 
 // While a cableway is being drawn a click on the map adds a point (stage-relative cm).
+// --- Measuring ---------------------------------------------------------------------------------
+// Rulers, the two-point measure tool and the distance guides are view aids kept inside the canvas,
+// so the job workspace, the base rig and the crew view all get them without wiring.
+const showRulers = ref(true);
+const showDistances = ref(false);
+const measureMode = ref(false);
+// the two picked things, each a rect {x, y, w, h} in stage-relative cm (a point has w = h = 0)
+const measureA = ref(null);
+const measureB = ref(null);
+
+function toggleMeasure() {
+  measureMode.value = !measureMode.value;
+  measureA.value = null;
+  measureB.value = null;
+}
+// The first pick starts a measurement, the second completes it, a third starts over.
+function pickMeasure(rect) {
+  if (!measureA.value || measureB.value) {
+    measureA.value = rect;
+    measureB.value = null;
+  } else {
+    measureB.value = rect;
+  }
+}
+function onDeviceClick(device) {
+  if (measureMode.value) {
+    pickMeasure(rectOf(device));
+    return;
+  }
+  emit('select', device.id);
+}
+
+const px = (cm) => ({ x: (cm[0] + origin.value.x) * props.zoom, y: (cm[1] + origin.value.y) * props.zoom });
+const guideLabel = (at, text, color) => ({
+  x: at.x + 4,
+  y: at.y + 2,
+  text,
+  fontSize: 11,
+  fontStyle: 'bold',
+  fill: color,
+  listening: false,
+});
+
+const measureShape = computed(() => {
+  const a = measureA.value;
+  if (!a) return null;
+  const b = measureB.value;
+  const dot = (p) => ({ x: p.x, y: p.y, radius: 4, fill: '#FFB300', listening: false });
+  if (!b) return { line: { points: [], listening: false }, dots: [dot(px([a.x + a.w / 2, a.y + a.h / 2]))], label: null };
+  const link = shortestLink(a, b);
+  const from = px(link.from);
+  const to = px(link.to);
+  return {
+    line: { points: [from.x, from.y, to.x, to.y], stroke: '#FFB300', strokeWidth: 2, dash: [6, 4], listening: false },
+    dots: [dot(from), dot(to)],
+    label: guideLabel(
+      { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
+      `${formatLength(link.cm)} (${t('workspace.centreToCentre')} ${formatLength(link.centre)})`,
+      '#FFB300',
+    ),
+  };
+});
+
+// The guides for the selected item: the straight distance in each direction to whatever is nearest,
+// the stage edge, a stair end or another item (colour says which). Only horizontal / vertical
+// lines are drawn, like a tape measure on the floor; see neighbourGaps.
+const GUIDE_COLOR = { stage: '#FFB74D', stairs: '#BA68C8', item: '#26C6DA' };
+const gapMarks = computed(() => {
+  if (!showDistances.value || !props.frame || !props.selectedId) return [];
+  const f = props.frame;
+  const sel = props.devices.find((d) => d.id === props.selectedId);
+  if (!sel || sel.canvas_x_cm == null || sel.canvas_y_cm == null) return [];
+  const stagePoints =
+    f.stageShape === 'custom_polygon' && f.stagePolygon.length >= 3
+      ? f.stagePolygon
+      : rectPolygon({ x: 0, y: 0, w: f.stageW, h: f.stageH });
+  const targets = [
+    { kind: 'stage', points: stagePoints },
+    ...(f.stairs || []).map((st) => ({ kind: 'stairs', points: rectPolygon(st) })),
+    ...props.devices
+      .filter((d) => d.id !== sel.id && d.canvas_x_cm != null && d.canvas_y_cm != null)
+      .map((d) => ({ kind: 'item', points: rectPolygon(rectOf(d)) })),
+  ];
+  return neighbourGaps(rectOf(sel), targets).map((g) => {
+    const color = GUIDE_COLOR[g.kind];
+    const from = px(g.from);
+    const to = px(g.to);
+    return {
+      line: { points: [from.x, from.y, to.x, to.y], stroke: color, strokeWidth: 1.5, dash: [4, 3], listening: false },
+      label: guideLabel({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, formatLength(g.cm), color),
+    };
+  });
+});
+
+// Rulers: a thin band with a tick and a label every `step` cm along the top and left edge. Labels
+// are in the venue's own coordinates (0 at its top-left corner), the same ones audience points use;
+// the green tick marks where the stage's 0 sits, which is the origin gear positions count from.
+const RULER_PX = 14;
+// The rulers are pinned to the visible top and left edge of the view (the stage is shifted by pan and
+// pad, so that edge sits at -(pan + pad) in the shapes' own coordinates) and re-label as you pan.
+const viewOrigin = computed(() => ({
+  x: -(pan.x + pad.value.l * props.zoom),
+  y: -(pan.y + pad.value.t * props.zoom),
+}));
+const rulerBands = computed(() => {
+  const dark = $q.dark.isActive;
+  const fill = dark ? 'rgba(12, 17, 20, 0.82)' : 'rgba(245, 245, 245, 0.88)';
+  const { x, y } = viewOrigin.value;
+  return {
+    top: { x, y, width: size.value.width, height: RULER_PX, fill, listening: false },
+    left: { x, y, width: RULER_PX, height: size.value.height, fill, listening: false },
+  };
+});
+const rulerTicks = computed(() => {
+  const lines = [];
+  const labels = [];
+  if (!props.frame) return { lines, labels };
+  const step = tickStep(props.zoom);
+  const ink = $q.dark.isActive ? '#90a4ae' : '#546e7a';
+  const text = (v) => (step >= 100 ? `${v / 100}m` : `${v}`);
+  const { x: x0, y: y0 } = viewOrigin.value;
+  const mark = (id, points, color = ink) =>
+    lines.push({ id, config: { points, stroke: color, strokeWidth: 1, listening: false } });
+  // ticks at multiples of `step` in venue cm across the visible part of each ruler
+  const leftCm = x0 / props.zoom;
+  for (let v = Math.ceil(leftCm / step) * step; v <= leftCm + size.value.width / props.zoom; v += step) {
+    const x = v * props.zoom;
+    mark(`tx${v}`, [x, y0, x, y0 + RULER_PX - 3]);
+    labels.push({ id: `lx${v}`, config: { x: x + 2, y: y0 + 1, text: text(v), fontSize: 9, fill: ink, listening: false } });
+  }
+  const topCm = y0 / props.zoom;
+  for (let v = Math.ceil(topCm / step) * step; v <= topCm + size.value.height / props.zoom; v += step) {
+    const y = v * props.zoom;
+    // the first label of the left ruler would sit under the top ruler
+    if (y - y0 < RULER_PX) continue;
+    mark(`ty${v}`, [x0, y, x0 + RULER_PX - 3, y]);
+    labels.push({ id: `ly${v}`, config: { x: x0 + 1, y: y + 1, text: text(v), fontSize: 9, fill: ink, listening: false } });
+  }
+  const sx = props.frame.stageX * props.zoom;
+  const sy = props.frame.stageY * props.zoom;
+  mark('sx', [sx, y0, sx, y0 + RULER_PX], '#35A853');
+  mark('sy', [x0, sy, x0 + RULER_PX, sy], '#35A853');
+  return { lines, labels };
+});
+
 function onStageClick(event) {
+  if (measureMode.value) {
+    // any empty spot is measurable too (an edge of the stage, a wall); gear picks go via onDeviceClick
+    if (event.target !== stageRef.value?.getStage()) return;
+    const pos = stageRef.value.getStage().getRelativePointerPosition();
+    pickMeasure({ x: pos.x / props.zoom - origin.value.x, y: pos.y / props.zoom - origin.value.y, w: 0, h: 0 });
+    return;
+  }
   const drawingAny = props.drawing || props.audienceDrawing || props.rerouting;
   if (!drawingAny || event.target !== stageRef.value?.getStage()) return;
   const pos = stageRef.value.getStage().getRelativePointerPosition();
@@ -422,7 +793,7 @@ function startLink(device) {
 
 function onMove() {
   if (!link.from) return;
-  const pos = stageRef.value?.getStage().getPointerPosition();
+  const pos = stageRef.value?.getStage().getRelativePointerPosition();
   if (pos) link.points = [...center(link.from), pos.x, pos.y];
 }
 
@@ -467,10 +838,20 @@ onBeforeUnmount(() => observer?.disconnect());
 
 <style scoped>
 .canvas-host {
+  position: relative;
   width: 100%;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   border-radius: 4px;
   touch-action: none;
+}
+.canvas-tools {
+  position: absolute;
+  top: 18px;
+  right: 6px;
+  z-index: 2;
+  display: flex;
+  gap: 4px;
 }
 .hand-cursor :deep(canvas) {
   cursor: grab;

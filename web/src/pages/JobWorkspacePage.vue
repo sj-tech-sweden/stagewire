@@ -16,6 +16,12 @@
       :job-id="jobId"
       :job="job"
     />
+    <PolygonPointsDialog
+      v-model="audiencePointsOpen"
+      :title="t('stagePlot.audienceEditPoints')"
+      :polygon="plotFrame.frame.value?.audience || []"
+      @save="saveAudience"
+    />
     <StageVenueDialog
       v-model="stageVenueOpen"
       :job-id="jobId"
@@ -546,6 +552,14 @@
                     @click="startAudience"
                   >
                     <q-item-section>{{ t('stagePlot.audienceDraw') }}</q-item-section>
+                  </q-item>
+                  <q-item
+                    v-close-popup
+                    clickable
+                    data-testid="audience-edit-points"
+                    @click="audiencePointsOpen = true"
+                  >
+                    <q-item-section>{{ t('stagePlot.audienceEditPoints') }}</q-item-section>
                   </q-item>
                   <q-item
                     v-if="plotFrame.frame.value.audience.length"
@@ -1161,6 +1175,7 @@ import JobDetailsDialog from '@/components/JobDetailsDialog.vue';
 import StockwireAvailabilityPanel from '@/components/StockwireAvailabilityPanel.vue';
 import { useStockwireStore } from '@/stores/stockwire';
 import StageVenueDialog from '@/components/StageVenueDialog.vue';
+import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ReportGenerationDialog from '@/components/ReportGenerationDialog.vue';
 import { elementsFromGraph, legacyId } from '@/utils/graphLegacy';
 import { usePlotFrame } from '@/composables/usePlotFrame';
@@ -1404,6 +1419,8 @@ const PLOT_JOB_KEYS = [
   'audience_polygon',
   'venue_footprint_polygon',
   'venue_stage_polygon',
+  'venue_stage_deck_height_cm',
+  'venue_stage_stairs',
 ];
 let plotTimer = null;
 function onJobChanged(payload) {
@@ -1829,6 +1846,9 @@ const cancelAudience = () => {
   drawingAudience.value = false;
   audiencePoints.value = [];
 };
+// typed-in corner coordinates for the audience area (see PolygonPointsDialog)
+const audiencePointsOpen = ref(false);
+
 async function saveAudience(polygon) {
   try {
     await api.patch(`/jobs/${jobId}`, { audience_polygon: polygon });

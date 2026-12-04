@@ -22,6 +22,62 @@ export function polygonBounds(points) {
   return { w, h };
 }
 
+export const STAIR_DIRS = ['front', 'back', 'left', 'right'];
+
+// Normalises the venue's (or job snapshot's) stairs. A stair is a floor footprint {x, y, w, h}
+// (stage-relative cm, top-left corner) split into `steps` treads, descending towards `dir`
+// (front = +y, the audience side). It can sit anywhere, so it need not span a side of the stage.
+export function stairsFromFields(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter((st) => st && st.w > 0 && st.h > 0)
+    .map((st, i) => ({
+      id: String(st.id ?? `stair-${i}`),
+      x: Number(st.x) || 0,
+      y: Number(st.y) || 0,
+      w: Number(st.w),
+      h: Number(st.h),
+      steps: Math.max(1, Math.floor(Number(st.steps) || 1)),
+      dir: STAIR_DIRS.includes(st.dir) ? st.dir : 'front',
+    }));
+}
+
+// Area (cm²) of a polygon given as [[x, y], ...] (shoelace formula).
+export function polygonArea(points) {
+  let sum = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const [x1, y1] = points[i];
+    const [x2, y2] = points[(i + 1) % points.length];
+    sum += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(sum) / 2;
+}
+
+// The treads of one stair, highest first (tread 0 is the top step, at the end opposite `dir`).
+export function stairTreads(stair) {
+  const out = [];
+  const horizontal = stair.dir === 'front' || stair.dir === 'back';
+  const size = (horizontal ? stair.h : stair.w) / stair.steps;
+  for (let i = 0; i < stair.steps; i += 1) {
+    // index along the walking direction; back/left walk towards the min edge, so flip them
+    const k = stair.dir === 'front' || stair.dir === 'right' ? i : stair.steps - 1 - i;
+    out.push(
+      horizontal
+        ? { x: stair.x, y: stair.y + k * size, w: stair.w, h: size }
+        : { x: stair.x + k * size, y: stair.y, w: size, h: stair.h },
+    );
+  }
+  return out;
+}
+
+// What the stage and its stairs take. The stage outline is the usable on-stage area; the stairs are
+// floor footprints, so floorArea (stage + stairs) is the space the whole rig occupies in the room.
+export function stageAreas(frame) {
+  const poly = frame.stageShape === 'custom_polygon' && frame.stagePolygon.length >= 3;
+  const stageArea = poly ? polygonArea(frame.stagePolygon) : frame.stageW * frame.stageH;
+  const stairArea = frame.stairs.reduce((sum, st) => sum + st.w * st.h, 0);
+  return { stageArea, stairArea, floorArea: stageArea + stairArea };
+}
+
 // A venue carries the same geometry fields as a job's snapshot, so its base-rig editor can reuse
 // the exact same canvas frame a job would get once the venue is assigned. A drawn footprint or
 // stage (custom_polygon) is carried as an outline; the frame grows to enclose it.
@@ -54,8 +110,11 @@ export function frameFromVenue(venue) {
   return {
     stageX,
     stageY,
-    stageW,
-    stageH,
+    // The drawn stage's bounding box. For a custom polygon this is the polygon's extent, not the
+    // stage_width/height fields, which hold a default box nobody drew (that box used to be painted
+    // as a second, standard-size stage under the real one).
+    stageW: stageBox.w,
+    stageH: stageBox.h,
     venueW,
     venueH,
     hasVenue,
@@ -65,6 +124,8 @@ export function frameFromVenue(venue) {
     stageShape,
     footprintPolygon,
     stagePolygon,
+    deckHeight: venue?.stage_deck_height_cm > 0 ? venue.stage_deck_height_cm : 0,
+    stairs: stairsFromFields(venue?.stage_stairs),
     audience: venue?.audience_polygon || [],
   };
 }
@@ -98,8 +159,11 @@ export function frameFromJob(job) {
   return {
     stageX,
     stageY,
-    stageW,
-    stageH,
+    // The drawn stage's bounding box. For a custom polygon this is the polygon's extent, not the
+    // stage_width/height fields, which hold a default box nobody drew (that box used to be painted
+    // as a second, standard-size stage under the real one).
+    stageW: stageBox.w,
+    stageH: stageBox.h,
     venueW,
     venueH,
     hasVenue,
@@ -109,6 +173,8 @@ export function frameFromJob(job) {
     stageShape,
     footprintPolygon,
     stagePolygon,
+    deckHeight: job?.venue_stage_deck_height_cm > 0 ? job.venue_stage_deck_height_cm : 0,
+    stairs: stairsFromFields(job?.venue_stage_stairs),
     audience: job?.audience_polygon || [],
   };
 }

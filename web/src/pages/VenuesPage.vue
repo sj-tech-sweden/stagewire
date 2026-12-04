@@ -173,8 +173,38 @@
               :disable="form.footprint_shape !== 'custom_polygon' && form.stage_shape !== 'custom_polygon'"
               @click="clearAll"
             />
+            <q-btn
+              dense
+              no-caps
+              flat
+              color="grey-7"
+              icon="pin_drop"
+              :label="t('venues.geometry.editFootprintCorners')"
+              :disable="form.footprint_shape !== 'custom_polygon'"
+              data-test="edit-footprint-corners"
+              @click="cornersOpen = 'footprint'"
+            />
+            <q-btn
+              dense
+              no-caps
+              flat
+              color="grey-7"
+              icon="pin_drop"
+              :label="t('venues.geometry.editStageCorners')"
+              :disable="form.stage_shape !== 'custom_polygon'"
+              data-test="edit-stage-corners"
+              @click="cornersOpen = 'stage'"
+            />
           </div>
 
+          <PolygonPointsDialog
+            :model-value="cornersOpen !== null"
+            :title="cornersOpen === 'stage' ? t('venues.geometry.editStageCorners') : t('venues.geometry.editFootprintCorners')"
+            :hint="cornersOpen === 'stage' ? t('venues.geometry.stageCornersHint') : t('venues.geometry.footprintCornersHint')"
+            :polygon="cornersOpen === 'stage' ? form.stage_polygon : form.footprint_polygon"
+            @update:model-value="(open) => !open && (cornersOpen = null)"
+            @save="onCornersSaved"
+          />
           <VenueGeometryCanvas
             :venue-width="form.venue_width_cm"
             :venue-height="form.venue_height_cm"
@@ -186,6 +216,8 @@
             :footprint-polygon="form.footprint_polygon"
             :stage-shape="form.stage_shape"
             :stage-polygon="form.stage_polygon"
+            :stairs="form.stage_stairs"
+            :deck-height="Number(form.stage_deck_height_cm) || 0"
             :draw-footprint="drawFootprint"
             :draw-stage="drawStage"
             @change="onGeometryChange"
@@ -276,6 +308,95 @@
               />
             </div>
           </template>
+
+          <div class="text-subtitle2">
+            {{ t('venues.stairsSection') }}
+          </div>
+          <q-input
+            v-model.number="form.stage_deck_height_cm"
+            type="number"
+            min="0"
+            :label="t('venues.deckHeight')"
+            dense
+            data-test="deck-height"
+          />
+          <q-card
+            v-for="(stair, i) in form.stage_stairs"
+            :key="stair.id"
+            flat
+            bordered
+            class="q-pa-sm"
+            data-test="stair-row"
+          >
+            <div class="row q-col-gutter-xs">
+              <CalcInput
+                v-model="stair.x"
+                class="col-6 col-sm-3"
+                :label="t('venues.stairX')"
+              />
+              <CalcInput
+                v-model="stair.y"
+                class="col-6 col-sm-3"
+                :label="t('venues.stairY')"
+              />
+              <CalcInput
+                v-model="stair.w"
+                class="col-6 col-sm-3"
+                :label="t('venues.stairWidth')"
+              />
+              <CalcInput
+                v-model="stair.h"
+                class="col-6 col-sm-3"
+                :label="t('venues.stairLength')"
+              />
+              <q-input
+                v-model.number="stair.steps"
+                type="number"
+                min="1"
+                max="20"
+                dense
+                class="col-6 col-sm-4"
+                :label="t('venues.stairSteps')"
+              />
+              <q-select
+                v-model="stair.dir"
+                :options="stairDirOptions"
+                emit-value
+                map-options
+                dense
+                class="col-6 col-sm-5"
+                :label="t('venues.stairDir')"
+              />
+              <div class="col-12 col-sm-3 flex flex-center">
+                <q-btn
+                  flat
+                  dense
+                  color="negative"
+                  icon="delete"
+                  :aria-label="t('venues.removeStair')"
+                  @click="form.stage_stairs.splice(i, 1)"
+                />
+              </div>
+            </div>
+          </q-card>
+          <div class="row items-center q-gutter-sm">
+            <q-btn
+              dense
+              no-caps
+              outline
+              icon="add"
+              :label="t('venues.addStair')"
+              data-test="add-stair"
+              @click="addStair"
+            />
+            <span
+              v-if="form.stage_stairs.length"
+              class="text-caption text-grey"
+              data-test="stairs-summary"
+            >
+              {{ stairsSummary }}
+            </span>
+          </div>
 
           <div>
             <q-file
@@ -409,9 +530,11 @@ import { useQuasar } from 'quasar';
 import { useRouter } from 'vue-router';
 import { api } from '@/boot/api';
 import { getApiBaseUrl } from '@/utils/runtime-config';
-import { polygonBounds } from '@/utils/plotFrame';
+import { frameFromVenue, polygonBounds, stageAreas } from '@/utils/plotFrame';
 import { useVenuesStore } from '@/stores/venues';
 import VenueGeometryCanvas from '@/components/VenueGeometryCanvas.vue';
+import CalcInput from '@/components/CalcInput.vue';
+import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { formatDateTime } from '@/utils/datetime';
@@ -438,6 +561,13 @@ const notesOpen = ref(false);
 // array that is never rendered, so the canvas would appear to do nothing.
 const drawFootprint = ref(false);
 const drawStage = ref(false);
+// which polygon's corners are being typed in ('footprint' | 'stage' | null), see PolygonPointsDialog
+const cornersOpen = ref(null);
+// Routed through onGeometryChange so the venue/stage size fields follow the new outline exactly as
+// they do after a drag.
+function onCornersSaved(points) {
+  onGeometryChange(cornersOpen.value === 'stage' ? { stage_polygon: points } : { footprint_polygon: points });
+}
 
 const EMPTY = {
   name: '',
@@ -452,9 +582,36 @@ const EMPTY = {
   stage_shape: 'proscenium',
   footprint_polygon: [],
   stage_polygon: [],
+  stage_deck_height_cm: 0,
+  stage_stairs: [],
   background_image_url: '',
 };
 const form = reactive({ ...EMPTY });
+
+const stairDirOptions = ['front', 'back', 'left', 'right'].map((value) => ({
+  value,
+  label: t(`venues.stairDirs.${value}`),
+}));
+// A new stair starts at the front edge of the stage, centred, 120 cm wide: the usual place, and
+// the row's numbers are then adjusted (or moved anywhere on the stage).
+function addStair() {
+  const frame = frameFromVenue(form);
+  form.stage_stairs.push({
+    id: `stair-${Date.now().toString(36)}-${form.stage_stairs.length}`,
+    x: Math.max(0, Math.round(frame.stageW / 2 - 60)),
+    y: Math.round(frame.stageH),
+    w: 120,
+    h: 90,
+    steps: 3,
+    dir: 'front',
+  });
+}
+// Floor numbers for the stairs, from the same geometry the canvas draws.
+const stairsSummary = computed(() => {
+  const g = stageAreas(frameFromVenue({ ...form, stage_stairs: form.stage_stairs }));
+  const m2 = (cm2) => (cm2 / 10000).toFixed(1);
+  return t('venues.stairsSummary', { stage: m2(g.stageArea), stairs: m2(g.stairArea), floor: m2(g.floorArea) });
+});
 
 const footprintShapeOptions = [
   { value: 'rectangular', label: t('venues.footprintShapes.rectangular') },
@@ -534,6 +691,9 @@ function openEdit(v) {
     stage_shape: v.stage_shape || 'proscenium',
     footprint_polygon: v.footprint_polygon || [],
     stage_polygon: v.stage_polygon || [],
+    stage_deck_height_cm: v.stage_deck_height_cm || 0,
+    // deep copy: the dialog edits rows in place and must not touch the stored venue until saved
+    stage_stairs: (v.stage_stairs || []).map((st) => ({ ...st })),
     background_image_url: v.background_image_url || '',
   });
   dialog.value = true;
@@ -624,6 +784,18 @@ function payload() {
     stage_y_cm: Number(form.stage_y_cm) || 0,
     stage_width_cm: Number(form.stage_width_cm) || 0,
     stage_height_cm: Number(form.stage_height_cm) || 0,
+    stage_deck_height_cm: Number(form.stage_deck_height_cm) || 0,
+    stage_stairs: form.stage_stairs
+      .filter((st) => Number(st.w) > 0 && Number(st.h) > 0)
+      .map((st) => ({
+        id: st.id,
+        x: Number(st.x) || 0,
+        y: Number(st.y) || 0,
+        w: Number(st.w),
+        h: Number(st.h),
+        steps: Math.min(20, Math.max(1, Math.floor(Number(st.steps) || 1))),
+        dir: st.dir || 'front',
+      })),
     footprint_shape: form.footprint_shape || 'rectangular',
     stage_shape: form.stage_shape || 'proscenium',
     footprint_polygon: form.footprint_shape === 'custom_polygon' ? form.footprint_polygon || [] : [],

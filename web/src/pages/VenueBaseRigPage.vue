@@ -175,6 +175,17 @@
           />
           <q-btn
             dense
+            no-caps
+            icon="pan_tool"
+            :color="handTool ? 'primary' : undefined"
+            :label="t('workspace.handTool')"
+            data-testid="hand-tool"
+            @click="handTool = !handTool"
+          >
+            <q-tooltip>{{ t('workspace.handToolHint') }}</q-tooltip>
+          </q-btn>
+          <q-btn
+            dense
             icon="fit_screen"
             aria-label="fit"
             @click="fitCanvas"
@@ -304,6 +315,14 @@
             :label="t('stagePlot.audienceDraw')"
             @click="startAudience"
           />
+          <q-btn
+            dense
+            no-caps
+            icon="pin_drop"
+            :label="t('stagePlot.audienceEditPoints')"
+            data-testid="audience-edit-points"
+            @click="audiencePointsOpen = true"
+          />
           <template v-if="audienceDrawing">
             <q-btn
               dense
@@ -334,8 +353,16 @@
           />
         </div>
 
+        <PolygonPointsDialog
+          v-model="audiencePointsOpen"
+          :title="t('stagePlot.audienceEditPoints')"
+          :polygon="venue?.audience_polygon || []"
+          @save="saveAudience"
+        />
         <WorkspaceCanvas
           :frame="frame"
+          :hand="handTool || spaceHeld"
+          free-space
           :devices="graph.devices"
           :edges="graph.edges"
           :outlets="outlets"
@@ -402,19 +429,31 @@
               {{ graph.selectedDevice.domain }} / {{ graph.selectedDevice.kind || '—' }}
             </div>
             <div class="row q-gutter-xs q-mt-sm">
-              <q-input
-                dense
-                type="number"
+              <CalcInput
                 class="col"
-                :label="t('venues.geometry.xCm')"
+                :label="t('workspace.positionX')"
+                :model-value="graph.selectedDevice.canvas_x_cm"
+                data-testid="device-pos-x"
+                @update:model-value="(v) => moveSelected('canvas_x_cm', v)"
+              />
+              <CalcInput
+                class="col"
+                :label="t('workspace.positionY')"
+                :model-value="graph.selectedDevice.canvas_y_cm"
+                data-testid="device-pos-y"
+                @update:model-value="(v) => moveSelected('canvas_y_cm', v)"
+              />
+            </div>
+            <div class="row q-gutter-xs q-mt-sm">
+              <CalcInput
+                class="col"
+                :label="t('workspace.plotWidth')"
                 :model-value="graph.selectedDevice.attributes?.width_cm"
                 @update:model-value="(v) => updateDeviceSize('width_cm', v)"
               />
-              <q-input
-                dense
-                type="number"
+              <CalcInput
                 class="col"
-                :label="t('venues.geometry.yCm')"
+                :label="t('workspace.plotHeight')"
                 :model-value="graph.selectedDevice.attributes?.height_cm"
                 @update:model-value="(v) => updateDeviceSize('height_cm', v)"
               />
@@ -734,7 +773,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
@@ -750,6 +789,8 @@ import { useNetboxStore } from '@/stores/netbox';
 import { useVenueSocket } from '@/composables/useVenueSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
+import CalcInput from '@/components/CalcInput.vue';
+import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ChannelListEditor from '@/components/ChannelListEditor.vue';
 import MultiDomainPatchDrawer from '@/components/MultiDomainPatchDrawer.vue';
 import RiggingEditor from '@/components/RiggingEditor.vue';
@@ -1051,8 +1092,10 @@ const drawPoints = ref([]);
 const rerouteKey = ref(null);
 const cablePlan = computed(() => emptyCablePlan(venue.value?.cable_plan));
 const cableRows = computed(() => {
-  if (!graph.devices.length) return [];
+  // `frame` is null until the venue has loaded, and the gear can arrive first (the graph loads on
+  // its own, or is still in the store from a previous visit): wait for the venue rather than crash.
   const f = frame.value;
+  if (!graph.devices.length || !f) return [];
   return buildCableRowsFromGraph({
     devices: graph.devices,
     edges: graph.edges,
@@ -1204,6 +1247,12 @@ function fitCanvas() {
 
 // Per-device dimensions can be overridden precisely (e.g. an unusual box) without losing the
 // catalog colour/type carried in the rest of the attributes object.
+// Typed-in position (stage-relative cm), the same fields a drag writes.
+function moveSelected(key, value) {
+  if (!graph.selectedDeviceId || value === '' || !Number.isFinite(Number(value))) return;
+  graph.updateDevice(venueId.value, graph.selectedDeviceId, { [key]: Math.round(Number(value)) });
+}
+
 function updateDeviceSize(key, value) {
   if (!graph.selectedDeviceId) return;
   graph.updateDevice(venueId.value, graph.selectedDeviceId, {
@@ -1286,6 +1335,8 @@ function onConnect({ srcId, dstId }) {
 }
 
 // --- Audience area ---------------------------------------------------------------------------
+// typed-in corner coordinates (see PolygonPointsDialog)
+const audiencePointsOpen = ref(false);
 function startAudience() {
   audienceDrawing.value = true;
   connectMode.value = false;
@@ -1324,5 +1375,26 @@ function goBack() {
   router.push({ path: '/venues' });
 }
 
+// The hand tool pans the map by dragging; holding Space does the same until released. Dragging the
+// empty background pans too (free-space canvas), so this is the explicit way, e.g. when the
+// background is covered by an item.
+const handTool = ref(false);
+const spaceHeld = ref(false);
+const typing = (event) =>
+  ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName) || event.target?.isContentEditable;
+function onKey(event) {
+  if (event.code !== 'Space' || typing(event) || graph.mode !== 'canvas') return;
+  event.preventDefault();
+  spaceHeld.value = event.type === 'keydown';
+}
+onMounted(() => {
+  // capture phase: Quasar buttons stop Space from bubbling when one has focus
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('keyup', onKey, true);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey, true);
+  window.removeEventListener('keyup', onKey, true);
+});
 onMounted(load);
 </script>
