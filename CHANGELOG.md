@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.15.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.14.0...stagewire-v1.15.0) (2026-12-04)
+
+
+### Features
+
+* **maps:** outlet inspector on the venue map; crew map follows frame changes ([9a55243](https://github.com/sj-tech-sweden/stagewire/commit/9a552433199c95daca8dac63d9b5ee2fabdf84fe))
+* **presets:** fade between person presets on a cue change ([a5a625d](https://github.com/sj-tech-sweden/stagewire/commit/a5a625d2b2f8e9fc31a0d9c33ad93d6f2d4eccbb))
+* **presets:** fade between person presets on a cue change ([9e17a9b](https://github.com/sj-tech-sweden/stagewire/commit/9e17a9bb8b5b554446d7d44e85aafb95acc22f59))
+* Update from Stockwire fills empty size, weight and power on existing devices ([f0806fb](https://github.com/sj-tech-sweden/stagewire/commit/f0806fbc196c280ce868b7cc09de8f5a5e28d0c3))
+
+
+### Bug Fixes
+
+* import decimal helper relatively so e2e unit specs can load workspace.js ([b251f93](https://github.com/sj-tech-sweden/stagewire/commit/b251f93ced8efe5a40c75e5291b0fe4809c9df9e))
+* **maps:** refit the job map when the inspector opens, use Stockwire footprints, sync and report venue-map edits ([37288eb](https://github.com/sj-tech-sweden/stagewire/commit/37288ebdaac8ca42117dcce82a754c8170c2ccfd))
+* **maps:** save and sync venue-map edits, outlet inspector, duplicate objects, crew map follows frame ([948a372](https://github.com/sj-tech-sweden/stagewire/commit/948a3725293e1bd25be7fcff2087e8dc7da3e9a6))
+* **presets:** expose Link protocol so fade gating is not always disabled ([f4776e8](https://github.com/sj-tech-sweden/stagewire/commit/f4776e8d0982d8524e1ebfa90b8a53d0e2393873))
+* **presets:** shorten over-long test lines so ruff passes in CI ([0d10cb6](https://github.com/sj-tech-sweden/stagewire/commit/0d10cb6f6b2a307c8e64cf3293c6cebf340194be))
+* read Stockwire sizes, weight and power written with a decimal comma ([35aaf26](https://github.com/sj-tech-sweden/stagewire/commit/35aaf26148c27ad5f33fb5b2509d3d67ff214f32))
+* **venue:** save outlets moved on the venue map and sync outlets live; add duplicate for map objects ([809513c](https://github.com/sj-tech-sweden/stagewire/commit/809513c9b7cc4a6dd270f29a7ce68663bf0a2333))
+
+
+### Other
+
+* **deps:** update dependency konva to v10.13.0 ([9875c7b](https://github.com/sj-tech-sweden/stagewire/commit/9875c7b83a91336ab958b95704351e46593125cc))
+* **deps:** update dependency konva to v10.13.0 ([68aed46](https://github.com/sj-tech-sweden/stagewire/commit/68aed4662846607d232b0288569863ca25bf547b))
+* **link:** make fade prototype console-agnostic (GLD EQ + clamping) ([48ac706](https://github.com/sj-tech-sweden/stagewire/commit/48ac7063e8a99b3a38bfe54b4a47b24c7557fba3))
+* wait for the realtime socket and give the crew map a placed device ([dd7af1b](https://github.com/sj-tech-sweden/stagewire/commit/dd7af1baf7aa24aa2d57fb5ab3fc267a38ce5d7e))
+
 ## [1.14.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.13.1...stagewire-v1.14.0) (2026-12-04)
 
 
