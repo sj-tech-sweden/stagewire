@@ -402,7 +402,12 @@ test('outlets placed or moved elsewhere appear on the venue map live', async ({ 
   });
   const venue = await venueRes.json();
   const url = `${API_BASE}/api/v1/venues/${venue.id}/power-outlets`;
+  // The venue socket opens only after the page has loaded, and an event reaches only a connected
+  // socket: wait for it (plus the handshake) before another "client" writes.
+  const socket = page.waitForEvent('websocket', (ws) => ws.url().includes(`/ws/venues/${venue.id}`));
   await page.goto(`/venues/${venue.id}/base-rig`);
+  await socket;
+  await page.waitForTimeout(800);
   await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-outlets', '0');
   // another client places an outlet: it shows up without a reload (outlet.upsert over the socket)
   const created = await request.post(url, {
