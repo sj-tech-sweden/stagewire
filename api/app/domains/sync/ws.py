@@ -161,6 +161,11 @@ async def _send_presets(websocket: WebSocket, db, utility_id) -> None:
 @router.websocket("/ws/sync-utilities")
 async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_db)) -> None:
     utility, is_observer = await _authenticate(websocket, db)
+    # Authenticating began a transaction. An observer never uses the session again, so end it now.
+    # (A utility keeps using it; it ends its transaction before every idle wait, below.)
+    # ``commit`` rather than ``rollback``/``close``: with expire_on_commit off the ``utility`` row
+    # stays readable, which the loop relies on, while the connection goes back to the pool.
+    await db.commit()
     if utility is None and not is_observer:
         await websocket.close(code=1008)
         return
@@ -273,6 +278,11 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
         raise
     try:
         while True:
+            # A Link stays connected for the whole show. Whatever this iteration read left a
+            # transaction open on the long-lived session, and with it a pooled connection held
+            # idle until the next message (about fifteen connected Links would exhaust the pool).
+            # Ending it here releases the connection for the wait; the next query starts a new one.
+            await db.commit()
             raw = await websocket.receive_text()
             try:
                 message = json.loads(raw)
