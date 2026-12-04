@@ -475,6 +475,15 @@
         </q-card>
       </div>
 
+      <!-- 3b. How many mics the show needs, with the rules for it ------------------------------>
+      <q-separator class="q-mb-md" />
+      <MicNeedCard
+        class="q-mb-md"
+        :plan="plan"
+        :busy="busy"
+        @save="saveNeed"
+      />
+
       <!-- 4. The suggestion ------------------------------------------------------------------>
       <q-separator class="q-mb-md" />
       <div class="row items-center q-gutter-sm q-mb-sm">
@@ -753,6 +762,7 @@ import {
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
+import MicNeedCard from '@/components/MicNeedCard.vue';
 import MicPlanPresets from '@/components/MicPlanPresets.vue';
 import MicPreferenceFooter from '@/components/MicPreferenceFooter.vue';
 import MicPresetFooter from '@/components/MicPresetFooter.vue';
@@ -1008,6 +1018,30 @@ const saveMicPreference = (channelId, pref) =>
         ignored: stored.ignored || [],
         live_names: stored.live_names,
         mic_preferences: next,
+      });
+      await nextTick();
+    } finally {
+      keepFormEdits = false;
+    }
+  });
+// The mic-need rules and person types. Like the preferences this sends the STORED connection
+// settings with only the new block added (never the form), and the server keeps whatever block is
+// omitted, so saving rules never wipes the preferences or person types and vice versa.
+const saveNeed = (extra) =>
+  run(async () => {
+    const stored = plan.value.config;
+    keepFormEdits = true;
+    try {
+      await store.saveConfig(props.jobId, props.listId, {
+        utility_id: plan.value.utility_id || null,
+        rundown_id: plan.value.rundown_id || '',
+        solist_field: stored.solist_field,
+        write_field: stored.write_field,
+        changes_field: stored.changes_field ?? '',
+        roles: stored.roles.map((r) => ({ field: r.field, channel_id: r.channel_id || null })),
+        ignored: stored.ignored || [],
+        live_names: stored.live_names,
+        ...extra,
       });
       await nextTick();
     } finally {

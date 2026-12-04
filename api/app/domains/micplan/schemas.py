@@ -65,6 +65,22 @@ class MicPreference(BaseModel):
     priority: int = Field(0, ge=0, le=5)
 
 
+MicType = Literal["handheld", "headset", "lavalier", "instrument"]
+
+
+class MicNeedConfig(BaseModel):
+    """House rules for "how many mics does the show need?" (``micneed.py``), per channel list."""
+
+    # Songs that must lie between two different people on one mic (0 = just never the same song).
+    gap_songs: int = Field(1, ge=0, le=10)
+    # At most this many different people on a mic; None = no limit, 1 = a mic per person.
+    max_people_per_mic: int | None = Field(None, ge=1, le=20)
+    # Let a person move between mics song by song instead of keeping one all show.
+    allow_change: bool = False
+    spare_mics: int = Field(0, ge=0, le=50)
+    spare_percent: int = Field(0, ge=0, le=100)
+
+
 class MicPlanConfigUpdate(BaseModel):
     utility_id: UUID | None = None
     rundown_id: str = Field("", max_length=64)
@@ -84,6 +100,10 @@ class MicPlanConfigUpdate(BaseModel):
     # leaves the stored preferences alone (like ``presets``), so the connection form and the
     # live-names switch, which do not send it, never wipe them.
     mic_preferences: dict[str, MicPreference] | None = Field(None, max_length=500)
+    # Mic-need rules and each person's mic type (person key -> type; anyone missing is a handheld).
+    # None leaves the stored values alone, like the blocks above.
+    need: MicNeedConfig | None = None
+    person_types: dict[str, MicType] | None = Field(None, max_length=500)
 
 
 class ProposalDecision(BaseModel):

@@ -142,6 +142,13 @@ async def put_config(
             if payload.presets is not None
             else before["presets"]
         ),
+        # Both omitted blocks keep what is stored (only the mic-need card sends them).
+        "need": payload.need.model_dump() if payload.need is not None else before["need"],
+        "person_types": (
+            service.clean_person_types(payload.person_types)
+            if payload.person_types is not None
+            else before["person_types"]
+        ),
         # An omitted map keeps what is stored; a sent one replaces it (see the schema).
         "mic_preferences": (
             service.clean_mic_preferences(payload.mic_preferences, channel_ids)
