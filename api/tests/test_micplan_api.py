@@ -317,6 +317,79 @@ async def test_ignored_names_take_no_mic(client):
     assert [a["person"] for a in proposal["assignments"]] == ["Anna"]
 
 
+# --- mic preferences -----------------------------------------------------------------------
+
+
+async def test_mic_preferences_are_stored_cleaned_and_kept_when_a_save_omits_them(client):
+    job_id, list_id, ids, utility = await _setup(client, mics=3, tick=3)
+    state = await _configure(
+        client,
+        job_id,
+        list_id,
+        utility["id"],
+        mic_preferences={
+            ids[0]: {"person_key": "  Dan ", "priority": 3},  # name stored as a key
+            ids[1]: {"person_key": None, "priority": 0},  # says nothing: dropped
+            ids[2]: {"person_key": None, "priority": 4},  # a general rank
+            "not-a-channel": {"person_key": "x", "priority": 2},  # forgotten
+        },
+    )
+    expected = {
+        ids[0]: {"person_key": "dan", "priority": 3},
+        ids[2]: {"person_key": None, "priority": 4},
+    }
+    assert state["config"]["mic_preferences"] == expected
+
+    # the connection form and the live-names switch do not send the map: it must survive them
+    state = await _configure(client, job_id, list_id, utility["id"], ignored=["Zed"])
+    assert state["config"]["mic_preferences"] == expected
+    # sending an empty map clears them
+    state = await _configure(client, job_id, list_id, utility["id"], mic_preferences={})
+    assert state["config"]["mic_preferences"] == {}
+
+
+async def test_a_priority_out_of_range_is_rejected(client):
+    job_id, list_id, ids, utility = await _setup(client)
+    res = await client.put(
+        f"{BASE}/jobs/{job_id}/mic-plan/{list_id}/config",
+        json={
+            "utility_id": utility["id"],
+            "solist_field": "Solist",
+            "write_field": "Ljud",
+            "roles": [],
+            "ignored": [],
+            "mic_preferences": {ids[0]: {"person_key": "dan", "priority": 9}},
+        },
+    )
+    assert res.status_code == 422
+
+
+async def test_a_mic_preference_steers_the_suggestion(client):
+    job_id, list_id, ids, utility = await _setup(client, mics=3, tick=3)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    before = {
+        a["person"]: a["channel_id"]
+        for a in (await _proposal(client, job_id, list_id))["assignments"]
+    }
+    wanted = next(i for i in ids if i != before["Dan"])  # a mic Dan did not get by default
+
+    await _configure(
+        client,
+        job_id,
+        list_id,
+        utility["id"],
+        mic_preferences={wanted: {"person_key": "dan", "priority": 3}},
+    )
+    after = {
+        a["person"]: a["channel_id"]
+        for a in (await _proposal(client, job_id, list_id))["assignments"]
+    }
+    assert after["Dan"] == wanted
+    # a preference is only a preference: nobody who sings with Bo shares Bo's mic
+    assert after["Bo"] != after["Anna"] and after["Bo"] != after["Cia"]
+
+
 # --- accept / decline ----------------------------------------------------------------------
 
 

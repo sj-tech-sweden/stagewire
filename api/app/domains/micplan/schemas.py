@@ -54,11 +54,11 @@ class PresetEdit(BaseModel):
 
 
 class MicPreference(BaseModel):
-    """Per-mic preference stored on a plan-level config.
+    """A soft preference on one mic (see ``solver.MicPref`` for how it is weighed).
 
-    ``person_key`` is the person (case-folded, trimmed) who prefers this mic, or ``None`` when no
-    preference is set. ``priority`` is 0 (default) to 5; higher means the solver should try to use
-    this mic more.
+    With ``person_key`` it says "this person should get this mic if possible" and ``priority``
+    (1-5) is how much; without it, it ranks the mic ("use the best ones first") and 0 means no
+    rank. Both are only preferences: they never make a plan infeasible.
     """
 
     person_key: str | None = Field(None, max_length=200)
@@ -80,8 +80,10 @@ class MicPlanConfigUpdate(BaseModel):
     # None = leave the stored person-presets settings as they are. The connection form and the
     # live-names switch do not send this block, and must not reset it to the defaults.
     presets: PresetsConfig | None = None
-    # Per-mic preferences: mic channel id -> preference. None = clear all preferences.
-    mic_preferences: dict[str, MicPreference | None] | None = None
+    # Per-mic preferences: mic channel id -> preference. The whole map is replaced when sent; None
+    # leaves the stored preferences alone (like ``presets``), so the connection form and the
+    # live-names switch, which do not send it, never wipe them.
+    mic_preferences: dict[str, MicPreference] | None = Field(None, max_length=500)
 
 
 class ProposalDecision(BaseModel):

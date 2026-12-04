@@ -9,7 +9,9 @@ The model, in plain words:
   that song's pianist sings on the piano mic and needs no shared mic *for that song*. In any other
   song they use their normal shared mic.
 * Among valid answers we prefer (soft costs): a gap between different people on the same mic,
-  keeping the previously accepted assignment, and using fewer mics.
+  keeping the previously accepted assignment, using fewer mics, and the user's **mic preferences**
+  (a singer who should get a particular mic if possible, and mics that are the best ones to use
+  first - see ``MicPref``).
 
 The search is an exact backtracking with branch-and-bound, capped by a node budget so a very large
 show degrades to "best found" (``exact=False``) instead of hanging the API.
@@ -29,6 +31,14 @@ COST_CHANGED_MIC = 20
 COST_ADJACENT = 10  # different people on the same mic in back-to-back songs
 COST_ONE_BETWEEN = 3  # ... with a single song in between
 COST_NEW_MIC = 1  # opening another mic: prefer fewer when nothing else differs
+# Mic preferences (see MicPref). A singer who is not on the mic that is preferred for them pays
+# COST_NOT_PREFERRED per priority point; any singer on a mic ranked below the best general mic pays
+# COST_RANK per point of the difference. Both are costs (never bonuses): the branch-and-bound below
+# prunes on "cost so far >= best", which is only exact while no step can lower the total.
+# A priority-1 preference (5) is worth less than a gap in the show (10) and than moving someone off
+# their accepted mic (20), while priority 5 (25) is worth more than both: strong means strong.
+COST_NOT_PREFERRED = 5
+COST_RANK = 2
 
 NODE_BUDGET = 300_000
 
@@ -39,13 +49,17 @@ class Mic:
     label: str  # the channel's source label (or "Mic <n>")
 
 
-@dataclass
+@dataclass(frozen=True)
 class MicPref:
-    """Preference for a mic.
+    """A soft preference on one mic. Two kinds, told apart by ``person_key``:
 
-    ``person_key`` is the person (case-folded, trimmed) who prefers this mic, or ``None`` when the
-    preference is general (not tied to a specific person). ``priority`` is 0-5; higher means the
-    solver should try to use this mic more.
+    * **For a person** (``person_key`` set): that singer should get this mic if it is possible.
+      ``priority`` (1-5, a 0 counts as 1) is how much it matters against the other soft costs.
+    * **General** (``person_key`` None): this is one of the best mics, so use it first. Only the
+      *difference* in priority between mics matters; ``priority`` 0 means "no particular rank".
+
+    Neither kind overrides a hard rule: two co-singers never share a mic, a pinned (own) mic is
+    never lent, and a remembered mic still costs ``COST_CHANGED_MIC`` to leave.
     """
 
     person_key: str | None = None
@@ -96,9 +110,7 @@ def solve(
     Pinned and role mics need not be in ``mics`` (a pinned channel counts even when it is not
     ticked) but are always removed from the shared pool.
 
-    ``mic_prefs`` maps mic id -> preference. A preference with ``person_key`` set means that person
-    prefers that mic; with ``person_key`` None it is a general preference for that mic regardless of
-    who sings. Higher ``priority`` means the solver tries harder to use that mic.
+    ``mic_prefs`` maps mic id -> :class:`MicPref` (soft: it never makes a plan infeasible).
     """
     pins = pins or {}
     role_mics = role_mics or {}
@@ -267,14 +279,31 @@ def _search(
             pair_cost[key] = _gap_cost(need[a], need[b])
         return pair_cost[key]
 
-    def pref_bonus(person: str, mic: str) -> int:
-        """Preference bonus: higher = more attractive. Negative cost adjustment."""
-        pref = mic_prefs.get(mic)
-        if not pref:
-            return 0
-        if pref.person_key is not None and pref.person_key != person:
-            return 0  # this mic is preferred by someone else, not this person
-        return pref.priority * 5  # each priority point is worth 5 cost units
+    # What each person wants (their strongest request wins if several mics name them) and how good
+    # each mic is in general. Built once: the search calls ``pref_cost`` for every branch.
+    wants: dict[str, tuple[str, int]] = {}
+    general: dict[str, int] = {}
+    for mic_id, pref in mic_prefs.items():
+        if pref.person_key:
+            weight = max(1, pref.priority)
+            if pref.person_key not in wants or weight > wants[pref.person_key][1]:
+                wants[pref.person_key] = (mic_id, weight)
+        elif pref.priority > 0:
+            general[mic_id] = pref.priority
+    best_rank = max((general.get(mic, 0) for mic in pool), default=0)
+
+    def pref_cost(person: str, mic: str) -> int:
+        """Soft cost of putting ``person`` on ``mic`` from the preferences (always >= 0)."""
+        cost = (best_rank - general.get(mic, 0)) * COST_RANK
+        want = wants.get(person)
+        if want is not None and want[0] != mic:
+            cost += want[1] * COST_NOT_PREFERRED
+        return cost
+
+    def mic_signature(mic: str) -> tuple:
+        """Everything that can make one unused mic differ from another (besides its id)."""
+        named = tuple(sorted((p, w) for p, (m, w) in wants.items() if m == mic))
+        return (general.get(mic, 0), named)
 
     best: dict[str, str] | None = None
     best_cost = 10**9
@@ -296,27 +325,25 @@ def _search(
             return
         person = ordered[index]
         options: list[tuple[int, int, str]] = []
-        first_unused_seen = False
+        unused_seen: set[tuple] = set()
         for rank, mic in enumerate(pool):
             holders = members[mic]
             if any(other in adjacency[person] for other in holders):
                 continue  # a co-singer already holds this mic: hard conflict
             if not holders:
-                # Unused mics are interchangeable unless a remembered mic says otherwise, so try
-                # only the first unused one (plus the person's own previous mic) - this prunes
-                # the symmetric branches that would otherwise explode the search.
-                if first_unused_seen and previous.get(person) != mic:
-                    # Unless this mic has a preference for this person - then we must try it.
-                    pref = mic_prefs.get(mic)
-                    if not (pref and (pref.person_key is None or pref.person_key == person)):
-                        continue
-                first_unused_seen = True
+                # Unused mics are interchangeable unless a remembered mic or a preference tells
+                # them apart, so try only one of each kind (plus the person's own previous mic) -
+                # this prunes the symmetric branches that would otherwise explode the search.
+                kind = mic_signature(mic)
+                if kind in unused_seen and previous.get(person) != mic:
+                    continue
+                unused_seen.add(kind)
             step = sum(pair(person, other) for other in holders)
             if not holders:
                 step += COST_NEW_MIC
             if person in previous and previous[person] != mic:
                 step += COST_CHANGED_MIC
-            step -= pref_bonus(person, mic)
+            step += pref_cost(person, mic)
             options.append((step, rank, mic))
         options.sort()
         for step, _rank, mic in options:

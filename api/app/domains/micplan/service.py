@@ -61,6 +61,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # picks which channel is, say, the piano mic. More roles are just more rows.
     "roles": [{"field": "Pianist", "channel_id": None}],
     "ignored": [],
+    # Soft mic preferences, mic channel id -> {"person_key", "priority"} (see solver.MicPref).
+    "mic_preferences": {},
     # Live names: while Ontime runs a song, Link names each mic after who is on it and puts the
     # default channel name back when the mic is idle. On by default (it only acts on an accepted
     # plan); this is the per-list kill switch.
@@ -217,13 +219,29 @@ def _plan_inputs(config: dict[str, Any], channels: list[ChannelInfo]):
     mics = [Mic(id=c.id, label=c.label) for c in channels if c.applicable]
     ignored = {person_key(n) for n in config.get("ignored") or []}
     mic_prefs = {
-        mic_id: MicPref(
-            person_key=pref.get("person_key") if pref else None,
-            priority=pref.get("priority", 0) if pref else 0,
-        )
+        mic_id: MicPref(person_key=pref.get("person_key") or None, priority=pref.get("priority", 0))
         for mic_id, pref in (config.get("mic_preferences") or {}).items()
+        if isinstance(pref, dict)
     }
     return pins, roles, mics, ignored, mic_prefs
+
+
+def clean_mic_preferences(
+    preferences: dict[str, Any], channel_ids: set[str]
+) -> dict[str, dict[str, Any]]:
+    """The preference map as it is stored.
+
+    Names are stored as keys (matching never depends on how a name was typed), a preference that
+    says nothing (no person, no rank) is dropped so the config stays small, and a channel that is
+    no longer in the list is forgotten rather than kept as a dangling id.
+    """
+    cleaned: dict[str, dict[str, Any]] = {}
+    for channel_id, pref in preferences.items():
+        key = person_key(pref.person_key or "")
+        if channel_id not in channel_ids or not (key or pref.priority):
+            continue
+        cleaned[channel_id] = {"person_key": key or None, "priority": pref.priority}
+    return cleaned
 
 
 def build_proposal(
@@ -1473,7 +1491,7 @@ def live_payload(
     config = config_of(row)
     snapshot = row.snapshot or {}
     accepted = {p: cid for p, cid in (row.accepted or {}).get("assignments", {}).items() if cid}
-    pins, _roles, _mics, ignored, mic_prefs = _plan_inputs(config, channels)
+    pins, _roles, _mics, ignored, _mic_prefs = _plan_inputs(config, channels)
     keys = (snapshot.get("keys") or {}).get("roles") or {}
     channel_ids = {c.id for c in channels}
     role_mics = {

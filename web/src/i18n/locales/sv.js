@@ -927,15 +927,8 @@ export default {
     bulkAddBuses: "Lägg till flera bussar",
     busChain: "Patchkedja för {name}",
     busChainHint: "Signalvägen i ordning, från bussen till enheterna den matar.",
-    // Locked bus output hop: it is patched in the Soft patch tab, and manual steps follow it.
     busSoftPatchLockedHint:
       "Den här enheten är där bussen lämnar. Uttaget sätts i Softpatch-fliken och är låst här så att utgången behålls. Lägg till fler enheter efter den nedan.",
-    // Mic preference labels shown in the stagebox link target picker
-    micPref: "Föredrar: {person}",
-    micPrefConsole: "Mixer (konsol)",
-    micPrefStagebox: "Föredrar: {person} · P{priority}",
-    micPrefGeneral: "Föredrar: P{priority}",
-    editPref: "Redigera pref",
     flowBusSource: "Buss",
     busMode: { mono: "Mono", stereo: "Stereo", lcr: "LCR" },
     busNotes: "Anteckningar",
@@ -2816,14 +2809,20 @@ export default {
     noPeople: "Inga namn hittade än. Hämta körschemat först.",
     songsCount: "{n} låtar",
     pin: "Egen mik",
+    // Mjuka mikpreferenser (en persons mik, eller de bästa mikarna): en knuff för förslaget, aldrig en regel.
+    pref: {
+      none: "Ingen preferens",
+      edit: "Mikpreferens",
+      person: "Ge den här miken till",
+      anyone: "Ingen särskild",
+      priority: "Prioritet",
+      hint: "Bara en preferens: förslaget försöker följa den, men aldrig så att två personer delar mik i samma låt. Med en person ska hen få miken om det går. Utan person används mikar med högre prioritet först.",
+      forPerson: "{person} · prioritet {priority}",
+      rank: "Prioritet {priority}",
+      clear: "Rensa",
+    },
     toggleIgnore: "Dölj eller visa det här namnet",
     suggest: "Föreslå mikar",
-    // Mic preference labels shown in the stagebox link target picker
-    micPref: "Föredrar: {person}",
-    micPrefConsole: "Mixer (console)",
-    micPrefStagebox: "Föredrar: {person} · P{priority}",
-    micPrefGeneral: "Föredrar: P{priority}",
-    editPref: "Redigera pref",
     review: "Granska förslag",
     upToDate: "Inget att ändra.",
     rundownChanged: "Körschemat i Ontime har ändrats. Kontrollera mikplanen för ”{list}” igen.",

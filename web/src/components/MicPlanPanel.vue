@@ -358,34 +358,6 @@
               :data-testid="`micplan-device-${channel.number}`"
             >{{ sourceInfo[channel.id]?.device || '\u00a0' }}</span>
             <span class="mic-names">{{ channel.performer_name || '\u00a0' }}</span>
-            <!-- Mic preference: who this mic should go to, and how strongly -->
-            <div class="mic-pref">
-              <q-select
-                :value="prefPerson(channel.id)"
-                :options="personOptions"
-                emit-value
-                map-options
-                outlined
-                dense
-                class="col-12 col-sm-6"
-                :label="t('micplan.prefMic')"
-                :data-testid="`micplan-pref-person-${channel.id}`"
-                @update:model-value="v => setPrefPerson(channel.id, v)"
-                @click.stop
-              />
-              <q-input
-                type="number"
-                min="0"
-                max="5"
-                :value="prefPriority(channel.id)"
-                outlined
-                dense
-                class="col-12 col-sm-6"
-                :label="t('micplan.prefPriority')"
-                @input="v => setPrefPriority(channel.id, Number(v))"
-                @click.stop
-              />
-            </div>
             <q-tooltip
               :delay="400"
               anchor="top middle"
@@ -406,6 +378,15 @@
               </div>
             </q-tooltip>
           </button>
+          <!-- Soft preference: who should get this mic, or how good it is (only ticked mics are used) -->
+          <MicPreferenceFooter
+            v-if="channel.applicable"
+            :channel="channel"
+            :pref="plan.config.mic_preferences?.[channel.id] || null"
+            :people="plan.people"
+            :disabled="busy"
+            @change="(pref) => saveMicPreference(channel.id, pref)"
+          />
           <!-- Person presets: the baseline this mic returns to, kept with the mic it belongs to -->
           <MicPresetFooter
             v-if="channel.applicable"
@@ -773,6 +754,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
 import MicPlanPresets from '@/components/MicPlanPresets.vue';
+import MicPreferenceFooter from '@/components/MicPreferenceFooter.vue';
 import MicPresetFooter from '@/components/MicPresetFooter.vue';
 import PersonPresetFooter from '@/components/PersonPresetFooter.vue';
 import PresetEditorDialog from '@/components/PresetEditorDialog.vue';
@@ -930,10 +912,6 @@ const rundownOptions = computed(() => [
 const channelOptions = computed(() =>
   (plan.value?.channels || []).map((c) => ({ label: `${c.number} · ${c.label}`, value: c.id })),
 );
-// Person options for mic preference pickers
-const personOptions = computed(() =>
-  (plan.value?.people || []).map((p) => ({ label: p.display, value: p.key })),
-);
 // What each channel is and what is plugged into it, read live from the graph store (the same
 // rule as the channel list: the linked source device, else the channel's own device, else its
 // Stockwire product). The plan read model does not carry it, so edits show without a reload.
@@ -954,46 +932,6 @@ const sourceInfo = computed(() => {
 });
 const channelLabel = (id) => plan.value?.channels.find((c) => c.id === id)?.label || '';
 
-// Mic preference helpers: per-channel preference for who this mic should go to
-const micPreferences = reactive({});
-
-// Initialize from plan config when it loads
-watch(
-  () => plan.value,
-  (p) => {
-    if (p) micPreferences.value = { ...(p.config.mic_preferences || {}) };
-  },
-  { immediate: true }
-);
-
-function prefPerson(deviceId) {
-  return micPreferences.value[deviceId]?.person_key || null;
-}
-
-function prefPriority(deviceId) {
-  return micPreferences.value[deviceId]?.priority || 0;
-}
-
-function setPrefPerson(deviceId, value) {
-  micPreferences.value[deviceId] = {
-    ...micPreferences.value[deviceId] || {},
-    person_key: value,
-  };
-  saveMicPreferences();
-}
-
-function setPrefPriority(deviceId, value) {
-  micPreferences.value[deviceId] = {
-    ...micPreferences.value[deviceId] || {},
-    priority: Number(value) || 0,
-  };
-  saveMicPreferences();
-}
-
-function saveMicPreferences() {
-  return store.saveConfig(props.jobId, props.listId, configBody());
-}
-
 function configBody(overrides = {}) {
   return {
     utility_id: form.utility_id || null,
@@ -1006,7 +944,6 @@ function configBody(overrides = {}) {
       .filter((r) => r.field.trim())
       .map((r) => ({ field: r.field.trim(), channel_id: r.channel_id || null })),
     ignored: plan.value?.config.ignored || [],
-    mic_preferences: micPreferences.value,
     ...overrides,
   };
 }
@@ -1046,6 +983,33 @@ const saveLiveNames = () =>
         live_names: form.live_names,
       });
       await nextTick(); // let the watcher above see the new copy before edits are re-seeded again
+    } finally {
+      keepFormEdits = false;
+    }
+  });
+// A mic's soft preference (null clears it). Like the live-names switch this sends the STORED config
+// with only the preferences changed, never the form: a half-typed field name must not be saved with
+// it, and the server replaces the whole preference map, so it is built from the current one.
+const saveMicPreference = (channelId, pref) =>
+  run(async () => {
+    const stored = plan.value.config;
+    const next = { ...(stored.mic_preferences || {}) };
+    if (pref && (pref.person_key || pref.priority)) next[channelId] = pref;
+    else delete next[channelId];
+    keepFormEdits = true;
+    try {
+      await store.saveConfig(props.jobId, props.listId, {
+        utility_id: plan.value.utility_id || null,
+        rundown_id: plan.value.rundown_id || '',
+        solist_field: stored.solist_field,
+        write_field: stored.write_field,
+        changes_field: stored.changes_field ?? '',
+        roles: stored.roles.map((r) => ({ field: r.field, channel_id: r.channel_id || null })),
+        ignored: stored.ignored || [],
+        live_names: stored.live_names,
+        mic_preferences: next,
+      });
+      await nextTick();
     } finally {
       keepFormEdits = false;
     }

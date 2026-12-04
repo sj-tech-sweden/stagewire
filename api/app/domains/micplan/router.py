@@ -142,11 +142,11 @@ async def put_config(
             if payload.presets is not None
             else before["presets"]
         ),
-        # None = leave stored preferences as they are. Otherwise replace the whole dict.
+        # An omitted map keeps what is stored; a sent one replaces it (see the schema).
         "mic_preferences": (
-            {k: v.model_dump(mode="json") for k, v in (payload.mic_preferences or {}).items()}
+            service.clean_mic_preferences(payload.mic_preferences, channel_ids)
             if payload.mic_preferences is not None
-            else before.get("mic_preferences")
+            else before["mic_preferences"]
         ),
     }
     # The stored rundown was parsed with the old field names, so a change of those (or of the
