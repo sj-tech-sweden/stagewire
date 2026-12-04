@@ -416,23 +416,19 @@
               {{ graph.selectedDevice.domain }} / {{ graph.selectedDevice.kind || '—' }}
             </div>
             <div class="row q-gutter-xs q-mt-sm">
-              <q-input
-                dense
-                type="number"
+              <CalcInput
                 class="col"
                 :label="t('workspace.positionX')"
                 :model-value="graph.selectedDevice.canvas_x_cm"
                 data-testid="device-pos-x"
-                @change="(v) => moveSelected('canvas_x_cm', v)"
+                @update:model-value="(v) => moveSelected('canvas_x_cm', v)"
               />
-              <q-input
-                dense
-                type="number"
+              <CalcInput
                 class="col"
                 :label="t('workspace.positionY')"
                 :model-value="graph.selectedDevice.canvas_y_cm"
                 data-testid="device-pos-y"
-                @change="(v) => moveSelected('canvas_y_cm', v)"
+                @update:model-value="(v) => moveSelected('canvas_y_cm', v)"
               />
             </div>
             <div class="row q-gutter-xs q-mt-sm">
@@ -784,6 +780,7 @@ import { useNetboxStore } from '@/stores/netbox';
 import { useVenueSocket } from '@/composables/useVenueSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
+import CalcInput from '@/components/CalcInput.vue';
 import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ChannelListEditor from '@/components/ChannelListEditor.vue';
 import MultiDomainPatchDrawer from '@/components/MultiDomainPatchDrawer.vue';

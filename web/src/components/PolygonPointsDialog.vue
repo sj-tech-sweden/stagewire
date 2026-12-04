@@ -24,18 +24,14 @@
           <div class="col-auto text-grey-6 point-index">
             {{ i + 1 }}
           </div>
-          <q-input
-            v-model.number="pt.x"
-            type="number"
-            dense
+          <CalcInput
+            v-model="pt.x"
             outlined
             class="col"
             :label="t('stagePlot.pointX')"
           />
-          <q-input
-            v-model.number="pt.y"
-            type="number"
-            dense
+          <CalcInput
+            v-model="pt.y"
             outlined
             class="col"
             :label="t('stagePlot.pointY')"
@@ -97,6 +93,7 @@
 // Saving with no corners clears the polygon; one or two corners cannot be saved (needs 3+).
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import CalcInput from '@/components/CalcInput.vue';
 import { polygonArea } from '@/utils/plotFrame';
 import { formatLength } from '@/utils/plotMeasure';
 

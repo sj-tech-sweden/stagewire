@@ -296,3 +296,53 @@ test('measuring helpers: shortest link, neighbour gaps, ticks and stair treads',
   expect(out.fmt).toEqual(['85 cm', '1.25 m']);
   expect(out.treadYs).toEqual([0, 30, 60]);
 });
+
+test('coordinate fields accept calculations', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: {
+      name: `E2E Calc ${Date.now()}`,
+      venue_width_cm: 1000,
+      venue_height_cm: 800,
+      audience_polygon: [[100, 100], [500, 100], [500, 400]],
+    },
+  });
+  const venue = await venueRes.json();
+
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByTestId('audience-edit-points').click();
+  const first = page.getByTestId('polygon-point-row').first();
+  // measured from the stage edge: 1200 - 350 + 2 m = 1050
+  await first.locator('input').nth(0).fill('1200-350+2m');
+  await first.locator('input').nth(1).fill('-50');
+  await first.locator('input').nth(1).blur();
+  await page.getByTestId('polygon-save').click();
+
+  await expect
+    .poll(async () => {
+      const res = await request.get(`${API_BASE}/api/v1/venues/${venue.id}`, { headers });
+      return (await res.json()).audience_polygon[0];
+    })
+    .toEqual([1050, -50]);
+});
+
+test('calculator and outline-distance helpers', async ({ page }) => {
+  await login(page);
+  const out = await page.evaluate(async () => {
+    const calc = await import('/src/utils/calc.js');
+    const m = await import('/src/utils/plotMeasure.js');
+    const stage = m.rectPolygon({ x: 0, y: 0, w: 600, h: 400 });
+    const bench = { x: 100, y: 550, w: 180, h: 40 };
+    return {
+      calc: ['1200-350', '(420+60)/2', '2m+35', '-50', '2*(3', 'abc'].map((s) => calc.evalExpression(s)),
+      toStage: m.nearestOnOutline(bench, stage)?.cm,
+      // an item on the stage has nothing to measure to
+      onStage: m.nearestOnOutline({ x: 100, y: 100, w: 50, h: 50 }, stage),
+    };
+  });
+  expect(out.calc).toEqual([850, 240, 235, -50, null, null]);
+  expect(out.toStage).toBe(150);
+  expect(out.onStage).toBeNull();
+});

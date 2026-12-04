@@ -116,3 +116,47 @@ export function neighbourGaps(sel, others, stage) {
   }
   return out;
 }
+
+export const rectPolygon = (r) => [
+  [r.x, r.y],
+  [r.x + r.w, r.y],
+  [r.x + r.w, r.y + r.h],
+  [r.x, r.y + r.h],
+];
+
+function insidePolygon([px, py], poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// The closest the rectangle `sel` gets to the outline of `polygon` ([[x, y], ...], any shape: a
+// stage, or a stair's footprint): the segment from the rectangle to the nearest point on the
+// outline, or null when the rectangle touches it or sits inside it (then there is nothing to
+// measure: it is on the stage). The outline is sampled every 2 cm, which is far finer than anything
+// is placed, and keeps this simple for drawn (non-rectangular) stages.
+export function nearestOnOutline(sel, polygon) {
+  const cx = sel.x + sel.w / 2;
+  const cy = sel.y + sel.h / 2;
+  if (insidePolygon([cx, cy], polygon)) return null;
+  let best = null;
+  for (let i = 0; i < polygon.length; i += 1) {
+    const [x1, y1] = polygon[i];
+    const [x2, y2] = polygon[(i + 1) % polygon.length];
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const n = Math.max(1, Math.ceil(len / 2));
+    for (let k = 0; k <= n; k += 1) {
+      const px = x1 + ((x2 - x1) * k) / n;
+      const py = y1 + ((y2 - y1) * k) / n;
+      const qx = Math.min(Math.max(px, sel.x), sel.x + sel.w);
+      const qy = Math.min(Math.max(py, sel.y), sel.y + sel.h);
+      const d = Math.hypot(px - qx, py - qy);
+      if (!best || d < best.cm) best = { from: [qx, qy], to: [px, py], cm: d };
+    }
+  }
+  return best && best.cm > 0 ? best : null;
+}

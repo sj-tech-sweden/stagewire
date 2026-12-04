@@ -1,5 +1,7 @@
 export default {
   app: {
+    calcInvalid: "Inte ett tal eller en beräkning",
+    calcHint: "Du kan skriva en uträkning, t.ex. 1200-350 eller (420+60)/2 eller 2m+35",
     name: 'Stagewire',
     tagline: 'Scengrafik, patchlistor & inputlistor',
     menu: 'Meny',
@@ -61,6 +63,8 @@ export default {
     discard: "Släng mina ändringar",
   },
   workspace: {
+    guideStage: "Scen",
+    guideStairs: "Trappa",
     positionX: "Position X (cm)",
     positionY: "Position Y (cm)",
     toolRulers: "Linjaler",

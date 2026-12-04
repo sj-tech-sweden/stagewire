@@ -11,7 +11,7 @@
   >
     <v-stage
       ref="stageRef"
-      :config="{ width: size.width, height: size.height, x: pan.x, y: pan.y, draggable: panning }"
+      :config="{ width: size.width, height: size.height, x: pan.x + pad.l * zoom, y: pan.y + pad.t * zoom, draggable: panning }"
       @click="onStageClick"
       @tap="onStageClick"
       @dragend="onStagePanEnd"
@@ -21,7 +21,7 @@
       @touchend="endLink"
     >
       <v-layer>
-        <v-rect :config="{ x: 0, y: 0, width: size.width, height: size.height, fill: bg, listening: false }" />
+        <v-rect :config="{ x: -pad.l * zoom - pan.x, y: -pad.t * zoom - pan.y, width: size.width, height: size.height, fill: bg, listening: false }" />
         <template v-if="frame">
           <v-rect :config="venueConfig" />
           <v-line
@@ -249,7 +249,15 @@ import {
   isPlotElement,
   needsBookingRequest,
 } from '@/utils/workspace';
-import { deviceRectCm, formatLength, neighbourGaps, shortestLink, tickStep } from '@/utils/plotMeasure';
+import {
+  deviceRectCm,
+  formatLength,
+  nearestOnOutline,
+  neighbourGaps,
+  rectPolygon,
+  shortestLink,
+  tickStep,
+} from '@/utils/plotMeasure';
 
 // ``frame`` (see utils/plotFrame.js) is the venue/stage the gear sits in. Without it the canvas is
 // a plain board. Gear coordinates are stage-relative, so everything is drawn at (origin + x) and
@@ -298,9 +306,48 @@ const hostWidth = ref(800);
 // The map is drawn at full size and the page scrolls, so there are no scrollbars on the map. Only
 // when it is zoomed in beyond the standard fit (the venue as wide as the page) does the map get a
 // viewport of its own and move by panning with the hand tool.
+// Things can sit outside the venue (a tech closet at (-50, 60), gear beyond the far wall). The
+// board grows to enclose them: `pad` is the extra room (cm) on each side. The Konva stage is
+// shifted by the left/top pad, so every shape keeps its plain venue coordinates (a negative x just
+// lands left of the venue) and nothing else has to know about the extra room. 40 cm of margin is
+// kept past the outermost thing so it is not flush against the edge of the canvas.
+const OUTSIDE_MARGIN_CM = 40;
+const pad = computed(() => {
+  const f = props.frame;
+  const none = { l: 0, t: 0, r: 0, b: 0 };
+  if (!f) return none;
+  let minX = 0;
+  let minY = 0;
+  let maxX = f.width;
+  let maxY = f.height;
+  const grow = (x0, y0, x1, y1) => {
+    minX = Math.min(minX, x0);
+    minY = Math.min(minY, y0);
+    maxX = Math.max(maxX, x1);
+    maxY = Math.max(maxY, y1);
+  };
+  const ox = f.stageX || 0;
+  const oy = f.stageY || 0;
+  grow(ox, oy, ox + f.stageW, oy + f.stageH);
+  for (const d of props.devices) {
+    if (d.canvas_x_cm == null || d.canvas_y_cm == null) continue;
+    const r = rectOf(d);
+    grow(r.x + ox, r.y + oy, r.x + r.w + ox, r.y + r.h + oy);
+  }
+  for (const o of props.outlets) grow(o.x_cm + ox, o.y_cm + oy, o.x_cm + ox, o.y_cm + oy);
+  for (const st of f.stairs || []) grow(st.x + ox, st.y + oy, st.x + st.w + ox, st.y + st.h + oy);
+  for (const [x, y] of f.audience || []) grow(x, y, x, y);
+  const m = (inside, edge) => (inside === edge ? 0 : Math.ceil(Math.abs(inside - edge) + OUTSIDE_MARGIN_CM));
+  return {
+    l: minX < 0 ? m(minX, 0) : 0,
+    t: minY < 0 ? m(minY, 0) : 0,
+    r: maxX > f.width ? m(maxX, f.width) : 0,
+    b: maxY > f.height ? m(maxY, f.height) : 0,
+  };
+});
 const mapSize = computed(() => ({
-  width: props.frame ? props.frame.width * props.zoom : hostWidth.value,
-  height: props.frame ? props.frame.height * props.zoom : 0,
+  width: props.frame ? (props.frame.width + pad.value.l + pad.value.r) * props.zoom : hostWidth.value,
+  height: props.frame ? (props.frame.height + pad.value.t + pad.value.b) * props.zoom : 0,
 }));
 const zoomedIn = computed(() => Boolean(props.frame) && mapSize.value.width > hostWidth.value + 1);
 const panning = computed(() => (props.hand || props.readonly) && zoomedIn.value);
@@ -328,12 +375,13 @@ function clampPan() {
 }
 function onStagePanEnd(event) {
   if (event.target !== stageRef.value?.getStage()) return;
-  pan.x = event.target.x();
-  pan.y = event.target.y();
+  // the stage sits at pan + pad (see `pad`), so take the pad back off to get the pan
+  pan.x = event.target.x() - pad.value.l * props.zoom;
+  pan.y = event.target.y() - pad.value.t * props.zoom;
   clampPan();
-  event.target.position({ x: pan.x, y: pan.y });
+  event.target.position({ x: pan.x + pad.value.l * props.zoom, y: pan.y + pad.value.t * props.zoom });
 }
-watch([() => props.zoom, hostWidth, () => props.frame?.width, () => props.frame?.height], clampPan);
+watch([() => props.zoom, hostWidth, () => props.frame?.width, () => props.frame?.height, mapSize], clampPan);
 
 let observer = null;
 
@@ -542,25 +590,50 @@ const measureShape = computed(() => {
   };
 });
 
-// The gaps to the stage edges and to the nearest item in each direction, for the selected item.
+// The guides for the selected item: the gap to its nearest neighbour (or the stage edge, when it
+// is on the stage) in each direction, plus the shortest distance to the stage outline and to the
+// stairs, which is what you want when placing something beside the stage (a bench in the first
+// row): that distance runs from the item to the nearest stage edge or stair end, however it is cut.
+const stageOutline = computed(() => {
+  const f = props.frame;
+  if (!f) return [];
+  const poly = f.stageShape === 'custom_polygon' && f.stagePolygon.length >= 3;
+  return poly ? f.stagePolygon : rectPolygon({ x: 0, y: 0, w: f.stageW, h: f.stageH });
+});
 const gapMarks = computed(() => {
   if (!showDistances.value || !props.frame || !props.selectedId) return [];
   const sel = props.devices.find((d) => d.id === props.selectedId);
   if (!sel || sel.canvas_x_cm == null || sel.canvas_y_cm == null) return [];
-  const others = props.devices
-    .filter((d) => d.id !== sel.id && d.canvas_x_cm != null && d.canvas_y_cm != null)
-    .map(rectOf);
+  const selRect = rectOf(sel);
+  const stairs = props.frame.stairs || [];
+  const others = [
+    ...props.devices
+      .filter((d) => d.id !== sel.id && d.canvas_x_cm != null && d.canvas_y_cm != null)
+      .map(rectOf),
+    ...stairs,
+  ];
   const stage = { x: 0, y: 0, w: props.frame.stageW, h: props.frame.stageH };
-  return neighbourGaps(rectOf(sel), others, stage)
+  const mark = (g, color, prefix = '') => {
+    const from = px(g.from);
+    const to = px(g.to);
+    return {
+      line: { points: [from.x, from.y, to.x, to.y], stroke: color, strokeWidth: 1.5, dash: [4, 3], listening: false },
+      label: guideLabel({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, `${prefix}${formatLength(g.cm)}`, color),
+    };
+  };
+  const marks = neighbourGaps(selRect, others, stage)
     .filter((g) => g.cm > 0.5)
-    .map((g) => {
-      const from = px(g.from);
-      const to = px(g.to);
-      return {
-        line: { points: [from.x, from.y, to.x, to.y], stroke: '#26C6DA', strokeWidth: 1.5, dash: [4, 3], listening: false },
-        label: guideLabel({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, formatLength(g.cm), '#26C6DA'),
-      };
-    });
+    .map((g) => mark(g, '#26C6DA'));
+  // nearest stage edge and nearest stair; nothing when the item is on the stage / on the stair
+  const toStage = nearestOnOutline(selRect, stageOutline.value);
+  if (toStage) marks.push(mark(toStage, '#FFB74D', `${t('workspace.guideStage')} `));
+  let toStair = null;
+  for (const st of stairs) {
+    const g = nearestOnOutline(selRect, rectPolygon(st));
+    if (g && (!toStair || g.cm < toStair.cm)) toStair = g;
+  }
+  if (toStair) marks.push(mark(toStair, '#BA68C8', `${t('workspace.guideStairs')} `));
+  return marks;
 });
 
 // Rulers: a thin band with a tick and a label every `step` cm along the top and left edge. Labels
@@ -570,9 +643,14 @@ const RULER_PX = 14;
 const rulerBands = computed(() => {
   const dark = $q.dark.isActive;
   const fill = dark ? 'rgba(12, 17, 20, 0.82)' : 'rgba(245, 245, 245, 0.88)';
+  const f = props.frame;
+  const x0 = -pad.value.l * props.zoom;
+  const y0 = -pad.value.t * props.zoom;
+  const w = f ? (f.width + pad.value.l + pad.value.r) * props.zoom : 0;
+  const h = f ? (f.height + pad.value.t + pad.value.b) * props.zoom : 0;
   return {
-    top: { x: 0, y: 0, width: (props.frame?.width || 0) * props.zoom, height: RULER_PX, fill, listening: false },
-    left: { x: 0, y: 0, width: RULER_PX, height: (props.frame?.height || 0) * props.zoom, fill, listening: false },
+    top: { x: x0, y: y0, width: w, height: RULER_PX, fill, listening: false },
+    left: { x: x0, y: y0, width: RULER_PX, height: h, fill, listening: false },
   };
 });
 const rulerTicks = computed(() => {
@@ -582,22 +660,28 @@ const rulerTicks = computed(() => {
   const step = tickStep(props.zoom);
   const ink = $q.dark.isActive ? '#90a4ae' : '#546e7a';
   const text = (v) => (step >= 100 ? `${v / 100}m` : `${v}`);
+  const x0 = -pad.value.l * props.zoom;
+  const y0 = -pad.value.t * props.zoom;
   const mark = (id, points, color = ink) =>
     lines.push({ id, config: { points, stroke: color, strokeWidth: 1, listening: false } });
-  for (let v = 0; v <= props.frame.width; v += step) {
+  // ticks at multiples of `step` in venue cm, from the left/top edge of the board to the far side
+  const fromX = Math.ceil(-pad.value.l / step) * step;
+  for (let v = fromX; v <= props.frame.width + pad.value.r; v += step) {
     const x = v * props.zoom;
-    mark(`tx${v}`, [x, 0, x, RULER_PX - 3]);
-    labels.push({ id: `lx${v}`, config: { x: x + 2, y: 1, text: text(v), fontSize: 9, fill: ink, listening: false } });
+    mark(`tx${v}`, [x, y0, x, y0 + RULER_PX - 3]);
+    labels.push({ id: `lx${v}`, config: { x: x + 2, y: y0 + 1, text: text(v), fontSize: 9, fill: ink, listening: false } });
   }
-  for (let v = step; v <= props.frame.height; v += step) {
+  const fromY = Math.ceil(-pad.value.t / step) * step;
+  for (let v = fromY; v <= props.frame.height + pad.value.b; v += step) {
+    if (v === 0) continue; // the corner label is already drawn by the top ruler
     const y = v * props.zoom;
-    mark(`ty${v}`, [0, y, RULER_PX - 3, y]);
-    labels.push({ id: `ly${v}`, config: { x: 1, y: y + 1, text: text(v), fontSize: 9, fill: ink, listening: false } });
+    mark(`ty${v}`, [x0, y, x0 + RULER_PX - 3, y]);
+    labels.push({ id: `ly${v}`, config: { x: x0 + 1, y: y + 1, text: text(v), fontSize: 9, fill: ink, listening: false } });
   }
   const sx = props.frame.stageX * props.zoom;
   const sy = props.frame.stageY * props.zoom;
-  mark('sx', [sx, 0, sx, RULER_PX], '#35A853');
-  mark('sy', [0, sy, RULER_PX, sy], '#35A853');
+  mark('sx', [sx, y0, sx, y0 + RULER_PX], '#35A853');
+  mark('sy', [x0, sy, x0 + RULER_PX, sy], '#35A853');
   return { lines, labels };
 });
 
@@ -690,7 +774,7 @@ function startLink(device) {
 
 function onMove() {
   if (!link.from) return;
-  const pos = stageRef.value?.getStage().getPointerPosition();
+  const pos = stageRef.value?.getStage().getRelativePointerPosition();
   if (pos) link.points = [...center(link.from), pos.x, pos.y];
 }
 

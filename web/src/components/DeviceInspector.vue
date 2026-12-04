@@ -257,25 +257,21 @@
         v-if="device.canvas_x_cm != null && device.canvas_y_cm != null"
         class="row q-col-gutter-sm q-mb-sm"
       >
-        <q-input
+        <CalcInput
           :model-value="device.canvas_x_cm"
           class="col-6"
-          dense
           outlined
-          type="number"
           :label="t('workspace.positionX')"
           data-testid="inspector-pos-x"
-          @change="(v) => v !== '' && save({ canvas_x_cm: Math.round(Number(v)) })"
+          @update:model-value="(v) => save({ canvas_x_cm: Math.round(v) })"
         />
-        <q-input
+        <CalcInput
           :model-value="device.canvas_y_cm"
           class="col-6"
-          dense
           outlined
-          type="number"
           :label="t('workspace.positionY')"
           data-testid="inspector-pos-y"
-          @change="(v) => v !== '' && save({ canvas_y_cm: Math.round(Number(v)) })"
+          @update:model-value="(v) => save({ canvas_y_cm: Math.round(v) })"
         />
       </div>
       <div class="row q-col-gutter-sm q-mb-sm">
@@ -838,6 +834,7 @@ import {
   portLabelOf,
 } from '@/utils/workspace';
 import PortUsage from '@/components/PortUsage.vue';
+import CalcInput from '@/components/CalcInput.vue';
 import DeviceEditDialog from '@/components/DeviceEditDialog.vue';
 import BindStockwireDialog from '@/components/BindStockwireDialog.vue';
 import StockwireAssetSummary from '@/components/StockwireAssetSummary.vue';

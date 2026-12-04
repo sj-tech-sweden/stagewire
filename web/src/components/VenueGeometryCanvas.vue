@@ -39,6 +39,17 @@
 
           <!-- Stage group (translated to its position inside the venue). -->
           <v-group :config="{ x: stageX * zoom, y: stageY * zoom }">
+            <!-- Stairs: treads get darker towards the floor; the label gives steps and deck height. -->
+            <v-rect
+              v-for="(tread, i) in treadRects"
+              :key="`tread${i}`"
+              :config="tread"
+            />
+            <v-text
+              v-for="label in stairLabels"
+              :key="`stairlabel${label.id}`"
+              :config="label"
+            />
             <template v-if="stageShape === 'custom_polygon'">
               <v-line :config="stageLineConfig" />
               <v-circle
@@ -195,7 +206,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
-import { fitZoom, polygonBounds } from '@/utils/plotFrame';
+import { fitZoom, polygonBounds, stairTreads, stairsFromFields } from '@/utils/plotFrame';
 
 const props = defineProps({
   venueWidth: { type: Number, default: 0 },
@@ -208,6 +219,9 @@ const props = defineProps({
   footprintPolygon: { type: Array, default: () => [] },
   stageShape: { type: String, default: 'proscenium' },
   stagePolygon: { type: Array, default: () => [] },
+  // staircases (stage-relative cm, see stairsFromFields) and the deck height they climb to
+  stairs: { type: Array, default: () => [] },
+  deckHeight: { type: Number, default: 0 },
   // When true, a click on empty canvas appends a corner to that polygon.
   drawFootprint: { type: Boolean, default: false },
   drawStage: { type: Boolean, default: false },
@@ -244,11 +258,42 @@ const frame = computed(() => {
     props.stageShape === 'custom_polygon' && props.stagePolygon.length >= 3
       ? polygonBounds(props.stagePolygon)
       : { w: props.stageW, h: props.stageH };
+  const stairsRight = Math.max(0, ...stairsFromFields(props.stairs).map((st) => st.x + st.w));
+  const stairsBottom = Math.max(0, ...stairsFromFields(props.stairs).map((st) => st.y + st.h));
   return {
-    width: Math.max(fp.w, props.stageX + sp.w, 100),
-    height: Math.max(fp.h, props.stageY + sp.h, 100),
+    width: Math.max(fp.w, props.stageX + sp.w, props.stageX + stairsRight, 100),
+    height: Math.max(fp.h, props.stageY + sp.h, props.stageY + stairsBottom, 100),
   };
 });
+const stairList = computed(() => stairsFromFields(props.stairs));
+const treadRects = computed(() =>
+  stairList.value.flatMap((stair) =>
+    stairTreads(stair).map((tr, i) => ({
+      x: tr.x * zoom.value,
+      y: tr.y * zoom.value,
+      width: tr.w * zoom.value,
+      height: tr.h * zoom.value,
+      fill: $q.dark.isActive
+        ? `rgba(144, 164, 174, ${0.18 + (i / stair.steps) * 0.3})`
+        : `rgba(96, 125, 139, ${0.15 + (i / stair.steps) * 0.3})`,
+      stroke: '#546e7a',
+      strokeWidth: 1,
+      listening: false,
+    })),
+  ),
+);
+const stairLabels = computed(() =>
+  stairList.value.map((stair) => ({
+    id: stair.id,
+    x: stair.x * zoom.value + 3,
+    y: stair.y * zoom.value + 3,
+    width: Math.max(10, stair.w * zoom.value - 6),
+    text: t('workspace.stairLabel', { n: stair.steps, h: props.deckHeight }),
+    fontSize: 10,
+    fill: $q.dark.isActive ? '#cfd8dc' : '#263238',
+    listening: false,
+  })),
+);
 // Fit the frame into the host (both axes), but never zoom past 1.5x or below readability.
 const zoom = computed(() => Math.min(1.5, fitZoom(frame.value, hostWidth.value, hostHeight.value, 12)));
 const canvasW = computed(() => Math.round(frame.value.width * zoom.value));

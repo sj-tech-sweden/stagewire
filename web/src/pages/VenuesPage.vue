@@ -186,6 +186,8 @@
             :footprint-polygon="form.footprint_polygon"
             :stage-shape="form.stage_shape"
             :stage-polygon="form.stage_polygon"
+            :stairs="form.stage_stairs"
+            :deck-height="Number(form.stage_deck_height_cm) || 0"
             :draw-footprint="drawFootprint"
             :draw-stage="drawStage"
             @change="onGeometryChange"
@@ -297,33 +299,23 @@
             data-test="stair-row"
           >
             <div class="row q-col-gutter-xs">
-              <q-input
-                v-model.number="stair.x"
-                type="number"
-                dense
+              <CalcInput
+                v-model="stair.x"
                 class="col-6 col-sm-3"
                 :label="t('venues.stairX')"
               />
-              <q-input
-                v-model.number="stair.y"
-                type="number"
-                dense
+              <CalcInput
+                v-model="stair.y"
                 class="col-6 col-sm-3"
                 :label="t('venues.stairY')"
               />
-              <q-input
-                v-model.number="stair.w"
-                type="number"
-                min="1"
-                dense
+              <CalcInput
+                v-model="stair.w"
                 class="col-6 col-sm-3"
                 :label="t('venues.stairWidth')"
               />
-              <q-input
-                v-model.number="stair.h"
-                type="number"
-                min="1"
-                dense
+              <CalcInput
+                v-model="stair.h"
                 class="col-6 col-sm-3"
                 :label="t('venues.stairLength')"
               />
@@ -511,6 +503,7 @@ import { getApiBaseUrl } from '@/utils/runtime-config';
 import { frameFromVenue, polygonBounds, stageAreas } from '@/utils/plotFrame';
 import { useVenuesStore } from '@/stores/venues';
 import VenueGeometryCanvas from '@/components/VenueGeometryCanvas.vue';
+import CalcInput from '@/components/CalcInput.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { formatDateTime } from '@/utils/datetime';
