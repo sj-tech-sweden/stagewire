@@ -146,7 +146,7 @@ test('stairs are placed by coordinates on the venue and persist', async ({ page,
 
   await page.goto('/venues');
   await page.getByText(name, { exact: true }).click();
-  await page.locator('[data-test="deck-height"] input').fill('80');
+  await page.locator('input[data-test="deck-height"]').fill('80');
   await page.locator('[data-test="add-stair"]').click();
   // 6 x 4 m stage = 24 m²; one 120 x 90 cm stair = 1.1 m² of floor
   await expect(page.locator('[data-test="stairs-summary"]')).toContainText('24.0');

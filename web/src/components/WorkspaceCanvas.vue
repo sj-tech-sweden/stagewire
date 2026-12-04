@@ -308,6 +308,14 @@ const hostWidth = ref(800);
 // The map is drawn at full size and the page scrolls, so there are no scrollbars on the map. Only
 // when it is zoomed in beyond the standard fit (the venue as wide as the page) does the map get a
 // viewport of its own and move by panning with the hand tool.
+// The rectangle (stage-relative cm) a device covers. Declared before `pad` and the watchers below
+// on purpose: they evaluate it during setup, and a `const` used before its line is a ReferenceError
+// (it broke every canvas that mounted with gear already loaded, e.g. the crew view).
+const rectOf = (device) =>
+  isPlotElement(device)
+    ? deviceRectCm(device, 1, { w: 60, h: 60 })
+    : deviceRectCm(device, props.deviceScale, DEVICE_BOX_CM);
+
 // Things can sit outside the venue (a tech closet at (-50, 60), gear beyond the far wall). The
 // board grows to enclose them: `pad` is the extra room (cm) on each side. The Konva stage is
 // shifted by the left/top pad, so every shape keeps its plain venue coordinates (a negative x just
@@ -560,11 +568,6 @@ const measureMode = ref(false);
 // the two picked things, each a rect {x, y, w, h} in stage-relative cm (a point has w = h = 0)
 const measureA = ref(null);
 const measureB = ref(null);
-
-const rectOf = (device) =>
-  isPlotElement(device)
-    ? deviceRectCm(device, 1, { w: 60, h: 60 })
-    : deviceRectCm(device, props.deviceScale, DEVICE_BOX_CM);
 
 function toggleMeasure() {
   measureMode.value = !measureMode.value;

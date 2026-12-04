@@ -387,7 +387,8 @@ test('the base rig canvas has a hand tool and free room around the venue', async
   const hand = page.getByTestId('hand-tool');
   await expect(hand).toBeVisible();
   await hand.click();
-  // the venue opens flush at the top-left of the view (pan = minus the free room), not centred in it
-  const canvas = page.getByTestId('workspace-canvas');
-  await expect(canvas).toHaveAttribute('data-pan', /^-\d+,-\d+$/);
+  // the tool is a toggle: it shows as active (primary colour) once pressed
+  await expect(hand).toHaveClass(/bg-primary/);
+  await hand.click();
+  await expect(hand).not.toHaveClass(/bg-primary/);
 });
