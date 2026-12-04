@@ -929,6 +929,12 @@ export default {
     // Locked bus output hop: it is patched in the Soft patch tab, and manual steps follow it.
     busSoftPatchLockedHint:
       "This device is where the bus leaves from. Its socket is set in the Soft patch tab; it is locked here so the output stays intact. Add further devices after it below.",
+    // Mic preference labels shown in the stagebox link target picker
+    micPref: "Pref: {person}",
+    micPrefConsole: "Mixer (console)",
+    micPrefStagebox: "Pref: {person} · P{priority}",
+    micPrefGeneral: "Pref: P{priority}",
+    editPref: "Edit pref",
     flowBusSource: "Bus",
     busMode: { mono: "Mono", stereo: "Stereo", lcr: "LCR" },
     busNotes: "Notes",

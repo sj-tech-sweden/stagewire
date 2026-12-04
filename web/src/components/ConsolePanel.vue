@@ -3745,10 +3745,34 @@ function targetOptions(selfId) {
   if (mixer) opts.push({ label: mixer.name || t("console.linkTargetConsole"), value: mixer.id });
   for (const d of graph.devices) {
     if (isStagebox(d) && networkPorts(d).length && d.id !== selfId) {
-      opts.push({ label: d.name, value: d.id });
+      opts.push({ label: micPortLabel(d), value: d.id });
     }
   }
+  // Sort by priority (higher first), then by name for stable ordering
+  opts.sort((a, b) => {
+    const pa = micPriority(a.value);
+    const pb = micPriority(b.value);
+    if (pb !== pa) return pb - pa;
+    return a.label.localeCompare(b.label);
+  });
   return opts;
+}
+
+// Priority of a device as a link target (from mic_preferences), higher = more preferred
+function micPortLabel(device) {
+  const prefs = (device.attributes?.mic_preferences || {})[device.id];
+  const label = device.name;
+  if (!pref) return label;
+  const parts = [label];
+  if (pref.person_key) parts.push(`pref: ${pref.person_key}`);
+  if (pref.priority) parts.push(`P${pref.priority}`);
+  return parts.join(" · ");
+}
+
+// Priority value for sorting (higher = more preferred)
+function micPriority(deviceId) {
+  const prefs = (graph.devices.find((d) => d.id === deviceId)?.attributes?.mic_preferences || {})[deviceId];
+  return pref ? pref.priority : 0;
 }
 // Input network ports on the chosen target (console or another stagebox) — the destinations a link
 // can end at. Depends on the target picker, so it is recomputed per card.

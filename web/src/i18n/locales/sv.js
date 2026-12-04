@@ -927,8 +927,15 @@ export default {
     bulkAddBuses: "Lägg till flera bussar",
     busChain: "Patchkedja för {name}",
     busChainHint: "Signalvägen i ordning, från bussen till enheterna den matar.",
+    // Locked bus output hop: it is patched in the Soft patch tab, and manual steps follow it.
     busSoftPatchLockedHint:
       "Den här enheten är där bussen lämnar. Uttaget sätts i Softpatch-fliken och är låst här så att utgången behålls. Lägg till fler enheter efter den nedan.",
+    // Mic preference labels shown in the stagebox link target picker
+    micPref: "Föredrar: {person}",
+    micPrefConsole: "Mixer (konsol)",
+    micPrefStagebox: "Föredrar: {person} · P{priority}",
+    micPrefGeneral: "Föredrar: P{priority}",
+    editPref: "Redigera pref",
     flowBusSource: "Buss",
     busMode: { mono: "Mono", stereo: "Stereo", lcr: "LCR" },
     busNotes: "Anteckningar",
