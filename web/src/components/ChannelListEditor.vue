@@ -1134,7 +1134,9 @@ function openBusTapPoints(row) {
 async function saveBusTapPoints() {
   const row = tapPointBusChannel.value;
   if (!row) return;
-  await saveAttr(row, 'bus_tap_points', { ...tapPointBusDraft.value });
+  // merged, not replaced: the dialog only shows the buses this channel sends to, and overrides for
+  // any other bus must survive
+  await saveAttr(row, 'bus_tap_points', { ...(row.attributes?.bus_tap_points || {}), ...tapPointBusDraft.value });
   tapPointBusDialog.value = false;
 }
 

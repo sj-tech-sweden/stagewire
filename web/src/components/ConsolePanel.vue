@@ -3399,7 +3399,7 @@ const dcaItems = computed(() => [
   ...fxDraft.value.map((e) => ({ id: `fxs-${e.id}`, kind: "fxsend", label: `${e.name || e.id} send`, number: "FX send" })),
 ]);
 // --- Bus sends ---------------------------------------------------------------------------------
-// {bus id: [{id, tap}]}: channels feed aux / group / main buses, buses feed a matrix. FX sends are
+// {bus id: [source id]} (taps are the channels' bus_tap_points, see below): channels feed aux / group / main buses, buses feed a matrix. FX sends are
 // set per engine (FX tab), so FX buses are not listed here.
 const isSendTarget = (b) => ["aux", "group", "main", "matrix"].includes(b.role);
 const matrixSourceItems = computed(() =>

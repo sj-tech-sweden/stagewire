@@ -59,7 +59,8 @@ LIST_ATTRS = (
     # ([{"id", "name", "type", "stereo_return", "sends": [channel ids]}]); see console.py
     "dca_config",
     "fx_config",
-    # which channels feed which bus / which buses feed a matrix: {bus_id: [{"id", "tap"}]}
+    # which channels feed which bus / which buses feed a matrix: {bus_id: [source id]};
+    # each send's tap point is the channel's own bus_tap_points entry, not stored here
     "bus_sends",
     # Multi-preset talkback routing: [{"name": str, "destinations": [output_id, ...]}].
     # Destinations may reference any bus/output except FX buses.
