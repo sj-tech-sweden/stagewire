@@ -1827,6 +1827,9 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
             "supports_ontime": bool((u.capabilities or {}).get("ontime")),
             "version": u.version or "",
             "outdated": link_is_outdated(u.capabilities),
+            # Carried whole so the preset UI can read the Link's protocol (fade gating) without a
+            # second registry fetch; the sync-utilities store mirrors this shape.
+            "capabilities": u.capabilities or {},
         }
         for u in utility_rows
     ]

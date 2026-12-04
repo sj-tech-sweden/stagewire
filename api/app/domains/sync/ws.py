@@ -322,6 +322,9 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                             # What the connected mixer supports (Link re-sends hello when the user
                             # switches mixers), so the utilities page updates without a reload.
                             "console": (utility.capabilities or {}).get("console"),
+                            # Carried whole so the preset UI can read the Link's protocol (fade
+                            # gating) without a second registry fetch and without a page reload.
+                            "capabilities": utility.capabilities or {},
                         },
                     },
                 )
