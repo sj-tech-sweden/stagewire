@@ -1,4 +1,5 @@
-import { positiveDecimal } from '@/utils/decimal';
+// Relative, not '@/': e2e/unit specs import this file in plain Node, where the alias is unknown.
+import { positiveDecimal } from './decimal';
 
 export const DOMAINS = ['audio', 'lighting', 'video', 'power'];
 
