@@ -2821,7 +2821,7 @@ export default {
       micsCount: "{n} mics",
       micN: "Mic {n}:",
       lowerBound: "These rules cannot go below {n}, but this plan uses more.",
-      typesTitle: "Mic type per person",
+      typeLabel: "Mic type",
       types: { handheld: "Handheld", headset: "Headset", lavalier: "Lavalier", instrument: "Instrument" },
     },
     title: "Mic plan from the Ontime rundown",

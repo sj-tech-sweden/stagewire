@@ -211,41 +211,12 @@
         </div>
       </q-expansion-item>
     </template>
-
-    <!-- A mic is only shared within one type, so people are given one (a handheld by default) -->
-    <div
-      v-if="people.length"
-      class="q-mt-md"
-    >
-      <div class="text-subtitle2 q-mb-xs">
-        {{ t('micplan.need.typesTitle') }}
-      </div>
-      <div
-        class="type-grid"
-        data-testid="micneed-person-types"
-      >
-        <q-select
-          v-for="person in people"
-          :key="person.key"
-          :model-value="typeOf(person.key)"
-          :options="typeOptions"
-          emit-value
-          map-options
-          dense
-          outlined
-          :disable="busy || person.ignored"
-          :label="person.display"
-          :data-testid="`micneed-type-select-${person.key}`"
-          @update:model-value="(v) => setType(person.key, v)"
-        />
-      </div>
-    </div>
   </div>
 </template>
 
 <script setup>
 // "How many microphones does the show need?" (api micplan/micneed.py). It shows the count the
-// server calculated from the rundown, and edits the per-list rules and each person's mic type. It
+// server calculated from the rundown, and edits the per-list rules (a person's mic type is chosen on the People cards). It
 // stores nothing itself: every change is sent up as a config block (`save`), which the panel sends
 // with the stored connection settings, so a half-typed field name elsewhere is never saved with it.
 import { computed, reactive, ref, watch } from 'vue';
@@ -258,12 +229,7 @@ const props = defineProps({
 const emit = defineEmits(['save']);
 const { t } = useI18n({ useScope: 'global' });
 
-const MIC_TYPES = ['handheld', 'headset', 'lavalier', 'instrument'];
 const need = computed(() => props.plan?.need || null);
-const people = computed(() => props.plan?.people || []);
-const typeOptions = computed(() =>
-  MIC_TYPES.map((value) => ({ value, label: t(`micplan.need.types.${value}`) })),
-);
 
 const DEFAULTS = { gap_songs: 1, max_people_per_mic: null, allow_change: false, spare_mics: 0, spare_percent: 0 };
 const rules = reactive({ ...DEFAULTS });
@@ -291,10 +257,6 @@ function saveRules() {
   });
 }
 
-const typeOf = (key) => props.plan?.config?.person_types?.[key] || 'handheld';
-function setType(key, value) {
-  emit('save', { person_types: { ...(props.plan?.config?.person_types || {}), [key]: value } });
-}
 </script>
 
 <style scoped>
@@ -309,10 +271,5 @@ function setType(key, value) {
   font-size: 1.9rem;
   font-weight: 600;
   line-height: 1.1;
-}
-.type-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 8px;
 }
 </style>

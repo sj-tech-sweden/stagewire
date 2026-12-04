@@ -464,6 +464,20 @@
             :data-testid="`micplan-pin-${person.key}`"
             @update:model-value="(v) => setPin(person, v)"
           />
+          <!-- Mic type: a mic is only shared between people of the same type (mic-need count) -->
+          <q-select
+            :model-value="plan.config.person_types?.[person.key] || 'handheld'"
+            :options="micTypeOptions"
+            emit-value
+            map-options
+            outlined
+            dense
+            class="q-mt-xs"
+            :disable="busy || person.ignored"
+            :label="t('micplan.need.typeLabel')"
+            :data-testid="`micneed-type-select-${person.key}`"
+            @update:model-value="(v) => setMicType(person, v)"
+          />
           <!-- Person presets: the settings that follow this person from mic to mic -->
           <PersonPresetFooter
             v-if="!person.ignored"
@@ -1048,6 +1062,12 @@ const saveNeed = (extra) =>
       keepFormEdits = false;
     }
   });
+const micTypeOptions = ['handheld', 'headset', 'lavalier', 'instrument'].map((value) => ({
+  value,
+  label: t(`micplan.need.types.${value}`),
+}));
+const setMicType = (person, value) =>
+  saveNeed({ person_types: { ...(plan.value.config.person_types || {}), [person.key]: value } });
 const fetchRundown = () =>
   run(async () => {
     await store.saveConfig(props.jobId, props.listId, configBody());

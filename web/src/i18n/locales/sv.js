@@ -2826,7 +2826,7 @@ export default {
       micsCount: "{n} mikrofoner",
       micN: "Mikrofon {n}:",
       lowerBound: "Reglerna kan inte gå under {n}, men den här planen använder fler.",
-      typesTitle: "Mikrofontyp per person",
+      typeLabel: "Mikrofontyp",
       types: { handheld: "Handhållen", headset: "Headset", lavalier: "Lavalier", instrument: "Instrument" },
     },
     title: "Mikplan från Ontime-körschemat",
