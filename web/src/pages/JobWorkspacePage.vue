@@ -10,6 +10,7 @@
       :coverage="plotFrame.coverage.value"
       :plot-key="acousticsPlotKey"
       @saved="plotFrame.load()"
+      @select-mode="plotFrame.selectMode"
     />
     <ReportGenerationDialog
       v-model="reportDialog"
@@ -712,6 +713,23 @@
                 data-testid="layer-coverage"
                 @click="plotFrame.show.coverage.value = !plotFrame.show.coverage.value"
               />
+              <q-btn
+                dense
+                no-caps
+                icon="graphic_eq"
+                :color="plotFrame.show.modes.value ? 'primary' : undefined"
+                :label="t('workspace.layerModes')"
+                data-testid="layer-modes"
+                @click="plotFrame.show.modes.value = !plotFrame.show.modes.value"
+              />
+              <q-chip
+                v-if="plotFrame.activeMode.value && plotFrame.show.modes.value"
+                dense
+                square
+                data-testid="mode-stats"
+              >
+                {{ t('acoustics.modeOverlayChip', { mode: plotFrame.activeMode.value.replaceAll(',', ', ') }) }}
+              </q-chip>
               <q-chip
                 v-if="plotFrame.show.coverage.value && plotFrame.coverage.value?.speaker_count"
                 dense
@@ -867,6 +885,9 @@
               :show-outlets="plotFrame.show.outlets.value"
               :show-audience="plotFrame.show.audience.value"
               :coverage-image="plotFrame.coverageImage.value"
+              :coverage="plotFrame.coverage.value"
+              :pressure-image="plotFrame.pressureImage.value"
+              :pressure="plotFrame.pressure.value"
               :shapes="viewShapes"
               :cables="plotFrame.show.cables.value ? cableRows : []"
               :cableways="plotFrame.cablePlan.value.cableways"
@@ -980,6 +1001,7 @@
             @remove="removeDevice"
             @duplicate="duplicateDevice"
             @select="(id) => (graph.selectedDeviceId = id)"
+            @convert-speaker="openSpeakerConvert"
             @close="closeInspector"
           />
         </q-card>
@@ -1010,6 +1032,7 @@
           @remove="removeDevice"
           @duplicate="duplicateDevice"
           @select="(id) => (graph.selectedDeviceId = id)"
+          @convert-speaker="openSpeakerConvert"
           @close="closeInspector"
         />
       </q-card>
@@ -1026,6 +1049,11 @@
     <ShareJobDialog
       v-model="shareOpen"
       :job-id="jobId"
+    />
+    <SpeakerConvertDialog
+      v-model="convertOpen"
+      :device="convertDevice"
+      @convert="convertSpeaker"
     />
 
     <!-- Per-channel-list base scenes. The file is stored verbatim; the exporter
@@ -1238,7 +1266,7 @@ import ReportGenerationDialog from '@/components/ReportGenerationDialog.vue';
 import AcousticsDialog from '@/components/AcousticsDialog.vue';
 import { elementsFromGraph, legacyId } from '@/utils/graphLegacy';
 import { usePlotFrame } from '@/composables/usePlotFrame';
-import { GEAR_ELEMENTS, OBJECT_TYPES } from '@/utils/plotObjects';
+import { GEAR_ELEMENTS, OBJECT_TYPES, objectType } from '@/utils/plotObjects';
 import { useStagePlotStore } from '@/stores/stageplot';
 import { applyOutletEvent, fitWidthZoom, stageCentre, stagePosition } from '@/utils/plotFrame';
 import { computed, onBeforeUnmount, onMounted, ref, watch, reactive } from 'vue';
@@ -1271,6 +1299,7 @@ import DeviceInspector from '@/components/DeviceInspector.vue';
 import MultiDomainPatchDrawer from '@/components/MultiDomainPatchDrawer.vue';
 import NetworkPatchPanel from '@/components/NetworkPatchPanel.vue';
 import StockwireCatalogDrawer from '@/components/StockwireCatalogDrawer.vue';
+import SpeakerConvertDialog from '@/components/SpeakerConvertDialog.vue';
 import ChannelListEditor from '@/components/ChannelListEditor.vue';
 import DeviceEditor from '@/components/DeviceEditor.vue';
 import LightsEditor from '@/components/LightsEditor.vue';
@@ -2109,6 +2138,45 @@ async function addGearElement(gear) {
       ...(gear.coverageAngle ? { coverage_angle_h: gear.coverageAngle, coverage_distance_m: gear.coverageDistance } : {}),
     });
     graph.selectedDeviceId = stagePlot.nodeOf(created.id)?.id || null;
+  } catch (err) {
+    $q.notify({ type: 'negative', message: errorText(err) });
+  }
+}
+
+// A Stockwire catalog device (e.g. a DXS15 in the "Speakers" category) is gear with no plot
+// presence, so the acoustic model cannot see it. Converting it makes a speaker element linked to
+// the device: the element carries the classification and any data the user filled in, while the
+// server reads the rest from the device's Stockwire product.
+const convertOpen = ref(false);
+const convertDevice = ref(null);
+function openSpeakerConvert(device) {
+  convertDevice.value = device;
+  convertOpen.value = true;
+}
+
+async function convertSpeaker(payload) {
+  const device = convertDevice.value;
+  if (!device) return;
+  const { element_type, ...specs } = payload;
+  const gear = objectType(element_type) || {};
+  const centre = stageCentre(plotFrame.frame.value, Math.max(gear.w || 60, gear.h || 60));
+  try {
+    const created = await stagePlot.createElement(jobId, {
+      element_type,
+      label: device.name,
+      position_x: centre.x,
+      position_y: centre.y,
+      rotation: gear.rotation ?? 0,
+      width_cm: gear.w || 60,
+      height_cm: gear.h || 60,
+      linked_device_id: legacyId(device),
+      ...specs,
+    });
+    graph.selectedDeviceId = stagePlot.nodeOf(created.id)?.id || null;
+    await plotFrame.loadCoverage();
+    // close only on success: a failed save leaves the dialog open with the entered values
+    convertOpen.value = false;
+    convertDevice.value = null;
   } catch (err) {
     $q.notify({ type: 'negative', message: errorText(err) });
   }

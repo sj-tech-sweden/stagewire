@@ -128,6 +128,7 @@ export default {
     modePower: "Rigging & power",
     audienceSavedToVenue: "The audience area was saved on the venue",
     addGearElement: "Add gear",
+    convertSpeaker: "Convert to speaker",
     objectDi: "DI",
     objectMulticore: "Multicore",
     objectMonitor: "Monitor",
@@ -158,6 +159,7 @@ export default {
     outletAdded:
       "{name} added; drag it into place or set its connector in the inspector",
     coverageFailed: "Could not load the sound coverage",
+    modesFailed: "Could not load the standing-wave map",
     cameraSpecsFailed: "Could not load the camera specs",
     frameFailed: "Could not load the stage and venue",
     conflictFailed: "Your changes could not be saved",
@@ -265,6 +267,7 @@ export default {
       "An active speaker or a screen takes mains; this is set on its device.",
     createDeviceFor: "Create a device for it",
     layerSpeakerCoverage: "Speaker coverage",
+    layerModes: "Standing waves",
     handTool: "Hand",
     handToolHint: "Drag the map to move around (hold Space for the same)",
     powerAmpsAsk: "Amps per phase (0 = fixed installation, rated by hand)",
@@ -2168,6 +2171,17 @@ export default {
   acoustics: {
     title: "Speaker level and room modes",
     open: "Acoustics",
+    probe: "{db} dB SPL · {x} × {y} m",
+    probePressure: "Mode pressure {pct}% · {x} × {y} m",
+    modeOverlayChip: "Standing wave {mode}",
+    convert: {
+      title: "Place this speaker on the plot",
+      hint: "The type is guessed from the catalog name. Change it here, then fill in whatever the catalog did not provide. Empty values come from the Stockwire product or a documented default, and can always be edited on the speaker afterwards.",
+      target: "Convert to",
+      specs: "Speaker data",
+      action: "Place on plot",
+      missing: "Leave a value empty (0) to use the product's value or a typical default.",
+    },
     disclaimer:
       "A planning estimate: free-field level at ear height from each speaker's sensitivity, power, dispersion and position, and the room's standing waves as if it were a plain box. It does not replace a measurement or a simulation in dedicated software.",
     levelTitle: "Speaker level",

@@ -18,6 +18,7 @@
       :coverage="coverage"
       :plot-key="acousticsPlotKey"
       @saved="load()"
+      @select-mode="selectMode"
     />
     <div class="row items-center q-col-gutter-sm q-mb-md">
       <q-btn
@@ -327,6 +328,23 @@
           <q-btn
             dense
             no-caps
+            icon="graphic_eq"
+            :color="showModes ? 'primary' : undefined"
+            :label="t('workspace.layerModes')"
+            data-testid="layer-modes"
+            @click="showModes = !showModes"
+          />
+          <q-chip
+            v-if="showModes && activeMode"
+            dense
+            square
+            data-testid="mode-stats"
+          >
+            {{ t('acoustics.modeOverlayChip', { mode: activeMode.replaceAll(',', ', ') }) }}
+          </q-chip>
+          <q-btn
+            dense
+            no-caps
             icon="tune"
             :label="t('acoustics.open')"
             data-testid="open-acoustics"
@@ -434,6 +452,9 @@
           :show-outlets="showOutlets"
           :show-audience="showAudience"
           :coverage-image="coverageImage"
+          :coverage="coverage"
+          :pressure-image="pressureImage"
+          :pressure="pressure"
           :cables="showCables ? cableRows : []"
           :cableways="cablePlan.cableways"
           :draw-points="drawPoints"
@@ -857,7 +878,7 @@ import { applyOutletEvent, frameFromVenue, stageCentre } from '@/utils/plotFrame
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '@/utils/plotObjects';
 import { buildCableRowsFromGraph } from '@/utils/graphLegacy';
 import { emptyCablePlan } from '@/utils/cables';
-import { buildLevelCanvas } from '@/utils/acoustics';
+import { buildLevelCanvas, buildPressureCanvas } from '@/utils/acoustics';
 import { useGraphStore } from '@/stores/graph';
 import { useHistoryStore } from '@/stores/history';
 import { useNetboxStore } from '@/stores/netbox';
@@ -1282,6 +1303,13 @@ const frame = computed(() => (venue.value ? frameFromVenue(venue.value) : null))
 const showCoverage = ref(false);
 const coverage = ref(null);
 const acousticsOpen = ref(false);
+// One room mode's pressure pattern, painted over the same venue frame as the level map. The mode
+// is picked in the acoustics dialog; `activeMode` is what is painted (the lowest mode when none
+// was picked). Keeping it separate from the pick avoids retriggering the load watcher.
+const showModes = ref(false);
+const pressureMode = ref('');
+const activeMode = ref('');
+const pressure = ref(null);
 const earCm = computed({
   get: () => venue.value?.listening_height_cm ?? 170,
   set: (value) => saveAcoustic('listening_height_cm', value),
@@ -1293,14 +1321,17 @@ const minSpl = computed({
 const coverageImage = computed(() =>
   showCoverage.value && coverage.value?.cols ? buildLevelCanvas(coverage.value, minSpl.value) : null,
 );
+const pressureImage = computed(() =>
+  showModes.value && pressure.value?.pressure?.length ? buildPressureCanvas(pressure.value) : null,
+);
 async function saveAcoustic(key, value) {
   const previous = venue.value?.[key];
   venue.value = { ...venue.value, [key]: value };
   try {
     const { data } = await api.patch(`/venues/${venueId.value}`, { [key]: value });
     venue.value = { ...venue.value, [key]: data[key] };
-    // the map is computed from the stored values, which the PATCH just changed
-    await loadCoverage();
+    // both maps are computed from the stored values; the mode grid is sampled at ear height too
+    await Promise.all([loadCoverage(), loadPressure()]);
   } catch (err) {
     venue.value = { ...venue.value, [key]: previous };
     $q.notify({ type: 'negative', message: apiErrorText(err) });
@@ -1319,6 +1350,42 @@ async function loadCoverage() {
     $q.notify({ type: 'warning', message: `${t('workspace.coverageFailed')}: ${apiErrorText(err)}` });
   }
 }
+async function loadPressure() {
+  // Modes need a venue size and a ceiling; without them there is nothing to paint (no 422 spam).
+  if (!showModes.value || !frame.value?.hasVenue || !(Number(venue.value?.ceiling_height_cm) > 0)) {
+    pressure.value = null;
+    activeMode.value = '';
+    return;
+  }
+  try {
+    let mode = pressureMode.value;
+    if (!mode) {
+      const modes = (await api.get(`/venues/${venueId.value}/room-modes`, { params: { max_hz: 200 } })).data;
+      mode = (modes.modes || [])[0]?.index?.join(',') || '';
+    }
+    activeMode.value = mode;
+    if (!mode) {
+      pressure.value = null;
+      return;
+    }
+    pressure.value = (
+      await api.get(`/venues/${venueId.value}/room-modes/pressure`, {
+        params: { mode, cell_cm: 50, ear_cm: earCm.value },
+      })
+    ).data;
+  } catch (err) {
+    pressure.value = null;
+    $q.notify({ type: 'warning', message: `${t('workspace.modesFailed')}: ${apiErrorText(err)}` });
+  }
+}
+
+function selectMode(mode) {
+  pressureMode.value = mode;
+  showModes.value = true;
+}
+
+watch([showModes, pressureMode], loadPressure);
+
 // What the level map depends on besides the two settings: where the speakers stand and aim (our
 // edits and a co-editor's both arrive through the graph store) and the room's size, stage and
 // audience area. Debounced so dragging a speaker is one request, not one per move.
@@ -1344,7 +1411,11 @@ watch(
   ],
   () => {
     clearTimeout(coverageTimer);
-    coverageTimer = setTimeout(loadCoverage, 400);
+    // a co-editor's ceiling or listening-height change moves the nodal planes too
+    coverageTimer = setTimeout(() => {
+      loadCoverage();
+      loadPressure();
+    }, 400);
   },
 );
 // the sub coupling in the dialog follows where the subs stand
@@ -1389,6 +1460,8 @@ async function load() {
   // Open the venue realtime room so NetBox IP-assignment / conflict events update the
   // selected device live, matching the job workspace's behaviour.
   venueSocket.connect();
+  // @saved (a ceiling just set) and a fresh load both need the mode overlay recomputed.
+  await loadPressure();
 }
 
 // An outlet dragged on the map is saved on the venue (stage-relative cm, like the job workspace).

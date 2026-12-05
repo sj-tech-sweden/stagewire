@@ -4,7 +4,7 @@ import { i18n } from '@/i18n';
 import { apiErrorText } from '@/utils/errors';
 import { api } from '@/boot/api';
 import { frameFromJob } from '@/utils/plotFrame';
-import { buildLevelCanvas } from '@/utils/acoustics';
+import { buildLevelCanvas, buildPressureCanvas } from '@/utils/acoustics';
 import { cameraShapes, projectorShapes } from '@/utils/plotViews';
 import { emptyCablePlan } from '@/utils/cables';
 
@@ -29,10 +29,18 @@ export function usePlotFrame(jobId) {
   const outlets = ref([]);
   const groups = ref([]);
   const coverage = ref(null);
+  const pressure = ref(null);
+  // The standing-wave overlay shows one mode's pressure pattern. `pressureMode` is the user's
+  // pick (persisted, so a reload keeps it); `activeMode` is what is actually painted, which is the
+  // lowest mode when nothing was picked. Keeping them separate avoids a watcher loop: writing the
+  // auto-picked mode back into pressureMode would retrigger the load.
+  const pressureMode = ref(saved('sw_ws_pressure_mode', ''));
+  const activeMode = ref('');
   const show = {
     outlets: ref(saved('sw_ws_outlets', true)),
     audience: ref(saved('sw_ws_audience', true)),
     coverage: ref(saved('sw_ws_coverage', false)),
+    modes: ref(saved('sw_ws_modes', false)),
     camera: ref(saved('sw_ws_camera', false)),
     projector: ref(saved('sw_ws_projector', false)),
     cables: ref(saved('sw_ws_cables', false)),
@@ -46,8 +54,9 @@ export function usePlotFrame(jobId) {
     try {
       const { data } = await api.patch(`/jobs/${jobId}`, { [key]: value });
       job.value = { ...job.value, [key]: data[key] };
-      // only now: the level map is computed from the stored values, which the PATCH just changed
-      await loadCoverage();
+      // only now: both maps are computed from the stored values the PATCH just changed. The mode
+      // pressure grid is sampled at ear height, so a new listening height changes it too.
+      await Promise.all([loadCoverage(), loadPressure()]);
     } catch (err) {
       job.value = { ...job.value, [key]: previous };
       Notify.create({ type: 'negative', message: apiErrorText(err) });
@@ -95,6 +104,11 @@ export function usePlotFrame(jobId) {
   const coverageImage = computed(() =>
     show.coverage.value && coverage.value?.cols ? buildLevelCanvas(coverage.value, minSpl.value) : null,
   );
+  const pressureImage = computed(() =>
+    show.modes.value && pressure.value?.pressure?.length
+      ? buildPressureCanvas(pressure.value)
+      : null,
+  );
 
   async function loadCoverage() {
     if (!(show.coverage.value || needCoverage.value) || !frame.value.hasVenue) {
@@ -111,6 +125,51 @@ export function usePlotFrame(jobId) {
     }
   }
 
+  // The mode pressure map is computed on the server over the same venue frame as the level map,
+  // so it can be stretched over the plan. Modes need both a venue size and a ceiling height;
+  // without them the layer simply has nothing to draw (no 422 warning on every load).
+  async function loadPressure() {
+    if (!show.modes.value || !frame.value.hasVenue || !(Number(job.value?.venue_ceiling_height_cm) > 0)) {
+      pressure.value = null;
+      activeMode.value = '';
+      return;
+    }
+    try {
+      let mode = pressureMode.value;
+      if (!mode) {
+        const modes = (await api.get(`/jobs/${jobId}/room-modes`, { params: { max_hz: 200 } })).data;
+        mode = (modes.modes || [])[0]?.index?.join(',') || '';
+      }
+      activeMode.value = mode;
+      if (!mode) {
+        pressure.value = null;
+        return;
+      }
+      // cell_cm 50 matches the level map; both grids then share one coordinate system.
+      pressure.value = (
+        await api.get(`/jobs/${jobId}/room-modes/pressure`, { params: { mode, cell_cm: 50, ear_cm: earCm.value } })
+      ).data;
+    } catch (err) {
+      pressure.value = null;
+      Notify.create({ type: 'warning', message: `${t('workspace.modesFailed')}: ${apiErrorText(err)}` });
+    }
+  }
+
+  // Picking a mode in the acoustics dialog also switches the plan overlay on; the picker itself
+  // only changes pressureMode, so the watcher below issues exactly one request.
+  function selectMode(mode) {
+    pressureMode.value = mode;
+    show.modes.value = true;
+  }
+
+  watch(pressureMode, (value) => {
+    try {
+      localStorage.setItem('sw_ws_pressure_mode', JSON.stringify(value));
+    } catch {
+      // storage can be blocked; the pick still works for this visit
+    }
+  });
+
   async function load() {
     try {
       const [jobRes, outletRes] = await Promise.all([
@@ -123,7 +182,7 @@ export function usePlotFrame(jobId) {
     } catch (err) {
       Notify.create({ type: 'negative', message: `${t('workspace.frameFailed')}: ${apiErrorText(err)}` });
     }
-    await Promise.all([loadCoverage(), loadCameraSpecs()]);
+    await Promise.all([loadCoverage(), loadCameraSpecs(), loadPressure()]);
   }
 
   // Camera specs (sensor, focal range) are looked up per plot element on the server.
@@ -164,6 +223,7 @@ export function usePlotFrame(jobId) {
   });
   watch([show.coverage, needCoverage], loadCoverage);
   watch(show.camera, loadCameraSpecs);
+  watch([show.modes, pressureMode], loadPressure);
   return {
     job,
     frame,
@@ -171,6 +231,11 @@ export function usePlotFrame(jobId) {
     groups,
     coverage,
     coverageImage,
+    pressure,
+    pressureImage,
+    pressureMode,
+    activeMode,
+    selectMode,
     earCm,
     minSpl,
     needCoverage,
@@ -180,6 +245,7 @@ export function usePlotFrame(jobId) {
     savePlan,
     load,
     loadCoverage,
+    loadPressure,
     loadCameraSpecs,
     viewShapes,
   };

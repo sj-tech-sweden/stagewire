@@ -277,12 +277,26 @@ async def node_of(
     job_id: uuid.UUID | None = None,
     venue_id: uuid.UUID | None = None,
 ) -> GraphDevice | None:
+    # Legacy devices are identified by their `device:<id>` ref. A device imported from the Stockwire
+    # catalog has no such ref, so its public id is its own graph node id; match that too, or a plot
+    # link to it would be rejected as dangling. The bare node-id match must stay limited to real
+    # gear: it is also used by the legacy device routes, where letting a channel, power node or
+    # plot element through would let those routes PATCH/DELETE the wrong kind of node.
     query = select(GraphDevice).where(GraphDevice.legacy_ref == f"{REF}{device_id}")
     if job_id is not None:
         query = query.where(GraphDevice.job_id == job_id)
     if venue_id is not None:
         query = query.where(GraphDevice.venue_id == venue_id)
-    return (await db.scalars(query)).first()
+    legacy = (await db.scalars(query)).first()
+    if legacy is not None:
+        return legacy
+    by_id = select(GraphDevice).where(GraphDevice.id == device_id)
+    if job_id is not None:
+        by_id = by_id.where(GraphDevice.job_id == job_id)
+    if venue_id is not None:
+        by_id = by_id.where(GraphDevice.venue_id == venue_id)
+    candidate = (await db.scalars(by_id)).first()
+    return candidate if candidate is not None and is_physical_gear(candidate) else None
 
 
 async def get_device(

@@ -20,6 +20,7 @@
           dense
           icon="close"
           :aria-label="t('app.actions.close')"
+          data-testid="acoustics-close"
         />
       </q-card-section>
 
@@ -286,7 +287,7 @@ const props = defineProps({
   // changes to the plot (a sub moved) reload the sub coupling
   plotKey: { type: String, default: '' },
 });
-const emit = defineEmits(['update:modelValue', 'update:earCm', 'update:minSpl', 'saved']);
+const emit = defineEmits(['update:modelValue', 'update:earCm', 'update:minSpl', 'saved', 'select-mode']);
 
 const $q = useQuasar();
 const { t } = useI18n();
@@ -323,6 +324,9 @@ async function drawPressure() {
 function selectMode(mode) {
   selected.value = mode.index.join(',');
   drawPressure();
+  // The same pattern is also offered as an overlay on the venue plan, where the stage and the
+  // audience polygon make the nodal planes readable.
+  emit('select-mode', selected.value);
 }
 
 async function saveCeiling() {

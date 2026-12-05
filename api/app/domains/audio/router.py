@@ -839,8 +839,19 @@ async def _speaker_spec_map(db: AsyncSession, job_id: UUID, elements) -> dict[st
         for pt in out.points
         if pt.device_id
     }
-    devices = await service.list_devices(db, job_id)
-    device_product = {str(d.id): d.stockwire_product_id for d in devices if d.stockwire_product_id}
+    # Key by the public id as well as the node id: a device imported from the Stockwire catalog has
+    # no `device:` legacy ref, so it is absent from service.list_devices() and its public id is its
+    # own node id. Both kinds can be linked to a speaker element, and both carry a product id.
+    device_product: dict[str, str] = {}
+    product_rows = await db.scalars(
+        select(GraphDevice).where(
+            GraphDevice.job_id == job_id, GraphDevice.stockwire_product_id.is_not(None)
+        )
+    )
+    for node in product_rows.all():
+        pid = str(node.stockwire_product_id)
+        device_product[str(audio_native.public_id(node))] = pid
+        device_product[str(node.id)] = pid
     rows = [
         {
             **schemas.StagePlotElementRead.model_validate(e).model_dump(mode="json"),

@@ -77,6 +77,12 @@ async def resolve_speaker_specs(
         point_id = el.get("linked_output_point_id")
         device_id = point_device.get(point_id) if point_id else None
         product_id = device_product.get(device_id) if device_id else None
+        # A speaker converted from a Stockwire catalog device is linked straight to its device
+        # (no output point in between), so follow that link too. The output point stays the more
+        # specific source when both exist: it names the amp/output actually driving the cabinet.
+        linked_device_id = el.get("linked_device_id") or el.get("graph_device_id")
+        if not product_id and linked_device_id:
+            product_id = device_product.get(str(linked_device_id))
         if product_id:
             product = await product_for(product_id)
         from_product = product_speaker_specs(product)

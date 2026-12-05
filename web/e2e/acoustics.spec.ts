@@ -211,4 +211,53 @@ test('a venue base rig has the speaker level layer and saves its target level on
   await expect
     .poll(async () => (await (await request.get(`${API_BASE}/api/v1/venues/${venue.id}`, { headers })).json()).target_spl_db)
     .toBe(110);
+
+  // a picked mode is also painted on the venue plan, not only inside the dialog
+  await page.getByTestId('mode-1-0-0').click();
+  await page.getByTestId('acoustics-close').click();
+  await expect(page.getByTestId('acoustics-dialog')).toBeHidden();
+  await expect(page.getByTestId('mode-stats')).toContainText(/1, 0, 0/);
+  await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-has-modes', 'true');
+});
+
+test('hovering the level map reads the level at that point', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const { jobId } = await seed(page, request);
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('layer-coverage').click();
+  await expect(page.getByTestId('coverage-stats')).toContainText(/dB/);
+  await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-has-coverage', 'true');
+
+  const box = await page.getByTestId('workspace-canvas').boundingBox();
+  await page.mouse.move(box!.x + 260, box!.y + 220);
+  await expect(page.getByTestId('coverage-probe')).toContainText(/dB SPL/);
+  // moving to another cell changes the readout rather than leaving a stale value
+  const before = await page.getByTestId('coverage-probe').innerText();
+  await page.mouse.move(box!.x + 420, box!.y + 300);
+  await expect(page.getByTestId('coverage-probe')).not.toHaveText(before);
+});
+
+test('picking a room mode paints its pressure pattern over the venue plan', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const { jobId } = await seed(page, request);
+  await page.goto(`/jobs/${jobId}/workspace`);
+
+  await page.getByTestId('open-acoustics').click();
+  await page.getByTestId('acoustics-ceiling').fill('300');
+  await page.getByTestId('acoustics-ceiling-save').click();
+  await expect(page.getByTestId('mode-1-0-0')).toBeVisible();
+  await page.getByTestId('mode-1-0-0').click();
+
+  // the same pattern is now an overlay on the plan, not just the small canvas in the dialog
+  await page.getByTestId('acoustics-close').click();
+  await expect(page.getByTestId('acoustics-dialog')).toBeHidden();
+  await expect(page.getByTestId('mode-stats')).toContainText(/1, 0, 0/);
+  await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-has-modes', 'true');
+
+  const box = await page.getByTestId('workspace-canvas').boundingBox();
+  await page.mouse.move(box!.x + 260, box!.y + 220);
+  await expect(page.getByTestId('coverage-probe')).toContainText(/Mode pressure/);
 });
