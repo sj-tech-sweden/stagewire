@@ -8,6 +8,17 @@
       @resolve="resolveConflict"
       @discard="graph.clearConflict()"
     />
+    <AcousticsDialog
+      v-model="acousticsOpen"
+      v-model:ear-cm="earCm"
+      v-model:min-spl="minSpl"
+      scope="venues"
+      :scope-id="venueId"
+      :ceiling-cm="Number(venue?.ceiling_height_cm) || 0"
+      :coverage="coverage"
+      :plot-key="acousticsPlotKey"
+      @saved="load()"
+    />
     <div class="row items-center q-col-gutter-sm q-mb-md">
       <q-btn
         flat
@@ -299,6 +310,31 @@
           <q-btn
             dense
             no-caps
+            icon="surround_sound"
+            :color="showCoverage ? 'primary' : undefined"
+            :label="t('workspace.layerSpeakerCoverage')"
+            data-testid="layer-coverage"
+            @click="showCoverage = !showCoverage"
+          />
+          <q-chip
+            v-if="showCoverage && coverage?.speaker_count"
+            dense
+            square
+            data-testid="coverage-stats"
+          >
+            {{ t('acoustics.chip', { avg: coverage.avg_db, pct: coverage.covered_pct, target: minSpl }) }}
+          </q-chip>
+          <q-btn
+            dense
+            no-caps
+            icon="tune"
+            :label="t('acoustics.open')"
+            data-testid="open-acoustics"
+            @click="acousticsOpen = true"
+          />
+          <q-btn
+            dense
+            no-caps
             icon="cable"
             :color="showCables ? 'primary' : undefined"
             :label="t('workspace.layerCables')"
@@ -397,6 +433,7 @@
           :connect-mode="connectMode"
           :show-outlets="showOutlets"
           :show-audience="showAudience"
+          :coverage-image="coverageImage"
           :cables="showCables ? cableRows : []"
           :cableways="cablePlan.cableways"
           :draw-points="drawPoints"
@@ -808,7 +845,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
@@ -820,6 +857,7 @@ import { applyOutletEvent, frameFromVenue, stageCentre } from '@/utils/plotFrame
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '@/utils/plotObjects';
 import { buildCableRowsFromGraph } from '@/utils/graphLegacy';
 import { emptyCablePlan } from '@/utils/cables';
+import { buildLevelCanvas } from '@/utils/acoustics';
 import { useGraphStore } from '@/stores/graph';
 import { useHistoryStore } from '@/stores/history';
 import { useNetboxStore } from '@/stores/netbox';
@@ -827,6 +865,7 @@ import { useVenueSocket } from '@/composables/useVenueSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import CalcInput from '@/components/CalcInput.vue';
+import AcousticsDialog from '@/components/AcousticsDialog.vue';
 import ConflictDialog from '@/components/ConflictDialog.vue';
 import OutletInspector from '@/components/OutletInspector.vue';
 import { isRevisionConflict } from '@/utils/graph';
@@ -1235,6 +1274,86 @@ const saveCableSettings = (patch) => {
 };
 
 const frame = computed(() => (venue.value ? frameFromVenue(venue.value) : null));
+
+// --- Speaker level map & room modes ------------------------------------------------------------
+// The same layer and dialog as a job's workspace, computed on the server from the base rig's
+// speakers (api audio/acoustics.py). The listening height and target level are the venue's own
+// settings (PATCH /venues), so the venue PDF, the jobs that copy them and co-editors agree.
+const showCoverage = ref(false);
+const coverage = ref(null);
+const acousticsOpen = ref(false);
+const earCm = computed({
+  get: () => venue.value?.listening_height_cm ?? 170,
+  set: (value) => saveAcoustic('listening_height_cm', value),
+});
+const minSpl = computed({
+  get: () => venue.value?.target_spl_db ?? 95,
+  set: (value) => saveAcoustic('target_spl_db', value),
+});
+const coverageImage = computed(() =>
+  showCoverage.value && coverage.value?.cols ? buildLevelCanvas(coverage.value, minSpl.value) : null,
+);
+async function saveAcoustic(key, value) {
+  const previous = venue.value?.[key];
+  venue.value = { ...venue.value, [key]: value };
+  try {
+    const { data } = await api.patch(`/venues/${venueId.value}`, { [key]: value });
+    venue.value = { ...venue.value, [key]: data[key] };
+    // the map is computed from the stored values, which the PATCH just changed
+    await loadCoverage();
+  } catch (err) {
+    venue.value = { ...venue.value, [key]: previous };
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+// Only requested while the layer is on or the dialog is open, and once the venue has a size.
+async function loadCoverage() {
+  if (!(showCoverage.value || acousticsOpen.value) || !frame.value?.hasVenue) {
+    coverage.value = null;
+    return;
+  }
+  try {
+    // no ear / target params: the server uses the venue's stored ones
+    coverage.value = (await api.get(`/venues/${venueId.value}/coverage-level`, { params: { cell_cm: 50 } })).data;
+  } catch (err) {
+    $q.notify({ type: 'warning', message: `${t('workspace.coverageFailed')}: ${apiErrorText(err)}` });
+  }
+}
+// What the level map depends on besides the two settings: where the speakers stand and aim (our
+// edits and a co-editor's both arrive through the graph store) and the room's size, stage and
+// audience area. Debounced so dragging a speaker is one request, not one per move.
+let coverageTimer = null;
+watch(
+  () => [
+    showCoverage.value,
+    acousticsOpen.value,
+    JSON.stringify([
+      venue.value?.venue_width_cm,
+      venue.value?.venue_height_cm,
+      venue.value?.stage_x_cm,
+      venue.value?.stage_y_cm,
+      venue.value?.ceiling_height_cm,
+      venue.value?.audience_polygon,
+      venue.value?.target_spl_db,
+      venue.value?.listening_height_cm,
+    ]),
+    graph.devices
+      .filter((d) => d.canvas_x_cm != null)
+      .map((d) => [d.id, d.canvas_x_cm, d.canvas_y_cm, d.canvas_rotation, d.revision].join(':'))
+      .join('|'),
+  ],
+  () => {
+    clearTimeout(coverageTimer);
+    coverageTimer = setTimeout(loadCoverage, 400);
+  },
+);
+// the sub coupling in the dialog follows where the subs stand
+const acousticsPlotKey = computed(() =>
+  graph.devices
+    .filter((d) => d.attributes?.element_type === 'speaker_sub')
+    .map((d) => [d.id, d.canvas_x_cm, d.canvas_y_cm, d.attributes?.mount_height_cm].join(':'))
+    .join('|'),
+);
 
 const gearGroups = ['audio', 'video', 'lighting'];
 

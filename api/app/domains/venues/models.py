@@ -37,6 +37,14 @@ class Venue(Base):
     # area) and the stairs' footprints (floor they take) separately.
     stage_deck_height_cm: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     stage_stairs: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    # Floor-to-ceiling height of the room. 0 = not filled in. The room-modes calculation and the
+    # 3D speaker coverage both need it; jobs get a snapshot (ProductionJob.venue_ceiling_height_cm).
+    ceiling_height_cm: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    # Inputs of the speaker level map (audio/acoustics.py): the level every seat should reach and
+    # the height of the listener's ears. Stored here (not per browser) so the PDF report and
+    # co-editors use the same ones; a job copies its venue's when the venue is assigned.
+    target_spl_db: Mapped[float] = mapped_column(Float, default=95.0, nullable=False)
+    listening_height_cm: Mapped[float] = mapped_column(Float, default=170.0, nullable=False)
     # Cable raceways and routing settings for the venue's Standard Base Rig, stored the same way as
     # a job's cable_plan (a `cableways` array plus routing `settings`). Jobs clone the venue's
     # cableways as a starting point and add their own runs on top, so the venue defines the fixed

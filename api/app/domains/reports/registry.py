@@ -118,6 +118,36 @@ async def _camera_specs(db: AsyncSession, devices: list, plot_elements) -> dict[
     return await resolve_camera_specs(elements, devices, fetch)
 
 
+REPORT_LEVEL_CELLS_PER_AXIS = 60
+
+
+async def _speaker_levels(db: AsyncSession, context: JobOrVenue, subject) -> dict | None:
+    """The speaker level map for the stage plot's coverage layer, or None without speakers or a
+    venue size. Same model as the workspace's layer (``audio/acoustics.py``) and the same stored
+    target level and listening height (set on the job, or on the venue for a base rig), on a
+    coarse grid (a PDF does not need more)."""
+    from app.domains.audio import acoustics_service
+    from app.domains.audio.router import job_emitters
+
+    if context.is_job:
+        scope = acoustics_service.job_scope(subject)
+        emitters = await job_emitters(db, subject)
+    else:
+        # ``subject`` of a venue is a job-shaped stand-in without the venue's own columns
+        # (ceiling, target level, listening height), so the scope reads the real venue row
+        from app.domains.venues import service as venue_service
+
+        venue = await venue_service.get_venue(db, context.id)
+        if venue is None:
+            return None
+        scope = acoustics_service.venue_scope(venue)
+        emitters = await acoustics_service.venue_emitters(db, context.id, scope)
+    if not (scope.width_cm > 0 and scope.height_cm > 0) or not emitters:
+        return None
+    cell = max(100.0, max(scope.width_cm, scope.height_cm) / REPORT_LEVEL_CELLS_PER_AXIS)
+    return await acoustics_service.level_response(scope, emitters, cell)
+
+
 async def _stage_plot_context(db: AsyncSession, context: JobOrVenue | UUID) -> dict:
     context = _as_context(context)
     # backfill is a job-only mirror/publish step; a venue rig is authored directly, so its
@@ -157,6 +187,7 @@ async def _stage_plot_context(db: AsyncSession, context: JobOrVenue | UUID) -> d
         "audience": audience,
         # Camera coverage needs Stockwire enrichment; venues have no Stockwire job, so skip it.
         "cameras": await _camera_specs(db, devices, plot_elements) if context.is_job else {},
+        "speaker_levels": await _speaker_levels(db, context, job),
         "devices_by_id": {str(device.id): device for device in devices},
     }
 

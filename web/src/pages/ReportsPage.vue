@@ -237,6 +237,7 @@
                     :stage-plot-cables="stagePlotCables"
                     :stage-plot-devices="stagePlotDevices"
                     :stage-plot-cameras="stagePlotCameras"
+                    :stage-plot-levels="stagePlotLevels"
                     :stage-plot-options="draft.stage_plot_options"
                     :stage-width="previewJob?.stage_width_cm || 0"
                     :stage-height="previewJob?.stage_height_cm || 0"
@@ -644,6 +645,7 @@ const stagePlotElements = ref([])
 const stagePlotCables = ref([])
 const stagePlotDevices = ref([])
 const stagePlotCameras = ref({})
+const stagePlotLevels = ref(null)
 const previewPatchpointSheets = ref([])
 const previewPatchpointId = ref(null)
 const loadingPreviewPatchpoints = ref(false)
@@ -1115,6 +1117,7 @@ watch(previewJobId, async (jobId) => {
     stagePlotCables.value = []
     stagePlotDevices.value = []
     stagePlotCameras.value = {}
+    stagePlotLevels.value = null
     return
   }
   loadingPreviewPatchpoints.value = true
@@ -1128,6 +1131,7 @@ watch(previewJobId, async (jobId) => {
     stagePlotCables.value = plotData.cables
     stagePlotDevices.value = plotData.devices
     stagePlotCameras.value = plotData.cameras
+    stagePlotLevels.value = plotData.levels
     previewPatchpointSheets.value = patchpointSheets
     previewPatchpointId.value = patchpointSheets[0]?.device_id || null
   } catch (error) {

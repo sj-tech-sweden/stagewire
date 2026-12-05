@@ -16,6 +16,16 @@ def test_product_specs_map_known_fields_only():
     assert product_speaker_specs({"specs": {"throw_m": None}}) == {}
 
 
+def test_product_specs_carry_the_acoustic_fields():
+    # vertical dispersion, sensitivity and rated power feed the level map (audio/acoustics.py)
+    got = product_speaker_specs(
+        {"specs": {"dispersion_v_deg": "40", "spk_sensitivity_db": 99.5, "spk_power_w": 800}}
+    )
+    assert got == {"coverage_angle_v": 40.0, "sensitivity_db": 99.5, "rated_power_w": 800.0}
+    # mount height and tilt belong to a placement, never to a product
+    assert "mount_height_cm" not in product_speaker_specs({"specs": {"mount_height_cm": 300}})
+
+
 async def _speaker_job(client, headers):
     job_id = (
         await client.post(
@@ -98,6 +108,9 @@ async def test_speaker_takes_specs_from_the_amps_stockwire_product(auth_headers,
             "product_name": None,
             "coverage_angle_h": 40.0,
             "coverage_distance_m": 12.0,
+            "coverage_angle_v": 0.0,
+            "sensitivity_db": 0.0,
+            "rated_power_w": 0.0,
         }
         with_product = (
             await client.get(f"{BASE}/jobs/{job_id}/coverage?cell_cm=50", headers=auth_headers)

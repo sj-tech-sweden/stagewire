@@ -42,6 +42,12 @@ ELEMENT_FIELDS = (
     "image_url",
     "coverage_angle_h",
     "coverage_distance_m",
+    # acoustic model (audio/acoustics.py); 0 = not filled in, a documented default is assumed
+    "mount_height_cm",
+    "tilt_deg",
+    "coverage_angle_v",
+    "sensitivity_db",
+    "rated_power_w",
     "focal_mm",
     "power_connector",
 )
@@ -63,6 +69,11 @@ DEFAULTS = {
     "image_url": "",
     "coverage_angle_h": 0.0,
     "coverage_distance_m": 0.0,
+    "mount_height_cm": 0.0,
+    "tilt_deg": 0.0,
+    "coverage_angle_v": 0.0,
+    "sensitivity_db": 0.0,
+    "rated_power_w": 0.0,
     "power_connector": "",
 }
 CANVAS = {"position_x": "canvas_x_cm", "position_y": "canvas_y_cm", "rotation": "canvas_rotation"}

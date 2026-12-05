@@ -204,28 +204,6 @@ export const stageCentre = (frame, boxCm = 96) => ({
   y: Math.round(frame.stageH / 2 - boxCm / 2),
 });
 
-// The coverage endpoint answers with a grid of '1'/'0' cells; this paints it as a translucent
-// canvas that is then stretched over the whole venue (green = covered, red = not covered).
-export function buildCoverageCanvas(data) {
-  const canvas = document.createElement('canvas');
-  canvas.width = data.cols;
-  canvas.height = data.rows;
-  const ctx = canvas.getContext('2d');
-  const pixels = ctx.createImageData(data.cols, data.rows);
-  data.grid.forEach((line, r) => {
-    for (let c = 0; c < data.cols; c += 1) {
-      const covered = line[c] === '1';
-      const i = (r * data.cols + c) * 4;
-      pixels.data[i] = covered ? 53 : 229;
-      pixels.data[i + 1] = covered ? 168 : 57;
-      pixels.data[i + 2] = covered ? 83 : 53;
-      pixels.data[i + 3] = covered ? 90 : 70;
-    }
-  });
-  ctx.putImageData(pixels, 0, 0);
-  return canvas;
-}
-
 // Apply a realtime `outlet.upsert` / `outlet.delete` event (api venues/router.py) to a list of venue
 // outlets. Pure, and idempotent, because the client that made the change also receives its own
 // event. `placedOnly` keeps only outlets that have a map position (what the canvas draws); the

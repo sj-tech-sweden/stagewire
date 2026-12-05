@@ -155,6 +155,24 @@
               @change="(v) => save({ attributes: { coverage_distance_m: Number(v) || 0 } })"
             />
           </div>
+          <!-- Inputs of the level map (api audio/acoustics.py); empty means a documented default
+               is assumed and the result is flagged as such. Heights are above the floor. -->
+          <div class="row q-col-gutter-sm q-mt-xs">
+            <q-input
+              v-for="field in acousticFields"
+              :key="field.key"
+              :model-value="device.attributes?.[field.key] ?? 0"
+              class="col-6"
+              dense
+              outlined
+              type="number"
+              :label="t(field.label)"
+              :min="field.min"
+              :max="field.max"
+              :data-testid="field.testid"
+              @change="(v) => save({ attributes: { [field.key]: clampField(field, v) } })"
+            />
+          </div>
           <q-select
             :model-value="elementLinks.linked_output_point_id"
             dense
@@ -898,6 +916,16 @@ const gearOptions = computed(() =>
 // Elements that can draw power (an active speaker, a screen, a rack ...) take their power inlet
 // from the device they are linked to; people, tables and risers do not.
 const isSpeaker = computed(() => isSpeakerType(props.device?.attributes?.element_type));
+const acousticFields = [
+  { key: 'mount_height_cm', label: 'stagePlot.mountHeight', testid: 'speaker-mount-height', min: 0, max: 100000 },
+  { key: 'tilt_deg', label: 'stagePlot.tilt', testid: 'speaker-tilt', min: -90, max: 90 },
+  { key: 'coverage_angle_v', label: 'stagePlot.coverageAngleV', testid: 'speaker-angle-v', min: 0, max: 360 },
+  { key: 'sensitivity_db', label: 'stagePlot.sensitivity', testid: 'speaker-sensitivity', min: 0, max: 140 },
+  { key: 'rated_power_w', label: 'stagePlot.ratedPower', testid: 'speaker-power', min: 0, max: 1000000 },
+];
+// The inspector writes graph attributes directly, so the limits the plot-element API enforces on
+// writes are applied here: a typed 120 degree downtilt becomes 90 instead of an invalid value.
+const clampField = (field, raw) => Math.min(field.max, Math.max(field.min, Number(raw) || 0));
 const isCameraOrProjector = computed(() =>
   ['camera', 'projector'].includes(props.device?.attributes?.element_type),
 );
