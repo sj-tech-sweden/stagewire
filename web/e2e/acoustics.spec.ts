@@ -16,7 +16,7 @@ async function post(request: APIRequestContext, headers: Record<string, string>,
   return res.json();
 }
 
-async function seed(page: Page, request: APIRequestContext) {
+async function seed(page: Page, request: APIRequestContext, mainRotation = 180) {
   await login(page);
   const headers = await authedHeaders(page);
   const job = await post(request, headers, '/jobs', {
@@ -26,12 +26,14 @@ async function seed(page: Page, request: APIRequestContext) {
     stage_width_cm: 600,
     stage_height_cm: 300,
   });
-  // a main facing down the venue (rotation 180) and a sub in the corner
+  // a main facing down the venue (rotation 180 unless a test needs it unrotated) and a sub in the corner
   await post(request, headers, `/jobs/${job.id}/plot-elements`, {
     element_type: 'speaker_main',
     position_x: 200,
     position_y: 0,
-    rotation: 180,
+    width_cm: 60,
+    height_cm: 60,
+    rotation: mainRotation,
     coverage_angle_h: 90,
     sensitivity_db: 98,
     rated_power_w: 400,
@@ -91,11 +93,28 @@ test('the speaker coverage layer shows the level summary and the acoustics dialo
 
 test('the acoustic inputs of a speaker can be typed in its inspector and are saved', async ({ page, request }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
-  const { jobId, headers } = await seed(page, request);
+  // unrotated: the canvas turns an element about its top-left corner, so its box is where the click goes
+  const { jobId, headers } = await seed(page, request, 0);
   await page.goto(`/jobs/${jobId}/workspace`);
-  await page.getByTestId('mode-toggle').getByText(/^(all gear|all utrustning)$/i).click();
-  const row = page.getByTestId('workspace-table').locator('tbody tr').filter({ hasText: /speaker/i }).first();
-  await row.locator('td').nth(1).click();
+  // Speakers are plot elements, which the gear table leaves out: select the main speaker on the
+  // canvas. It is 60 x 60 cm with its top-left at (200, 0), so (230, 30) is its middle.
+  const canvas = page.getByTestId('workspace-canvas');
+  await expect(canvas).toHaveAttribute('data-canvas-devices', '2');
+  await page.getByTestId('canvas-fit').click();
+  await canvas.scrollIntoViewIfNeeded();
+  let area = (await canvas.boundingBox())!;
+  let zoom = Number(await canvas.getAttribute('data-zoom'));
+  // the fit settles over a few frames: read the geometry again until it stops moving
+  await expect
+    .poll(async () => {
+      const next = { box: (await canvas.boundingBox())!, zoom: Number(await canvas.getAttribute('data-zoom')) };
+      const settled = next.zoom === zoom && next.box.x === area.x && next.box.y === area.y;
+      area = next.box;
+      zoom = next.zoom;
+      return settled;
+    })
+    .toBe(true);
+  await page.mouse.click(area.x + 230 * zoom, area.y + 30 * zoom);
 
   await page.getByTestId('speaker-tilt').fill('12');
   await page.getByTestId('speaker-tilt').press('Enter');
