@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.16.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.15.0...stagewire-v1.16.0) (2026-12-05)
+
+
+### Features
+
+* **audio:** 3D speaker level map and room modes for jobs and venue base rigs ([#239](https://github.com/sj-tech-sweden/stagewire/issues/239)) ([4c13588](https://github.com/sj-tech-sweden/stagewire/commit/4c13588ba363a4249f5ea01be2b6195145f131bf))
+* **micplan:** Plan/Show split with collapsible sections ([eec6dc4](https://github.com/sj-tech-sweden/stagewire/commit/eec6dc460f4acf24144fc54534496c388fcdbe6d))
+
+
+### Bug Fixes
+
+* **micplan:** re-read full plan when the utility select opens ([0618ad3](https://github.com/sj-tech-sweden/stagewire/commit/0618ad3e7b5cb5136d3259a0dc2bd402f956e544))
+
 ## [1.15.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.14.0...stagewire-v1.15.0) (2026-12-04)
 
 
