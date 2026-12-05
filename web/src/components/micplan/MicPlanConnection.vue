@@ -79,7 +79,7 @@
             clearable
             :label="t('micplan.utility')"
             data-testid="micplan-utility"
-            @popup-show="ctx.actions.refreshRundowns()"
+            @popup-show="ctx.actions.refresh()"
           />
         </div>
         <div class="col-12 col-sm-6">

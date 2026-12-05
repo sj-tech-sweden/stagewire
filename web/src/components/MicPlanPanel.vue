@@ -636,6 +636,7 @@ provide('micplan', {
   actions: {
     saveConfig,
     fetchRundown,
+    refresh,
     refreshRundowns,
     saveLiveNames,
     setApplicable,
