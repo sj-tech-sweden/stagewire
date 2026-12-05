@@ -3,33 +3,51 @@
     class="person-presets"
     :data-testid="`presets-person-${person.key}`"
   >
-    <div class="text-caption ellipsis">
+    <!-- Clickable header: the status stays visible at a glance, the chevron folds the action row.
+         Collapsing is pure UI state (per card) so it survives a plan reload and neither mode treats
+         it differently. -->
+    <div
+      class="row items-center no-wrap q-gutter-xs cursor-pointer"
+      :data-testid="`presets-person-header-${person.key}`"
+      @click="collapsed = !collapsed"
+    >
       <q-icon
-        name="tune"
-        size="12px"
+        :name="collapsed ? 'chevron_right' : 'expand_more'"
+        size="14px"
+        class="cursor-pointer"
+        :aria-label="collapsed ? t('presets.expand') : t('presets.collapse')"
       />
-      <template v-if="entry">
-        {{ t('presets.capturedFrom', { source: entry.source, when: when(entry.captured_at) }) }}
-        <q-badge
-          v-if="entry.stale"
-          color="warning"
-          text-color="dark"
-          :label="t('presets.outOfDate')"
+      <div class="text-caption ellipsis col">
+        <q-icon
+          name="tune"
+          size="12px"
         />
-        <q-badge
-          v-if="entry.learned_at"
-          color="primary"
-          :label="t('presets.learnedInShow')"
-          :data-testid="`presets-learned-${person.key}`"
-        >
-          <q-tooltip>{{ when(entry.learned_at) }}</q-tooltip>
-        </q-badge>
-      </template>
-      <template v-else>
-        {{ t('presets.none') }}
-      </template>
+        <template v-if="entry">
+          {{ t('presets.capturedFrom', { source: entry.source, when: when(entry.captured_at) }) }}
+          <q-badge
+            v-if="entry.stale"
+            color="warning"
+            text-color="dark"
+            :label="t('presets.outOfDate')"
+          />
+          <q-badge
+            v-if="entry.learned_at"
+            color="primary"
+            :label="t('presets.learnedInShow')"
+            :data-testid="`presets-learned-${person.key}`"
+          >
+            <q-tooltip>{{ when(entry.learned_at) }}</q-tooltip>
+          </q-badge>
+        </template>
+        <template v-else>
+          {{ t('presets.none') }}
+        </template>
+      </div>
     </div>
-    <div class="row items-center no-wrap q-mt-xs">
+    <div
+      v-if="!collapsed"
+      class="row items-center no-wrap q-mt-xs"
+    >
       <!-- One tap captures from the mic the plan put them on; the arrow picks another mic -->
       <q-btn-dropdown
         split
@@ -101,7 +119,7 @@
 </template>
 
 <script setup>
-import { computed, toRef } from 'vue';
+import { computed, ref, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
@@ -115,6 +133,9 @@ const props = defineProps({
 const emit = defineEmits(['edit']);
 const { t } = useI18n();
 const $q = useQuasar();
+// Collapse is local UI state only: the preset data is unchanged, so it must survive a plan reload
+// (which replaces the whole plan object) and behave identically in Plan and Show modes.
+const collapsed = ref(false);
 const store = useMicPlanStore();
 const { canCapture, busy, stored, micOptions, when, defaultMicFor } = usePresetState(
   toRef(props, 'listId'),

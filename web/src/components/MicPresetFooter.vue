@@ -3,17 +3,34 @@
     class="mic-presets"
     :data-testid="`presets-mic-${channel.number}`"
   >
+    <!-- Clickable header: status stays visible, the chevron folds the capture/edit/delete actions.
+         Local UI state only, so it survives a plan reload and is identical in Plan and Show modes. -->
     <div
-      :class="['mic-presets-text', { 'text-warning': info.state === 'none' }]"
-      :title="info.text"
+      class="row items-center no-wrap q-gutter-xs cursor-pointer"
+      :data-testid="`presets-mic-header-${channel.number}`"
+      @click="collapsed = !collapsed"
     >
       <q-icon
-        :name="info.state === 'none' ? 'warning_amber' : 'tune'"
-        size="12px"
+        :name="collapsed ? 'chevron_right' : 'expand_more'"
+        size="14px"
+        class="cursor-pointer"
+        :aria-label="collapsed ? t('presets.expand') : t('presets.collapse')"
       />
-      {{ info.text }}
+      <div
+        :class="['mic-presets-text col', { 'text-warning': info.state === 'none' }]"
+        :title="info.text"
+      >
+        <q-icon
+          :name="info.state === 'none' ? 'warning_amber' : 'tune'"
+          size="12px"
+        />
+        {{ info.text }}
+      </div>
     </div>
-    <div class="mic-presets-actions">
+    <div
+      v-if="!collapsed"
+      class="mic-presets-actions"
+    >
       <q-btn
         flat
         dense
@@ -57,7 +74,7 @@
 </template>
 
 <script setup>
-import { computed, toRef } from 'vue';
+import { computed, ref, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useMicPlanStore } from '@/stores/micplan';
 import { usePresetState } from '@/composables/usePresetState';
@@ -72,6 +89,9 @@ const { t } = useI18n();
 const store = useMicPlanStore();
 const { canCapture, busy, micInfo } = usePresetState(toRef(props, 'listId'));
 const info = computed(() => micInfo(props.channel));
+// Collapse is local UI state only: the preset data is unchanged, so it must survive a plan reload
+// (which replaces the whole plan object) and behave identically in Plan and Show modes.
+const collapsed = ref(false);
 // The store shows a failure in the panel's error banner; a click must not also throw.
 const act = (promise) => promise.catch(() => {});
 </script>
