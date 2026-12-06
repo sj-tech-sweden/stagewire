@@ -4,14 +4,17 @@
     :maximized="$q.screen.lt.sm"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card class="flow-card">
+    <q-card
+      class="flow-card column no-wrap"
+      :class="{ 'flow-card--full': $q.screen.lt.sm }"
+    >
       <q-card-section>
         <div class="text-h6">
           {{ title }}
         </div>
       </q-card-section>
       <q-card-section
-        class="q-pt-none"
+        class="q-pt-none flow-body"
         data-testid="chain-flow"
       >
         <DmxFlowDiagram
@@ -68,5 +71,17 @@ const { t } = useI18n();
 .flow-card {
   width: 900px;
   max-width: 100vw;
+  /* A wide flow must not push the buttons off screen on a phone: cap the card and let the
+     diagram in the middle scroll, the same pattern as ChainDialog / the console dialogs. */
+  max-height: calc(100vh - 32px);
+}
+.flow-card--full {
+  max-height: 100vh;
+  height: 100%;
+}
+.flow-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 </style>
