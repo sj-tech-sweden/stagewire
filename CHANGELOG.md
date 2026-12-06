@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.17.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.16.0...stagewire-v1.17.0) (2026-12-06)
+
+
+### Features
+
+* **audio:** convert Stockwire speakers to plot speakers and overlay acoustic maps ([#242](https://github.com/sj-tech-sweden/stagewire/issues/242)) ([efaa688](https://github.com/sj-tech-sweden/stagewire/commit/efaa688598596d78691d8f91524c33ea91a01b19))
+* **stageplot:** built-in instrument and stage element presets ([#241](https://github.com/sj-tech-sweden/stagewire/issues/241)) ([#244](https://github.com/sj-tech-sweden/stagewire/issues/244)) ([0e4dc62](https://github.com/sj-tech-sweden/stagewire/commit/0e4dc6220cc1eb0e0cca6f999799d8c19cb1b853))
+
 ## [1.16.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.15.0...stagewire-v1.16.0) (2026-12-05)
 
 
