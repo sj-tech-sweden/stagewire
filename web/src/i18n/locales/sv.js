@@ -128,6 +128,7 @@ export default {
     modePower: "Rigg & ström",
     audienceSavedToVenue: "Publikytan sparades på lokalen",
     addGearElement: "Lägg till utrustning",
+    convertSpeaker: "Konvertera till högtalare",
     objectDi: "DI",
     objectMulticore: "Multikabel",
     objectMonitor: "Monitor",
@@ -158,6 +159,7 @@ export default {
     outletAdded:
       "{name} tillagt; dra det på plats eller ställ in kontakten i inspektören",
     coverageFailed: "Kunde inte läsa ljudtäckningen",
+    modesFailed: "Kunde inte läsa kartan över stående vågor",
     cameraSpecsFailed: "Kunde inte läsa kameradata",
     frameFailed: "Kunde inte läsa scen och lokal",
     conflictFailed: "Dina ändringar kunde inte sparas",
@@ -265,6 +267,7 @@ export default {
       "En aktiv högtalare eller en skärm tar ström; det ställs in på dess enhet.",
     createDeviceFor: "Skapa en enhet för den",
     layerSpeakerCoverage: "Högtalartäckning",
+    layerModes: "Stående vågor",
     handTool: "Hand",
     handToolHint: "Dra i kartan för att flytta runt (håll Space för samma sak)",
     powerAmpsAsk: "Ampere per fas (0 = fast installation, märks av hand)",
@@ -2171,6 +2174,17 @@ export default {
   acoustics: {
     title: "Högtalarnivå och rumsmoder",
     open: "Akustik",
+    probe: "{db} dB SPL · {x} × {y} m",
+    probePressure: "Modtryck {pct}% · {x} × {y} m",
+    modeOverlayChip: "Stående våg {mode}",
+    convert: {
+      title: "Placera högtalaren på planen",
+      hint: "Typen gissas utifrån namnet i katalogen. Ändra den här och fyll i det katalogen saknar. Tomma värden hämtas från Stockwire-produkten eller ett dokumenterat standardvärde och kan alltid ändras på högtalaren efteråt.",
+      target: "Konvertera till",
+      specs: "Högtalardata",
+      action: "Placera på planen",
+      missing: "Lämna ett värde tomt (0) för att använda produktens värde eller ett typiskt standardvärde.",
+    },
     disclaimer:
       "En planeringsuppskattning: nivå i fritt fält på öronhöjd utifrån varje högtalares känslighet, effekt, spridning och placering, samt rummets stående vågor som om det vore en enkel låda. Den ersätter inte en mätning eller en simulering i särskild programvara.",
     levelTitle: "Högtalarnivå",

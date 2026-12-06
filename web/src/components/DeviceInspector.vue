@@ -47,6 +47,19 @@
         data-testid="inspector-edit-details"
         @click="detailsOpen = true"
       />
+      <!-- A Stockwire "Speakers" device is gear, not a plot element, so the acoustic model
+           ignores it until it is converted into a linked speaker element. -->
+      <q-btn
+        v-if="canEditDetails && isSpeakerLike(device) && !alreadyConverted"
+        flat
+        dense
+        no-caps
+        icon="speaker"
+        class="q-mb-sm"
+        :label="t('workspace.convertSpeaker')"
+        data-testid="inspector-convert-speaker"
+        @click="emit('convert-speaker', device)"
+      />
       <div class="row items-start q-gutter-xs">
         <NotesDisplay
           v-if="device.notes"
@@ -866,6 +879,7 @@ import SignalFlowDiagram from '@/components/SignalFlowDiagram.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { isSpeakerType } from '@/utils/plotObjects';
+import { isSpeakerLike } from '@/utils/speakerClassify';
 import {
   DEVICE_BOX_CM,
   DOMAIN_SIGNAL,
@@ -883,7 +897,7 @@ const props = defineProps({
   canBindAssets: { type: Boolean, default: false },
   graphData: { type: Object, default: null },
 });
-const emit = defineEmits(['request-booking', 'remove', 'duplicate', 'select', 'asset-bound', 'close']);
+const emit = defineEmits(['request-booking', 'remove', 'duplicate', 'select', 'asset-bound', 'close', 'convert-speaker']);
 // only placeable objects are copied; channels, lists and buses are rows of a list, not map objects
 const canDuplicate = computed(() => !isVirtual(props.device));
 
@@ -916,6 +930,12 @@ const gearOptions = computed(() =>
 // Elements that can draw power (an active speaker, a screen, a rack ...) take their power inlet
 // from the device they are linked to; people, tables and risers do not.
 const isSpeaker = computed(() => isSpeakerType(props.device?.attributes?.element_type));
+// A speaker device only needs one plot element. Converting it twice would draw two boxes and
+// double-count the emitter in the level map, so hide the action once it is linked.
+const alreadyConverted = computed(() => {
+  const id = props.device ? legacyId(props.device) : null;
+  return !!id && stagePlot.elements.some((e) => e.linked_device_id === id);
+});
 const acousticFields = [
   { key: 'mount_height_cm', label: 'stagePlot.mountHeight', testid: 'speaker-mount-height', min: 0, max: 100000 },
   { key: 'tilt_deg', label: 'stagePlot.tilt', testid: 'speaker-tilt', min: -90, max: 90 },

@@ -447,11 +447,20 @@ async def after_patch(
 # --- the sync -------------------------------------------------------------------------------
 
 
-async def _existing_devices(db: AsyncSession, job_id: uuid.UUID) -> set[str]:
-    """The ids of the job's devices, to tell a dangling device link."""
+async def _existing_devices(db: AsyncSession, job_id: uuid.UUID) -> dict[str, GraphDevice]:
+    """The job's real gear keyed by public id, to resolve and validate device links.
+
+    Gear imported from the Stockwire catalog has no ``device:`` legacy ref, so the old
+    ``device_nodes`` filter (legacy ref only) dropped its links as dangling. A device is real gear
+    by its kind, not by its provenance; ``public_id`` is the legacy id for an imported device and
+    the node id for a graph-made one, which is what a plot link stores.
+    """
     from app.domains.graph import devices_native
 
-    return {str(public_id(n)) for n in await devices_native.device_nodes(db, job_id)}
+    rows = await db.scalars(select(GraphDevice).where(scope_filter(GraphDevice, job_id)))
+    # is_physical_gear also excludes standalone power nodes (source/distro/...), which have no
+    # legacy ref and are not real gear a plot element may link to.
+    return {str(public_id(n)): n for n in rows.all() if devices_native.is_physical_gear(n)}
 
 
 async def sync_links(builder) -> None:
@@ -489,8 +498,8 @@ async def sync_links(builder) -> None:
                 gone = value not in owners
                 target = None if gone else builder.devices.get(f"device:{owners[value]}")
             else:  # device, lens
-                gone = str(value) not in devices
-                target = None if gone else builder.devices.get(f"device:{value}")
+                target = devices.get(str(value))
+                gone = target is None
             if gone:  # what it pointed at was deleted: the link goes with it
                 attributes.pop(column)
                 continue

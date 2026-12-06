@@ -44,7 +44,9 @@ const CATEGORY_RULES = [
   ['power', /power|distro|cable reel|socapex|powercon|transformer/i],
   ['lighting', /light|fixture|dmx|par\b|moving|led bar|strobe|haze|fog/i],
   ['video', /video|camera|led wall|projector|screen|sdi|hdmi|switcher|monitor tv|display/i],
-  ['audio', /audio|mic|speaker|mixer|console|stagebox|snake|di box|amp|monitor|wireless|sound|headphone/i],
+  // "Speakers" is the Stockwire category for DXS15 subs and mains alike; allow the less common
+  // category names too so a cabinet never lands in the "other" domain with no audio ports.
+  ['audio', /audio|mic|speaker|subwoofer|loudspeaker|högtalare|mixer|console|stagebox|snake|di box|amp|monitor|wireless|sound|headphone/i],
 ];
 
 export function domainForCategory(category) {

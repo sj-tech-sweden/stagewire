@@ -89,6 +89,10 @@ test('categories map to a domain and unknown ones stay "other"', () => {
   expect(domainForCategory('Power distro')).toBe('power');
   expect(domainForCategory('Cases')).toBe('other');
   expect(domainForCategory(null)).toBe('other');
+  // Subwoofers/loudspeakers are audio gear, not "other" (Stockwire category wording varies)
+  expect(domainForCategory('Subwoofers')).toBe('audio');
+  expect(domainForCategory('Loudspeakers')).toBe('audio');
+  expect(domainForCategory('Högtalare')).toBe('audio');
 });
 
 test('stageboxes classify digital vs analog from category and name, non-stagebox categories stay other', () => {

@@ -7,6 +7,8 @@
     :data-pan="`${Math.round(pan.x)},${Math.round(pan.y)}`"
     :data-canvas-devices="devices.length"
     :data-outlets="outlets.length"
+    :data-has-coverage="coverageImage ? 'true' : 'false'"
+    :data-has-modes="pressureImage ? 'true' : 'false'"
     data-testid="workspace-canvas"
   >
     <v-stage
@@ -17,8 +19,9 @@
       @dragend="onStagePanEnd"
       @mousemove="onMove"
       @touchmove="onMove"
+      @mouseleave="onLeave"
       @mouseup="endLink"
-      @touchend="endLink"
+      @touchend="onTouchEnd"
     >
       <v-layer>
         <v-rect :config="{ x: -pad.l * zoom - pan.x, y: -pad.t * zoom - pan.y, width: size.width, height: size.height, fill: bg, listening: false }" />
@@ -50,6 +53,12 @@
           <v-image
             v-if="coverageImage"
             :config="coverageConfig"
+          />
+          <!-- One room-mode pressure pattern over the same venue frame: blue nodal planes are
+               where that frequency is missing, red antinodes where it is reinforced. -->
+          <v-image
+            v-if="pressureImage"
+            :config="pressureConfig"
           />
           <v-line
             v-for="shape in shapeLines"
@@ -191,6 +200,28 @@
         </template>
       </v-layer>
     </v-stage>
+    <!-- Hovering the level map reads the level at that point; the badge follows the pointer. -->
+    <div
+      v-if="probe"
+      class="coverage-probe"
+      :style="{ left: `${probe.left}px`, top: `${probe.top}px` }"
+      data-testid="coverage-probe"
+    >
+      <div v-if="probe.db !== undefined">
+        {{ t('acoustics.probe', {
+          db: probe.db ?? '–',
+          x: (probe.level_cm.x / 100).toFixed(1),
+          y: (probe.level_cm.y / 100).toFixed(1),
+        }) }}
+      </div>
+      <div v-if="probe.pressure !== undefined">
+        {{ t('acoustics.probePressure', {
+          pct: Math.round((probe.pressure ?? 0) * 100),
+          x: (probe.mode_cm.x / 100).toFixed(1),
+          y: (probe.mode_cm.y / 100).toFixed(1),
+        }) }}
+      </div>
+    </div>
     <div
       class="canvas-tools"
       data-testid="canvas-tools"
@@ -240,6 +271,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { stairTreads } from '@/utils/plotFrame';
+import { levelAt, pressureAt } from '@/utils/acoustics';
 import { objectColor } from '@/utils/plotObjects';
 import {
   DEVICE_BOX_CM,
@@ -267,6 +299,10 @@ const props = defineProps({
   showOutlets: { type: Boolean, default: true },
   showAudience: { type: Boolean, default: true },
   coverageImage: { type: Object, default: null },
+  // the level grid the image was built from, so the pointer can read a point's dB SPL
+  coverage: { type: Object, default: null },
+  pressureImage: { type: Object, default: null },
+  pressure: { type: Object, default: null },
   shapes: { type: Array, default: () => [] },
   // routed cables ({ key, points, mode }), cableways ({ id, points }) and the cableway being drawn
   cables: { type: Array, default: () => [] },
@@ -304,6 +340,8 @@ const { t } = useI18n({ useScope: 'global' });
 const host = ref(null);
 const stageRef = ref(null);
 const link = reactive({ from: null, points: [0, 0, 0, 0] });
+// The level-map readout follows the pointer while the coverage layer is on.
+const probe = ref(null);
 const hostWidth = ref(800);
 // The map is drawn at full size and the page scrolls, so there are no scrollbars on the map. Only
 // when it is zoomed in beyond the standard fit (the venue as wide as the page) does the map get a
@@ -513,6 +551,9 @@ const coverageConfig = computed(() => ({
   height: props.frame.height * props.zoom,
   listening: false,
 }));
+// The mode grid is sampled over venue width x height from the same origin as the level grid, so
+// both maps stretch over the identical rectangle and can be shown together.
+const pressureConfig = computed(() => ({ ...coverageConfig.value, image: props.pressureImage }));
 // Camera and projector views arrive in stage-relative cm; they are drawn at the stage offset.
 const shapeLines = computed(() =>
   props.shapes.map((shape) => ({
@@ -792,9 +833,48 @@ function startLink(device) {
 }
 
 function onMove() {
-  if (!link.from) return;
-  const pos = stageRef.value?.getStage().getRelativePointerPosition();
-  if (pos) link.points = [...center(link.from), pos.x, pos.y];
+  const hasLevel = !!(props.coverageImage && props.coverage);
+  const hasModes = !!(props.pressureImage && props.pressure);
+  // Konva inverts the stage transform on every pointer event; skip that work when there is
+  // neither a link being drawn nor a map to read.
+  if (!link.from && !hasLevel && !hasModes) return;
+  const stage = stageRef.value?.getStage();
+  const pos = stage?.getRelativePointerPosition();
+  if (link.from && pos) link.points = [...center(link.from), pos.x, pos.y];
+  // The stage draws the venue from (0,0) with the frame scaled by `zoom`, so a relative pointer
+  // position divided by the zoom is the venue-centimetre point both grids were sampled at.
+  if ((!hasLevel && !hasModes) || !pos || !props.frame) {
+    probe.value = null;
+    return;
+  }
+  const xCm = pos.x / props.zoom;
+  const yCm = pos.y / props.zoom;
+  const level = hasLevel ? levelAt(props.coverage, xCm, yCm) : null;
+  const mode = hasModes ? pressureAt(props.pressure, xCm, yCm) : null;
+  if (!level && !mode) {
+    probe.value = null;
+    return;
+  }
+  const screen = stage.getPointerPosition();
+  probe.value = {
+    // each grid keeps its own cell centre; they can differ if their cell sizes ever diverge
+    db: level ? level.db : undefined,
+    level_cm: { x: level?.x_cm ?? xCm, y: level?.y_cm ?? yCm },
+    pressure: mode ? mode.value : undefined,
+    mode_cm: { x: mode?.x_cm ?? xCm, y: mode?.y_cm ?? yCm },
+    left: (screen?.x ?? pos.x) + 12,
+    top: (screen?.y ?? pos.y) + 12,
+  };
+}
+
+function onLeave() {
+  probe.value = null;
+}
+
+function onTouchEnd() {
+  endLink();
+  // a finger lifting off the screen has no mouseleave, so hide the readout explicitly
+  probe.value = null;
 }
 
 function endLink() {
@@ -847,6 +927,18 @@ onBeforeUnmount(() => observer?.disconnect());
   overflow-y: hidden;
   border-radius: 4px;
   touch-action: none;
+}
+.coverage-probe {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(12, 17, 20, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.2);
 }
 .canvas-tools {
   position: absolute;
