@@ -108,6 +108,7 @@ async def test_settings_page_exposes_status_json(monkeypatch, tmp_path: Path) ->
             "mixing_station",
             "video",
             "ontime",
+            "freeshow",  # issue #195: FreeShow bridge reachability
             "console_model",
             "last_error",
             "pid",  # lets the restart page tell the new copy of Link from the old one

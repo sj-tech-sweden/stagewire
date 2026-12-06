@@ -1,5 +1,6 @@
 """Environment-only configuration, mirroring the 12-factor rule used by the API."""
 
+import json
 import os
 from dataclasses import dataclass, field
 
@@ -40,6 +41,20 @@ class Config:
     # How often the running song is read from Ontime (live mic names). Local network only, so it
     # can be quick; operator-local like the other poll intervals.
     ontime_now_poll_seconds: int = 1
+    # FreeShow (presentation) bridge, issue #195. ALL of these are operator-local:
+    # a Stagewire ``sync.settings`` push must never overwrite or read them back.
+    # The engine protects them via its ``local_keys`` allowlist.
+    freeshow_base_url: str = "http://localhost:5505"
+    freeshow_api_key: str = ""
+    freeshow_enabled: bool = False
+    freeshow_poll_seconds: int = 10
+    # Zero-config convention: mirror every Ontime custom field to a same-named
+    # FreeShow variable (``freeshow_field_map`` overrides the target name).
+    freeshow_mirror_variables: bool = True
+    freeshow_show_field: str = ""
+    freeshow_layout_field: str = ""
+    freeshow_action_field: str = ""
+    freeshow_field_map: dict = field(default_factory=dict)
 
     @staticmethod
     def _poll_seconds(value) -> int:
@@ -47,6 +62,17 @@ class Config:
             return max(1, int(value))
         except (TypeError, ValueError):
             return 10
+
+    @staticmethod
+    def _field_map(raw) -> dict:
+        """FREESHOW_FIELD_MAP arrives as JSON (env) or a dict (settings file)."""
+        if isinstance(raw, dict):
+            return dict(raw)
+        try:
+            parsed = json.loads(raw or "{}")
+        except (TypeError, ValueError):
+            return {}
+        return dict(parsed) if isinstance(parsed, dict) else {}
 
     @classmethod
     def load(cls) -> "Config":
@@ -76,6 +102,15 @@ class Config:
             "ontime_base_url": "ONTIME_BASE_URL",
             "ontime_poll_seconds": "ONTIME_POLL_SECONDS",
             "ontime_now_poll_seconds": "ONTIME_NOW_POLL_SECONDS",
+            "freeshow_base_url": "FREESHOW_BASE_URL",
+            "freeshow_api_key": "FREESHOW_API_KEY",
+            "freeshow_enabled": "FREESHOW_ENABLED",
+            "freeshow_poll_seconds": "FREESHOW_POLL_SECONDS",
+            "freeshow_mirror_variables": "FREESHOW_MIRROR_VARIABLES",
+            "freeshow_show_field": "FREESHOW_SHOW_FIELD",
+            "freeshow_layout_field": "FREESHOW_LAYOUT_FIELD",
+            "freeshow_action_field": "FREESHOW_ACTION_FIELD",
+            "freeshow_field_map": "FREESHOW_FIELD_MAP",
         }
         for field, variable in overrides.items():
             env_value = os.getenv(variable)
@@ -91,6 +126,8 @@ class Config:
             "sync_sends",
             "sync_stereo",
             "sync_stereo_copy",
+            "freeshow_enabled",
+            "freeshow_mirror_variables",
         ):
             value = values.get(field, False)
             values[field] = str(value).lower() in ("1", "true", "yes", "on")
@@ -103,6 +140,23 @@ class Config:
             values.get("ontime_now_poll_seconds") or 1
         )
         values["ontime_base_url"] = str(values.get("ontime_base_url") or "").rstrip("/")
+        # FreeShow settings: keep a usable URL, an int interval, plain strings
+        # and a parsed dict for the field map regardless of source (file/env).
+        values["freeshow_base_url"] = (
+            str(values.get("freeshow_base_url") or "http://localhost:5505").rstrip("/")
+            or "http://localhost:5505"
+        )
+        values["freeshow_api_key"] = str(values.get("freeshow_api_key") or "")
+        values["freeshow_poll_seconds"] = cls._poll_seconds(
+            values.get("freeshow_poll_seconds")
+        )
+        for field in (
+            "freeshow_show_field",
+            "freeshow_layout_field",
+            "freeshow_action_field",
+        ):
+            values[field] = str(values.get(field) or "")
+        values["freeshow_field_map"] = cls._field_map(values.get("freeshow_field_map"))
         missing = [
             name
             for name, value in (
@@ -160,4 +214,22 @@ class Config:
             ontime_base_url=os.getenv("ONTIME_BASE_URL", "").rstrip("/"),
             ontime_poll_seconds=cls._poll_seconds(os.getenv("ONTIME_POLL_SECONDS", "10")),
             ontime_now_poll_seconds=cls._poll_seconds(os.getenv("ONTIME_NOW_POLL_SECONDS", "1")),
+            freeshow_base_url=(
+                os.getenv("FREESHOW_BASE_URL", "http://localhost:5505").rstrip("/")
+                or "http://localhost:5505"
+            ),
+            freeshow_api_key=os.getenv("FREESHOW_API_KEY", ""),
+            freeshow_enabled=os.getenv("FREESHOW_ENABLED", "false").lower()
+            in ("1", "true", "yes", "on"),
+            freeshow_poll_seconds=cls._poll_seconds(
+                os.getenv("FREESHOW_POLL_SECONDS", "10")
+            ),
+            freeshow_mirror_variables=os.getenv(
+                "FREESHOW_MIRROR_VARIABLES", "true"
+            ).lower()
+            in ("1", "true", "yes", "on"),
+            freeshow_show_field=os.getenv("FREESHOW_SHOW_FIELD", ""),
+            freeshow_layout_field=os.getenv("FREESHOW_LAYOUT_FIELD", ""),
+            freeshow_action_field=os.getenv("FREESHOW_ACTION_FIELD", ""),
+            freeshow_field_map=cls._field_map(os.getenv("FREESHOW_FIELD_MAP", "")),
         )

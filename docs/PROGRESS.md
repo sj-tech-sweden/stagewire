@@ -44,6 +44,7 @@ Read `AGENTS.md` first; rule 0 (ask when unclear) applies to every open question
 ### WebSocket events (all broadcast on the existing `/ws/jobs/{job_id}` room)
 `graph.device.upsert` (full `GraphDeviceRead`), `graph.device.delete` (`{id, edge_ids}`), `graph.edge.upsert` (full `ConnectionEdgeRead`), `graph.edge.delete` (`{id}`). Batch create emits one upsert per device. The in-process manager is single-worker only; multiple workers need Valkey pub/sub (noted in `ws.py`).
 `micplan.upsert` (`{list_id, updated_at}` — ids only, so plan data never reaches read-only crew sockets; clients re-read through the authenticated GET). See [ontime-mic-plan.md](ontime-mic-plan.md).
+`freeshow.readiness` (Link's live FreeShow health + showday warnings for the job, realtime only — a page opened before the first report shows "waiting for Link"). Sent by `sync.ws` from a Link `freeshow.status` report; the utilities page gets a compact `freeshow.status` on its observer socket. See [freeshow-bridge.md](freeshow-bridge.md).
 
 ### Frontend (`web/`)
 - `src/utils/graph.js`: `upsertVersioned`, `applyGraphEvent`, `threeWayMerge`, `placeUnplaced`.

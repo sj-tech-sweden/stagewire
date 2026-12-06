@@ -21,6 +21,7 @@ from .console_caps import ConsoleCaps
 from .console_caps import probe as probe_console
 from .console_names import fit_name
 from .fade import is_fadeable, lerp, quantize
+from .freeshow_client import FreeShowClient
 from .live_names import effective_names, managed_channels
 from .ms_client import MixingStationClient
 from .ontime_client import OntimeClient, OntimeClientError
@@ -99,7 +100,8 @@ HEARTBEAT_SECONDS = 30
 # in the channel snapshot, acted on by the sync_stereo setting). 11: person presets can fade between two
 # presets (ramp chosen sections over a duration instead of snapping everything at once); the
 # `ontime.presets` payload carries `fade_enabled` / `fade_ms` / `fade_sections`.
-LINK_PROTOCOL = 11
+# 12: FreeShow bridge — freeshow.* messages + the freeshow plugin capability.
+LINK_PROTOCOL = 12
 
 # How long a recalled preset may take to show up when read back. The console answers in a few ms;
 # this only bounds a stuck recall (apply is asynchronous and reports nothing).
@@ -159,6 +161,12 @@ class SyncEngine:
         self.ontime_watches: list[dict] = []
         self.ontime_revisions: dict[str, object] = {}
         self._ontime_poll: asyncio.Task | None = None
+        # FreeShow (issue #195): planned bindings keyed by job id, the last
+        # plugin errors, and ONE poll task that serves every assignment. The
+        # task is cancelled when its socket goes away (see _run_socket).
+        self.freeshow_assignments: dict[str, list[dict]] = {}
+        self.freeshow_errors: list[str] = []
+        self._freeshow_poll_task: asyncio.Task | None = None
         # Live mic names (see live_names.py). Everything here works without Stagewire: the plan
         # tables and the channel snapshot are cached on disk, and the running song is read from
         # Ontime on the LAN by a loop that outlives any one websocket.
@@ -300,6 +308,7 @@ class SyncEngine:
                         # after a disconnect or keep running after a revoked token.
                         self._cancel_video_poll()
                         self._cancel_ontime_poll()
+                        self._cancel_freeshow_poll()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - reconnect on any transport error
@@ -314,23 +323,30 @@ class SyncEngine:
                 delay = min(delay * 2, 60)
 
     def _hello_payload(self, console_model: str) -> dict:
+        capabilities = {
+            "write": ["name", "color"],
+            # "ontime" tells Stagewire this build understands the ontime.* messages.
+            # An older Link ignores them silently, so without this flag the Mic
+            # plan tab could only wait forever; with it, the tab can say "update Link".
+            "ontime": True,
+            # live per-song mic names, applied locally from a cached table
+            "ontime_live": True,
+            "protocol": LINK_PROTOCOL,
+            "preset_scopes": self._preset_scopes,
+            # what the connected mixer supports; Stagewire shows it on the utilities page
+            "console": self.caps.summary(),
+        }
+        # Only announce the FreeShow capability when the operator enabled the
+        # plugin, so Stagewire offers the readiness UI solely to utilities that
+        # can actually produce freeshow.status. getattr keeps older Config
+        # objects (tests, cached configs) safe.
+        if getattr(self.config, "freeshow_enabled", False):
+            capabilities["freeshow"] = True
         return {
             "platform": "python",
             "version": "0.1.0",
             "console_model": console_model,
-            # "ontime" tells Stagewire this build understands the ontime.* messages.
-            # An older Link ignores them silently, so without this flag the Mic
-            # plan tab could only wait forever; with it, the tab can say "update Link".
-            "capabilities": {
-                "write": ["name", "color"],
-                "ontime": True,
-                # live per-song mic names, applied locally from a cached table
-                "ontime_live": True,
-                "protocol": LINK_PROTOCOL,
-                "preset_scopes": self._preset_scopes,
-                # what the connected mixer supports; Stagewire shows it on the utilities page
-                "console": self.caps.summary(),
-            },
+            "capabilities": capabilities,
         }
 
     async def _ensure_caps(self, console, info: dict | None = None) -> bool:
@@ -382,6 +398,7 @@ class SyncEngine:
             logger.error("utility revoked by Stagewire; stopping")
             self._cancel_video_poll()
             self._cancel_ontime_poll()
+            self._cancel_freeshow_poll()
             return True
         if event_type == "sync.assignment":
             self._ingest_assignment(payload)
@@ -436,6 +453,17 @@ class SyncEngine:
                 "video_poll_seconds",
                 "ontime_poll_seconds",
                 "ontime_now_poll_seconds",
+                # FreeShow settings are operator-local secrets/flags: Stagewire
+                # must never push or read them back (docs/freeshow-bridge.md).
+                "freeshow_base_url",
+                "freeshow_api_key",
+                "freeshow_enabled",
+                "freeshow_poll_seconds",
+                "freeshow_mirror_variables",
+                "freeshow_show_field",
+                "freeshow_layout_field",
+                "freeshow_action_field",
+                "freeshow_field_map",
             }
             for key, value in remote.items():
                 if key not in local_keys:
@@ -451,6 +479,8 @@ class SyncEngine:
                     plugins.append("video")
                 if "ontime" in domains:
                     plugins.append("ontime")
+                if "freeshow" in domains:
+                    plugins.append("freeshow")
                 local["plugins"] = plugins
             save_settings(local)
             if remote.get("utility_name"):
@@ -505,6 +535,21 @@ class SyncEngine:
             return False
         if event_type == "video.discover":
             return await self._handle_video_discover(websocket, payload)
+        if event_type == "freeshow.assignment":
+            # Stagewire replays this for the same job on connect, sync.hello and
+            # sync.refresh. It must be IDEMPOTENT: overwrite the bindings (never
+            # append) and start at most ONE poll task. A live task reads the
+            # latest dict on every tick, so replays just refresh its inputs.
+            job_id = str(payload.get("job_id") or "")
+            bindings = [
+                b for b in payload.get("bindings") or [] if isinstance(b, dict)
+            ]
+            self.freeshow_assignments[job_id] = bindings
+            if self._freeshow_poll_task is None or self._freeshow_poll_task.done():
+                self._freeshow_poll_task = asyncio.create_task(
+                    self._freeshow_telemetry_loop(websocket)
+                )
+            return False
         if event_type == "ontime.fetch":
             return await self._handle_ontime_fetch(websocket, payload)
         if event_type == "ontime.watch":
@@ -765,6 +810,10 @@ class SyncEngine:
                     self._live_dirty = True
                     self._preset_dirty = True  # a new cue: apply / restore presets
                     await self._report_now()
+                    # Ontime -> FreeShow cue hook (issue #195). No-op when the
+                    # plugin is off and it never raises, so a FreeShow outage
+                    # cannot break or delay live mic names.
+                    await self._apply_freeshow_cue()
             except OntimeClientError as exc:
                 # Ontime unreachable is not "show stopped": keep the names as they are.
                 status.update(ontime="disconnected")
@@ -1851,6 +1900,150 @@ class SyncEngine:
         """Stop any in-flight telemetry task before its socket goes away."""
         task = self._video_poll
         self._video_poll = None
+        if task is not None and not task.done():
+            task.cancel()
+
+    # --- FreeShow (issue #195) ---------------------------------------------------------------
+
+    async def _apply_freeshow_cue(self) -> None:
+        """Mirror the new Ontime cue's ``custom`` fields into FreeShow.
+
+        Called from ``_live_tick`` on the active-block-change hook. Runs only
+        when FreeShow is enabled. Every failure (FreeShow down, an unreadable
+        rundown, a rejected write) is recorded in ``freeshow_errors`` and
+        swallowed, and the whole pass is time-bounded, so the live mic-name tick
+        that awaits this can never be broken or stalled by FreeShow.
+        """
+        if not getattr(self.config, "freeshow_enabled", False):
+            return
+        event_id = str(self.live_event_id or "")
+        if not event_id or not self.config.ontime_base_url:
+            return
+        errors: list[str] = []
+        try:
+            await asyncio.wait_for(
+                self._freeshow_cue_pass(event_id, errors), timeout=3.0
+            )
+        except TimeoutError:
+            errors.append("freeshow cue: timed out")
+        except Exception as exc:  # noqa: BLE001 - a cue must never break live names
+            errors.append(f"freeshow cue: {type(exc).__name__}")
+        self.freeshow_errors = errors
+
+    async def _freeshow_cue_pass(self, event_id: str, errors: list[str]) -> None:
+        """Read the running event's ``custom`` dict and push it to FreeShow."""
+        from .plugins import get_plugin
+
+        plugin = get_plugin("freeshow")
+        if plugin is None:
+            return
+        # Link does not cache rundowns, so read the loaded one from Ontime and
+        # look the running event up by id for its custom fields.
+        async with self._ontime_client() as ontime:
+            rundown = await ontime.rundown()
+        entries = rundown.get("entries") or {}
+        if isinstance(entries, dict):
+            entry = entries.get(event_id) or {}
+        else:
+            entry = next(
+                (
+                    e
+                    for e in entries
+                    if isinstance(e, dict) and str(e.get("id")) == event_id
+                ),
+                {},
+            )
+        custom = (entry or {}).get("custom") or {}
+        if not isinstance(custom, dict):
+            custom = {}
+        async with FreeShowClient(
+            getattr(self.config, "freeshow_base_url", "http://localhost:5505"),
+            getattr(self.config, "freeshow_api_key", ""),
+        ) as client:
+            await plugin.apply_cue(client, custom, self.config, errors)
+
+    async def _freeshow_telemetry_loop(self, websocket) -> None:
+        """Report FreeShow readiness on the same socket while assigned.
+
+        One task serves every job in ``freeshow_assignments``; that dict is
+        overwritten by replayed ``freeshow.assignment`` messages (connect /
+        hello / refresh) while this runs, so each tick snapshots it with
+        ``list(...items())`` instead of iterating a live view.
+        """
+        from .plugins import get_plugin
+
+        plugin = get_plugin("freeshow")
+        if plugin is None:
+            return
+        while True:
+            try:
+                await asyncio.sleep(
+                    max(
+                        1,
+                        int(getattr(self.config, "freeshow_poll_seconds", 10) or 10),
+                    )
+                )
+                if not getattr(self.config, "freeshow_enabled", False):
+                    continue
+                # Snapshot both the mapping and each binding list so a replay
+                # landing mid-pass cannot mutate what we are reporting.
+                assignments = [
+                    (job_id, list(bindings))
+                    for job_id, bindings in list(self.freeshow_assignments.items())
+                ]
+                for job_id, bindings in assignments:
+                    errors: list[str] = []
+                    try:
+                        async with FreeShowClient(
+                            getattr(
+                                self.config,
+                                "freeshow_base_url",
+                                "http://localhost:5505",
+                            ),
+                            getattr(self.config, "freeshow_api_key", ""),
+                        ) as client:
+                            payload = await plugin.collect_status(
+                                client, job_id, bindings, self.config, errors
+                            )
+                    except Exception as exc:  # noqa: BLE001 - report offline, keep polling
+                        errors.append(f"freeshow poll: {type(exc).__name__}")
+                        payload = {
+                            "job_id": job_id,
+                            "reachable": False,
+                            "transport": "http",
+                            "shows": [],
+                            "outputs": [],
+                            "variables": 0,
+                            "warnings": [
+                                {
+                                    "code": "plugin_offline",
+                                    "message": "FreeShow is not reachable over HTTP",
+                                }
+                            ],
+                            "error": errors[-1],
+                        }
+                    await self._send(websocket, "freeshow.status", payload)
+                    self.freeshow_errors = errors
+                    status.update(
+                        freeshow="connected"
+                        if payload.get("reachable")
+                        else "disconnected"
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - the next tick can recover
+                status.update(freeshow="disconnected")
+                logger.warning("freeshow telemetry poll failed: %s", exc)
+
+    def _cancel_freeshow_poll(self) -> None:
+        """Stop the in-flight FreeShow poll task before its socket goes away.
+
+        Mirrors ``_cancel_video_poll``: clear the handle and cancel the task;
+        the loop's ``asyncio.CancelledError`` handler unwinds it on the next
+        tick. Safe to call repeatedly and with no task at all.
+        """
+        task = self._freeshow_poll_task
+        self._freeshow_poll_task = None
         if task is not None and not task.done():
             task.cancel()
 

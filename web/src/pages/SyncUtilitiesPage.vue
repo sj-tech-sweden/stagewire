@@ -210,6 +210,20 @@
                   >
                     <q-tooltip>{{ t('syncUtilities.outdatedHint') }}</q-tooltip>
                   </q-badge>
+                  <span
+                    v-if="freeshow.utilityStatusFor(utility.id)"
+                    data-testid="freeshow-utility-badge"
+                  >
+                    <q-badge
+                      :color="freeshowBadge(utility.id).color"
+                      :text-color="freeshowBadge(utility.id).textColor"
+                      class="q-ml-xs"
+                      :label="freeshowBadge(utility.id).label"
+                      :data-testid="`freeshow-utility-badge-${utility.id}`"
+                    >
+                      <q-tooltip>{{ t('syncUtilities.freeshowHint') }}</q-tooltip>
+                    </q-badge>
+                  </span>
                   <span v-if="utility.settings_revision > utility.settings_acked_revision">
                     · {{ t('syncUtilities.settingsPending') }}
                   </span>
@@ -710,6 +724,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useRoute } from 'vue-router';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
+import { useFreeshowStore } from '@/stores/freeshow';
 import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vue';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import { api } from '@/boot/api';
@@ -718,6 +733,8 @@ const { t } = useI18n({ useScope: 'global' });
 const $q = useQuasar();
 const route = useRoute();
 const store = useSyncUtilitiesStore();
+// FreeShow health is delivered on this same observer socket as freeshow.status (issue #195).
+const freeshow = useFreeshowStore();
 
 const registerOpen = ref(false);
 const renameOpen = ref(false);
@@ -784,6 +801,27 @@ const utilityOptions = computed(() =>
 
 function onSyncEvent(event) {
   store.applyEvent(event);
+  // Compact FreeShow health for the per-utility badge; the job-room readiness report is handled
+  // by JobWorkspacePage instead, so this page only ever sees the observer event.
+  freeshow.apply(event);
+}
+
+// A badge is shown only for utilities that reported a FreeShow status (i.e. a Link with the
+// plugin enabled), so a plain audio-only utility is not cluttered with an irrelevant chip.
+function freeshowBadge(utilityId) {
+  const status = freeshow.utilityStatusFor(utilityId);
+  if (!status) return { color: 'grey-8', textColor: 'white', label: '' };
+  if (!status.reachable) {
+    return { color: 'negative', textColor: 'white', label: t('syncUtilities.freeshowOffline') };
+  }
+  if (status.warnings > 0) {
+    return {
+      color: 'warning',
+      textColor: 'dark',
+      label: t('syncUtilities.freeshowWarnings', { n: status.warnings }),
+    };
+  }
+  return { color: 'positive', textColor: 'white', label: t('syncUtilities.freeshowOk') };
 }
 
 const socket = useSyncUtilitiesSocket(onSyncEvent, (state) => {

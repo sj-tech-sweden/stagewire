@@ -15,6 +15,7 @@ class UtilityStatus:
     mixing_station: str = "unknown"
     video: str = "unknown"
     ontime: str = "unknown"
+    freeshow: str = "unknown"  # issue #195: FreeShow bridge reachability
     console_model: str = ""
     last_error: str = ""
 

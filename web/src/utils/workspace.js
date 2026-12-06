@@ -1,5 +1,6 @@
 // Relative, not '@/': e2e/unit specs import this file in plain Node, where the alias is unknown.
 import { positiveDecimal } from './decimal';
+import { VIDEO_PORT_FIELDS } from './videoDeviceTemplates';
 
 export const DOMAINS = ['audio', 'lighting', 'video', 'power'];
 
@@ -1036,6 +1037,11 @@ export const CONNECTOR_CHOICES = [
   { value: 'sdi', label: 'SDI' },
   { value: 'hdmi', label: 'HDMI' },
   { value: 'displayport', label: 'DisplayPort' },
+  // Video transports the FreeShow-bridge templates use (issue #195). `displayport`/`fiber` are
+  // physical/alt-mode links; NDI, USB-C and SRT are the ones a template port actually names.
+  { value: 'ndi', label: 'NDI' },
+  { value: 'usb-c', label: 'USB-C' },
+  { value: 'srt', label: 'SRT' },
   { value: 'bnc', label: 'BNC' },
   { value: 'usb', label: 'USB' },
   { value: 'dmx', label: 'DMX (XLR 5)' },
@@ -1152,8 +1158,21 @@ export function addConnector(groups, preset) {
   return groups.map((g) => (g === hit ? { ...g, count: (g.count || 0) + (preset.count || 0) } : g));
 }
 
+// Copy a port's video-only metadata (issue #195) onto an editor group / graph port, but ONLY when
+// the value is set. Old ports have no such keys at all, and emitting `null` keys for them would
+// rewrite every stored port on the next save (the backend omits unset optionals from JSON).
+const withVideoPortFields = (target, source) => {
+  for (const key of VIDEO_PORT_FIELDS) {
+    const value = source?.[key];
+    if (value !== undefined && value !== null && value !== '') target[key] = value;
+  }
+  return target;
+};
+
 // Connector groups the editor shows: the ports that carry a connector or a channel count, with a
-// matching in/out pair folded into one 'both' group.
+// matching in/out pair folded into one 'both' group. The video metadata is carried along so the
+// DeviceDialog round-trip (portGroups -> expandGroups -> portsFromGroups) does not silently drop
+// the protocol/role/binding a template device was created with.
 export function portGroups(ports) {
   // dSnake links are folded apart from the rest: a link keeps its inputs and its outputs as two
   // separate counts (they are rarely equal: a box has 24 mic inputs and 12 returns)
@@ -1174,15 +1193,20 @@ export function portGroups(ports) {
   const groups = all
     .filter((p) => String(p.connector || '').toLowerCase() !== 'dsnake')
     .filter((p) => p.connector || p.channels)
-    .map((p) => ({
-      direction: p.direction,
-      connector: p.connector || '',
-      count: p.channels || 0,
-      name: p.label || null,
-      signal: p.signal || null,
-      ...(p.role ? { role: p.role } : {}),
-      ...(p.max_cable_m ? { max_cable_m: p.max_cable_m } : {}),
-    }));
+    .map((p) =>
+      withVideoPortFields(
+        {
+          direction: p.direction,
+          connector: p.connector || '',
+          count: p.channels || 0,
+          name: p.label || null,
+          signal: p.signal || null,
+          ...(p.role ? { role: p.role } : {}),
+          ...(p.max_cable_m ? { max_cable_m: p.max_cable_m } : {}),
+        },
+        p,
+      ),
+    );
   const folded = [];
   const used = new Set();
   groups.forEach((g, i) => {
@@ -1195,7 +1219,11 @@ export function portGroups(ports) {
         o.connector === g.connector &&
         o.count === g.count &&
         (o.name || null) === (g.name || null) &&
-        (o.role || null) === (g.role || null),
+        (o.role || null) === (g.role || null) &&
+        // Two video ports can share a connector/count but differ in protocol, role or FreeShow
+        // target. Folding them into one 'both' group would keep only one port's metadata, so the
+        // whole video field set is part of the mate key.
+        VIDEO_PORT_FIELDS.every((key) => (o[key] ?? null) === (g[key] ?? null)),
     );
     if (mate === -1) {
       folded.push(g);
@@ -1236,6 +1264,9 @@ export function foldDsnakeLinks(groups) {
 
 // Groups as plain in/out groups (a 'both' group becomes two), the form the create endpoint takes.
 // The interface `name` is carried as `label` so the resulting ports/soft-patch sockets are named.
+// Spreading `...g` on every branch is what keeps the video-only port fields (protocol, role,
+// FreeShow target, ...) alive through the round-trip: a 'both' group simply gives both halves the
+// same metadata. See withVideoPortFields in portGroups for where they enter the group.
 export const expandGroups = (groups) =>
   groups.flatMap((g) =>
     g.direction === 'both' && ('count_in' in g || 'count_out' in g)
@@ -1261,16 +1292,19 @@ export function portsFromGroups(groups, existing, type) {
     let id = base;
     for (let n = 2; seen.has(id); n += 1) id = `${base}-${n}`;
     seen.add(id);
-    return {
-      id,
-      direction: g.direction,
-      signal: g.signal || signal,
-      connector: g.connector ? g.connector.toLowerCase() : null,
-      channels: g.count || null,
-      label: g.label || '',
-      ...(g.role ? { role: g.role } : {}),
-      ...(g.max_cable_m ? { max_cable_m: g.max_cable_m } : {}),
-    };
+    return withVideoPortFields(
+      {
+        id,
+        direction: g.direction,
+        signal: g.signal || signal,
+        connector: g.connector ? g.connector.toLowerCase() : null,
+        channels: g.count || null,
+        label: g.label || '',
+        ...(g.role ? { role: g.role } : {}),
+        ...(g.max_cable_m ? { max_cable_m: g.max_cable_m } : {}),
+      },
+      g,
+    );
   });
   return [...fromGroups, ...generic];
 }
@@ -1386,13 +1420,36 @@ export const POWER_INLETS = [
 
 export const TEXT_FIELDS = ['fixture_type', 'channel_mode', 'default_gel', 'power_inlet'];
 
+// The FreeShow endpoint editor owns exactly three fields (issue #195). Normalise them into the
+// `attributes.freeshow` shape, and return null when none is filled: an untouched form must not
+// write an empty binding over a device that never had one, or Link would see a spurious planned
+// endpoint for every video device that gets edited.
+export function freeshowBinding(form) {
+  const raw = form?.freeshow || {};
+  const binding = {
+    output_id: String(raw.output_id ?? '').trim(),
+    stage_layout: String(raw.stage_layout ?? '').trim(),
+    show_name: String(raw.show_name ?? '').trim(),
+  };
+  return Object.values(binding).some(Boolean) ? binding : null;
+}
+
 export function deviceForm(node) {
   const attrs = node?.attributes || {};
+  // The binding is surfaced either as the read payload's top-level `freeshow` or as the raw
+  // `attributes.freeshow`. Always seed a writable object with the three editable keys so the
+  // DeviceDialog q-inputs have a target even on a device with no binding.
+  const binding = node?.freeshow || attrs.freeshow || {};
   const form = {
     name: node?.name || '',
     device_type: node?.kind || 'other',
     notes: node?.notes || '',
     ports: portGroups(node?.ports).map((g) => ({ ...g })),
+    freeshow: {
+      output_id: binding.output_id || '',
+      stage_layout: binding.stage_layout || '',
+      show_name: binding.show_name || '',
+    },
     stockwire_product_id: node?.stockwire_product_id ?? null,
     stockwire_product_name: node?.stockwire_product_name ?? null,
   };
@@ -1407,6 +1464,13 @@ export function devicePatch(node, form) {
     attributes[key] = form[key] === '' || form[key] == null ? null : Number(form[key]);
   }
   for (const key of TEXT_FIELDS) attributes[key] = form[key] || null;
+  // Merge the FreeShow binding into the attributes we emit (the server keeps every other key via
+  // mirror.merged_attributes, so this neither replaces nor drops unknown attributes). A device
+  // that had a binding but whose form is now empty gets `null` to clear it; one that never had a
+  // binding and still has an empty form emits no `freeshow` key at all.
+  const freeshow = freeshowBinding(form);
+  const hadFreeshow = Boolean(node?.freeshow || node?.attributes?.freeshow);
+  if (freeshow || hadFreeshow) attributes.freeshow = freeshow;
   return {
     name: form.name,
     kind: form.device_type,
@@ -1448,6 +1512,11 @@ export function deviceCreateBody(form) {
   // the backend can link the gear back to the list and the frontend can find it again.
   if (form.sound_list_id) body.sound_list_id = form.sound_list_id;
   if (form.video_list_id) body.video_list_id = form.video_list_id;
+  // The FreeShow binding travels in `attributes` (mirroring devicePatch). The legacy audio-devices
+  // endpoint ignores unknown keys, but the same shape is what the graph create/batch routes accept,
+  // so a binding typed on a new device is never silently missing from the body.
+  const freeshow = freeshowBinding(form);
+  if (freeshow) body.attributes = { ...(body.attributes || {}), freeshow };
   const map = { power_w: 'power_watts' };
   for (const key of [...NUMBER_FIELDS, ...TEXT_FIELDS]) {
     const value = form[key];

@@ -318,6 +318,47 @@
           @click="form.ports.push({ direction: 'in', connector: '', count: 1, name: null })"
         />
 
+        <!-- FreeShow endpoint (issue #195): the device-level target Link verifies against the
+             venue's FreeShow instance. Stored in the free-form attributes.freeshow dict. Always
+             visible (and tappable on phones) so a binding can be added or cleared on any device. -->
+        <div
+          class="q-mt-md"
+          data-testid="freeshow-binding"
+        >
+          <div class="text-subtitle2">
+            {{ t('devices.freeshow.title') }}
+          </div>
+          <div class="text-caption text-grey-6 q-mb-xs">
+            {{ t('devices.freeshow.hint') }}
+          </div>
+          <div class="row q-col-gutter-xs">
+            <q-input
+              v-model="form.freeshow.output_id"
+              class="col-12 col-sm-4"
+              dense
+              outlined
+              :label="t('devices.freeshow.outputId')"
+              data-testid="freeshow-output-id"
+            />
+            <q-input
+              v-model="form.freeshow.stage_layout"
+              class="col-12 col-sm-4"
+              dense
+              outlined
+              :label="t('devices.freeshow.stageLayout')"
+              data-testid="freeshow-stage-layout"
+            />
+            <q-input
+              v-model="form.freeshow.show_name"
+              class="col-12 col-sm-4"
+              dense
+              outlined
+              :label="t('devices.freeshow.showName')"
+              data-testid="freeshow-show-name"
+            />
+          </div>
+        </div>
+
         <div class="row q-col-gutter-sm q-mt-md">
           <q-input
             v-model="form.weight_kg"

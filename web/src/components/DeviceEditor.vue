@@ -5,6 +5,36 @@
         {{ t('devices.title') }}
       </div>
       <q-btn
+        outline
+        no-caps
+        icon="video_library"
+        :label="t('devices.videoTemplates')"
+        class="q-mr-sm"
+        data-testid="video-template-picker"
+      >
+        <!-- A menu of tappable items (not a hover-only dropdown): on phones the whole list is
+             reachable by tap, and each item closes the menu before the device is created. -->
+        <q-menu>
+          <q-list style="min-width: 260px">
+            <q-item
+              v-for="template in VIDEO_DEVICE_TEMPLATES"
+              :key="template.id"
+              v-close-popup
+              clickable
+              :data-testid="`video-template-${template.id}`"
+              @click="addTemplate(template)"
+            >
+              <q-item-section avatar>
+                <q-icon :name="template.icon" />
+              </q-item-section>
+              <q-item-section>
+                <q-item-label>{{ t(template.nameKey) }}</q-item-label>
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </q-menu>
+      </q-btn>
+      <q-btn
         color="primary"
         no-caps
         icon="add"
@@ -213,7 +243,8 @@ import { useQuasar } from 'quasar';
 import { useGraphStore } from '@/stores/graph';
 import { useStockwireStore } from '@/stores/stockwire';
 import DeviceDialog from '@/components/DeviceDialog.vue';
-import { POWER_INLETS, connectorLabel, deviceCreateBody, devicePatch, isGear, portGroups } from '@/utils/workspace';
+import { POWER_INLETS, connectorLabel, deviceCreateBody, devicePatch, freeshowBinding, isGear, portGroups } from '@/utils/workspace';
+import { VIDEO_DEVICE_TEMPLATES, instantiateTemplate } from '@/utils/videoDeviceTemplates';
 
 // A venue's Standard Base Rig reuses this editor, so it accepts an optional `venueId`; store calls
 // route by the active graph scope, so passing the right id (venue when present, else job) is enough.
@@ -287,6 +318,19 @@ function inspect(device) {
   graph.selectedDeviceId = device.id;
 }
 
+// Quick-add a typed video device from a template. `createDevices` posts to /graph/devices/batch,
+// which already publishes `graph.device.upsert`, so selecting the new id is all the refresh the
+// live graph needs (no separate fetch of the whole graph).
+async function addTemplate(template) {
+  try {
+    const created = await graph.createDevices(scopeId.value, [instantiateTemplate(template, t(template.nameKey))]);
+    if (created[0]?.id) graph.selectedDeviceId = created[0].id;
+    refresh();
+  } catch (err) {
+    failed(err);
+  }
+}
+
 async function quickSave(device, changes) {
   try {
     await graph.updateDevice(scopeId.value, device.id, changes);
@@ -300,7 +344,14 @@ async function save(form) {
     if (editing.value) {
       await graph.updateDevice(scopeId.value, editing.value.id, devicePatch(editing.value, form));
     } else {
-      await graph.createAudioDevice(scopeId.value, deviceCreateBody(form));
+      const created = await graph.createAudioDevice(scopeId.value, deviceCreateBody(form));
+      // The legacy create route ignores the free-form `attributes` bag, so a FreeShow binding
+      // typed on a brand-new device is written with a follow-up graph PATCH (which merges
+      // attributes) instead of being silently dropped.
+      const freeshow = freeshowBinding(form);
+      if (created?.id && freeshow) {
+        await graph.updateDevice(scopeId.value, created.id, { attributes: { freeshow } });
+      }
     }
     dialogOpen.value = false;
     refresh();

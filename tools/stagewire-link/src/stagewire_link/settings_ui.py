@@ -25,6 +25,9 @@ SYNC_FLAGS = (
     "sync_sends",
     "sync_stereo",
     "sync_stereo_copy",
+    # FreeShow flags are checkboxes too (unticked => absent from the POST).
+    "freeshow_enabled",
+    "freeshow_mirror_variables",
 )
 
 DEFAULTS = {
@@ -48,6 +51,16 @@ DEFAULTS = {
     "video_poll_seconds": 10,
     "ontime_base_url": "",
     "ontime_poll_seconds": 10,
+    # FreeShow (presentation) bridge -- operator-local, see engine.py local_keys.
+    "freeshow_base_url": "http://localhost:5505",
+    "freeshow_api_key": "",
+    "freeshow_enabled": False,
+    "freeshow_poll_seconds": 10,
+    "freeshow_mirror_variables": True,
+    "freeshow_show_field": "",
+    "freeshow_layout_field": "",
+    "freeshow_action_field": "",
+    "freeshow_field_map": {},
 }
 
 RESTARTING_PAGE = """<!doctype html><meta charset="utf-8"><title>Restarting Link</title>
@@ -138,6 +151,22 @@ small{color:#9ab}
 <input name="ontime_base_url" value="@@ontime_base_url@@">
 <label>Ontime rundown poll interval (seconds)</label>
 <input name="ontime_poll_seconds" type="number" min="1" value="@@ontime_poll_seconds@@">
+<label><input type="checkbox" name="freeshow_enabled" value="true" @@freeshow_enabled_checked@@> FreeShow bridge (talk to FreeShow on this machine)</label>
+<label><input type="checkbox" name="freeshow_mirror_variables" value="true" @@freeshow_mirror_variables_checked@@> Mirror every Ontime custom field to a same-named FreeShow variable</label>
+<label>FreeShow REST URL (e.g. http://localhost:5505)</label>
+<input name="freeshow_base_url" value="@@freeshow_base_url@@">
+<label>FreeShow API key (optional, Bearer token)</label>
+<input name="freeshow_api_key" type="password" value="@@freeshow_api_key@@">
+<label>FreeShow status poll interval (seconds)</label>
+<input name="freeshow_poll_seconds" type="number" min="1" value="@@freeshow_poll_seconds@@">
+<label>Ontime custom field -> select FreeShow show (name_select_show)</label>
+<input name="freeshow_show_field" value="@@freeshow_show_field@@">
+<label>Ontime custom field -> select stage layout (id_select_stage_layout)</label>
+<input name="freeshow_layout_field" value="@@freeshow_layout_field@@">
+<label>Ontime custom field -> run FreeShow action (name_run_action)</label>
+<input name="freeshow_action_field" value="@@freeshow_action_field@@">
+<label>Field map overrides (JSON: {"Ontime field": "FreeShow variable"})</label>
+<input name="freeshow_field_map" value="@@freeshow_field_map@@">
 <button class="save" type="submit">Save settings</button>
 </form>
 <script>
@@ -149,7 +178,8 @@ function render(s){
     badge('Stagewire', s.stagewire) + '<br>' +
     badge('Mixing Station', s.mixing_station) + '<br>' +
     badge('Video', s.video) + '<br>' +
-    badge('Ontime', s.ontime) +
+    badge('Ontime', s.ontime) + '<br>' +
+    badge('FreeShow', s.freeshow) +
     (s.console_model ? '<br>Console: ' + s.console_model : '') +
     (s.last_error ? '<br><span style="color:#ff9d90">' + esc(s.last_error) + '</span>' : '') + '</div>';
 }
@@ -234,7 +264,8 @@ def build_server(
                 + f'Stagewire: {current["stagewire"]}<br>'
                 + f'Mixing Station: {current["mixing_station"]}<br>'
                 + f'Video: {current["video"]}<br>'
-                + f'Ontime: {current["ontime"]}'
+                + f'Ontime: {current["ontime"]}<br>'
+                + f'FreeShow: {current["freeshow"]}'
                 + (f'<br>Console: {current["console_model"]}' if current["console_model"] else "")
                 + (
                     f'<br><span style="color:#ff9d90">{html.escape(current["last_error"])}</span>'
@@ -255,7 +286,15 @@ def build_server(
                 .replace("@@msg@@", state["message"])
                 .replace("@@status@@", initial)
             )
-            for key, value in values.items():
+            page_values = dict(values)
+            # The field map is a JSON object, not a plain string. Render valid
+            # JSON and escape quotes so it survives inside value="..." (the
+            # browser decodes the entities back before POSTing).
+            page_values["freeshow_field_map"] = html.escape(
+                json.dumps(values.get("freeshow_field_map") or {}, ensure_ascii=False),
+                quote=True,
+            )
+            for key, value in page_values.items():
                 page = page.replace(f"@@{key}@@", str(value))
             for key in SYNC_FLAGS:
                 page = page.replace(
@@ -306,6 +345,23 @@ def build_server(
             except ValueError:
                 values["ontime_poll_seconds"] = 10
             values["ontime_base_url"] = values["ontime_base_url"].rstrip("/")
+            try:
+                values["freeshow_poll_seconds"] = max(
+                    1, int(values["freeshow_poll_seconds"] or 10)
+                )
+            except ValueError:
+                values["freeshow_poll_seconds"] = 10
+            values["freeshow_base_url"] = (
+                values["freeshow_base_url"].rstrip("/") or "http://localhost:5505"
+            )
+            # An invalid JSON map falls back to {} rather than breaking the save.
+            try:
+                parsed_map = json.loads(values["freeshow_field_map"] or "{}")
+                values["freeshow_field_map"] = (
+                    parsed_map if isinstance(parsed_map, dict) else {}
+                )
+            except (ValueError, TypeError):
+                values["freeshow_field_map"] = {}
             if not values["stagewire_ws_url"] or not values["utility_token"]:
                 state["message"] = '<div class="msg">URL and token are required.</div>'
                 self._send(self._page(), 400)
