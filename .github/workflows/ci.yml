@@ -9,8 +9,10 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
-    # A stuck run must not hold a runner for the 6 h default.
-    timeout-minutes: 25
+    # A stuck run must not hold a runner for the 6 h default. The Pytest step can retry the suite
+    # up to three times (flaky TestClient portal teardown), so leave room for ~3 x 6 min runs plus
+    # install and a 120 s timeout on a hung attempt.
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: api
