@@ -533,6 +533,60 @@ def test_stage_plot_colors_linked_channels_by_instrument_group():
     assert element_shape.fillColor == colors.HexColor("#D81B60")
 
 
+def _preset_report_context(**element_fields):
+    channel = SimpleNamespace(id=UUID(int=1), color_code="#D81B60", instrument_group="vocals")
+    job = SimpleNamespace(
+        stage_width_cm=800,
+        stage_height_cm=500,
+        venue_width_cm=0,
+        venue_height_cm=0,
+        stage_x_cm=0,
+        stage_y_cm=0,
+        cable_plan={},
+        channel_lists=[SimpleNamespace(channels=[channel])],
+    )
+    fields = {
+        "id": UUID(int=2),
+        "linked_channel_id": UUID(int=1),
+        "element_type": "microphone",
+        "position_x": 100,
+        "position_y": 100,
+        "width_cm": 60,
+        "height_cm": 60,
+        "rotation": 0,
+        "label": "Keys L",
+        "color": "",
+        "directional": False,
+    }
+    fields.update(element_fields)
+    element = SimpleNamespace(**fields)
+    return {"job": job, "elements": [element]}
+
+
+def test_stage_plot_preset_color_overrides_the_linked_channel_color():
+    # A preset instance carries its category colour; it wins over the channel's own colour so the
+    # printed plan matches the coloured box on the canvas.
+    drawing = _stage_plot_drawing(_preset_report_context(color="#4DD0E1"), 400, 250)
+    shape = next(s for s in drawing.contents if isinstance(s, Polygon))
+    assert shape.fillColor == colors.HexColor("#4DD0E1")
+
+
+def test_stage_plot_legacy_color_is_unchanged_when_no_preset_color():
+    drawing = _stage_plot_drawing(_preset_report_context(), 400, 250)
+    shape = next(s for s in drawing.contents if isinstance(s, Polygon))
+    assert shape.fillColor == colors.HexColor("#D81B60")
+
+
+def test_stage_plot_directional_preset_prints_a_front_chevron():
+    plain = _stage_plot_drawing(_preset_report_context(), 400, 250)
+    directional = _stage_plot_drawing(
+        _preset_report_context(directional=True, color="#4DD0E1"), 400, 250
+    )
+    plain_lines = sum(isinstance(s, PolyLine) for s in plain.contents)
+    directional_lines = sum(isinstance(s, PolyLine) for s in directional.contents)
+    assert directional_lines == plain_lines + 1
+
+
 async def test_patch_sheet_report_targets_selected_device_patchpoint(auth_headers):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:

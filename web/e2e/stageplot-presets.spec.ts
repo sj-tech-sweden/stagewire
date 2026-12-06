@@ -1,0 +1,185 @@
+import { test, expect, APIRequestContext, Page } from '@playwright/test';
+import { ensureAdmin, login, API_BASE } from './helpers';
+
+test.beforeEach(async ({ request }) => {
+  await ensureAdmin(request);
+});
+
+async function authedHeaders(page: Page) {
+  const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  return { Authorization: `Bearer ${token}` };
+}
+
+async function post(
+  request: APIRequestContext,
+  headers: Record<string, string>,
+  path: string,
+  data: object,
+) {
+  const res = await request.post(`${API_BASE}/api/v1${path}`, { headers, data });
+  expect(res.status(), `${path}: ${await res.text()}`).toBeLessThan(300);
+  return res.json();
+}
+
+async function seed(page: Page, request: APIRequestContext) {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const job = await post(request, headers, '/jobs', {
+    title: `E2E Presets ${Date.now()}`,
+    venue_width_cm: 1000,
+    venue_height_cm: 600,
+    stage_width_cm: 600,
+    stage_height_cm: 300,
+  });
+  return { jobId: job.id as string, headers };
+}
+
+async function elements(request: APIRequestContext, headers: Record<string, string>, jobId: string) {
+  const graph = await (
+    await request.get(`${API_BASE}/api/v1/jobs/${jobId}/graph`, { headers })
+  ).json();
+  return graph.devices.filter((d: { kind: string }) => d.kind === 'plot_element');
+}
+
+test('presets are grouped by category and a placed one keeps its own overrides', async ({
+  page,
+  request,
+}) => {
+  const { jobId, headers } = await seed(page, request);
+  await page.goto(`/jobs/${jobId}/workspace`);
+
+  await page.getByTestId('add-object').click();
+  // every category has a header; the menu scrolls instead of hiding the later ones
+  const menu = page.locator('.q-menu').first();
+  for (const header of [
+    'Percussion & drums',
+    'Guitars & bass',
+    'Keys & electronic',
+    'Vocals & speech',
+    'Brass, winds & strings',
+    'Monitoring & technical',
+    'Generic',
+  ]) {
+    await expect(menu).toContainText(header);
+  }
+  await page.getByTestId('add-preset-drum_kit').click();
+
+  await expect
+    .poll(async () => (await elements(request, headers, jobId))[0]?.attributes?.preset_id)
+    .toBe('drum_kit');
+  const [item] = await elements(request, headers, jobId);
+  expect(item.attributes.element_type).toBe('drum_kit');
+  expect(item.attributes.color).toBe('#F5A623');
+  expect(item.attributes.scale).toBe(1);
+  expect(item.attributes.stack_order).toBe(1);
+  // the icon is drawn on the canvas (one preset item)
+  await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-preset-icons', '1');
+
+  // an override changes only this instance, never the catalogue
+  await page.getByTestId('element-scale').fill('2');
+  await page.getByTestId('element-scale').press('Enter');
+  await expect
+    .poll(async () => (await elements(request, headers, jobId))[0]?.attributes?.width_cm)
+    .toBe(240);
+  expect((await elements(request, headers, jobId))[0].attributes.scale).toBe(2);
+});
+
+test('stacking is a visual z-order the user controls from the inspector', async ({
+  page,
+  request,
+}) => {
+  const { jobId, headers } = await seed(page, request);
+  await page.goto(`/jobs/${jobId}/workspace`);
+
+  // a desk (basic shape) first, then a laptop preset on top of it
+  await page.getByTestId('add-object').click();
+  await page.getByTestId('add-object-table').click();
+  // wait for the desk to land before placing the laptop: nextStackOrder() reads graph.devices, so
+  // firing both creates back-to-back would give them the same stack_order on a slow CI worker
+  await expect.poll(async () => (await elements(request, headers, jobId)).length).toBe(1);
+  await page.getByTestId('add-object').click();
+  await page.getByTestId('add-preset-laptop_tracks').click();
+
+  await expect.poll(async () => (await elements(request, headers, jobId)).length).toBe(2);
+  const rows = await elements(request, headers, jobId);
+  const desk = rows.find((r) => r.attributes.element_type === 'table');
+  const laptop = rows.find((r) => r.attributes.preset_id === 'laptop_tracks');
+  expect(laptop.attributes.stack_order).toBeGreaterThan(desk.attributes.stack_order);
+
+  const canvas = page.getByTestId('workspace-canvas');
+  const order = () => canvas.getAttribute('data-stack-ids');
+  await expect.poll(order).toContain(desk.id);
+  expect((await order()).indexOf(desk.id)).toBeLessThan((await order()).indexOf(laptop.id));
+
+  // send the laptop to the back: the desk is now drawn last (in front)
+  await page.getByTestId('element-send-to-back').click();
+  await expect.poll(async () =>
+    (await elements(request, headers, jobId)).find((r) => r.id === laptop.id)?.attributes?.stack_order,
+  ).toBeLessThan(desk.attributes.stack_order);
+  await expect.poll(order).toBeTruthy();
+  expect((await order()).indexOf(laptop.id)).toBeLessThan((await order()).indexOf(desk.id));
+});
+
+test('a venue base rig places a preset and exposes the same overrides', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Venue presets ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+  });
+  expect(venueRes.status()).toBe(201);
+  const venueId = (await venueRes.json()).id as string;
+
+  const rig = async () =>
+    (await (await request.get(`${API_BASE}/api/v1/venues/${venueId}/graph`, { headers })).json()).devices;
+
+  await page.goto(`/venues/${venueId}/base-rig`);
+  await page.getByRole('button', { name: 'Add object' }).click();
+  await page.getByTestId('add-preset-drum_kit').click();
+  await expect.poll(async () => (await rig()).find((d) => d.attributes?.preset_id === 'drum_kit')?.id).toBeTruthy();
+  await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-preset-icons', '1');
+
+  // select the placed item from the DOM table (a Konva canvas has no pickable label), then edit it
+  await page.getByRole('tab', { name: 'All gear' }).click();
+  await page
+    .getByTestId('workspace-table')
+    .locator('tr')
+    .filter({ has: page.locator('input[value="Drum kit (full)"]') })
+    .locator('td')
+    .nth(1)
+    .click();
+  await page.getByRole('tab', { name: 'Stage' }).click();
+  await expect(page.getByTestId('device-preset')).toBeVisible();
+  await expect(page.getByTestId('device-color-picker')).toBeVisible();
+  await page.getByTestId('device-scale').fill('2');
+  await page.getByTestId('device-scale').press('Enter');
+  await expect
+    .poll(async () => (await rig()).find((d) => d.attributes?.preset_id === 'drum_kit')?.attributes?.width_cm)
+    .toBe(240);
+});
+
+test('a saved plot without preset fields still renders (backward compatibility)', async ({
+  page,
+  request,
+}) => {
+  const { jobId, headers } = await seed(page, request);
+  // a legacy plot element, exactly like plots saved before presets existed
+  await post(request, headers, `/jobs/${jobId}/plot-elements`, {
+    element_type: 'performer',
+    label: 'Singer',
+    width_cm: 60,
+    height_cm: 60,
+  });
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await expect(page.getByTestId('workspace-canvas')).toBeVisible();
+  // the legacy item still gets a readable icon via the auto-guess, with neutral stack order
+  await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-preset-icons', '1');
+  const [item] = await elements(request, headers, jobId);
+  expect(item.attributes.preset_id ?? '').toBe('');
+  expect(item.attributes.stack_order ?? 0).toBe(0);
+});

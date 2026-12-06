@@ -83,6 +83,45 @@ test('an element edit is split into node changes and links', () => {
   });
 });
 
+test('preset instance fields survive the read and write whitelists', () => {
+  const presetNode = node({
+    attributes: {
+      element_type: 'keyboard',
+      preset_id: 'keyboard',
+      directional: true,
+      color: '#4DD0E1',
+      scale: 1.5,
+      stack_order: 3,
+    },
+  });
+  expect(elementFromNode(presetNode)).toMatchObject({
+    preset_id: 'keyboard',
+    directional: true,
+    color: '#4DD0E1',
+    scale: 1.5,
+    stack_order: 3,
+  });
+  // a saved plot without any preset field still reads neutral values (backward compatibility)
+  expect(elementFromNode(node())).toMatchObject({
+    preset_id: '',
+    directional: false,
+    color: '',
+    scale: 1,
+    stack_order: 0,
+  });
+  expect(
+    splitElementChanges({
+      preset_id: 'drum_kit',
+      directional: false,
+      color: '#F5A623',
+      scale: 2,
+      stack_order: 7,
+    }).node,
+  ).toEqual({
+    attributes: { preset_id: 'drum_kit', directional: false, color: '#F5A623', scale: 2, stack_order: 7 },
+  });
+});
+
 test('the acoustic inputs of a speaker are read from and written to the node attributes', () => {
   const speaker = node({
     attributes: { element_type: 'speaker_main', mount_height_cm: 450, tilt_deg: 12, sensitivity_db: 99 },

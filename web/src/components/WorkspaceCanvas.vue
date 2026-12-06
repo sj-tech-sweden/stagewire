@@ -9,6 +9,8 @@
     :data-outlets="outlets.length"
     :data-has-coverage="coverageImage ? 'true' : 'false'"
     :data-has-modes="pressureImage ? 'true' : 'false'"
+    :data-preset-icons="orderedDevices.filter((d) => itemOf(d)).length"
+    :data-stack-ids="orderedDevices.map((d) => d.id).join(',')"
     data-testid="workspace-canvas"
   >
     <v-stage
@@ -120,7 +122,7 @@
           }"
         />
         <v-group
-          v-for="device in devices"
+          v-for="device in orderedDevices"
           :key="device.id"
           :config="{
             id: device.id,
@@ -146,14 +148,25 @@
               strokeWidth: device.id === selectedId ? 3 : 1,
             }"
           />
+          <v-path
+            v-if="itemOf(device)"
+            :config="iconConfig(device, itemOf(device))"
+          />
+          <v-line
+            v-if="frontConfig(device, itemOf(device))"
+            :config="frontConfig(device, itemOf(device))"
+          />
           <v-text
             :config="{
               x: 4,
-              y: 3,
+              y: box(device).h * (itemOf(device) ? 0.73 : 0.05),
               width: Math.max(8, box(device).w - 8),
-              height: Math.max(8, box(device).h - 6),
+              height: Math.max(8, box(device).h * (itemOf(device) ? 0.25 : 0.9)),
               text: box(device).w >= 40 ? device.name : '',
-              fontSize: Math.min(12, Math.max(8, Math.round(box(device).h * 0.4))),
+              fontSize: itemOf(device)
+                ? Math.min(10, Math.max(7, Math.round(box(device).h * 0.16)))
+                : Math.min(12, Math.max(8, Math.round(box(device).h * 0.4))),
+              align: itemOf(device) ? 'center' : 'left',
               fill: '#FFFFFF',
               ellipsis: true,
               wrap: 'none',
@@ -273,6 +286,7 @@ import { useI18n } from 'vue-i18n';
 import { stairTreads } from '@/utils/plotFrame';
 import { levelAt, pressureAt } from '@/utils/acoustics';
 import { objectColor } from '@/utils/plotObjects';
+import { resolveStagePlotItem } from '@/utils/stagePlotPresets';
 import {
   DEVICE_BOX_CM,
   SIGNAL_COLOR,
@@ -317,6 +331,8 @@ const props = defineProps({
   audienceDraft: { type: Array, default: () => [] },
   audienceDrawing: { type: Boolean, default: false },
   devices: { type: Array, default: () => [] },
+  // element node id -> "kind name" of its linked device, used to auto-guess an icon for legacy items
+  deviceHints: { type: Object, default: () => ({}) },
   edges: { type: Array, default: () => [] },
   // Positions for cable ends that are not drawn as devices (a device shown as a plot element).
   anchors: { type: Array, default: () => [] },
@@ -462,8 +478,84 @@ let observer = null;
 
 const bg = computed(() => ($q.dark.isActive ? '#0C1114' : '#F5F5F5'));
 const DOMAIN_FILL = { audio: '#2E7D32', lighting: '#8D6E00', video: '#00697F', power: '#8E0012', other: '#455A64' };
-const fillFor = (device) => objectColor(device) || DOMAIN_FILL[device.domain] || DOMAIN_FILL.other;
+// A stageplot item is a plot_element on a job, or a plain device carrying element_type on a venue
+// base rig. Presets (and their per-item overrides) are resolved at render time from the free-form
+// attributes; a saved plot without preset_id still gets its old colour and a guessed icon.
+const isStagePlotItem = (device) => isPlotElement(device) || !!device.attributes?.element_type;
+// Resolve once per device, not once per shape in the template: a large plot re-renders on every
+// pan/zoom frame, and guessing an icon walks the whole cue list for each legacy item.
+const itemViews = computed(() => {
+  const views = new Map();
+  for (const device of props.devices) {
+    if (!isStagePlotItem(device)) continue;
+    views.set(
+      device.id,
+      resolveStagePlotItem(
+        device,
+        objectColor(device) || DOMAIN_FILL[device.domain] || DOMAIN_FILL.other,
+        props.deviceHints?.[device.id] || '',
+      ),
+    );
+  }
+  return views;
+});
+const itemOf = (device) => itemViews.value.get(device.id) || null;
+const fillFor = (device) => {
+  const item = itemOf(device);
+  // itemOf already received the full legacy colour fallback, so stageplot items (legacy or preset)
+  // render with exactly the colour they had before, or their explicit override.
+  return item ? item.color : objectColor(device) || DOMAIN_FILL[device.domain] || DOMAIN_FILL.other;
+};
 const strokeFor = (device) => (needsBookingRequest(device) ? '#FFC107' : 'rgba(255,255,255,0.25)');
+
+// Visual z-order only: a user can put a laptop "on" a desk by raising it. Items keep their own
+// positions; a stable sort by stack_order means old plots (all 0) keep their original order.
+const orderedDevices = computed(() =>
+  [...props.devices].sort(
+    (a, b) => (Number(a.attributes?.stack_order) || 0) - (Number(b.attributes?.stack_order) || 0),
+  ),
+);
+
+// The icon is a 24x24 SVG path scaled into the box with a margin, drawn in white over the coloured
+// rectangle. strokeScaleEnabled keeps the line weight constant regardless of the icon's scale.
+const iconConfig = (device, item) => {
+  if (!item) return null;
+  const b = boxFor(device, props.zoom, props.deviceScale);
+  // leave the bottom quarter of the box for the label so the silhouette stays unobstructed
+  const area = b.h * 0.72;
+  const side = Math.min(b.w * 0.72, area);
+  const scale = side / 24;
+  return {
+    data: item.icon,
+    x: (b.w - side) / 2,
+    y: (area - side) / 2,
+    scaleX: scale,
+    scaleY: scale,
+    stroke: '#FFFFFF',
+    strokeWidth: 1.6,
+    strokeScaleEnabled: false,
+    lineCap: 'round',
+    lineJoin: 'round',
+    opacity: 0.95,
+    listening: false,
+  };
+};
+
+// An explicit chevron at the top edge makes the FRONT of directional presets unambiguous even at
+// small zoom; it rotates with the item's group, so the facing angle reads directly on the plot.
+const frontConfig = (device, item) => {
+  if (!item?.directional) return null;
+  const b = boxFor(device, props.zoom, props.deviceScale);
+  const x = b.w / 2;
+  return {
+    points: [x - 7, 6, x, 1, x + 7, 6],
+    stroke: '#FFFFFF',
+    strokeWidth: 1.6,
+    lineCap: 'round',
+    lineJoin: 'round',
+    listening: false,
+  };
+};
 
 const origin = computed(() => ({ x: props.frame?.stageX || 0, y: props.frame?.stageY || 0 }));
 const venueConfig = computed(() => ({

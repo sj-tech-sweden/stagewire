@@ -384,3 +384,63 @@ async def test_every_link_role_validates_and_links(auth_headers, monkeypatch):
                 headers=h,
             )
             assert bad.status_code == 422, column
+
+
+@pytest.mark.asyncio
+async def test_stageplot_preset_instance_fields_round_trip(auth_headers):
+    """A preset id and its per-item overrides are free-form attributes, but the legacy
+    plot-element routes only copy ELEMENT_FIELDS. They must survive create/patch/read or the
+    stageplot (and the printed plan) would silently lose the icon, colour and stack order.
+    """
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        h = auth_headers
+        job_id = (await client.post(f"{BASE}/jobs", json={"title": "Presets"}, headers=h)).json()[
+            "id"
+        ]
+        created = (
+            await client.post(
+                f"{BASE}/jobs/{job_id}/plot-elements",
+                json={
+                    "element_type": "keyboard",
+                    "label": "Keys L",
+                    "width_cm": 120,
+                    "height_cm": 45,
+                    "preset_id": "keyboard",
+                    "directional": True,
+                    "color": "#4DD0E1",
+                    "scale": 1.5,
+                    "stack_order": 3,
+                },
+                headers=h,
+            )
+        ).json()
+        for key, value in {
+            "preset_id": "keyboard",
+            "directional": True,
+            "color": "#4DD0E1",
+            "scale": 1.5,
+            "stack_order": 3,
+        }.items():
+            assert created[key] == value, (key, created.get(key))
+
+        patched = await client.patch(
+            f"{BASE}/jobs/{job_id}/plot-elements/{created['id']}",
+            json={"stack_order": 9, "color": "#112233"},
+            headers=h,
+        )
+        assert patched.status_code == 200, patched.text
+        row = (await _elements(client, h, job_id))[created["id"]]
+        assert row["stack_order"] == 9 and row["color"] == "#112233"
+        # untouched overrides survive a patch that only mentions two fields
+        assert row["preset_id"] == "keyboard" and row["scale"] == 1.5
+
+        legacy = (
+            await client.post(
+                f"{BASE}/jobs/{job_id}/plot-elements",
+                json={"element_type": "performer"},
+                headers=h,
+            )
+        ).json()
+        assert legacy["preset_id"] == "" and legacy["color"] == ""
+        assert legacy["stack_order"] == 0 and legacy["scale"] == 1
+        assert legacy["directional"] is False

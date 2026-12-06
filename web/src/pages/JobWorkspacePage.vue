@@ -658,7 +658,36 @@
                 :label="t('workspace.addObject')"
                 data-testid="add-object"
               >
-                <q-list>
+                <!-- Built-in presets grouped by category, then the original basic shapes. The
+                     list scrolls so all categories stay reachable on a tablet or phone. -->
+                <q-list style="max-height: 60vh">
+                  <template
+                    v-for="category in PRESET_CATEGORIES"
+                    :key="category.id"
+                  >
+                    <q-item-label header>
+                      {{ t(category.labelKey) }}
+                    </q-item-label>
+                    <q-item
+                      v-for="preset in presetsByCategory(category.id)"
+                      :key="preset.id"
+                      v-close-popup
+                      clickable
+                      :data-testid="`add-preset-${preset.id}`"
+                      @click="addPreset(preset)"
+                    >
+                      <q-item-section avatar>
+                        <StagePlotIcon
+                          :path="preset.icon"
+                          :color="category.color"
+                        />
+                      </q-item-section>
+                      <q-item-section>{{ t(preset.labelKey) }}</q-item-section>
+                    </q-item>
+                  </template>
+                  <q-item-label header>
+                    {{ t('workspace.basicObjects') }}
+                  </q-item-label>
                   <q-item
                     v-for="object in OBJECT_TYPES"
                     :key="object.type"
@@ -876,6 +905,7 @@
               :devices="canvasDevices"
               :anchors="cableAnchors"
               :edges="canvasEdges"
+              :device-hints="deviceHints"
               :selected-id="graph.selectedDeviceId"
               :zoom="zoom"
               :device-scale="deviceScale"
@@ -1264,6 +1294,12 @@ import StageVenueDialog from '@/components/StageVenueDialog.vue';
 import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ReportGenerationDialog from '@/components/ReportGenerationDialog.vue';
 import AcousticsDialog from '@/components/AcousticsDialog.vue';
+import StagePlotIcon from '@/components/StagePlotIcon.vue';
+import {
+  PRESET_CATEGORIES,
+  presetColor,
+  presetsByCategory,
+} from '@/utils/stagePlotPresets';
 import { elementsFromGraph, legacyId } from '@/utils/graphLegacy';
 import { usePlotFrame } from '@/composables/usePlotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES, objectType } from '@/utils/plotObjects';
@@ -1382,6 +1418,18 @@ const listDevices = computed(() =>
     .sort((a, b) => (a.domain === b.domain ? a.position - b.position : a.domain.localeCompare(b.domain))),
 );
 const shownAsElements = computed(() => devicesShownAsElements(graph.edges));
+// A linked device's kind/name is the most specific clue for auto-guessing a legacy item's icon.
+// Link edges are deliberately not drawn on the canvas, so pass the hints separately.
+const deviceHints = computed(() => {
+  const byId = new Map(graph.devices.map((d) => [d.id, d]));
+  const hints = {};
+  for (const e of graph.edges) {
+    if (e.signal !== 'link' || e.attributes?.role !== 'device') continue;
+    const d = byId.get(e.dst_device_id);
+    if (d) hints[e.src_device_id] = `${d.kind || ''} ${d.name || ''}`.trim();
+  }
+  return hints;
+});
 const canvasDevices = computed(() =>
   graph.devices.filter(
     (d) =>
@@ -2135,6 +2183,7 @@ async function addGearElement(gear) {
       width_cm: gear.w,
       height_cm: gear.h,
       linked_device_id: device ? legacyId(device) : null,
+      stack_order: nextStackOrder(),
       ...(gear.coverageAngle ? { coverage_angle_h: gear.coverageAngle, coverage_distance_m: gear.coverageDistance } : {}),
     });
     graph.selectedDeviceId = stagePlot.nodeOf(created.id)?.id || null;
@@ -2192,6 +2241,36 @@ async function addObject(object) {
       position_y: centre.y,
       width_cm: object.w,
       height_cm: object.h,
+      stack_order: nextStackOrder(),
+    });
+    graph.selectedDeviceId = stagePlot.nodeOf(created.id)?.id || null;
+  } catch (err) {
+    $q.notify({ type: 'negative', message: errorText(err) });
+  }
+}
+
+// A preset instance stores only its id plus overrides; the definition (icon, default colour and
+// size) stays in the catalogue, so editing this item never changes any other one. New items go on
+// top of the current stack so a laptop placed "on" a desk is visible immediately.
+const nextStackOrder = () =>
+  Math.max(0, ...graph.devices.map((d) => Number(d.attributes?.stack_order) || 0)) + 1;
+
+async function addPreset(p) {
+  const centre = stageCentre(plotFrame.frame.value, Math.max(p.w, p.h));
+  try {
+    const created = await stagePlot.createElement(jobId, {
+      element_type: p.id,
+      preset_id: p.id,
+      label: t(p.labelKey),
+      position_x: centre.x,
+      position_y: centre.y,
+      rotation: p.rotation,
+      width_cm: p.w,
+      height_cm: p.h,
+      color: presetColor(p),
+      directional: p.directional,
+      scale: 1,
+      stack_order: nextStackOrder(),
     });
     graph.selectedDeviceId = stagePlot.nodeOf(created.id)?.id || null;
   } catch (err) {
