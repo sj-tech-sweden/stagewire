@@ -460,7 +460,10 @@
             v-for="bus in buses"
             :key="bus.id"
           >
-            <q-item data-testid="console-bus">
+            <q-item
+              data-testid="console-bus"
+              :class="{ 'bus-item--stack': stackBusRows }"
+            >
               <q-item-section>
                 <div class="row items-center q-gutter-xs">
                   <q-btn
@@ -567,7 +570,7 @@
               </q-item-section>
               <q-item-section
                 side
-                style="min-width: 110px"
+                :style="stackBusRows ? { width: '100%' } : { minWidth: '110px' }"
               >
                 <q-select
                   :model-value="bus.mode"
@@ -584,7 +587,7 @@
               <q-item-section
                 v-if="!simple"
                 side
-                style="min-width: 120px"
+                :style="stackBusRows ? { width: '100%' } : { minWidth: '120px' }"
               >
                 <q-select
                   :model-value="bus.role"
@@ -598,7 +601,7 @@
               </q-item-section>
               <q-item-section
                 side
-                style="min-width: 140px"
+                :style="stackBusRows ? { width: '100%' } : { minWidth: '140px' }"
               >
                 <q-select
                   :model-value="bus.tap_point"
@@ -613,7 +616,7 @@
                 />
               </q-item-section>
               <q-item-section side>
-                <div class="row">
+                <div class="row bus-actions">
                   <q-btn
                     flat
                     dense
@@ -639,6 +642,7 @@
                     color="negative"
                     icon="delete"
                     :aria-label="t('workspace.remove')"
+                    data-testid="console-bus-remove"
                     @click="removeBus(bus)"
                   />
                 </div>
@@ -790,12 +794,12 @@
               :model-value="preset.name"
               dense
               outlined
-              class="col-4"
+              class="col-12 col-sm-4"
               :label="t('console.talkbackPresetName')"
               data-testid="console-talkback-preset-name"
               @change="(v) => updateTalkbackPreset(pi, { name: v })"
             />
-            <div class="col">
+            <div class="col-12 col-sm">
               <StripPicker
                 :model-value="preset.destinations || []"
                 :items="talkbackDestinationItems"
@@ -811,6 +815,7 @@
               round
               color="negative"
               icon="delete"
+              class="tap-target"
               :aria-label="t('workspace.remove')"
               @click="removeTalkbackPreset(pi)"
             />
@@ -898,6 +903,11 @@
               class="pair-names"
               data-testid="console-pair-names"
             >{{ tile.caption || "\u00a0" }}</span>
+            <span
+              v-if="$q.screen.lt.sm"
+              class="pair-hint text-caption"
+              data-testid="console-pair-hint"
+            >{{ pairHint(tile) }}</span>
             <q-tooltip
               :delay="400"
               anchor="top middle"
@@ -905,15 +915,7 @@
             >
               <div>{{ tile.captionTitle }}</div>
               <div class="text-caption">
-                {{
-                  tile.state === "linked"
-                    ? t("console.pairLinked")
-                    : tile.state === "blocked"
-                      ? t("console.pairBlocked")
-                      : tile.missing.length
-                        ? t("console.pairCreates", { n: tile.missing.join(", ") })
-                        : t("console.pairFree")
-                }}
+                {{ pairHint(tile) }}
               </div>
             </q-tooltip>
           </button>
@@ -1036,6 +1038,7 @@
               dense
               unelevated
               toggle-color="primary"
+              class="console-btn-toggle-wrap"
               :options="[
                 { label: t('console.inputSocket'), value: 'in' },
                 { label: t('console.directOut'), value: 'out' },
@@ -1223,7 +1226,7 @@
                   no-caps
                   unelevated
                   toggle-color="primary"
-                  class="q-mt-xs"
+                  class="q-mt-xs console-btn-toggle-wrap"
                   :options="[
                     { label: selChannel.mode === 'lcr' ? t('console.sideAll') : t('console.sideBoth'), value: 'both' },
                     { label: t('console.sideLeft'), value: 'L' },
@@ -1545,7 +1548,10 @@
                   </q-chip>
                 </q-item-section>
                 <q-item-section side>
-                  <span :class="{ 'text-negative': ch[`${modeField}_orphaned`] }">
+                  <span
+                    :class="{ 'text-negative': ch[`${modeField}_orphaned`] }"
+                    class="patch-endpoint-text"
+                  >
                     {{ patchMode === "bus" ? (ch.out_endpoints.length ? ch.out_endpoints.map((e) => endpointText(ch, e)).join("  ·  ") : "—") : ch[modeField] ? refLabel(ch[modeField]) : "—" }}
                   </span>
                 </q-item-section>
@@ -1693,6 +1699,7 @@
             active-color="primary"
             indicator-color="primary"
             no-caps
+            mobile-arrows
           >
             <q-tab
               v-for="l in fader.layers"
@@ -2549,8 +2556,9 @@
               v-for="(b, i) in form.banks"
               :key="i"
               class="row q-col-gutter-sm items-center"
+              data-testid="console-form-bank"
             >
-              <div class="col-3">
+              <div class="col-12 col-sm-3">
                 <q-input
                   v-model="b.id"
                   dense
@@ -2558,7 +2566,7 @@
                   label="ID"
                 />
               </div>
-              <div class="col-5">
+              <div class="col-12 col-sm-5">
                 <q-input
                   v-model="b.label"
                   dense
@@ -2566,7 +2574,7 @@
                   :label="t('console.bankLabel')"
                 />
               </div>
-              <div class="col-3">
+              <div class="col-12 col-sm-3">
                 <q-input
                   v-model.number="b.faders"
                   type="number"
@@ -2576,7 +2584,7 @@
                   :label="t('console.faders')"
                 />
               </div>
-              <div class="col-1">
+              <div class="col-12 col-sm-1">
                 <q-btn
                   flat
                   dense
@@ -2592,6 +2600,7 @@
               no-caps
               icon="add"
               :label="t('console.addBank')"
+              data-testid="console-form-bank-add"
               @click="form.banks.push({ id: String.fromCharCode(65 + form.banks.length), label: '', faders: 12 })"
             />
             <div class="text-subtitle2 q-mt-sm">
@@ -2616,7 +2625,7 @@
                   data-testid="console-form-exp-protocol"
                 />
               </div>
-              <div class="col-3 col-sm-2">
+              <div class="col-6 col-sm-2">
                 <q-input
                   v-model.number="x.slots"
                   type="number"
@@ -2626,7 +2635,7 @@
                   :label="t('console.slotsShort')"
                 />
               </div>
-              <div class="col-3 col-sm-2">
+              <div class="col-6 col-sm-2">
                 <q-input
                   v-model.number="x.max_channels"
                   type="number"
@@ -2637,7 +2646,7 @@
                   data-testid="console-form-exp-max"
                 />
               </div>
-              <div class="col-3 col-sm-2">
+              <div class="col-6 col-sm-2">
                 <q-input
                   v-model.number="x.max_channels_in"
                   type="number"
@@ -2647,7 +2656,7 @@
                   :label="t('console.maxIn')"
                 />
               </div>
-              <div class="col-3 col-sm-2">
+              <div class="col-6 col-sm-2">
                 <q-input
                   v-model.number="x.max_channels_out"
                   type="number"
@@ -2931,6 +2940,10 @@ const budget = computed(() => summary.value?.budget);
 const buses = computed(() => (listData.value?.outputs || []).map((o) => ({ ...o, mode: o.mode || "mono", role: o.role || "aux" })));
 const roles = computed(() => summary.value?.profile?.bus_pool?.allowed_roles || ["aux", "group", "matrix", "main", "fx_send"]);
 const busModes = computed(() => ["mono", "stereo", "lcr"].map((m) => ({ value: m, label: t(`console.busMode.${m}`) })));
+// A bus row is a name + three selects + three action buttons in one flex row. Below `md` that is
+// cramped even on a small tablet, so stack them (the Inputs tab switches to cards at a similar
+// width). Above it they fit side by side; the same editors and handlers are used in both layouts.
+const stackBusRows = computed(() => $q.screen.lt.md);
 const tapPoints = computed(() => ["pre_eq", "post_eq", "post_fade"].map((m) => ({ value: m, label: t(`console.tapPoint.${m}`) })));
 const talkbackPresets = computed(() => listData.value?.talkback_presets || []);
 // StripPicker items for the talkback destinations: every bus/output except FX sends. The preset's
@@ -3751,6 +3764,17 @@ async function linkOne(tile) {
   if (!b) b = await make(tile.high, `${base} R`);
   await api.post(`${lb.value}/console/link`, { primary_channel_id: a.id, secondary_channel_id: b.id });
 }
+// The pair tile's state explanation lives in a QTooltip (hover-only). Phones cannot hover, so the
+// same text is also shown inline below the pair name when the screen is small.
+function pairHint(tile) {
+  return tile.state === "linked"
+    ? t("console.pairLinked")
+    : tile.state === "blocked"
+      ? t("console.pairBlocked")
+      : tile.missing.length
+        ? t("console.pairCreates", { n: tile.missing.join(", ") })
+        : t("console.pairFree");
+}
 async function onTile(tile) {
   if (pairBusy.value || tile.state === "blocked") return;
   if (tile.state === "linked") {
@@ -4463,6 +4487,63 @@ defineExpose({ settle: settleAll, openTab: (name) => (tab.value = name) });
 }
 .channel-swatch--unset {
   border-style: dashed;
+}
+/* Phone: the bus row's name + three selects + actions would otherwise sit in one flex row with
+   fixed min-widths, squeezing the name to a few pixels and pushing the action buttons off screen.
+   Stack them instead (same editors and handlers, just vertical) so every field is full width and
+   every action is reachable by tap. */
+.bus-item--stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+.bus-item--stack :deep(.q-item__section),
+.bus-item--stack :deep(.q-item__section--side) {
+  width: 100%;
+  min-width: 0;
+  padding-left: 0;
+  padding-top: 6px;
+  align-items: stretch;
+}
+.bus-item--stack :deep(.q-item__section--side) .q-btn {
+  min-height: 40px;
+}
+.bus-item--stack :deep(.bus-actions) {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+/* A q-btn-toggle is one non-wrapping group; three or four labelled options overflow a phone.
+   Let them wrap onto a second line instead of forcing the whole tab sideways. */
+.console-btn-toggle-wrap {
+  /* an inline-flex flex item keeps its max-content width unless constrained: clamp it to the
+     row so the options actually wrap instead of pushing the card sideways */
+  max-width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.console-btn-toggle-wrap :deep(.q-btn) {
+  min-height: 36px;
+}
+/* Dense round icon buttons are ~28px; give the edit/remove affordances a comfortable tap area. */
+.tap-target {
+  min-width: 40px;
+  min-height: 40px;
+}
+.pair-hint {
+  display: block;
+  margin-top: 2px;
+  line-height: 1.2;
+  opacity: 0.85;
+}
+/* A bus endpoint list can be much longer than the phone is wide; wrap instead of widening the row. */
+.patch-endpoint-text {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+  text-align: right;
 }
 .fader-bank {
   display: grid;
