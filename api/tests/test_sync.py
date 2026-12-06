@@ -553,6 +553,12 @@ def test_observer_sees_presence_and_pushed_assignment() -> None:
                 assert resp.status_code == 200, resp.text
                 pushed = _receive_until(observer, "sync.assignment")
                 assert pushed["payload"]["snapshot"]["channels"][0]["name"] == "Kick"
+            # The handler awaits its disconnect presence publish (rather than scheduling a task
+            # as it unwinds), so the observer must still receive connected=False. Pinning this
+            # also guards against a task left pending at TestClient's portal shutdown.
+            gone = _receive_until(observer, "sync.presence")
+            assert gone["payload"]["utility_id"] == utility_id
+            assert gone["payload"]["connected"] is False
 
 
 async def test_manager_broadcast_subscribes_utility_to_job_room() -> None:

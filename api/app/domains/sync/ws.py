@@ -11,7 +11,6 @@ receive presence, assignment and status messages but cannot register as a utilit
 or receive any job data unless they are separately viewing that job.
 """
 
-import asyncio
 import json
 import logging
 import time
@@ -740,15 +739,27 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
         pass
     finally:
         manager.disconnect(utility_id, websocket)
-        # Do not await here: TestClient (and a real shutdown) tears down the portal
-        # while this handler unwinds, and awaiting a DB-backed publish would surface
-        # as a CancelledError during disconnect. Fire-and-forget is fine for presence.
-        asyncio.create_task(
-            publish_utility_event(
+        # Hand the long-lived session's connection back *while this loop is still healthy*. With
+        # NullPool (the test suite) returning a connection runs an aiosqlite rollback; if that
+        # await is cancelled during TestClient's portal shutdown its worker thread never exits and
+        # the whole run hangs at thread.join(). The receive loop commits at the top of every
+        # iteration, so there is no pending transaction here — only the connection to release.
+        # This is the same reason job_ws/venue_ws close their session explicitly.
+        try:
+            await db.close()
+        except Exception:  # noqa: BLE001 - a torn-down socket must not fail disconnect
+            pass
+        # Await the presence publish instead of scheduling a fire-and-forget task: a task created
+        # as the handler unwinds can still be pending when the portal cancels all tasks, which is
+        # the other way TestClient's shutdown has hung. The publish itself is best-effort (the
+        # realtime bus is disabled in tests and never raises), so swallow any teardown error.
+        try:
+            await publish_utility_event(
                 utility_id,
                 {
                     "type": "sync.presence",
                     "payload": {"utility_id": utility_id, "connected": False},
                 },
             )
-        )
+        except Exception:  # noqa: BLE001 - presence must never break disconnect
+            pass
