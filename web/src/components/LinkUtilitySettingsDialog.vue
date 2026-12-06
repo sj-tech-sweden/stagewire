@@ -339,6 +339,9 @@ const domainOptions = [
   { label: t('syncUtilities.domainAudio'), value: 'audio' },
   { label: t('syncUtilities.domainVideo'), value: 'video' },
   { label: t('syncUtilities.domainOntime'), value: 'ontime' },
+  // Shure (issue #198): enabling the domain adds the "shure" plugin to Link (engine.py maps
+  // domains -> plugins), which announces capabilities.shure and starts the TCP 2202 poll.
+  { label: t('syncUtilities.domainShure'), value: 'shure' },
   { label: t('syncUtilities.domainLighting'), value: 'lighting', disable: true },
 ];
 const settingsSaving = ref(false);

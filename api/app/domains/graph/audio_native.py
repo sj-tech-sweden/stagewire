@@ -81,6 +81,12 @@ CHANNEL_ATTRS = (
     "wireless_frequency_mhz",
     "wireless_group",
     "wireless_channel",
+    # Shure wireless integration (issue #198): the receiver binding and the independent
+    # per-channel CHAN_NAME policy. Mixing Station name sync stays a separate per-list switch.
+    "receiver_id",
+    "receiver_channel",
+    "shure_name_mode",
+    "shure_static_label",
     "phantom_power",
     "stereo",
     "stereo_channel",
@@ -138,6 +144,12 @@ CHANNEL_DEFAULTS = {
     "is_stereo_linked": False,
     "tap_point": "post_fade",
     "bus_tap_points": None,
+    # Shure CHAN_NAME is left untouched by default: most receivers have no ShowLink/IR sync,
+    # so writing it would drift the transmitter screen out of step (see issue #198).
+    "shure_name_mode": "disabled",
+    "shure_static_label": "",
+    "receiver_id": None,
+    "receiver_channel": None,
 }
 
 
@@ -1027,8 +1039,20 @@ async def sync_edges(builder) -> None:
 
         # Older workspaces stored this as an unreferenced mic->channel edge. Replace that edge
         # with the derived relation below when the linked source is still selected.
-        source_id = _uuid((node.attributes or {}).get("source_device_id"))
+        attrs = node.attributes or {}
+        source_id = _uuid(attrs.get("source_device_id"))
         source = by_id.get(source_id)
+        # A Shure-linked wireless channel (issue #198) is fed by the RECEIVER's wired output,
+        # not by the RF-linked transmitter: the handheld/bodypack is an attribute link while
+        # the actual cable starts at ``receiver.out{slot}``. Prefer that port so the derived
+        # edge reads Receiver -> Stagebox -> Mixer and the graph resolver can walk it.
+        receiver_id = _uuid(attrs.get("receiver_id"))
+        receiver = by_id.get(receiver_id) if receiver_id is not None else None
+        receiver_out = ""
+        if receiver is not None and receiver.kind == "wireless_receiver":
+            slot = attrs.get("receiver_channel")
+            receiver_out = f"out{slot}" if slot else ""
+            source = receiver
         if source is not None and source.id != node.id:
             old_edges = (
                 await builder.db.scalars(
@@ -1056,6 +1080,11 @@ async def sync_edges(builder) -> None:
                 ),
                 None,
             )
+            if receiver_out:
+                out_port = next(
+                    (p for p in (receiver.ports or []) if p.get("id") == receiver_out),
+                    out_port,
+                )
             if out_port is not None:
                 first = points[0] if points else None
                 first_connector = first[0].get("connector") if first else ""
@@ -1065,6 +1094,14 @@ async def sync_edges(builder) -> None:
                     destination,
                     builder.port(destination, "in", "audio", first_connector or ""),
                 )
+                edge_attrs = {
+                    "channel_id": str(node.id),
+                    "channel_source": True,
+                    **socket_attrs,
+                }
+                if receiver_out:
+                    edge_attrs["channel_receiver"] = True
+                    edge_attrs["receiver_channel"] = attrs.get("receiver_channel")
                 builder.edge(
                     f"channel_sources:{node.id}",
                     "audio",
@@ -1072,11 +1109,7 @@ async def sync_edges(builder) -> None:
                     out_port["id"],
                     destination,
                     dport,
-                    attributes={
-                        "channel_id": str(node.id),
-                        "channel_source": True,
-                        **socket_attrs,
-                    },
+                    attributes=edge_attrs,
                 )
 
         for index, (point, source_step) in enumerate(points):

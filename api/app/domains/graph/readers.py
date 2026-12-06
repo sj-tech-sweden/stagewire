@@ -18,6 +18,11 @@ CHANNEL_DEFAULTS = {
     "wireless_frequency_mhz": None,
     "wireless_group": None,
     "wireless_channel": None,
+    # Shure wireless integration (issue #198): receiver binding + independent CHAN_NAME policy.
+    "receiver_id": None,
+    "receiver_channel": None,
+    "shure_name_mode": "disabled",
+    "shure_static_label": "",
     "phantom_power": False,
     "stereo": False,
     "stereo_channel": None,

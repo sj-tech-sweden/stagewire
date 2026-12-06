@@ -264,6 +264,14 @@
                     <div class="text-caption text-grey-6">
                       {{ chain(ch) || t("workspace.chainEmpty") }}
                     </div>
+                    <!-- Read-only Shure receiver hint; editing happens in ChannelEditDialog. -->
+                    <div
+                      v-if="shureHint(ch)"
+                      class="text-caption text-grey-6"
+                      :data-testid="`shure-receiver-hint-${ch.attributes.channel_number}`"
+                    >
+                      {{ shureHint(ch) }}
+                    </div>
                   </q-card-section>
                 </div>
                 <div class="col-12 col-sm-7">
@@ -511,6 +519,14 @@
                       (v) => saveAttr(slot.row, 'wireless_channel', v || null)
                     "
                   />
+                </div>
+                <!-- Read-only Shure receiver hint; editing happens in ChannelEditDialog. -->
+                <div
+                  v-if="shureHint(slot.row)"
+                  class="text-caption text-grey-6 q-mt-xs"
+                  :data-testid="`shure-receiver-hint-${slot.row.attributes.channel_number}`"
+                >
+                  {{ shureHint(slot.row) }}
                 </div>
               </q-td>
             </template>
@@ -898,6 +914,8 @@
       v-model="channelEditOpen"
       :channel="editChannel"
       :gear-items="gearItems"
+      :job-id="jobId"
+      :list-id="listId || ''"
       data-testid="channel-edit-dialog"
       @save="(changes) => editChannel && save(editChannel, changes)"
       @set-stereo="(on) => editChannel && setStereo(editChannel, on)"
@@ -1607,6 +1625,56 @@ async function syncStockwire() {
 const consoleSignature = computed(() =>
   consoleSignatureOf(list.value, channels.value, outputs.value, graph.devices),
 );
+
+// --- Shure receiver read-only hints (issue #198) ----------------------------------------------
+// Shure routing is a job-scoped, read-only view; ChannelEditDialog owns every edit. One routing
+// snapshot is cached per list (keyed by graph list id) so switching tabs is instant, and it is
+// refreshed whenever the active list or the realtime graph devices change: a co-editor binding a
+// receiver publishes graph.device.upsert, which replaces graph.devices and keeps the hints live
+// (AGENTS.md §11). A venue base rig has no job/Shure receivers, so it never fetches.
+const shureRoutingByList = ref({});
+const shureRouting = computed(() => shureRoutingByList.value[listId.value] || null);
+
+async function loadShureRouting() {
+  const id = listId.value;
+  if (!props.jobId || props.venueId || !id) return;
+  try {
+    const { data } = await api.get(`/jobs/${props.jobId}/graph/lists/${id}/shure-routing`);
+    shureRoutingByList.value = { ...shureRoutingByList.value, [id]: data };
+  } catch {
+    // Optional lookup (older API / missing list): never break the channel list; just show no hint.
+    shureRoutingByList.value = { ...shureRoutingByList.value, [id]: null };
+  }
+}
+
+function nameModeShortLabel(mode) {
+  if (mode === "static_patch") return t("shure.nameModeStatic");
+  if (mode === "dynamic_performer") return t("shure.nameModeDynamic");
+  return t("shure.nameModeDisabled");
+}
+
+// A compact line for a wireless channel: receiver name, 1-based slot and CHAN_NAME mode. Empty
+// when no receiver is bound or the routing lookup is unavailable, so neither the phone card nor
+// the table cell shows a meaningless placeholder.
+function shureHint(ch) {
+  if (ch.attributes?.input_type !== "wireless") return "";
+  const routing = shureRouting.value;
+  if (!routing) return "";
+  const row = (routing.channels || []).find(
+    (c) => c.channel_id === ch.id || c.channel_number === ch.attributes?.channel_number,
+  );
+  if (!row || !row.receiver_id) return "";
+  const receiver = (routing.receivers || []).find((r) => r.device_id === row.receiver_id);
+  if (!receiver) return "";
+  return t("shure.hintTemplate", {
+    name: receiver.name,
+    slot: row.receiver_channel,
+    mode: nameModeShortLabel(row.name_mode),
+  });
+}
+
+watch([listId, () => graph.devices], loadShureRouting, { immediate: true });
+
 const flowOpen = ref(false);
 // The chain as a diagram; its branches follow the parent of each step (outputs branch). Computed
 // from the live graph store, so a soft patch or chain change made while the diagram is open (or

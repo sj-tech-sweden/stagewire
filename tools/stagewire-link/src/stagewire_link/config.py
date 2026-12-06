@@ -55,6 +55,27 @@ class Config:
     freeshow_layout_field: str = ""
     freeshow_action_field: str = ""
     freeshow_field_map: dict = field(default_factory=dict)
+    # Shure wireless integration (issue #198). ALL of these are operator-local: a Stagewire
+    # ``sync.settings`` push must never overwrite or read them back (engine.py's local_keys
+    # allowlist). Kept separate from the per-job ``shure.assignment``.
+    shure_enabled: bool = False
+    shure_poll_seconds: int = 5
+    shure_discovery_timeout: float = 2.0
+    shure_meter_rate_ms: int = 100
+
+    @staticmethod
+    def _coerce_float(value, default: float) -> float:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return default
+
+    @staticmethod
+    def _coerce_int(value, default: int) -> int:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return default
 
     @staticmethod
     def _poll_seconds(value) -> int:
@@ -111,6 +132,10 @@ class Config:
             "freeshow_layout_field": "FREESHOW_LAYOUT_FIELD",
             "freeshow_action_field": "FREESHOW_ACTION_FIELD",
             "freeshow_field_map": "FREESHOW_FIELD_MAP",
+            "shure_enabled": "SHURE_ENABLED",
+            "shure_poll_seconds": "SHURE_POLL_SECONDS",
+            "shure_discovery_timeout": "SHURE_DISCOVERY_TIMEOUT",
+            "shure_meter_rate_ms": "SHURE_METER_RATE_MS",
         }
         for field, variable in overrides.items():
             env_value = os.getenv(variable)
@@ -128,6 +153,7 @@ class Config:
             "sync_stereo_copy",
             "freeshow_enabled",
             "freeshow_mirror_variables",
+            "shure_enabled",
         ):
             value = values.get(field, False)
             values[field] = str(value).lower() in ("1", "true", "yes", "on")
@@ -157,6 +183,13 @@ class Config:
         ):
             values[field] = str(values.get(field) or "")
         values["freeshow_field_map"] = cls._field_map(values.get("freeshow_field_map"))
+        # Shure settings may be missing from older settings files. Seed every dataclass field
+        # here so the final cls(**{...}) never KeyErrors on an absent shure_* key.
+        values["shure_poll_seconds"] = cls._poll_seconds(values.get("shure_poll_seconds", 5))
+        values["shure_discovery_timeout"] = cls._coerce_float(
+            values.get("shure_discovery_timeout", 2.0), 2.0
+        )
+        values["shure_meter_rate_ms"] = cls._coerce_int(values.get("shure_meter_rate_ms", 100), 100)
         missing = [
             name
             for name, value in (
@@ -232,4 +265,11 @@ class Config:
             freeshow_layout_field=os.getenv("FREESHOW_LAYOUT_FIELD", ""),
             freeshow_action_field=os.getenv("FREESHOW_ACTION_FIELD", ""),
             freeshow_field_map=cls._field_map(os.getenv("FREESHOW_FIELD_MAP", "")),
+            shure_enabled=os.getenv("SHURE_ENABLED", "false").lower()
+            in ("1", "true", "yes", "on"),
+            shure_poll_seconds=cls._poll_seconds(os.getenv("SHURE_POLL_SECONDS", "5")),
+            shure_discovery_timeout=cls._coerce_float(
+                os.getenv("SHURE_DISCOVERY_TIMEOUT", "2.0"), 2.0
+            ),
+            shure_meter_rate_ms=cls._coerce_int(os.getenv("SHURE_METER_RATE_MS", "100"), 100),
         )

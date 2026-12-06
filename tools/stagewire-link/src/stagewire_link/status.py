@@ -16,6 +16,7 @@ class UtilityStatus:
     video: str = "unknown"
     ontime: str = "unknown"
     freeshow: str = "unknown"  # issue #195: FreeShow bridge reachability
+    shure: str = "unknown"  # issue #198: Shure wireless receiver reachability
     console_model: str = ""
     last_error: str = ""
 

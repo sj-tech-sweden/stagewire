@@ -3221,6 +3221,8 @@ export default {
     error: "Begäran till Link-verktyget misslyckades",
     videoTitle: "Videoenheter",
     domainAudio: "Ljud",
+    // Shure (issue #198): domänkryssrutan laddar Shures TCP 2202-plugin i Link.
+    domainShure: "Shure trådlöst",
     setupDeviceTitle: "Länkad videoenhet",
     setupDeviceHint: "Endast enheter på jobb som skickats till detta verktyg visas. Välj en för att ange ATEM-värd eller hitta den från verktyget.",
     linkedDevice: "Videoenhet",
@@ -3251,5 +3253,39 @@ export default {
     videoReject: "Avvisa",
     videoApproved: "Enhetsändringen har tagits emot i Stagewire",
     videoRejected: "Enhetsändringen avvisad",
+  },
+  // Shure-mottagare (issue #198). CHAN_NAME-policy är per kanal och helt oberoende av den
+  // per-lista-synkning av Mixing Station-scribble strips som "Live-namn" styr.
+  shure: {
+    title: "Shure-mottagare",
+    receiver: "Mottagare",
+    receiverChannel: "Mottagarkanal",
+    receiverChannelHint: "Plats 1–{max} på mottagaren",
+    nameMode: "CHAN_NAME-läge",
+    nameModeDisabled: "Av",
+    nameModeStatic: "Statisk patch-etikett",
+    nameModeDynamic: "Dynamisk artist",
+    staticLabel: "Statisk etikett",
+    staticLabelHint:
+      "t.ex. \"HH 1\". CHAN_NAME uppdaterar mottagarens display (inte handhållarens/bodypackens skärm) utan IR-synk; Link kortar den till mottagarens gräns på cirka 8 tecken.",
+    addReceiver: "Lägg till mottagare",
+    newReceiver: "Ny mottagare…",
+    name: "Namn",
+    model: "Modell",
+    ip: "IP-adress",
+    rfBand: "RF-band",
+    channelCount: "Kanaler",
+    dante: "Dante",
+    encryption: "Kryptering",
+    save: "Spara mottagare",
+    hintMixingStationIndependent:
+      "Synkning av Mixing Station-scribble strips (\"Live-namn\") ställs in separat per lista och är oberoende av denna Shure CHAN_NAME-inställning.",
+    hintReceiverDisplay:
+      "CHAN_NAME uppdaterar mottagarens display, inte handhållarens/bodypackens skärm, och kräver ingen IR-synk.",
+    saved: "Shure-routing sparad",
+    connectFailed: "Kunde inte spara Shure-routing",
+    receiverAdded: "Mottagare tillagd",
+    addFailed: "Kunde inte lägga till mottagare",
+    hintTemplate: "{name} · ch {slot} · {mode}",
   },
 };

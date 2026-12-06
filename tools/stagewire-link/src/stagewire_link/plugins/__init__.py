@@ -4,6 +4,7 @@ from .base import PluginContext, UtilityPlugin
 from .freeshow import FreeShowPlugin
 from .mixing_station import MixingStationPlugin
 from .ontime import OntimePlugin
+from .shure import ShurePlugin
 from .video import VideoPlugin
 
 PLUGINS: dict[str, UtilityPlugin] = {
@@ -13,6 +14,7 @@ PLUGINS: dict[str, UtilityPlugin] = {
         VideoPlugin(),
         OntimePlugin(),
         FreeShowPlugin(),
+        ShurePlugin(),
     )
 }
 
@@ -31,6 +33,7 @@ __all__ = [
     "MixingStationPlugin",
     "OntimePlugin",
     "PluginContext",
+    "ShurePlugin",
     "UtilityPlugin",
     "VideoPlugin",
     "available_plugins",

@@ -1,0 +1,140 @@
+# Shure wireless integration — foundation (issue #198)
+
+Status: **foundation slice implemented**. Live mic-check / path-activity correlation, canvas
+highlighting and the pre-show verification UI are a **later milestone** (see "Deferred").
+
+This is a planning-first integration: it wires Shure receivers into the existing graph model and
+lets Stagewire Link talk to them over Shure's TCP port `2202` ASCII protocol. No showday telemetry
+dashboard is built; only lightweight status/discovery events are emitted.
+
+## Why it is shaped this way
+
+- The graph already owns physical signal paths (`GraphDevice` + `ConnectionEdge`). Wireless data
+  is stored as **attributes on graph nodes**, so no new SQL table / Alembic migration is needed
+  (matches the graph-native direction in `PROGRESS.md`). A receiver is a real device with output
+  ports; the wired leg starts at the receiver, not at the RF-linked transmitter.
+- The transmitter chosen on a channel stays the existing `channel.attributes.source_device_id`;
+  the receiver is a separate `wireless_receiver` device linked by `receiver_id` + `receiver_channel`.
+- `audio_native.sync_edges()` derives the source edge from the **receiver's output port** for a
+  wireless channel that has a receiver (the RF transmitter is not a cable source). That derived
+  `channel_sources:<channel id>` edge IS the graph-resolved link
+  `Receiver out N -> Stagebox in -> Mixer channel` (patch-chain hops included).
+
+## Data model (graph-native, JSON attributes)
+
+### Receiver device — `kind="wireless_receiver"`, `domain="audio"`
+- `ports`: one `out{n}` per channel:
+  `{"id":"out1","direction":"out","signal":"audio","connector":"xlr3","channels":1,"label":"Ch 1"}`
+- `attributes.shure`: `{model, ip, port (default 2202), rf_band, channel_count, dante, encryption}`
+- `attributes.shure.observed`: reserved for the deferred verification layer (not written by the
+  foundation slice — status is transient over the wire).
+
+### Wireless channel — `kind="channel"`, `attributes.input_type="wireless"`
+New attributes (added to `CHANNEL_ATTRS` / `CHANNEL_DEFAULTS` / `AudioChannelPatchBase`):
+- `receiver_id: str` — UUID of the `wireless_receiver` device.
+- `receiver_channel: int` — 1-based slot on the receiver.
+- `shure_name_mode: "disabled" | "static_patch" | "dynamic_performer"` — default `"disabled"`.
+- `shure_static_label: str` — the static connector/channel label, e.g. `HH 1` / `BP 2`.
+
+The Mixing Station name sync keeps its existing **per-list** `MicPlan.config.live_names` toggle.
+The Shure `CHAN_NAME` policy is a fully independent **per-channel** mode: turning one off/on never
+requires or changes the other.
+
+## Name modes (Link)
+
+| mode | what Link writes to `< SET x CHAN_NAME {...} >` |
+|---|---|
+| `disabled` | nothing — receiver `CHAN_NAME` untouched |
+| `static_patch` | the channel's `shure_static_label` (or its patch/source label) |
+| `dynamic_performer` | the current Ontime performer/live name for that mixer strip (from the cached `ontime.live` table), fitting the same names Mixing Station gets |
+
+Before sending, `fit_chan_name(name, model)` transliterates to safe ASCII and truncates to the
+model-appropriate limit (`MODEL_NAME_LIMITS`, default 8). Receiver displays (not the handheld /
+bodypack screens) are what `CHAN_NAME` updates — see the issue's "transmitter vs receiver label
+drift" note; `dynamic_performer` is intended for ShowLink-capable setups.
+
+## REST (tag `shure`, prefix `/api/v1`)
+
+- `GET  /jobs/{job_id}/graph/lists/{list_id}/shure-routing` → `ShureRoutingRead`
+  (`{job_id, list_id, receivers[], channels[]}`). Each channel carries `mixer_strip` (0-based
+  `channel_number - 1`), `receiver_id`, `receiver_channel`, `name_mode`, `static_label`,
+  `path_edge_ids` (the graph-resolved edges from the receiver output to the channel) and `resolved`.
+- `POST /jobs/{job_id}/graph/lists/{list_id}/shure/receivers` → creates a `wireless_receiver`.
+- `POST /jobs/{job_id}/graph/lists/{list_id}/shure/connect` → binds a channel to a receiver slot,
+  runs `backfill_job` so the derived edge exists, re-pushes `shure.assignment` to assigned Links.
+- `PATCH /jobs/{job_id}/graph/channels/{channel_id}/shure-name` → sets `shure_name_mode` /
+  `shure_static_label`.
+- `POST /sync/shure/discover` body `{utility_id}` → asks **one** DB-validated Link to run LAN
+  discovery. The id is validated from the database, not the in-process socket registry, so the
+  `publish_utility_event` Valkey envelope reaches a Link connected to any worker (§11) and an
+  unknown/revoked id is rejected. Scoping to one utility also prevents an arbitrary user from
+  triggering a UDP scan on every venue laptop.
+
+Every mutation publishes the existing `graph.*` realtime events and re-pushes `shure.assignment`
+(AGENTS.md §11).
+
+## WebSocket messages (envelope `{"type", "payload"}`, `utility_only` where noted)
+
+Server → Link:
+- `shure.assignment` (`utility_only: True`), one per served job:
+  `{job_id, receivers:[{device_id,name,model,ip,port,rf_band,channel_count,dante}],
+   channels:[{channel_number,mixer_strip,receiver_id,receiver_channel,name_mode,static_label,
+              source_label,path_edge_ids}], live_names:bool}`
+- `shure.discover` (`utility_only: True`): `{request_id, kind:"shure"}`
+
+Link → Server:
+- `shure.status`: `{job_id, receivers:[{device_id,ip,reachable,model,rf_band,firmware,
+   channels:[{channel,frequency_mhz,group_channel,audio_lvl,rf_lvl,chan_name,encryption,dante}],
+   error}], names:[{channel_number,receiver_id,receiver_channel,name,status}]}`
+   → published to the **job room** as a lightweight, **transient** `shure.status` event (no DB
+   write, no dashboard). A compact health copy goes to the sync-utilities observers.
+- `shure.discover.result`: `{request_id, kind:"shure", devices:[{identifier,ip,model,rf_band,
+   channel_count,firmware}]}` → a `shure.discovery.result` event on the utility socket.
+
+Link→server status is deliberately **read-only** over the wire: persisting observed hardware
+into the planned graph nodes, and the whole verification UI, are part of the deferred milestone.
+This keeps the foundation's live telemetry lightweight and cleanly separated.
+
+`sync.hello` gains `capabilities.shure = True` (and `shure_name_modes`). `LINK_PROTOCOL` /
+`LATEST_LINK_PROTOCOL` are bumped **12 → 13** together (AGENTS.md §12); the two "current" e2e
+fake Links and the Link test assertions are updated, the deliberately-old `protocol: 2` test stays.
+
+## Link internals
+
+- `shure_client.py`: the first persistent TCP client in Link. `ShureReceiverClient` opens
+  `host:2202`, sends `< GET/SET … >` and parses `< REP … >`; `SAMPLE` metering subscription;
+  `fit_chan_name`; UDP broadcast `discover_receivers()` (mirrors `atem_discovery.py`).
+- `plugins/shure.py`: `ShurePlugin` (`drives_console=False`) — idempotent name sync, status
+  collection, discovery. Registered in `plugins/__init__.py`.
+- `engine.py`: `shure.assignment` / `shure.unassign` / `shure.discover` handlers, a cancellable
+  `_shure_telemetry_loop` poll (names + status), `capabilities.shure` in hello, `shure` in the
+  `domains`→plugins map and the `local_keys` allowlist. The poll passes the operator-local
+  `shure_meter_rate_ms` into `collect_status` so the receiver's `METER_RATE` subscription is
+  enabled before `SAMPLE` lines are read; `shure_discovery_timeout` widens the UDP scan.
+- A generic `PATCH /graph/devices/{id}` that carries any Shure channel attribute also re-pushes
+  `shure.assignment` (§11), so a Link never keeps a stale binding.
+
+**Known limitation:** one `shure.assignment` is built **per job**, aggregating linked wireless
+channels from every channel list in that job. A utility is normally pushed one list per job; if
+two lists in the same job are served by utilities, both channel 1s resolve to `mixer_strip=0`.
+`live_names` is likewise an informational aggregate over the job's MicPlan rows. Scoping the
+assignment to the served `list_id` is part of the follow-up milestone.
+
+## Deferred (later milestone)
+
+- Shure `AUDIO_LVL`/`SAMPLE` ↔ Mixing Station input signal/mute correlation and
+  `shure.path_activity` events + `WorkspaceCanvas` highlight ("minimal canvas highlight").
+- Pre-show device/frequency verification UI and full showday telemetry dashboarding.
+- Automated IR / frequency coordination (Shure Wireless Workbench remains authoritative).
+
+## Testing
+
+- `api/tests/test_shure.py`: resolver, receiver/connect/name endpoints, `sync/ws.py` dispatch,
+  realtime publish, protocol bump.
+- `tools/stagewire-link/tests/test_shure.py`: `fit_chan_name`, TCP fake-server round trips,
+  plugin name modes / status / discovery.
+- `web/e2e/shure-receivers.spec.ts`: receiver + name-mode editing on a phone viewport.
+- CI linters: `ruff check` + `ruff format --check` (api), `eslint` (web).
+
+Remember: rebuild and restart Link (`python build.py` in `tools/stagewire-link/`) after the bump —
+an old binary keeps running until restarted.

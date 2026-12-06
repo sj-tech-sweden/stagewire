@@ -3217,6 +3217,8 @@ export default {
     error: "Link utility request failed",
     videoTitle: "Video devices",
     domainAudio: "Audio",
+    // Shure (issue #198): the domain checkbox loads the Shure TCP 2202 plugin in Link.
+    domainShure: "Shure wireless",
     setupDeviceTitle: "Linked video device",
     setupDeviceHint: "Only devices on jobs pushed to this utility are listed. Pick one to set its ATEM host or discover it from the utility.",
     linkedDevice: "Video device",
@@ -3247,5 +3249,39 @@ export default {
     videoReject: "Dismiss",
     videoApproved: "Device change adopted into Stagewire",
     videoRejected: "Device change dismissed",
+  },
+  // Shure wireless receivers (issue #198). The CHAN_NAME policy is per-channel and fully
+  // independent of the per-list Mixing Station "Live names" scribble-strip sync.
+  shure: {
+    title: "Shure receiver",
+    receiver: "Receiver",
+    receiverChannel: "Receiver channel",
+    receiverChannelHint: "Slot 1–{max} on this receiver",
+    nameMode: "CHAN_NAME mode",
+    nameModeDisabled: "Off",
+    nameModeStatic: "Static patch label",
+    nameModeDynamic: "Dynamic performer",
+    staticLabel: "Static label",
+    staticLabelHint:
+      "e.g. \"HH 1\". CHAN_NAME updates the receiver display (not the handheld/bodypack screen) with no IR sync; Link trims it to the receiver's ~8-character limit.",
+    addReceiver: "Add receiver",
+    newReceiver: "New receiver…",
+    name: "Name",
+    model: "Model",
+    ip: "IP address",
+    rfBand: "RF band",
+    channelCount: "Channels",
+    dante: "Dante",
+    encryption: "Encryption",
+    save: "Save receiver",
+    hintMixingStationIndependent:
+      "Mixing Station scribble-strip sync (\"Live names\") is configured separately per list and is independent of this Shure CHAN_NAME setting.",
+    hintReceiverDisplay:
+      "CHAN_NAME updates the receiver display, not the handheld/bodypack screen, and needs no IR sync.",
+    saved: "Shure routing saved",
+    connectFailed: "Could not save Shure routing",
+    receiverAdded: "Receiver added",
+    addFailed: "Could not add receiver",
+    hintTemplate: "{name} · ch {slot} · {mode}",
   },
 };

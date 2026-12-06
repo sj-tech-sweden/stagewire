@@ -32,6 +32,7 @@ from app.domains.rigging.router import router as rigging_router
 from app.domains.rigging.router import venue_router as rigging_venue_router
 from app.domains.settings.router import router as settings_router
 from app.domains.share.router import router as share_router
+from app.domains.shure.router import router as shure_router
 from app.domains.stockwire.router import public_router as stockwire_public_router
 from app.domains.stockwire.router import router as stockwire_router
 from app.domains.sync.router import router as sync_router
@@ -86,6 +87,7 @@ def create_app() -> FastAPI:
     app.include_router(rigging_venue_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
     app.include_router(share_router, prefix="/api/v1")
+    app.include_router(shure_router, prefix="/api/v1")
     app.include_router(stockwire_router, prefix="/api/v1")
     app.include_router(stockwire_public_router, prefix="/api/v1")
     app.include_router(sync_router, prefix="/api/v1")
