@@ -223,6 +223,7 @@
                         flat
                         dense
                         round
+                        class="tap-target"
                         icon="route"
                         :aria-label="t('workspace.editChain')"
                         @click="openChain(ch, 'channel')"
@@ -233,6 +234,7 @@
                         round
                         icon="edit"
                         :aria-label="t('channels.editChannel')"
+                        class="tap-target"
                         data-testid="channel-edit-open"
                         @click="openChannelEdit(ch)"
                       />
@@ -242,6 +244,7 @@
                         round
                         icon="account_tree"
                         :aria-label="t('workspace.showFlow')"
+                        class="tap-target"
                         @click="openFlow(ch, 'channel')"
                       />
                       <q-btn
@@ -251,6 +254,7 @@
                         color="negative"
                         icon="delete"
                         :aria-label="t('workspace.remove')"
+                        class="tap-target"
                         @click="removeNode(ch)"
                       />
                     </div>

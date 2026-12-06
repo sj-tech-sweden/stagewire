@@ -123,6 +123,7 @@
                   dense
                   round
                   icon="edit"
+                  class="tap-target"
                   :disable="!step.device_id || isNewDeviceValue(step.device_id)"
                   :aria-label="t('workspace.editDevice')"
                   data-testid="chain-edit-device"

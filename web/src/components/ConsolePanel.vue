@@ -386,6 +386,7 @@
                   color="negative"
                   icon="delete"
                   :aria-label="t('workspace.remove')"
+                  class="tap-target"
                   data-testid="console-expansion-remove"
                   @click="removeCard(card)"
                 />
@@ -492,6 +493,7 @@
                             unelevated
                             round
                             size="sm"
+                            class="tap-target-dot"
                             :style="{ background: preset }"
                             :aria-label="preset"
                             @click="pickBusPreset(bus, preset)"
@@ -1363,10 +1365,8 @@
               no-caps
               unelevated
               toggle-color="primary"
-              :options="[
-                { icon: 'grid_view', value: 'grid', slot: 'grid' },
-                { icon: 'view_list', value: 'list', slot: 'list' },
-              ]"
+              :options="overviewViewOptions"
+              class="console-btn-toggle-wrap"
               data-testid="console-overview-view"
               @update:model-value="setOverviewView"
             >
@@ -1679,11 +1679,18 @@
                 clickable
                 :class="`kind-${st.kind}`"
                 :icon="stripKindIcon(st.kind)"
+                :aria-label="`${st.label} — ${t('console.addToFaders')}`"
                 :data-testid="`console-hidden-fx-strip`"
                 @click="addToFaders([st.id])"
               >
                 {{ st.label }}
-                <q-tooltip>{{ t("console.addToFaders") }}</q-tooltip>
+                <span
+                  v-if="$q.screen.lt.sm"
+                  class="q-ml-xs text-caption"
+                >{{ t("console.addToFaders") }}</span>
+                <q-tooltip v-if="!$q.screen.lt.sm">
+                  {{ t("console.addToFaders") }}
+                </q-tooltip>
                 <q-icon
                   name="add"
                   size="14px"
@@ -1731,7 +1738,7 @@
                   ]"
                   :draggable="editingFaders && !!s.id"
                   data-testid="console-fader"
-                  @click="editingFaders && openCell(s)"
+                  @click="onCellTap(s)"
                   @dragstart="editingFaders && onDragStart($event, { slot: s.slot })"
                   @dragend="onDragEnd"
                   @dragover.prevent="editingFaders && (overSlot = s.slot)"
@@ -1788,6 +1795,13 @@
             <div class="text-caption text-grey-6 q-mb-xs">
               {{ t("console.faderTray") }}
             </div>
+            <div
+              v-if="$q.screen.lt.sm"
+              class="text-caption text-primary q-mb-xs"
+              data-testid="console-fader-tray-tap-hint"
+            >
+              {{ pendingStrip ? t("console.faderTrayTapPending") : t("console.faderTrayTap") }}
+            </div>
             <div class="row items-center q-gutter-xs q-mb-xs">
               <q-chip
                 dense
@@ -1831,12 +1845,17 @@
                 :key="st.id"
                 dense
                 square
+                clickable
                 draggable="true"
-                :class="`kind-${st.kind}`"
+                :class="[
+                  `kind-${st.kind}`,
+                  { 'fader-tray-chip--armed': pendingStrip === st.id },
+                ]"
                 :icon="stripKindIcon(st.kind)"
                 :outline="stripState(st.id) === 'unplaced'"
                 :color="stripState(st.id) === 'unplaced' ? 'warning' : undefined"
                 data-testid="console-fader-tray-strip"
+                @click="onTrayStripTap(st)"
                 @dragstart="onDragStart($event, { strip: st.id })"
                 @dragend="onDragEnd"
               >
@@ -1849,6 +1868,18 @@
                 >
                   {{ t("console.placedN", { n: trayPlacements(st.id) }) }}
                 </q-badge>
+                <!-- tap equivalent of dropping a placed strip back on the tray -->
+                <q-btn
+                  v-if="$q.screen.lt.sm && trayPlacements(st.id) > 0"
+                  flat
+                  dense
+                  round
+                  icon="close"
+                  class="tap-target q-ml-xs"
+                  :aria-label="t('console.faderUnpin')"
+                  data-testid="console-fader-tray-unpin"
+                  @click.stop="confirmUnpin(st)"
+                />
               </q-chip>
             </div>
           </div>
@@ -1903,6 +1934,7 @@
                           unelevated
                           round
                           size="sm"
+                          class="tap-target-dot"
                           :style="{ background: preset }"
                           :aria-label="preset"
                           @click="setDcaColour(n, preset)"
@@ -2098,6 +2130,7 @@
                 color="negative"
                 icon="delete"
                 :aria-label="t('workspace.remove')"
+                class="tap-target"
                 data-testid="console-fx-remove"
                 @click="removeFx(i)"
               />
@@ -2591,6 +2624,7 @@
                   round
                   icon="close"
                   :aria-label="t('workspace.remove')"
+                  class="tap-target"
                   @click="form.banks.splice(i, 1)"
                 />
               </div>
@@ -2673,6 +2707,7 @@
                   round
                   icon="close"
                   :aria-label="t('workspace.remove')"
+                  class="tap-target"
                   @click="form.expansion.splice(i, 1)"
                 />
               </div>
@@ -2872,6 +2907,13 @@ const cell = ref(null);
 const overSlot = ref(null);
 const overTray = ref(false);
 const dragFrom = ref(null);
+// Touch alternative to drag-and-drop on the fader map: tap a tray strip, then tap a fader cell to
+// place it. Desktop keeps drag only; phones cannot drag a chip reliably.
+const pendingStrip = ref(null);
+// Leaving edit mode cancels an armed strip: nothing should be placed by a later, unrelated tap.
+watch(editingFaders, (editing) => {
+  if (!editing) pendingStrip.value = null;
+});
 // DCA and FX drafts: edited locally and saved by their autosaver; the server summary only replaces
 // them while no edit is pending (so typing is never overwritten).
 const dcaDraft = ref({});
@@ -3598,6 +3640,35 @@ function onDropTray() {
   if (dragFrom.value) commitLayout(unpinFaderStrip(draft.value, fader.value, dragFrom.value));
   onDragEnd();
 }
+// --- touch / keyboard equivalents of the two tray drag gestures -------------------------------
+// A tray chip is otherwise drag-only. On a phone, tapping it arms it; the next tap on a fader
+// places it there (the chooser already covers choosing from a list). A placed chip also gets an
+// explicit remove button, which is the tap equivalent of dropping a strip back on the tray.
+function onTrayStripTap(st) {
+  if (!$q.screen.lt.sm || !editingFaders.value) return;
+  pendingStrip.value = pendingStrip.value === st.id ? null : st.id;
+}
+function onCellTap(s) {
+  if (!editingFaders.value) return;
+  if (!pendingStrip.value) {
+    openCell(s);
+    return;
+  }
+  commitLayout(moveFaderStrip(draft.value, fader.value, { strip: pendingStrip.value }, s.slot));
+  pendingStrip.value = null;
+  $q.notify({ type: "positive", message: t("console.faderTapPlaced"), timeout: 1200 });
+}
+function confirmUnpin(st) {
+  $q.dialog({
+    title: t("console.faderUnpinTitle"),
+    message: t("console.faderUnpinConfirm", { name: `${st.number} ${st.label}`.trim() }),
+    cancel: true,
+    persistent: true,
+  }).onOk(() => {
+    commitLayout(unpinFaderStrip(draft.value, fader.value, { strip: st.id }));
+    if (pendingStrip.value === st.id) pendingStrip.value = null;
+  });
+}
 // on at least one fader, or unplaced (waiting in the tray)
 function stripState(id) {
   return trayPlacements(id) ? "placed" : "unplaced";
@@ -4161,6 +4232,12 @@ function loadOverviewView() {
   }
 }
 const overviewView = ref(loadOverviewView());
+// Icon-only toggle options rely on a hover tooltip on desktop. A phone cannot hover, so show the
+// words there instead; the option list stays the same values, just with labels on small screens.
+const overviewViewOptions = computed(() => [
+  { icon: 'grid_view', value: 'grid', slot: 'grid', label: $q.screen.lt.sm ? t('console.viewGrid') : undefined },
+  { icon: 'view_list', value: 'list', slot: 'list', label: $q.screen.lt.sm ? t('console.viewList') : undefined },
+]);
 function setOverviewView(v) {
   overviewView.value = v;
   try {
@@ -4505,6 +4582,7 @@ defineExpose({ settle: settleAll, openTab: (name) => (tab.value = name) });
   align-items: stretch;
 }
 .bus-item--stack :deep(.q-item__section--side) .q-btn {
+  min-width: 40px;
   min-height: 40px;
 }
 .bus-item--stack :deep(.bus-actions) {
@@ -4525,10 +4603,10 @@ defineExpose({ settle: settleAll, openTab: (name) => (tab.value = name) });
 .console-btn-toggle-wrap :deep(.q-btn) {
   min-height: 36px;
 }
-/* Dense round icon buttons are ~28px; give the edit/remove affordances a comfortable tap area. */
-.tap-target {
-  min-width: 40px;
-  min-height: 40px;
+/* The tray chip a phone user tapped is waiting for a fader tap; make that state unmistakable. */
+.fader-tray-chip--armed {
+  outline: 2px solid var(--q-primary);
+  outline-offset: 1px;
 }
 .pair-hint {
   display: block;

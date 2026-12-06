@@ -99,6 +99,12 @@ test('the manual profile dialog fields stack on a phone', async ({ page, request
     .first()
     .evaluate((el: HTMLInputElement) => el.getBoundingClientRect().width);
   expect(bankInputWidth).toBeGreaterThan(200);
+  // the row's delete button used to be a ~28px dense round icon
+  const deleteHeight = await bank
+    .locator('.tap-target')
+    .first()
+    .evaluate((el: HTMLElement) => el.getBoundingClientRect().height);
+  expect(deleteHeight).toBeGreaterThanOrEqual(40);
 
   await page.getByTestId('console-form-exp-add').click();
   const exp = page.getByTestId('console-form-expansion').first();
@@ -136,6 +142,8 @@ test('phone-only pair hints and patch toggles stay inside the viewport', async (
   await page.getByTestId('console-tab-patch').click();
   const toggle = page.getByTestId('console-patch-mode');
   await expect(toggle).toBeVisible();
+  // the icon-only grid/list toggle now spells out its options on a phone (no hover)
+  await expect(page.getByTestId('console-overview-view')).toContainText('Grid view');
   await expect
     .poll(async () => {
       const box = await toggle.boundingBox();
@@ -145,6 +153,72 @@ test('phone-only pair hints and patch toggles stay inside the viewport', async (
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('channel card actions have touch-sized targets on a phone', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const job = await call(request, headers, 'post', '/jobs', { title: `Mobile cards ${Date.now()}` });
+  const list = await call(request, headers, 'post', `/jobs/${job.id}/channel-lists`, { name: 'FOH' });
+  await call(request, headers, 'post', `/jobs/${job.id}/channel-lists/${list.id}/channels`, {
+    channel_number: 1,
+    source_label: 'Kick',
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/jobs/${job.id}/workspace?view=lists`);
+  await expect(page.getByTestId('console-panel')).toBeVisible();
+  await page.getByTestId('console-tab-inputs').click();
+  const card = page.getByTestId('channel-card').first();
+  await expect(card).toBeVisible();
+  const heights = await card.locator('.tap-target').evaluateAll((els) =>
+    els.map((el: HTMLElement) => el.getBoundingClientRect().height),
+  );
+  expect(heights.length).toBeGreaterThanOrEqual(4);
+  expect(Math.min(...heights)).toBeGreaterThanOrEqual(40);
+});
+
+test('the fader tray can be used by tap on a phone', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const job = await call(request, headers, 'post', '/jobs', { title: `Mobile faders ${Date.now()}` });
+  const list = await call(request, headers, 'post', `/jobs/${job.id}/channel-lists`, { name: 'FOH' });
+  await call(request, headers, 'put', `/jobs/${job.id}/channel-lists/${list.id}/console-profile`, {
+    preset: 'gld-80',
+  });
+  await call(request, headers, 'post', `/jobs/${job.id}/channel-lists/${list.id}/channels`, {
+    channel_number: 1,
+    source_label: 'Kick',
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/jobs/${job.id}/workspace?view=lists`);
+  await expect(page.getByTestId('console-panel')).toBeVisible();
+  await page.getByTestId('console-tab-faders').click();
+  await page.getByTestId('console-fader-edit').click();
+  await expect(page.getByTestId('console-fader-tray')).toBeVisible();
+
+  // the tray used to be drag-only; a phone now gets explicit tap instructions
+  const hint = page.getByTestId('console-fader-tray-tap-hint');
+  await expect(hint).toContainText(/Tap a tray strip/);
+
+  // tap a strip, then tap a fader to place it (the touch equivalent of dragging it onto a cell)
+  const chip = page.getByTestId('console-fader-tray-strip').first();
+  await chip.click();
+  await expect(hint).toContainText(/Selected/);
+  await expect(chip).toHaveClass(/fader-tray-chip--armed/);
+  await page.getByTestId('console-fader').first().click();
+  await expect(page.getByTestId('console-save-status')).toHaveAttribute('data-status', 'saved');
+  await expect(hint).toContainText(/Tap a tray strip/);
+
+  // the placed strip also has a tap equivalent of dropping it back on the tray
+  const unpin = page.getByTestId('console-fader-tray-unpin').first();
+  await expect(unpin).toBeVisible();
+  await unpin.click();
+  await expect(page.locator('.q-dialog')).toBeVisible();
+  // Quasar's confirm has Cancel then OK; the OK button is the last action
+  await page.locator('.q-dialog .q-card__actions .q-btn').last().click();
+  await expect(page.getByTestId('console-save-status')).toHaveAttribute('data-status', 'saved');
 });
 
 test('the talkback preset row is full width on a phone', async ({ page, request }) => {
