@@ -587,6 +587,17 @@ def test_stage_plot_directional_preset_prints_a_front_chevron():
     assert directional_lines == plain_lines + 1
 
 
+def test_stage_plot_front_chevron_is_clipped_to_the_stage():
+    # The item straddles the top edge: its box is still drawn, but the front marker would land
+    # outside the stage frame, so it must be suppressed.
+    baseline = _stage_plot_drawing(_preset_report_context(position_y=-3), 400, 250)
+    clipped = _stage_plot_drawing(_preset_report_context(position_y=-3, directional=True), 400, 250)
+    assert sum(isinstance(s, Polygon) for s in clipped.contents) == 1
+    assert sum(isinstance(s, PolyLine) for s in clipped.contents) == sum(
+        isinstance(s, PolyLine) for s in baseline.contents
+    )
+
+
 async def test_patch_sheet_report_targets_selected_device_patchpoint(auth_headers):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:

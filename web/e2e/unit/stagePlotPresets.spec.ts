@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import Konva from 'konva';
 import { STAGE_PLOT_ICONS, stagePlotIcon } from '../../src/utils/stagePlotIcons';
 import {
   PRESET_CATEGORIES,
@@ -28,10 +29,16 @@ test('the starter catalogue covers every category with a distinct icon', () => {
 });
 
 test('every icon is one 24x24 currentColor SVG path and unknown ids fall back', () => {
-  for (const path of Object.values(STAGE_PLOT_ICONS)) {
+  for (const [id, path] of Object.entries(STAGE_PLOT_ICONS)) {
     expect(path.startsWith('M')).toBe(true);
     // no external references, no hardcoded colours: theming is done by the renderer
     expect(path).not.toMatch(/https?:|#[0-9a-fA-F]{3,6}/);
+    // Actually parse it: a malformed path (e.g. "M4 L6 L20 ...") starts with M but renders
+    // nothing in Chromium and drops its subpath in Konva. Guard the real renderer, not the shape.
+    const segments = new Konva.Path({ data: path }).dataArray;
+    expect(segments.length, id).toBeGreaterThanOrEqual(3);
+    expect(segments[0].command, id).toBe('M');
+    expect(segments.filter((s) => s.command === 'z').length, id).toBeGreaterThan(0);
   }
   expect(stagePlotIcon('not-a-real-preset')).toBe(STAGE_PLOT_ICONS.generic_item);
   expect(categoryById('nope').id).toBe('generic');
@@ -42,6 +49,16 @@ test('instrument names guess a sensible preset', () => {
   expect(guessPresetId('speaker_main')).toBe('pa_speaker');
   expect(guessPresetId('Wireless handheld mic')).toBe('wireless_handheld');
   expect(guessPresetId('Acoustic guitar')).toBe('acoustic_guitar');
+  expect(guessPresetId('grand piano')).toBe('grand_piano');
+  expect(guessPresetId('Sample pad')).toBe('percussion_pad');
+  expect(guessPresetId('SPD-SX')).toBe('percussion_pad');
+  expect(guessPresetId('Power drop')).toBe('power_drop');
+  expect(guessPresetId('Powered PA speaker')).toBe('pa_speaker');
+  expect(guessPresetId('Main L')).toBe('pa_speaker');
+  // broad substrings must not hijack unrelated names
+  expect(guessPresetId('iPad')).toBe('generic_item');
+  expect(guessPresetId('example')).toBe('generic_item');
+  expect(guessPresetId('Wireless headamp')).not.toBe('guitar_amp');
   expect(guessPresetId('')).toBe('generic_item');
 });
 

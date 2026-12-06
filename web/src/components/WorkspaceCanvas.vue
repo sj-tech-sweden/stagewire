@@ -159,14 +159,16 @@
           <v-text
             :config="{
               x: 4,
-              y: box(device).h * (itemOf(device) ? 0.73 : 0.05),
+              y: itemOf(device)?.explicit ? box(device).h * 0.73 : 3,
               width: Math.max(8, box(device).w - 8),
-              height: Math.max(8, box(device).h * (itemOf(device) ? 0.25 : 0.9)),
+              height: itemOf(device)?.explicit
+                ? Math.max(8, box(device).h * 0.25)
+                : Math.max(8, box(device).h - 6),
               text: box(device).w >= 40 ? device.name : '',
-              fontSize: itemOf(device)
+              fontSize: itemOf(device)?.explicit
                 ? Math.min(10, Math.max(7, Math.round(box(device).h * 0.16)))
                 : Math.min(12, Math.max(8, Math.round(box(device).h * 0.4))),
-              align: itemOf(device) ? 'center' : 'left',
+              align: itemOf(device)?.explicit ? 'center' : 'left',
               fill: '#FFFFFF',
               ellipsis: true,
               wrap: 'none',
@@ -521,14 +523,28 @@ const orderedDevices = computed(() =>
 const iconConfig = (device, item) => {
   if (!item) return null;
   const b = boxFor(device, props.zoom, props.deviceScale);
-  // leave the bottom quarter of the box for the label so the silhouette stays unobstructed
-  const area = b.h * 0.72;
-  const side = Math.min(b.w * 0.72, area);
+  let side;
+  let x;
+  let y;
+  if (item.explicit) {
+    // a placed preset: icon in the upper 72%, label in the bottom quarter
+    const area = b.h * 0.72;
+    side = Math.min(b.w * 0.72, area);
+    x = (b.w - side) / 2;
+    y = (area - side) / 2;
+  } else {
+    // a legacy item keeps its original top-left label geometry (see the v-text below); the guessed
+    // icon is a smaller badge in the remaining space so old plots look unchanged apart from it
+    const top = Math.min(16, b.h * 0.35);
+    side = Math.max(0, Math.min(b.w * 0.6, b.h - top - 2));
+    x = (b.w - side) / 2;
+    y = top + (b.h - top - side) / 2;
+  }
   const scale = side / 24;
   return {
     data: item.icon,
-    x: (b.w - side) / 2,
-    y: (area - side) / 2,
+    x,
+    y,
     scaleX: scale,
     scaleY: scale,
     stroke: '#FFFFFF',

@@ -988,6 +988,7 @@ import {
   presetsByCategory,
   resolveStagePlotItem,
 } from '@/utils/stagePlotPresets';
+import { objectColor } from '@/utils/plotObjects';
 import ConflictDialog from '@/components/ConflictDialog.vue';
 import OutletInspector from '@/components/OutletInspector.vue';
 import { isRevisionConflict } from '@/utils/graph';
@@ -1702,9 +1703,13 @@ const venuePresetOptions = PRESET_CATEGORIES.flatMap((c) =>
 );
 const venueColor = computed(() => {
   const raw = selectedDeviceAttrs.value.color || '';
-  return /^#[0-9a-fA-F]{6}$/.test(raw)
-    ? raw
-    : presetColor(presetById(venuePresetId.value));
+  if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw;
+  // mirror the canvas colour for legacy items instead of showing a guessed preset's accent
+  const resolved = resolveStagePlotItem(
+    graph.selectedDevice,
+    objectColor(graph.selectedDevice) || '#455A64',
+  ).color;
+  return /^#[0-9a-fA-F]{6}$/.test(resolved) ? resolved : presetColor(presetById(venuePresetId.value));
 });
 function venueSetPreset(id) {
   const p = presetById(id);
@@ -1723,11 +1728,16 @@ function venueSetPreset(id) {
   );
 }
 function venueSetScale(value) {
+  const attrs = selectedDeviceAttrs.value;
   const p = presetById(venuePresetId.value);
   const scale = Math.min(5, Math.max(0.2, Number(value) || 1));
+  // Keep the item's own proportions: undo the current scale before applying the new one.
+  const from = Number(attrs.scale) || 1;
+  const baseW = (Number(attrs.width_cm) || p?.w || 60) / from;
+  const baseH = (Number(attrs.height_cm) || p?.h || 60) / from;
   guarded(() =>
     graph.updateDevice(venueId.value, graph.selectedDeviceId, {
-      attributes: { scale, width_cm: (p?.w || 60) * scale, height_cm: (p?.h || 60) * scale },
+      attributes: { scale, width_cm: baseW * scale, height_cm: baseH * scale },
     }),
   );
 }

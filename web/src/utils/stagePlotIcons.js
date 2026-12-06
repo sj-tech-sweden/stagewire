@@ -8,7 +8,10 @@ const circle = (cx, cy, r) =>
   `M${cx - r} ${cy} a${r} ${r} 0 1 0 ${2 * r} 0 a${r} ${r} 0 1 0 ${-2 * r} 0 Z`;
 const rect = (x, y, w, h) => `M${x} ${y} h${w} v${h} h${-w} Z`;
 const line = (x1, y1, x2, y2) => `M${x1} ${y1} L${x2} ${y2}`;
-const poly = (...points) => `M${points.join(' L')} Z`;
+// M x y followed by more coordinate pairs means implicit linetos in both SVG and Konva.Path.
+// Joining with ' L' produced "M4 L6 L20 ..." (a moveto with one coordinate), which silently
+// dropped the whole polygon in Chromium and Konva.
+const poly = (...points) => `M${points.join(' ')} Z`;
 
 export const STAGE_PLOT_ICONS = {
   // Percussion & drums

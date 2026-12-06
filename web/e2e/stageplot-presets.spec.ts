@@ -63,6 +63,16 @@ test('presets are grouped by category and a placed one keeps its own overrides',
   ]) {
     await expect(menu).toContainText(header);
   }
+  // the poly()-based icons must actually have geometry in the browser (a malformed path starts
+  // with "M" but renders nothing), not just in Konva
+  for (const id of ['laptop_tracks', 'lectern', 'floor_wedge', 'camera_position']) {
+    const bbox = await page
+      .getByTestId(`add-preset-${id}`)
+      .locator('svg path')
+      .evaluate((el: SVGPathElement) => ({ w: el.getBBox().width, h: el.getBBox().height }));
+    expect(bbox.w, id).toBeGreaterThan(0);
+    expect(bbox.h, id).toBeGreaterThan(0);
+  }
   await page.getByTestId('add-preset-drum_kit').click();
 
   await expect
@@ -119,6 +129,26 @@ test('stacking is a visual z-order the user controls from the inspector', async 
   ).toBeLessThan(desk.attributes.stack_order);
   await expect.poll(order).toBeTruthy();
   expect((await order()).indexOf(laptop.id)).toBeLessThan((await order()).indexOf(desk.id));
+});
+
+test('scaling a legacy item keeps its own proportions', async ({ page, request }) => {
+  const { jobId, headers } = await seed(page, request);
+  await page.goto(`/jobs/${jobId}/workspace`);
+
+  // A legacy basic shape (no preset_id) is 160x80; its guessed icon is generic_item (45x45).
+  // Scaling must use the stored size, not the guessed preset's default footprint.
+  await page.getByTestId('add-object').click();
+  await page.getByTestId('add-object-table').click();
+  await expect.poll(async () => (await elements(request, headers, jobId)).length).toBe(1);
+  await page.getByTestId('element-scale').fill('2');
+  await page.getByTestId('element-scale').press('Enter');
+  await expect
+    .poll(async () => (await elements(request, headers, jobId))[0]?.attributes?.width_cm)
+    .toBe(320);
+  const [item] = await elements(request, headers, jobId);
+  expect(item.attributes.height_cm).toBe(160);
+  expect(item.attributes.scale).toBe(2);
+  expect(item.attributes.preset_id ?? '').toBe('');
 });
 
 test('a venue base rig places a preset and exposes the same overrides', async ({

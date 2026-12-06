@@ -565,28 +565,36 @@ def _stage_plot_drawing(
             )
         )
         # Directional presets get a chevron at their front edge, printed as well as on the canvas,
-        # so a rotated item still shows which way it faces on paper.
+        # so a rotated item still shows which way it faces on paper. Clip it to the stage like the
+        # polygon: an item straddling the edge must not print a marker outside the frame.
         if getattr(element, "directional", False):
             front_local = [
                 (width_cm / 2 - 5, strip_top + 8),
                 (width_cm / 2, strip_top + 2),
                 (width_cm / 2 + 5, strip_top + 8),
             ]
-            front_points = [
-                coordinate
+            front_cm = [
+                (
+                    x_cm + fx * cos(angle) - fy * sin(angle),
+                    y_cm + fx * sin(angle) + fy * cos(angle),
+                )
                 for fx, fy in front_local
-                for coordinate in (
-                    (x_cm + fx * cos(angle) - fy * sin(angle)) * scale,
-                    drawing_height - (y_cm + fx * sin(angle) + fy * cos(angle)) * scale,
-                )
             ]
-            drawing.add(
-                PolyLine(
-                    front_points,
-                    strokeColor=colors.HexColor("#1f4b66"),
-                    strokeWidth=1.1,
+            if all(
+                0 <= px <= drawing_width_cm and 0 <= py <= drawing_height_cm for px, py in front_cm
+            ):
+                front_points = [
+                    coordinate
+                    for px, py in front_cm
+                    for coordinate in (px * scale, drawing_height - py * scale)
+                ]
+                drawing.add(
+                    PolyLine(
+                        front_points,
+                        strokeColor=colors.HexColor("#1f4b66"),
+                        strokeWidth=1.1,
+                    )
                 )
-            )
         element_x, element_y = element_centre(element)
         center_x = offset_x + element_x
         center_y = offset_y + element_y

@@ -958,7 +958,7 @@ import StockwireAssetSummary from '@/components/StockwireAssetSummary.vue';
 import SignalFlowDiagram from '@/components/SignalFlowDiagram.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
-import { isSpeakerType } from '@/utils/plotObjects';
+import { isSpeakerType, objectColor } from '@/utils/plotObjects';
 import { isSpeakerLike } from '@/utils/speakerClassify';
 import {
   PRESET_CATEGORIES,
@@ -1034,9 +1034,18 @@ const presetOptions = PRESET_CATEGORIES.flatMap((c) =>
 const itemColor = computed(() => props.device?.attributes?.color || '');
 const presetDefaultColor = computed(() => presetColor(presetById(presetId.value)));
 const HEX = /^#[0-9a-fA-F]{6}$/;
-// Only a valid 6-digit hex is accepted: reportlab validates it too, so a stray string would make
-// the canvas and the printed plan disagree.
-const normalisedColor = computed(() => (HEX.test(itemColor.value) ? itemColor.value : presetDefaultColor.value));
+// Show the colour the canvas actually draws. A legacy item keeps objectColor()/the domain fill,
+// not the category accent of the preset whose icon it merely guessed.
+const resolvedColor = computed(() =>
+  resolveStagePlotItem(props.device, objectColor(props.device) || '#455A64').color,
+);
+const normalisedColor = computed(() =>
+  HEX.test(itemColor.value)
+    ? itemColor.value
+    : HEX.test(resolvedColor.value)
+      ? resolvedColor.value
+      : presetDefaultColor.value,
+);
 function setColor(event) {
   const value = String(event?.target?.value || event || '');
   if (HEX.test(value)) save({ attributes: { color: value } });
@@ -1067,10 +1076,16 @@ function setPreset(id) {
 }
 
 function setScale(value) {
+  const attrs = props.device?.attributes || {};
   const p = presetById(presetId.value);
   const scale = Math.min(5, Math.max(0.2, Number(value) || 1));
-  // boxFor reads width_cm/height_cm, so a scale override is written as scaled dimensions.
-  save({ attributes: { scale, width_cm: (p?.w || 60) * scale, height_cm: (p?.h || 60) * scale } });
+  // Scale the dimensions the item ACTUALLY has, not the (possibly guessed) preset default: a
+  // legacy 160x80 table must not become a square 90x90 just because its icon guessed generic.
+  // Undo the current scale first so manual width/height edits are preserved too.
+  const from = Number(attrs.scale) || 1;
+  const baseW = (Number(attrs.width_cm) || p?.w || 60) / from;
+  const baseH = (Number(attrs.height_cm) || p?.h || 60) / from;
+  save({ attributes: { scale, width_cm: baseW * scale, height_cm: baseH * scale } });
 }
 
 const stackValues = () => graphDevices.value.map((d) => Number(d.attributes?.stack_order) || 0);

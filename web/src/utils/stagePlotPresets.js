@@ -80,30 +80,35 @@ export const presetColor = (p) => categoryById(p?.category).color;
 // Auto-guess a preset for an existing device-linked plot item. This is deliberately read-only: a
 // legacy item keeps its own `element_type`, and we only pick an ICON for it, so old saved plots
 // (and the acoustic model, which keys on element_type) keep working unchanged.
+// Ordered most-specific first. Bare substrings like `amp`, `pad`, `power` or `main` match inside
+// unrelated words ("example", "iPad", "Powered", "Main L"), so every generic cue uses word
+// boundaries and the precise patterns run before the broad ones.
 const GUESSES = [
-  [/drum|percussion|conga|bongo|spd|pad/i, 'drum_kit'],
-  [/riser|platform|deck/i, 'drum_riser'],
-  [/electric guitar|elgitarr|e-guitar/i, 'electric_guitar'],
-  [/acoustic guitar|akustisk|nylon/i, 'acoustic_guitar'],
-  [/bass guitar|elbas|basgitarr/i, 'bass_guitar'],
-  [/upright|double bass|kontrabas|standup/i, 'upright_bass'],
-  [/amp|cabinet|combo|förstärkare/i, 'guitar_amp'],
-  [/keyboard|synth|organ|piano|keys|klaviatur/i, 'keyboard'],
+  [/speaker_main|speaker_sub|speaker_delay/i, 'pa_speaker'],
   [/grand piano|flygel/i, 'grand_piano'],
-  [/dj\b|playback|controller|jog/i, 'dj_rig'],
-  [/laptop|tracks|click|backing|dator/i, 'laptop_tracks'],
+  [/percussion_pad|percussion pad|sample pad|trigger pad|\bspd\b|\bspds?x\b|conga|bongo/i, 'percussion_pad'],
+  [/drum riser|drum_riser|drum deck|\brisers?\b|platform/i, 'drum_riser'],
+  [/\bdrum kit\b|\bdrums?\b|percussion/i, 'drum_kit'],
+  [/electric guitar|elgitarr|e-guitar/i, 'electric_guitar'],
+  [/acoustic guitar|akustisk gitarr|\bnylon\b/i, 'acoustic_guitar'],
+  [/bass guitar|elbas|basgitarr/i, 'bass_guitar'],
+  [/upright bass|double bass|kontrabas|stand-?up/i, 'upright_bass'],
+  [/\bamp\b|cabinet|\bcombo\b|förstärkare/i, 'guitar_amp'],
+  [/keyboard|\bsynth\b|organ|\bpiano\b|\bkeys\b|klaviatur/i, 'keyboard'],
+  [/\bdj\b|playback|controller|jog wheel/i, 'dj_rig'],
+  [/laptop|\btracks\b|click track|backing|dator/i, 'laptop_tracks'],
   [/wireless|handheld|handhållen|trådlös/i, 'wireless_handheld'],
-  [/mic|microphone|mikrofon|vocal|sång/i, 'vocal_mic_stand'],
-  [/lectern|podium|talarpult|pult/i, 'lectern'],
+  [/\bmic\b|microphone|mikrofon|vocal|sång/i, 'vocal_mic_stand'],
+  [/lectern|podium|talarpult|\bpult\b/i, 'lectern'],
   [/horn|brass|trumpet|sax|trombon|blås/i, 'horn_brass'],
   [/violin|cello|viola|bowed|stråk/i, 'bowed_string'],
-  [/wedge|monitor|medhörning/i, 'floor_wedge'],
-  [/iem|in-ear|in ear|bodypack|örsnäcka/i, 'iem_station'],
-  [/stagebox|drop|patch|xlr/i, 'stagebox_drop'],
-  [/power|ström|eluttag|outlet/i, 'power_drop'],
+  [/wedge|\bmonitor\b|medhörning/i, 'floor_wedge'],
+  [/\biem\b|in-ear|in ear|bodypack|örsnäcka/i, 'iem_station'],
+  [/\bpower\b|ström|eluttag|outlet/i, 'power_drop'],
+  [/stagebox|\bdrop\b|patch bay|\bxlr\b/i, 'stagebox_drop'],
   [/camera|kamera|video position/i, 'camera_position'],
-  [/speaker_main|speaker_sub|speaker_delay|pa\b|line.?array|högtalare|dxs\s*\d+|subwoofer/i, 'pa_speaker'],
-  [/speaker|main|sub\b|delay/i, 'floor_wedge'],
+  [/line.?array|\bpa\b|högtalare|dxs\s*\d+|subwoofer/i, 'pa_speaker'],
+  [/\bmain\b|\bsub\b|delay speaker|\bspeaker\b/i, 'pa_speaker'],
 ];
 
 export function guessPresetId(text) {
@@ -117,11 +122,14 @@ export function guessPresetId(text) {
 export function resolveStagePlotItem(node, legacyColor = null, deviceHint = '') {
   const attrs = node?.attributes || {};
   const explicit = presetById(attrs.preset_id);
-  // `deviceHint` comes from the linked device (kind + name) and wins: a Stockwire "Speakers" DXS15
-  // should read as a PA speaker even when the element_type is a generic one. Otherwise fall back
-  // to the element's own type/label, which for linked gear is the device's name.
-  const guessText = [deviceHint, attrs.element_type, node?.name, attrs.label].filter(Boolean).join(' ');
-  const p = explicit || presetById(guessPresetId(guessText)) || presetById('generic_item');
+  // Try the linked device's kind/name on its own first: it is the most specific clue (a Stockwire
+  // "Speakers" DXS15 reads as a PA speaker even when the element_type is generic). Only when that
+  // says nothing do we look at the combined element_type/name/label, so one broad word in a label
+  // cannot override a specific word in the device hint.
+  const hinted = deviceHint ? guessPresetId(deviceHint) : 'generic_item';
+  const guessText = [attrs.element_type, node?.name, attrs.label].filter(Boolean).join(' ');
+  const guessed = hinted !== 'generic_item' ? hinted : guessPresetId(guessText);
+  const p = explicit || presetById(guessed) || presetById('generic_item');
   const w = Number(attrs.width_cm) || p.w;
   const h = Number(attrs.height_cm) || p.h;
   // An explicit preset keeps its category colour (unless overridden). A legacy item keeps its own
