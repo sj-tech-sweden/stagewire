@@ -390,6 +390,13 @@ class StagePlotElementBase(BaseModel):
     height_cm: float = 60.0
     label: str = ""
     image_url: str = ""
+    # Stageplot preset instance (issue #241). Empty preset_id / colour on legacy plots: the reader
+    # then derives the look from element_type, so old saved plots render exactly as before.
+    preset_id: str = ""
+    directional: bool = False
+    color: str = ""
+    scale: float = 1.0
+    stack_order: float = 0.0
     linked_output_point_id: UUID | None = None
     linked_video_input_id: UUID | None = None
     linked_lens_device_id: UUID | None = None

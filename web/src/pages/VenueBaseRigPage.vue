@@ -269,7 +269,34 @@
             icon="category"
             :label="t('workspace.addObject')"
           >
-            <q-list>
+            <q-list style="max-height: 60vh">
+              <template
+                v-for="category in PRESET_CATEGORIES"
+                :key="category.id"
+              >
+                <q-item-label header>
+                  {{ t(category.labelKey) }}
+                </q-item-label>
+                <q-item
+                  v-for="preset in presetsByCategory(category.id)"
+                  :key="preset.id"
+                  v-close-popup
+                  clickable
+                  :data-testid="`add-preset-${preset.id}`"
+                  @click="venueAddPreset(preset)"
+                >
+                  <q-item-section avatar>
+                    <StagePlotIcon
+                      :path="preset.icon"
+                      :color="category.color"
+                    />
+                  </q-item-section>
+                  <q-item-section>{{ t(preset.labelKey) }}</q-item-section>
+                </q-item>
+              </template>
+              <q-item-label header>
+                {{ t('workspace.basicObjects') }}
+              </q-item-label>
               <q-item
                 v-for="object in OBJECT_TYPES"
                 :key="object.type"
@@ -444,6 +471,7 @@
           free-space
           :devices="graph.devices"
           :edges="graph.edges"
+          :device-hints="venueDeviceHints"
           :outlets="outlets"
           :selected-id="graph.selectedDeviceId"
           :zoom="zoom"
@@ -521,6 +549,43 @@
             <div class="text-caption q-mt-sm text-grey-7">
               {{ graph.selectedDevice.domain }} / {{ graph.selectedDevice.kind || '—' }}
             </div>
+            <!-- Preset instance overrides. Venue items are plain device nodes, so they need their
+                 own editor: DeviceInspector's preset block is gated on plot_element nodes. -->
+            <template v-if="selectedDeviceAttrs.element_type">
+              <q-select
+                dense
+                outlined
+                emit-value
+                map-options
+                class="q-mt-sm"
+                :label="t('stagePlot.presets.preset')"
+                :model-value="venuePresetId"
+                :options="venuePresetOptions"
+                data-testid="device-preset"
+                @update:model-value="venueSetPreset"
+              />
+              <div class="row items-center q-gutter-xs q-mt-sm">
+                <input
+                  type="color"
+                  :value="venueColor"
+                  :aria-label="t('stagePlot.presets.color')"
+                  data-testid="device-color-picker"
+                  @change="(e) => updateDeviceAttr('color', e.target.value)"
+                >
+                <q-input
+                  dense
+                  type="number"
+                  class="col"
+                  min="0.2"
+                  max="5"
+                  step="0.1"
+                  :label="t('stagePlot.presets.scale')"
+                  :model-value="selectedDeviceAttrs.scale ?? 1"
+                  data-testid="device-scale"
+                  @update:model-value="venueSetScale"
+                />
+              </div>
+            </template>
             <div class="row q-gutter-xs q-mt-sm">
               <CalcInput
                 class="col"
@@ -549,6 +614,33 @@
                 :label="t('workspace.plotHeight')"
                 :model-value="graph.selectedDevice.attributes?.height_cm"
                 @update:model-value="(v) => updateDeviceSize('height_cm', v)"
+              />
+            </div>
+            <div class="row items-center q-gutter-xs q-mt-sm">
+              <q-input
+                dense
+                type="number"
+                class="col"
+                :label="t('stagePlot.presets.stackOrder')"
+                :model-value="selectedDeviceAttrs.stack_order ?? 0"
+                data-testid="device-stack-order"
+                @update:model-value="(v) => updateDeviceAttr('stack_order', Number(v) || 0)"
+              />
+              <q-btn
+                dense
+                no-caps
+                icon="flip_to_front"
+                :label="t('stagePlot.presets.bringToFront')"
+                data-testid="device-bring-to-front"
+                @click="venueBringToFront"
+              />
+              <q-btn
+                dense
+                no-caps
+                icon="flip_to_back"
+                :label="t('stagePlot.presets.sendToBack')"
+                data-testid="device-send-to-back"
+                @click="venueSendToBack"
               />
             </div>
             <q-input
@@ -887,6 +979,16 @@ import HistoryControls from '@/components/HistoryControls.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import CalcInput from '@/components/CalcInput.vue';
 import AcousticsDialog from '@/components/AcousticsDialog.vue';
+import StagePlotIcon from '@/components/StagePlotIcon.vue';
+import {
+  PRESET_CATEGORIES,
+  STAGE_PLOT_PRESETS,
+  presetById,
+  presetColor,
+  presetsByCategory,
+  resolveStagePlotItem,
+} from '@/utils/stagePlotPresets';
+import { objectColor } from '@/utils/plotObjects';
 import ConflictDialog from '@/components/ConflictDialog.vue';
 import OutletInspector from '@/components/OutletInspector.vue';
 import { isRevisionConflict } from '@/utils/graph';
@@ -1517,6 +1619,48 @@ async function venueAddCatalog(item) {
   connectMode.value = false;
 }
 
+// A venue base rig stores its items as plain devices (no plot_element node), so a preset instance
+// carries its id and overrides directly in attributes. Same preset definition as the job workspace.
+const venueNextStackOrder = () =>
+  Math.max(0, ...graph.devices.map((d) => Number(d.attributes?.stack_order) || 0)) + 1;
+
+// Same icon auto-guess as the job workspace: a linked device's kind/name beats a generic type.
+const venueDeviceHints = computed(() => {
+  const byId = new Map(graph.devices.map((d) => [d.id, d]));
+  const hints = {};
+  for (const e of graph.edges) {
+    if (e.signal !== 'link' || e.attributes?.role !== 'device') continue;
+    const d = byId.get(e.dst_device_id);
+    if (d) hints[e.src_device_id] = `${d.kind || ''} ${d.name || ''}`.trim();
+  }
+  return hints;
+});
+
+async function venueAddPreset(p) {
+  const centre = frame.value ? stageCentre(frame.value, Math.max(p.w, p.h)) : { x: 0, y: 0 };
+  await graph.createDevices(venueId.value, [
+    {
+      domain: 'other',
+      kind: p.id,
+      name: t(p.labelKey),
+      canvas_x_cm: Math.round(centre.x + (Math.random() - 0.5) * 80),
+      canvas_y_cm: Math.round(centre.y + (Math.random() - 0.5) * 80),
+      canvas_rotation: p.rotation,
+      attributes: {
+        element_type: p.id,
+        preset_id: p.id,
+        width_cm: p.w,
+        height_cm: p.h,
+        color: presetColor(p),
+        directional: p.directional,
+        scale: 1,
+        stack_order: venueNextStackOrder(),
+      },
+    },
+  ]);
+  connectMode.value = false;
+}
+
 function zoomIn() {
   zoom.value = Math.min(2, zoom.value * 1.2);
 }
@@ -1543,6 +1687,69 @@ function updateDeviceSize(key, value) {
       attributes: { [key]: Number(value) || 0 },
     }),
   );
+}
+
+// Per-item preset overrides for the venue's own inline inspector (job items use DeviceInspector).
+const venuePresetId = computed(() => {
+  const explicit = presetById(selectedDeviceAttrs.value.preset_id);
+  if (explicit) return explicit.id;
+  return resolveStagePlotItem(graph.selectedDevice).presetId;
+});
+const venuePresetOptions = PRESET_CATEGORIES.flatMap((c) =>
+  STAGE_PLOT_PRESETS.filter((p) => p.category === c.id).map((p) => ({
+    value: p.id,
+    label: `${t(c.labelKey)} · ${t(p.labelKey)}`,
+  })),
+);
+const venueColor = computed(() => {
+  const raw = selectedDeviceAttrs.value.color || '';
+  if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw;
+  // mirror the canvas colour for legacy items instead of showing a guessed preset's accent
+  const resolved = resolveStagePlotItem(
+    graph.selectedDevice,
+    objectColor(graph.selectedDevice) || '#455A64',
+  ).color;
+  return /^#[0-9a-fA-F]{6}$/.test(resolved) ? resolved : presetColor(presetById(venuePresetId.value));
+});
+function venueSetPreset(id) {
+  const p = presetById(id);
+  if (!p) return;
+  guarded(() =>
+    graph.updateDevice(venueId.value, graph.selectedDeviceId, {
+      attributes: {
+        preset_id: id,
+        color: presetColor(p),
+        directional: p.directional,
+        width_cm: p.w,
+        height_cm: p.h,
+        scale: 1,
+      },
+    }),
+  );
+}
+function venueSetScale(value) {
+  const attrs = selectedDeviceAttrs.value;
+  const p = presetById(venuePresetId.value);
+  const scale = Math.min(5, Math.max(0.2, Number(value) || 1));
+  // Keep the item's own proportions: undo the current scale before applying the new one.
+  const from = Number(attrs.scale) || 1;
+  const baseW = (Number(attrs.width_cm) || p?.w || 60) / from;
+  const baseH = (Number(attrs.height_cm) || p?.h || 60) / from;
+  guarded(() =>
+    graph.updateDevice(venueId.value, graph.selectedDeviceId, {
+      attributes: { scale, width_cm: baseW * scale, height_cm: baseH * scale },
+    }),
+  );
+}
+
+// Visual stacking: raise or lower the selected item so a laptop can be shown "on" a desk. The
+// order lives on the item only; positions stay independent (issue #241).
+const venueStackValues = () => graph.devices.map((d) => Number(d.attributes?.stack_order) || 0);
+function venueBringToFront() {
+  updateDeviceAttr('stack_order', Math.max(0, ...venueStackValues()) + 1);
+}
+function venueSendToBack() {
+  updateDeviceAttr('stack_order', Math.min(0, ...venueStackValues()) - 1);
 }
 
 // Assign a base-rig device the power rating (watts) it draws, into the device's attributes so it

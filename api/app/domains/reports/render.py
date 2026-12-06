@@ -538,8 +538,13 @@ def _stage_plot_drawing(
             for coordinate in (point_x * scale, drawing_height - point_y * scale)
         ]
         linked_channel = channels_by_id.get(str(getattr(element, "linked_channel_id", None)))
+        # A preset instance carries its own (category) colour; legacy plots have an empty string,
+        # so their linked-channel / instrument-group colours are completely unchanged.
+        preset_color = getattr(element, "color", "") or ""
         custom_color = getattr(linked_channel, "color_code", None)
-        if isinstance(custom_color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", custom_color):
+        if isinstance(preset_color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", preset_color):
+            fill_color = colors.HexColor(preset_color)
+        elif isinstance(custom_color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", custom_color):
             fill_color = colors.HexColor(custom_color)
         elif element.element_type in {"mixer", "stagebox", "split"}:
             fill_color = colors.HexColor("#e6ddf1")
@@ -559,6 +564,37 @@ def _stage_plot_drawing(
                 strokeWidth=0.8,
             )
         )
+        # Directional presets get a chevron at their front edge, printed as well as on the canvas,
+        # so a rotated item still shows which way it faces on paper. Clip it to the stage like the
+        # polygon: an item straddling the edge must not print a marker outside the frame.
+        if getattr(element, "directional", False):
+            front_local = [
+                (width_cm / 2 - 5, strip_top + 8),
+                (width_cm / 2, strip_top + 2),
+                (width_cm / 2 + 5, strip_top + 8),
+            ]
+            front_cm = [
+                (
+                    x_cm + fx * cos(angle) - fy * sin(angle),
+                    y_cm + fx * sin(angle) + fy * cos(angle),
+                )
+                for fx, fy in front_local
+            ]
+            if all(
+                0 <= px <= drawing_width_cm and 0 <= py <= drawing_height_cm for px, py in front_cm
+            ):
+                front_points = [
+                    coordinate
+                    for px, py in front_cm
+                    for coordinate in (px * scale, drawing_height - py * scale)
+                ]
+                drawing.add(
+                    PolyLine(
+                        front_points,
+                        strokeColor=colors.HexColor("#1f4b66"),
+                        strokeWidth=1.1,
+                    )
+                )
         element_x, element_y = element_centre(element)
         center_x = offset_x + element_x
         center_y = offset_y + element_y

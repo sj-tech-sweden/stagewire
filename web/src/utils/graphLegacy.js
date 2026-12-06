@@ -46,6 +46,13 @@ export function elementFromNode(node, links = {}, nodes = new Map()) {
     width_cm: attrs.width_cm ?? 60,
     height_cm: attrs.height_cm ?? 60,
     image_url: attrs.image_url || '',
+    // Stageplot preset instance fields. Missing on every saved plot before presets existed, so
+    // each has a neutral default and the canvas/report fall back to the legacy element_type look.
+    preset_id: attrs.preset_id || '',
+    directional: Boolean(attrs.directional),
+    color: attrs.color || '',
+    scale: attrs.scale ?? 1,
+    stack_order: attrs.stack_order ?? 0,
     coverage_angle_h: attrs.coverage_angle_h ?? 0,
     coverage_distance_m: attrs.coverage_distance_m ?? 0,
     mount_height_cm: attrs.mount_height_cm ?? 0,
@@ -232,6 +239,12 @@ const NODE_ATTRIBUTES = [
   'width_cm',
   'height_cm',
   'image_url',
+  // preset instance: which built-in preset, and the per-item overrides (never changes the preset)
+  'preset_id',
+  'directional',
+  'color',
+  'scale',
+  'stack_order',
   'coverage_angle_h',
   'coverage_distance_m',
   'mount_height_cm',

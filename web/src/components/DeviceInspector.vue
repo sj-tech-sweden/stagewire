@@ -104,6 +104,86 @@
         class="q-mb-sm"
         data-testid="element-inspector"
       >
+        <!-- Preset instance: which built-in definition this item uses, plus the per-item overrides.
+             Changing any of these never edits the shared preset catalogue. -->
+        <q-select
+          :model-value="presetId"
+          dense
+          outlined
+          emit-value
+          map-options
+          class="q-mb-sm"
+          :options="presetOptions"
+          :label="t('stagePlot.presets.preset')"
+          data-testid="element-preset"
+          @update:model-value="setPreset"
+        />
+        <div class="row q-col-gutter-sm q-mb-sm items-center">
+          <!-- One writer only. A native colour input always yields a valid #rrggbb, which both
+               Konva and the PDF renderer accept; a free-text field could persist "red" and make
+               the printed plan silently fall back to the legacy colour. -->
+          <q-field
+            class="col"
+            dense
+            outlined
+            :label="t('stagePlot.presets.color')"
+            stack-label
+          >
+            <template #control>
+              <div class="row items-center q-gutter-xs full-width no-wrap">
+                <input
+                  type="color"
+                  :value="normalisedColor"
+                  :aria-label="t('stagePlot.presets.color')"
+                  data-testid="element-color-picker"
+                  @change="setColor"
+                >
+                <span class="text-caption text-grey-6">{{ normalisedColor }}</span>
+              </div>
+            </template>
+          </q-field>
+          <q-input
+            :model-value="itemScale"
+            class="col"
+            dense
+            outlined
+            type="number"
+            min="0.2"
+            max="5"
+            step="0.1"
+            :label="t('stagePlot.presets.scale')"
+            data-testid="element-scale"
+            @change="setScale"
+          />
+        </div>
+        <div class="row items-center q-gutter-xs q-mb-sm">
+          <q-input
+            :model-value="itemStackOrder"
+            dense
+            outlined
+            type="number"
+            class="col"
+            :label="t('stagePlot.presets.stackOrder')"
+            data-testid="element-stack-order"
+            @change="(v) => save({ attributes: { stack_order: Number(v) || 0 } })"
+          />
+          <q-btn
+            dense
+            no-caps
+            icon="flip_to_front"
+            :label="t('stagePlot.presets.bringToFront')"
+            data-testid="element-bring-to-front"
+            @click="bringToFront"
+          />
+          <q-btn
+            dense
+            no-caps
+            icon="flip_to_back"
+            :label="t('stagePlot.presets.sendToBack')"
+            data-testid="element-send-to-back"
+            @click="sendToBack"
+          />
+        </div>
         <q-input
           :model-value="device.canvas_rotation"
           dense
@@ -878,8 +958,15 @@ import StockwireAssetSummary from '@/components/StockwireAssetSummary.vue';
 import SignalFlowDiagram from '@/components/SignalFlowDiagram.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
-import { isSpeakerType } from '@/utils/plotObjects';
+import { isSpeakerType, objectColor } from '@/utils/plotObjects';
 import { isSpeakerLike } from '@/utils/speakerClassify';
+import {
+  PRESET_CATEGORIES,
+  STAGE_PLOT_PRESETS,
+  presetById,
+  presetColor,
+  resolveStagePlotItem,
+} from '@/utils/stagePlotPresets';
 import {
   DEVICE_BOX_CM,
   DOMAIN_SIGNAL,
@@ -927,6 +1014,88 @@ const gearOptions = computed(() =>
     .filter((d) => !isVirtual(d) && !isPlotElement(d))
     .map((d) => ({ value: legacyId(d), label: d.name })),
 );
+// --- stageplot preset instance -----------------------------------------------------------------
+// A placed item stores preset_id plus overrides; the catalogue stays untouched. A legacy item with
+// no preset_id shows the auto-guessed one but is not rewritten until the user actually picks it.
+const presetId = computed(() => {
+  const explicit = presetById(props.device?.attributes?.preset_id);
+  if (explicit) return explicit.id;
+  const item = resolveStagePlotItem(props.device);
+  return item.presetId;
+});
+// The picker groups by category; the inspector's select is a flat list in that same category
+// order, with the category in the label so a long catalogue is still scannable.
+const presetOptions = PRESET_CATEGORIES.flatMap((c) =>
+  STAGE_PLOT_PRESETS.filter((p) => p.category === c.id).map((p) => ({
+    value: p.id,
+    label: `${t(c.labelKey)} · ${t(p.labelKey)}`,
+  })),
+);
+const itemColor = computed(() => props.device?.attributes?.color || '');
+const presetDefaultColor = computed(() => presetColor(presetById(presetId.value)));
+const HEX = /^#[0-9a-fA-F]{6}$/;
+// Show the colour the canvas actually draws. A legacy item keeps objectColor()/the domain fill,
+// not the category accent of the preset whose icon it merely guessed.
+const resolvedColor = computed(() =>
+  resolveStagePlotItem(props.device, objectColor(props.device) || '#455A64').color,
+);
+const normalisedColor = computed(() =>
+  HEX.test(itemColor.value)
+    ? itemColor.value
+    : HEX.test(resolvedColor.value)
+      ? resolvedColor.value
+      : presetDefaultColor.value,
+);
+function setColor(event) {
+  const value = String(event?.target?.value || event || '');
+  if (HEX.test(value)) save({ attributes: { color: value } });
+}
+const itemScale = computed(() => Number(props.device?.attributes?.scale) || 1);
+const itemStackOrder = computed(() => Number(props.device?.attributes?.stack_order) || 0);
+
+function setPreset(id) {
+  const p = presetById(id);
+  if (!p) return;
+  // Switching the preset resets the icon/size/colour defaults. Rotation is deliberately left
+  // alone: changing an icon must not silently turn a placed item around.
+  // A preset-created item keeps element_type in step with preset_id. A legacy item (e.g.
+  // speaker_main) keeps its element_type: acoustics, cable routing and PDF wedges key on it, so
+  // only its appearance changes.
+  const createdAsPreset = !!presetById(props.device?.attributes?.element_type);
+  save({
+    attributes: {
+      preset_id: id,
+      ...(createdAsPreset ? { element_type: id } : {}),
+      color: presetColor(p),
+      directional: p.directional,
+      width_cm: p.w,
+      height_cm: p.h,
+      scale: 1,
+    },
+  });
+}
+
+function setScale(value) {
+  const attrs = props.device?.attributes || {};
+  const p = presetById(presetId.value);
+  const scale = Math.min(5, Math.max(0.2, Number(value) || 1));
+  // Scale the dimensions the item ACTUALLY has, not the (possibly guessed) preset default: a
+  // legacy 160x80 table must not become a square 90x90 just because its icon guessed generic.
+  // Undo the current scale first so manual width/height edits are preserved too.
+  const from = Number(attrs.scale) || 1;
+  const baseW = (Number(attrs.width_cm) || p?.w || 60) / from;
+  const baseH = (Number(attrs.height_cm) || p?.h || 60) / from;
+  save({ attributes: { scale, width_cm: baseW * scale, height_cm: baseH * scale } });
+}
+
+const stackValues = () => graphDevices.value.map((d) => Number(d.attributes?.stack_order) || 0);
+function bringToFront() {
+  save({ attributes: { stack_order: Math.max(0, ...stackValues()) + 1 } });
+}
+function sendToBack() {
+  save({ attributes: { stack_order: Math.min(0, ...stackValues()) - 1 } });
+}
+
 // Elements that can draw power (an active speaker, a screen, a rack ...) take their power inlet
 // from the device they are linked to; people, tables and risers do not.
 const isSpeaker = computed(() => isSpeakerType(props.device?.attributes?.element_type));
