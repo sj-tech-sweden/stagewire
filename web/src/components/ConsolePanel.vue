@@ -386,6 +386,7 @@
                   color="negative"
                   icon="delete"
                   :aria-label="t('workspace.remove')"
+                  class="tap-target"
                   data-testid="console-expansion-remove"
                   @click="removeCard(card)"
                 />
@@ -460,7 +461,10 @@
             v-for="bus in buses"
             :key="bus.id"
           >
-            <q-item data-testid="console-bus">
+            <q-item
+              data-testid="console-bus"
+              :class="{ 'bus-item--stack': stackBusRows }"
+            >
               <q-item-section>
                 <div class="row items-center q-gutter-xs">
                   <q-btn
@@ -489,6 +493,7 @@
                             unelevated
                             round
                             size="sm"
+                            class="tap-target-dot"
                             :style="{ background: preset }"
                             :aria-label="preset"
                             @click="pickBusPreset(bus, preset)"
@@ -567,7 +572,7 @@
               </q-item-section>
               <q-item-section
                 side
-                style="min-width: 110px"
+                :style="stackBusRows ? { width: '100%' } : { minWidth: '110px' }"
               >
                 <q-select
                   :model-value="bus.mode"
@@ -584,7 +589,7 @@
               <q-item-section
                 v-if="!simple"
                 side
-                style="min-width: 120px"
+                :style="stackBusRows ? { width: '100%' } : { minWidth: '120px' }"
               >
                 <q-select
                   :model-value="bus.role"
@@ -598,7 +603,7 @@
               </q-item-section>
               <q-item-section
                 side
-                style="min-width: 140px"
+                :style="stackBusRows ? { width: '100%' } : { minWidth: '140px' }"
               >
                 <q-select
                   :model-value="bus.tap_point"
@@ -613,7 +618,7 @@
                 />
               </q-item-section>
               <q-item-section side>
-                <div class="row">
+                <div class="row bus-actions">
                   <q-btn
                     flat
                     dense
@@ -639,6 +644,7 @@
                     color="negative"
                     icon="delete"
                     :aria-label="t('workspace.remove')"
+                    data-testid="console-bus-remove"
                     @click="removeBus(bus)"
                   />
                 </div>
@@ -790,12 +796,12 @@
               :model-value="preset.name"
               dense
               outlined
-              class="col-4"
+              class="col-12 col-sm-4"
               :label="t('console.talkbackPresetName')"
               data-testid="console-talkback-preset-name"
               @change="(v) => updateTalkbackPreset(pi, { name: v })"
             />
-            <div class="col">
+            <div class="col-12 col-sm">
               <StripPicker
                 :model-value="preset.destinations || []"
                 :items="talkbackDestinationItems"
@@ -811,6 +817,7 @@
               round
               color="negative"
               icon="delete"
+              class="tap-target"
               :aria-label="t('workspace.remove')"
               @click="removeTalkbackPreset(pi)"
             />
@@ -898,6 +905,11 @@
               class="pair-names"
               data-testid="console-pair-names"
             >{{ tile.caption || "\u00a0" }}</span>
+            <span
+              v-if="$q.screen.lt.sm"
+              class="pair-hint text-caption"
+              data-testid="console-pair-hint"
+            >{{ pairHint(tile) }}</span>
             <q-tooltip
               :delay="400"
               anchor="top middle"
@@ -905,15 +917,7 @@
             >
               <div>{{ tile.captionTitle }}</div>
               <div class="text-caption">
-                {{
-                  tile.state === "linked"
-                    ? t("console.pairLinked")
-                    : tile.state === "blocked"
-                      ? t("console.pairBlocked")
-                      : tile.missing.length
-                        ? t("console.pairCreates", { n: tile.missing.join(", ") })
-                        : t("console.pairFree")
-                }}
+                {{ pairHint(tile) }}
               </div>
             </q-tooltip>
           </button>
@@ -1036,6 +1040,7 @@
               dense
               unelevated
               toggle-color="primary"
+              class="console-btn-toggle-wrap"
               :options="[
                 { label: t('console.inputSocket'), value: 'in' },
                 { label: t('console.directOut'), value: 'out' },
@@ -1223,7 +1228,7 @@
                   no-caps
                   unelevated
                   toggle-color="primary"
-                  class="q-mt-xs"
+                  class="q-mt-xs console-btn-toggle-wrap"
                   :options="[
                     { label: selChannel.mode === 'lcr' ? t('console.sideAll') : t('console.sideBoth'), value: 'both' },
                     { label: t('console.sideLeft'), value: 'L' },
@@ -1360,10 +1365,8 @@
               no-caps
               unelevated
               toggle-color="primary"
-              :options="[
-                { icon: 'grid_view', value: 'grid', slot: 'grid' },
-                { icon: 'view_list', value: 'list', slot: 'list' },
-              ]"
+              :options="overviewViewOptions"
+              class="console-btn-toggle-wrap"
               data-testid="console-overview-view"
               @update:model-value="setOverviewView"
             >
@@ -1545,7 +1548,10 @@
                   </q-chip>
                 </q-item-section>
                 <q-item-section side>
-                  <span :class="{ 'text-negative': ch[`${modeField}_orphaned`] }">
+                  <span
+                    :class="{ 'text-negative': ch[`${modeField}_orphaned`] }"
+                    class="patch-endpoint-text"
+                  >
                     {{ patchMode === "bus" ? (ch.out_endpoints.length ? ch.out_endpoints.map((e) => endpointText(ch, e)).join("  ·  ") : "—") : ch[modeField] ? refLabel(ch[modeField]) : "—" }}
                   </span>
                 </q-item-section>
@@ -1673,11 +1679,18 @@
                 clickable
                 :class="`kind-${st.kind}`"
                 :icon="stripKindIcon(st.kind)"
+                :aria-label="`${st.label} — ${t('console.addToFaders')}`"
                 :data-testid="`console-hidden-fx-strip`"
                 @click="addToFaders([st.id])"
               >
                 {{ st.label }}
-                <q-tooltip>{{ t("console.addToFaders") }}</q-tooltip>
+                <span
+                  v-if="$q.screen.lt.sm"
+                  class="q-ml-xs text-caption"
+                >{{ t("console.addToFaders") }}</span>
+                <q-tooltip v-if="!$q.screen.lt.sm">
+                  {{ t("console.addToFaders") }}
+                </q-tooltip>
                 <q-icon
                   name="add"
                   size="14px"
@@ -1693,6 +1706,7 @@
             active-color="primary"
             indicator-color="primary"
             no-caps
+            mobile-arrows
           >
             <q-tab
               v-for="l in fader.layers"
@@ -1724,7 +1738,7 @@
                   ]"
                   :draggable="editingFaders && !!s.id"
                   data-testid="console-fader"
-                  @click="editingFaders && openCell(s)"
+                  @click="onCellTap(s)"
                   @dragstart="editingFaders && onDragStart($event, { slot: s.slot })"
                   @dragend="onDragEnd"
                   @dragover.prevent="editingFaders && (overSlot = s.slot)"
@@ -1781,6 +1795,13 @@
             <div class="text-caption text-grey-6 q-mb-xs">
               {{ t("console.faderTray") }}
             </div>
+            <div
+              v-if="$q.screen.lt.sm"
+              class="text-caption text-primary q-mb-xs"
+              data-testid="console-fader-tray-tap-hint"
+            >
+              {{ pendingStrip ? t("console.faderTrayTapPending") : t("console.faderTrayTap") }}
+            </div>
             <div class="row items-center q-gutter-xs q-mb-xs">
               <q-chip
                 dense
@@ -1824,12 +1845,17 @@
                 :key="st.id"
                 dense
                 square
+                clickable
                 draggable="true"
-                :class="`kind-${st.kind}`"
+                :class="[
+                  `kind-${st.kind}`,
+                  { 'fader-tray-chip--armed': pendingStrip === st.id },
+                ]"
                 :icon="stripKindIcon(st.kind)"
                 :outline="stripState(st.id) === 'unplaced'"
                 :color="stripState(st.id) === 'unplaced' ? 'warning' : undefined"
                 data-testid="console-fader-tray-strip"
+                @click="onTrayStripTap(st)"
                 @dragstart="onDragStart($event, { strip: st.id })"
                 @dragend="onDragEnd"
               >
@@ -1842,6 +1868,18 @@
                 >
                   {{ t("console.placedN", { n: trayPlacements(st.id) }) }}
                 </q-badge>
+                <!-- tap equivalent of dropping a placed strip back on the tray -->
+                <q-btn
+                  v-if="$q.screen.lt.sm && trayPlacements(st.id) > 0"
+                  flat
+                  dense
+                  round
+                  icon="close"
+                  class="tap-target q-ml-xs"
+                  :aria-label="t('console.faderUnpin')"
+                  data-testid="console-fader-tray-unpin"
+                  @click.stop="confirmUnpin(st)"
+                />
               </q-chip>
             </div>
           </div>
@@ -1896,6 +1934,7 @@
                           unelevated
                           round
                           size="sm"
+                          class="tap-target-dot"
                           :style="{ background: preset }"
                           :aria-label="preset"
                           @click="setDcaColour(n, preset)"
@@ -2091,6 +2130,7 @@
                 color="negative"
                 icon="delete"
                 :aria-label="t('workspace.remove')"
+                class="tap-target"
                 data-testid="console-fx-remove"
                 @click="removeFx(i)"
               />
@@ -2549,8 +2589,9 @@
               v-for="(b, i) in form.banks"
               :key="i"
               class="row q-col-gutter-sm items-center"
+              data-testid="console-form-bank"
             >
-              <div class="col-3">
+              <div class="col-12 col-sm-3">
                 <q-input
                   v-model="b.id"
                   dense
@@ -2558,7 +2599,7 @@
                   label="ID"
                 />
               </div>
-              <div class="col-5">
+              <div class="col-12 col-sm-5">
                 <q-input
                   v-model="b.label"
                   dense
@@ -2566,7 +2607,7 @@
                   :label="t('console.bankLabel')"
                 />
               </div>
-              <div class="col-3">
+              <div class="col-12 col-sm-3">
                 <q-input
                   v-model.number="b.faders"
                   type="number"
@@ -2576,13 +2617,14 @@
                   :label="t('console.faders')"
                 />
               </div>
-              <div class="col-1">
+              <div class="col-12 col-sm-1">
                 <q-btn
                   flat
                   dense
                   round
                   icon="close"
                   :aria-label="t('workspace.remove')"
+                  class="tap-target"
                   @click="form.banks.splice(i, 1)"
                 />
               </div>
@@ -2592,6 +2634,7 @@
               no-caps
               icon="add"
               :label="t('console.addBank')"
+              data-testid="console-form-bank-add"
               @click="form.banks.push({ id: String.fromCharCode(65 + form.banks.length), label: '', faders: 12 })"
             />
             <div class="text-subtitle2 q-mt-sm">
@@ -2616,7 +2659,7 @@
                   data-testid="console-form-exp-protocol"
                 />
               </div>
-              <div class="col-3 col-sm-2">
+              <div class="col-6 col-sm-2">
                 <q-input
                   v-model.number="x.slots"
                   type="number"
@@ -2626,7 +2669,7 @@
                   :label="t('console.slotsShort')"
                 />
               </div>
-              <div class="col-3 col-sm-2">
+              <div class="col-6 col-sm-2">
                 <q-input
                   v-model.number="x.max_channels"
                   type="number"
@@ -2637,7 +2680,7 @@
                   data-testid="console-form-exp-max"
                 />
               </div>
-              <div class="col-3 col-sm-2">
+              <div class="col-6 col-sm-2">
                 <q-input
                   v-model.number="x.max_channels_in"
                   type="number"
@@ -2647,7 +2690,7 @@
                   :label="t('console.maxIn')"
                 />
               </div>
-              <div class="col-3 col-sm-2">
+              <div class="col-6 col-sm-2">
                 <q-input
                   v-model.number="x.max_channels_out"
                   type="number"
@@ -2664,6 +2707,7 @@
                   round
                   icon="close"
                   :aria-label="t('workspace.remove')"
+                  class="tap-target"
                   @click="form.expansion.splice(i, 1)"
                 />
               </div>
@@ -2863,6 +2907,13 @@ const cell = ref(null);
 const overSlot = ref(null);
 const overTray = ref(false);
 const dragFrom = ref(null);
+// Touch alternative to drag-and-drop on the fader map: tap a tray strip, then tap a fader cell to
+// place it. Desktop keeps drag only; phones cannot drag a chip reliably.
+const pendingStrip = ref(null);
+// Leaving edit mode cancels an armed strip: nothing should be placed by a later, unrelated tap.
+watch(editingFaders, (editing) => {
+  if (!editing) pendingStrip.value = null;
+});
 // DCA and FX drafts: edited locally and saved by their autosaver; the server summary only replaces
 // them while no edit is pending (so typing is never overwritten).
 const dcaDraft = ref({});
@@ -2931,6 +2982,10 @@ const budget = computed(() => summary.value?.budget);
 const buses = computed(() => (listData.value?.outputs || []).map((o) => ({ ...o, mode: o.mode || "mono", role: o.role || "aux" })));
 const roles = computed(() => summary.value?.profile?.bus_pool?.allowed_roles || ["aux", "group", "matrix", "main", "fx_send"]);
 const busModes = computed(() => ["mono", "stereo", "lcr"].map((m) => ({ value: m, label: t(`console.busMode.${m}`) })));
+// A bus row is a name + three selects + three action buttons in one flex row. Below `md` that is
+// cramped even on a small tablet, so stack them (the Inputs tab switches to cards at a similar
+// width). Above it they fit side by side; the same editors and handlers are used in both layouts.
+const stackBusRows = computed(() => $q.screen.lt.md);
 const tapPoints = computed(() => ["pre_eq", "post_eq", "post_fade"].map((m) => ({ value: m, label: t(`console.tapPoint.${m}`) })));
 const talkbackPresets = computed(() => listData.value?.talkback_presets || []);
 // StripPicker items for the talkback destinations: every bus/output except FX sends. The preset's
@@ -3585,6 +3640,35 @@ function onDropTray() {
   if (dragFrom.value) commitLayout(unpinFaderStrip(draft.value, fader.value, dragFrom.value));
   onDragEnd();
 }
+// --- touch / keyboard equivalents of the two tray drag gestures -------------------------------
+// A tray chip is otherwise drag-only. On a phone, tapping it arms it; the next tap on a fader
+// places it there (the chooser already covers choosing from a list). A placed chip also gets an
+// explicit remove button, which is the tap equivalent of dropping a strip back on the tray.
+function onTrayStripTap(st) {
+  if (!$q.screen.lt.sm || !editingFaders.value) return;
+  pendingStrip.value = pendingStrip.value === st.id ? null : st.id;
+}
+function onCellTap(s) {
+  if (!editingFaders.value) return;
+  if (!pendingStrip.value) {
+    openCell(s);
+    return;
+  }
+  commitLayout(moveFaderStrip(draft.value, fader.value, { strip: pendingStrip.value }, s.slot));
+  pendingStrip.value = null;
+  $q.notify({ type: "positive", message: t("console.faderTapPlaced"), timeout: 1200 });
+}
+function confirmUnpin(st) {
+  $q.dialog({
+    title: t("console.faderUnpinTitle"),
+    message: t("console.faderUnpinConfirm", { name: `${st.number} ${st.label}`.trim() }),
+    cancel: true,
+    persistent: true,
+  }).onOk(() => {
+    commitLayout(unpinFaderStrip(draft.value, fader.value, { strip: st.id }));
+    if (pendingStrip.value === st.id) pendingStrip.value = null;
+  });
+}
 // on at least one fader, or unplaced (waiting in the tray)
 function stripState(id) {
   return trayPlacements(id) ? "placed" : "unplaced";
@@ -3750,6 +3834,17 @@ async function linkOne(tile) {
   }
   if (!b) b = await make(tile.high, `${base} R`);
   await api.post(`${lb.value}/console/link`, { primary_channel_id: a.id, secondary_channel_id: b.id });
+}
+// The pair tile's state explanation lives in a QTooltip (hover-only). Phones cannot hover, so the
+// same text is also shown inline below the pair name when the screen is small.
+function pairHint(tile) {
+  return tile.state === "linked"
+    ? t("console.pairLinked")
+    : tile.state === "blocked"
+      ? t("console.pairBlocked")
+      : tile.missing.length
+        ? t("console.pairCreates", { n: tile.missing.join(", ") })
+        : t("console.pairFree");
 }
 async function onTile(tile) {
   if (pairBusy.value || tile.state === "blocked") return;
@@ -4137,6 +4232,12 @@ function loadOverviewView() {
   }
 }
 const overviewView = ref(loadOverviewView());
+// Icon-only toggle options rely on a hover tooltip on desktop. A phone cannot hover, so show the
+// words there instead; the option list stays the same values, just with labels on small screens.
+const overviewViewOptions = computed(() => [
+  { icon: 'grid_view', value: 'grid', slot: 'grid', label: $q.screen.lt.sm ? t('console.viewGrid') : undefined },
+  { icon: 'view_list', value: 'list', slot: 'list', label: $q.screen.lt.sm ? t('console.viewList') : undefined },
+]);
 function setOverviewView(v) {
   overviewView.value = v;
   try {
@@ -4463,6 +4564,64 @@ defineExpose({ settle: settleAll, openTab: (name) => (tab.value = name) });
 }
 .channel-swatch--unset {
   border-style: dashed;
+}
+/* Phone: the bus row's name + three selects + actions would otherwise sit in one flex row with
+   fixed min-widths, squeezing the name to a few pixels and pushing the action buttons off screen.
+   Stack them instead (same editors and handlers, just vertical) so every field is full width and
+   every action is reachable by tap. */
+.bus-item--stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+.bus-item--stack :deep(.q-item__section),
+.bus-item--stack :deep(.q-item__section--side) {
+  width: 100%;
+  min-width: 0;
+  padding-left: 0;
+  padding-top: 6px;
+  align-items: stretch;
+}
+.bus-item--stack :deep(.q-item__section--side) .q-btn {
+  min-width: 40px;
+  min-height: 40px;
+}
+.bus-item--stack :deep(.bus-actions) {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+/* A q-btn-toggle is one non-wrapping group; three or four labelled options overflow a phone.
+   Let them wrap onto a second line instead of forcing the whole tab sideways. */
+.console-btn-toggle-wrap {
+  /* an inline-flex flex item keeps its max-content width unless constrained: clamp it to the
+     row so the options actually wrap instead of pushing the card sideways */
+  max-width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.console-btn-toggle-wrap :deep(.q-btn) {
+  min-height: 36px;
+}
+/* The tray chip a phone user tapped is waiting for a fader tap; make that state unmistakable. */
+.fader-tray-chip--armed {
+  outline: 2px solid var(--q-primary);
+  outline-offset: 1px;
+}
+.pair-hint {
+  display: block;
+  margin-top: 2px;
+  line-height: 1.2;
+  opacity: 0.85;
+}
+/* A bus endpoint list can be much longer than the phone is wide; wrap instead of widening the row. */
+.patch-endpoint-text {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+  text-align: right;
 }
 .fader-bank {
   display: grid;

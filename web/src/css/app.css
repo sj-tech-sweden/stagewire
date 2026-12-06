@@ -127,6 +127,20 @@ h6,
 }
 
 
+/* Dense round icon buttons are ~28px; give edit/remove affordances a comfortable tap area on
+   touch screens. Shared so both the console and the channel cards can use it. */
+/* Quasar's .q-btn.q-btn--dense sets min-height: 33.6px; a single class loses to it, so qualify
+   with .q-btn to win the specificity contest without !important. */
+.q-btn.tap-target {
+  min-width: 40px;
+  min-height: 40px;
+}
+/* Colour swatches are smaller by design; 32px still beats the ~28px dense default on a phone. */
+.q-btn.tap-target-dot {
+  min-width: 32px;
+  min-height: 32px;
+}
+
 /* Tables in the workspace keep their column headers visible while the rows scroll. The table
    gets a max-height (so it is the scroll container) and this class; virtual-scroll tables are
    already sticky in Quasar, this makes the plain ones match.

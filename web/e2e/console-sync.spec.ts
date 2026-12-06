@@ -1,8 +1,22 @@
 import { test, expect } from '@playwright/test';
-import { API_BASE, ensureAdmin, login } from './helpers';
+import { ADMIN, API_BASE, ensureAdmin, login } from './helpers';
 
 test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
+});
+
+// A failed run leaves its utility behind, and a long list of Utilities makes the Sync tab's
+// per-utility badges (and the Send button's clear-on-send) ambiguous on the next run. Revoke the
+// ones these two specs create, so a retry starts from a clean slate on a long-lived local DB.
+test.afterEach(async ({ request }) => {
+  const token = (await (await request.post(`${API_BASE}/api/v1/auth/login`, { data: ADMIN })).json()).access_token;
+  const headers = { Authorization: `Bearer ${token}` };
+  const utilities = await (await request.get(`${API_BASE}/api/v1/sync/utilities`, { headers })).json();
+  for (const utility of utilities) {
+    if (/^(Console sync|Unsent) /.test(utility.name || '')) {
+      await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
+    }
+  }
 });
 
 test('Sync tab shows per-utility stats and settings for pushed lists', async ({ page, request }) => {
