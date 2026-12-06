@@ -80,6 +80,27 @@ async def _setup_db():
             pass
 
 
+@pytest.fixture(autouse=True)
+def _reset_realtime_managers():
+    """Drop every socket left registered by a TestClient that tore its own event loop down.
+
+    A websocket from an earlier TestClient can still sit in the in-process registries. Sending to
+    it from a later test's loop never completes (its portal thread is gone), which hangs that
+    TestClient's shutdown at thread.join() -- the freeze described in _setup_db. No test relies
+    on these registries surviving between tests, so clear them unconditionally afterwards.
+    """
+    yield
+    from app.domains.audio.ws import manager as job_manager
+    from app.domains.audio.ws import venue_manager
+    from app.domains.sync.ws import manager as utility_manager
+
+    utility_manager.connections.clear()
+    utility_manager.job_rooms.clear()
+    utility_manager.observers.clear()
+    job_manager.rooms.clear()
+    venue_manager.rooms.clear()
+
+
 @pytest.fixture
 async def auth_headers():
     async with db_mod.SessionLocal() as db:

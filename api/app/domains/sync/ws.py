@@ -11,6 +11,7 @@ receive presence, assignment and status messages but cannot register as a utilit
 or receive any job data unless they are separately viewing that job.
 """
 
+import asyncio
 import json
 import logging
 import time
@@ -349,12 +350,7 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
         await _send_presets(websocket, db, utility.id)
         # Planned FreeShow endpoints (issue #195): a restarted Link must re-learn which outputs /
         # shows this job expects, so its readiness report can be checked on this same socket.
-        # A short-lived session keeps these reads off the socket's long-lived connection: with
-        # Postgres an uncommitted read transaction left open at teardown blocks connection reset
-        # (and hangs TestClient's portal shutdown), which the receive loop's top-of-iteration
-        # commit would otherwise only release on the *next* message.
-        async with db_mod.SessionLocal() as fresh:
-            await _send_freeshow_assignments(websocket, fresh, utility.id)
+        await _send_freeshow_assignments(websocket, db, utility.id)
         await publish_utility_event(
             utility_id,
             {"type": "sync.presence", "payload": {"utility_id": utility_id, "connected": True}},
@@ -385,11 +381,8 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
             if event_type == "sync.hello":
                 await service.record_hello(db, utility, payload)
                 # A hello can be re-sent after the operator enables the FreeShow plugin locally:
-                # replay the planned endpoints so the (now capable) Link starts reporting. Use a
-                # short-lived session (as sync.refresh does) so these reads cannot leave the
-                # socket's long-lived Postgres connection in an open transaction at teardown.
-                async with db_mod.SessionLocal() as fresh:
-                    await _send_freeshow_assignments(websocket, fresh, utility.id)
+                # replay the planned endpoints so the (now capable) Link starts reporting.
+                await _send_freeshow_assignments(websocket, db, utility.id)
                 await websocket.send_text(
                     json.dumps(
                         {
@@ -583,16 +576,12 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     # mark another venue's job ready.
                     from app.domains.video import sync_service as video_sync
 
-                    # Short-lived session again: a status report must never leave the socket's
-                    # long-lived connection holding an idle Postgres transaction (see the greeting).
-                    async with db_mod.SessionLocal() as fresh:
-                        served = {
-                            a.job_id
-                            for a in await service.list_assignments(fresh, utility_id=utility.id)
-                        } | {
-                            a.job_id
-                            for a in await video_sync.list_assignments(fresh, utility_id=utility.id)
-                        }
+                    served = {
+                        a.job_id for a in await service.list_assignments(db, utility_id=utility.id)
+                    } | {
+                        a.job_id
+                        for a in await video_sync.list_assignments(db, utility_id=utility.id)
+                    }
                     if ingest.job_id in served:
                         # Realtime only: the readiness card is a live view, not persisted state, so
                         # a page opened before this report simply shows "waiting for Link".
@@ -739,27 +728,15 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
         pass
     finally:
         manager.disconnect(utility_id, websocket)
-        # Hand the long-lived session's connection back *while this loop is still healthy*. With
-        # NullPool (the test suite) returning a connection runs an aiosqlite rollback; if that
-        # await is cancelled during TestClient's portal shutdown its worker thread never exits and
-        # the whole run hangs at thread.join(). The receive loop commits at the top of every
-        # iteration, so there is no pending transaction here — only the connection to release.
-        # This is the same reason job_ws/venue_ws close their session explicitly.
-        try:
-            await db.close()
-        except Exception:  # noqa: BLE001 - a torn-down socket must not fail disconnect
-            pass
-        # Await the presence publish instead of scheduling a fire-and-forget task: a task created
-        # as the handler unwinds can still be pending when the portal cancels all tasks, which is
-        # the other way TestClient's shutdown has hung. The publish itself is best-effort (the
-        # realtime bus is disabled in tests and never raises), so swallow any teardown error.
-        try:
-            await publish_utility_event(
+        # Do not await here: TestClient (and a real shutdown) tears down the portal
+        # while this handler unwinds, and awaiting a DB-backed publish would surface
+        # as a CancelledError during disconnect. Fire-and-forget is fine for presence.
+        asyncio.create_task(
+            publish_utility_event(
                 utility_id,
                 {
                     "type": "sync.presence",
                     "payload": {"utility_id": utility_id, "connected": False},
                 },
             )
-        except Exception:  # noqa: BLE001 - presence must never break disconnect
-            pass
+        )
