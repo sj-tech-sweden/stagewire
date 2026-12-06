@@ -350,7 +350,12 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
         await _send_presets(websocket, db, utility.id)
         # Planned FreeShow endpoints (issue #195): a restarted Link must re-learn which outputs /
         # shows this job expects, so its readiness report can be checked on this same socket.
-        await _send_freeshow_assignments(websocket, db, utility.id)
+        # A short-lived session keeps these reads off the socket's long-lived connection: with
+        # Postgres an uncommitted read transaction left open at teardown blocks connection reset
+        # (and hangs TestClient's portal shutdown), which the receive loop's top-of-iteration
+        # commit would otherwise only release on the *next* message.
+        async with db_mod.SessionLocal() as fresh:
+            await _send_freeshow_assignments(websocket, fresh, utility.id)
         await publish_utility_event(
             utility_id,
             {"type": "sync.presence", "payload": {"utility_id": utility_id, "connected": True}},
@@ -381,8 +386,11 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
             if event_type == "sync.hello":
                 await service.record_hello(db, utility, payload)
                 # A hello can be re-sent after the operator enables the FreeShow plugin locally:
-                # replay the planned endpoints so the (now capable) Link starts reporting.
-                await _send_freeshow_assignments(websocket, db, utility.id)
+                # replay the planned endpoints so the (now capable) Link starts reporting. Use a
+                # short-lived session (as sync.refresh does) so these reads cannot leave the
+                # socket's long-lived Postgres connection in an open transaction at teardown.
+                async with db_mod.SessionLocal() as fresh:
+                    await _send_freeshow_assignments(websocket, fresh, utility.id)
                 await websocket.send_text(
                     json.dumps(
                         {
@@ -576,12 +584,16 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     # mark another venue's job ready.
                     from app.domains.video import sync_service as video_sync
 
-                    served = {
-                        a.job_id for a in await service.list_assignments(db, utility_id=utility.id)
-                    } | {
-                        a.job_id
-                        for a in await video_sync.list_assignments(db, utility_id=utility.id)
-                    }
+                    # Short-lived session again: a status report must never leave the socket's
+                    # long-lived connection holding an idle Postgres transaction (see the greeting).
+                    async with db_mod.SessionLocal() as fresh:
+                        served = {
+                            a.job_id
+                            for a in await service.list_assignments(fresh, utility_id=utility.id)
+                        } | {
+                            a.job_id
+                            for a in await video_sync.list_assignments(fresh, utility_id=utility.id)
+                        }
                     if ingest.job_id in served:
                         # Realtime only: the readiness card is a live view, not persisted state, so
                         # a page opened before this report simply shows "waiting for Link".

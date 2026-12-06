@@ -305,6 +305,13 @@ def test_socket_sends_assignment_and_ingests_status():
                     again = _receive_until(link, "freeshow.assignment")
                     assert again["payload"]["job_id"] == job_id
 
+                    # A malformed/partial report must be logged and skipped, not tear down the
+                    # receive loop. Send it first: the valid report below still has to be ingested
+                    # and published, which proves the socket survived. (Kept here rather than in a
+                    # separate TestClient test — an extra single-socket portal teardown races with
+                    # aiosqlite's connection reset on slow CI runners.)
+                    link.send_json({"type": "freeshow.status", "payload": {"reachable": True}})
+
                     # Link reports health + a missing planned output.
                     link.send_json(
                         {
@@ -448,18 +455,22 @@ async def test_pushing_a_video_assignment_sends_the_planned_bindings(
         await client.aclose()
 
 
-def test_invalid_freeshow_status_does_not_kill_the_socket():
-    """A malformed/partial report must be logged and skipped, not tear down the utility."""
-    raw, headers = _seed_token()
-    with TestClient(app) as client:
-        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}") as link:
-            link.send_json({"type": "freeshow.status", "payload": {"reachable": True}})
-            link.send_json({"type": "sync.ping", "payload": {}})
-            # A pong-less ping still keeps the loop alive; a second valid message proves it.
-            link.send_json(
-                {
-                    "type": "sync.hello",
-                    "payload": {"capabilities": {"protocol": LATEST_LINK_PROTOCOL}},
-                }
-            )
-            assert _receive_until(link, "sync.ready")["type"] == "sync.ready"
+def test_invalid_freeshow_status_is_rejected_by_validation():
+    """A partial report has no job_id, so the ws handler logs it and skips it (see the socket
+    test above, which sends one and then proves the loop still ingests a valid report).
+
+    Pure validation here on purpose: a second single-socket TestClient lifecycle races with
+    aiosqlite's connection reset during portal shutdown on slow CI runners.
+    """
+    from pydantic import ValidationError
+
+    from app.domains.sync.schemas import FreeShowStatusIngest
+
+    with pytest.raises(ValidationError):
+        FreeShowStatusIngest.model_validate({"reachable": True})
+    # A valid report with extra fields a newer Link adds still parses (extra="allow").
+    parsed = FreeShowStatusIngest.model_validate(
+        {"job_id": "11111111-1111-1111-1111-111111111111", "reachable": True, "future_flag": 1}
+    )
+    assert parsed.reachable is True
+    assert parsed.warnings == []
