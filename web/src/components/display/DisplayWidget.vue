@@ -31,6 +31,51 @@
       </div>
     </template>
 
+    <template v-else-if="type === 'changeover'">
+      <div
+        v-if="live?.next"
+        class="display-changeover"
+        data-testid="display-changeover"
+      >
+        <div class="display-changeover-next">
+          {{ t('display.live.changeoverNext') }}: <strong>{{ live.next.title }}</strong>
+        </div>
+        <div
+          v-if="live.people_in?.length"
+          class="display-changeover-in"
+        >
+          {{ t('display.live.joining') }}:
+          {{ live.people_in.map((p) => `${p.person} (${p.mic})`).join(', ') }}
+        </div>
+        <div
+          v-if="live.people_out?.length"
+          class="display-changeover-out"
+        >
+          {{ t('display.live.leaving') }}:
+          {{ live.people_out.map((p) => `${p.person} (${p.mic})`).join(', ') }}
+        </div>
+        <div
+          v-for="swap in live.mic_changes || []"
+          :key="swap.person"
+          class="display-changeover-swap"
+        >
+          {{ t('display.live.micSwap') }}: {{ swap.person }} {{ swap.from }} → {{ swap.to }}
+        </div>
+        <div
+          v-if="!live.people_in?.length && !live.people_out?.length && !live.mic_changes?.length"
+          class="display-widget-empty"
+        >
+          {{ t('display.live.noChanges') }}
+        </div>
+      </div>
+      <div
+        v-else
+        class="display-widget-empty"
+      >
+        {{ t('display.live.noNextBlock') }}
+      </div>
+    </template>
+
     <template v-else-if="type === 'shure_health'">
       <div
         v-for="receiver in live?.receivers || []"
@@ -186,6 +231,13 @@ const clockText = computed(() => {
 .display-widget-empty {
   opacity: 0.55;
   font-style: italic;
+}
+.display-changeover > div {
+  margin-bottom: 4px;
+  font-size: clamp(15px, 1.9vw, 22px);
+}
+.display-changeover-swap {
+  color: #ffd27a;
 }
 .display-clock {
   font-family: monospace;

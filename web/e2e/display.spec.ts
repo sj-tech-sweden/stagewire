@@ -54,6 +54,7 @@ test('an unpaired screen shows a code and QR, is claimed by an operator, and the
   // the screen switches to its view without a reload, with the planned performer on it
   await expect(screen.getByTestId('display-grid')).toBeVisible();
   await expect(screen.getByTestId('display-widget-mic_board')).toContainText('Anna');
+  await expect(screen.getByTestId('display-widget-changeover')).toBeVisible();
 
   // a preset change from the operator reaches the screen live
   const [{ id }] = await (

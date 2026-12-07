@@ -448,3 +448,52 @@ def test_shure_status_becomes_channel_rows_for_the_screen():
         "audio_lvl": 17,
     }
     assert section["receivers"][1]["reachable"] is False
+
+
+def test_the_mic_block_reads_back_what_the_plan_wrote():
+    from app.domains.micplan import ontime_block
+
+    block = ontime_block.format_block([("Anna", "Mic 3"), ("Kalle", "Mic 1")])
+    text = f"Fiol {block}"
+    assert ontime_block.parse_block(text) == [("Anna", "Mic 3"), ("Kalle", "Mic 1")]
+    assert ontime_block.parse_block("Fiol, no block here") == []
+
+
+def test_the_changeover_lists_joins_leaves_and_mic_swaps():
+    from app.domains.display.live import changeover_section
+    from app.domains.micplan import ontime_block
+
+    songs = [
+        {
+            "event_id": "s1",
+            "title": "One",
+            "cue": "1",
+            "ljud": ontime_block.format_block([("Anna", "Mic 3"), ("Bo", "Mic 2")]),
+            "changes": "",
+        },
+        {
+            "event_id": "s2",
+            "title": "Two",
+            "cue": "2",
+            "ljud": ontime_block.format_block([("Anna", "Mic 5"), ("Dan", "Mic 1")]),
+            "changes": "Anna: Mic 3 -> Mic 5",
+        },
+        {"event_id": "s3", "title": "Three", "cue": "3", "ljud": "", "changes": ""},
+    ]
+    section = changeover_section(songs, "s1")
+    assert section["current"]["title"] == "One"
+    assert section["next"]["title"] == "Two"
+    assert section["people_in"] == [{"person": "Dan", "mic": "Mic 1"}]
+    assert section["people_out"] == [{"person": "Bo", "mic": "Mic 2"}]
+    assert section["mic_changes"] == [{"person": "Anna", "from": "Mic 3", "to": "Mic 5"}]
+    assert section["changes"] == "Anna: Mic 3 -> Mic 5"
+
+
+def test_the_changeover_has_no_next_block_on_the_last_song_and_no_event_now():
+    from app.domains.display.live import changeover_section
+
+    songs = [{"event_id": "s1", "title": "Only", "ljud": ""}]
+    last = changeover_section(songs, "s1")
+    assert last["current"]["title"] == "Only" and last["next"] is None
+    nothing = changeover_section(songs, None)
+    assert nothing["current"] is None and nothing["next"] is None

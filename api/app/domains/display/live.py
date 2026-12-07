@@ -15,12 +15,13 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.realtime_bus import RealtimeBus
+from app.domains.micplan import ontime_block
 from app.domains.micplan import service as micplan_service
 
 # Long enough that a briefly silent Link does not blank a screen, short enough that a show that
 # ended does not keep showing its last clock.
 TTL_SECONDS = 60
-SECTIONS = ("ontime", "shure")
+SECTIONS = ("ontime", "shure", "changeover")
 PLAYBACK_STATES = ("play", "pause", "armed", "stop", "roll")
 
 _bus: RealtimeBus | None = None
@@ -88,18 +89,71 @@ async def ingest_ontime(db: AsyncSession, utility_id: uuid.UUID, payload: dict[s
     if row is None or row.utility_id != utility_id:
         return
     playback = str(payload.get("playback") or "stop")
+    event_id = str(payload.get("event_id") or "") or None
     await push(
         db,
         job_id,
         "ontime",
         {
             "playback": playback if playback in PLAYBACK_STATES else "stop",
-            "event_id": str(payload.get("event_id") or "") or None,
+            "event_id": event_id,
             "event_title": str(payload.get("event_title") or "")[:200],
             "current_ms": _ms(payload.get("current_ms")),
             "duration_ms": _ms(payload.get("duration_ms")),
         },
     )
+    # The changeover is worked out from the rundown the plan already holds, against the event now.
+    songs = (row.snapshot or {}).get("songs") or []
+    await push(db, job_id, "changeover", changeover_section(songs, event_id))
+
+
+def changeover_section(songs: list[dict[str, Any]], event_id: str | None) -> dict[str, Any]:
+    """Who joins, who leaves and who swaps mic between the event now and the one after it.
+
+    ``songs`` is the rundown in running order, as the mic plan snapshot holds it. Each song's
+    people and mics are the tagged block in its ``ljud`` field (what the plan wrote to Ontime), and
+    its mic-change text is its ``changes`` field. Nothing is stored: this is recomputed on every
+    timer message, so a changed rundown is reflected at the next one.
+    """
+    empty: dict[str, Any] = {
+        "current": None,
+        "next": None,
+        "people_in": [],
+        "people_out": [],
+        "mic_changes": [],
+        "changes": "",
+    }
+    index = next((i for i, s in enumerate(songs) if s.get("event_id") == event_id), None)
+    if index is None:
+        return empty
+    current = songs[index]
+    following = songs[index + 1] if index + 1 < len(songs) else None
+    if following is None:
+        return {**empty, "current": _song_ref(current)}
+    now_pairs = dict(ontime_block.parse_block(current.get("ljud") or ""))
+    next_pairs = dict(ontime_block.parse_block(following.get("ljud") or ""))
+    return {
+        "current": _song_ref(current),
+        "next": _song_ref(following),
+        "people_in": [{"person": p, "mic": m} for p, m in next_pairs.items() if p not in now_pairs],
+        "people_out": [
+            {"person": p, "mic": m} for p, m in now_pairs.items() if p not in next_pairs
+        ],
+        "mic_changes": [
+            {"person": p, "from": now_pairs[p], "to": m}
+            for p, m in next_pairs.items()
+            if p in now_pairs and now_pairs[p] != m
+        ],
+        "changes": str(following.get("changes") or "")[:300],
+    }
+
+
+def _song_ref(song: dict[str, Any]) -> dict[str, str]:
+    return {
+        "event_id": str(song.get("event_id") or ""),
+        "title": str(song.get("title") or "")[:200],
+        "cue": str(song.get("cue") or "")[:40],
+    }
 
 
 def shure_section(report: dict[str, Any]) -> dict[str, Any]:

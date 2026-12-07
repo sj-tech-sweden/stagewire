@@ -3369,6 +3369,12 @@ export default {
   },
   display: {
   live: {
+    changeoverNext: "Next block",
+    joining: "Joining",
+    leaving: "Leaving",
+    micSwap: "Mic swap",
+    noChanges: "No people or mics change.",
+    noNextBlock: "No next block planned.",
     noTimer: "No timer reported yet.",
     playback: { play: "Running", pause: "Paused", armed: "Armed", stop: "Stopped", roll: "Rolling" },
     reachable: "Online",
@@ -3395,6 +3401,7 @@ export default {
       freeshow_context: "FreeShow",
       link_health: "Link status",
       line_check: "Line check",
+      changeover: "Changeover",
       waitingLink: "Waiting for live data from Link.",
       noPlanning: "No channels planned yet.",
     },

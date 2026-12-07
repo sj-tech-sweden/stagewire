@@ -21,6 +21,7 @@ WIDGET_SOURCES: dict[str, str] = {
     "freeshow_context": "link",
     "link_health": "link",
     "line_check": "link",
+    "changeover": "link",
 }
 
 MAX_SPAN = 4
@@ -36,7 +37,11 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         "id": "stage_tech",
         "name": "Stage tech · Mic & RF board",
         "grid": _widgets(
-            ("ontime_clock", 1), ("mic_board", 2), ("shure_health", 1), ("mixer_status", 2)
+            ("ontime_clock", 1),
+            ("changeover", 1),
+            ("mic_board", 2),
+            ("shure_health", 1),
+            ("mixer_status", 2),
         ),
     },
     {

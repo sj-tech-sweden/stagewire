@@ -3373,6 +3373,12 @@ export default {
   },
   display: {
   live: {
+    changeoverNext: "Nästa block",
+    joining: "Kommer in",
+    leaving: "Går ut",
+    micSwap: "Mikbyte",
+    noChanges: "Inga personer eller mikrofoner byts.",
+    noNextBlock: "Inget nästa block planerat.",
     noTimer: "Ingen timer rapporterad än.",
     playback: { play: "Kör", pause: "Pausad", armed: "Redo", stop: "Stoppad", roll: "Rullar" },
     reachable: "Online",
@@ -3399,6 +3405,7 @@ export default {
       freeshow_context: "FreeShow",
       link_health: "Link-status",
       line_check: "Linjekontroll",
+      changeover: "Omställning",
       waitingLink: "Väntar på live-data från Link.",
       noPlanning: "Inga kanaler planerade ännu.",
     },
