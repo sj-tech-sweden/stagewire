@@ -847,6 +847,29 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     changed = await micplan_service.ingest_now(fresh, UUID(utility_id), payload)
                 if changed is not None:
                     await micplan_service.publish_changed(changed)
+            elif event_type == "freeshow.live":
+                # What FreeShow's output shows now (issue #199). Only for a job this utility serves.
+                from app.domains.display import live as display_live
+                from app.domains.video import sync_service as video_sync
+
+                try:
+                    live_job = UUID(str(payload.get("job_id")))
+                except ValueError:
+                    live_job = None
+                served = {
+                    a.job_id for a in await video_sync.list_assignments(db, utility_id=utility.id)
+                }
+                if live_job is not None and live_job in served:
+                    await display_live.push(
+                        db,
+                        live_job,
+                        "freeshow",
+                        {
+                            "cleared": payload.get("cleared") is True,
+                            "slide_text": str(payload.get("slide_text") or "")[:500],
+                            "group": str(payload.get("group") or "")[:120],
+                        },
+                    )
             elif event_type == "mixer.status":
                 # Mute state of the strips a channel list uses (issue #199): shown on the screens.
                 from app.domains.display import live as display_live

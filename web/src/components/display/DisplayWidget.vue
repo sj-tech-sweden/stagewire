@@ -76,6 +76,35 @@
       </div>
     </template>
 
+    <template v-else-if="type === 'freeshow_context'">
+      <div
+        v-if="live"
+        class="display-fs"
+        data-testid="display-freeshow"
+      >
+        <div
+          v-if="live.cleared"
+          class="display-fs-clear"
+        >
+          {{ t('display.live.outputClear') }}
+        </div>
+        <template v-else>
+          <div class="display-fs-group">
+            {{ live.group || '—' }}
+          </div>
+          <div class="display-fs-text">
+            {{ live.slide_text || t('display.live.outputNoText') }}
+          </div>
+        </template>
+      </div>
+      <div
+        v-else
+        class="display-widget-empty"
+      >
+        {{ t('display.live.noFreeShow') }}
+      </div>
+    </template>
+
     <template v-else-if="type === 'line_check'">
       <div
         v-for="row in lineCheckRows"
@@ -343,6 +372,20 @@ const clockText = computed(() => {
 .display-lc-cell.is-both {
   background: #2fa86a;
   font-weight: 700;
+}
+.display-fs-group {
+  opacity: 0.7;
+  font-size: clamp(13px, 1.6vw, 18px);
+}
+.display-fs-text {
+  font-size: clamp(22px, 3.4vw, 42px);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: pre-line;
+}
+.display-fs-clear {
+  font-size: clamp(18px, 2.4vw, 28px);
+  opacity: 0.6;
 }
 .display-mixer-muted {
   opacity: 0.5;

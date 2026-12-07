@@ -459,14 +459,14 @@ async def test_apply_cue_errors_never_contain_the_api_key() -> None:
 # --- engine: protocol / hello / assignment ---------------------------------------------------
 
 
-def test_link_protocol_is_16() -> None:
-    assert LINK_PROTOCOL == 16
+def test_link_protocol_is_17() -> None:
+    assert LINK_PROTOCOL == 17
 
 
 def test_hello_capabilities_include_freeshow_only_when_enabled(config: Config) -> None:
     hello = SyncEngine(config)._hello_payload("GLD")
     assert hello["capabilities"]["freeshow"] is True
-    assert hello["capabilities"]["protocol"] == 16
+    assert hello["capabilities"]["protocol"] == 17
     off = SyncEngine(replace(config, freeshow_enabled=False))._hello_payload("GLD")
     assert "freeshow" not in off["capabilities"]
 
@@ -552,6 +552,17 @@ class FakeFSClient:
         return self
 
     async def __aexit__(self, *args) -> None:
+        return None
+
+    live_output = {"cleared": {"all": False}, "slide_text": "Hallelujah", "group": "Chorus"}
+
+    async def call(self, action: str, **data):
+        if action == "get_cleared":
+            return self.live_output["cleared"]
+        if action == "get_output_slide_text":
+            return self.live_output["slide_text"]
+        if action == "get_output_group_name":
+            return self.live_output["group"]
         return None
 
     async def health(self) -> list:
@@ -1134,3 +1145,36 @@ def test_settings_post_round_trips_freeshow_fields(monkeypatch, tmp_path: Path) 
     finally:
         server.shutdown()
         server.server_close()
+
+
+async def test_freeshow_live_output_is_reported_and_only_when_it_changes(config: Config, monkeypatch) -> None:
+    FakeFSClient.instances = []
+    FakeFSClient.live_output = {"cleared": {"all": False}, "slide_text": "Hallelujah", "group": "Chorus"}
+    monkeypatch.setattr("stagewire_link.engine.FreeShowClient", FakeFSClient)
+    engine = SyncEngine(replace(config, freeshow_poll_seconds=60))
+    socket = FakeSocket()
+    await engine._handle(
+        socket,
+        {
+            "type": "freeshow.assignment",
+            "payload": {"job_id": "job-1", "bindings": [{"device_id": "d1", "output_id": "out-1"}]},
+        },
+    )
+    try:
+        await asyncio.sleep(2.5)
+        live = [e[1] for e in socket.events() if e[0] == "freeshow.live"]
+        assert live and live[0] == {
+            "job_id": "job-1",
+            "cleared": False,
+            "slide_text": "Hallelujah",
+            "group": "Chorus",
+        }
+        # nothing changed: no second message within the resync window
+        assert len(live) == 1
+        FakeFSClient.live_output = {"cleared": {"all": True}, "slide_text": "", "group": ""}
+        await asyncio.sleep(2.5)
+        live = [e[1] for e in socket.events() if e[0] == "freeshow.live"]
+        assert live[-1]["cleared"] is True
+    finally:
+        engine._cancel_freeshow_poll()
+        FakeFSClient.live_output = {"cleared": {"all": False}, "slide_text": "Hallelujah", "group": "Chorus"}

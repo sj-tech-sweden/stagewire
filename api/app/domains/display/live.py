@@ -21,7 +21,7 @@ from app.domains.micplan import service as micplan_service
 # Long enough that a briefly silent Link does not blank a screen, short enough that a show that
 # ended does not keep showing its last clock.
 TTL_SECONDS = 60
-SECTIONS = ("ontime", "shure", "changeover", "mixer")
+SECTIONS = ("ontime", "shure", "changeover", "mixer", "freeshow")
 PLAYBACK_STATES = ("play", "pause", "armed", "stop", "roll")
 
 _bus: RealtimeBus | None = None

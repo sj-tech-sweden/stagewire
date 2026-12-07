@@ -68,7 +68,9 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # 16: `mixer.status`: the mute and signal state of the channel strips a job uses, read from
 #     Mixing Station (mute by REST, signal from the metering subscription), for the screens' mixer
 #     and line-check widgets.
-LATEST_LINK_PROTOCOL = 16
+# 17: `freeshow.live`: what FreeShow's output shows now (cleared or not, slide text, group), for the
+#     screens' cue context.
+LATEST_LINK_PROTOCOL = 17
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7

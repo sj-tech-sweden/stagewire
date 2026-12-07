@@ -110,7 +110,12 @@ HEARTBEAT_SECONDS = 30
 # 15: transmitter battery bars per Shure channel (`battery_bars` in shure.status), for the screens'
 # wireless health widget.
 # 16: channel mute state (`mixer.status`) for the screens' mixer widget, read from Mixing Station.
-LINK_PROTOCOL = 16
+# 17: `freeshow.live`: what FreeShow's output shows now (cleared or not, the slide text and its group),
+# for the screens' cue context. Sent when it changes.
+LINK_PROTOCOL = 17
+
+# How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
+FREESHOW_LIVE_SECONDS = 2
 
 # How often the console's mute state is read for the display screens. Signal is live from the
 # metering subscription and is not polled.
@@ -184,6 +189,7 @@ class SyncEngine:
         self.freeshow_assignments: dict[str, list[dict]] = {}
         self.freeshow_errors: list[str] = []
         self._freeshow_poll_task: asyncio.Task | None = None
+        self._freeshow_live_sent: dict[str, tuple[dict, float]] = {}  # job -> (state, when)
         # Shure wireless integration (issue #198): the plugin owns the per-job receiver
         # mappings; the engine owns ONE cancellable poll task that applies CHAN_NAME and reports
         # lightweight status for every assignment (mirrors the FreeShow loop).
@@ -2137,14 +2143,11 @@ class SyncEngine:
         plugin = get_plugin("freeshow")
         if plugin is None:
             return
+        readiness_every = max(1, int(getattr(self.config, "freeshow_poll_seconds", 10) or 10))
+        last_readiness = 0.0
         while True:
             try:
-                await asyncio.sleep(
-                    max(
-                        1,
-                        int(getattr(self.config, "freeshow_poll_seconds", 10) or 10),
-                    )
-                )
+                await asyncio.sleep(min(FREESHOW_LIVE_SECONDS, readiness_every))
                 if not getattr(self.config, "freeshow_enabled", False):
                     continue
                 # Snapshot both the mapping and each binding list so a replay
@@ -2153,6 +2156,11 @@ class SyncEngine:
                     (job_id, list(bindings))
                     for job_id, bindings in list(self.freeshow_assignments.items())
                 ]
+                for job_id, _bindings in assignments:
+                    await self._freeshow_live_for_job(websocket, job_id)
+                if time.monotonic() - last_readiness < readiness_every:
+                    continue
+                last_readiness = time.monotonic()
                 for job_id, bindings in assignments:
                     errors: list[str] = []
                     try:
@@ -2196,6 +2204,34 @@ class SyncEngine:
             except Exception as exc:  # noqa: BLE001 - the next tick can recover
                 status.update(freeshow="disconnected")
                 logger.warning("freeshow telemetry poll failed: %s", exc)
+
+    async def _freeshow_live_for_job(self, websocket, job_id: str) -> None:
+        """Report what FreeShow's output shows now, when it changes (issue #199, phase 2e).
+
+        Three documented getters, all reads: ``get_cleared`` (is the output clear), and the slide
+        text and group of the output. A FreeShow that is down is skipped: the screens keep the last
+        state they were sent rather than being told the output went blank.
+        """
+        base = getattr(self.config, "freeshow_base_url", "http://localhost:5505")
+        key = getattr(self.config, "freeshow_api_key", "")
+        try:
+            async with FreeShowClient(base, key) as client:
+                cleared = await client.call("get_cleared")
+                text = await client.call("get_output_slide_text")
+                group = await client.call("get_output_group_name")
+        except Exception:  # noqa: BLE001 - FreeShow unreachable: keep what the screens have
+            return
+        state = {
+            "cleared": isinstance(cleared, dict) and bool(cleared.get("all")),
+            "slide_text": str(text or "")[:500],
+            "group": str(group or "")[:120],
+        }
+        now = time.monotonic()
+        previous = self._freeshow_live_sent.get(job_id)
+        if previous is not None and previous[0] == state and now - previous[1] < PLAYBACK_RESYNC_SECONDS:
+            return
+        self._freeshow_live_sent[job_id] = (state, now)
+        await self._send(websocket, "freeshow.live", {"job_id": job_id, **state})
 
     def _cancel_freeshow_poll(self) -> None:
         """Stop the in-flight FreeShow poll task before its socket goes away.
