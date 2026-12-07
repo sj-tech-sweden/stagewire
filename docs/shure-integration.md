@@ -197,7 +197,40 @@ planning fields on channels are never touched, so WWB-imported frequency/group/c
 survives. `ShureReceiverRead.observed` already exposes the snapshot through `/shure-routing`.
 
 This is a **read-only verification view, not a showday dashboard**: no continuous battery /
-diversity / transmitter-health history, and no RF coordination.
+diversity / transmitter-health history, and no RF coordination. It lives in the **Receivers tab
+of the Sound console** (`ConsolePanel.vue`), next to Link and Mic plan — not as a standalone
+workspace mode — so it only appears under Sound, never for video/lights/power or venue rigs.
+
+## Sound-workspace integration (phase 7)
+
+Six follow-ups, still all UI/graph-native (no new Link wire message, so `LINK_PROTOCOL` stays 13):
+
+- **Receivers under Sound**: the standalone `receivers` workspace mode was removed; the panel
+  is now a `ConsolePanel` tab. `modeReceivers` / `setMode('receivers')` are gone.
+- **Slot buttons**: `shure-routing` gained `receiver_slots`, a **job-wide** occupancy list
+  (receivers are shared across all channel lists). `ChannelEditDialog` renders one button per
+  receiver channel; occupied slots show who is on them and are disabled, and a new binding
+  defaults to the **first free slot**.
+- **Per-list default CHAN_NAME mode**: `shure_default_name_mode` on the `channel_list` node
+  (`LIST_ATTRS`), editable in the Receivers tab. A channel stores `shure_name_mode: "inherit"`
+  by default and resolves to that list value; setting an explicit mode overrides it. Both
+  `shure-routing` and `shure.assignment` see the resolved mode (`name_mode_inherited` on the
+  mapping tells the UI to show "Use list default"). The key is in `_SHURE_PATCH_KEYS` so a
+  change re-pushes `shure.assignment` (§11).
+- **Receiver in the signal flow**: `sync_edges` emits a real derived `audio` edge
+  `channel_receiver_in:{channel.id}` into `receiver.rf{slot}`. When the channel has no linked
+  gear, backfill auto-creates one stable `wireless_transmitter` GraphDevice owned by that
+  channel (pruned on unbind). `channel_sources` still leaves `receiver.out{slot}` → stagebox →
+  mixer, so `_resolve_path`/`path_edge_ids` are unchanged. `channelFlowTree` wraps the receiver
+  in as a device hop between the transmitter and the wired chain.
+- **First-class device type**: `wireless_receiver` is in `DEVICE_TYPES`,
+  `POWERED_AUDIO_TYPES` and the backend `KNOWN_DEVICE_TYPES`. `DeviceDialog` edits model / IP /
+  RF band / channel count / TCP port / Dante / encryption; `deviceForm`/`devicePatch` round-trip
+  `attributes.shure` and generate `out{n}` + `rf{n}` ports, and `DeviceEditor` writes the config
+  with a follow-up PATCH on create so the row is a **valid** Shure receiver. `DeviceInspector`
+  shows the configured unit, the live `shure.status` report and the saved `observed` snapshot.
+- **Input-editor spacing**: the wireless planning fields now carry the same explicit margins as
+  the Shure block instead of being bare `q-gutter-sm` children.
 
 ## Deferred (later milestone)
 
@@ -209,12 +242,15 @@ diversity / transmitter-health history, and no RF coordination.
 ## Testing
 
 - `api/tests/test_shure.py`: resolver, receiver/connect/name endpoints, presets, discovery,
-  `shure-observed` snapshot, `sync/ws.py` dispatch, realtime publish, protocol bump.
+  `shure-observed` snapshot, `receiver_slots`, list-default name modes, the derived
+  transmitter→receiver edge + unbind cleanup, `sync/ws.py` dispatch, realtime publish, protocol.
 - `tools/stagewire-link/tests/test_shure.py`: `fit_chan_name`, TCP fake-server round trips,
   plugin name modes / status / discovery.
 - `web/e2e/shure-receivers.spec.ts`: receiver + name-mode editing, presets, Stockwire
-  provenance, LAN discovery, and the live `shure.status` panel with a saved reading.
-- `web/e2e/unit/shureReceiverPresets.spec.ts` / `shureStatus.spec.ts`: preset + status helpers.
+  provenance, LAN discovery, Device Editor creation, slot buttons, list defaults and the live
+  `shure.status` panel with a saved reading.
+- `web/e2e/unit/shureReceiverPresets.spec.ts` / `shureStatus.spec.ts` / `shureFlow.spec.ts` /
+  `shureDeviceType.spec.ts`: preset, status, flow and device-form helpers.
 - CI linters: `ruff check` + `ruff format --check` (api), `eslint` (web).
 
 Remember: rebuild and restart Link (`python build.py` in `tools/stagewire-link/`) after the bump —
