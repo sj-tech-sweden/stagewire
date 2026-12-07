@@ -5,22 +5,18 @@ test_crew_websocket.py). This file pins down the *user* path: a token must resol
 to an existing, active account (mirroring get_current_user) before the room is
 joined; a deactivated or unknown account is rejected even with a valid JWT."""
 
-import asyncio
-
-import pytest
 from sqlalchemy import delete
-from starlette.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
 
 from app.core import db as db_mod
+from app.domains.audio.ws import job_ws
 from app.domains.auth.models import User
 from app.domains.auth.security import create_access_token, hash_password
-from app.main import app
+from tests.live_socket import LiveSocket
 
-WS = "/api/v1/ws/jobs"
+JOB_ID = "11111111-1111-1111-1111-111111111111"
 
 
-async def _seed_user(*, active: bool) -> str:
+async def _user_token(*, active: bool) -> str:
     async with db_mod.SessionLocal() as session:
         await session.execute(delete(User))
         user = User(
@@ -38,33 +34,24 @@ async def _seed_user(*, active: bool) -> str:
         return create_access_token(user.id, "job@test.local", "manager")
 
 
-def _user_token(*, active: bool) -> str:
-    # The job-websocket tests below are synchronous, so seed via a fresh loop.
-    return asyncio.run(_seed_user(active=active))
+async def test_job_websocket_accepts_active_user_token():
+    socket = LiveSocket(token=await _user_token(active=True))
+    socket.start(job_ws, JOB_ID)
+    await socket.send("ping")
+    await socket.finish()
+    assert socket.closed_code is None
 
 
-def test_job_websocket_accepts_active_user_token():
-    job_id = "11111111-1111-1111-1111-111111111111"
-
-    with TestClient(app) as client:
-        with client.websocket_connect(f"{WS}/{job_id}?token={_user_token(active=True)}") as ws:
-            ws.send_text("ping")
-
-
-def test_job_websocket_rejects_inactive_user_token():
-    job_id = "11111111-1111-1111-1111-111111111111"
-
-    with TestClient(app) as client:
-        with pytest.raises(WebSocketDisconnect):
-            with client.websocket_connect(f"{WS}/{job_id}?token={_user_token(active=False)}"):
-                pass
+async def test_job_websocket_rejects_inactive_user_token():
+    socket = LiveSocket(token=await _user_token(active=False))
+    socket.start(job_ws, JOB_ID)
+    await socket.connection_refused()
+    assert socket.closed_code == 1008
 
 
-def test_job_websocket_rejects_unknown_user_token():
-    job_id = "11111111-1111-1111-1111-111111111111"
-
-    with TestClient(app) as client:
-        unknown = create_access_token(999999, "ghost@test.local", "manager")
-        with pytest.raises(WebSocketDisconnect):
-            with client.websocket_connect(f"{WS}/{job_id}?token={unknown}"):
-                pass
+async def test_job_websocket_rejects_unknown_user_token():
+    unknown = create_access_token(999999, "ghost@test.local", "manager")
+    socket = LiveSocket(token=unknown)
+    socket.start(job_ws, JOB_ID)
+    await socket.connection_refused()
+    assert socket.closed_code == 1008
