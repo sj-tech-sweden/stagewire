@@ -103,6 +103,8 @@
             @tap="emit('select-outlet', outlet.id)"
           >
             <v-circle :config="{ radius: connectMode ? 11 : 7, fill: '#FFEB3B', stroke: '#F9A825', strokeWidth: 2 }" />
+            <!-- the shared outlet icon (the same one as the outlet preset and the power lists) -->
+            <v-path :config="outletIconConfig(connectMode ? 11 : 7)" />
             <v-text :config="{ text: outlet.label, fontSize: 10, x: 14, y: -5, fill: '#ddd', listening: false }" />
           </v-group>
         </template>
@@ -148,32 +150,36 @@
               strokeWidth: device.id === selectedId ? 3 : 1,
             }"
           />
-          <v-path
-            v-if="itemOf(device)"
-            :config="iconConfig(device, itemOf(device))"
-          />
           <v-line
             v-if="frontConfig(device, itemOf(device))"
             :config="frontConfig(device, itemOf(device))"
           />
-          <v-text
-            :config="{
-              x: 4,
-              y: itemOf(device)?.explicit ? box(device).h * 0.73 : 3,
-              width: Math.max(8, box(device).w - 8),
-              height: itemOf(device)?.explicit
-                ? Math.max(8, box(device).h * 0.25)
-                : Math.max(8, box(device).h - 6),
-              text: box(device).w >= 40 ? device.name : '',
-              fontSize: itemOf(device)?.explicit
-                ? Math.min(10, Math.max(7, Math.round(box(device).h * 0.16)))
-                : Math.min(12, Math.max(8, Math.round(box(device).h * 0.4))),
-              align: itemOf(device)?.explicit ? 'center' : 'left',
-              fill: '#FFFFFF',
-              ellipsis: true,
-              wrap: 'none',
-            }"
-          />
+          <!-- The icon and the label are turned back about the box centre by the item's own turn
+               (uprightTurn), so whatever the angle they still read the right way up. -->
+          <v-group :config="uprightConfig(device)">
+            <v-path
+              v-if="itemOf(device)"
+              :config="iconConfig(device, itemOf(device))"
+            />
+            <v-text
+              :config="{
+                x: 4,
+                y: itemOf(device)?.explicit ? visibleBox(device).h * 0.73 : 3,
+                width: Math.max(8, visibleBox(device).w - 8),
+                height: itemOf(device)?.explicit
+                  ? Math.max(8, visibleBox(device).h * 0.25)
+                  : Math.max(8, visibleBox(device).h - 6),
+                text: visibleBox(device).w >= 40 ? device.name : '',
+                fontSize: itemOf(device)?.explicit
+                  ? Math.min(10, Math.max(7, Math.round(visibleBox(device).h * 0.16)))
+                  : Math.min(12, Math.max(8, Math.round(visibleBox(device).h * 0.4))),
+                align: itemOf(device)?.explicit ? 'center' : 'left',
+                fill: '#FFFFFF',
+                ellipsis: true,
+                wrap: 'none',
+              }"
+            />
+          </v-group>
         </v-group>
         <template v-if="frame">
           <!-- distances from the selected item to the stage edges and its neighbours -->
@@ -289,10 +295,13 @@ import { stairTreads } from '@/utils/plotFrame';
 import { levelAt, pressureAt } from '@/utils/acoustics';
 import { objectColor } from '@/utils/plotObjects';
 import { resolveStagePlotItem } from '@/utils/stagePlotPresets';
+import { stagePlotIcon } from '@/utils/stagePlotIcons';
 import {
   DEVICE_BOX_CM,
   SIGNAL_COLOR,
   boxFor,
+  isSidewaysTurn,
+  uprightTurn,
   centerOf,
   isPlotElement,
   needsBookingRequest,
@@ -522,7 +531,7 @@ const orderedDevices = computed(() =>
 // rectangle. strokeScaleEnabled keeps the line weight constant regardless of the icon's scale.
 const iconConfig = (device, item) => {
   if (!item) return null;
-  const b = boxFor(device, props.zoom, props.deviceScale);
+  const b = visibleBox(device);
   let side;
   let x;
   let y;
@@ -910,6 +919,42 @@ const outletMarks = computed(() =>
 );
 
 const box = (device) => boxFor(device, props.zoom, props.deviceScale);
+// The outlet icon inside the marker's round plate: scaled so its own circle fills the marker.
+const outletIconConfig = (radius) => {
+  const side = radius * 2.1;
+  return {
+    data: stagePlotIcon('outlet'),
+    x: -side / 2,
+    y: -side / 2,
+    scaleX: side / 24,
+    scaleY: side / 24,
+    stroke: '#5D4037',
+    strokeWidth: 1.2,
+    strokeScaleEnabled: false,
+    lineCap: 'round',
+    lineJoin: 'round',
+    listening: false,
+  };
+};
+
+// The box as it is seen: its sides swapped when it is turned about a quarter turn (isSidewaysTurn).
+const visibleBox = (device) => {
+  const { w, h } = box(device);
+  return isSidewaysTurn(device.canvas_rotation) ? { w: h, h: w } : { w, h };
+};
+// Turns the icon + label group back about the box centre (see uprightTurn in utils/workspace.js). The
+// group is laid out in the seen box (visibleBox) whose centre is the centre of the real box.
+const uprightConfig = (device) => {
+  const { w, h } = box(device);
+  const seen = visibleBox(device);
+  return {
+    x: w / 2,
+    y: h / 2,
+    offsetX: seen.w / 2,
+    offsetY: seen.h / 2,
+    rotation: uprightTurn(device.canvas_rotation),
+  };
+};
 const center = (device) => {
   const [x, y] = centerOf(device, props.zoom, props.deviceScale);
   return [x + origin.value.x * props.zoom, y + origin.value.y * props.zoom];
@@ -990,7 +1035,11 @@ function endLink() {
   const stage = stageRef.value.getStage();
   const pos = stage.getPointerPosition() || { x: link.points[2], y: link.points[3] };
   const hit = stage.getIntersection(pos);
-  const targetId = hit?.getParent()?.id();
+  // The label sits in a nested (id-less) upright group inside the device group, so climb to the
+  // nearest ancestor that carries an id rather than trusting the direct parent.
+  let owner = hit?.getParent();
+  while (owner && !owner.id() && owner.getParent()) owner = owner.getParent();
+  const targetId = owner?.id();
   const fromId = link.from.id;
   link.from = null;
   if (targetId && targetId !== fromId) emit('connect', { srcId: fromId, dstId: targetId });

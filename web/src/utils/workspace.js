@@ -329,6 +329,42 @@ export function boxFor(device, zoom, scale = 1) {
   };
 }
 
+// Where a gear device that is converted into a plot element ends up. The device is already on the
+// plan (position, turn and box size), so the element keeps all of that and only the missing pieces
+// come from elsewhere: the type's default size and turn, and `centre` when the device was never
+// placed. Converting used to drop the element at the stage centre in the type's default size,
+// which moved and resized a speaker the user had already laid out.
+export function convertedElementPlacement(device, gear, centre) {
+  const placed = device.canvas_x_cm != null && device.canvas_y_cm != null;
+  const attrs = device.attributes || {};
+  // a device with no stored size is drawn in DEVICE_BOX_CM, so that is the size to keep
+  const fallback = placed ? DEVICE_BOX_CM : { w: gear.w || 60, h: gear.h || 60 };
+  return {
+    position_x: placed ? device.canvas_x_cm : centre.x,
+    position_y: placed ? device.canvas_y_cm : centre.y,
+    rotation: placed ? device.canvas_rotation || 0 : (gear.rotation ?? 0),
+    width_cm: Number(attrs.width_cm) > 0 ? Number(attrs.width_cm) : fallback.w,
+    height_cm: Number(attrs.height_cm) > 0 ? Number(attrs.height_cm) : fallback.h,
+    ...(attrs.stack_order ? { stack_order: Number(attrs.stack_order) } : {}),
+  };
+}
+
+// An item can be turned to any angle (a speaker aimed at the audience is turned 180 degrees), but its
+// icon and label must stay right way up. The box and the facing chevron keep turning (they show the
+// aim); the icon and the label are turned back by exactly the same angle about the box centre.
+export function uprightTurn(rotation) {
+  const turn = Number(rotation) || 0;
+  return turn === 0 ? 0 : -turn;
+}
+
+// Seen from the screen, a box turned about a quarter turn is as wide as it is tall and as tall as it
+// is wide. The icon and label are laid out in that box, so they use its swapped sides: otherwise a
+// long, thin item turned 90 degrees would wrap its label at the length it has lying down.
+export function isSidewaysTurn(rotation) {
+  const turn = ((((Number(rotation) || 0) % 180) + 180) % 180);
+  return turn > 45 && turn < 135;
+}
+
 // Plot elements rotate about their top-left corner, like Konva groups do.
 export function centerOf(device, zoom, scale = 1) {
   const { w, h } = boxFor(device, zoom, scale);

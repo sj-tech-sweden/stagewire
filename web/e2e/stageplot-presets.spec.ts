@@ -65,7 +65,7 @@ test('presets are grouped by category and a placed one keeps its own overrides',
   }
   // the poly()-based icons must actually have geometry in the browser (a malformed path starts
   // with "M" but renders nothing), not just in Konva
-  for (const id of ['laptop_tracks', 'lectern', 'floor_wedge', 'camera_position']) {
+  for (const id of ['laptop_tracks', 'lectern', 'keyboard', 'camera_position']) {
     const bbox = await page
       .getByTestId(`add-preset-${id}`)
       .locator('svg path')

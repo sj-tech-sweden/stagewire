@@ -1,0 +1,44 @@
+<template>
+  <!-- Draw order on the plan: items with a higher number are drawn on top (a laptop "on" a desk).
+       Shared by the object and the gear inspector so both offer the same three controls. -->
+  <div class="row items-center q-gutter-xs q-mb-sm">
+    <q-input
+      :model-value="order"
+      dense
+      outlined
+      type="number"
+      class="col"
+      :label="t('stagePlot.presets.stackOrder')"
+      :data-testid="`${testidPrefix}-stack-order`"
+      @change="(v) => emit('set', Number(v) || 0)"
+    />
+    <q-btn
+      dense
+      no-caps
+      icon="flip_to_front"
+      :label="t('stagePlot.presets.bringToFront')"
+      :data-testid="`${testidPrefix}-bring-to-front`"
+      @click="emit('front')"
+    />
+    <q-btn
+      dense
+      no-caps
+      icon="flip_to_back"
+      :label="t('stagePlot.presets.sendToBack')"
+      :data-testid="`${testidPrefix}-send-to-back`"
+      @click="emit('back')"
+    />
+  </div>
+</template>
+
+<script setup>
+import { useI18n } from 'vue-i18n';
+
+defineProps({
+  order: { type: Number, default: 0 },
+  // 'element' for plot objects (the ids the specs already use), 'gear' for placed gear
+  testidPrefix: { type: String, default: 'element' },
+});
+const emit = defineEmits(['set', 'front', 'back']);
+const { t } = useI18n();
+</script>

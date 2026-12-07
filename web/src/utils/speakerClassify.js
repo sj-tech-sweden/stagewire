@@ -5,7 +5,13 @@
 
 // Only types the server models as emitters (api/app/domains/audio/coverage.py). `monitor` is a
 // stage plot object but is deliberately not a coverage emitter, so it is not a convert target.
-export const SPEAKER_TARGET_TYPES = ['speaker_main', 'speaker_sub', 'speaker_delay'];
+export const SPEAKER_TARGET_TYPES = [
+  'speaker_main',
+  'speaker_sub',
+  'speaker_delay',
+  'speaker_side',
+  'speaker_column',
+];
 
 const textOf = (device) =>
   [device?.kind, device?.name, device?.attributes?.device_type, device?.stockwire_product_name]
@@ -16,6 +22,8 @@ const textOf = (device) =>
 // Subwoofer cues: the plain word, plus model codes common in rental catalogs (Yamaha DXS,
 // QSC KS, JBL SRX800 subs). These are guesses from the name, not facts about the product.
 const SUB_CUES = /\b(sub|subs|subwoofer|subwoofers|dxs\s*\d+|ks\s*\d{2,3}|srx\s*8\d{2}s?p?)\b/i;
+const SIDE_CUES = /\b(side\s*fill|sidefill|sidfill)\b/i;
+const COLUMN_CUES = /\b(column|pelare|pelar\w*)\b/i;
 const DELAY_CUES = /\b(delay|delays|front\s*fill|out\s*fill|fill)\b/i;
 const LIKE_CUES = /\b(speakers?|subwoofers?|loudspeakers?|högtalare|dxs\s*\d+|ks\s*\d{2,3}|srx\s*8\d{2}s?p?)\b/i;
 
@@ -36,6 +44,8 @@ export function isSpeakerLike(device) {
 export function suggestSpeakerType(device) {
   const text = textOf(device);
   if (SUB_CUES.test(text)) return 'speaker_sub';
+  if (SIDE_CUES.test(text)) return 'speaker_side';
+  if (COLUMN_CUES.test(text)) return 'speaker_column';
   if (DELAY_CUES.test(text)) return 'speaker_delay';
   return 'speaker_main';
 }

@@ -4,7 +4,12 @@
     data-testid="outlet-inspector"
   >
     <div class="row items-center q-mb-sm">
-      <div class="text-subtitle1 col">
+      <div class="text-subtitle1 col row items-center no-wrap">
+        <StagePlotIcon
+          :path="OUTLET_ICON"
+          :size="20"
+          class="q-mr-sm"
+        />
         {{ t('workspace.venueOutlet') }}
       </div>
       <q-btn
@@ -98,7 +103,12 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
+import StagePlotIcon from '@/components/StagePlotIcon.vue';
+import { stagePlotIcon } from '@/utils/stagePlotIcons';
 import { useGraphStore } from '@/stores/graph';
+
+// the same outlet icon the map marker, the layer button and the outlet preset use
+const OUTLET_ICON = stagePlotIcon('outlet');
 
 // A venue outlet picked on the map: edit it (it belongs to the venue) or bring it into the job's
 // power tree, where its group (or the outlet alone) becomes a source things can be plugged into.

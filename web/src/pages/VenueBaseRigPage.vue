@@ -253,7 +253,14 @@
                   @click="venueAddCatalog(gear)"
                 >
                   <q-item-section avatar>
+                    <StagePlotIcon
+                      v-if="gear.iconId"
+                      :path="stagePlotIcon(gear.iconId)"
+                      :color="gear.color"
+                      :size="22"
+                    />
                     <q-icon
+                      v-else
                       :name="gear.icon"
                       :style="{ color: gear.color }"
                     />
@@ -268,6 +275,7 @@
             no-caps
             icon="category"
             :label="t('workspace.addObject')"
+            data-testid="add-object"
           >
             <q-list style="max-height: 60vh">
               <template
@@ -278,7 +286,7 @@
                   {{ t(category.labelKey) }}
                 </q-item-label>
                 <q-item
-                  v-for="preset in presetsByCategory(category.id)"
+                  v-for="preset in addablePresetsByCategory(category.id)"
                   :key="preset.id"
                   v-close-popup
                   clickable
@@ -322,11 +330,16 @@
           <q-btn
             dense
             no-caps
-            icon="power"
             :color="showOutlets ? 'primary' : undefined"
-            :label="t('workspace.layerOutlets')"
             @click="showOutlets = !showOutlets"
-          />
+          >
+            <StagePlotIcon
+              :path="OUTLET_ICON"
+              :size="18"
+              class="q-mr-xs"
+            />
+            {{ t('workspace.layerOutlets') }}
+          </q-btn>
           <q-btn
             dense
             no-caps
@@ -616,6 +629,12 @@
                 @update:model-value="(v) => updateDeviceSize('height_cm', v)"
               />
             </div>
+            <RotationControl
+              class="q-mt-sm"
+              :rotation="Number(graph.selectedDevice.canvas_rotation) || 0"
+              testid-prefix="device"
+              @set="(v) => moveSelected('canvas_rotation', v)"
+            />
             <div class="row items-center q-gutter-xs q-mt-sm">
               <q-input
                 dense
@@ -979,12 +998,16 @@ import HistoryControls from '@/components/HistoryControls.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import CalcInput from '@/components/CalcInput.vue';
 import AcousticsDialog from '@/components/AcousticsDialog.vue';
+import RotationControl from '@/components/RotationControl.vue';
 import StagePlotIcon from '@/components/StagePlotIcon.vue';
+import { stagePlotIcon } from '@/utils/stagePlotIcons';
 import {
+  OUTLET_PRESET_ID,
   PRESET_CATEGORIES,
   STAGE_PLOT_PRESETS,
   presetById,
   presetColor,
+  addablePresetsByCategory,
   presetsByCategory,
   resolveStagePlotItem,
 } from '@/utils/stagePlotPresets';
@@ -1636,7 +1659,29 @@ const venueDeviceHints = computed(() => {
   return hints;
 });
 
+// The outlet preset creates a real venue outlet (power management), drawn on the map with the
+// shared outlet icon, instead of a plot item.
+const OUTLET_ICON = stagePlotIcon('outlet');
+
+async function addVenueOutlet() {
+  try {
+    const centre = frame.value ? stageCentre(frame.value, 20) : { x: 0, y: 0 };
+    const { data: outlet } = await api.post(`/venues/${venueId.value}/power-outlets`, {
+      name: `${t('workspace.venueOutlet')} ${powerOutlets.value.length + 1}`,
+      connector: 'schuko',
+      x_cm: Math.round(centre.x),
+      y_cm: Math.round(centre.y),
+    });
+    await reloadOutlets();
+    showOutlets.value = true;
+    $q.notify({ type: 'positive', message: t('workspace.outletAdded', { name: outlet.name }) });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
 async function venueAddPreset(p) {
+  if (p.id === OUTLET_PRESET_ID) return addVenueOutlet();
   const centre = frame.value ? stageCentre(frame.value, Math.max(p.w, p.h)) : { x: 0, y: 0 };
   await graph.createDevices(venueId.value, [
     {

@@ -23,7 +23,7 @@ async function post(
 
 // A Stockwire catalog import is a graph device with the Stockwire category as its `kind` and no
 // `device:` legacy ref. The acoustic model only sees plot elements, so it needs converting.
-async function seed(page: Page, request: APIRequestContext) {
+async function seed(page: Page, request: APIRequestContext, deviceExtra: object = {}) {
   await page.setViewportSize({ width: 1400, height: 900 });
   await login(page);
   const headers = await authedHeaders(page);
@@ -36,7 +36,7 @@ async function seed(page: Page, request: APIRequestContext) {
   });
   const device = (
     await post(request, headers, `/jobs/${job.id}/graph/devices/batch`, [
-      { domain: 'audio', kind: 'Speakers', name: 'DXS15', ports: [], stockwire_product_id: '9001' },
+      { domain: 'audio', kind: 'Speakers', name: 'DXS15', ports: [], stockwire_product_id: '9001', ...deviceExtra },
     ])
   )[0];
   return { jobId: job.id as string, device, headers };
@@ -98,4 +98,27 @@ test('the target type can be overridden before converting', async ({ page, reque
   await expect
     .poll(async () => (await elements(request, headers, jobId))[0]?.attributes?.element_type)
     .toBe('speaker_delay');
+});
+
+test('converting keeps where the device already is on the plan, its turn and its size', async ({ page, request }) => {
+  // a Stockwire speaker the user had already laid out: placed, turned and sized
+  const { jobId, headers } = await seed(page, request, {
+    canvas_x_cm: 300,
+    canvas_y_cm: 150,
+    canvas_rotation: 90,
+    attributes: { width_cm: 55, height_cm: 66 },
+  });
+  await openInspector(page, jobId);
+
+  await page.getByTestId('inspector-convert-speaker').click();
+  await page.getByTestId('speaker-convert-dialog').getByTestId('convert-confirm').click();
+
+  await expect.poll(async () => (await elements(request, headers, jobId)).length).toBe(1);
+  const [element] = await elements(request, headers, jobId);
+  // not the stage centre, the type's default size or its default 180 degree turn
+  expect(element.canvas_x_cm).toBe(300);
+  expect(element.canvas_y_cm).toBe(150);
+  expect(element.canvas_rotation).toBe(90);
+  expect(element.attributes.width_cm).toBe(55);
+  expect(element.attributes.height_cm).toBe(66);
 });

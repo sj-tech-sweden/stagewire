@@ -23,15 +23,26 @@ function orderedPoints(points) {
   return (points || []).slice().sort((a, b) => (a.position || 0) - (b.position || 0));
 }
 
+// every kind of microphone (and the DI) starts a channel chain like the generic microphone does
+const MIC_TYPES = new Set(['microphone', 'mic_condenser', 'mic_lavalier', 'mic_boundary', 'mic_clip', 'di']);
+
 // Stage elements that start a channel's chain: its microphones/DIs, or else its
 // performers when there is no mic or DI.
 export function sourceElementsFor(channelId, elements) {
   const linked = (elements || []).filter((e) => e.linked_channel_id === channelId);
-  const mics = linked.filter((e) => e.element_type === 'microphone' || e.element_type === 'di');
+  const mics = linked.filter((e) => MIC_TYPES.has(e.element_type));
   return mics.length ? mics : linked.filter((e) => e.element_type === 'performer');
 }
 
-const SPEAKER_TYPES = new Set(['speaker', 'speaker_main', 'speaker_sub', 'speaker_delay', 'monitor']);
+const SPEAKER_TYPES = new Set([
+  'speaker',
+  'speaker_main',
+  'speaker_sub',
+  'speaker_delay',
+  'speaker_side',
+  'speaker_column',
+  'monitor',
+]);
 
 export function deriveCables(lists, elements, videoLists = []) {
   const cables = [];

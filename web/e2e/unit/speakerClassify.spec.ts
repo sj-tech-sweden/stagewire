@@ -24,6 +24,8 @@ test('a plain cabinet in the Speakers category is a main, and delay fills are de
   expect(suggestSpeakerType(device({ name: 'L-Acoustics KARA' }))).toBe('speaker_main');
   expect(suggestSpeakerType(device({ name: 'Front fill X8' }))).toBe('speaker_delay');
   expect(suggestSpeakerType(device({ name: 'Subwoofer stack' }))).toBe('speaker_sub');
+  expect(suggestSpeakerType(device({ name: 'Side fill wedge' }))).toBe('speaker_side');
+  expect(suggestSpeakerType(device({ name: 'Column array' }))).toBe('speaker_column');
 });
 
 test('a monitor or a plot element is not offered for conversion', () => {
@@ -36,5 +38,11 @@ test('a monitor or a plot element is not offered for conversion', () => {
 });
 
 test('every convert target is a type the acoustic model counts as an emitter', () => {
-  expect(SPEAKER_TARGET_TYPES).toEqual(['speaker_main', 'speaker_sub', 'speaker_delay']);
+  expect(SPEAKER_TARGET_TYPES).toEqual([
+    'speaker_main',
+    'speaker_sub',
+    'speaker_delay',
+    'speaker_side',
+    'speaker_column',
+  ]);
 });

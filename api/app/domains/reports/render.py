@@ -341,7 +341,14 @@ def _stage_plot_drawing(
                 )
             )
     elif selected_options["show_coverage"]:
-        speaker_types = {"speaker", "speaker_main", "speaker_sub", "speaker_delay"}
+        speaker_types = {
+            "speaker",
+            "speaker_main",
+            "speaker_sub",
+            "speaker_delay",
+            "speaker_side",
+            "speaker_column",
+        }
         for element in context.get("elements", []):
             if element.element_type not in speaker_types:
                 continue
@@ -546,7 +553,7 @@ def _stage_plot_drawing(
             fill_color = colors.HexColor(preset_color)
         elif isinstance(custom_color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", custom_color):
             fill_color = colors.HexColor(custom_color)
-        elif element.element_type in {"mixer", "stagebox", "split"}:
+        elif element.element_type in {"mixer", "stagebox", "stagebox_digital", "split"}:
             fill_color = colors.HexColor("#e6ddf1")
         elif linked_channel:
             fill_color = colors.HexColor(

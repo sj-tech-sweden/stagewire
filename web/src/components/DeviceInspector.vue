@@ -99,6 +99,22 @@
           @click="unplug"
         />
       </div>
+      <!-- Gear on the plan turns and stacks like the objects do, so it gets the same two controls
+           (objects have theirs in the element block below). -->
+      <template v-if="device.kind !== 'plot_element' && device.canvas_x_cm != null">
+        <RotationControl
+          :rotation="Number(device.canvas_rotation) || 0"
+          testid-prefix="gear"
+          @set="(v) => save({ canvas_rotation: v })"
+        />
+        <StackOrderControl
+          :order="itemStackOrder"
+          testid-prefix="gear"
+          @set="setStackOrder"
+          @front="bringToFront"
+          @back="sendToBack"
+        />
+      </template>
       <div
         v-if="device.kind === 'plot_element'"
         class="q-mb-sm"
@@ -156,42 +172,15 @@
             @change="setScale"
           />
         </div>
-        <div class="row items-center q-gutter-xs q-mb-sm">
-          <q-input
-            :model-value="itemStackOrder"
-            dense
-            outlined
-            type="number"
-            class="col"
-            :label="t('stagePlot.presets.stackOrder')"
-            data-testid="element-stack-order"
-            @change="(v) => save({ attributes: { stack_order: Number(v) || 0 } })"
-          />
-          <q-btn
-            dense
-            no-caps
-            icon="flip_to_front"
-            :label="t('stagePlot.presets.bringToFront')"
-            data-testid="element-bring-to-front"
-            @click="bringToFront"
-          />
-          <q-btn
-            dense
-            no-caps
-            icon="flip_to_back"
-            :label="t('stagePlot.presets.sendToBack')"
-            data-testid="element-send-to-back"
-            @click="sendToBack"
-          />
-        </div>
-        <q-input
-          :model-value="device.canvas_rotation"
-          dense
-          outlined
-          type="number"
-          class="q-mb-sm"
-          :label="t('stagePlot.rotation')"
-          @change="(v) => save({ canvas_rotation: Number(v) || 0 })"
+        <StackOrderControl
+          :order="itemStackOrder"
+          @set="setStackOrder"
+          @front="bringToFront"
+          @back="sendToBack"
+        />
+        <RotationControl
+          :rotation="Number(device.canvas_rotation) || 0"
+          @set="(v) => save({ canvas_rotation: v })"
         />
         <q-select
           :model-value="elementLinks.linked_channel_id"
@@ -951,6 +940,8 @@ import {
   portLabelOf,
 } from '@/utils/workspace';
 import PortUsage from '@/components/PortUsage.vue';
+import RotationControl from '@/components/RotationControl.vue';
+import StackOrderControl from '@/components/StackOrderControl.vue';
 import CalcInput from '@/components/CalcInput.vue';
 import DeviceEditDialog from '@/components/DeviceEditDialog.vue';
 import BindStockwireDialog from '@/components/BindStockwireDialog.vue';
@@ -1088,6 +1079,7 @@ function setScale(value) {
   save({ attributes: { scale, width_cm: baseW * scale, height_cm: baseH * scale } });
 }
 
+const setStackOrder = (value) => save({ attributes: { stack_order: value } });
 const stackValues = () => graphDevices.value.map((d) => Number(d.attributes?.stack_order) || 0);
 function bringToFront() {
   save({ attributes: { stack_order: Math.max(0, ...stackValues()) + 1 } });
@@ -1136,7 +1128,20 @@ const lensOptions = computed(() =>
     .filter((d) => d.kind === 'lens')
     .map((d) => ({ value: legacyId(d), label: d.name })),
 );
-const NO_POWER_ELEMENTS = new Set(['performer', 'instrument', 'table', 'chair', 'riser', 'dais', 'custom', 'microphone']);
+const NO_POWER_ELEMENTS = new Set([
+  'performer',
+  'instrument',
+  'table',
+  'chair',
+  'riser',
+  'dais',
+  'custom',
+  'microphone',
+  'mic_condenser',
+  'mic_lavalier',
+  'mic_boundary',
+  'mic_clip',
+]);
 const isPowerable = computed(
   () => props.device?.kind === 'plot_element' && !NO_POWER_ELEMENTS.has(props.device.attributes?.element_type),
 );

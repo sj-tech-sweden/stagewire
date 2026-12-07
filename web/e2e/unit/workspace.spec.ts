@@ -2,6 +2,9 @@ import { test, expect } from '@playwright/test';
 import { apiErrorText } from '../../src/utils/errors';
 import { GEAR_ELEMENTS, isSpeakerType } from '../../src/utils/plotObjects';
 import {
+  convertedElementPlacement,
+  isSidewaysTurn,
+  uprightTurn,
   catalogQuery,
   deviceFromProduct,
   boxFor,
@@ -2054,4 +2057,60 @@ test('a console names its first dSnake port "dSnake" and only the second one "Ex
   expect(dsnakeDefaultName('uplink', { existing: none })).toBe('dSnake');
   expect(dsnakeDefaultName('downlink', { existing: none })).toBe('dSnake Expander');
   expect(dsnakeDefaultName('downlink', { existing: [{ role: 'downlink' }] })).toBe('dSnake Expander 2');
+});
+
+test('icon and label are turned back by exactly the item turn, whatever the angle', () => {
+  // a speaker turned 180 degrees to aim at the audience keeps a readable icon and label...
+  expect(uprightTurn(180)).toBe(-180);
+  expect(uprightTurn(90)).toBe(-90);
+  expect(uprightTurn(30)).toBe(-30);
+  expect(uprightTurn(-45)).toBe(45);
+  // ...and an item that is not turned is left exactly as it was
+  expect(uprightTurn(0)).toBe(0);
+  expect(uprightTurn(undefined)).toBe(0);
+  expect(uprightTurn('nonsense')).toBe(0);
+});
+
+test('a box turned about a quarter turn is laid out with its sides swapped', () => {
+  for (const turn of [90, 270, -90, 450, 60, 120]) expect(isSidewaysTurn(turn), String(turn)).toBe(true);
+  for (const turn of [0, 180, 360, -180, 30, 150, undefined]) expect(isSidewaysTurn(turn), String(turn)).toBe(false);
+});
+
+test('converting a placed device into a speaker element keeps its position, turn and size', () => {
+  const gear = { w: 42, h: 72, rotation: 180 };
+  const centre = { x: 500, y: 300 };
+  const placed = {
+    canvas_x_cm: 120,
+    canvas_y_cm: 80,
+    canvas_rotation: 90,
+    attributes: { width_cm: 55, height_cm: 66, stack_order: 3 },
+  };
+  expect(convertedElementPlacement(placed, gear, centre)).toEqual({
+    position_x: 120,
+    position_y: 80,
+    rotation: 90,
+    width_cm: 55,
+    height_cm: 66,
+    stack_order: 3,
+  });
+
+  // a placed device without a stored size keeps the box it was drawn with, not the type's size
+  const unsized = { canvas_x_cm: 10, canvas_y_cm: 0, canvas_rotation: 0, attributes: {} };
+  expect(convertedElementPlacement(unsized, gear, centre)).toEqual({
+    position_x: 10,
+    position_y: 0,
+    rotation: 0,
+    width_cm: 60,
+    height_cm: 30,
+  });
+
+  // only a device that is not on the plan yet gets the stage centre and the type's own defaults
+  const unplaced = { canvas_x_cm: null, canvas_y_cm: null, attributes: {} };
+  expect(convertedElementPlacement(unplaced, gear, centre)).toEqual({
+    position_x: 500,
+    position_y: 300,
+    rotation: 180,
+    width_cm: 42,
+    height_cm: 72,
+  });
 });

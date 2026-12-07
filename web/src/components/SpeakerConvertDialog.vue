@@ -113,6 +113,8 @@ const TYPE_LABELS = {
   speaker_main: 'stagePlot.types.speakerMain',
   speaker_sub: 'stagePlot.types.speakerSub',
   speaker_delay: 'stagePlot.types.speakerDelay',
+  speaker_side: 'stagePlot.types.speakerSide',
+  speaker_column: 'stagePlot.types.speakerColumn',
 };
 // computed, so switching the UI language while the dialog is open relabels the options
 const typeOptions = computed(() =>
