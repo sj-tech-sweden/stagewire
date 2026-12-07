@@ -158,6 +158,52 @@ async def test_connect_derives_a_graph_resolved_edge(auth_headers: dict) -> None
 
 
 @pytest.mark.asyncio
+async def test_connect_inserts_the_receiver_between_the_transmitter_and_the_wired_flow(
+    auth_headers: dict,
+) -> None:
+    """The RF hop is a REAL derived audio edge, so the receiver is a node in the flow
+    (issue #198, phase 5) -- not just the head of the wired chain."""
+    async with await _client(auth_headers) as client:
+        job_id, list_id, channels = await _seed(client)
+        receiver = await _add_receiver(client, job_id, list_id)
+        res = await client.post(
+            f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/shure/connect",
+            json={
+                "channel_id": channels[0]["id"],
+                "receiver_id": receiver["id"],
+                "receiver_channel": 1,
+            },
+        )
+        assert res.status_code == 200, res.text
+
+        graph = (await client.get(f"{BASE}/jobs/{job_id}/graph")).json()
+        rf_edges = [e for e in graph["edges"] if (e["attributes"] or {}).get("wireless_tx") is True]
+        assert len(rf_edges) == 1
+        rf = rf_edges[0]
+        assert rf["signal"] == "audio"
+        assert rf["dst_device_id"] == receiver["id"]
+        assert rf["dst_port"] == "rf1"
+        assert rf["attributes"]["channel_id"] == channels[0]["id"]
+        tx = next(d for d in graph["devices"] if d["id"] == rf["src_device_id"])
+        assert tx["kind"] == "wireless_transmitter"
+        assert tx["attributes"]["channel_id"] == channels[0]["id"]
+        # named_port() created the RF input, otherwise /validate reports a HARD unknown_port.
+        rx = next(d for d in graph["devices"] if d["id"] == receiver["id"])
+        assert any(p["id"] == "rf1" and p["direction"] == "in" for p in rx["ports"])
+        issues = (await client.get(f"{BASE}/jobs/{job_id}/graph/validate")).json()
+        assert not any(i["code"] == "unknown_port" for i in issues)
+
+        # Unbinding prunes both the derived edge and the auto-created transmitter node.
+        await client.post(
+            f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/shure/connect",
+            json={"channel_id": channels[0]["id"], "receiver_id": "", "receiver_channel": 0},
+        )
+        graph2 = (await client.get(f"{BASE}/jobs/{job_id}/graph")).json()
+        assert not any((e["attributes"] or {}).get("wireless_tx") for e in graph2["edges"])
+        assert not any(d["kind"] == "wireless_transmitter" for d in graph2["devices"])
+
+
+@pytest.mark.asyncio
 async def test_name_modes_are_independent_per_channel(auth_headers: dict) -> None:
     async with await _client(auth_headers) as client:
         job_id, list_id, channels = await _seed(client)

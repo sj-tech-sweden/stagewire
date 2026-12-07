@@ -699,11 +699,29 @@ export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []
       byId.has(edge.src_device_id) &&
       !steps.some((step) => step.device_id === edge.src_device_id),
   );
+  // A Shure RF hop (issue #198, phase 5) is a real derived audio edge from the wireless
+  // transmitter into receiver.rf{slot}. The receiver must appear BETWEEN that transmitter and
+  // the wired Receiver -> Stagebox -> Mixer chain. Keep the chain's own sourceEdge for port
+  // labels; only the ROOT source becomes the transmitter, and the receiver is wrapped in as
+  // an extra device hop. Channels without the hop behave exactly as before.
+  const wirelessEdge = edges.find(
+    (edge) =>
+      edge.attributes?.wireless_tx &&
+      String(edge.attributes.channel_id) === String(channel.id) &&
+      FEED_SIGNALS.has(edge.signal),
+  );
+  const channelSourceEdge = edges.find(
+    (edge) =>
+      edge.attributes?.channel_source &&
+      String(edge.attributes.channel_id) === String(channel.id),
+  );
+  const receiverDevice = wirelessEdge ? byId.get(wirelessEdge.dst_device_id) : null;
   // The source is the linked gear, else a feeding device found by the edges, else - for a mic that
   // is only named in the Source device field (no gear linked) - a label-only source, so the flow
   // always starts at the microphone the patch summary names.
   const typedSource = String(channel.attributes?.device || '').trim();
   const sourceDevice =
+    (wirelessEdge ? byId.get(wirelessEdge.src_device_id) : null) ||
     byId.get(sourceId) ||
     byId.get(sourceEdge?.src_device_id) ||
     (typedSource ? { id: `source-text-${channel.id}`, name: typedSource } : null);
@@ -781,17 +799,37 @@ export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []
         children: [route],
       };
     }
-    if (sourceDevice && sourceDevice.id !== steps[0]?.device_id) {
+    if (wirelessEdge && receiverDevice) {
+      // The receiver is a real device hop: RF in on rf{slot}, wired audio out on out{slot}.
+      route = {
+        id: `channel-receiver-${channel.id}`,
+        device_id: receiverDevice.id,
+        label: receiverDevice.name,
+        kind: 'device',
+        in_port: portLabelOf(receiverDevice, wirelessEdge.dst_port),
+        out_port: channelSourceEdge
+          ? portLabelOf(receiverDevice, channelSourceEdge.src_port)
+          : '',
+        connector: '',
+        patch_label: '',
+        children: [route],
+      };
+    }
+    let sourceOutPort = '';
+    if (wirelessEdge && sourceDevice && wirelessEdge.src_device_id === sourceDevice.id) {
+      sourceOutPort = portLabelOf(sourceDevice, wirelessEdge.src_port);
+    } else if (sourceEdge && sourceDevice && sourceEdge.src_device_id === sourceDevice.id) {
+      sourceOutPort = portLabelOf(sourceDevice, sourceEdge.src_port);
+    }
+    const firstHopId = wirelessEdge ? wirelessEdge.dst_device_id : steps[0]?.device_id;
+    if (sourceDevice && sourceDevice.id !== firstHopId) {
       route = {
         id: `channel-source-${channel.id}`,
         device_id: sourceDevice.id,
         label: sourceDevice.name,
         kind: 'source',
         in_port: '',
-        out_port:
-          sourceEdge?.src_device_id === sourceDevice.id
-            ? portLabelOf(sourceDevice, sourceEdge.src_port)
-            : '',
+        out_port: sourceOutPort,
         connector: '',
         children: [route],
       };

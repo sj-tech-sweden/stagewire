@@ -1042,10 +1042,12 @@ async def sync_edges(builder) -> None:
         attrs = node.attributes or {}
         source_id = _uuid(attrs.get("source_device_id"))
         source = by_id.get(source_id)
+        original_source = source
         # A Shure-linked wireless channel (issue #198) is fed by the RECEIVER's wired output,
-        # not by the RF-linked transmitter: the handheld/bodypack is an attribute link while
-        # the actual cable starts at ``receiver.out{slot}``. Prefer that port so the derived
-        # edge reads Receiver -> Stagebox -> Mixer and the graph resolver can walk it.
+        # not by the RF-linked transmitter: the actual cable starts at ``receiver.out{slot}``.
+        # Keep that as the channel_sources edge (Receiver -> Stagebox -> Mixer) but ALSO draw a
+        # real transmitter -> receiver.rf{slot} edge below, so the receiver sits BETWEEN the
+        # wireless source and the rest of the flow instead of replacing it.
         receiver_id = _uuid(attrs.get("receiver_id"))
         receiver = by_id.get(receiver_id) if receiver_id is not None else None
         receiver_out = ""
@@ -1053,6 +1055,70 @@ async def sync_edges(builder) -> None:
             slot = attrs.get("receiver_channel")
             receiver_out = f"out{slot}" if slot else ""
             source = receiver
+        if receiver_out and receiver is not None:
+            builder.tx_channel_ids.add(str(node.id))
+            transmitter = (
+                original_source
+                if original_source is not None and original_source.id != node.id
+                else None
+            )
+            tx_ref = f"channel_transmitter:{node.id}"
+            if transmitter is None:
+                transmitter = builder.devices.get(tx_ref) or next(
+                    (
+                        d
+                        for d in by_id.values()
+                        if d.kind == "wireless_transmitter"
+                        and str((d.attributes or {}).get("channel_id") or "") == str(node.id)
+                    ),
+                    None,
+                )
+            if transmitter is None:
+                # No gear node is linked (the usual case: only a typed source_label). Derive a
+                # stable transmitter node owned by this channel; prune() removes it on unbind.
+                label = str(attrs.get("source_label") or node.name or "")
+                transmitter = GraphDevice(
+                    id=uuid.uuid4(),
+                    job_id=builder.job_id,
+                    domain="audio",
+                    kind="wireless_transmitter",
+                    name=f"{label} (TX)" if label else "Wireless TX",
+                    attributes={
+                        "legacy_ref": tx_ref,
+                        "channel_id": str(node.id),
+                        "device_type": "wireless_transmitter",
+                        "source_label": label,
+                    },
+                    ports=[
+                        {
+                            "id": "out1",
+                            "direction": "out",
+                            "signal": "audio",
+                            "connector": None,
+                            "channels": 1,
+                            "label": "RF out",
+                        }
+                    ],
+                    legacy_ref=tx_ref,
+                )
+                builder.db.add(transmitter)
+                builder.devices[tx_ref] = transmitter
+                by_id[transmitter.id] = transmitter
+            tx_out = builder.named_port(transmitter, "out", "audio", "out1")
+            rx_in = builder.named_port(receiver, "in", "audio", f"rf{slot}")
+            builder.edge(
+                f"channel_receiver_in:{node.id}",
+                "audio",
+                transmitter,
+                tx_out,
+                receiver,
+                rx_in,
+                attributes={
+                    "channel_id": str(node.id),
+                    "wireless_tx": True,
+                    "receiver_channel": slot,
+                },
+            )
         if source is not None and source.id != node.id:
             old_edges = (
                 await builder.db.scalars(
