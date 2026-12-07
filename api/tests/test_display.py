@@ -521,8 +521,8 @@ async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(a
                 "job_id": job_id,
                 "list_id": list_id,
                 "channels": [
-                    {"number": 1, "muted": False},
-                    {"number": 2, "muted": True},
+                    {"number": 1, "muted": False, "signal": True},
+                    {"number": 2, "muted": True, "signal": None},
                     {"number": 999, "muted": False},
                     {"number": 3, "muted": "yes"},
                 ],
@@ -530,9 +530,10 @@ async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(a
         )
         live = await screen.wait_for("display.live")
         assert live["payload"]["section"] == "mixer"
+        # no fresh reading stays "unknown": it is never reported as silence or as signal
         assert live["payload"]["data"]["channels"] == [
-            {"number": 1, "muted": False},
-            {"number": 2, "muted": True},
+            {"number": 1, "muted": False, "signal": True},
+            {"number": 2, "muted": True, "signal": None},
         ]
 
         # the same mixer report from a list this utility does not serve goes nowhere

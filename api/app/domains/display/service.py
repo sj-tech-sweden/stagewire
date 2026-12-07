@@ -286,6 +286,8 @@ async def planning_snapshot(db: AsyncSession, job_id: uuid.UUID) -> list[dict[st
                         "wireless_pack": ch["wireless_pack"] or "",
                         "wireless_frequency_mhz": ch["wireless_frequency_mhz"],
                         "wireless_channel": ch["wireless_channel"] or "",
+                        "receiver_id": ch["receiver_id"] or "",
+                        "receiver_channel": ch["receiver_channel"],
                     }
                     for ch in read["channels"]
                 ],

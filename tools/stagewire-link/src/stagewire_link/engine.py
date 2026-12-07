@@ -24,6 +24,7 @@ from .fade import is_fadeable, lerp, quantize
 from .freeshow_client import FreeShowClient
 from .live_names import effective_names, managed_channels
 from .ms_client import MixingStationClient
+from .mixer_meters import MixerMeters
 from .mixer_status import read_mutes
 from .ontime_client import OntimeClient, OntimeClientError
 from .presets import (
@@ -111,7 +112,8 @@ HEARTBEAT_SECONDS = 30
 # 16: channel mute state (`mixer.status`) for the screens' mixer widget, read from Mixing Station.
 LINK_PROTOCOL = 16
 
-# How often the console's mute state is read for the display screens.
+# How often the console's mute state is read for the display screens. Signal is live from the
+# metering subscription and is not polled.
 MIXER_POLL_SECONDS = 2
 
 # How often ontime.playback is re-sent when nothing changed, so a Stagewire that reconnected (or
@@ -203,6 +205,9 @@ class SyncEngine:
         self._playback_key: tuple | None = None  # what ontime.playback last carried
         self._playback_sent_at = 0.0
         self._mixer_polled_at = 0.0
+        self._mutes: dict[int, bool] = {}
+        self._meters: MixerMeters | None = None
+        self._meters_url = ""
         self._mixer_sent: dict[str, tuple] = {}  # list id -> the mutes last sent
         self._mixer_sent_at: dict[str, float] = {}
         self._live_dirty = (
@@ -833,36 +838,49 @@ class SyncEngine:
                 return
 
     async def _report_mixer(self) -> None:
-        """Send Stagewire the mute state of the strips the screens show (issue #199, phase 2d).
+        """Send Stagewire the mute and signal state of the strips the screens show (issue #199).
 
-        Read from the console every ``MIXER_POLL_SECONDS`` for each live list, and sent when it
-        changes (or on the usual resync). A console that cannot be reached is simply skipped this
-        round: the screens keep the last state they were sent.
+        Mute is read from the console every ``MIXER_POLL_SECONDS``. Signal comes from the console's
+        metering subscription, which is kept open for the watched channels. A report goes out when
+        mute or signal changes, and on the usual resync. A console that cannot be reached is skipped
+        this round: the screens keep the last state they were sent.
         """
         websocket = self._ws
         if websocket is None or not self.live_plans:
             return
         now = time.monotonic()
-        if now - self._mixer_polled_at < MIXER_POLL_SECONDS:
+        numbers: set[int] = set()
+        for plan in self.live_plans.values():
+            numbers |= managed_channels(plan, any_names=True)
+        if not numbers:
             return
-        self._mixer_polled_at = now
-        for list_id, plan in list(self.live_plans.items()):
-            numbers = managed_channels(plan, any_names=True)
-            if not numbers:
-                continue
+        if self._meters is None or self._meters_url != self.config.ms_base_url:
+            if self._meters is not None:
+                await self._meters.stop()
+            self._meters = MixerMeters(self.config.ms_base_url)
+            self._meters_url = self.config.ms_base_url
+            self._meters.start()
+        self._meters.watch(numbers)
+        if now - self._mixer_polled_at >= MIXER_POLL_SECONDS:
+            self._mixer_polled_at = now
             try:
                 async with MixingStationClient(
                     self.config.ms_base_url,
                     password=self.config.ms_api_password,
                     user=self.config.ms_api_user,
                 ) as console:
-                    mutes = await read_mutes(console, numbers)
+                    self._mutes = await read_mutes(console, numbers)
             except Exception as exc:  # noqa: BLE001 - an unreachable console is not an error here
                 logger.debug("mixer status: console unavailable: %s", exc)
+        for list_id, plan in list(self.live_plans.items()):
+            watched = sorted(managed_channels(plan, any_names=True) & set(self._mutes))
+            if not watched:
                 continue
-            if not mutes:
-                continue
-            key = tuple(sorted(mutes.items()))
+            channels = [
+                {"number": n, "muted": self._mutes[n], "signal": self._meters.signal(n, now)}
+                for n in watched
+            ]
+            key = tuple((c["number"], c["muted"], c["signal"]) for c in channels)
             if (
                 self._mixer_sent.get(list_id) == key
                 and now - self._mixer_sent_at.get(list_id, 0.0) < PLAYBACK_RESYNC_SECONDS
@@ -876,7 +894,7 @@ class SyncEngine:
                     {
                         "job_id": str(plan.get("job_id") or ""),
                         "list_id": str(plan.get("list_id") or list_id),
-                        "channels": [{"number": n, "muted": m} for n, m in key],
+                        "channels": channels,
                     },
                 )
             except Exception:  # noqa: BLE001 - the next change or resync sends it again

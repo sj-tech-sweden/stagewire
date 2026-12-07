@@ -76,6 +76,38 @@
       </div>
     </template>
 
+    <template v-else-if="type === 'line_check'">
+      <div
+        v-for="row in lineCheckRows"
+        :key="row.number"
+        class="display-lc-row"
+        data-testid="display-line-check-row"
+      >
+        <span class="display-board-number">{{ row.number }}</span>
+        <span class="display-board-performer">{{ row.label }}</span>
+        <span
+          class="display-lc-cell"
+          :class="row.mixerSignal ? 'is-lit' : ''"
+          data-testid="display-lc-mixer"
+        >{{ t('display.live.mixerShort') }}</span>
+        <span
+          class="display-lc-cell"
+          :class="row.shureSignal ? 'is-lit' : ''"
+          data-testid="display-lc-shure"
+        >{{ t('display.live.shureShort') }}</span>
+        <span
+          class="display-lc-cell"
+          :class="row.mixerSignal && row.shureSignal ? 'is-lit is-both' : ''"
+        >{{ row.mixerSignal && row.shureSignal ? t('display.live.linked') : '—' }}</span>
+      </div>
+      <div
+        v-if="!lineCheckRows.length"
+        class="display-widget-empty"
+      >
+        {{ t('display.live.noLineCheck') }}
+      </div>
+    </template>
+
     <template v-else-if="type === 'mixer_status'">
       <div
         v-for="ch in live?.channels || []"
@@ -196,6 +228,27 @@ const { t } = useI18n();
 
 const now = ref(Date.now());
 
+// Each planned channel with its mixer signal and its wireless receiver's audio. Both sides must
+// show signal to count as a verified path. The Shure AUDIO_LVL scale is not confirmed on hardware
+// yet, so any reading above zero counts as signal here; that threshold needs checking on a receiver.
+const lineCheckRows = computed(() => {
+  const rows = [];
+  for (const list of props.planning) {
+    for (const ch of list.channels) {
+      const mixer = props.live?.mixer?.channels?.find((c) => c.number === ch.channel_number);
+      const receiver = props.live?.shure?.receivers?.find((r) => r.device_id === ch.receiver_id);
+      const rx = receiver?.channels?.find((c) => c.channel === ch.receiver_channel);
+      rows.push({
+        number: ch.channel_number,
+        label: ch.source_label || ch.performer_name || `${ch.channel_number}`,
+        mixerSignal: mixer?.signal === true,
+        shureSignal: rx?.audio_lvl != null && rx.audio_lvl > 0,
+      });
+    }
+  }
+  return rows;
+});
+
 // The name a channel number has on the planning board, for the mixer widget.
 function labelFor(number) {
   for (const list of props.planning) {
@@ -267,6 +320,29 @@ const clockText = computed(() => {
 .display-changeover > div {
   margin-bottom: 4px;
   font-size: clamp(15px, 1.9vw, 22px);
+}
+.display-lc-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1.4fr) repeat(2, minmax(0, 0.8fr)) minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  font-size: clamp(14px, 1.9vw, 22px);
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.display-lc-cell {
+  text-align: center;
+  border-radius: 4px;
+  padding: 2px 4px;
+  opacity: 0.35;
+}
+.display-lc-cell.is-lit {
+  opacity: 1;
+  background: #1f7a4d;
+}
+.display-lc-cell.is-both {
+  background: #2fa86a;
+  font-weight: 700;
 }
 .display-mixer-muted {
   opacity: 0.5;

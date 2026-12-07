@@ -124,7 +124,15 @@ async def ingest_mixer(db: AsyncSession, utility_id: uuid.UUID, payload: dict[st
         number = _ms(item.get("number"))
         if number is None or not 1 <= number <= 512 or not isinstance(item.get("muted"), bool):
             continue
-        channels.append({"number": number, "muted": item["muted"]})
+        signal = item.get("signal")
+        channels.append(
+            {
+                "number": number,
+                "muted": item["muted"],
+                # None means no fresh reading, which is not the same as silence.
+                "signal": signal if isinstance(signal, bool) else None,
+            }
+        )
     await push(db, job_id, "mixer", {"channels": channels})
 
 
