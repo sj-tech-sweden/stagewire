@@ -402,7 +402,6 @@ export default {
     noGear: "No devices yet. Create one or add gear from the catalog.",
     deviceInUse: "Move or delete the patch points on this device first",
     modeLists: "Sound",
-    modeReceivers: "Receivers",
     chainHint: "The signal path in order, from the source to the console.",
     softPatchBadge: "Soft patch · {label}",
     changeInSoftPatch: "Change in Soft patch",
@@ -1037,6 +1036,7 @@ export default {
     tabFx: "FX",
     tabSync: "Link",
     tabMicPlan: "Mic plan",
+    tabReceivers: "Receivers",
     syncTitle: "Link this channel list",
     syncHint:
       "Send this channel list to a connected Mixing Station helper. Names and colours are applied to its console; levels are never touched.",

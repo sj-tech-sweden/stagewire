@@ -179,17 +179,21 @@
         </div>
 
         <template v-if="form.input_type === 'wireless'">
-          <div class="text-subtitle2 q-mt-sm">
+          <div class="text-subtitle2 q-mt-md">
             {{ t('channels.wirelessDetails') }}
           </div>
+          <!-- These planning fields used to be bare children of the q-gutter-sm section,
+               so they sat tighter than every other group in the dialog. Give them the
+               same explicit margins as the Shure block below. -->
           <q-input
             v-model="form.wireless_pack"
+            class="q-mt-sm"
             dense
             outlined
             :label="t('channels.fieldWirelessPack')"
             data-testid="channel-edit-wireless-pack"
           />
-          <div class="row q-col-gutter-sm">
+          <div class="row q-col-gutter-sm q-mt-sm">
             <q-input
               v-model="form.wireless_frequency_mhz"
               class="col-6"

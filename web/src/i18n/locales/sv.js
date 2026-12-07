@@ -404,7 +404,6 @@ export default {
       "Inga enheter än. Skapa en eller lägg till utrustning från katalogen.",
     deviceInUse: "Flytta eller ta bort patchpunkterna på enheten först",
     modeLists: "Ljud",
-    modeReceivers: "Mottagare",
     chainHint: "Signalvägen i ordning, från källan till mixern.",
     softPatchBadge: "Softpatch · {label}",
     changeInSoftPatch: "Ändra i Softpatch",
@@ -1037,6 +1036,7 @@ export default {
     tabFx: "FX",
     tabSync: "Link",
     tabMicPlan: "Mikplan",
+    tabReceivers: "Mottagare",
     syncTitle: "Synka denna kanallista",
     syncHint:
       "Skicka denna kanallista till en ansluten Mixing Station-hjälpare. Namn och färger skrivs till mixern; nivåer rörs aldrig.",

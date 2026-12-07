@@ -945,10 +945,6 @@
             v-else-if="graph.mode === 'lists'"
             :job-id="jobId"
           />
-          <ShureReceiversPanel
-            v-else-if="graph.mode === 'receivers'"
-            :job-id="jobId"
-          />
           <DeviceEditor
             v-else-if="graph.mode === 'devices'"
             :job-id="jobId"
@@ -1323,7 +1319,6 @@ import { useFreeshowStore } from '@/stores/freeshow';
 import { useShureReceiverPresetsStore } from '@/stores/shureReceiverPresets';
 import { useShureStatusStore } from '@/stores/shureStatus';
 import { useJobSocket } from '@/composables/useJobSocket';
-import ShureReceiversPanel from '@/components/ShureReceiversPanel.vue';
 import HistoryControls from '@/components/HistoryControls.vue';
 import {
   PRODUCT_MIME,
@@ -1382,7 +1377,6 @@ const importing = ref(false);
 const modeTabs = computed(() => [
   { label: t('workspace.modeCanvas'), value: 'canvas', icon: 'map' },
   { label: t('workspace.modeLists'), value: 'lists', icon: 'queue_music' },
-  { label: t('workspace.modeReceivers'), value: 'receivers', icon: 'settings_input_antenna' },
   { label: t('workspace.modeLights'), value: 'lights', icon: 'lightbulb' },
   { label: t('workspace.modeVideo'), value: 'video', icon: 'videocam' },
   { label: t('workspace.modePower'), value: 'power', icon: 'bolt' },

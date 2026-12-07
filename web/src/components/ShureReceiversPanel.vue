@@ -217,6 +217,8 @@ import { useShureStatusStore } from '@/stores/shureStatus';
 
 const props = defineProps({
   jobId: { type: String, required: true },
+  // The channel list this panel is shown for (Sound view). Used for per-list defaults.
+  listId: { type: String, default: '' },
 });
 const { t } = useI18n();
 const $q = useQuasar();

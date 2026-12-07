@@ -471,7 +471,8 @@ test('the Receivers panel shows live Link telemetry and can save a reading', asy
     jobSocket = ws;
     ws.connectToServer();
   });
-  await page.goto(`/jobs/${jobId}/workspace?view=receivers`);
+  await page.goto(`/jobs/${jobId}/workspace?view=lists`);
+  await page.getByTestId('console-tab-receivers').click();
   await expect(page.getByTestId('shure-receivers-panel')).toBeVisible();
   await expect(page.getByTestId('shure-receivers-waiting')).toBeVisible();
 
