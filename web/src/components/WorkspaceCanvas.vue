@@ -1035,7 +1035,11 @@ function endLink() {
   const stage = stageRef.value.getStage();
   const pos = stage.getPointerPosition() || { x: link.points[2], y: link.points[3] };
   const hit = stage.getIntersection(pos);
-  const targetId = hit?.getParent()?.id();
+  // The label sits in a nested (id-less) upright group inside the device group, so climb to the
+  // nearest ancestor that carries an id rather than trusting the direct parent.
+  let owner = hit?.getParent();
+  while (owner && !owner.id() && owner.getParent()) owner = owner.getParent();
+  const targetId = owner?.id();
   const fromId = link.from.id;
   link.from = null;
   if (targetId && targetId !== fromId) emit('connect', { srcId: fromId, dstId: targetId });
