@@ -88,3 +88,14 @@ test('the Displays page fits a phone without sideways scrolling', async ({ page,
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test('the job workspace links to its Displays page', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const job = await post(request, headers, '/jobs', { title: `Showday link ${Date.now()}` });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(`/jobs/${job.id}/workspace`);
+  await page.getByTestId('open-displays').click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${job.id}/displays`));
+  await expect(page.getByTestId('job-displays-page')).toBeVisible();
+});
