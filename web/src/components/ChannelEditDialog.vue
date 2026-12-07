@@ -706,7 +706,7 @@ watch(selectedPresetId, (id) => {
 });
 
 function emptyShure() {
-  return { receiver_id: '', receiver_channel: 0, name_mode: 'disabled', static_label: '' };
+  return { receiver_id: '', receiver_channel: 0, name_mode: 'inherit', static_label: '' };
 }
 function emptyNewReceiver() {
   return {
@@ -804,6 +804,7 @@ const receiverOptions = computed(() => [
   { value: NEW_RECEIVER_VALUE, label: t('shure.newReceiver') },
 ]);
 const nameModeOptions = computed(() => [
+  { value: 'inherit', label: t('shure.nameModeInherit') },
   { value: 'disabled', label: t('shure.nameModeDisabled') },
   { value: 'static_patch', label: t('shure.nameModeStatic') },
   { value: 'dynamic_performer', label: t('shure.nameModeDynamic') },
@@ -886,7 +887,7 @@ async function loadShureRouting() {
     const initial = {
       receiver_id: row?.receiver_id || '',
       receiver_channel: row?.receiver_channel ?? 0,
-      name_mode: row?.name_mode || 'disabled',
+      name_mode: row?.name_mode_inherited ? 'inherit' : (row?.name_mode || 'inherit'),
       static_label: row?.static_label || '',
     };
     // An unbound wireless channel defaults to the first free slot of a receiver, so the

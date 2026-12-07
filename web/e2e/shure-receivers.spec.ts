@@ -217,7 +217,7 @@ test('a receiver can be added from the channel dialog and bound to the channel',
   // input is enabled, i.e. until a receiver id is chosen.
   await page.getByTestId('shure-receiver-channel-1').click();
   await page.getByTestId('shure-name-mode').click();
-  await page.getByRole('option').nth(1).click();
+  await page.getByRole('option', { name: 'Static patch label' }).click();
   await page.getByTestId('shure-static-label').fill('BP 2');
   await page.getByTestId('channel-edit-save').click();
 
@@ -448,6 +448,49 @@ test('receiver slot buttons show occupancy and default to the next free slot', a
       return routing.channels.find((c) => c.channel_id === ch2.id)?.receiver_channel;
     })
     .toBe(2);
+});
+
+// Phase 7 (issue #198): a whole sound list can preset its CHAN_NAME mode, and one or two
+// channels can override that default without affecting the rest.
+test('a list default CHAN_NAME mode is inherited and can be overridden per channel', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId, channelId } = await seed(request, headers);
+
+  const modeOf = async () => {
+    const routing = (await getRouting(request, headers, jobId, listId)) as unknown as {
+      channels: Array<{
+        channel_id: string;
+        name_mode: string;
+        name_mode_inherited: boolean;
+      }>;
+    };
+    return routing.channels.find((c) => c.channel_id === channelId);
+  };
+
+  await page.goto(`/jobs/${jobId}/workspace?view=lists`);
+  await page.getByTestId('console-tab-receivers').click();
+  await expect(page.getByTestId('shure-list-default-select')).toBeVisible();
+  await page.getByTestId('shure-list-default-select').click();
+  await page.getByRole('option', { name: 'Static patch label' }).click();
+
+  await expect.poll(async () => (await modeOf())?.name_mode).toBe('static_patch');
+  expect((await modeOf())?.name_mode_inherited).toBe(true);
+
+  // The channel editor shows "Use list default" instead of the resolved value.
+  await page.getByTestId('console-tab-inputs').click();
+  await page.getByTestId('channel-edit-open').first().click();
+  await expect(page.getByTestId('shure-name-mode')).toHaveValue('Use list default');
+  await page.getByTestId('shure-name-mode').click();
+  await page.getByRole('option', { name: 'Off', exact: true }).click();
+  await page.getByTestId('channel-edit-save').click();
+
+  await expect.poll(async () => (await modeOf())?.name_mode_inherited).toBe(false);
+  expect((await modeOf())?.name_mode).toBe('disabled');
 });
 
 // Phase 2 (issue #198): built-in + operator-added model/RF-band presets prefill the Add

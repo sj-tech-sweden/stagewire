@@ -16,6 +16,11 @@ from pydantic import BaseModel, ConfigDict, Field
 ShureNameMode = Literal["disabled", "static_patch", "dynamic_performer"]
 SHURE_NAME_MODES: tuple[str, ...] = ("disabled", "static_patch", "dynamic_performer")
 DEFAULT_SHURE_NAME_MODE: ShureNameMode = "disabled"
+# A channel with SHURE_INHERIT_MODE uses its channel list's shure_default_name_mode. The
+# server always resolves it before handing a mode to Link or the routing read.
+SHURE_INHERIT_MODE = "inherit"
+ShureStoredNameMode = Literal["inherit", "disabled", "static_patch", "dynamic_performer"]
+LIST_DEFAULT_NAME_MODE_KEY = "shure_default_name_mode"
 
 # Shure receivers speak the ASCII control protocol on this TCP port. It is a property of the
 # protocol, not app configuration, so it is a constant; a receiver may override it per device.
@@ -111,6 +116,9 @@ class ShureChannelMapping(BaseModel):
     receiver_id: str = ""
     receiver_channel: int = 0
     name_mode: ShureNameMode = DEFAULT_SHURE_NAME_MODE
+    # True when the channel has no explicit mode and is inheriting the list default. The UI
+    # shows "Use list default" in that case instead of the resolved value.
+    name_mode_inherited: bool = False
     static_label: str = ""
     # The graph-resolved ConnectionEdge ids from the receiver output to this channel.
     path_edge_ids: list[str] = Field(default_factory=list)
@@ -147,12 +155,12 @@ class ShureConnectBody(BaseModel):
     channel_id: UUID
     receiver_id: str | None = None
     receiver_channel: int = Field(0, ge=0)
-    name_mode: ShureNameMode | None = None
+    name_mode: ShureStoredNameMode | None = None
     static_label: str | None = None
 
 
 class ShureNameConfigBody(BaseModel):
-    name_mode: ShureNameMode
+    name_mode: ShureStoredNameMode
     static_label: str = ""
 
 

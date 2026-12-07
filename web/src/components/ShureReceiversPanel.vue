@@ -15,6 +15,26 @@
       <div class="text-caption text-grey-7">
         {{ t('shure.receiversHint') }}
       </div>
+      <!-- Per-list default CHAN_NAME mode (issue #198, phase 7). Wireless channels inherit it
+           unless they explicitly override it in the channel editor. -->
+      <div
+        v-if="listId"
+        class="q-mt-sm"
+        data-testid="shure-list-default"
+      >
+        <q-select
+          v-model="listDefaultMode"
+          :options="listModeOptions"
+          emit-value
+          map-options
+          dense
+          outlined
+          :label="t('shure.defaultNameMode')"
+          :hint="t('shure.defaultNameModeHint')"
+          data-testid="shure-list-default-select"
+          @update:model-value="saveListDefault"
+        />
+      </div>
     </q-card-section>
 
     <q-card-section
@@ -231,6 +251,38 @@ const receivers = computed(() =>
   (graph.devices || []).filter((device) => device.kind === 'wireless_receiver'),
 );
 const status = computed(() => shureStatus.forJob(props.jobId));
+
+// Per-list default CHAN_NAME mode. Written straight to the channel_list GraphDevice through
+// the generic (versioned) PATCH, which publishes graph.device.upsert and re-pushes
+// shure.assignment (§11). Channels with no explicit mode inherit this value.
+const listModeOptions = computed(() => [
+  { value: 'disabled', label: t('shure.nameModeDisabled') },
+  { value: 'static_patch', label: t('shure.nameModeStatic') },
+  { value: 'dynamic_performer', label: t('shure.nameModeDynamic') },
+]);
+const listDefaultMode = ref('disabled');
+watch(
+  () => [props.listId, graph.devices],
+  () => {
+    const node = (graph.devices || []).find((device) => device.id === props.listId);
+    const value = node?.attributes?.shure_default_name_mode;
+    listDefaultMode.value = ['disabled', 'static_patch', 'dynamic_performer'].includes(value)
+      ? value
+      : 'disabled';
+  },
+  { immediate: true },
+);
+async function saveListDefault(value) {
+  if (!props.listId) return;
+  try {
+    await graph.updateDevice(props.jobId, props.listId, {
+      attributes: { shure_default_name_mode: value },
+    });
+    $q.notify({ type: 'positive', message: t('shure.defaultSaved') });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err, t('shure.defaultFailed')) });
+  }
+}
 
 // New receivers default to expanded: the point of the panel is to see the live reading
 // without an extra tap. Keep any collapse the operator chose for existing rows.

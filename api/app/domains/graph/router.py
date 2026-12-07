@@ -56,6 +56,8 @@ _SHURE_PATCH_KEYS = (
     "receiver_channel",
     "shure_name_mode",
     "shure_static_label",
+    # Editing a list's default must refresh Link's shure.assignment too (§11).
+    "shure_default_name_mode",
 )
 
 router = APIRouter(

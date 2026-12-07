@@ -114,6 +114,15 @@ def _channel_mappings(
     only_linked: bool = False,
 ) -> list[schemas.ShureChannelMapping]:
     mappings: list[schemas.ShureChannelMapping] = []
+    # Per-list default CHAN_NAME mode (issue #198, phase 7). A channel with no explicit mode
+    # inherits its list's default; an explicit mode wins. Resolve once for all devices so
+    # build_assignment (no list filter) also gets the effective mode for Link.
+    list_defaults: dict[str, str] = {}
+    for device in devices:
+        if device.kind == "channel_list":
+            candidate = str((device.attributes or {}).get(schemas.LIST_DEFAULT_NAME_MODE_KEY) or "")
+            if candidate in schemas.SHURE_NAME_MODES:
+                list_defaults[str(device.id)] = candidate
     for device in devices:
         attrs = device.attributes or {}
         if device.kind != "channel" or attrs.get("input_type") != "wireless":
@@ -133,9 +142,17 @@ def _channel_mappings(
             if receiver_id and out_port
             else ([], False)
         )
-        mode = attrs.get("shure_name_mode") or schemas.DEFAULT_SHURE_NAME_MODE
-        if mode not in schemas.SHURE_NAME_MODES:
+        raw_mode = str(attrs.get("shure_name_mode") or schemas.SHURE_INHERIT_MODE)
+        inherited = raw_mode == schemas.SHURE_INHERIT_MODE
+        if inherited:
+            mode = list_defaults.get(
+                str(attrs.get("list_id") or ""), schemas.DEFAULT_SHURE_NAME_MODE
+            )
+        elif raw_mode in schemas.SHURE_NAME_MODES:
+            mode = raw_mode
+        else:
             mode = schemas.DEFAULT_SHURE_NAME_MODE
+            inherited = False
         mappings.append(
             schemas.ShureChannelMapping(
                 channel_id=device.id,
@@ -146,6 +163,7 @@ def _channel_mappings(
                 receiver_id=receiver_id,
                 receiver_channel=slot,
                 name_mode=mode,
+                name_mode_inherited=inherited,
                 static_label=str(attrs.get("shure_static_label") or ""),
                 path_edge_ids=path,
                 resolved=resolved,
@@ -330,7 +348,7 @@ def merge_channel_shure(channel: GraphDevice, body: schemas.ShureConnectBody) ->
         attrs["shure_name_mode"] = body.name_mode
     if body.static_label is not None:
         attrs["shure_static_label"] = str(body.static_label)
-    attrs.setdefault("shure_name_mode", schemas.DEFAULT_SHURE_NAME_MODE)
+    attrs.setdefault("shure_name_mode", schemas.SHURE_INHERIT_MODE)
     channel.attributes = attrs
 
 

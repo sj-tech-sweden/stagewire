@@ -21,7 +21,7 @@ CHANNEL_DEFAULTS = {
     # Shure wireless integration (issue #198): receiver binding + independent CHAN_NAME policy.
     "receiver_id": None,
     "receiver_channel": None,
-    "shure_name_mode": "disabled",
+    "shure_name_mode": "inherit",
     "shure_static_label": "",
     "phantom_power": False,
     "stereo": False,

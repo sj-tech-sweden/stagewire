@@ -158,6 +158,66 @@ async def test_connect_derives_a_graph_resolved_edge(auth_headers: dict) -> None
 
 
 @pytest.mark.asyncio
+async def test_list_default_name_mode_is_inherited_and_can_be_overridden(
+    auth_headers: dict,
+) -> None:
+    """A sound list sets one default CHAN_NAME mode; individual channels can override it."""
+    async with await _client(auth_headers) as client:
+        job_id, list_id, channels = await _seed(client)
+        graph = (await client.get(f"{BASE}/jobs/{job_id}/graph")).json()
+        list_node = next(d for d in graph["devices"] if d["id"] == list_id)
+        res = await client.patch(
+            f"{BASE}/jobs/{job_id}/graph/devices/{list_id}",
+            json={
+                "attributes": {"shure_default_name_mode": "static_patch"},
+                "expected_revision": list_node["revision"],
+            },
+        )
+        assert res.status_code == 200, res.text
+
+        routing = (
+            await client.get(f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/shure-routing")
+        ).json()
+        assert len(routing["channels"]) == 2
+        assert all(
+            c["name_mode"] == "static_patch" and c["name_mode_inherited"] is True
+            for c in routing["channels"]
+        )
+
+        # One channel opts out; the other keeps inheriting the list default.
+        override = await client.patch(
+            f"{BASE}/jobs/{job_id}/graph/channels/{channels[0]['id']}/shure-name",
+            json={"name_mode": "dynamic_performer"},
+        )
+        assert override.status_code == 200, override.text
+        routing = (
+            await client.get(f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/shure-routing")
+        ).json()
+        by_id = {c["channel_id"]: c for c in routing["channels"]}
+        assert by_id[channels[0]["id"]]["name_mode"] == "dynamic_performer"
+        assert by_id[channels[0]["id"]]["name_mode_inherited"] is False
+        assert by_id[channels[1]["id"]]["name_mode"] == "static_patch"
+        assert by_id[channels[1]["id"]]["name_mode_inherited"] is True
+
+        # Changing the list default moves only the inheriting channel.
+        graph = (await client.get(f"{BASE}/jobs/{job_id}/graph")).json()
+        list_node = next(d for d in graph["devices"] if d["id"] == list_id)
+        await client.patch(
+            f"{BASE}/jobs/{job_id}/graph/devices/{list_id}",
+            json={
+                "attributes": {"shure_default_name_mode": "disabled"},
+                "expected_revision": list_node["revision"],
+            },
+        )
+        routing = (
+            await client.get(f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/shure-routing")
+        ).json()
+        by_id = {c["channel_id"]: c for c in routing["channels"]}
+        assert by_id[channels[0]["id"]]["name_mode"] == "dynamic_performer"
+        assert by_id[channels[1]["id"]]["name_mode"] == "disabled"
+
+
+@pytest.mark.asyncio
 async def test_routing_reports_job_wide_receiver_slot_occupancy(auth_headers: dict) -> None:
     """The slot picker needs to see every channel bound to a receiver in the job, not just
     the ones in the list it is currently reading (issue #198, phase 7)."""

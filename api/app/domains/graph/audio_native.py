@@ -68,6 +68,9 @@ LIST_ATTRS = (
     # expansion cards installed in the console ([{id, protocol, channels_in, channels_out}]); they
     # are also real port groups on the console's mixer device (tagged ``expansion``)
     "expansion_installed",
+    # Default Shure CHAN_NAME mode for the list's wireless channels (issue #198, phase 7).
+    # Individual channels may inherit it or override it with an explicit mode.
+    "shure_default_name_mode",
 )
 CHANNEL_ATTRS = (
     "channel_number",
@@ -146,7 +149,7 @@ CHANNEL_DEFAULTS = {
     "bus_tap_points": None,
     # Shure CHAN_NAME is left untouched by default: most receivers have no ShowLink/IR sync,
     # so writing it would drift the transmitter screen out of step (see issue #198).
-    "shure_name_mode": "disabled",
+    "shure_name_mode": "inherit",
     "shure_static_label": "",
     "receiver_id": None,
     "receiver_channel": None,
