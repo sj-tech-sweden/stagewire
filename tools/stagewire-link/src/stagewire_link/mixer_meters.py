@@ -7,8 +7,9 @@ returned on ``/console/metering2/{id}`` as ``{"v": [...]}`` in dB, one value per
 and the live console answers in the flat form ``{"v": [-90.0, ...]}``, which is what is read here.
 
 Indices are 0-based strips, so channel number ``n`` is index ``n - 1``. Silence reads about -90 dB.
-A level counts as signal only above ``SIGNAL_THRESHOLD_DB`` and only while it is fresh: a dropped
-connection must never leave a channel showing signal that stopped long ago.
+A channel lights above ``SIGNAL_ON_DB`` and stays lit through quiet gaps (``HOLD_SECONDS``), and
+a reading only counts while it is fresh: a dropped connection must never leave a channel showing
+signal that stopped long ago.
 """
 
 from __future__ import annotations
@@ -26,8 +27,13 @@ logger = logging.getLogger(__name__)
 SUBSCRIPTION_ID = 7
 METER_TYPE_CHANNEL = 0
 INTERVAL_MS = 200
-# Above the console's silence floor (about -90 dB) and well below normal programme. Tune on a show.
-SIGNAL_THRESHOLD_DB = -50.0
+# A channel lights above SIGNAL_ON_DB and stays lit until it has been below SIGNAL_OFF_DB for
+# HOLD_SECONDS. Sources that come and go (speech, gaps between songs) then do not flicker: the
+# live sample showed active channels dropping to -45..-60 dB between phrases. The console's silence
+# floor is about -90 dB. Tune on a show.
+SIGNAL_ON_DB = -50.0
+SIGNAL_OFF_DB = -60.0
+HOLD_SECONDS = 1.5
 FRESH_SECONDS = 2.0
 RECONNECT_SECONDS = 2.0
 
@@ -68,6 +74,7 @@ class MixerMeters:
         self._wanted: tuple[int, ...] = ()
         self._resubscribe = asyncio.Event()
         self._levels: dict[int, tuple[float, float]] = {}  # channel number -> (dB, when)
+        self._lit: dict[int, tuple[bool, float]] = {}  # channel number -> (has signal, last loud)
         self._task: asyncio.Task | None = None
 
     def start(self) -> None:
@@ -95,10 +102,10 @@ class MixerMeters:
         entry = self._levels.get(number)
         if entry is None:
             return None
-        level, when = entry
+        _level, when = entry
         if (now if now is not None else time.monotonic()) - when > FRESH_SECONDS:
             return None
-        return level > SIGNAL_THRESHOLD_DB
+        return self._lit.get(number, (False, 0.0))[0]
 
     async def _run(self) -> None:
         while True:
@@ -142,7 +149,7 @@ class MixerMeters:
             )
         )
 
-    def _take(self, raw: object, indices: list[int]) -> None:
+    def _take(self, raw: object, indices: list[int], now: float | None = None) -> None:
         if not isinstance(raw, str):
             return
         try:
@@ -154,6 +161,12 @@ class MixerMeters:
         levels = parse_levels(message.get("body"))
         if levels is None or len(levels) != len(indices):
             return
-        now = time.monotonic()
+        now = time.monotonic() if now is None else now
         for index, level in zip(indices, levels):
-            self._levels[index + 1] = (level, now)
+            number = index + 1
+            self._levels[number] = (level, now)
+            lit, last_loud = self._lit.get(number, (False, 0.0))
+            if level > SIGNAL_ON_DB:
+                self._lit[number] = (True, now)
+            elif lit and level < SIGNAL_OFF_DB and now - last_loud > HOLD_SECONDS:
+                self._lit[number] = (False, last_loud)

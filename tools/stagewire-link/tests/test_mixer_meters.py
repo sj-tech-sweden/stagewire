@@ -11,7 +11,6 @@ import websockets
 
 from stagewire_link.mixer_meters import (
     FRESH_SECONDS,
-    SIGNAL_THRESHOLD_DB,
     MixerMeters,
     parse_levels,
     websocket_url,
@@ -32,17 +31,29 @@ def test_both_frame_shapes_are_read_and_junk_is_not():
     assert parse_levels("not a dict") is None
 
 
-def test_a_reading_is_signal_only_above_the_threshold_and_only_while_fresh():
+def test_a_channel_lights_loud_and_holds_through_quiet_gaps():
     meters = MixerMeters("http://127.0.0.1:8080")
-    meters._take(
-        json.dumps({"path": "/console/metering2/7", "body": {"v": [SIGNAL_THRESHOLD_DB + 5, -90.0]}}),
-        [0, 1],
-    )
-    assert meters.signal(1) is True
-    assert meters.signal(2) is False
-    assert meters.signal(3) is None  # never subscribed to
+
+    def frame(level: float, at: float) -> None:
+        meters._take(
+            json.dumps({"path": "/console/metering2/7", "body": {"v": [level]}}),
+            [0],
+            now=at,
+        )
+
+    frame(-40.0, 100.0)  # loud: lit
+    assert meters.signal(1, now=100.0) is True
+    frame(-55.0, 100.5)  # between the thresholds: still lit (no flicker on a quiet phrase)
+    assert meters.signal(1, now=100.5) is True
+    frame(-70.0, 101.0)  # quiet, but not for long enough yet: still lit
+    assert meters.signal(1, now=101.0) is True
+    frame(-70.0, 102.6)  # quiet for longer than the hold: unlit
+    assert meters.signal(1, now=102.6) is False
+    frame(-90.0, 102.7)
+    assert meters.signal(1, now=102.7) is False
     # an old reading must not keep a channel lit after the feed stopped
-    assert meters.signal(1, now=meters._levels[1][1] + FRESH_SECONDS + 1) is None
+    assert meters.signal(1, now=102.6 + FRESH_SECONDS + 1) is None
+    assert meters.signal(9) is None  # never subscribed to
 
 
 def test_a_frame_for_another_subscription_or_a_wrong_count_is_ignored():
