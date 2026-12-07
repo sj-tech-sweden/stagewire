@@ -107,6 +107,12 @@ async def ingest_ontime(db: AsyncSession, utility_id: uuid.UUID, payload: dict[s
     await push(db, job_id, "changeover", changeover_section(songs, event_id))
 
 
+def _bars(value: Any) -> int | None:
+    """Battery bars are 0-5 on Shure's receivers; anything else is not a reading."""
+    number = _ms(value)
+    return number if number is not None and 0 <= number <= 5 else None
+
+
 def changeover_section(songs: list[dict[str, Any]], event_id: str | None) -> dict[str, Any]:
     """Who joins, who leaves and who swaps mic between the event now and the one after it.
 
@@ -172,6 +178,7 @@ def shure_section(report: dict[str, Any]) -> dict[str, Any]:
                         "frequency_mhz": channel.get("frequency_mhz"),
                         "rf_lvl": _ms(channel.get("rf_lvl")),
                         "audio_lvl": _ms(channel.get("audio_lvl")),
+                        "battery_bars": _bars(channel.get("battery_bars")),
                     }
                     for channel in receiver.get("channels") or []
                 ],

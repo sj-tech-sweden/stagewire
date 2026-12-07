@@ -63,7 +63,9 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # 14: showday display screens (issue #199): `ontime.playback`, the running event and its timer,
 #     so a display screen can count down the current block. An older Link never reports a timer,
 #     and the screen says it is waiting for Link.
-LATEST_LINK_PROTOCOL = 14
+# 15: `battery_bars` per Shure channel in `shure.status` (transmitter battery, 0-5), for the
+#     screens' wireless health widget.
+LATEST_LINK_PROTOCOL = 15
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7

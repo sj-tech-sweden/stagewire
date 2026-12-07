@@ -433,6 +433,7 @@ def test_shure_status_becomes_channel_rows_for_the_screen():
                         "frequency_mhz": 514.1,
                         "rf_lvl": 42,
                         "audio_lvl": 17,
+                        "battery_bars": 4,
                     },
                 ],
             },
@@ -446,6 +447,7 @@ def test_shure_status_becomes_channel_rows_for_the_screen():
         "frequency_mhz": 514.1,
         "rf_lvl": 42,
         "audio_lvl": 17,
+        "battery_bars": 4,
     }
     assert section["receivers"][1]["reachable"] is False
 

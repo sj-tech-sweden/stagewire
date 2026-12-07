@@ -3384,6 +3384,7 @@ export default {
     reachable: "Online",
     unreachable: "Offline",
     rf: "RF",
+    battery: "Batteri",
     audio: "Ljud",
     noReceivers: "Inga trådlösa mottagare planerade än.",
   },

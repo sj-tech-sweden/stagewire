@@ -243,6 +243,7 @@ async def test_get_channel_status_collects_all_params_and_converts_khz() -> None
     replies = {
         "< GET 1 AUDIO_LVL >": "< REP 1 AUDIO_LVL 42 >",
         "< GET 1 RF_LVL >": "< REP 1 RF_LVL 88 >",
+        "< GET 1 BATT_BARS >": "< REP 1 BATT_BARS 4 >",
         "< GET 1 FREQUENCY >": "< REP 1 FREQUENCY 512250 >",
         "< GET 1 GROUP_CHAN >": "< REP 1 GROUP_CHAN G:12 >",
         "< GET 1 CHAN_NAME >": "< REP 1 CHAN_NAME {Vocal} >",
@@ -256,6 +257,7 @@ async def test_get_channel_status_collects_all_params_and_converts_khz() -> None
         "channel": 1,
         "audio_lvl": 42,
         "rf_lvl": 88,
+        "battery_bars": 4,
         "frequency_mhz": 512.25,
         "group_channel": "G:12",
         "chan_name": "Vocal",

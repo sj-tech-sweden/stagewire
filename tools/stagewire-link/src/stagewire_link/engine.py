@@ -105,7 +105,9 @@ HEARTBEAT_SECONDS = 30
 # messages, the capabilities.shure flag and per-channel CHAN_NAME modes over TCP 2202.
 # 14: showday display screens (issue #199) — ontime.playback: the running event and its timer, so
 # a screen can count down the current block.
-LINK_PROTOCOL = 14
+# 15: transmitter battery bars per Shure channel (`battery_bars` in shure.status), for the screens'
+# wireless health widget.
+LINK_PROTOCOL = 15
 
 # How often ontime.playback is re-sent when nothing changed, so a Stagewire that reconnected (or
 # a screen that just paired) is never more than this far behind the timer.

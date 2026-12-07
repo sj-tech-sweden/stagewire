@@ -303,6 +303,7 @@ class ShureReceiverClient:
             "channel": channel,
             "audio_lvl": None,
             "rf_lvl": None,
+            "battery_bars": None,
             "frequency_mhz": None,
             "group_channel": "",
             "chan_name": "",
@@ -312,6 +313,9 @@ class ShureReceiverClient:
         plan = (
             ("AUDIO_LVL", "audio_lvl", _int_or_none),
             ("RF_LVL", "rf_lvl", _int_or_none),
+            # Transmitter battery bars as the receiver reports them (0-5). From Shure's command
+            # reference (< GET n BATT_BARS > -> < REP n BATT_BARS yyy >); not yet checked on hardware.
+            ("BATT_BARS", "battery_bars", _int_or_none),
             ("FREQUENCY", "frequency_mhz", _frequency_mhz),
             ("GROUP_CHAN", "group_channel", str),
             ("CHAN_NAME", "chan_name", str),

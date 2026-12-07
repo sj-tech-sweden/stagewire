@@ -96,6 +96,9 @@
           <span class="display-board-number">{{ ch.channel }}</span>
           <span class="display-board-performer">{{ ch.name || '—' }}</span>
           <span class="display-rf">
+            {{ t('display.live.battery') }} {{ ch.battery_bars ?? '—' }}/5
+          </span>
+          <span class="display-rf">
             {{ t('display.live.rf') }} {{ ch.rf_lvl ?? '—' }}
           </span>
           <span class="display-rf">

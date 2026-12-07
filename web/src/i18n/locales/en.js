@@ -3380,6 +3380,7 @@ export default {
     reachable: "Online",
     unreachable: "Offline",
     rf: "RF",
+    battery: "Battery",
     audio: "Audio",
     noReceivers: "No wireless receivers planned yet.",
   },
