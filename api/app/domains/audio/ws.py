@@ -127,6 +127,11 @@ async def deliver_cross_worker(envelope: dict) -> None:
         from app.domains.sync.ws import deliver_cross_worker as deliver_sync
 
         await deliver_sync(envelope)
+    elif scope == "display":
+        # Imported lazily for the same reason as the sync scope: display.ws imports this module.
+        from app.domains.display.ws import deliver_cross_worker as deliver_display
+
+        await deliver_display(str(scope_id), message)
 
 
 async def start_realtime_bus() -> None:

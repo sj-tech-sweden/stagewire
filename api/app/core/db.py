@@ -34,6 +34,7 @@ async def init_db() -> None:
     import app.domains.audio.models  # noqa: F401  (register models on metadata)
     import app.domains.auth.models  # noqa: F401
     import app.domains.connectors.models  # noqa: F401
+    import app.domains.display.models  # noqa: F401  (display screens and presets)
     import app.domains.graph.models  # noqa: F401
     import app.domains.history.models  # noqa: F401
     import app.domains.lighting.models  # noqa: F401
