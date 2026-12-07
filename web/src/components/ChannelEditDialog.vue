@@ -259,19 +259,45 @@
               />
             </div>
 
-            <q-input
-              v-model="shure.receiver_channel"
+            <!-- Receiver slot picker (issue #198): a row of buttons, one per receiver channel.
+                 Each shows who already occupies it; a new binding defaults to the next empty
+                 slot. Slots taken by another channel are disabled. -->
+            <div
+              v-if="shure.receiver_id"
               class="q-mt-sm"
-              type="number"
-              :min="1"
-              :max="maxReceiverChannel || undefined"
-              :label="t('shure.receiverChannel')"
-              :hint="maxReceiverChannel ? t('shure.receiverChannelHint', { max: maxReceiverChannel }) : ''"
-              :disable="!shure.receiver_id"
-              dense
-              outlined
-              data-testid="shure-receiver-channel"
-            />
+              data-testid="shure-receiver-slots"
+            >
+              <div class="text-caption text-grey-7 q-mb-xs">
+                {{ t('shure.receiverChannel') }}
+              </div>
+              <div class="row q-gutter-xs wrap">
+                <q-btn
+                  v-for="slot in slotOptions"
+                  :key="slot.n"
+                  dense
+                  no-caps
+                  :color="shure.receiver_channel === slot.n ? 'primary' : 'grey-3'"
+                  :text-color="shure.receiver_channel === slot.n ? 'white' : 'dark'"
+                  :disable="slot.taken && shure.receiver_channel !== slot.n"
+                  :data-testid="`shure-receiver-channel-${slot.n}`"
+                  @click="shure.receiver_channel = slot.n"
+                >
+                  <div class="column items-start q-px-xs">
+                    <span>{{ slot.n }}</span>
+                    <span
+                      v-if="slot.label"
+                      class="text-caption"
+                    >{{ slot.label }}</span>
+                  </div>
+                </q-btn>
+              </div>
+              <div
+                v-if="!slotOptions.length"
+                class="text-caption text-grey-7"
+              >
+                {{ t('shure.noSlots') }}
+              </div>
+            </div>
 
             <q-select
               v-model="shure.name_mode"
@@ -653,6 +679,9 @@ const shureEnabled = computed(() => !!props.jobId && !!props.listId);
 const shureLoading = ref(false);
 const shureSaving = ref(false);
 const receivers = ref([]);
+// Job-wide slot occupancy + this list's bound channels, for the slot button row.
+const boundChannels = ref([]);
+const receiverSlots = ref([]);
 const shure = ref(emptyShure());
 const shureBaseline = ref(emptyShure());
 // The last real receiver id, restored when the "New receiver…" action row is picked.
@@ -782,7 +811,38 @@ const nameModeOptions = computed(() => [
 const selectedReceiver = computed(
   () => receivers.value.find((r) => r.device_id === shure.value.receiver_id) || null,
 );
-const maxReceiverChannel = computed(() => Number(selectedReceiver.value?.channel_count) || 0);
+// One button per receiver slot. receiver_slots is job-wide (all lists); boundChannels is the
+// list-scoped fallback for older APIs. A slot occupied by THIS channel is not "taken" for it.
+function slotsFor(receiverId) {
+  const count = Number(
+    (receivers.value.find((r) => r.device_id === receiverId) || {}).channel_count,
+  ) || 0;
+  const occupied = new Map();
+  const add = (row) => {
+    const id = String(row.receiver_id || '');
+    const slot = Number(row.channel) || 0;
+    if (id === receiverId && slot > 0 && !occupied.has(slot)) occupied.set(slot, row);
+  };
+  receiverSlots.value.forEach(add);
+  boundChannels.value.forEach(add);
+  return Array.from({ length: count }, (_, i) => {
+    const n = i + 1;
+    const hit = occupied.get(n);
+    const mine = hit && String(hit.channel_id) === String(props.channel?.id);
+    return {
+      n,
+      taken: !!hit && !mine,
+      label: hit
+        ? String(hit.source_label || (hit.channel_number ? `Ch ${hit.channel_number}` : n))
+        : '',
+    };
+  });
+}
+const slotOptions = computed(() => slotsFor(shure.value.receiver_id));
+function firstFreeSlot(receiverId) {
+  const slot = slotsFor(receiverId).find((s) => !s.taken);
+  return slot ? slot.n : 0;
+}
 // Only a changed binding is sent, so an unrelated save never re-runs the backend backfill /
 // shure.assignment push. Comparing against the baseline also avoids disconnecting a receiver when
 // the optional routing lookup failed and the fields fell back to their defaults.
@@ -796,6 +856,8 @@ const shureDirty = computed(
 
 async function loadShureRouting() {
   receivers.value = [];
+  boundChannels.value = [];
+  receiverSlots.value = [];
   shure.value = emptyShure();
   shureBaseline.value = emptyShure();
   lastReceiverId.value = '';
@@ -806,6 +868,16 @@ async function loadShureRouting() {
       `/jobs/${props.jobId}/graph/lists/${props.listId}/shure-routing`,
     );
     receivers.value = data.receivers || [];
+    const normalise = (row, channelKey) => ({
+      channel_id: String(row.channel_id),
+      receiver_id: String(row.receiver_id || ''),
+      channel: Number(row[channelKey]) || 0,
+      source_label: String(row.source_label || ''),
+      channel_number: Number(row.channel_number) || 0,
+      static_label: String(row.static_label || ''),
+    });
+    boundChannels.value = (data.channels || []).map((c) => normalise(c, 'receiver_channel'));
+    receiverSlots.value = (data.receiver_slots || []).map((s) => normalise(s, 'channel'));
     // channel_id is the graph device id; channel_number is a fallback for imported/legacy rows.
     const ch = props.channel;
     const row = (data.channels || []).find(
@@ -817,6 +889,11 @@ async function loadShureRouting() {
       name_mode: row?.name_mode || 'disabled',
       static_label: row?.static_label || '',
     };
+    // An unbound wireless channel defaults to the first free slot of a receiver, so the
+    // operator never has to work out which channels are still available.
+    if (initial.receiver_id && !initial.receiver_channel) {
+      initial.receiver_channel = firstFreeSlot(initial.receiver_id);
+    }
     shure.value = { ...initial };
     shureBaseline.value = { ...initial };
     lastReceiverId.value = initial.receiver_id;
@@ -835,6 +912,8 @@ function onReceiverSelect(value) {
     openNewReceiver();
   } else {
     lastReceiverId.value = value || '';
+    // Picking a different receiver resets the slot to the first one still free on it.
+    shure.value.receiver_channel = firstFreeSlot(value || '');
   }
 }
 function openNewReceiver() {
@@ -881,8 +960,8 @@ async function saveNewReceiver() {
     ];
     shure.value.receiver_id = id;
     lastReceiverId.value = id;
-    // A fresh receiver starts on slot 1; a channel must name a 1-based slot to connect.
-    if (!shure.value.receiver_channel) shure.value.receiver_channel = 1;
+    // A fresh receiver starts on its first free (1-based) slot.
+    shure.value.receiver_channel = firstFreeSlot(id);
     newReceiverOpen.value = false;
     $q.notify({ type: 'positive', message: t('shure.receiverAdded') });
   } catch (err) {
@@ -893,8 +972,8 @@ async function saveNewReceiver() {
 }
 
 // A receiver added straight from a LAN discovery result takes the same local path as one
-// added through the form: offer it in the dropdown, select it and pre-fill slot 1. The backend
-// already published graph.device.upsert, so other open workspaces are live (§11).
+// added through the form: offer it in the dropdown, select it and pre-fill the first free
+// slot. The backend already published graph.device.upsert, so other workspaces are live (§11).
 function onDiscoveredReceiverAdded(receiver) {
   receivers.value = [
     ...receivers.value.filter((r) => r.device_id !== receiver.device_id),
@@ -902,7 +981,7 @@ function onDiscoveredReceiverAdded(receiver) {
   ];
   shure.value.receiver_id = receiver.device_id;
   lastReceiverId.value = receiver.device_id;
-  if (!shure.value.receiver_channel) shure.value.receiver_channel = 1;
+  shure.value.receiver_channel = firstFreeSlot(receiver.device_id);
   newReceiverOpen.value = false;
   $q.notify({ type: 'positive', message: t('shure.receiverAdded') });
 }

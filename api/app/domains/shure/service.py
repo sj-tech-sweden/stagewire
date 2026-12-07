@@ -174,11 +174,35 @@ def resolve_routing(
 ) -> schemas.ShureRoutingRead:
     """Pure resolver: project one channel list's Shure receivers and resolved wireless paths."""
     receivers = [receiver_view(d) for d in devices if d.kind == schemas.SHURE_KIND]
+    # Job-wide slot occupancy: receivers are shared across every list in the job, so the
+    # "next empty slot" picker must see channels bound from other lists too.
+    slots: list[schemas.ShureReceiverSlot] = []
+    for device in devices:
+        if device.kind != "channel":
+            continue
+        attrs = device.attributes or {}
+        if attrs.get("input_type") != "wireless":
+            continue
+        receiver_id = str(attrs.get("receiver_id") or "")
+        slot = int(attrs.get("receiver_channel") or 0)
+        if not receiver_id or slot <= 0:
+            continue
+        slots.append(
+            schemas.ShureReceiverSlot(
+                receiver_id=receiver_id,
+                channel=slot,
+                channel_id=str(device.id),
+                channel_number=int(attrs.get("channel_number") or 0),
+                source_label=str(attrs.get("source_label") or device.name or ""),
+                static_label=str(attrs.get("shure_static_label") or ""),
+            )
+        )
     return schemas.ShureRoutingRead(
         job_id=job_id,
         list_id=list_id,
         receivers=receivers,
         channels=_channel_mappings(devices, edges, list_id=list_id),
+        receiver_slots=slots,
     )
 
 

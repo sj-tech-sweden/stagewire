@@ -158,6 +158,32 @@ async def test_connect_derives_a_graph_resolved_edge(auth_headers: dict) -> None
 
 
 @pytest.mark.asyncio
+async def test_routing_reports_job_wide_receiver_slot_occupancy(auth_headers: dict) -> None:
+    """The slot picker needs to see every channel bound to a receiver in the job, not just
+    the ones in the list it is currently reading (issue #198, phase 7)."""
+    async with await _client(auth_headers) as client:
+        job_id, list_id, channels = await _seed(client)
+        receiver = await _add_receiver(client, job_id, list_id)
+        await client.post(
+            f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/shure/connect",
+            json={
+                "channel_id": channels[0]["id"],
+                "receiver_id": receiver["id"],
+                "receiver_channel": 1,
+                "static_label": "HH 1",
+            },
+        )
+        routing = (
+            await client.get(f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/shure-routing")
+        ).json()
+        slots = [s for s in routing["receiver_slots"] if s["receiver_id"] == receiver["id"]]
+        assert len(slots) == 1
+        assert slots[0]["channel"] == 1
+        assert slots[0]["channel_id"] == channels[0]["id"]
+        assert slots[0]["static_label"] == "HH 1"
+
+
+@pytest.mark.asyncio
 async def test_connect_inserts_the_receiver_between_the_transmitter_and_the_wired_flow(
     auth_headers: dict,
 ) -> None:

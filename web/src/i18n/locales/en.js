@@ -3268,6 +3268,7 @@ export default {
     receiver: "Receiver",
     receiverChannel: "Receiver channel",
     receiverChannelHint: "Slot 1–{max} on this receiver",
+    noSlots: "This receiver has no channels configured.",
     nameMode: "CHAN_NAME mode",
     nameModeDisabled: "Off",
     nameModeStatic: "Static patch label",

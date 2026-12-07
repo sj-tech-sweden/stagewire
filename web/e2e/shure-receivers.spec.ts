@@ -145,9 +145,7 @@ test('binds a Shure receiver and sets a static CHAN_NAME on a phone viewport', a
   await receiverSelect.click();
   await page.getByRole('option', { name: /Shure Rack A/ }).click();
 
-  const channelInput = page.getByTestId('shure-receiver-channel');
-  await channelInput.scrollIntoViewIfNeeded();
-  await channelInput.fill('1');
+  await page.getByTestId('shure-receiver-channel-1').click();
 
   const modeSelect = page.getByTestId('shure-name-mode');
   await modeSelect.scrollIntoViewIfNeeded();
@@ -217,7 +215,7 @@ test('a receiver can be added from the channel dialog and bound to the channel',
 
   // The new receiver is selected locally (and slot 1 pre-filled); fill() waits until the slot
   // input is enabled, i.e. until a receiver id is chosen.
-  await page.getByTestId('shure-receiver-channel').fill('1');
+  await page.getByTestId('shure-receiver-channel-1').click();
   await page.getByTestId('shure-name-mode').click();
   await page.getByRole('option').nth(1).click();
   await page.getByTestId('shure-static-label').fill('BP 2');
@@ -406,6 +404,50 @@ test('a wireless receiver can be created from the Device Editor as a valid Shure
   expect(rx.attributes.shure.ip).toBe('192.168.20.50');
   expect(rx.ports.map((p) => p.id)).toContain('out4');
   expect(rx.ports.map((p) => p.id)).toContain('rf4');
+});
+
+// Phase 7 (issue #198): the slot button row shows which channels already occupy each
+// receiver slot and defaults a new binding to the next free one.
+test('receiver slot buttons show occupancy and default to the next free slot', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId, channelId } = await seed(request, headers);
+  const receiver = await addReceiver(request, headers, jobId, listId, 'Rack A');
+  const ch2 = await post(
+    request,
+    headers,
+    `/jobs/${jobId}/graph/lists/${listId}/channels`,
+    { channel_number: 2, source_label: 'Vox 2', input_type: 'wireless' },
+  );
+  // Slot 1 is already taken by the first channel.
+  await post(request, headers, `/jobs/${jobId}/graph/lists/${listId}/shure/connect`, {
+    channel_id: channelId,
+    receiver_id: receiver.id,
+    receiver_channel: 1,
+    static_label: 'HH 1',
+  });
+
+  await page.goto(`/jobs/${jobId}/workspace?view=lists`);
+  await page.getByTestId('channel-edit-open').nth(1).click();
+  await expect(page.getByTestId('shure-receiver-slots')).toBeHidden();
+  await page.getByTestId('shure-receiver').click();
+  await page.getByRole('option', { name: /Rack A/ }).click();
+  await expect(page.getByTestId('shure-receiver-slots')).toBeVisible();
+  await expect(page.getByTestId('shure-receiver-channel-1')).toBeDisabled();
+  await expect(page.getByTestId('shure-receiver-channel-1')).toContainText('Vox 1');
+  await expect(page.getByTestId('shure-receiver-channel-2')).toBeEnabled();
+  await page.getByTestId('channel-edit-save').click();
+
+  await expect
+    .poll(async () => {
+      const routing = await getRouting(request, headers, jobId, listId);
+      return routing.channels.find((c) => c.channel_id === ch2.id)?.receiver_channel;
+    })
+    .toBe(2);
 });
 
 // Phase 2 (issue #198): built-in + operator-added model/RF-band presets prefill the Add

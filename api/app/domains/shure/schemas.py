@@ -117,11 +117,28 @@ class ShureChannelMapping(BaseModel):
     resolved: bool = False
 
 
+class ShureReceiverSlot(BaseModel):
+    """Who occupies one RF slot of a receiver, across ALL channel lists in the job.
+
+    Receivers are job-scoped, so a slot bound by a channel in another list still counts as
+    taken. Kept separate from ``channels[]`` (which is list-scoped) so the routing response's
+    existing shape and every consumer of it are unchanged.
+    """
+
+    receiver_id: str
+    channel: int
+    channel_id: str
+    channel_number: int = 0
+    source_label: str = ""
+    static_label: str = ""
+
+
 class ShureRoutingRead(BaseModel):
     job_id: UUID
     list_id: UUID
     receivers: list[ShureReceiverRead] = Field(default_factory=list)
     channels: list[ShureChannelMapping] = Field(default_factory=list)
+    receiver_slots: list[ShureReceiverSlot] = Field(default_factory=list)
 
 
 class ShureConnectBody(BaseModel):

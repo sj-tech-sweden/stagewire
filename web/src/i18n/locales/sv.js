@@ -3272,6 +3272,7 @@ export default {
     receiver: "Mottagare",
     receiverChannel: "Mottagarkanal",
     receiverChannelHint: "Plats 1–{max} på mottagaren",
+    noSlots: "Denna mottagare har inga kanaler konfigurerade.",
     nameMode: "CHAN_NAME-läge",
     nameModeDisabled: "Av",
     nameModeStatic: "Statisk patch-etikett",
