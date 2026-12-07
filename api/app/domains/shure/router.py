@@ -7,6 +7,7 @@ Endpoints are prefixed ``/api/v1`` by ``main.py``. Every mutation publishes the 
 
 import logging
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
@@ -291,3 +292,35 @@ async def delete_shure_receiver_preset(
     await db.delete(row)
     await db.commit()
     await _publish_preset_event(job_id, "shure.preset.delete", payload)
+
+
+# --- Persisted LAN reading (issue #198, phase 4) ------------------------------------------------
+# `shure.status` is transient over the wire. An operator can snapshot the reading they are
+# looking at into attributes.shure.observed, so it survives a reload / Link disconnect. The
+# manually entered wireless_* planning fields on channels are deliberately NOT touched.
+@router.post("/jobs/{job_id}/graph/devices/{device_id}/shure-observed", response_model=dict)
+async def save_shure_observed(
+    job_id: uuid.UUID,
+    device_id: uuid.UUID,
+    payload: schemas.ShureObservedSnapshot,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await _require_job(db, job_id)
+    device = await db.get(GraphDevice, device_id)
+    if device is None or device.job_id != job_id or device.kind != schemas.SHURE_KIND:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Shure receiver not found")
+
+    # Merge into the existing `shure` bag rather than replacing it: a shallow attributes
+    # PATCH would clobber model / ip / port / rf_band / channel_count.
+    attrs = dict(device.attributes or {})
+    shure = dict(attrs.get("shure") or {})
+    shure["observed"] = {
+        **payload.model_dump(mode="json"),
+        "observed_at": datetime.now(UTC).isoformat(),
+    }
+    attrs["shure"] = shure
+    device.attributes = attrs
+    await db.commit()
+    await db.refresh(device)
+    await publish_job_event(job_id, "graph.device.upsert", service.device_payload(device))
+    return service.device_payload(device)

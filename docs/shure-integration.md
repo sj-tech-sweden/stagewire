@@ -29,8 +29,8 @@ dashboard is built; only lightweight status/discovery events are emitted.
 - `attributes.stockwire_product_id` / `stockwire_product_name`: provenance when the receiver was
   prefilled from a Stockwire product (phase 2). Kept next to the other graph attributes, matching
   the channel/device convention rather than living inside the Shure protocol bag.
-- `attributes.shure.observed`: reserved for the deferred verification layer (not written by the
-  foundation slice — status is transient over the wire).
+- `attributes.shure.observed`: a saved `shure.status` snapshot (phase 4), written only by
+  `POST .../shure-observed`. The live status itself stays transient over the wire.
 
 ### Wireless channel — `kind="channel"`, `attributes.input_type="wireless"`
 New attributes (added to `CHANNEL_ATTRS` / `CHANNEL_DEFAULTS` / `AudioChannelPatchBase`):
@@ -179,20 +179,42 @@ two lists in the same job are served by utilities, both channel 1s resolve to `m
 `live_names` is likewise an informational aggregate over the job's MicPlan rows. Scoping the
 assignment to the served `list_id` is part of the follow-up milestone.
 
+## Receiver status workspace (phase 4)
+
+`shure.status` is published **transiently** to the job room by `sync/ws.py` (no DB write). The
+**Receivers** workspace tab (`?view=receivers`, `ShureReceiversPanel.vue`) is its first consumer:
+a read-only store (`stores/shureStatus.js`) applies the event, and `utils/shureStatus.js` splits
+Link's combined `GROUP_CHAN` ("G:12") into Group `G` / Channel `12` for display. It shows
+model, RF band, firmware, IP, reachability and per-channel frequency, group/channel, RF/audio
+levels, `CHAN_NAME`, Dante and encryption. On phones the dense table becomes stacked cards (§10).
+
+An explicit **Save reading** button calls
+`POST /jobs/{job_id}/graph/devices/{device_id}/shure-observed`, which merges a snapshot into
+`attributes.shure.observed` (with `observed_at`) and publishes `graph.device.upsert`. The
+merge is deliberately deep on the `shure` bag — the generic graph PATCH shallow-merges and
+would clobber `model`/`ip`/`port`/`rf_band`/`channel_count`. The manually entered `wireless_*`
+planning fields on channels are never touched, so WWB-imported frequency/group/channel data
+survives. `ShureReceiverRead.observed` already exposes the snapshot through `/shure-routing`.
+
+This is a **read-only verification view, not a showday dashboard**: no continuous battery /
+diversity / transmitter-health history, and no RF coordination.
+
 ## Deferred (later milestone)
 
 - Shure `AUDIO_LVL`/`SAMPLE` ↔ Mixing Station input signal/mute correlation and
   `shure.path_activity` events + `WorkspaceCanvas` highlight ("minimal canvas highlight").
-- Pre-show device/frequency verification UI and full showday telemetry dashboarding.
+- Full showday telemetry dashboarding (battery, RF diversity, transmitter health history).
 - Automated IR / frequency coordination (Shure Wireless Workbench remains authoritative).
 
 ## Testing
 
-- `api/tests/test_shure.py`: resolver, receiver/connect/name endpoints, `sync/ws.py` dispatch,
-  realtime publish, protocol bump.
+- `api/tests/test_shure.py`: resolver, receiver/connect/name endpoints, presets, discovery,
+  `shure-observed` snapshot, `sync/ws.py` dispatch, realtime publish, protocol bump.
 - `tools/stagewire-link/tests/test_shure.py`: `fit_chan_name`, TCP fake-server round trips,
   plugin name modes / status / discovery.
-- `web/e2e/shure-receivers.spec.ts`: receiver + name-mode editing on a phone viewport.
+- `web/e2e/shure-receivers.spec.ts`: receiver + name-mode editing, presets, Stockwire
+  provenance, LAN discovery, and the live `shure.status` panel with a saved reading.
+- `web/e2e/unit/shureReceiverPresets.spec.ts` / `shureStatus.spec.ts`: preset + status helpers.
 - CI linters: `ruff check` + `ruff format --check` (api), `eslint` (web).
 
 Remember: rebuild and restart Link (`python build.py` in `tools/stagewire-link/`) after the bump —

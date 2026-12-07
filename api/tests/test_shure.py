@@ -593,3 +593,77 @@ async def test_receiver_create_stores_stockwire_provenance(auth_headers: dict) -
         ).json()
         assert routing["receivers"][0]["stockwire_product_id"] == "4711"
         assert routing["receivers"][0]["stockwire_product_name"] == "Shure ULXD4Q G50 rack"
+
+
+async def test_save_shure_observed_snapshot(auth_headers: dict, monkeypatch) -> None:
+    """A saved Link reading lands in attributes.shure.observed without clobbering the config."""
+    captured: list[tuple[str, str, dict]] = []
+
+    async def capture(job_id, event_type, payload):
+        captured.append((str(job_id), event_type, payload))
+
+    monkeypatch.setattr("app.domains.shure.router.publish_job_event", capture)
+    async with await _client(auth_headers) as client:
+        job_id, list_id, _ = await _seed(client)
+        created = await client.post(
+            f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/shure/receivers",
+            json={"name": "Rack A", "model": "ULXD4Q", "rf_band": "G50"},
+        )
+        device_id = created.json()["id"]
+        res = await client.post(
+            f"{BASE}/jobs/{job_id}/graph/devices/{device_id}/shure-observed",
+            json={
+                "device_id": device_id,
+                "ip": "192.168.1.50",
+                "reachable": True,
+                "model": "ULXD4Q",
+                "rf_band": "G50",
+                "firmware": "1.2.3",
+                # The web app splits Link's combined GROUP_CHAN before sending.
+                "channels": [
+                    {
+                        "channel": 1,
+                        "frequency_mhz": 614.125,
+                        "group_channel": "G:12",
+                        "group": "G",
+                        "channel_number": "12",
+                        "audio_lvl": 42,
+                        "rf_lvl": 90,
+                        "chan_name": "VOX 1",
+                        "encryption": False,
+                        "dante": True,
+                    }
+                ],
+            },
+        )
+        assert res.status_code == 200
+        shure = res.json()["attributes"]["shure"]
+        assert shure["model"] == "ULXD4Q"  # shallow PATCH would have clobbered this
+        observed = shure["observed"]
+        assert observed["reachable"] is True
+        assert observed["firmware"] == "1.2.3"
+        assert observed["channels"][0]["group"] == "G"
+        assert observed["channels"][0]["channel_number"] == "12"
+        assert observed["observed_at"]
+
+        routing = (
+            await client.get(f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/shure-routing")
+        ).json()
+        assert routing["receivers"][0]["observed"]["firmware"] == "1.2.3"
+
+        # A mutation must publish a realtime event (§11).
+        assert captured[-1][1] == "graph.device.upsert"
+        assert captured[-1][2]["attributes"]["shure"]["observed"]["firmware"] == "1.2.3"
+
+        # A non-receiver device is rejected rather than silently annotated.
+        other = (
+            await client.post(
+                f"{BASE}/jobs/{job_id}/graph/devices/batch",
+                json=[{"domain": "audio", "kind": "mixer", "name": "Console"}],
+            )
+        ).json()[0]
+        bad = await client.post(
+            f"{BASE}/jobs/{job_id}/graph/devices/{other['id']}/shure-observed",
+            json={"reachable": True},
+        )
+        assert bad.status_code == 404

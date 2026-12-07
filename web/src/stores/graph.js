@@ -529,7 +529,7 @@ export const useGraphStore = defineStore('graph', {
       return data;
     },
     setMode(mode) {
-      this.mode = ['list', 'lists', 'devices', 'lights', 'video', 'power'].includes(mode) ? mode : 'canvas';
+      this.mode = ['list', 'lists', 'receivers', 'devices', 'lights', 'video', 'power'].includes(mode) ? mode : 'canvas';
     },
   },
 });

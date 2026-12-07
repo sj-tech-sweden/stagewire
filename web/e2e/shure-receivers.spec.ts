@@ -40,6 +40,10 @@ type Routing = {
   }>;
 };
 
+// Holds a Playwright-intercepted job socket so a test can inject a server->page frame
+// (the freeshow-bridge.spec.ts pattern). Structural type only.
+type InjectableSocket = { send: (message: string) => void } | null;
+
 async function getRouting(
   request: APIRequestContext,
   headers: Record<string, string>,
@@ -446,4 +450,93 @@ test('typing a new model in the preset select opens the new-preset form', async 
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('shure-preset-dialog')).toBeVisible();
   await expect(page.getByTestId('shure-preset-model')).toHaveValue('TypedRX');
+});
+
+// Phase 4 (issue #198): the read-only Receivers panel is fed by Link's transient
+// shure.status job-room event. There is no polling fallback, so inject the frame on the
+// page's own job socket (freeshow-bridge.spec.ts pattern) and verify GROUP_CHAN splitting
+// plus the explicit snapshot into attributes.shure.observed.
+test('the Receivers panel shows live Link telemetry and can save a reading', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId } = await seed(request, headers);
+  const receiver = await addReceiver(request, headers, jobId, listId, 'Shure Rack A');
+
+  let jobSocket: InjectableSocket = null;
+  await page.routeWebSocket(/\/ws\/jobs\//, (ws) => {
+    jobSocket = ws;
+    ws.connectToServer();
+  });
+  await page.goto(`/jobs/${jobId}/workspace?view=receivers`);
+  await expect(page.getByTestId('shure-receivers-panel')).toBeVisible();
+  await expect(page.getByTestId('shure-receivers-waiting')).toBeVisible();
+
+  const payload = {
+    job_id: jobId,
+    utility_id: '00000000-0000-0000-0000-000000000000',
+    receivers: [
+      {
+        device_id: receiver.id,
+        ip: '192.168.10.50',
+        reachable: true,
+        model: 'ULXD4Q',
+        rf_band: 'G50',
+        firmware: '1.2.3',
+        channels: [
+          {
+            channel: 1,
+            frequency_mhz: 614.125,
+            group_channel: 'G:12',
+            audio_lvl: 42,
+            rf_lvl: 90,
+            chan_name: 'VOX 1',
+            encryption: '',
+            dante: 'ON',
+          },
+        ],
+        error: '',
+      },
+    ],
+    names: [],
+    error: '',
+  };
+  await expect.poll(() => Boolean(jobSocket)).toBe(true);
+  jobSocket!.send(JSON.stringify({ type: 'shure.status', payload }));
+
+  const row = page.getByTestId(`shure-channel-${receiver.id}-1`);
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('614.125 MHz');
+  await expect(row).toContainText('G'); // GROUP_CHAN "G:12" split into Group G
+  await expect(row).toContainText('12'); // and RF channel 12
+  await expect(page.getByTestId(`shure-receiver-live-${receiver.id}`)).toContainText('Reachable');
+
+  await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes('/shure-observed') && r.request().method() === 'POST',
+    ),
+    page.getByTestId(`shure-receiver-save-${receiver.id}`).click(),
+  ]);
+  await expect(page.getByTestId(`shure-receiver-observed-${receiver.id}`)).toBeVisible();
+
+  type Observed = {
+    observed_at: string;
+    firmware: string;
+    channels: Array<{ group: string; channel_number: string; frequency_mhz: number }>;
+  };
+  const routing = await getRouting(request, headers, jobId, listId);
+  const observed = (routing.receivers[0] as unknown as { observed: Observed }).observed;
+  expect(observed.observed_at).toBeTruthy();
+  expect(observed.firmware).toBe('1.2.3');
+  expect(observed.channels[0].group).toBe('G');
+  expect(observed.channels[0].channel_number).toBe('12');
+  expect(observed.channels[0].frequency_mhz).toBe(614.125);
+
+  // On phones the dense table becomes stacked cards (§10) but the reading stays reachable.
+  await page.setViewportSize({ width: 375, height: 800 });
+  await expect(page.getByTestId(`shure-channel-${receiver.id}-1`)).toBeVisible();
+  await expect(page.getByTestId(`shure-channel-${receiver.id}-1`)).toContainText('614.125 MHz');
 });

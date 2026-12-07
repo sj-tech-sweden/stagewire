@@ -945,6 +945,10 @@
             v-else-if="graph.mode === 'lists'"
             :job-id="jobId"
           />
+          <ShureReceiversPanel
+            v-else-if="graph.mode === 'receivers'"
+            :job-id="jobId"
+          />
           <DeviceEditor
             v-else-if="graph.mode === 'devices'"
             :job-id="jobId"
@@ -1317,7 +1321,9 @@ import { useMicPlanStore } from '@/stores/micplan';
 import { useHistoryStore } from '@/stores/history';
 import { useFreeshowStore } from '@/stores/freeshow';
 import { useShureReceiverPresetsStore } from '@/stores/shureReceiverPresets';
+import { useShureStatusStore } from '@/stores/shureStatus';
 import { useJobSocket } from '@/composables/useJobSocket';
+import ShureReceiversPanel from '@/components/ShureReceiversPanel.vue';
 import HistoryControls from '@/components/HistoryControls.vue';
 import {
   PRODUCT_MIME,
@@ -1376,6 +1382,7 @@ const importing = ref(false);
 const modeTabs = computed(() => [
   { label: t('workspace.modeCanvas'), value: 'canvas', icon: 'map' },
   { label: t('workspace.modeLists'), value: 'lists', icon: 'queue_music' },
+  { label: t('workspace.modeReceivers'), value: 'receivers', icon: 'settings_input_antenna' },
   { label: t('workspace.modeLights'), value: 'lights', icon: 'lightbulb' },
   { label: t('workspace.modeVideo'), value: 'video', icon: 'videocam' },
   { label: t('workspace.modePower'), value: 'power', icon: 'bolt' },
@@ -1643,6 +1650,10 @@ const socket = useJobSocket(jobId, (event) => {
     // Realtime only (issue #195): Link's readiness report has no persisted/REST form. Applying it
     // straight to the store is the whole sync path — never schedule a graph refetch for it.
     freeshowStore.apply(event);
+  } else if (event.type === 'shure.status') {
+    // Transient receiver telemetry from Link (issue #198, phase 4). Realtime only: there is
+    // no persisted REST form, so applying it to the store is the whole sync path.
+    useShureStatusStore().apply(event, jobId);
   } else if (event.type === 'shure.preset.upsert' || event.type === 'shure.preset.delete') {
     // A co-editor added/removed a global receiver preset. The catalog is global but the room is
     // job-scoped (§11): keeping this job's Add-receiver picker live is the exact acceptance case;

@@ -62,6 +62,26 @@ class ShureReceiverPresetRead(BaseModel):
     encryption: bool
 
 
+class ShureObservedSnapshot(BaseModel):
+    """Snapshot of ONE Link ``shure.status`` receiver row, saved to ``attributes.shure.observed``.
+
+    ``extra="allow`` keeps any telemetry a newer Link adds. ``channels`` stays a list of free
+    dicts because Link reports them as such (and the web app has already split the combined
+    ``group_channel`` string into ``group`` / ``channel_number`` before sending).
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    device_id: str = ""
+    ip: str = ""
+    reachable: bool = False
+    model: str = ""
+    rf_band: str = ""
+    firmware: str = ""
+    error: str = ""
+    channels: list[dict] = Field(default_factory=list)
+
+
 class ShureReceiverRead(BaseModel):
     device_id: UUID
     name: str
