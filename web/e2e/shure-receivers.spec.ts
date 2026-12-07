@@ -622,11 +622,75 @@ test('a bound receiver shows in the signal flow diagram and the chain editor', a
 
   await page.getByTestId('show-flow').first().click();
   await expect(page.getByTestId('chain-flow')).toContainText('Shure Rack A');
+  // A short chain keeps the compact 900px floor; the dialog only grows when the diagram is wider.
+  const compactWidth = await page.locator('.flow-card').evaluate((el) => el.offsetWidth);
+  expect(compactWidth).toBeLessThanOrEqual(900);
   await page.keyboard.press('Escape');
 
   await page.getByTestId('edit-chain').first().click();
   await expect(page.getByTestId('chain-direct')).toContainText('(TX)');
   await expect(page.getByTestId('chain-direct')).toContainText('Shure Rack A');
+});
+
+// Regression: the flow dialog was pinned to 900px, so a multi-hop chain scrolled horizontally
+// even though the diagram would fit if the popup used more of the screen. The card should grow
+// with its content up to the viewport instead of forcing an inner scrollbar.
+test('a wide signal flow grows with the viewport instead of scrolling in a 900px card', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, channelId } = await seed(request, headers);
+
+  // Four patch hops plus the channel endpoint need 5 * 240px + margins, well over 900px.
+  const names = ['Stagebox A', 'Snake B', 'Splitter C', 'Preamp D'];
+  const deviceIds: string[] = [];
+  for (const name of names) {
+    const device = await post(request, headers, `/jobs/${jobId}/devices`, {
+      name,
+      device_type: 'analog_stagebox',
+      ports: [{ direction: 'in', connector: 'xlr3', count: 24 }],
+    });
+    deviceIds.push(device.id as string);
+  }
+  for (let i = 0; i < deviceIds.length; i += 1) {
+    await post(request, headers, `/jobs/${jobId}/channels/${channelId}/patch-points`, {
+      device_id: deviceIds[i],
+      position: i,
+      connector: 'xlr3',
+      patch_label: `In ${i + 1}`,
+    });
+  }
+
+  await page.goto(`/jobs/${jobId}/workspace?view=lists`);
+  await expect(page.getByTestId('channel-table')).toBeVisible();
+  await page.getByTestId('show-flow').first().click();
+  await expect(page.getByTestId('chain-flow')).toContainText('Preamp D');
+
+  // offsetWidth (not boundingBox) because Quasar's scale-in transition transforms the card while
+  // it animates; layout widths are unaffected by that transform.
+  const cardWidth = await page.locator('.flow-card').evaluate((el) => el.offsetWidth);
+  const overflow = await page
+    .locator('.dmx-flow-scroll')
+    .evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(cardWidth).toBeGreaterThan(900);
+  expect(overflow).toBe(0);
+
+  // Phone: the dialog is maximized, so a wide diagram scrolls INSIDE it and the card must not
+  // keep a desktop width or push the page sideways. Reopen on the narrow viewport so the
+  // mobile card list (not the q-table) supplies the show-flow button.
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 375, height: 780 });
+  await page.getByRole('button', { name: /signal flow|signalflöde/i }).first().click();
+  await expect(page.getByTestId('chain-flow')).toContainText('Preamp D');
+  const phoneCardWidth = await page.locator('.flow-card').evaluate((el) => el.offsetWidth);
+  expect(phoneCardWidth).toBeLessThanOrEqual(375);
+  const pageOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(pageOverflow).toBeLessThanOrEqual(0);
 });
 
 // Phase 4 (issue #198): the read-only Receivers panel is fed by Link's transient

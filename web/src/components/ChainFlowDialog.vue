@@ -69,10 +69,14 @@ const { t } = useI18n();
 
 <style scoped>
 .flow-card {
-  width: 900px;
-  max-width: 100vw;
-  /* A wide flow must not push the buttons off screen on a phone: cap the card and let the
-     diagram in the middle scroll, the same pattern as ChainDialog / the console dialogs. */
+  /* Size to the diagram rather than a fixed 900px. A multi-hop chain (patch devices plus the
+     wireless TX -> receiver hops) is wider than 900px, and on a wide screen it fits perfectly if
+     the popup is allowed to use that width; pinning it forced a horizontal scrollbar instead.
+     Grow with the content, keep a sensible floor for short chains, and never exceed the dialog's
+     usable width (Quasar's minimized inner has 24px padding on each side). */
+  width: fit-content;
+  min-width: min(900px, calc(100vw - 48px));
+  max-width: calc(100vw - 48px);
   max-height: calc(100vh - 32px);
 }
 .flow-card--full {
