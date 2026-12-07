@@ -8,15 +8,15 @@ Covers the server half of the contract in docs/freeshow-bridge.md:
     compact ``freeshow.status`` utility-observer event, scoped to the utility's own jobs.
 """
 
-import asyncio
 from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
-from starlette.testclient import TestClient
 
 from app.core import db as db_mod
+from app.domains.audio.ws import job_ws
+from app.domains.audio.ws import manager as job_room_manager
 from app.domains.graph.schemas import Port
 from app.domains.graph.topology import connectors_compatible
 from app.domains.sync.models import SyncAssignment, SyncUtility
@@ -24,12 +24,14 @@ from app.domains.sync.schemas import LATEST_LINK_PROTOCOL
 from app.domains.sync.ws import (
     _freeshow_assignment_payloads,
     _freeshow_bindings,
+    sync_utility_ws,
 )
 from app.domains.sync.ws import (
     manager as utility_manager,
 )
 from app.main import app
-from tests.test_sync import BASE, _receive_until, _seed_token
+from tests.live_socket import LiveSocket
+from tests.test_sync import BASE, _eventually, _seed_token
 
 # asyncio_mode = "auto" (api/pyproject.toml) runs the ``async def`` cases; the TestClient
 # socket cases below stay synchronous, as in tests/test_sync.py.
@@ -244,121 +246,108 @@ async def test_assignment_payloads_cover_only_served_jobs_with_bindings(auth_hea
 # --- Socket round-trip ----------------------------------------------------------------------
 
 
-def _seed_socket_job(headers: dict) -> tuple[str, str]:
+async def _seed_socket_job(headers: dict) -> tuple[str, str]:
     """Create a job + FreeShow device + video assignment for a utility; return (job, utility)."""
-
-    async def seed() -> tuple[str, str, str]:
-        async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test", headers=headers
-        ) as client:
-            job_id = await _job(client)
-            utilities = (await client.get(f"{BASE}/sync/utilities")).json()
-            utility_id = utilities[0]["id"]
-            await client.post(
-                f"{BASE}/jobs/{job_id}/graph/devices",
-                json={
-                    "domain": "video",
-                    "kind": "freeshow_playback",
-                    "name": "Freeshow Machine",
-                    "attributes": {"freeshow": {"output_id": "PGM", "show_name": "Sunday"}},
-                },
-            )
-            pushed = await client.post(
-                f"{BASE}/sync/video/assignments",
-                json={"utility_id": utility_id, "job_id": job_id},
-            )
-            assert pushed.status_code == 200, pushed.text
-            return job_id, utility_id, ""
-
-    return asyncio.run(seed())[:2]
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=headers
+    ) as client:
+        job_id = await _job(client)
+        utilities = (await client.get(f"{BASE}/sync/utilities")).json()
+        utility_id = utilities[0]["id"]
+        await client.post(
+            f"{BASE}/jobs/{job_id}/graph/devices",
+            json={
+                "domain": "video",
+                "kind": "freeshow_playback",
+                "name": "Freeshow Machine",
+                "attributes": {"freeshow": {"output_id": "PGM", "show_name": "Sunday"}},
+            },
+        )
+        pushed = await client.post(
+            f"{BASE}/sync/video/assignments",
+            json={"utility_id": utility_id, "job_id": job_id},
+        )
+        assert pushed.status_code == 200, pushed.text
+        return job_id, utility_id
 
 
-def test_socket_sends_assignment_and_ingests_status():
-    raw, headers = _seed_token()
+async def test_socket_sends_assignment_and_ingests_status():
+    raw, headers = await _seed_token()
     jwt = headers["Authorization"].split(" ", 1)[1]
-    job_id, utility_id = _seed_socket_job(headers)
+    job_id, utility_id = await _seed_socket_job(headers)
 
-    with TestClient(app) as client:
-        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={jwt}") as observer:
-            with client.websocket_connect(f"{BASE}/ws/jobs/{job_id}?token={jwt}") as job_room:
-                with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}") as link:
-                    # Greeting replay: planned endpoints for the assigned job.
-                    assignment = _receive_until(link, "freeshow.assignment")
-                    assert assignment["utility_only"] is True
-                    payload = assignment["payload"]
-                    assert payload["job_id"] == job_id
-                    assert payload["bindings"][0]["output_id"] == "PGM"
-                    assert payload["bindings"][0]["show_name"] == "Sunday"
+    observer = LiveSocket(token=jwt)
+    observer.start(sync_utility_ws)
+    await _eventually(lambda: observer in utility_manager.observers)
+    job_room = LiveSocket(token=jwt)
+    job_room.start(job_ws, job_id)
+    await _eventually(lambda: job_room in job_room_manager.rooms.get(job_id, set()))
+    link = LiveSocket(token=raw)
+    link.start(sync_utility_ws)
 
-                    # A FreeShow-capable hello re-sends the assignment idempotently.
-                    link.send_json(
-                        {
-                            "type": "sync.hello",
-                            "payload": {
-                                "capabilities": {
-                                    "protocol": LATEST_LINK_PROTOCOL,
-                                    "freeshow": True,
-                                }
-                            },
-                        }
-                    )
-                    again = _receive_until(link, "freeshow.assignment")
-                    assert again["payload"]["job_id"] == job_id
+    # Greeting replay: planned endpoints for the assigned job.
+    assignment = await link.wait_for("freeshow.assignment")
+    assert assignment["utility_only"] is True
+    payload = assignment["payload"]
+    assert payload["job_id"] == job_id
+    assert payload["bindings"][0]["output_id"] == "PGM"
+    assert payload["bindings"][0]["show_name"] == "Sunday"
 
-                    # A malformed/partial report must be logged and skipped, not tear down the
-                    # receive loop. Send it first: the valid report below still has to be ingested
-                    # and published, which proves the socket survived. (Kept here rather than in a
-                    # separate TestClient test — an extra single-socket portal teardown races with
-                    # aiosqlite's connection reset on slow CI runners.)
-                    link.send_json({"type": "freeshow.status", "payload": {"reachable": True}})
+    # A FreeShow-capable hello re-sends the assignment idempotently.
+    await link.send(
+        "sync.hello",
+        {"capabilities": {"protocol": LATEST_LINK_PROTOCOL, "freeshow": True}},
+    )
+    again = await link.wait_for("freeshow.assignment")
+    assert again["payload"]["job_id"] == job_id
 
-                    # Link reports health + a missing planned output.
-                    link.send_json(
-                        {
-                            "type": "freeshow.status",
-                            "payload": {
-                                "job_id": job_id,
-                                "reachable": True,
-                                "transport": "http",
-                                "shows": [{"id": "s1", "name": "Sunday"}],
-                                "outputs": [{"id": "PGM", "present": False}],
-                                "variables": 3,
-                                "warnings": [
-                                    {
-                                        "code": "missing_output",
-                                        "message": "PGM not found",
-                                        "device_id": payload["bindings"][0]["device_id"],
-                                    }
-                                ],
-                                "error": "",
-                            },
-                        }
-                    )
-                    readiness = _receive_until(job_room, "freeshow.readiness")
-                    assert readiness["payload"]["utility_id"] == utility_id
-                    assert readiness["payload"]["warnings"][0]["code"] == "missing_output"
-                    assert readiness["payload"]["updated_at"] > 0
+    # A malformed/partial report must be logged and skipped, not tear down the receive loop. Send
+    # it first: the valid report below still has to be ingested and published, which proves the
+    # socket survived.
+    await link.send("freeshow.status", {"reachable": True})
 
-                    badge = None
-                    for _ in range(12):
-                        event = observer.receive_json()
-                        if event["type"] == "freeshow.status":
-                            badge = event["payload"]
-                            break
-                    assert badge is not None, "utilities observer never got freeshow.status"
-                    assert badge["reachable"] is True
-                    assert badge["warning_count"] == 1
-                    # The job-room event must NOT leak to the utilities observer: observers get
-                    # the compact badge, never the full report with shows / planned devices.
-                # socket teardown order: link, job_room, observer
+    # Link reports health + a missing planned output.
+    await link.send(
+        "freeshow.status",
+        {
+            "job_id": job_id,
+            "reachable": True,
+            "transport": "http",
+            "shows": [{"id": "s1", "name": "Sunday"}],
+            "outputs": [{"id": "PGM", "present": False}],
+            "variables": 3,
+            "warnings": [
+                {
+                    "code": "missing_output",
+                    "message": "PGM not found",
+                    "device_id": payload["bindings"][0]["device_id"],
+                }
+            ],
+            "error": "",
+        },
+    )
+    readiness = await job_room.wait_for("freeshow.readiness")
+    assert readiness["payload"]["utility_id"] == utility_id
+    assert readiness["payload"]["warnings"][0]["code"] == "missing_output"
+    assert readiness["payload"]["updated_at"] > 0
+
+    badge = await observer.wait_for("freeshow.status")
+    assert badge["payload"]["reachable"] is True
+    assert badge["payload"]["warning_count"] == 1
+    # The job-room event must NOT leak to the utilities observer: observers get the compact badge,
+    # never the full report with shows / planned devices.
+    assert "freeshow.readiness" not in observer.types()
+
+    await link.finish()
+    await job_room.finish()
+    await observer.finish()
 
 
-def test_socket_ignores_a_status_for_a_job_the_utility_does_not_serve(monkeypatch):
+async def test_socket_ignores_a_status_for_a_job_the_utility_does_not_serve(monkeypatch):
     """One venue's Link must not mark another venue's job ready.
 
     ``publish_job_event`` is patched at the module the receive loop resolves it from, so we can
-    assert exactly which job rooms were written to without a second websocket that would need a
-    non-blocking receive.
+    assert exactly which job rooms were written to.
     """
     from app.domains.sync import ws as sync_ws
 
@@ -369,36 +358,30 @@ def test_socket_ignores_a_status_for_a_job_the_utility_does_not_serve(monkeypatc
 
     monkeypatch.setattr(sync_ws, "publish_job_event", _capture)
 
-    raw, headers = _seed_token()
-    _job_id, _utility_id = _seed_socket_job(headers)
-    other_job = asyncio.run(_job_with_headers(headers))
+    raw, headers = await _seed_token()
+    await _seed_socket_job(headers)
+    other_job = await _job_with_headers(headers)
 
-    with TestClient(app) as client:
-        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}") as link:
-            _receive_until(link, "freeshow.assignment")
-            link.send_json(
-                {
-                    "type": "freeshow.status",
-                    "payload": {
-                        "job_id": other_job,
-                        "reachable": True,
-                        "warnings": [],
-                        "shows": [],
-                        "outputs": [],
-                        "variables": 0,
-                        "error": "",
-                    },
-                }
-            )
-            # A hello after the bad frame proves the receive loop is still alive; its reply also
-            # gives the loop a turn to process the status before the socket closes.
-            link.send_json(
-                {
-                    "type": "sync.hello",
-                    "payload": {"capabilities": {"protocol": LATEST_LINK_PROTOCOL}},
-                }
-            )
-            assert _receive_until(link, "sync.ready")["type"] == "sync.ready"
+    link = LiveSocket(token=raw)
+    link.start(sync_utility_ws)
+    await link.wait_for("freeshow.assignment")
+    await link.send(
+        "freeshow.status",
+        {
+            "job_id": other_job,
+            "reachable": True,
+            "warnings": [],
+            "shows": [],
+            "outputs": [],
+            "variables": 0,
+            "error": "",
+        },
+    )
+    # A hello after the bad frame proves the receive loop is still alive; its reply also gives the
+    # loop a turn to process the status before the socket closes.
+    await link.send("sync.hello", {"capabilities": {"protocol": LATEST_LINK_PROTOCOL}})
+    assert (await link.wait_for("sync.ready"))["type"] == "sync.ready"
+    await link.finish()
     assert published == [], "a Link reported readiness for a job it was never assigned"
 
 

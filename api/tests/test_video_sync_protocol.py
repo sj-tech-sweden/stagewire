@@ -6,15 +6,15 @@ telemetry is read-only until explicitly approved, and the snapshot sent to a
 utility carries keys while every browser-facing copy does not.
 """
 
+import asyncio
 import json
-import time
 from uuid import UUID
 
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
 from app.core import db as db_mod
-from app.domains.sync.ws import SyncUtilityManager
+from app.domains.sync.ws import SyncUtilityManager, sync_utility_ws
 from app.domains.sync.ws import manager as utility_manager
 from app.domains.video import integration
 from app.domains.video.sync_models import VideoSyncAssignment
@@ -238,31 +238,35 @@ def test_secret_stripping_is_recursive() -> None:
     assert integration.decrypt_secret("not-encrypted") == ""
 
 
-def test_utility_ws_processes_video_telemetry(auth_headers: dict) -> None:
+async def test_utility_ws_processes_video_telemetry(auth_headers: dict) -> None:
     """The socket path must validate string ids and create a live proposal.
 
-    This pins the handler end-to-end: a utility reports a change, the backend
-    stages it, and the observer socket receives the prompt without polling.
+    This pins the handler end-to-end: a utility reports a change, the backend stages it, and the
+    observer socket receives the prompt without polling.
     """
-    from starlette.testclient import TestClient
-
     from app.domains.sync.ws import manager as manager
+    from tests.live_socket import LiveSocket
 
-    with TestClient(app) as client:
-        client.headers.update(auth_headers)
-        job = client.post(f"{BASE}/jobs", json={"title": "Video WS"}).json()
-        utility = client.post(f"{BASE}/sync/utilities", json={"name": "WS video"}).json()
-        device = client.post(
-            f"{BASE}/jobs/{job['id']}/graph/devices/batch",
-            json=[{"domain": "video", "kind": "switcher", "name": "ATEM"}],
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as client:
+        job = (await client.post(f"{BASE}/jobs", json={"title": "Video WS"})).json()
+        utility = (await client.post(f"{BASE}/sync/utilities", json={"name": "WS video"})).json()
+        device = (
+            await client.post(
+                f"{BASE}/jobs/{job['id']}/graph/devices/batch",
+                json=[{"domain": "video", "kind": "switcher", "name": "ATEM"}],
+            )
         ).json()[0]
-        client.patch(
+        await client.patch(
             f"{BASE}/jobs/{job['id']}/video/devices/{device['id']}/config",
             json={"role": "switcher", "system_standard": "1080p50"},
         )
-        assignment = client.post(
-            f"{BASE}/sync/video/assignments",
-            json={"utility_id": utility["id"], "job_id": job["id"]},
+        assignment = (
+            await client.post(
+                f"{BASE}/sync/video/assignments",
+                json={"utility_id": utility["id"], "job_id": job["id"]},
+            )
         ).json()
 
         seen: list[dict] = []
@@ -274,37 +278,35 @@ def test_utility_ws_processes_video_telemetry(auth_headers: dict) -> None:
         observer = Observer()
         manager.add_observer(observer)  # type: ignore[arg-type]
         try:
-            with client.websocket_connect(
-                f"/api/v1/ws/sync-utilities?token={utility['token']}"
-            ) as ws:
-                ws.send_json(
-                    {
-                        "type": "video.telemetry",
-                        "payload": {
-                            "assignment_id": assignment["id"],
-                            "revision": 1,
-                            "devices": [
-                                {
-                                    "identifier": "192.168.1.10",
-                                    "device_id": device["id"],
-                                    "config": {"system_standard": "2160p50"},
-                                }
-                            ],
-                        },
-                    }
-                )
-                proposals = []
-                for _ in range(20):
-                    proposals = client.get(
-                        f"{BASE}/sync/video/proposals", params={"job_id": job["id"]}
-                    ).json()
-                    if proposals:
-                        break
-                    time.sleep(0.05)
-                assert len(proposals) == 1
-                assert proposals[0]["kind"] == "config"
-                assert any(msg["type"] == "video.sync.proposal" for msg in seen)
+            socket = LiveSocket(token=utility["token"])
+            socket.start(sync_utility_ws)
+            await socket.send(
+                "video.telemetry",
+                {
+                    "assignment_id": assignment["id"],
+                    "revision": 1,
+                    "devices": [
+                        {
+                            "identifier": "192.168.1.10",
+                            "device_id": device["id"],
+                            "config": {"system_standard": "2160p50"},
+                        }
+                    ],
+                },
+            )
+            proposals = []
+            for _ in range(200):
+                proposals = (
+                    await client.get(f"{BASE}/sync/video/proposals", params={"job_id": job["id"]})
+                ).json()
+                if proposals:
+                    break
+                await asyncio.sleep(0.05)
+            assert len(proposals) == 1
+            assert proposals[0]["kind"] == "config"
+            assert any(msg["type"] == "video.sync.proposal" for msg in seen)
+            await socket.finish()
         finally:
             manager.remove_observer(observer)  # type: ignore[arg-type]
-            client.delete(f"{BASE}/sync/utilities/{utility['id']}")
-            client.delete(f"{BASE}/jobs/{job['id']}")
+            await client.delete(f"{BASE}/sync/utilities/{utility['id']}")
+            await client.delete(f"{BASE}/jobs/{job['id']}")

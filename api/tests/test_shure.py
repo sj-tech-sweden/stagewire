@@ -6,8 +6,6 @@ real, graph-resolved ConnectionEdge from ``receiver.out{n}`` to the mixer strip,
 Shure CHAN_NAME policy must be configurable per channel independently of Mixing Station.
 """
 
-import asyncio
-import json
 import uuid
 
 import pytest
@@ -23,7 +21,9 @@ from app.domains.sync import service as sync_service
 from app.domains.sync.models import SyncAssignment, SyncUtility
 from app.domains.sync.schemas import LATEST_LINK_PROTOCOL, link_is_outdated
 from app.domains.sync.ws import manager as utility_manager
+from app.domains.sync.ws import sync_utility_ws
 from app.main import app
+from tests.live_socket import LiveSocket
 
 BASE = "/api/v1"
 
@@ -490,74 +490,53 @@ async def test_generic_channel_patch_republishes_shure_assignment(
 # --- sync WebSocket -----------------------------------------------------------------------
 
 
-def _seed_utility() -> tuple[str, dict]:
-    async def seed() -> tuple[str, dict]:
-        async with db_mod.SessionLocal() as db:
-            await db.execute(delete(User).where(User.email == "shure@test.local"))
-            await db.commit()
-            user = User(
-                email="shure@test.local",
-                password_hash=hash_password("shurepass"),
-                full_name="Shure User",
-                role="manager",
-                is_active=True,
-                is_admin=False,
-                auth_source="local",
-            )
-            db.add(user)
-            await db.commit()
-            await db.refresh(user)
-            _, raw = await sync_service.create_utility(
-                db, name="FOH laptop", created_by_user_id=user.id
-            )
-            headers = {
-                "Authorization": ("Bearer " + create_access_token(user.id, user.email, user.role))
-            }
-            return raw, headers
-
-    return asyncio.run(seed())
+async def _seed_utility() -> tuple[str, dict]:
+    async with db_mod.SessionLocal() as db:
+        await db.execute(delete(User).where(User.email == "shure@test.local"))
+        await db.commit()
+        user = User(
+            email="shure@test.local",
+            password_hash=hash_password("shurepass"),
+            full_name="Shure User",
+            role="manager",
+            is_active=True,
+            is_admin=False,
+            auth_source="local",
+        )
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+        _, raw = await sync_service.create_utility(
+            db, name="FOH laptop", created_by_user_id=user.id
+        )
+        headers = {
+            "Authorization": ("Bearer " + create_access_token(user.id, user.email, user.role))
+        }
+        return raw, headers
 
 
-def _receive_until(ws, event_type: str) -> dict:
-    for _ in range(20):
-        message = ws.receive_json()
-        if message.get("type") == event_type:
-            return message
-    raise AssertionError(f"never received {event_type}")
+async def test_greeting_replays_shure_assignment_and_status_dispatches(monkeypatch) -> None:
+    raw, headers = await _seed_utility()
 
-
-def test_greeting_replays_shure_assignment_and_status_dispatches(monkeypatch) -> None:
-    from starlette.testclient import TestClient
-
-    raw, headers = _seed_utility()
-
-    async def seed_job() -> str:
-        async with await _client(headers) as client:
-            job_id, list_id, channels = await _seed(client)
-            receiver = await _add_receiver(client, job_id, list_id)
-            await client.post(
-                f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/shure/connect",
-                json={
-                    "channel_id": channels[0]["id"],
-                    "receiver_id": receiver["id"],
-                    "receiver_channel": 1,
-                    "name_mode": "static_patch",
-                    "static_label": "HH 1",
-                },
-            )
-            utility = (await client.get(f"{BASE}/sync/utilities")).json()[0]
-            res = await client.post(
-                f"{BASE}/sync/assignments",
-                json={
-                    "utility_id": utility["id"],
-                    "job_id": job_id,
-                    "list_id": list_id,
-                },
-            )
-            assert res.status_code == 200, res.text
-            return job_id
-
-    job_id = asyncio.run(seed_job())
+    async with await _client(headers) as client:
+        job_id, list_id, channels = await _seed(client)
+        receiver = await _add_receiver(client, job_id, list_id)
+        await client.post(
+            f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/shure/connect",
+            json={
+                "channel_id": channels[0]["id"],
+                "receiver_id": receiver["id"],
+                "receiver_channel": 1,
+                "name_mode": "static_patch",
+                "static_label": "HH 1",
+            },
+        )
+        utility = (await client.get(f"{BASE}/sync/utilities")).json()[0]
+        res = await client.post(
+            f"{BASE}/sync/assignments",
+            json={"utility_id": utility["id"], "job_id": job_id, "list_id": list_id},
+        )
+        assert res.status_code == 200, res.text
 
     job_events: list[tuple] = []
 
@@ -566,68 +545,54 @@ def test_greeting_replays_shure_assignment_and_status_dispatches(monkeypatch) ->
 
     monkeypatch.setattr("app.domains.sync.ws.publish_job_event", capture_job)
 
-    with TestClient(app) as client:
-        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}") as ws:
-            # Greeting replay: the (re)connecting Link re-learns its planned receivers.
-            assignment = _receive_until(ws, "shure.assignment")
-            assert assignment["utility_only"] is True
-            assert assignment["payload"]["job_id"] == job_id
-            assert len(assignment["payload"]["channels"]) == 1
+    socket = LiveSocket(token=raw)
+    socket.start(sync_utility_ws)
+    # Greeting replay: the (re)connecting Link re-learns its planned receivers.
+    assignment = await socket.wait_for("shure.assignment")
+    assert assignment["utility_only"] is True
+    assert assignment["payload"]["job_id"] == job_id
+    assert len(assignment["payload"]["channels"]) == 1
 
-            # sync.hello replays the very same assignment on this socket (no polling).
-            ws.send_text(json.dumps({"type": "sync.hello", "payload": {"platform": "linux"}}))
-            replay = _receive_until(ws, "shure.assignment")
-            assert replay["payload"]["job_id"] == job_id
-            assert replay["payload"]["channels"][0]["name_mode"] == "static_patch"
+    # sync.hello replays the very same assignment on this socket (no polling).
+    await socket.send("sync.hello", {"platform": "linux"})
+    replay = await socket.wait_for("shure.assignment")
+    assert replay["payload"]["job_id"] == job_id
+    assert replay["payload"]["channels"][0]["name_mode"] == "static_patch"
 
-            # A lightweight status report fans out to the job room (no dashboard, no DB write)
-            # and a compact health copy reaches the utility socket/observers. receive_json blocks
-            # until the event arrives, so there is no timing race to sleep around.
-            ws.send_text(
-                json.dumps(
-                    {
-                        "type": "shure.status",
-                        "payload": {
-                            "job_id": job_id,
-                            "receivers": [
-                                {
-                                    "device_id": "dev",
-                                    "ip": "192.168.1.50",
-                                    "reachable": True,
-                                    "model": "ULXD4Q",
-                                    "channels": [],
-                                }
-                            ],
-                        },
-                    }
-                )
-            )
-            health = _receive_until(ws, "shure.status")
-            assert health["payload"]["receiver_count"] == 1
-            assert health["payload"]["reachable"] is True
+    # A lightweight status report fans out to the job room (no dashboard, no DB write) and a
+    # compact health copy reaches the utility socket/observers.
+    await socket.send(
+        "shure.status",
+        {
+            "job_id": job_id,
+            "receivers": [
+                {
+                    "device_id": "dev",
+                    "ip": "192.168.1.50",
+                    "reachable": True,
+                    "model": "ULXD4Q",
+                    "channels": [],
+                }
+            ],
+        },
+    )
+    health = await socket.wait_for("shure.status")
+    assert health["payload"]["receiver_count"] == 1
+    assert health["payload"]["reachable"] is True
 
-            # Discovery results are dispatched as their own utility-socket event.
-            ws.send_text(
-                json.dumps(
-                    {
-                        "type": "shure.discover.result",
-                        "payload": {
-                            "request_id": "r1",
-                            "kind": "shure",
-                            "devices": [
-                                {
-                                    "identifier": "192.168.1.50",
-                                    "ip": "192.168.1.50",
-                                    "model": "ULXD4Q",
-                                }
-                            ],
-                        },
-                    }
-                )
-            )
-            discovery = _receive_until(ws, "shure.discovery.result")
-            assert discovery["payload"]["request_id"] == "r1"
-            assert discovery["payload"]["devices"][0]["model"] == "ULXD4Q"
+    # Discovery results are dispatched as their own utility-socket event.
+    await socket.send(
+        "shure.discover.result",
+        {
+            "request_id": "r1",
+            "kind": "shure",
+            "devices": [{"identifier": "192.168.1.50", "ip": "192.168.1.50", "model": "ULXD4Q"}],
+        },
+    )
+    discovery = await socket.wait_for("shure.discovery.result")
+    assert discovery["payload"]["request_id"] == "r1"
+    assert discovery["payload"]["devices"][0]["model"] == "ULXD4Q"
+    await socket.finish()
 
     # The full (transient) report, not the compact health copy, is what reaches the job room.
     assert any(evt == "shure.status" for _, evt, _ in job_events)
