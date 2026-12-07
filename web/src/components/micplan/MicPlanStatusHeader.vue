@@ -20,7 +20,7 @@
       text-color="white"
       data-testid="micplan-ontime-status"
     >
-      <span v-if="ontimeActive && plan.live.in_plan">{{ plan.live.title }}</span>
+      <span v-if="ontimeActive && plan?.live?.in_plan">{{ plan.live.title }}</span>
       <span v-else-if="ontimeActive">{{ t('micplan.statusOntimePlaying') }}</span>
       <span v-else>{{ t('micplan.statusOntimeIdle') }}</span>
     </q-chip>
@@ -82,8 +82,11 @@
 
     <!-- Live cue & assignment feed: what Ontime is running and who is on each mic right now. Hidden
          when live names are off so the toggle in the connection panel is the single source of truth. -->
+    <!-- `plan` is a computed that resolves to null until the plan GET lands. Under a slow API the
+         tab panel mounts first, so every dereference here must be null-safe: an unguarded
+         `plan.live` used to throw during render and Vue dropped the whole micplan-panel. -->
     <div
-      v-if="plan.live && plan.config && plan.config.live_names"
+      v-if="plan?.live && plan?.config?.live_names"
       class="row items-center q-gutter-sm q-px-sm q-pb-xs live-strip"
     >
       <div
@@ -103,13 +106,13 @@
         <span v-else>{{ t('micplan.nowIdle') }}</span>
       </div>
       <div
-        v-if="plan.live.mics.length"
+        v-if="plan.live.mics?.length"
         class="row items-center q-gutter-xs"
         data-testid="micplan-live-mics"
       >
         <span class="text-caption text-grey-7">{{ t('micplan.liveMicsNow') }}</span>
         <q-chip
-          v-for="mic in plan.live.mics"
+          v-for="mic in plan.live.mics || []"
           :key="mic.channel_id"
           dense
           color="primary"
@@ -135,12 +138,14 @@ const ctx = inject('micplan');
 const plan = ctx.plan;
 const mode = ctx.mode;
 
+// Same null-safety as the template: the injected `plan` is null while the plan is loading, and
+// a partially built plan can be missing `utilities` / `snapshot` too.
 const linkConnected = computed(() =>
-  plan.value?.utilities.some((u) => u.id === plan.value.utility_id && u.connected),
+  plan.value?.utilities?.some((u) => u.id === plan.value.utility_id && u.connected) ?? false,
 );
 const ontimeActive = computed(() => !!plan.value?.live?.event_id);
-const canFetch = computed(() => plan.value?.utility_id && !ctx.busy.value);
-const canSuggest = computed(() => plan.value?.snapshot.song_count && !ctx.busy.value);
+const canFetch = computed(() => !!(plan.value?.utility_id && !ctx.busy.value));
+const canSuggest = computed(() => !!(plan.value?.snapshot?.song_count && !ctx.busy.value));
 const hasProposal = computed(() => !!plan.value?.proposal);
 </script>
 

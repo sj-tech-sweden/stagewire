@@ -96,7 +96,7 @@ class FakeLink {
     private opts: { capabilities?: object; silent?: boolean } = {
       capabilities: {
         ontime: true,
-        protocol: 11, // keep equal to LATEST_LINK_PROTOCOL, or this Link reads as out of date
+        protocol: 12, // keep equal to LATEST_LINK_PROTOCOL, or this Link reads as out of date
         // what a GLD reports for the parts of a channel a preset can cover
         preset_scopes: [
           { name: 'EQ', bit: 16 },
@@ -418,6 +418,37 @@ async function openMicPlan(page: Page, jobId: string) {
   await page.getByTestId('console-tab-micplan').click();
   await expect(page.getByTestId('micplan-panel')).toBeVisible();
 }
+
+// Regression: the injected `plan` resolves to null until the plan GET lands. MicPlanStatusHeader
+// used to dereference `plan.live` unguarded, so opening the tab before the response arrived threw
+// during render and Vue dropped the whole micplan-panel — an intermittent CI failure that got much
+// worse with several workers because the API was slower. Hold the read so `plan` is definitely null
+// when the tab mounts: the panel must still render.
+test('the Mic plan tab still renders while its plan is loading', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const seeded = await seed(request, headers);
+
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/mic-plan/**', async (route) => {
+    await gate;
+    await route.continue();
+  });
+
+  try {
+    await page.goto(`/jobs/${seeded.jobId}/workspace?view=lists`);
+    await expect(page.getByTestId('console-panel')).toBeVisible();
+    await page.getByTestId('console-tab-micplan').click();
+    // The old failure was "element(s) not found", not a slow transition: the render crashed.
+    await expect(page.getByTestId('micplan-panel')).toBeVisible();
+    await expect(page.getByTestId('micplan-header')).toBeVisible();
+  } finally {
+    release();
+  }
+});
 
 async function chooseUtility(page: Page, name: string) {
   await page.getByTestId('micplan-utility').click();

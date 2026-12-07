@@ -69,6 +69,34 @@ async def push_video_assignment(
             },
         },
     )
+    # A push creates the "this Link serves this job" relationship, so hand it the job's planned
+    # FreeShow endpoints at once (issue #195). Otherwise readiness would not start until the next
+    # connect or sync.refresh. The bindings are pure planning metadata — no secrets — but are kept
+    # utility_only like the video snapshot they accompany.
+    from sqlalchemy import select
+
+    from app.domains.graph.models import GraphDevice
+    from app.domains.sync.ws import _freeshow_bindings
+
+    devices = list(
+        (
+            await db.scalars(
+                select(GraphDevice).where(
+                    GraphDevice.job_id == payload.job_id, GraphDevice.domain == "video"
+                )
+            )
+        ).all()
+    )
+    bindings = _freeshow_bindings(devices)
+    if bindings:
+        await publish_utility_event(
+            payload.utility_id,
+            {
+                "type": "freeshow.assignment",
+                "utility_only": True,
+                "payload": {"job_id": str(payload.job_id), "bindings": bindings},
+            },
+        )
     return _assignment_out(assignment)
 
 

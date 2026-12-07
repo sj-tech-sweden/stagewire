@@ -53,7 +53,10 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     of snapping every parameter at once. The `ontime.presets` payload now carries `fade_enabled`,
 #     `fade_ms` and `fade_sections`; an older Link ignores them and snaps, so the UI only shows the
 #     fade controls from this protocol on.
-LATEST_LINK_PROTOCOL = 11
+# 12: the FreeShow bridge (issue #195): `freeshow.assignment` / `freeshow.status` messages and the
+#     `capabilities.freeshow` flag. An older Link never reports readiness, so the UI shows the
+#     "waiting for Link" state from this protocol on.
+LATEST_LINK_PROTOCOL = 12
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7
@@ -198,3 +201,47 @@ class AssignmentSnapshot(BaseModel):
     fx: list[FxSnapshot]
     # Set by the router at push time; echoed back by the utility in sync.status.
     revision: int
+
+
+class FreeShowBinding(BaseModel):
+    """One planned FreeShow endpoint, sent to Link with the job's assignment."""
+
+    device_id: UUID
+    name: str = ""
+    output_id: str = ""
+    stage_layout: str = ""
+    show_name: str = ""
+
+
+class FreeShowWarning(BaseModel):
+    """A showday readiness problem Link found (offline plugin, missing output/show, ...).
+
+    ``code`` is deliberately a plain str (not a Literal): a newer Link may add a warning kind
+    Stagewire does not know yet, and that must not make the server drop the whole report. The UI
+    renders known codes with friendly copy and falls back to the raw ``message`` for unknown ones.
+    """
+
+    code: str
+    message: str = ""
+    # A str rather than a UUID: the binding's device id is a UUID today, but a future Link may
+    # attach any identifier and a malformed one must not invalidate the whole report.
+    device_id: str | None = None
+
+
+class FreeShowStatusIngest(BaseModel):
+    """Link's FreeShow plugin health + readiness report.
+
+    Deliberately permissive on lists/counts: the payload is display-only and the browser applies
+    it verbatim, so a newer Link adding a field must not make an old server drop the whole report.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    job_id: UUID
+    reachable: bool = False
+    transport: str = "http"
+    shows: list[dict] = Field(default_factory=list)
+    outputs: list[dict] = Field(default_factory=list)
+    variables: int = 0
+    warnings: list[FreeShowWarning] = Field(default_factory=list)
+    error: str = ""

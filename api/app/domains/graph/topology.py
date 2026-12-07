@@ -15,6 +15,14 @@ CONNECTOR_COMPAT: dict[str, frozenset[str]] = {
     "rj45": frozenset({"rj45", "ethercon"}),
     "powercon": frozenset({"powercon"}),
     "schuko": frozenset({"schuko"}),
+    # Video data connectors (issue #195). Same-type cables already pass connectors_compatible's
+    # ``a == b`` shortcut, so these entries only cover alias names, network transports and passive
+    # adapters. NDI/SRT ride ethernet; a USB-C or DisplayPort output can feed a USB/HDMI input.
+    "usb-c": frozenset({"usb"}),
+    "displayport": frozenset({"hdmi"}),
+    "fiber": frozenset({"optical_fiber"}),
+    "ndi": frozenset({"rj45", "ethercon"}),
+    "srt": frozenset({"rj45", "ethercon"}),
 }
 
 

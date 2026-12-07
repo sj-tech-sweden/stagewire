@@ -19,16 +19,23 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from jwt import PyJWTError as JWTError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import db as db_mod
 from app.core.db import get_db
-from app.domains.audio.ws import SENDER_ID, realtime_bus
+from app.domains.audio.ws import SENDER_ID, publish_job_event, realtime_bus
 from app.domains.audio.ws import manager as job_manager
 from app.domains.auth.models import User
 from app.domains.auth.security import decode_token
+from app.domains.graph.models import GraphDevice
 from app.domains.sync import service
-from app.domains.sync.schemas import link_can_restart, link_is_outdated
+from app.domains.sync.schemas import (
+    FreeShowBinding,
+    FreeShowStatusIngest,
+    link_can_restart,
+    link_is_outdated,
+)
 from app.domains.video.sync_schemas import VideoTelemetryIngest
 
 logger = logging.getLogger(__name__)
@@ -115,6 +122,82 @@ async def publish_utility_event(utility_id: UUID | str, message: dict) -> None:
     """Deliver to the local socket/observers and fan out to other workers."""
     await manager.broadcast(str(utility_id), message)
     await realtime_bus.publish("sync_utility", str(utility_id), message)
+
+
+def _freeshow_bindings(devices: list[GraphDevice]) -> list[dict]:
+    """Planned FreeShow endpoints for one job, from the graph's device bindings.
+
+    A binding is the device-level ``attributes.freeshow`` dict (output id, stage layout, show
+    name). A connector-level ``freeshow_output_id`` without a device-level binding is promoted to
+    one, so a template that binds only a specific port is still checked by Link. The binding is
+    pure planning data — it names a target, not a live connection — so this is a read-only
+    projection of the graph, with no new table or column.
+    """
+    bindings: list[dict] = []
+    for device in devices:
+        attrs = device.attributes or {}
+        raw = attrs.get("freeshow")
+        port_target = next(
+            (
+                str(p.get("freeshow_output_id"))
+                for p in (device.ports or [])
+                if isinstance(p, dict) and p.get("freeshow_output_id")
+            ),
+            "",
+        )
+        if not isinstance(raw, dict) and not port_target:
+            continue
+        raw = raw if isinstance(raw, dict) else {}
+        bindings.append(
+            FreeShowBinding(
+                device_id=device.id,
+                name=str(device.name or ""),
+                output_id=str(raw.get("output_id") or port_target or ""),
+                stage_layout=str(raw.get("stage_layout") or ""),
+                show_name=str(raw.get("show_name") or ""),
+            ).model_dump(mode="json")
+        )
+    return bindings
+
+
+async def _freeshow_assignment_payloads(db: AsyncSession, utility_id: UUID) -> list[dict]:
+    """One ``freeshow.assignment`` payload per job this utility serves that has planned endpoints.
+
+    The scope is the union of the utility's audio and video assignment jobs: an assignment is the
+    existing "this Link serves this job" relationship, so a Link at one venue never reports
+    readiness for a job it was never pushed. Jobs with FreeShow bindings but no assignment stay in
+    the honest "waiting for Link" state in the UI.
+    """
+    from app.domains.video import sync_service as video_sync
+
+    job_ids = {a.job_id for a in await service.list_assignments(db, utility_id=utility_id)} | {
+        a.job_id for a in await video_sync.list_assignments(db, utility_id=utility_id)
+    }
+    payloads = []
+    for job_id in sorted(job_ids, key=str):
+        devices = list(
+            (
+                await db.scalars(
+                    select(GraphDevice).where(
+                        GraphDevice.job_id == job_id, GraphDevice.domain == "video"
+                    )
+                )
+            ).all()
+        )
+        bindings = _freeshow_bindings(devices)
+        if bindings:
+            payloads.append({"job_id": str(job_id), "bindings": bindings})
+    return payloads
+
+
+async def _send_freeshow_assignments(
+    websocket: WebSocket, db: AsyncSession, utility_id: UUID
+) -> None:
+    """Push planned FreeShow bindings to a (re)connecting Link, on the utility socket only."""
+    for payload in await _freeshow_assignment_payloads(db, utility_id):
+        await websocket.send_text(
+            json.dumps({"type": "freeshow.assignment", "utility_only": True, "payload": payload})
+        )
 
 
 async def deliver_cross_worker(envelope: dict) -> None:
@@ -265,6 +348,9 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
             )
         # ...and the person presets / baselines it applies and restores with (also cached on disk).
         await _send_presets(websocket, db, utility.id)
+        # Planned FreeShow endpoints (issue #195): a restarted Link must re-learn which outputs /
+        # shows this job expects, so its readiness report can be checked on this same socket.
+        await _send_freeshow_assignments(websocket, db, utility.id)
         await publish_utility_event(
             utility_id,
             {"type": "sync.presence", "payload": {"utility_id": utility_id, "connected": True}},
@@ -294,6 +380,9 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
             payload = message.get("payload") or {}
             if event_type == "sync.hello":
                 await service.record_hello(db, utility, payload)
+                # A hello can be re-sent after the operator enables the FreeShow plugin locally:
+                # replay the planned endpoints so the (now capable) Link starts reporting.
+                await _send_freeshow_assignments(websocket, db, utility.id)
                 await websocket.send_text(
                     json.dumps(
                         {
@@ -418,6 +507,10 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     )
                 async with db_mod.SessionLocal() as fresh:
                     await _send_presets(websocket, fresh, utility.id)
+                # A job edit may have changed planned FreeShow endpoints: re-send the bindings so
+                # Link's next readiness report reflects the current graph.
+                async with db_mod.SessionLocal() as fresh:
+                    await _send_freeshow_assignments(websocket, fresh, utility.id)
             elif event_type == "sync.settings.ack":
                 try:
                     revision = int(payload.get("revision", -1))
@@ -465,10 +558,51 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                             },
                         },
                     )
+            elif event_type == "freeshow.status":
+                # Link's FreeShow plugin health + showday readiness report (issue #195). Validation
+                # is deliberately best-effort: a malformed/partial report must not kill the socket,
+                # and any fields a newer Link adds are carried through by extra="allow".
+                try:
+                    ingest = FreeShowStatusIngest.model_validate(payload)
+                except (ValueError, TypeError) as exc:
+                    logger.warning("invalid freeshow status from %s: %s", utility_id, exc)
+                else:
+                    readiness = ingest.model_dump(mode="json")
+                    updated_at = time.time_ns() // 1_000_000
+                    readiness["utility_id"] = utility_id
+                    readiness["updated_at"] = updated_at
+                    # Only report on jobs this utility was actually pushed (an assignment is the
+                    # "this Link serves this job" relationship); otherwise one venue's Link could
+                    # mark another venue's job ready.
+                    from app.domains.video import sync_service as video_sync
+
+                    served = {
+                        a.job_id for a in await service.list_assignments(db, utility_id=utility.id)
+                    } | {
+                        a.job_id
+                        for a in await video_sync.list_assignments(db, utility_id=utility.id)
+                    }
+                    if ingest.job_id in served:
+                        # Realtime only: the readiness card is a live view, not persisted state, so
+                        # a page opened before this report simply shows "waiting for Link".
+                        await publish_job_event(ingest.job_id, "freeshow.readiness", readiness)
+                    # Compact health for the utilities-page badge; observers never see job data.
+                    await publish_utility_event(
+                        utility_id,
+                        {
+                            "type": "freeshow.status",
+                            "payload": {
+                                "utility_id": utility_id,
+                                "job_id": str(ingest.job_id),
+                                "reachable": ingest.reachable,
+                                "warning_count": len(ingest.warnings),
+                                "updated_at": updated_at,
+                            },
+                        },
+                    )
             elif event_type == "video.telemetry":
                 # Read-only device state. Proposals are surfaced to the job room
                 # so browser clients see a "sync back?" prompt without polling.
-                from app.domains.audio.ws import publish_job_event
                 from app.domains.video import sync_service as video_sync
 
                 try:

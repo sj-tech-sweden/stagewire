@@ -10,7 +10,11 @@ Signal = Literal["audio", "video", "dmx", "power", "data", "link"]
 
 class Port(BaseModel):
     id: str = Field(min_length=1, max_length=64)
-    direction: Literal["in", "out"]
+    # "both" is a bidirectional connector. topology.validate_edge already accepts "both" on either
+    # end of an edge, and the legacy connector-group editor splits such a group into an in/out
+    # pair on write; the schema used to be the only place that rejected it. Template-made video
+    # devices keep a single "both" port (see docs/freeshow-bridge.md).
+    direction: Literal["in", "out", "both"]
     signal: Signal | None = None
     connector: str | None = None
     channels: int | None = Field(default=None, ge=1)
@@ -25,13 +29,36 @@ class Port(BaseModel):
     # The longest cable allowed on this link in metres (from the catalog, or typed); the dSnake
     # hop check uses it instead of the 100 m default. Absent when unknown.
     max_cable_m: float | None = Field(default=None, gt=0, le=1000)
+    # --- Video I/O metadata (issue #195) -----------------------------------------------------
+    # A connector's signal standard, resolution/frame-rate hint and logical role. All are hints:
+    # nothing validates a cable against them, they simply make the I/O patch readable. Optional,
+    # and omitted from stored JSON when unset (see the serializer) so old ports gain no null keys.
+    protocol: str | None = Field(default=None, max_length=32)
+    resolution: str | None = Field(default=None, max_length=32)
+    frame_rate: str | None = Field(default=None, max_length=32)
+    video_role: Literal["pgm", "aux", "confidence", "camera", "playback"] | None = None
+    # Optional per-connector FreeShow target. The device-level binding (what a Link correlates
+    # against its local FreeShow instance) lives in attributes.freeshow and is surfaced below.
+    freeshow_output_id: str | None = Field(default=None, max_length=128)
+    stage_layout: str | None = Field(default=None, max_length=128)
 
     @model_serializer(mode="wrap")
     def _omit_unset_optionals(self, handler):
-        # Unset role / cable limit are simply absent, so ports stored before they existed (and the
-        # exact port shapes clients and tests already rely on) do not gain ``null`` keys.
+        # Unset role / cable limit / video metadata are simply absent, so ports stored before they
+        # existed (and the exact port shapes clients and tests already rely on) do not gain
+        # ``null`` keys. The original optional fields (signal, connector, ...) keep their stored
+        # null keys — changing those would rewrite every existing port on the next save.
         data = handler(self)
-        for key in ("role", "max_cable_m"):
+        for key in (
+            "role",
+            "max_cable_m",
+            "protocol",
+            "resolution",
+            "frame_rate",
+            "video_role",
+            "freeshow_output_id",
+            "stage_layout",
+        ):
             if data.get(key) is None:
                 data.pop(key, None)
         return data
@@ -108,6 +135,10 @@ class GraphDeviceRead(GraphDeviceBase):
     # find the gear a channel/video list auto-minted (e.g. a mixer) and avoid creating duplicates.
     sound_list_id: UUID | None = None
     video_list_id: UUID | None = None
+    # The optional FreeShow endpoint binding, copied out of ``attributes`` by ``_device_payload``.
+    # Declared here (not just added to the dict) because Pydantic's response_model would otherwise
+    # drop it as an unknown extra on every read — exactly the reason sound_list_id lives here too.
+    freeshow: dict | None = None
     created_at: datetime
     revision: int
 

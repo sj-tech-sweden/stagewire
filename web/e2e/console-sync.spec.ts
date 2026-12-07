@@ -50,9 +50,18 @@ test('Sync tab shows per-utility stats and settings for pushed lists', async ({ 
   await page.goto(`/jobs/${job.id}/workspace?view=lists`);
   await page.getByTestId('console-tab-profile').waitFor();
   await page.getByTestId('console-tab-sync').click();
+  // Select THIS test's utility explicitly. LinkPanel auto-selects the first utility in the
+  // registry (utilities are listed alphabetically by name), so on a long-lived local DB a leftover
+  // utility from another spec can win and every "Send" would push to the wrong utility.
+  await page.getByTestId('console-sync-utility').click();
+  await page.getByRole('option', { name: utility.name }).click();
 
-  // Every pushed utility gets its own status badge, stats and settings action.
-  await expect(page.getByTestId('console-sync-status-badge')).toBeVisible();
+  // Every pushed utility gets its own status badge, stats and settings action. Scope the badge to
+  // the utility header: the assignment rows repeat the same testid, so `toBeVisible()` on the bare
+  // locator would be a strict-mode violation once this test's utility is the selected one.
+  await expect(
+    page.getByTestId('console-sync-status').getByTestId('console-sync-status-badge'),
+  ).toBeVisible();
   await expect(page.getByTestId('console-sync-stats')).toBeVisible();
   await expect(
     page.getByTestId(`console-sync-settings-${utility.id}`),
@@ -106,6 +115,11 @@ test('a change after the last send toasts, marks the Send button, and clears on 
   await page.goto(`/jobs/${job.id}/workspace?view=lists`);
   await page.getByTestId('console-tab-profile').waitFor();
   await page.getByTestId('console-tab-sync').click();
+  // Same as the spec above: pin the utility so Send cannot target a leftover utility on a
+  // long-lived local DB (see the comment there). CI starts from a fresh DB, but a developer's
+  // stack does not.
+  await page.getByTestId('console-sync-utility').click();
+  await page.getByRole('option', { name: utility.name }).click();
   // just sent: nothing to say
   await expect(page.getByTestId(`console-sync-unsent-${assignment.id}`)).toBeHidden();
 

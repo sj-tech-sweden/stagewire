@@ -144,6 +144,9 @@ def _device_payload(device: GraphDevice) -> dict:
     # object has no top-level column to read them from; copy them across for the frontend.
     payload["sound_list_id"] = device.attributes.get("sound_list_id")
     payload["video_list_id"] = device.attributes.get("video_list_id")
+    # Planned FreeShow endpoint binding (issue #195). It lives in the free-form attributes dict,
+    # so surface it as a typed read field; Link's readiness check reads the same values here.
+    payload["freeshow"] = (device.attributes or {}).get("freeshow")
     # Channels are fixed-shape nodes: guarantee the `in`/`out` ports exist even on nodes stored
     # before the `in` port was introduced, so the frontend shows channels as valid endpoints.
     if device.kind == "channel" and isinstance(payload.get("ports"), list):
@@ -166,7 +169,7 @@ async def get_graph(job_id: UUID, db: AsyncSession = Depends(get_db)) -> schemas
 @router.post("/devices", response_model=schemas.GraphDeviceRead, status_code=201)
 async def create_device(
     job_id: UUID, payload: schemas.GraphDeviceCreate, db: AsyncSession = Depends(get_db)
-) -> GraphDevice:
+) -> dict:
     await _require_job(db, job_id)
     fields = payload.model_dump()
     if fields["kind"] == "plot_element":
@@ -176,13 +179,16 @@ async def create_device(
     await db.commit()
     await db.refresh(device)
     await publish_job_event(job_id, "graph.device.upsert", _device_payload(device))
-    return device
+    # Return the same projection the realtime event carries. The ORM object has no column for
+    # attributes-derived fields (freeshow, sound_list_id, ...), so validating it directly would
+    # hand the client a device whose just-saved FreeShow binding reads as null.
+    return _device_payload(device)
 
 
 @router.post("/devices/batch", response_model=list[schemas.GraphDeviceRead], status_code=201)
 async def create_devices_batch(
     job_id: UUID, payload: list[schemas.GraphDeviceCreate], db: AsyncSession = Depends(get_db)
-) -> list[GraphDevice]:
+) -> list[dict]:
     await _require_job(db, job_id)
     if len(payload) > MAX_BATCH:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"At most {MAX_BATCH} devices")
@@ -194,10 +200,14 @@ async def create_devices_batch(
         devices.append(GraphDevice(job_id=job_id, **fields))
     db.add_all(devices)
     await db.commit()
+    payloads = []
     for device in devices:
         await db.refresh(device)
-        await publish_job_event(job_id, "graph.device.upsert", _device_payload(device))
-    return devices
+        payload = _device_payload(device)
+        await publish_job_event(job_id, "graph.device.upsert", payload)
+        payloads.append(payload)
+    # Same attributes-derived projection as create_device / update_device (see its comment).
+    return payloads
 
 
 @router.patch("/devices/{device_id}", response_model=schemas.GraphDeviceRead)

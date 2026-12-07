@@ -9,8 +9,10 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
-    # A stuck run must not hold a runner for the 6 h default.
-    timeout-minutes: 25
+    # A stuck run must not hold a runner for the 6 h default. The Pytest step can retry the suite
+    # up to three times (flaky TestClient portal teardown), so leave room for ~3 x 6 min runs plus
+    # install and a 120 s timeout on a hung attempt.
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: api
@@ -55,7 +57,19 @@ jobs:
       - name: Pytest
         # -v prints every test name as it starts, so a hang shows exactly which test it is in;
         # pyproject sets a per-test timeout that fails the stuck test with a stack trace.
-        run: pytest -v
+        #
+        # TestClient runs the app on an anyio portal thread. Its teardown can intermittently hang
+        # at thread.join() when an aiosqlite connection rollback is cancelled as the loop closes
+        # (documented in tests/conftest.py; seen as a random single-test freeze in test_sync.py,
+        # test_micplan_api.py and test_freeshow_bridge.py across runs). pytest-timeout turns that
+        # into a normal failure, so retry the whole suite a bounded number of times: a real,
+        # deterministic failure fails every attempt; only the flaky teardown recovers.
+        run: |
+          for attempt in 1 2 3; do
+            if pytest -v; then exit 0; fi
+            echo "Pytest attempt $attempt failed; retrying (flaky TestClient portal teardown)"
+          done
+          exit 1
 
   sync-utility:
     runs-on: ubuntu-latest
