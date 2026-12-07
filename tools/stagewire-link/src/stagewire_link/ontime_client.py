@@ -11,6 +11,15 @@ from __future__ import annotations
 
 import httpx
 
+# Ontime's timer.playback values (runtime data). Anything else is read as stopped.
+PLAYBACK_STATES = ("play", "pause", "armed", "stop", "roll")
+
+
+def _ms_or_none(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(value)
+
 
 class OntimeClientError(RuntimeError):
     """An Ontime request failed (unreachable, HTTP error or non-JSON reply)."""
@@ -45,18 +54,33 @@ class OntimeClient:
         data = await self._get("/api/version")
         return str((data or {}).get("payload") or "") if isinstance(data, dict) else ""
 
-    async def running_event(self) -> str | None:
-        """Id of the event Ontime is running right now, or ``None`` when nothing is.
+    async def poll(self) -> dict:
+        """The running event and timer, from one ``GET /api/poll``.
 
-        ``GET /api/poll`` (verified on 4.16.0) carries ``eventNow`` (null while stopped) next to
-        the playback state. A paused event is still ``eventNow``, so a pause keeps its names.
+        ``event_id`` is ``eventNow.id`` (verified on 4.16.0): null while stopped, and still set when
+        paused, so a pause keeps its names. The timer fields follow Ontime's documented runtime
+        ``timer`` object (``playback``, ``current``, ``duration``, in ms). Only the documented names
+        are read, and anything missing reads as ``None`` / ``stop``, so an unexpected shape costs the
+        clock and never the live names.
         """
         data = await self._get("/api/poll")
         payload = data.get("payload") if isinstance(data, dict) else None
-        event = payload.get("eventNow") if isinstance(payload, dict) else None
-        if isinstance(event, dict) and event.get("id"):
-            return str(event["id"])
-        return None
+        if not isinstance(payload, dict):
+            payload = {}
+        event = payload.get("eventNow")
+        timer = payload.get("timer") if isinstance(payload.get("timer"), dict) else {}
+        playback = str(timer.get("playback") or "")
+        return {
+            "event_id": str(event["id"]) if isinstance(event, dict) and event.get("id") else None,
+            "event_title": str(event.get("title") or "") if isinstance(event, dict) else "",
+            "playback": playback if playback in PLAYBACK_STATES else "stop",
+            "current_ms": _ms_or_none(timer.get("current")),
+            "duration_ms": _ms_or_none(timer.get("duration")),
+        }
+
+    async def running_event(self) -> str | None:
+        """Id of the event Ontime is running right now, or ``None`` when nothing is."""
+        return (await self.poll())["event_id"]
 
     async def rundowns(self) -> dict:
         """``{"loaded": id, "rundowns": [{id, title, numEntries, revision}, ...]}``."""

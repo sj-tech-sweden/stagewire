@@ -695,6 +695,16 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                         report = ingest.model_dump(mode="json")
                         report["utility_id"] = utility_id
                         await publish_job_event(ingest.job_id, "shure.status", report)
+                        # The same report feeds the display screens' Shure widget (issue #199).
+                        from app.domains.display import live as display_live
+
+                        async with db_mod.SessionLocal() as fresh:
+                            await display_live.push(
+                                fresh,
+                                ingest.job_id,
+                                "shure",
+                                display_live.shure_section(report),
+                            )
                     # Compact health for the utilities page; observers never see job telemetry.
                     await publish_utility_event(
                         utility_id,
@@ -837,6 +847,13 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     changed = await micplan_service.ingest_now(fresh, UUID(utility_id), payload)
                 if changed is not None:
                     await micplan_service.publish_changed(changed)
+            elif event_type == "ontime.playback":
+                # Link's timer for a channel list (issue #199): cached for new screens and pushed to
+                # the job's display screens. Ignored unless this utility serves the list.
+                from app.domains.display import live as display_live
+
+                async with db_mod.SessionLocal() as fresh:
+                    await display_live.ingest_ontime(fresh, UUID(utility_id), payload)
             elif event_type == "ontime.write.result":
                 async with db_mod.SessionLocal() as fresh:
                     changed = await micplan_service.ingest_write_result(

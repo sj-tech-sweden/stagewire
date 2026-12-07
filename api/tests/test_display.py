@@ -15,6 +15,7 @@ from app.domains.display import presets
 from app.domains.display.models import DisplayScreen
 from app.domains.display.service import hash_token
 from app.domains.display.ws import display_pending_ws, display_ws, manager
+from app.domains.sync.ws import sync_utility_ws
 from app.main import app
 from tests.live_socket import LiveSocket
 
@@ -311,3 +312,139 @@ async def test_a_screen_reconnects_with_its_token_after_a_reload(auth_headers):
         assert config["payload"]["screen"]["name"] == "Booth"
         await screen.finish()
     assert manager.paired == {}
+
+
+async def _plan_for_utility(api: AsyncClient, job_id: str) -> tuple[str, dict]:
+    """A channel list bound to a Link utility with the Ontime domain, as the mic plan needs."""
+    list_id = (await api.post(f"{BASE}/jobs/{job_id}/channel-lists", json={"name": "FOH"})).json()[
+        "id"
+    ]
+    utility = (await api.post(f"{BASE}/sync/utilities", json={"name": "Timer Link"})).json()
+    res = await api.patch(
+        f"{BASE}/sync/utilities/{utility['id']}/settings",
+        json={"domains": ["audio", "ontime"], "ontime_base_url": "http://ontime:4001"},
+    )
+    assert res.status_code == 200, res.text
+    config = await api.put(
+        f"{BASE}/jobs/{job_id}/mic-plan/{list_id}/config",
+        json={
+            "utility_id": utility["id"],
+            "solist_field": "Solist",
+            "write_field": "Ljud",
+            "roles": [],
+            "ignored": [],
+        },
+    )
+    assert config.status_code == 200, config.text
+    return list_id, utility
+
+
+async def test_the_running_block_timer_reaches_the_screens_and_late_screens(auth_headers):
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        list_id, utility = await _plan_for_utility(api, job_id)
+        token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, token, job_id)
+
+        screen = LiveSocket(token=token)
+        screen.start(display_ws)
+        await screen.wait_for("display.config")
+
+        link = LiveSocket(token=utility["token"])
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        await link.send(
+            "ontime.playback",
+            {
+                "job_id": job_id,
+                "list_id": list_id,
+                "playback": "play",
+                "event_id": "e1",
+                "event_title": "Opening",
+                "current_ms": 90000,
+                "duration_ms": 120000,
+            },
+        )
+        live = await screen.wait_for("display.live")
+        assert live["payload"]["section"] == "ontime"
+        assert live["payload"]["data"]["playback"] == "play"
+        assert live["payload"]["data"]["current_ms"] == 90000
+        assert live["payload"]["data"]["event_title"] == "Opening"
+        assert live["payload"]["data"]["received_at"] > 0
+
+        # a screen that pairs now is told the current timer with its config
+        late_token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, late_token, job_id, name="Late screen")
+        late = LiveSocket(token=late_token)
+        late.start(display_ws)
+        config = await late.wait_for("display.config")
+        assert config["payload"]["live"]["ontime"]["playback"] == "play"
+
+        await late.finish()
+        await link.finish()
+        await screen.finish()
+
+
+async def test_a_timer_for_a_list_the_utility_does_not_serve_is_ignored(auth_headers):
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        _list_id, utility = await _plan_for_utility(api, job_id)
+        token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, token, job_id)
+
+        screen = LiveSocket(token=token)
+        screen.start(display_ws)
+        await screen.wait_for("display.config")
+
+        link = LiveSocket(token=utility["token"])
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        await link.send(
+            "ontime.playback",
+            {
+                "job_id": job_id,
+                "list_id": str(uuid.uuid4()),
+                "playback": "play",
+                "current_ms": 1000,
+            },
+        )
+        # A hello after the timer proves it was handled, and that nothing reached the screen.
+        await link.send("sync.hello", {"capabilities": {"ontime": True}})
+        await link.wait_for("sync.ready")
+        assert "display.live" not in screen.types()
+
+        await link.finish()
+        await screen.finish()
+
+
+def test_shure_status_becomes_channel_rows_for_the_screen():
+    from app.domains.display import live
+
+    report = {
+        "receivers": [
+            {
+                "device_id": "rx-1",
+                "model": "SLXD4",
+                "reachable": True,
+                "channels": [
+                    {
+                        "channel": 1,
+                        "chan_name": "Vox",
+                        "frequency_mhz": 514.1,
+                        "rf_lvl": 42,
+                        "audio_lvl": 17,
+                    },
+                ],
+            },
+            {"device_id": "rx-2", "reachable": False, "channels": []},
+        ]
+    }
+    section = live.shure_section(report)
+    assert section["receivers"][0]["channels"][0] == {
+        "channel": 1,
+        "name": "Vox",
+        "frequency_mhz": 514.1,
+        "rf_lvl": 42,
+        "audio_lvl": 17,
+    }
+    assert section["receivers"][1]["reachable"] is False

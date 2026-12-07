@@ -103,7 +103,13 @@ HEARTBEAT_SECONDS = 30
 # 12: FreeShow bridge — freeshow.* messages + the freeshow plugin capability.
 # 13: Shure wireless integration (issue #198) — shure.assignment / shure.status / shure.discover
 # messages, the capabilities.shure flag and per-channel CHAN_NAME modes over TCP 2202.
-LINK_PROTOCOL = 13
+# 14: showday display screens (issue #199) — ontime.playback: the running event and its timer, so
+# a screen can count down the current block.
+LINK_PROTOCOL = 14
+
+# How often ontime.playback is re-sent when nothing changed, so a Stagewire that reconnected (or
+# a screen that just paired) is never more than this far behind the timer.
+PLAYBACK_RESYNC_SECONDS = 5
 
 # How long a recalled preset may take to show up when read back. The console answers in a few ms;
 # this only bounds a stuck recall (apply is asynchronous and reports nothing).
@@ -187,6 +193,8 @@ class SyncEngine:
         )  # strips we ever renamed: restored to default later
         self.live_event_id: str | None = None
         self._live_seen = False  # False until Ontime answered once
+        self._playback_key: tuple | None = None  # what ontime.playback last carried
+        self._playback_sent_at = 0.0
         self._live_dirty = (
             False  # names on the console may not match what they should be
         )
@@ -780,6 +788,40 @@ class SyncEngine:
         await self._report_now()
         return False
 
+    async def _report_playback(self, snapshot: dict) -> None:
+        """Tell Stagewire the timer and running event, for its display screens (issue #199).
+
+        Sent when playback, the event or the duration changes, and every few seconds otherwise.
+        The count itself is not sent each tick: a screen counts down from ``current_ms`` as of the
+        moment the message arrived. Best-effort, like ontime.now, and it only dedupes what was
+        actually sent, so a connection that was down is re-sent in full when it returns.
+        """
+        websocket = self._ws
+        if websocket is None:
+            return
+        key = (snapshot["playback"], snapshot["event_id"], snapshot["duration_ms"])
+        now = time.monotonic()
+        if key == self._playback_key and now - self._playback_sent_at < PLAYBACK_RESYNC_SECONDS:
+            return
+        self._playback_key, self._playback_sent_at = key, now
+        for plan in list(self.live_plans.values()):
+            try:
+                await self._send(
+                    websocket,
+                    "ontime.playback",
+                    {
+                        "job_id": str(plan.get("job_id") or ""),
+                        "list_id": str(plan.get("list_id") or ""),
+                        "playback": snapshot["playback"],
+                        "event_id": snapshot["event_id"],
+                        "event_title": snapshot["event_title"],
+                        "current_ms": snapshot["current_ms"],
+                        "duration_ms": snapshot["duration_ms"],
+                    },
+                )
+            except Exception:  # noqa: BLE001 - a lost timer report only leaves the screen stale
+                return
+
     async def _report_now(self) -> None:
         """Best-effort: tell Stagewire the running song, for its "Now playing" line only."""
         websocket = self._ws
@@ -837,8 +879,10 @@ class SyncEngine:
                     if state["client"] is not None:
                         await state["client"].__aexit__()
                     state["client"], state["url"] = self._ontime_client(), base
-                event_id = await state["client"].running_event()
+                snapshot = await state["client"].poll()
+                event_id = snapshot["event_id"]
                 status.update(ontime="connected")
+                await self._report_playback(snapshot)
                 if not self._live_seen or event_id != self.live_event_id:
                     self._live_seen = True
                     self.live_event_id = event_id

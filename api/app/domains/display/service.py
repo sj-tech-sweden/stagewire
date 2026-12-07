@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.audio import service as audio_service
 from app.domains.audio.schemas import ChannelListRead
+from app.domains.display import live as live_telemetry
 from app.domains.display import presets
 from app.domains.display.models import DisplayScreen, ScreenPreset
 
@@ -314,4 +315,5 @@ async def build_config(db: AsyncSession, screen: DisplayScreen) -> dict[str, Any
         "preset": {"id": (preset or {}).get("id", ""), "name": (preset or {}).get("name", "")},
         "grid": {"widgets": widgets},
         "planning": await planning_snapshot(db, screen.job_id) if screen.job_id else [],
+        "live": await live_telemetry.snapshot(screen.job_id) if screen.job_id else {},
     }

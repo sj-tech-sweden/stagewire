@@ -7,7 +7,66 @@
     <div class="display-widget-title">
       {{ t(`display.widgets.${type}`) }}
     </div>
-    <template v-if="source === 'planning'">
+
+    <template v-if="type === 'ontime_clock'">
+      <div
+        v-if="live && live.current_ms != null"
+        class="display-clock"
+        data-testid="display-clock"
+      >
+        {{ clockText }}
+      </div>
+      <div
+        v-else
+        class="display-widget-empty"
+      >
+        {{ t('display.live.noTimer') }}
+      </div>
+      <div
+        v-if="live"
+        class="display-clock-meta"
+      >
+        <span>{{ t(`display.live.playback.${live.playback}`) }}</span>
+        <span v-if="live.event_title">· {{ live.event_title }}</span>
+      </div>
+    </template>
+
+    <template v-else-if="type === 'shure_health'">
+      <div
+        v-for="receiver in live?.receivers || []"
+        :key="receiver.device_id"
+        class="display-rx"
+      >
+        <div class="display-rx-head">
+          <span class="display-board-performer">{{ receiver.model || receiver.device_id }}</span>
+          <span :class="receiver.reachable ? 'text-positive' : 'text-negative'">
+            {{ receiver.reachable ? t('display.live.reachable') : t('display.live.unreachable') }}
+          </span>
+        </div>
+        <div
+          v-for="ch in receiver.channels"
+          :key="ch.channel"
+          class="display-rx-row"
+        >
+          <span class="display-board-number">{{ ch.channel }}</span>
+          <span class="display-board-performer">{{ ch.name || '—' }}</span>
+          <span class="display-rf">
+            {{ t('display.live.rf') }} {{ ch.rf_lvl ?? '—' }}
+          </span>
+          <span class="display-rf">
+            {{ t('display.live.audio') }} {{ ch.audio_lvl ?? '—' }}
+          </span>
+        </div>
+      </div>
+      <div
+        v-if="!live?.receivers?.length"
+        class="display-widget-empty"
+      >
+        {{ t('display.live.noReceivers') }}
+      </div>
+    </template>
+
+    <template v-else-if="source === 'planning'">
       <div
         v-for="list in planning"
         :key="list.id"
@@ -41,6 +100,7 @@
         {{ t('display.widgets.noPlanning') }}
       </div>
     </template>
+
     <div
       v-else
       class="display-widget-empty"
@@ -51,17 +111,46 @@
 </template>
 
 <script setup>
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-// One widget of a screen's grid. Planning widgets read the channel lists the server sent with the
-// config; link widgets wait for live Link telemetry (phase 2) and say so instead of showing nothing.
+// One widget of a screen's grid. Planning widgets read the channel lists sent with the config.
+// Link widgets read the latest live section for their kind (``live``). The clock counts down on
+// this device from the timer Link reported and when it arrived, so it needs no message per second.
 const props = defineProps({
   type: { type: String, required: true },
   span: { type: Number, default: 1 },
   source: { type: String, default: 'link' },
   planning: { type: Array, default: () => [] },
+  live: { type: Object, default: null },
 });
 const { t } = useI18n();
+
+const now = ref(Date.now());
+let ticker = null;
+onMounted(() => {
+  ticker = setInterval(() => (now.value = Date.now()), 250);
+});
+onUnmounted(() => clearInterval(ticker));
+
+const remainingMs = computed(() => {
+  const data = props.live;
+  if (!data || data.current_ms == null) return null;
+  // Only a running timer moves on; paused or stopped it shows the value it reported.
+  const sinceReport = data.playback === 'play' && data.received_at ? now.value - data.received_at : 0;
+  return data.current_ms - sinceReport;
+});
+
+const clockText = computed(() => {
+  if (remainingMs.value == null) return '--:--';
+  const total = Math.round(Math.abs(remainingMs.value) / 1000);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  const body = hours ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
+  return `${remainingMs.value < 0 ? '-' : ''}${body}`;
+});
 </script>
 
 <style scoped>
@@ -98,17 +187,42 @@ const { t } = useI18n();
   opacity: 0.55;
   font-style: italic;
 }
+.display-clock {
+  font-family: monospace;
+  font-size: clamp(48px, 9vw, 120px);
+  font-weight: 700;
+  line-height: 1.05;
+}
+.display-clock-meta {
+  display: flex;
+  gap: 8px;
+  opacity: 0.75;
+  font-size: clamp(14px, 1.8vw, 20px);
+}
 .display-board-list {
   font-weight: 600;
   margin-top: 6px;
 }
-.display-board-row {
+.display-board-row,
+.display-rx-row {
   display: grid;
   grid-template-columns: 40px minmax(0, 1.2fr) minmax(0, 1fr) auto;
   gap: 8px;
   font-size: clamp(16px, 2.2vw, 26px);
   padding: 4px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.display-rx-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+  margin-top: 6px;
+}
+.display-rf {
+  font-size: 0.75em;
+  opacity: 0.8;
+  white-space: nowrap;
 }
 .display-board-number {
   opacity: 0.6;

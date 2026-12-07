@@ -459,14 +459,14 @@ async def test_apply_cue_errors_never_contain_the_api_key() -> None:
 # --- engine: protocol / hello / assignment ---------------------------------------------------
 
 
-def test_link_protocol_is_13() -> None:
-    assert LINK_PROTOCOL == 13
+def test_link_protocol_is_14() -> None:
+    assert LINK_PROTOCOL == 14
 
 
 def test_hello_capabilities_include_freeshow_only_when_enabled(config: Config) -> None:
     hello = SyncEngine(config)._hello_payload("GLD")
     assert hello["capabilities"]["freeshow"] is True
-    assert hello["capabilities"]["protocol"] == 13
+    assert hello["capabilities"]["protocol"] == 14
     off = SyncEngine(replace(config, freeshow_enabled=False))._hello_payload("GLD")
     assert "freeshow" not in off["capabilities"]
 
@@ -892,6 +892,15 @@ async def test_live_tick_invokes_freeshow_cue_only_on_active_block_change(
 
         async def running_event(self):
             return self.event_id
+
+        async def poll(self):
+            return {
+                "event_id": self.event_id,
+                "event_title": "",
+                "playback": "play",
+                "current_ms": None,
+                "duration_ms": None,
+            }
 
     async def noop(*a, **k):
         return True

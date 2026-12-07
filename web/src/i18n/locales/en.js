@@ -3368,6 +3368,15 @@ export default {
     hintTemplate: "{name} · ch {slot} · {mode}",
   },
   display: {
+  live: {
+    noTimer: "No timer reported yet.",
+    playback: { play: "Running", pause: "Paused", armed: "Armed", stop: "Stopped", roll: "Rolling" },
+    reachable: "Online",
+    unreachable: "Offline",
+    rf: "RF",
+    audio: "Audio",
+    noReceivers: "No wireless receivers planned yet.",
+  },
     pair: {
       title: "Display screen",
       hint: "Claim this screen in Stagewire: open the job's Displays page and enter the code.",

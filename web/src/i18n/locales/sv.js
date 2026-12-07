@@ -3372,6 +3372,15 @@ export default {
     hintTemplate: "{name} · ch {slot} · {mode}",
   },
   display: {
+  live: {
+    noTimer: "Ingen timer rapporterad än.",
+    playback: { play: "Kör", pause: "Pausad", armed: "Redo", stop: "Stoppad", roll: "Rullar" },
+    reachable: "Online",
+    unreachable: "Offline",
+    rf: "RF",
+    audio: "Ljud",
+    noReceivers: "Inga trådlösa mottagare planerade än.",
+  },
     pair: {
       title: "Skärm",
       hint: "Koppla den här skärmen i Stagewire: öppna jobbets Skärmar och ange koden.",

@@ -60,6 +60,7 @@
           :span="widget.span"
           :source="widget.source"
           :planning="planning"
+          :live="liveFor(widget.type)"
         />
       </div>
     </div>
@@ -105,12 +106,20 @@ const qr = ref('');
 const expiresAt = ref(null);
 const now = ref(Date.now());
 const config = ref(null);
+// The latest live sections (ontime, shure) from Link, as sent with the config and as they change.
+const live = ref({});
 const online = ref(true);
 const banners = ref([]);
 
 const expired = computed(() => !!expiresAt.value && Date.parse(expiresAt.value) < now.value);
 const widgets = computed(() => config.value?.grid?.widgets || []);
 const planning = computed(() => config.value?.planning || []);
+
+function liveFor(type) {
+  if (type === 'ontime_clock' || type === 'ontime_rundown') return live.value.ontime || null;
+  if (type === 'shure_health') return live.value.shure || null;
+  return null;
+}
 
 function deviceToken() {
   let token = localStorage.getItem(DEVICE_KEY);
@@ -127,6 +136,7 @@ const token = deviceToken();
 
 function cacheConfig(payload) {
   config.value = payload;
+  live.value = payload.live || {};
   localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(payload));
 }
 
@@ -157,6 +167,8 @@ function onPairedEvent(message) {
   if (message.type === 'display.config') {
     cacheConfig(message.payload);
     mode.value = 'paired';
+  } else if (message.type === 'display.live') {
+    live.value = { ...live.value, [message.payload.section]: message.payload.data };
   } else if (message.type === 'display.banner') {
     showBanner(message.payload);
   } else if (message.type === 'display.unpaired') {

@@ -60,7 +60,10 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     `shure.discover` / `shure.discover.result` messages and the `capabilities.shure` flag, plus
 #     the per-channel `CHAN_NAME` modes. An older Link never talks to receivers on TCP 2202, so
 #     Stagewire must not expect receiver names or status from it.
-LATEST_LINK_PROTOCOL = 13
+# 14: showday display screens (issue #199): `ontime.playback`, the running event and its timer,
+#     so a display screen can count down the current block. An older Link never reports a timer,
+#     and the screen says it is waiting for Link.
+LATEST_LINK_PROTOCOL = 14
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7
