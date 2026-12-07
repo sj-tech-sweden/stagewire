@@ -25,6 +25,7 @@ FIXTURE_ATTRS = (
 # stored in edges, so they are kept.
 MIRRORED_EDGE_TABLES = {
     "channel_sources",
+    "channel_receiver_in",
     "channel_patch_points",
     "output_patch_points",
     "channel_list_outputs",
@@ -48,6 +49,7 @@ class BackfillResult:
     changed_devices: list[uuid.UUID] = field(default_factory=list)
     changed_edges: list[uuid.UUID] = field(default_factory=list)
     removed_edges: list[uuid.UUID] = field(default_factory=list)
+    removed_devices: list[uuid.UUID] = field(default_factory=list)
 
 
 def _point_attrs(point, chain_root: GraphDevice, *, bus_connector: bool = False) -> dict:
@@ -78,6 +80,9 @@ class Backfill:
         self.new_edges: list[ConnectionEdge] = []
         self.edge_updates: list[tuple[ConnectionEdge, dict]] = []
         self.seen_edges: set[str] = set()
+        # Channel ids that still have a Shure receiver bound; used to prune the
+        # auto-created wireless_transmitter nodes (issue #198, phase 5).
+        self.tx_channel_ids: set[str] = set()
         self.video_inputs: dict[uuid.UUID, GraphDevice] = {}
         self.rigging_points: dict[uuid.UUID, GraphDevice] = {}
         self.power_nodes: dict[uuid.UUID, GraphDevice] = {}
@@ -240,6 +245,25 @@ class Backfill:
         self.result.removed_edges.extend(e.id for e in gone)
         self.result.removed += len(gone)
 
+        # The one node kind the sync derives: a wireless transmitter exists only while its
+        # channel is bound to a receiver slot (issue #198, phase 5). Drop the orphans after
+        # their edges are gone, so the FK cascade has nothing left to fight.
+        tx_rows = (
+            await self.db.scalars(
+                select(GraphDevice).where(
+                    GraphDevice.job_id == self.job_id,
+                    GraphDevice.kind == "wireless_transmitter",
+                )
+            )
+        ).all()
+        for device in tx_rows:
+            channel_id = str((device.attributes or {}).get("channel_id") or "")
+            if channel_id in self.tx_channel_ids:
+                continue
+            self.result.removed_devices.append(device.id)
+            await self.db.delete(device)
+        await self.db.flush()
+
     async def plot_elements(self) -> None:
         """Plot elements are graph nodes (plot_native.py); the sync draws their link edges."""
         from app.domains.graph import plot_native
@@ -372,7 +396,12 @@ async def _backfill_job_locked(db: AsyncSession, job_id: uuid.UUID) -> BackfillR
 
 async def publish_changes(db: AsyncSession, job_id: uuid.UUID, result: BackfillResult) -> None:
     """Tell open workspaces what a sync changed (nothing is sent when nothing changed)."""
-    if not (result.changed_devices or result.changed_edges or result.removed_edges):
+    if not (
+        result.changed_devices
+        or result.changed_edges
+        or result.removed_edges
+        or result.removed_devices
+    ):
         return
     from app.domains.audio.ws import publish_job_event
     from app.domains.graph import schemas
@@ -389,3 +418,5 @@ async def publish_changes(db: AsyncSession, job_id: uuid.UUID, result: BackfillR
             await publish_job_event(job_id, "graph.edge.upsert", payload)
     for edge_id in result.removed_edges:
         await publish_job_event(job_id, "graph.edge.delete", {"id": str(edge_id)})
+    for device_id in dict.fromkeys(result.removed_devices):
+        await publish_job_event(job_id, "graph.device.delete", {"id": str(device_id)})

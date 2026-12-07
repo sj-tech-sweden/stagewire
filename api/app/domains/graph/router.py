@@ -1,4 +1,5 @@
 import json
+import logging
 import xml.etree.ElementTree as ET
 from typing import Any
 from uuid import UUID
@@ -44,6 +45,20 @@ from app.domains.graph.ids import power_id_of
 from app.domains.graph.models import ConnectionEdge, GraphDevice, belongs_to, scope_filter
 from app.domains.stockwire.client import StockwireClient
 from app.domains.stockwire.config import load_integration_config
+
+logger = logging.getLogger(__name__)
+
+# Shure (issue #198): a generic channel PATCH can set these free-form attributes too. When it
+# does, the Link's shure.assignment must be re-pushed just like the dedicated /shure endpoints
+# do, or a utility keeps writing stale receiver names (AGENTS.md section 11).
+_SHURE_PATCH_KEYS = (
+    "receiver_id",
+    "receiver_channel",
+    "shure_name_mode",
+    "shure_static_label",
+    # Editing a list's default must refresh Link's shure.assignment too (§11).
+    "shure_default_name_mode",
+)
 
 router = APIRouter(
     prefix="/jobs/{job_id}/graph",
@@ -246,6 +261,15 @@ async def update_device(
         await db.commit()
         if mirrored:
             await backfill.backfill_job(db, job_id)
+        # A generic PATCH can carry the Shure channel attributes; re-push the assignment so a
+        # Link serving this job does not keep the old receiver binding / CHAN_NAME mode.
+        if any(key in (data.get("attributes") or {}) for key in _SHURE_PATCH_KEYS):
+            from app.domains.sync import ws as sync_ws
+
+            try:
+                await sync_ws.broadcast_shure_assignments(db, job_id)
+            except Exception:  # noqa: BLE001 - realtime is best-effort, never fail the edit
+                logger.warning("could not re-push shure.assignment for job %s", job_id)
         await db.refresh(device)
         return device
 

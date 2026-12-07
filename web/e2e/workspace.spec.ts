@@ -1920,6 +1920,9 @@ test('a channel is paired as stereo with its neighbour and a wireless channel ke
   await page.getByTestId('channel-stereo').first().click();
   await expect.poll(async () => (await channels()).length).toBe(2);
   await expect.poll(async () => (await channels()).map((c) => c.name)).toEqual(['Piano L', 'Piano R']);
+  // stereo_channel is written by the same save but may land a beat later than the names;
+  // polling here avoids reading `undefined` on a slow save (a CI flake).
+  await expect.poll(async () => (await channels()).map((c) => c.attributes.stereo_channel)).toEqual([2, 1]);
   const both = await channels();
   expect(both.map((c) => c.attributes.stereo_channel)).toEqual([2, 1]);
   // each leg is its own preamp: the new partner does not inherit the first leg's input type, pack

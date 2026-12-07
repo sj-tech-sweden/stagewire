@@ -380,6 +380,7 @@ KNOWN_DEVICE_TYPES = {
     "screen",
     "projector",
     "fixture",
+    "wireless_receiver",
     "other",
 }
 DERIVED_DEVICE_FIELDS = (

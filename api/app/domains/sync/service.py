@@ -106,7 +106,7 @@ async def update_settings(
         merged["domains"] = [
             value
             for value in domains
-            if value in {"audio", "video", "lighting", "ontime", "freeshow"}
+            if value in {"audio", "video", "lighting", "ontime", "freeshow", "shure"}
         ]
     if ontime_base_url is not None:
         merged["ontime_base_url"] = ontime_base_url.strip().rstrip("/")

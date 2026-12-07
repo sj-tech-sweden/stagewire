@@ -39,6 +39,7 @@ async def init_db() -> None:
     import app.domains.lighting.models  # noqa: F401
     import app.domains.micplan.models  # noqa: F401
     import app.domains.reports.models  # noqa: F401
+    import app.domains.shure.models  # noqa: F401  (global receiver presets)
     import app.domains.sync.models  # noqa: F401
     import app.domains.venues.models  # noqa: F401
     import app.domains.video.models  # noqa: F401  (register models)

@@ -179,17 +179,21 @@
         </div>
 
         <template v-if="form.input_type === 'wireless'">
-          <div class="text-subtitle2 q-mt-sm">
+          <div class="text-subtitle2 q-mt-md">
             {{ t('channels.wirelessDetails') }}
           </div>
+          <!-- These planning fields used to be bare children of the q-gutter-sm section,
+               so they sat tighter than every other group in the dialog. Give them the
+               same explicit margins as the Shure block below. -->
           <q-input
             v-model="form.wireless_pack"
+            class="q-mt-sm"
             dense
             outlined
             :label="t('channels.fieldWirelessPack')"
             data-testid="channel-edit-wireless-pack"
           />
-          <div class="row q-col-gutter-sm">
+          <div class="row q-col-gutter-sm q-mt-sm">
             <q-input
               v-model="form.wireless_frequency_mhz"
               class="col-6"
@@ -217,6 +221,119 @@
               data-testid="channel-edit-wireless-channel"
             />
           </div>
+
+          <!-- Shure wireless receiver (issue #198). The receiver binding and CHAN_NAME policy are
+               job-scoped data written through dedicated endpoints, not part of the generic channel
+               attribute diff this dialog emits. Mixing Station scribble-strip "Live names" is a
+               separate per-list switch, so the Shure name mode here is fully independent of it. -->
+          <template v-if="shureEnabled">
+            <q-separator class="q-my-md" />
+            <div class="text-subtitle2">
+              {{ t('shure.title') }}
+            </div>
+
+            <div class="row q-col-gutter-sm items-center q-mt-xs">
+              <q-select
+                v-model="shure.receiver_id"
+                class="col-12 col-sm-8"
+                :options="receiverOptions"
+                :label="t('shure.receiver')"
+                :loading="shureLoading"
+                dense
+                outlined
+                clearable
+                emit-value
+                map-options
+                data-testid="shure-receiver"
+                @update:model-value="onReceiverSelect"
+              />
+              <q-btn
+                class="col-12 col-sm-4"
+                outline
+                no-caps
+                color="primary"
+                icon="add"
+                :label="t('shure.addReceiver')"
+                data-testid="shure-receiver-add"
+                @click="openNewReceiver"
+              />
+            </div>
+
+            <!-- Receiver slot picker (issue #198): a row of buttons, one per receiver channel.
+                 Each shows who already occupies it; a new binding defaults to the next empty
+                 slot. Slots taken by another channel are disabled. -->
+            <div
+              v-if="shure.receiver_id"
+              class="q-mt-sm"
+              data-testid="shure-receiver-slots"
+            >
+              <div class="text-caption text-grey-7 q-mb-xs">
+                {{ t('shure.receiverChannel') }}
+              </div>
+              <div class="row q-gutter-xs wrap">
+                <q-btn
+                  v-for="slot in slotOptions"
+                  :key="slot.n"
+                  dense
+                  no-caps
+                  :color="shure.receiver_channel === slot.n ? 'primary' : 'grey-3'"
+                  :text-color="shure.receiver_channel === slot.n ? 'white' : 'dark'"
+                  :disable="slot.taken && shure.receiver_channel !== slot.n"
+                  :data-testid="`shure-receiver-channel-${slot.n}`"
+                  @click="shure.receiver_channel = slot.n"
+                >
+                  <div class="column items-start q-px-xs">
+                    <span>{{ slot.n }}</span>
+                    <span
+                      v-if="slot.label"
+                      class="text-caption"
+                    >{{ slot.label }}</span>
+                  </div>
+                </q-btn>
+              </div>
+              <div
+                v-if="!slotOptions.length"
+                class="text-caption text-grey-7"
+              >
+                {{ t('shure.noSlots') }}
+              </div>
+            </div>
+
+            <q-select
+              v-model="shure.name_mode"
+              class="q-mt-sm"
+              :options="nameModeOptions"
+              :label="t('shure.nameMode')"
+              dense
+              outlined
+              emit-value
+              map-options
+              data-testid="shure-name-mode"
+            />
+            <!-- Explains the deliberate independence from the console's live-name sync. -->
+            <div class="text-caption text-grey-7 q-mt-xs">
+              {{ t('shure.hintMixingStationIndependent') }}
+            </div>
+
+            <q-input
+              v-if="shure.name_mode === 'static_patch'"
+              v-model="shure.static_label"
+              class="q-mt-sm"
+              :label="t('shure.staticLabel')"
+              :hint="t('shure.staticLabelHint')"
+              dense
+              outlined
+              data-testid="shure-static-label"
+            />
+            <!-- dynamic_performer has no static label to explain, so spell out what CHAN_NAME
+                 actually changes here too: the receiver display, never the transmitter screen. -->
+            <div
+              v-if="shure.name_mode === 'dynamic_performer'"
+              class="text-caption text-grey-7 q-mt-xs"
+            >
+              {{ t('shure.hintReceiverDisplay') }}
+            </div>
+          </template>
         </template>
 
         <div class="text-subtitle2 q-mt-sm">
@@ -252,6 +369,7 @@
         <q-btn
           color="primary"
           unelevated
+          :loading="shureSaving"
           :label="t('workspace.save')"
           data-testid="channel-edit-save"
           @click="onSave"
@@ -264,6 +382,252 @@
         :value="form.notes || ''"
         @save="(text) => (form.notes = text)"
       />
+
+      <!-- Inline "Add receiver" modal (issue #198). Creating a Shure receiver is a job-scoped
+           endpoint, so it gets a small nested dialog rather than another page; it maximizes on
+           phones like the parent editor (AGENTS.md §10). -->
+      <q-dialog
+        v-model="newReceiverOpen"
+        :maximized="$q.screen.lt.sm"
+        data-testid="shure-receiver-dialog"
+      >
+        <q-card style="min-width: 320px; max-width: 100vw">
+          <q-card-section class="row items-center q-pb-none">
+            <div class="text-h6">
+              {{ t('shure.newReceiver') }}
+            </div>
+            <q-space />
+            <q-btn
+              icon="close"
+              flat
+              round
+              dense
+              @click="newReceiverOpen = false"
+            />
+          </q-card-section>
+          <q-card-section class="q-gutter-sm">
+            <!-- Phase 2 (issue #198): a receiver can be prefilled from a Stockwire product or
+                 a model/RF-band preset. Both are only STARTING DEFAULTS — every field below
+                 stays editable, and the preset picker lets an operator add a missing one. -->
+            <StockwireProductPicker
+              :model-value="stockwirePick"
+              :label="t('shure.fromStockwire')"
+              :hint="t('shure.fromStockwireHint')"
+              data-testid="shure-receiver-stockwire"
+              @update:model-value="onStockwirePick"
+            />
+            <!-- Two SEPARATE pickers (issue #198): a model supplies the channel count and
+                 Dante/encryption defaults, an RF band supplies only the band code. Both can
+                 be extended by typing a new value or with the + button. -->
+            <div class="row items-center q-gutter-sm">
+              <q-select
+                v-model="selectedModelId"
+                :options="modelOptions"
+                option-label="label"
+                option-value="id"
+                emit-value
+                map-options
+                use-input
+                clearable
+                dense
+                outlined
+                class="col"
+                :label="t('shure.presetModel')"
+                :hint="t('shure.presetModelHint')"
+                data-testid="shure-receiver-model-preset"
+                @new-value="onNewModel"
+              />
+              <q-btn
+                flat
+                round
+                dense
+                icon="add"
+                :aria-label="t('shure.addModel')"
+                data-testid="shure-receiver-add-model-preset"
+                @click="openNewPreset('model')"
+              />
+            </div>
+            <div class="row items-center q-gutter-sm">
+              <q-select
+                v-model="selectedBandId"
+                :options="bandOptions"
+                option-label="label"
+                option-value="id"
+                emit-value
+                map-options
+                use-input
+                clearable
+                dense
+                outlined
+                class="col"
+                :label="t('shure.presetBand')"
+                :hint="t('shure.presetBandHint')"
+                data-testid="shure-receiver-band-preset"
+                @new-value="onNewBand"
+              />
+              <q-btn
+                flat
+                round
+                dense
+                icon="add"
+                :aria-label="t('shure.addBand')"
+                data-testid="shure-receiver-add-band-preset"
+                @click="openNewPreset('band')"
+              />
+            </div>
+            <q-input
+              v-model="newReceiver.name"
+              dense
+              outlined
+              :label="t('shure.name')"
+              data-testid="shure-receiver-name"
+            />
+            <q-input
+              v-model="newReceiver.model"
+              dense
+              outlined
+              :label="t('shure.model')"
+              data-testid="shure-receiver-model"
+            />
+            <q-input
+              v-model="newReceiver.ip"
+              dense
+              outlined
+              :label="t('shure.ip')"
+              data-testid="shure-receiver-ip"
+            />
+            <q-input
+              v-model="newReceiver.rf_band"
+              dense
+              outlined
+              :label="t('shure.rfBand')"
+              data-testid="shure-receiver-band"
+            />
+            <q-input
+              v-model.number="newReceiver.channel_count"
+              type="number"
+              :min="1"
+              dense
+              outlined
+              :label="t('shure.channelCount')"
+              data-testid="shure-receiver-count"
+            />
+            <q-toggle
+              v-model="newReceiver.dante"
+              :label="t('shure.dante')"
+              data-testid="shure-receiver-dante"
+            />
+            <q-toggle
+              v-model="newReceiver.encryption"
+              :label="t('shure.encryption')"
+              data-testid="shure-receiver-encryption"
+            />
+            <q-separator class="q-mt-md q-mb-md" />
+            <!-- Phase 3: scan the LAN and add a discovered receiver in one tap. This dialog
+                 has jobId/listId, so the panel can create the receiver here. -->
+            <ShureDiscoveryPanel
+              :job-id="jobId"
+              :list-id="listId"
+              :receivers="receivers"
+              @added="onDiscoveredReceiverAdded"
+            />
+          </q-card-section>
+          <q-card-actions align="right">
+            <q-btn
+              flat
+              :label="t('workspace.cancel')"
+              @click="newReceiverOpen = false"
+            />
+            <q-btn
+              color="primary"
+              unelevated
+              :loading="newReceiverSaving"
+              :label="t('shure.save')"
+              data-testid="shure-receiver-save"
+              @click="saveNewReceiver"
+            />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
+
+      <!-- A missing model/band can be typed straight into the preset select (which opens this
+           with the typed model pre-filled) or added with the + button. Sibling of the receiver
+           dialog, not nested inside it, so Quasar never stacks three dialogs. -->
+      <q-dialog
+        v-model="newPresetOpen"
+        :maximized="$q.screen.lt.sm"
+        data-testid="shure-preset-dialog"
+      >
+        <q-card style="min-width: 320px; max-width: 100vw">
+          <q-card-section class="row items-center q-pb-none">
+            <div class="text-h6">
+              {{ newPresetKind === 'band' ? t('shure.newBand') : t('shure.newPreset') }}
+            </div>
+            <q-space />
+            <q-btn
+              icon="close"
+              flat
+              round
+              dense
+              @click="cancelNewPreset"
+            />
+          </q-card-section>
+          <q-card-section class="q-gutter-sm">
+            <q-input
+              v-if="newPresetKind === 'model'"
+              v-model="newPreset.model"
+              dense
+              outlined
+              :label="t('shure.model')"
+              data-testid="shure-preset-model"
+            />
+            <q-input
+              v-if="newPresetKind === 'band'"
+              v-model="newPreset.code"
+              dense
+              outlined
+              :label="t('shure.bandCode')"
+              data-testid="shure-preset-band"
+            />
+            <template v-if="newPresetKind === 'model'">
+              <q-input
+                v-model.number="newPreset.channel_count"
+                type="number"
+                :min="1"
+                dense
+                outlined
+                :label="t('shure.channelCount')"
+                data-testid="shure-preset-count"
+              />
+              <q-toggle
+                v-model="newPreset.dante"
+                :label="t('shure.dante')"
+                data-testid="shure-preset-dante"
+              />
+              <q-toggle
+                v-model="newPreset.encryption"
+                :label="t('shure.encryption')"
+                data-testid="shure-preset-encryption"
+              />
+            </template>
+          </q-card-section>
+          <q-card-actions align="right">
+            <q-btn
+              flat
+              :label="t('workspace.cancel')"
+              @click="cancelNewPreset"
+            />
+            <q-btn
+              color="primary"
+              unelevated
+              :loading="newPresetSaving"
+              :label="t('shure.save')"
+              data-testid="shure-preset-save"
+              @click="saveNewPreset"
+            />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
     </q-card>
   </q-dialog>
 </template>
@@ -273,10 +637,16 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
+import ShureDiscoveryPanel from '@/components/ShureDiscoveryPanel.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { INSTRUMENT_GROUP_KEYS } from '@/utils/instrumentGroups';
 import { PRESET_COLOURS, colourToHex, normalizeHex, readableTextColour } from '@/utils/colour';
+import { applyShureModel, applyShureBand, receiverFromStockwireProduct } from '@/utils/shureReceiverPresets';
+import { api } from '@/boot/api';
+import { apiErrorText } from '@/utils/errors';
+import { useStockwireStore } from '@/stores/stockwire';
+import { useShureReceiverPresetsStore } from '@/stores/shureReceiverPresets';
 
 // A consolidated editor for one sound channel-list row: it exposes the channel's full attribute set
 // (kind, source mic/stand, instrument group, performer, 48V, stereo, colour, wireless block and
@@ -286,10 +656,16 @@ const props = defineProps({
   modelValue: { type: Boolean, default: false },
   channel: { type: Object, default: null },
   gearItems: { type: Array, default: () => [] },
+  // Shure routing is job-scoped (a venue base rig has no Shure receivers). When these are empty
+  // the Shure subsection is hidden and no routing request is made.
+  jobId: { type: String, default: '' },
+  listId: { type: String, default: '' },
 });
 const emit = defineEmits(['update:modelValue', 'save', 'set-stereo']);
 const { t } = useI18n();
 const $q = useQuasar();
+const stockwireStore = useStockwireStore();
+const shurePresets = useShureReceiverPresetsStore();
 
 const inputTypes = ['microphone', 'di', 'wireless', 'fxReturn'].map((v) => ({
   value: v,
@@ -328,10 +704,360 @@ function channelForm() {
   };
 }
 
+// --- Shure wireless receiver (issue #198) -----------------------------------------------------
+// The receiver binding and the CHAN_NAME policy are job-scoped and live on dedicated endpoints,
+// not in the generic channel-attribute diff this dialog emits. They are read from /shure-routing
+// and written back through /shure/connect directly via the api boot. Mixing Station's per-list
+// "Live names" scribble-strip sync is a separate switch, so the Shure name mode is independent.
+const NEW_RECEIVER_VALUE = '__shure_new_receiver__';
+const shureEnabled = computed(() => !!props.jobId && !!props.listId);
+const shureLoading = ref(false);
+const shureSaving = ref(false);
+const receivers = ref([]);
+// Job-wide slot occupancy + this list's bound channels, for the slot button row.
+const boundChannels = ref([]);
+const receiverSlots = ref([]);
+const shure = ref(emptyShure());
+const shureBaseline = ref(emptyShure());
+// The last real receiver id, restored when the "New receiver…" action row is picked.
+const lastReceiverId = ref('');
+const newReceiverOpen = ref(false);
+const newReceiverSaving = ref(false);
+const newReceiver = ref(emptyNewReceiver());
+// Two SEPARATE pickers (issue #198): a model preset fills model/channel count/flags, an RF
+// band preset fills only the band. Both are extendable by typing a new value or with +.
+const stockwirePick = ref(null);
+const selectedModelId = ref(null);
+const selectedBandId = ref(null);
+const newPresetOpen = ref(false);
+const newPresetSaving = ref(false);
+const newPresetKind = ref('model');
+const pendingPresetDone = ref(null);
+const newPreset = ref(emptyNewPreset());
+const modelOptions = computed(() => shurePresets.modelOptions);
+const bandOptions = computed(() => shurePresets.bandOptions);
+
+watch(selectedModelId, (id) => {
+  const row = modelOptions.value.find((option) => option.id === id);
+  if (row) newReceiver.value = applyShureModel(newReceiver.value, row);
+});
+watch(selectedBandId, (id) => {
+  const row = bandOptions.value.find((option) => option.id === id);
+  if (row) newReceiver.value = applyShureBand(newReceiver.value, row);
+});
+
+function emptyShure() {
+  return { receiver_id: '', receiver_channel: 0, name_mode: 'inherit', static_label: '' };
+}
+function emptyNewReceiver() {
+  return {
+    name: '',
+    model: '',
+    ip: '',
+    rf_band: '',
+    channel_count: 2,
+    dante: false,
+    encryption: false,
+    stockwire_product_id: null,
+    stockwire_product_name: '',
+  };
+}
+function emptyNewPreset() {
+  return { kind: 'model', model: '', code: '', channel_count: 2, dante: false, encryption: false };
+}
+
+// A picked Stockwire product only carries id/name/sku/... on the wire, so fetch the product's
+// free-form `specs` before prefilling. A typed (non-catalog) name has no id and is ignored here —
+// the operator can still type the fields by hand, so the picker never blocks anything.
+async function onStockwirePick(value) {
+  stockwirePick.value = value;
+  if (!value || !value.id) return;
+  try {
+    const product = await stockwireStore.getProduct(value.id);
+    newReceiver.value = receiverFromStockwireProduct(product, newReceiver.value);
+  } catch (err) {
+    $q.notify({ type: 'warning', message: apiErrorText(err) });
+  }
+}
+
+// q-select's @new-value: typing an unknown model OR band opens the preset form with it
+// pre-filled. `done` is kept so the freshly created row can be selected once saved.
+function onNewModel(value, done) {
+  pendingPresetDone.value = done;
+  newPreset.value = { ...emptyNewPreset(), kind: 'model', model: String(value || '').trim() };
+  newPresetKind.value = 'model';
+  newPresetOpen.value = true;
+}
+function onNewBand(value, done) {
+  pendingPresetDone.value = done;
+  newPreset.value = { ...emptyNewPreset(), kind: 'band', code: String(value || '').trim() };
+  newPresetKind.value = 'band';
+  newPresetOpen.value = true;
+}
+function openNewPreset(kind = 'model') {
+  pendingPresetDone.value = null;
+  newPreset.value = { ...emptyNewPreset(), kind };
+  newPresetKind.value = kind;
+  newPresetOpen.value = true;
+}
+function cancelNewPreset() {
+  newPresetOpen.value = false;
+  if (pendingPresetDone.value) {
+    pendingPresetDone.value();
+    pendingPresetDone.value = null;
+  }
+}
+async function saveNewPreset() {
+  const isBand = newPresetKind.value === 'band';
+  const name = String(isBand ? newPreset.value.code : newPreset.value.model || '').trim();
+  if (!name) {
+    $q.notify({
+      type: 'negative',
+      message: t(isBand ? 'shure.bandRequired' : 'shure.presetModelRequired'),
+    });
+    return;
+  }
+  newPresetSaving.value = true;
+  try {
+    let created;
+    if (isBand) {
+      created = await shurePresets.addBand(name, props.jobId);
+      newReceiver.value = applyShureBand(newReceiver.value, created);
+    } else {
+      created = await shurePresets.addModel(
+        {
+          model: name,
+          channel_count: Number(newPreset.value.channel_count) || 2,
+          dante: !!newPreset.value.dante,
+          encryption: !!newPreset.value.encryption,
+        },
+        props.jobId,
+      );
+      newReceiver.value = applyShureModel(newReceiver.value, created);
+    }
+    newPresetOpen.value = false;
+    if (pendingPresetDone.value) {
+      pendingPresetDone.value(created.id, 'add-unique');
+      pendingPresetDone.value = null;
+    } else if (isBand) {
+      selectedBandId.value = created.id;
+    } else {
+      selectedModelId.value = created.id;
+    }
+    // Applied directly above as well: a row duplicating a built-in is deduped out of the
+    // options list, so the selection watch alone could not find it to prefill the form.
+    $q.notify({ type: 'positive', message: t('shure.presetSaved') });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err, t('shure.presetAddFailed')) });
+  } finally {
+    newPresetSaving.value = false;
+  }
+}
+
+// "New receiver…" is an action row, not a device id: keep it in the option list so both the select
+// and the explicit Add button can open the inline dialog.
+const receiverOptions = computed(() => [
+  ...receivers.value.map((r) => ({
+    value: r.device_id,
+    label: r.model ? `${r.name} · ${r.model}` : r.name,
+  })),
+  { value: NEW_RECEIVER_VALUE, label: t('shure.newReceiver') },
+]);
+const nameModeOptions = computed(() => [
+  { value: 'inherit', label: t('shure.nameModeInherit') },
+  { value: 'disabled', label: t('shure.nameModeDisabled') },
+  { value: 'static_patch', label: t('shure.nameModeStatic') },
+  { value: 'dynamic_performer', label: t('shure.nameModeDynamic') },
+]);
+const selectedReceiver = computed(
+  () => receivers.value.find((r) => r.device_id === shure.value.receiver_id) || null,
+);
+// One button per receiver slot. receiver_slots is job-wide (all lists); boundChannels is the
+// list-scoped fallback for older APIs. A slot occupied by THIS channel is not "taken" for it.
+function slotsFor(receiverId) {
+  const count = Number(
+    (receivers.value.find((r) => r.device_id === receiverId) || {}).channel_count,
+  ) || 0;
+  const occupied = new Map();
+  const add = (row) => {
+    const id = String(row.receiver_id || '');
+    const slot = Number(row.channel) || 0;
+    if (id === receiverId && slot > 0 && !occupied.has(slot)) occupied.set(slot, row);
+  };
+  receiverSlots.value.forEach(add);
+  boundChannels.value.forEach(add);
+  return Array.from({ length: count }, (_, i) => {
+    const n = i + 1;
+    const hit = occupied.get(n);
+    const mine = hit && String(hit.channel_id) === String(props.channel?.id);
+    return {
+      n,
+      taken: !!hit && !mine,
+      label: hit
+        ? String(hit.source_label || (hit.channel_number ? `Ch ${hit.channel_number}` : n))
+        : '',
+    };
+  });
+}
+const slotOptions = computed(() => slotsFor(shure.value.receiver_id));
+function firstFreeSlot(receiverId) {
+  const slot = slotsFor(receiverId).find((s) => !s.taken);
+  return slot ? slot.n : 0;
+}
+// Only a changed binding is sent, so an unrelated save never re-runs the backend backfill /
+// shure.assignment push. Comparing against the baseline also avoids disconnecting a receiver when
+// the optional routing lookup failed and the fields fell back to their defaults.
+const shureDirty = computed(
+  () =>
+    shure.value.receiver_id !== shureBaseline.value.receiver_id ||
+    Number(shure.value.receiver_channel) !== Number(shureBaseline.value.receiver_channel) ||
+    shure.value.name_mode !== shureBaseline.value.name_mode ||
+    shure.value.static_label !== shureBaseline.value.static_label,
+);
+
+async function loadShureRouting() {
+  receivers.value = [];
+  boundChannels.value = [];
+  receiverSlots.value = [];
+  shure.value = emptyShure();
+  shureBaseline.value = emptyShure();
+  lastReceiverId.value = '';
+  if (!shureEnabled.value || !props.channel) return;
+  shureLoading.value = true;
+  try {
+    const { data } = await api.get(
+      `/jobs/${props.jobId}/graph/lists/${props.listId}/shure-routing`,
+    );
+    receivers.value = data.receivers || [];
+    const normalise = (row, channelKey) => ({
+      channel_id: String(row.channel_id),
+      receiver_id: String(row.receiver_id || ''),
+      channel: Number(row[channelKey]) || 0,
+      source_label: String(row.source_label || ''),
+      channel_number: Number(row.channel_number) || 0,
+      static_label: String(row.static_label || ''),
+    });
+    boundChannels.value = (data.channels || []).map((c) => normalise(c, 'receiver_channel'));
+    receiverSlots.value = (data.receiver_slots || []).map((s) => normalise(s, 'channel'));
+    // channel_id is the graph device id; channel_number is a fallback for imported/legacy rows.
+    const ch = props.channel;
+    const row = (data.channels || []).find(
+      (c) => c.channel_id === ch.id || c.channel_number === ch.attributes?.channel_number,
+    );
+    const initial = {
+      receiver_id: row?.receiver_id || '',
+      receiver_channel: row?.receiver_channel ?? 0,
+      name_mode: row?.name_mode_inherited ? 'inherit' : (row?.name_mode || 'inherit'),
+      static_label: row?.static_label || '',
+    };
+    // An unbound wireless channel defaults to the first free slot of a receiver, so the
+    // operator never has to work out which channels are still available.
+    if (initial.receiver_id && !initial.receiver_channel) {
+      initial.receiver_channel = firstFreeSlot(initial.receiver_id);
+    }
+    shure.value = { ...initial };
+    shureBaseline.value = { ...initial };
+    lastReceiverId.value = initial.receiver_id;
+  } catch {
+    // Routing is optional (a venue rig, an older API, or a missing list). A failed lookup must
+    // never break the existing channel editor: the Shure fields simply start empty (and, because
+    // shureDirty is false, no connect is sent unless the operator actually edits them).
+  } finally {
+    shureLoading.value = false;
+  }
+}
+
+function onReceiverSelect(value) {
+  if (value === NEW_RECEIVER_VALUE) {
+    shure.value.receiver_id = lastReceiverId.value;
+    openNewReceiver();
+  } else {
+    lastReceiverId.value = value || '';
+    // Picking a different receiver resets the slot to the first one still free on it.
+    shure.value.receiver_channel = firstFreeSlot(value || '');
+  }
+}
+function openNewReceiver() {
+  newReceiver.value = emptyNewReceiver();
+  selectedModelId.value = null;
+  selectedBandId.value = null;
+  stockwirePick.value = null;
+  newReceiverOpen.value = true;
+  // The catalog is global: re-fetch on open so a preset added in another job (which this
+  // client's job room never hears about) shows up on the next open, like report templates.
+  shurePresets.load().catch(() => {
+    /* the built-in list always remains available; a failed fetch must not break the form */
+  });
+}
+
+async function saveNewReceiver() {
+  if (!shureEnabled.value) return;
+  newReceiverSaving.value = true;
+  try {
+    const { data } = await api.post(
+      `/jobs/${props.jobId}/graph/lists/${props.listId}/shure/receivers`,
+      {
+        name: String(newReceiver.value.name || '').trim(),
+        model: String(newReceiver.value.model || '').trim(),
+        ip: String(newReceiver.value.ip || '').trim(),
+        rf_band: String(newReceiver.value.rf_band || '').trim(),
+        channel_count: Number(newReceiver.value.channel_count) || 2,
+        dante: !!newReceiver.value.dante,
+        encryption: !!newReceiver.value.encryption,
+        stockwire_product_id: newReceiver.value.stockwire_product_id || null,
+        stockwire_product_name: newReceiver.value.stockwire_product_name || '',
+      },
+    );
+    // The POST returns a GraphDeviceRead ({ id, ... }). Add it to the local options and select it
+    // immediately so the operator can bind the channel without re-opening the dialog.
+    const id = String(data.id);
+    receivers.value = [
+      ...receivers.value,
+      {
+        device_id: id,
+        name: String(newReceiver.value.name || '').trim() || data.name || '',
+        model: String(newReceiver.value.model || '').trim(),
+        channel_count: Number(newReceiver.value.channel_count) || 2,
+      },
+    ];
+    shure.value.receiver_id = id;
+    lastReceiverId.value = id;
+    // A fresh receiver starts on its first free (1-based) slot.
+    shure.value.receiver_channel = firstFreeSlot(id);
+    newReceiverOpen.value = false;
+    $q.notify({ type: 'positive', message: t('shure.receiverAdded') });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err, t('shure.addFailed')) });
+  } finally {
+    newReceiverSaving.value = false;
+  }
+}
+
+// A receiver added straight from a LAN discovery result takes the same local path as one
+// added through the form: offer it in the dropdown, select it and pre-fill the first free
+// slot. The backend already published graph.device.upsert, so other workspaces are live (§11).
+function onDiscoveredReceiverAdded(receiver) {
+  receivers.value = [
+    ...receivers.value.filter((r) => r.device_id !== receiver.device_id),
+    receiver,
+  ];
+  shure.value.receiver_id = receiver.device_id;
+  lastReceiverId.value = receiver.device_id;
+  shure.value.receiver_channel = firstFreeSlot(receiver.device_id);
+  newReceiverOpen.value = false;
+  $q.notify({ type: 'positive', message: t('shure.receiverAdded') });
+}
+
 watch(
   () => props.modelValue,
   (open) => {
-    if (open && props.channel) Object.assign(form.value, channelForm());
+    if (open && props.channel) {
+      Object.assign(form.value, channelForm());
+      // Load the routing whenever the dialog opens, not only when the channel is already wireless:
+      // the operator may switch the kind to Wireless in this same dialog, and the receiver options
+      // must already be present. Skipped entirely for venue rigs / a missing job+list.
+      if (shureEnabled.value) loadShureRouting();
+    }
   },
   { immediate: true },
 );
@@ -403,7 +1129,7 @@ const ATTRIBUTE_KEYS = {
   wireless_channel: 'string',
 };
 
-function onSave() {
+async function onSave() {
   const ch = props.channel;
   if (!ch) return;
   const changes = {};
@@ -424,9 +1150,43 @@ function onSave() {
   }
 
   const stereoChanged = form.value.stereo !== !!ch.attributes?.stereo;
+
+  // Bind the receiver and CHAN_NAME policy through their own job-scoped endpoints. These are not
+  // graph-store mutations, so they bypass the emitted diff and are applied directly with the api
+  // boot. Only a changed wireless binding is POSTed (see shureDirty) so an unrelated save does not
+  // re-run the backend backfill / shure.assignment push.
+  //
+  // Ordering matters: /shure/connect writes the SAME versioned graph row as the attribute diff.
+  // Do it first and await it, then emit 'save'. Otherwise the two requests race and whichever
+  // commit lands second raises StaleDataError. Emitting the diff afterwards is safe because the
+  // graph store's versionedPatch three-way-merges the (now stale) expected_revision and retries;
+  // the Shure keys are not in the diff, so there is no field conflict to show the operator.
+  let shureDone = false;
+  if (shureEnabled.value && form.value.input_type === 'wireless' && shureDirty.value) {
+    shureSaving.value = true;
+    try {
+      await api.post(
+        `/jobs/${props.jobId}/graph/lists/${props.listId}/shure/connect`,
+        {
+          channel_id: ch.id,
+          receiver_id: shure.value.receiver_id || '',
+          receiver_channel: Number(shure.value.receiver_channel) || 0,
+          name_mode: shure.value.name_mode,
+          static_label: shure.value.static_label || '',
+        },
+      );
+      $q.notify({ type: 'positive', message: t('shure.saved') });
+      shureDone = true;
+    } catch (err) {
+      $q.notify({ type: 'negative', message: apiErrorText(err, t('shure.connectFailed')) });
+    } finally {
+      shureSaving.value = false;
+    }
+  }
+
   if (Object.keys(changes).length) emit('save', changes);
   if (stereoChanged) emit('set-stereo', form.value.stereo);
-  if (Object.keys(changes).length || stereoChanged) emit('update:modelValue', false);
+  if (Object.keys(changes).length || stereoChanged || shureDone) emit('update:modelValue', false);
 }
 </script>
 

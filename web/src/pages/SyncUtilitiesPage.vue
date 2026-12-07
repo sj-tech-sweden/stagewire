@@ -913,7 +913,7 @@ async function saveRename() {
 
 function openSettings(utility, tab = 'audio') {
   settingsTarget.value = utility;
-  settingsDefaultTab.value = ['audio', 'video', 'lighting'].includes(tab) ? tab : 'audio';
+  settingsDefaultTab.value = ['audio', 'video', 'lighting', 'ontime'].includes(tab) ? tab : 'audio';
   settingsOpen.value = true;
 }
 

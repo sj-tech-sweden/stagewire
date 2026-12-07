@@ -55,10 +55,12 @@ test('video Link tab manages assignments, telemetry and sync-back prompts', asyn
   ]);
   await expect(page.getByTestId(/^video-link-assignment-/)).toHaveCount(1);
 
-  // Utility settings open in place (no navigation) on the Video tab.
+  // Utility settings open in place (no navigation) on the Video category.
   await page.getByTestId(`video-link-settings-${utility.id}`).click();
   await expect(page.getByTestId('sync-settings-video-url')).toBeVisible();
-  await expect(page.getByTestId('sync-settings-tab-video')).toHaveClass(/q-tab--active/);
+  // LinkPanel opens the Video section by default, so Audio's fields are not rendered.
+  await expect(page.getByTestId('sync-settings-section-video')).toBeVisible();
+  await expect(page.getByTestId('sync-settings-ms-url')).toHaveCount(0);
   await expect(page.getByTestId('hyperdeck-tools-link')).toHaveAttribute(
     'href',
     'https://github.com/sj-tech-sweden/hyperdeck-tools',

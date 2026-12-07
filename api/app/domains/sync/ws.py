@@ -29,6 +29,8 @@ from app.domains.audio.ws import manager as job_manager
 from app.domains.auth.models import User
 from app.domains.auth.security import decode_token
 from app.domains.graph.models import GraphDevice
+from app.domains.shure import service as shure_service
+from app.domains.shure.schemas import ShureDiscoveryResult, ShureStatusIngest
 from app.domains.sync import service
 from app.domains.sync.schemas import (
     FreeShowBinding,
@@ -200,6 +202,70 @@ async def _send_freeshow_assignments(
         )
 
 
+async def _shure_assignment_payloads(db: AsyncSession, utility_id: UUID) -> list[dict]:
+    """One ``shure.assignment`` payload per job this utility serves that has linked receivers.
+
+    Like FreeShow, the scope is the union of the utility's audio and video assignment jobs:
+    an assignment is the "this Link serves this job" relationship. A job with no linked
+    wireless channels yields no payload, so a Link with nothing Shure-planned is not spammed.
+    """
+    from app.domains.video import sync_service as video_sync
+
+    job_ids = {a.job_id for a in await service.list_assignments(db, utility_id=utility_id)} | {
+        a.job_id for a in await video_sync.list_assignments(db, utility_id=utility_id)
+    }
+    payloads = []
+    for job_id in sorted(job_ids, key=str):
+        payload = await shure_service.build_assignment(db, job_id)
+        if payload is not None:
+            payloads.append(payload)
+    return payloads
+
+
+async def _send_shure_assignments(websocket: WebSocket, db: AsyncSession, utility_id: UUID) -> None:
+    """Replay Shure receiver/channel bindings to a (re)connecting Link (utility socket only)."""
+    for payload in await _shure_assignment_payloads(db, utility_id):
+        await websocket.send_text(
+            json.dumps({"type": "shure.assignment", "utility_only": True, "payload": payload})
+        )
+
+
+async def broadcast_shure_assignments(db: AsyncSession, job_id: UUID) -> None:
+    """Re-push shure.assignment after a Shure graph/config edit (AGENTS.md section 11).
+
+    Called from the shure router's mutations. Only utilities actually assigned to this job
+    are addressed, so one venue's Link never learns about another venue's receivers.
+    """
+    payload = await shure_service.build_assignment(db, job_id)
+    if payload is None:
+        return
+    utility_ids = {str(a.utility_id) for a in await service.list_assignments(db, job_id=job_id)}
+    for utility_id in utility_ids:
+        await publish_utility_event(
+            utility_id,
+            {"type": "shure.assignment", "utility_only": True, "payload": payload},
+        )
+
+
+async def broadcast_shure_discover(request_id: str, utility_id: UUID | str) -> None:
+    """Ask ONE Link (addressed by id) to scan its LAN for Shure receivers.
+
+    The id comes from the DB-validated request, never from ``manager.connections``: that registry
+    only holds sockets local to this worker. ``publish_utility_event`` emits a Valkey
+    ``sync_utility`` envelope for the id even when the Link is connected to another worker, so
+    discovery reaches it (AGENTS.md section 11). Scoping to one utility also stops an arbitrary
+    user from triggering a UDP scan on every venue laptop.
+    """
+    await publish_utility_event(
+        str(utility_id),
+        {
+            "type": "shure.discover",
+            "utility_only": True,
+            "payload": {"request_id": request_id, "kind": "shure"},
+        },
+    )
+
+
 async def deliver_cross_worker(envelope: dict) -> None:
     """Forward a pub/sub envelope from another worker into our local sockets."""
     if envelope.get("sender_id") == SENDER_ID:
@@ -351,6 +417,9 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
         # Planned FreeShow endpoints (issue #195): a restarted Link must re-learn which outputs /
         # shows this job expects, so its readiness report can be checked on this same socket.
         await _send_freeshow_assignments(websocket, db, utility.id)
+        # Shure receiver/channel bindings (issue #198): a restarted Link must re-learn its
+        # planned receivers so it can name them and report status without a re-push.
+        await _send_shure_assignments(websocket, db, utility.id)
         await publish_utility_event(
             utility_id,
             {"type": "sync.presence", "payload": {"utility_id": utility_id, "connected": True}},
@@ -380,9 +449,11 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
             payload = message.get("payload") or {}
             if event_type == "sync.hello":
                 await service.record_hello(db, utility, payload)
-                # A hello can be re-sent after the operator enables the FreeShow plugin locally:
-                # replay the planned endpoints so the (now capable) Link starts reporting.
+                # A hello can be re-sent after the operator enables the FreeShow / Shure plugin
+                # locally: replay the planned endpoints and receivers so the (now capable) Link
+                # starts reporting on them.
                 await _send_freeshow_assignments(websocket, db, utility.id)
+                await _send_shure_assignments(websocket, db, utility.id)
                 await websocket.send_text(
                     json.dumps(
                         {
@@ -507,10 +578,12 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     )
                 async with db_mod.SessionLocal() as fresh:
                     await _send_presets(websocket, fresh, utility.id)
-                # A job edit may have changed planned FreeShow endpoints: re-send the bindings so
-                # Link's next readiness report reflects the current graph.
+                # A job edit may have changed planned FreeShow endpoints or Shure bindings:
+                # re-send both so Link's next report reflects the current graph.
                 async with db_mod.SessionLocal() as fresh:
                     await _send_freeshow_assignments(websocket, fresh, utility.id)
+                async with db_mod.SessionLocal() as fresh:
+                    await _send_shure_assignments(websocket, fresh, utility.id)
             elif event_type == "sync.settings.ack":
                 try:
                     revision = int(payload.get("revision", -1))
@@ -598,6 +671,55 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                                 "warning_count": len(ingest.warnings),
                                 "updated_at": updated_at,
                             },
+                        },
+                    )
+            elif event_type == "shure.status":
+                # Lightweight Shure receiver/metering report (issue #198). No dashboard and no
+                # DB write: this is a transient job-room event, deliberately kept separate from
+                # the deferred showday telemetry layer. Validation is best-effort so a malformed
+                # report from an older/newer Link never kills the socket.
+                try:
+                    ingest = ShureStatusIngest.model_validate(payload)
+                except (ValueError, TypeError) as exc:
+                    logger.warning("invalid shure status from %s: %s", utility_id, exc)
+                else:
+                    from app.domains.video import sync_service as video_sync
+
+                    served = {
+                        a.job_id for a in await service.list_assignments(db, utility_id=utility.id)
+                    } | {
+                        a.job_id
+                        for a in await video_sync.list_assignments(db, utility_id=utility.id)
+                    }
+                    if ingest.job_id in served:
+                        report = ingest.model_dump(mode="json")
+                        report["utility_id"] = utility_id
+                        await publish_job_event(ingest.job_id, "shure.status", report)
+                    # Compact health for the utilities page; observers never see job telemetry.
+                    await publish_utility_event(
+                        utility_id,
+                        {
+                            "type": "shure.status",
+                            "payload": {
+                                "utility_id": utility_id,
+                                "job_id": str(ingest.job_id),
+                                "receiver_count": len(ingest.receivers),
+                                "reachable": any(r.reachable for r in ingest.receivers),
+                            },
+                        },
+                    )
+            elif event_type == "shure.discover.result":
+                # Plain LAN metadata from Link's UDP discovery. Safe for the setup UI observer.
+                try:
+                    result = ShureDiscoveryResult.model_validate(payload)
+                except (ValueError, TypeError) as exc:
+                    logger.warning("invalid shure discovery from %s: %s", utility_id, exc)
+                else:
+                    await publish_utility_event(
+                        utility_id,
+                        {
+                            "type": "shure.discovery.result",
+                            "payload": result.model_dump(mode="json"),
                         },
                     )
             elif event_type == "video.telemetry":
@@ -728,15 +850,25 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
         pass
     finally:
         manager.disconnect(utility_id, websocket)
-        # Do not await here: TestClient (and a real shutdown) tears down the portal
-        # while this handler unwinds, and awaiting a DB-backed publish would surface
-        # as a CancelledError during disconnect. Fire-and-forget is fine for presence.
-        asyncio.create_task(
-            publish_utility_event(
-                utility_id,
-                {
-                    "type": "sync.presence",
-                    "payload": {"utility_id": utility_id, "connected": False},
-                },
+        # Publish the disconnect presence on THIS handler's loop. A detached
+        # asyncio.create_task() outlives the handler and, on Python 3.15, keeps
+        # Starlette's TestClient anyio portal alive at shutdown: asyncio.Runner.close()
+        # gathers every remaining task, so thread.join() hangs until pytest-timeout
+        # kills the test (a CI flake). Await it here instead, bounded so a slow or
+        # stale observer cannot hold the handler open either. Presence is best-effort:
+        # swallow cancellation during a genuine shutdown rather than re-raising.
+        try:
+            await asyncio.wait_for(
+                publish_utility_event(
+                    utility_id,
+                    {
+                        "type": "sync.presence",
+                        "payload": {"utility_id": utility_id, "connected": False},
+                    },
+                ),
+                timeout=2.0,
             )
-        )
+        except (TimeoutError, asyncio.CancelledError):
+            pass
+        except Exception:  # noqa: BLE001 - presence is best effort
+            logger.warning("could not publish utility disconnect presence")

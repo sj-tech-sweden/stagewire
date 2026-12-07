@@ -60,7 +60,7 @@ test('register a utility, see live presence, and push a channel list', async ({
               version: '0.1.0',
               console_model: 'Allen&Heath Qu16',
               capabilities: {
-                protocol: 12,
+                protocol: 13,
                 console: {
                   model: 'Allen&Heath Qu16',
                   probed: true,
@@ -176,4 +176,62 @@ test('register a utility, see live presence, and push a channel list', async ({
       }
     }
   }
+});
+
+// The settings dialog is organised by plugin category (Audio / Video / Lighting /
+// General), and every enable toggle must survive the save round trip. The backend
+// allowlist used to silently drop "shure" and there was no "freeshow" toggle at all.
+test('settings are grouped by domain and Shure/FreeShow toggles persist', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const jwt = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  const headers = { Authorization: `Bearer ${jwt}` };
+  const created = await request.post(`${API_BASE}/api/v1/sync/utilities`, {
+    headers,
+    data: { name: `Grouped settings ${Date.now()}` },
+  });
+  const utility = (await created.json()) as { id: string };
+
+  await page.goto('/sync-utilities');
+  await page.getByTestId(`sync-utility-menu-${utility.id}`).click();
+  await page.getByTestId(`sync-settings-${utility.id}`).click();
+
+  // One section per category; Audio is open by default, the others collapsed.
+  await expect(page.getByTestId('sync-settings-section-audio')).toBeVisible();
+  await expect(page.getByTestId('sync-settings-section-video')).toBeVisible();
+  await expect(page.getByTestId('sync-settings-section-lighting')).toBeVisible();
+  await expect(page.getByTestId('sync-settings-section-general')).toBeVisible();
+  await expect(page.getByTestId('sync-settings-ms-url')).toBeVisible();
+  await expect(page.getByTestId('sync-settings-video-url')).toHaveCount(0);
+  // Ontime is general, not an Audio toggle.
+  await expect(page.getByTestId('sync-settings-domain-ontime')).toHaveCount(0);
+
+  // Shure wireless lives under Audio, FreeShow under Video. Click the toggle labels
+  // (the same proven pattern as the Ontime domain checkbox in mic-plan.spec.ts).
+  await page
+    .getByTestId('sync-settings-domains-audio')
+    .getByText('Shure wireless', { exact: true })
+    .click();
+  await page.getByTestId('sync-settings-section-video-toggle').click();
+  await page
+    .getByTestId('sync-settings-domains-video')
+    .getByText('FreeShow', { exact: true })
+    .click();
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().includes(`/sync/utilities/${utility.id}/settings`) &&
+        response.request().method() === 'PATCH'
+    ),
+    page.getByTestId('sync-settings-save').click(),
+  ]);
+
+  const rows = await request.get(`${API_BASE}/api/v1/sync/utilities`, { headers });
+  const stored = (
+    (await rows.json()) as Array<{ id: string; settings: { domains: string[] } }>
+  ).find((candidate) => candidate.id === utility.id);
+  expect(stored!.settings.domains).toEqual(expect.arrayContaining(['shure', 'freeshow']));
+  await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
 });

@@ -96,7 +96,7 @@ class FakeLink {
     private opts: { capabilities?: object; silent?: boolean } = {
       capabilities: {
         ontime: true,
-        protocol: 12, // keep equal to LATEST_LINK_PROTOCOL, or this Link reads as out of date
+        protocol: 13, // keep equal to LATEST_LINK_PROTOCOL, or this Link reads as out of date
         // what a GLD reports for the parts of a channel a preset can cover
         preset_scopes: [
           { name: 'EQ', bit: 16 },
@@ -677,9 +677,9 @@ test('the Link utility settings dialog stores the Ontime URL', async ({ page, re
   await page.goto('/sync-utilities');
   await page.getByTestId(`sync-utility-menu-${utility.id}`).click();
   await page.getByTestId(`sync-settings-${utility.id}`).click();
-  await page.getByTestId('sync-settings-tab-ontime').click();
+  await page.getByTestId('sync-settings-section-general-toggle').click();
   await page.getByTestId('sync-settings-ontime-url').fill('http://127.0.0.1:4001');
-  await page.getByText('Ontime', { exact: true }).first().click(); // the domain checkbox
+  await page.getByText('Ontime', { exact: true }).first().click(); // the domain toggle
   await Promise.all([
     page.waitForResponse(
       (r) => r.url().includes(`/sync/utilities/${utility.id}/settings`) && r.request().method() === 'PATCH',

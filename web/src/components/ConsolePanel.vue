@@ -139,6 +139,15 @@
           data-testid="micplan-tab-badge"
         />
       </q-tab>
+      <!-- Shure wireless receivers: live status + per-list CHAN_NAME default.
+           Only jobs have a ConsolePanel, so this is always the Sound view. -->
+      <q-tab
+        name="receivers"
+        icon="settings_input_antenna"
+        :label="t('console.tabReceivers')"
+        no-caps
+        data-testid="console-tab-receivers"
+      />
     </q-tabs>
     <q-separator />
 
@@ -2167,6 +2176,14 @@
           :list-id="props.listId"
         />
       </q-tab-panel>
+
+      <!-- Wireless receivers (issue #198): read-only Link telemetry + list defaults. -->
+      <q-tab-panel name="receivers">
+        <ShureReceiversPanel
+          :job-id="props.jobId"
+          :list-id="props.listId"
+        />
+      </q-tab-panel>
     </q-tab-panels>
 
     <!-- fader cell chooser -->
@@ -2812,6 +2829,7 @@ import DsnakeChains from "@/components/DsnakeChains.vue";
 import { useGraphStore } from "@/stores/graph";
 import LinkPanel from "@/components/LinkPanel.vue";
 import MicPlanPanel from "@/components/MicPlanPanel.vue";
+import ShureReceiversPanel from "@/components/ShureReceiversPanel.vue";
 import { useMicPlanStore } from "@/stores/micplan";
 import { combineStatus, createAutosaver } from "@/utils/autosave";
 import {

@@ -243,7 +243,7 @@ import { useQuasar } from 'quasar';
 import { useGraphStore } from '@/stores/graph';
 import { useStockwireStore } from '@/stores/stockwire';
 import DeviceDialog from '@/components/DeviceDialog.vue';
-import { POWER_INLETS, connectorLabel, deviceCreateBody, devicePatch, freeshowBinding, isGear, portGroups } from '@/utils/workspace';
+import { POWER_INLETS, connectorLabel, deviceCreateBody, devicePatch, freeshowBinding, isGear, portGroups, shureReceiverConfig, shureReceiverPorts } from '@/utils/workspace';
 import { VIDEO_DEVICE_TEMPLATES, instantiateTemplate } from '@/utils/videoDeviceTemplates';
 
 // A venue's Standard Base Rig reuses this editor, so it accepts an optional `venueId`; store calls
@@ -351,6 +351,16 @@ async function save(form) {
       const freeshow = freeshowBinding(form);
       if (created?.id && freeshow) {
         await graph.updateDevice(scopeId.value, created.id, { attributes: { freeshow } });
+      }
+      // The legacy create endpoint ignores the free-form attributes bag. Write the Shure
+      // receiver config and its derived out{n}/rf{n} ports with a follow-up PATCH so a
+      // receiver created from the Device Editor is a *valid* Shure row (not half-valid).
+      if (created?.id && form.device_type === 'wireless_receiver') {
+        const shure = shureReceiverConfig(form);
+        await graph.updateDevice(scopeId.value, created.id, {
+          attributes: { shure },
+          ports: shureReceiverPorts(shure.channel_count),
+        });
       }
     }
     dialogOpen.value = false;

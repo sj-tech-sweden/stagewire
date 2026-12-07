@@ -121,6 +121,12 @@ class AudioChannelPatchBase(BaseModel):
     wireless_frequency_mhz: float | None = None
     wireless_group: str | None = None
     wireless_channel: str | None = None
+    # Shure wireless integration (issue #198): receiver binding and the independent per-channel
+    # CHAN_NAME mode. These live in the channel's graph attributes, not in a legacy column.
+    receiver_id: str | None = None
+    receiver_channel: int | None = None
+    shure_name_mode: str | None = None
+    shure_static_label: str | None = None
     phantom_power: bool = False
     stereo: bool = False
     stereo_channel: int | None = None

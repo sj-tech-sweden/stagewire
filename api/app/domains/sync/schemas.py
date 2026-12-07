@@ -56,7 +56,11 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # 12: the FreeShow bridge (issue #195): `freeshow.assignment` / `freeshow.status` messages and the
 #     `capabilities.freeshow` flag. An older Link never reports readiness, so the UI shows the
 #     "waiting for Link" state from this protocol on.
-LATEST_LINK_PROTOCOL = 12
+# 13: Shure wireless integration (issue #198): `shure.assignment` / `shure.status` /
+#     `shure.discover` / `shure.discover.result` messages and the `capabilities.shure` flag, plus
+#     the per-channel `CHAN_NAME` modes. An older Link never talks to receivers on TCP 2202, so
+#     Stagewire must not expect receiver names or status from it.
+LATEST_LINK_PROTOCOL = 13
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7

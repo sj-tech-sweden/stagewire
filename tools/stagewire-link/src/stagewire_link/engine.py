@@ -101,7 +101,9 @@ HEARTBEAT_SECONDS = 30
 # presets (ramp chosen sections over a duration instead of snapping everything at once); the
 # `ontime.presets` payload carries `fade_enabled` / `fade_ms` / `fade_sections`.
 # 12: FreeShow bridge — freeshow.* messages + the freeshow plugin capability.
-LINK_PROTOCOL = 12
+# 13: Shure wireless integration (issue #198) — shure.assignment / shure.status / shure.discover
+# messages, the capabilities.shure flag and per-channel CHAN_NAME modes over TCP 2202.
+LINK_PROTOCOL = 13
 
 # How long a recalled preset may take to show up when read back. The console answers in a few ms;
 # this only bounds a stuck recall (apply is asynchronous and reports nothing).
@@ -167,6 +169,10 @@ class SyncEngine:
         self.freeshow_assignments: dict[str, list[dict]] = {}
         self.freeshow_errors: list[str] = []
         self._freeshow_poll_task: asyncio.Task | None = None
+        # Shure wireless integration (issue #198): the plugin owns the per-job receiver
+        # mappings; the engine owns ONE cancellable poll task that applies CHAN_NAME and reports
+        # lightweight status for every assignment (mirrors the FreeShow loop).
+        self._shure_poll_task: asyncio.Task | None = None
         # Live mic names (see live_names.py). Everything here works without Stagewire: the plan
         # tables and the channel snapshot are cached on disk, and the running song is read from
         # Ontime on the LAN by a loop that outlives any one websocket.
@@ -309,6 +315,7 @@ class SyncEngine:
                         self._cancel_video_poll()
                         self._cancel_ontime_poll()
                         self._cancel_freeshow_poll()
+                        self._cancel_shure_poll()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - reconnect on any transport error
@@ -342,6 +349,15 @@ class SyncEngine:
         # objects (tests, cached configs) safe.
         if getattr(self.config, "freeshow_enabled", False):
             capabilities["freeshow"] = True
+        # Shure (issue #198): only announce it when the plugin is enabled, so Stagewire does not
+        # expect receiver names/status from a Link that cannot talk on TCP 2202.
+        if self._shure_active():
+            capabilities["shure"] = True
+            capabilities["shure_name_modes"] = [
+                "disabled",
+                "static_patch",
+                "dynamic_performer",
+            ]
         return {
             "platform": "python",
             "version": "0.1.0",
@@ -399,6 +415,7 @@ class SyncEngine:
             self._cancel_video_poll()
             self._cancel_ontime_poll()
             self._cancel_freeshow_poll()
+            self._cancel_shure_poll()
             return True
         if event_type == "sync.assignment":
             self._ingest_assignment(payload)
@@ -464,6 +481,12 @@ class SyncEngine:
                 "freeshow_layout_field",
                 "freeshow_action_field",
                 "freeshow_field_map",
+                # Shure (issue #198): the poll/discovery/meter settings and the enable flag are
+                # operator-local. Stagewire only pushes the `shure` domain -> plugin mapping.
+                "shure_enabled",
+                "shure_poll_seconds",
+                "shure_discovery_timeout",
+                "shure_meter_rate_ms",
             }
             for key, value in remote.items():
                 if key not in local_keys:
@@ -481,6 +504,8 @@ class SyncEngine:
                     plugins.append("ontime")
                 if "freeshow" in domains:
                     plugins.append("freeshow")
+                if "shure" in domains:
+                    plugins.append("shure")
                 local["plugins"] = plugins
             save_settings(local)
             if remote.get("utility_name"):
@@ -550,6 +575,17 @@ class SyncEngine:
                     self._freeshow_telemetry_loop(websocket)
                 )
             return False
+        if event_type == "shure.assignment":
+            return await self._handle_shure_assignment(websocket, payload)
+        if event_type == "shure.unassign":
+            from .plugins import get_plugin
+
+            plugin = get_plugin("shure")
+            if plugin is not None:
+                plugin.drop_assignment(str(payload.get("job_id") or ""))
+            return False
+        if event_type == "shure.discover":
+            return await self._handle_shure_discover(websocket, payload)
         if event_type == "ontime.fetch":
             return await self._handle_ontime_fetch(websocket, payload)
         if event_type == "ontime.watch":
@@ -2044,6 +2080,129 @@ class SyncEngine:
         """
         task = self._freeshow_poll_task
         self._freeshow_poll_task = None
+        if task is not None and not task.done():
+            task.cancel()
+
+    # --- Shure wireless integration (issue #198) ----------------------------------------------
+
+    def _shure_active(self) -> bool:
+        """Whether this Link can talk to Shure receivers.
+
+        The `shure` domain in Stagewire settings adds "shure" to `config.plugins`; the
+        operator-local `shure_enabled` flag is an OR override for a standalone install. Both
+        gate the hello capability and the poll loop, so a Link never reports a capability it
+        cannot act on.
+        """
+        return "shure" in (self.config.plugins or []) or bool(
+            getattr(self.config, "shure_enabled", False)
+        )
+
+    def _current_live_names(self) -> dict[int, str]:
+        """Current Ontime performer names keyed by mixer channel number.
+
+        Reuses the same cached `ontime.live` tables the Mixing Station scribble strips follow,
+        so a `dynamic_performer` CHAN_NAME shows the same person the console shows. Shure name
+        sync is still independent: it reads these names but never writes Mixing Station.
+        """
+        names: dict[int, str] = {}
+        for plan in self.live_plans.values():
+            names.update(
+                effective_names(self.default_names, plan, self.live_event_id, self.live_touched)
+            )
+        return names
+
+    async def _handle_shure_assignment(self, websocket, payload: dict) -> bool:
+        """Store a (replayed) Shure mapping and start at most ONE poll task.
+
+        `shure.assignment` is replayed on connect/hello/refresh, so the plugin overwrites its
+        mapping by job id (idempotent) and the single loop re-reads it on every tick.
+        """
+        from .plugins import get_plugin
+
+        plugin = get_plugin("shure")
+        job_id = str(payload.get("job_id") or "")
+        if plugin is None or not job_id:
+            return False
+        plugin.set_assignment(payload)
+        if self._shure_poll_task is None or self._shure_poll_task.done():
+            self._shure_poll_task = asyncio.create_task(self._shure_telemetry_loop(websocket))
+        return False
+
+    async def _handle_shure_discover(self, websocket, payload: dict) -> bool:
+        """Answer an on-demand LAN discovery request on the socket that asked.
+
+        Always reply (even with an empty device list) so the requester can match request_id
+        instead of timing out, exactly like `video.discover` / ATEM discovery.
+        """
+        from .plugins import get_plugin
+
+        request_id = str(payload.get("request_id") or "")
+        result = {"request_id": request_id, "kind": "shure", "devices": []}
+        plugin = get_plugin("shure")
+        if plugin is not None:
+            try:
+                result = await plugin.discover(
+                    request_id,
+                    timeout=float(getattr(self.config, "shure_discovery_timeout", 2.0) or 2.0),
+                )
+            except Exception as exc:  # noqa: BLE001 - still send a well-formed result
+                logger.warning("Shure discovery failed: %s", exc)
+        await self._send(websocket, "shure.discover.result", result)
+        return False
+
+    async def _shure_tick(self, websocket, job_id: str) -> None:
+        """Apply CHAN_NAME per mode and report lightweight receiver status for one job."""
+        from .plugins import get_plugin
+
+        plugin = get_plugin("shure")
+        if plugin is None:
+            return
+        names: list[dict] = []
+        try:
+            names = await plugin.sync_names(job_id, self._current_live_names())
+        except Exception as exc:  # noqa: BLE001 - keep reporting status
+            logger.warning("Shure name sync failed for %s: %s", job_id, exc)
+        try:
+            report = await plugin.collect_status(
+                job_id,
+                meter_rate_ms=int(getattr(self.config, "shure_meter_rate_ms", 100) or 100),
+            )
+        except Exception as exc:  # noqa: BLE001 - a dead receiver must not stop the loop
+            logger.warning("Shure status poll failed for %s: %s", job_id, exc)
+            report = {"job_id": job_id, "receivers": [], "error": str(exc)}
+        report["names"] = names
+        await self._send(websocket, "shure.status", report)
+        reachable = any(r.get("reachable") for r in report.get("receivers", []))
+        status.update(shure="connected" if reachable else "disconnected")
+
+    async def _shure_telemetry_loop(self, websocket) -> None:
+        """One task serves every Shure assignment; replays refresh its inputs.
+
+        The first tick runs immediately (a static label should land without waiting a whole
+        poll interval), then every `shure_poll_seconds`. The loop owns one socket, so it is
+        cancelled in `_run_socket`'s finally and on `sync.revoked`.
+        """
+        from .plugins import get_plugin
+
+        while True:
+            try:
+                plugin = get_plugin("shure")
+                if self._shure_active() and plugin is not None:
+                    for job_id in list(plugin.assignments().keys()):
+                        await self._shure_tick(websocket, job_id)
+                await asyncio.sleep(
+                    max(1, int(getattr(self.config, "shure_poll_seconds", 5) or 5))
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - the next tick can recover
+                status.update(shure="disconnected")
+                logger.warning("shure telemetry poll failed: %s", exc)
+
+    def _cancel_shure_poll(self) -> None:
+        """Stop the in-flight Shure poll task before its socket goes away."""
+        task = self._shure_poll_task
+        self._shure_poll_task = None
         if task is not None and not task.done():
             task.cancel()
 
