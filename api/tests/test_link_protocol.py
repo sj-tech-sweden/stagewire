@@ -43,58 +43,41 @@ def test_only_a_link_that_reached_the_restart_protocol_can_be_restarted():
     assert link_can_restart({"protocol": LATEST_LINK_PROTOCOL + 5}) is True
 
 
-def test_the_presence_event_after_hello_carries_can_restart():
-    """The Sync utilities page enables Restart from this event, with no reload."""
-    from starlette.testclient import TestClient
+async def _presence_after_hello(capabilities: dict, want: str) -> dict:
+    """Connect an observer and a Link, send the Link's hello, and return the matching presence."""
+    from app.domains.sync.ws import manager as utility_manager
+    from app.domains.sync.ws import sync_utility_ws
+    from tests.live_socket import LiveSocket
+    from tests.test_sync import _eventually, _seed_token
 
-    from app.main import app
-    from tests.test_sync import BASE, _seed_token
-
-    raw, headers = _seed_token()
+    raw, headers = await _seed_token()
     jwt = headers["Authorization"].split(" ", 1)[1]
-    with TestClient(app) as client:
-        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={jwt}") as observer:
-            with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}") as link:
-                link.send_json(
-                    {
-                        "type": "sync.hello",
-                        "payload": {"capabilities": {"protocol": LATEST_LINK_PROTOCOL}},
-                    }
-                )
-                for _ in range(5):
-                    event = observer.receive_json()
-                    if event["type"] == "sync.presence" and "can_restart" in event["payload"]:
-                        assert event["payload"]["can_restart"] is True
-                        return
-                raise AssertionError("no presence event with can_restart after hello")
+    observer = LiveSocket(token=jwt)
+    observer.start(sync_utility_ws)
+    await _eventually(lambda: observer in utility_manager.observers)
+    link = LiveSocket(token=raw)
+    link.start(sync_utility_ws)
+    await link.send("sync.hello", {"capabilities": capabilities})
+    found: dict | None = None
+    for _ in range(5):
+        event = await observer.wait_for("sync.presence")
+        if want in event["payload"]:
+            found = event
+            break
+    await link.finish()
+    await observer.finish()
+    if found is None:
+        raise AssertionError(f"no presence event with {want} after hello")
+    return found["payload"]
 
 
-def test_the_presence_event_carries_capabilities_for_fade_gating():
-    """Presence carries capabilities so the presets UI can gate fading without a reload."""
-    from starlette.testclient import TestClient
+async def test_the_presence_event_after_hello_carries_can_restart() -> None:
+    payload = await _presence_after_hello({"protocol": LATEST_LINK_PROTOCOL}, want="can_restart")
+    assert payload["can_restart"] is True
 
-    from app.main import app
-    from tests.test_sync import BASE, _seed_token
 
-    raw, headers = _seed_token()
-    jwt = headers["Authorization"].split(" ", 1)[1]
-    with TestClient(app) as client:
-        with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={jwt}") as observer:
-            with client.websocket_connect(f"{BASE}/ws/sync-utilities?token={raw}") as link:
-                link.send_json(
-                    {
-                        "type": "sync.hello",
-                        "payload": {
-                            "capabilities": {
-                                "protocol": LATEST_LINK_PROTOCOL,
-                                "console": {"model": "GLD"},
-                            }
-                        },
-                    }
-                )
-                for _ in range(5):
-                    event = observer.receive_json()
-                    if event["type"] == "sync.presence" and "capabilities" in event["payload"]:
-                        assert event["payload"]["capabilities"]["protocol"] == LATEST_LINK_PROTOCOL
-                        return
-                raise AssertionError("no presence event with capabilities after hello")
+async def test_the_presence_event_carries_capabilities_for_fade_gating() -> None:
+    payload = await _presence_after_hello(
+        {"protocol": LATEST_LINK_PROTOCOL, "console": {"model": "GLD"}}, want="capabilities"
+    )
+    assert payload["capabilities"]["protocol"] == LATEST_LINK_PROTOCOL

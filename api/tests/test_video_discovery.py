@@ -1,25 +1,24 @@
 """On-demand device discovery run directly by the Link utility."""
 
+import asyncio
 import json
-import time
 
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
-from starlette.testclient import TestClient
 
 from app.core import db as db_mod
-from app.domains.sync.ws import manager
+from app.domains.sync.ws import manager, sync_utility_ws
 from app.domains.video.models import VideoDiscoveredDevice
 from app.main import app
+from tests.live_socket import LiveSocket
 
 BASE = "/api/v1"
 
 
 async def test_link_reports_discovery_to_the_setup_ui(auth_headers: dict) -> None:
-    client = AsyncClient(
+    async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
-    )
-    try:
+    ) as client:
         utility = (
             await client.post(f"{BASE}/sync/utilities", json={"name": "Discovery Link"})
         ).json()
@@ -30,44 +29,40 @@ async def test_link_reports_discovery_to_the_setup_ui(auth_headers: dict) -> Non
         assert request.status_code == 200, request.text
         request_id = request.json()["request_id"]
 
-        with TestClient(app) as test_client:
-            test_client.headers.update(auth_headers)
-            seen: list[dict] = []
+        seen: list[dict] = []
 
-            class Observer:
-                async def send_text(self, text):
-                    seen.append(json.loads(text))
+        class Observer:
+            async def send_text(self, text):
+                seen.append(json.loads(text))
 
-            observer = Observer()
-            manager.add_observer(observer)  # type: ignore[arg-type]
-            try:
-                with test_client.websocket_connect(
-                    f"/api/v1/ws/sync-utilities?token={utility['token']}"
-                ) as ws:
-                    ws.send_json(
+        observer = Observer()
+        manager.add_observer(observer)  # type: ignore[arg-type]
+        try:
+            socket = LiveSocket(token=utility["token"])
+            socket.start(sync_utility_ws)
+            await socket.send(
+                "video.discover.result",
+                {
+                    "request_id": request_id,
+                    "kind": "atem",
+                    "devices": [
                         {
-                            "type": "video.discover.result",
-                            "payload": {
-                                "request_id": request_id,
-                                "kind": "atem",
-                                "devices": [
-                                    {
-                                        "identifier": "192.168.1.50",
-                                        "ip": "192.168.1.50",
-                                        "hostname": "studio-atem",
-                                        "model": "ATEM Mini Pro",
-                                        "source": "udp_response",
-                                    }
-                                ],
-                            },
+                            "identifier": "192.168.1.50",
+                            "ip": "192.168.1.50",
+                            "hostname": "studio-atem",
+                            "model": "ATEM Mini Pro",
+                            "source": "udp_response",
                         }
-                    )
-                    for _ in range(20):
-                        if seen:
-                            break
-                        time.sleep(0.05)
-            finally:
-                manager.remove_observer(observer)  # type: ignore[arg-type]
+                    ],
+                },
+            )
+            for _ in range(200):
+                if seen:
+                    break
+                await asyncio.sleep(0.05)
+            await socket.finish()
+        finally:
+            manager.remove_observer(observer)  # type: ignore[arg-type]
 
         assert any(
             message.get("type") == "video.discovery.result"
@@ -88,5 +83,3 @@ async def test_link_reports_discovery_to_the_setup_ui(auth_headers: dict) -> Non
                 await db.delete(row)
             await db.commit()
         await client.delete(f"{BASE}/sync/utilities/{utility['id']}")
-    finally:
-        await client.aclose()
