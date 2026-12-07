@@ -1,7 +1,10 @@
 import { test, expect } from '@playwright/test';
 import Konva from 'konva';
+import { GEAR_ELEMENTS, gearIconId } from '../../src/utils/plotObjects';
 import { STAGE_PLOT_ICONS, stagePlotIcon } from '../../src/utils/stagePlotIcons';
 import {
+  OUTLET_PRESET_ID,
+  addablePresetsByCategory,
   PRESET_CATEGORIES,
   STAGE_PLOT_PRESETS,
   categoryById,
@@ -124,4 +127,49 @@ test('legacy and unknown presets fall back without losing the old colour or labe
   expect(broken.presetId).toBeTruthy();
   expect(presetById('deleted-preset')).toBeNull();
   expect(resolveStagePlotItem(null).presetId).toBe('generic_item');
+});
+
+test('the string instruments each have their own icon, and there is one outlet icon for everything', () => {
+  const strings = ['electric_guitar', 'acoustic_guitar', 'bass_guitar', 'upright_bass'];
+  // the four used to be near-identical blobs: they must at least be four different drawings
+  expect(new Set(strings.map((id) => STAGE_PLOT_ICONS[id])).size).toBe(strings.length);
+
+  // the outlet preset, the map marker and the power lists all draw `outlet`; `power_drop` is only the
+  // id saved plots already use for it
+  expect(OUTLET_PRESET_ID).toBe('power_drop');
+  expect(STAGE_PLOT_ICONS.outlet).toBeTruthy();
+  expect(stagePlotIcon('power_drop')).toBe(stagePlotIcon('outlet'));
+  expect(presetById(OUTLET_PRESET_ID)?.icon).toBe(stagePlotIcon('outlet'));
+});
+
+test('every gear type draws with an icon of its own, and the gear dropdown owns them', () => {
+  const withIcon = GEAR_ELEMENTS.filter((g) => g.iconId);
+  // each microphone, speaker, stage I/O and rack kind has an icon, and no two share one
+  for (const g of withIcon) expect(STAGE_PLOT_ICONS[g.iconId], g.type).toBeTruthy();
+  expect(new Set(withIcon.map((g) => g.iconId)).size).toBe(withIcon.length);
+  for (const type of [
+    'mic_condenser', 'mic_lavalier', 'mic_boundary', 'mic_clip',
+    'speaker_side', 'speaker_column', 'stagebox', 'stagebox_digital', 'split',
+    'iem_transmitter', 'amp_rack', 'power_distro', 'network_switch',
+  ]) {
+    expect(GEAR_ELEMENTS.some((g) => g.type === type), type).toBe(true);
+  }
+  // kinds sharing the generic `other` device type must not adopt an unrelated free device
+  for (const g of GEAR_ELEMENTS.filter((g) => g.deviceType === 'other')) expect(g.reuse, g.type).toBe(false);
+
+  // the plan draws a gear element with its own icon, not one guessed from its name
+  const node = (element_type: string, name = 'Anything') => ({ name, attributes: { element_type } });
+  expect(resolveStagePlotItem(node('mic_condenser')).icon).toBe(STAGE_PLOT_ICONS.mic_condenser);
+  expect(resolveStagePlotItem(node('speaker_sub', 'Main L')).icon).toBe(STAGE_PLOT_ICONS.speaker_sub);
+  expect(gearIconId('monitor')).toBe('speaker_wedge');
+  expect(gearIconId('performer')).toBeUndefined();
+
+  // "Add object" no longer repeats what the gear dropdown places, but those presets still resolve
+  const offered = PRESET_CATEGORIES.flatMap((c) => addablePresetsByCategory(c.id).map((p) => p.id));
+  for (const id of ['vocal_mic_stand', 'wireless_handheld', 'floor_wedge', 'iem_station', 'stagebox_drop', 'pa_speaker']) {
+    expect(offered, id).not.toContain(id);
+    expect(presetById(id), id).toBeTruthy();
+  }
+  expect(offered).toContain('drum_kit');
+  expect(offered).toContain(OUTLET_PRESET_ID);
 });

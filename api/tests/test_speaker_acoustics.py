@@ -54,6 +54,24 @@ def test_only_speakers_become_emitters():
     assert emitter_for(_speaker(), 0, 0) is not None
 
 
+def test_side_fill_and_column_speakers_are_emitters_and_other_gear_is_not():
+    # the gear dropdown adds side fills and columns: they count in the level map, and are not subs
+    for kind in ("speaker_side", "speaker_column"):
+        emitter = emitter_for(_speaker(element_type=kind), 0, 0)
+        assert emitter is not None, kind
+        assert not emitter.is_sub, kind
+    # none of the new mic, stage I/O or rack kinds is mistaken for a speaker
+    for kind in ("mic_condenser", "stagebox", "stagebox_digital", "amp_rack", "iem_transmitter"):
+        assert emitter_for(_speaker(element_type=kind), 0, 0) is None, kind
+
+
+def test_every_kind_of_microphone_and_speaker_is_known_to_cable_routing():
+    from app.domains.reports.cable_routing import MIC_TYPES, SPEAKER_TYPES
+
+    assert {"mic_condenser", "mic_lavalier", "mic_boundary", "mic_clip"} <= MIC_TYPES
+    assert {"speaker_side", "speaker_column"} <= SPEAKER_TYPES
+
+
 def test_level_at_one_metre_is_sensitivity_plus_power_gain():
     # 100 dB / 1 W / 1 m driven with 100 W: +20 dB. Listener 1 m in front, at the speaker's height.
     e = emitter_for(_speaker(rotation=0), 100, 100)  # faces -y (up)

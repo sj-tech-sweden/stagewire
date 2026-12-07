@@ -641,7 +641,14 @@
                       @click="addGearElement(gear)"
                     >
                       <q-item-section avatar>
+                        <StagePlotIcon
+                          v-if="gear.iconId"
+                          :path="stagePlotIcon(gear.iconId)"
+                          :color="gear.color"
+                          :size="22"
+                        />
                         <q-icon
+                          v-else
                           :name="gear.icon"
                           :style="{ color: gear.color }"
                         />
@@ -669,7 +676,7 @@
                       {{ t(category.labelKey) }}
                     </q-item-label>
                     <q-item
-                      v-for="preset in presetsByCategory(category.id)"
+                      v-for="preset in addablePresetsByCategory(category.id)"
                       :key="preset.id"
                       v-close-popup
                       clickable
@@ -718,12 +725,17 @@
               <q-btn
                 dense
                 no-caps
-                icon="power"
                 :color="plotFrame.show.outlets.value ? 'primary' : undefined"
-                :label="t('workspace.layerOutlets')"
                 data-testid="layer-outlets"
                 @click="plotFrame.show.outlets.value = !plotFrame.show.outlets.value"
-              />
+              >
+                <StagePlotIcon
+                  :path="OUTLET_ICON"
+                  :size="18"
+                  class="q-mr-xs"
+                />
+                {{ t('workspace.layerOutlets') }}
+              </q-btn>
               <q-btn
                 dense
                 no-caps
@@ -1295,10 +1307,12 @@ import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ReportGenerationDialog from '@/components/ReportGenerationDialog.vue';
 import AcousticsDialog from '@/components/AcousticsDialog.vue';
 import StagePlotIcon from '@/components/StagePlotIcon.vue';
+import { stagePlotIcon } from '@/utils/stagePlotIcons';
 import {
+  OUTLET_PRESET_ID,
   PRESET_CATEGORIES,
   presetColor,
-  presetsByCategory,
+  addablePresetsByCategory,
 } from '@/utils/stagePlotPresets';
 import { elementsFromGraph, legacyId } from '@/utils/graphLegacy';
 import { usePlotFrame } from '@/composables/usePlotFrame';
@@ -1322,6 +1336,7 @@ import {
   PRODUCT_MIME,
   channelsOf,
   deviceFromProduct,
+  convertedElementPlacement,
   duplicateDevicePayload,
   devicesShownAsElements,
   isPlotElement,
@@ -2172,7 +2187,8 @@ async function addGearElement(gear) {
   const centre = stageCentre(plotFrame.frame.value, Math.max(gear.w, gear.h));
   try {
     const placed = new Set(stagePlot.elements.map((e) => e.linked_device_id).filter(Boolean));
-    let device = gear.deviceType
+    // `reuse: false` kinds (several share the generic `other` type) always get a device of their own
+    let device = gear.deviceType && gear.reuse !== false
       ? graph.devices.find((d) => d.kind === gear.deviceType && d.legacy_ref?.startsWith('device:') && !placed.has(legacyId(d)))
       : null;
     if (!device && gear.createDevice) {
@@ -2221,11 +2237,8 @@ async function convertSpeaker(payload) {
     const created = await stagePlot.createElement(jobId, {
       element_type,
       label: device.name,
-      position_x: centre.x,
-      position_y: centre.y,
-      rotation: gear.rotation ?? 0,
-      width_cm: gear.w || 60,
-      height_cm: gear.h || 60,
+      // keep where the device already is on the plan, its turn and size; only fill in what is missing
+      ...convertedElementPlacement(device, gear, centre),
       linked_device_id: legacyId(device),
       ...specs,
     });
@@ -2257,6 +2270,8 @@ async function addObject(object) {
   }
 }
 
+const OUTLET_ICON = stagePlotIcon('outlet');
+
 // A preset instance stores only its id plus overrides; the definition (icon, default colour and
 // size) stays in the catalogue, so editing this item never changes any other one. New items go on
 // top of the current stack so a laptop placed "on" a desk is visible immediately.
@@ -2264,6 +2279,8 @@ const nextStackOrder = () =>
   Math.max(0, ...graph.devices.map((d) => Number(d.attributes?.stack_order) || 0)) + 1;
 
 async function addPreset(p) {
+  // the outlet is a real venue outlet (power management), not a plot item
+  if (p.id === OUTLET_PRESET_ID) return addOutletOnMap();
   const centre = stageCentre(plotFrame.frame.value, Math.max(p.w, p.h));
   try {
     const created = await stagePlot.createElement(jobId, {

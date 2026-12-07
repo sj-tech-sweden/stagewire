@@ -9,7 +9,9 @@ their top-left corner, and a speaker at rotation 0 faces up (towards -y).
 import math
 from dataclasses import dataclass
 
-SPEAKER_TYPES = frozenset({"speaker", "speaker_main", "speaker_sub", "speaker_delay"})
+SPEAKER_TYPES = frozenset(
+    {"speaker", "speaker_main", "speaker_sub", "speaker_delay", "speaker_side", "speaker_column"}
+)
 
 
 @dataclass(frozen=True)

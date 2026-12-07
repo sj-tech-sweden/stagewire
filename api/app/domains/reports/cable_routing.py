@@ -11,8 +11,17 @@ from typing import Any
 
 CABLEWAY_TRAVEL = 0.5
 AUDIENCE_PENALTY = 3.0
-SPEAKER_TYPES = {"speaker", "speaker_main", "speaker_sub", "speaker_delay", "monitor"}
-MIC_TYPES = {"microphone", "di"}
+SPEAKER_TYPES = {
+    "speaker",
+    "speaker_main",
+    "speaker_sub",
+    "speaker_delay",
+    "speaker_side",
+    "speaker_column",
+    "monitor",
+}
+# every kind of microphone starts a channel chain like the generic one does
+MIC_TYPES = {"microphone", "mic_condenser", "mic_lavalier", "mic_boundary", "mic_clip", "di"}
 
 Point = tuple[float, float]
 

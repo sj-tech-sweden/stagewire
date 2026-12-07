@@ -6,7 +6,8 @@
 //
 // The legacy OBJECT_TYPES / GEAR_ELEMENTS in plotObjects.js are kept untouched: saved stageplots
 // reference their `element_type` values, and resolveStagePlotItem() below still renders them.
-import { stagePlotIcon } from './stagePlotIcons';
+import { STAGE_PLOT_ICONS, stagePlotIcon } from './stagePlotIcons';
+import { gearIconId } from './plotObjects';
 
 // 6 cohesive accents plus a neutral fallback. Bright enough on the dark canvas, dark enough to
 // stay legible on a light/printed plan (icons are stroked, not filled, so they keep their edges).
@@ -37,6 +38,11 @@ const preset = (id, category, labelKey, w, h, extra = {}) => ({
   directional: false,
   ...extra,
 });
+
+// The outlet preset is not a plot item: placing it creates a real power outlet (venue power
+// management), which the map then draws with the same icon (`outlet` in stagePlotIcons.js). The id
+// stays `power_drop` because saved plots and the name guesser already use it.
+export const OUTLET_PRESET_ID = 'power_drop';
 
 export const STAGE_PLOT_PRESETS = [
   // 1. Percussion & drums
@@ -74,6 +80,19 @@ export const STAGE_PLOT_PRESETS = [
 
 const byId = new Map(STAGE_PLOT_PRESETS.map((p) => [p.id, p]));
 export const presetById = (id) => byId.get(id) || null;
+// Presets that are offered by the "Add object" menu: everything except what the gear dropdown now
+// places (mics, speakers, stage I/O), which is gear and has a device behind it.
+const GEAR_PRESET_IDS = new Set([
+  'vocal_mic_stand',
+  'wireless_handheld',
+  'floor_wedge',
+  'iem_station',
+  'stagebox_drop',
+  'pa_speaker',
+]);
+export const addablePresetsByCategory = (id) =>
+  presetsByCategory(id).filter((p) => !GEAR_PRESET_IDS.has(p.id));
+
 export const presetsByCategory = (category) => STAGE_PLOT_PRESETS.filter((p) => p.category === category);
 export const presetColor = (p) => categoryById(p?.category).color;
 
@@ -136,11 +155,14 @@ export function resolveStagePlotItem(node, legacyColor = null, deviceHint = '') 
   // colour: objectColor() when known, or the domain fill it had before presets existed. Only a
   // truly colourless item falls back to a category accent.
   const color = attrs.color || (explicit ? presetColor(p) : legacyColor || presetColor(p));
+  // A gear type (a condenser mic, a sub, a stagebox ...) has an icon of its own; it wins over a
+  // guess from the name, which could only ever land on one of the few generic shapes.
+  const gearIcon = explicit ? null : STAGE_PLOT_ICONS[gearIconId(attrs.element_type)];
   return {
     presetId: p.id,
     preset: p,
     category: categoryById(p.category),
-    icon: p.icon,
+    icon: gearIcon || p.icon,
     color,
     label: attrs.label || node?.name || '',
     w,
