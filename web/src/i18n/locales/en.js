@@ -3216,9 +3216,18 @@ export default {
     sent: "Channel list sent",
     error: "Link utility request failed",
     videoTitle: "Video devices",
+    // Plugin categories: each enable toggle and its settings fields live under one of these.
+    categoryAudio: "Audio",
+    categoryVideo: "Video",
+    categoryLighting: "Lighting",
+    categoryGeneral: "General",
+    enabledCount: "{n} enabled",
+    pluginMixingStation: "Mixing Station",
+    pluginVideo: "ATEM / HyperDeck",
     domainAudio: "Audio",
     // Shure (issue #198): the domain checkbox loads the Shure TCP 2202 plugin in Link.
     domainShure: "Shure wireless",
+    domainFreeshow: "FreeShow",
     setupDeviceTitle: "Linked video device",
     setupDeviceHint: "Only devices on jobs pushed to this utility are listed. Pick one to set its ATEM host or discover it from the utility.",
     linkedDevice: "Video device",

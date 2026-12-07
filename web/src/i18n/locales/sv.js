@@ -3220,9 +3220,18 @@ export default {
     sent: "Kanallistan skickad",
     error: "Begäran till Link-verktyget misslyckades",
     videoTitle: "Videoenheter",
+    // Plugin-kategorier: varje aktiveringsreglage och dess inställningar hör till en av dessa.
+    categoryAudio: "Ljud",
+    categoryVideo: "Video",
+    categoryLighting: "Ljus",
+    categoryGeneral: "Allmänt",
+    enabledCount: "{n} aktiverade",
+    pluginMixingStation: "Mixing Station",
+    pluginVideo: "ATEM / HyperDeck",
     domainAudio: "Ljud",
     // Shure (issue #198): domänkryssrutan laddar Shures TCP 2202-plugin i Link.
     domainShure: "Shure trådlöst",
+    domainFreeshow: "FreeShow",
     setupDeviceTitle: "Länkad videoenhet",
     setupDeviceHint: "Endast enheter på jobb som skickats till detta verktyg visas. Välj en för att ange ATEM-värd eller hitta den från verktyget.",
     linkedDevice: "Videoenhet",
