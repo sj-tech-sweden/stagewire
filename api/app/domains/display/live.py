@@ -21,7 +21,7 @@ from app.domains.micplan import service as micplan_service
 # Long enough that a briefly silent Link does not blank a screen, short enough that a show that
 # ended does not keep showing its last clock.
 TTL_SECONDS = 60
-SECTIONS = ("ontime", "shure", "changeover")
+SECTIONS = ("ontime", "shure", "changeover", "mixer")
 PLAYBACK_STATES = ("play", "pause", "armed", "stop", "roll")
 
 _bus: RealtimeBus | None = None
@@ -105,6 +105,27 @@ async def ingest_ontime(db: AsyncSession, utility_id: uuid.UUID, payload: dict[s
     # The changeover is worked out from the rundown the plan already holds, against the event now.
     songs = (row.snapshot or {}).get("songs") or []
     await push(db, job_id, "changeover", changeover_section(songs, event_id))
+
+
+async def ingest_mixer(db: AsyncSession, utility_id: uuid.UUID, payload: dict[str, Any]) -> None:
+    """Record which strips are muted, for a channel list the utility serves."""
+    try:
+        job_id = uuid.UUID(str(payload.get("job_id")))
+        list_id = uuid.UUID(str(payload.get("list_id")))
+    except ValueError:
+        return
+    row = await micplan_service.find_row(db, job_id, list_id)
+    if row is None or row.utility_id != utility_id:
+        return
+    channels = []
+    for item in (payload.get("channels") or [])[:128]:
+        if not isinstance(item, dict):
+            continue
+        number = _ms(item.get("number"))
+        if number is None or not 1 <= number <= 512 or not isinstance(item.get("muted"), bool):
+            continue
+        channels.append({"number": number, "muted": item["muted"]})
+    await push(db, job_id, "mixer", {"channels": channels})
 
 
 def _bars(value: Any) -> int | None:

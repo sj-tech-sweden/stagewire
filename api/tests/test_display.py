@@ -499,3 +499,54 @@ def test_the_changeover_has_no_next_block_on_the_last_song_and_no_event_now():
     assert last["current"]["title"] == "Only" and last["next"] is None
     nothing = changeover_section(songs, None)
     assert nothing["current"] is None and nothing["next"] is None
+
+
+async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(auth_headers):
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        list_id, utility = await _plan_for_utility(api, job_id)
+        token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, token, job_id)
+
+        screen = LiveSocket(token=token)
+        screen.start(display_ws)
+        await screen.wait_for("display.config")
+
+        link = LiveSocket(token=utility["token"])
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        await link.send(
+            "mixer.status",
+            {
+                "job_id": job_id,
+                "list_id": list_id,
+                "channels": [
+                    {"number": 1, "muted": False},
+                    {"number": 2, "muted": True},
+                    {"number": 999, "muted": False},
+                    {"number": 3, "muted": "yes"},
+                ],
+            },
+        )
+        live = await screen.wait_for("display.live")
+        assert live["payload"]["section"] == "mixer"
+        assert live["payload"]["data"]["channels"] == [
+            {"number": 1, "muted": False},
+            {"number": 2, "muted": True},
+        ]
+
+        # the same mixer report from a list this utility does not serve goes nowhere
+        await link.send(
+            "mixer.status",
+            {
+                "job_id": job_id,
+                "list_id": str(uuid.uuid4()),
+                "channels": [{"number": 4, "muted": True}],
+            },
+        )
+        await link.send("sync.hello", {"capabilities": {"ontime": True}})
+        await link.wait_for("sync.ready")
+        assert [m["payload"]["section"] for m in screen.of_type("display.live")] == ["mixer"]
+
+        await link.finish()
+        await screen.finish()

@@ -65,7 +65,9 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     and the screen says it is waiting for Link.
 # 15: `battery_bars` per Shure channel in `shure.status` (transmitter battery, 0-5), for the
 #     screens' wireless health widget.
-LATEST_LINK_PROTOCOL = 15
+# 16: `mixer.status`: the mute state of the channel strips a job uses, read from Mixing Station, for
+#     the screens' mixer widget.
+LATEST_LINK_PROTOCOL = 16
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7

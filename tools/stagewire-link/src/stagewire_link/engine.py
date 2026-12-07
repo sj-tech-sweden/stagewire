@@ -24,6 +24,7 @@ from .fade import is_fadeable, lerp, quantize
 from .freeshow_client import FreeShowClient
 from .live_names import effective_names, managed_channels
 from .ms_client import MixingStationClient
+from .mixer_status import read_mutes
 from .ontime_client import OntimeClient, OntimeClientError
 from .presets import (
     FadePlan,
@@ -107,7 +108,11 @@ HEARTBEAT_SECONDS = 30
 # a screen can count down the current block.
 # 15: transmitter battery bars per Shure channel (`battery_bars` in shure.status), for the screens'
 # wireless health widget.
-LINK_PROTOCOL = 15
+# 16: channel mute state (`mixer.status`) for the screens' mixer widget, read from Mixing Station.
+LINK_PROTOCOL = 16
+
+# How often the console's mute state is read for the display screens.
+MIXER_POLL_SECONDS = 2
 
 # How often ontime.playback is re-sent when nothing changed, so a Stagewire that reconnected (or
 # a screen that just paired) is never more than this far behind the timer.
@@ -197,6 +202,9 @@ class SyncEngine:
         self._live_seen = False  # False until Ontime answered once
         self._playback_key: tuple | None = None  # what ontime.playback last carried
         self._playback_sent_at = 0.0
+        self._mixer_polled_at = 0.0
+        self._mixer_sent: dict[str, tuple] = {}  # list id -> the mutes last sent
+        self._mixer_sent_at: dict[str, float] = {}
         self._live_dirty = (
             False  # names on the console may not match what they should be
         )
@@ -824,6 +832,56 @@ class SyncEngine:
             except Exception:  # noqa: BLE001 - a lost timer report only leaves the screen stale
                 return
 
+    async def _report_mixer(self) -> None:
+        """Send Stagewire the mute state of the strips the screens show (issue #199, phase 2d).
+
+        Read from the console every ``MIXER_POLL_SECONDS`` for each live list, and sent when it
+        changes (or on the usual resync). A console that cannot be reached is simply skipped this
+        round: the screens keep the last state they were sent.
+        """
+        websocket = self._ws
+        if websocket is None or not self.live_plans:
+            return
+        now = time.monotonic()
+        if now - self._mixer_polled_at < MIXER_POLL_SECONDS:
+            return
+        self._mixer_polled_at = now
+        for list_id, plan in list(self.live_plans.items()):
+            numbers = managed_channels(plan, any_names=True)
+            if not numbers:
+                continue
+            try:
+                async with MixingStationClient(
+                    self.config.ms_base_url,
+                    password=self.config.ms_api_password,
+                    user=self.config.ms_api_user,
+                ) as console:
+                    mutes = await read_mutes(console, numbers)
+            except Exception as exc:  # noqa: BLE001 - an unreachable console is not an error here
+                logger.debug("mixer status: console unavailable: %s", exc)
+                continue
+            if not mutes:
+                continue
+            key = tuple(sorted(mutes.items()))
+            if (
+                self._mixer_sent.get(list_id) == key
+                and now - self._mixer_sent_at.get(list_id, 0.0) < PLAYBACK_RESYNC_SECONDS
+            ):
+                continue
+            self._mixer_sent[list_id], self._mixer_sent_at[list_id] = key, now
+            try:
+                await self._send(
+                    websocket,
+                    "mixer.status",
+                    {
+                        "job_id": str(plan.get("job_id") or ""),
+                        "list_id": str(plan.get("list_id") or list_id),
+                        "channels": [{"number": n, "muted": m} for n, m in key],
+                    },
+                )
+            except Exception:  # noqa: BLE001 - the next change or resync sends it again
+                return
+
     async def _report_now(self) -> None:
         """Best-effort: tell Stagewire the running song, for its "Now playing" line only."""
         websocket = self._ws
@@ -859,6 +917,10 @@ class SyncEngine:
                     await self._live_tick(state)
                 except Exception:
                     logger.exception("live names: iteration failed; continuing")
+                try:
+                    await self._report_mixer()
+                except Exception:
+                    logger.exception("mixer status: iteration failed; continuing")
                 await asyncio.sleep(
                     max(1, int(self.config.ontime_now_poll_seconds or 1))
                 )

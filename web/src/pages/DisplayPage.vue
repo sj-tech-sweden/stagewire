@@ -118,6 +118,7 @@ const planning = computed(() => config.value?.planning || []);
 function liveFor(type) {
   if (type === 'ontime_clock' || type === 'ontime_rundown') return live.value.ontime || null;
   if (type === 'shure_health') return live.value.shure || null;
+  if (type === 'mixer_status') return live.value.mixer || null;
   if (type === 'changeover') return live.value.changeover || null;
   return null;
 }

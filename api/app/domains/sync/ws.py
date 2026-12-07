@@ -847,6 +847,12 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     changed = await micplan_service.ingest_now(fresh, UUID(utility_id), payload)
                 if changed is not None:
                     await micplan_service.publish_changed(changed)
+            elif event_type == "mixer.status":
+                # Mute state of the strips a channel list uses (issue #199): shown on the screens.
+                from app.domains.display import live as display_live
+
+                async with db_mod.SessionLocal() as fresh:
+                    await display_live.ingest_mixer(fresh, UUID(utility_id), payload)
             elif event_type == "ontime.playback":
                 # Link's timer for a channel list (issue #199): cached for new screens and pushed to
                 # the job's display screens. Ignored unless this utility serves the list.

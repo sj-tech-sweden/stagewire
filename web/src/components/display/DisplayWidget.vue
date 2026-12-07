@@ -76,6 +76,26 @@
       </div>
     </template>
 
+    <template v-else-if="type === 'mixer_status'">
+      <div
+        v-for="ch in live?.channels || []"
+        :key="ch.number"
+        class="display-rx-row"
+        :class="{ 'display-mixer-muted': ch.muted }"
+        data-testid="display-mixer-channel"
+      >
+        <span class="display-board-number">{{ ch.number }}</span>
+        <span class="display-board-performer">{{ labelFor(ch.number) }}</span>
+        <span class="display-rf">{{ ch.muted ? t('display.live.muted') : t('display.live.open') }}</span>
+      </div>
+      <div
+        v-if="!live?.channels?.length"
+        class="display-widget-empty"
+      >
+        {{ t('display.live.noMixer') }}
+      </div>
+    </template>
+
     <template v-else-if="type === 'shure_health'">
       <div
         v-for="receiver in live?.receivers || []"
@@ -175,6 +195,15 @@ const props = defineProps({
 const { t } = useI18n();
 
 const now = ref(Date.now());
+
+// The name a channel number has on the planning board, for the mixer widget.
+function labelFor(number) {
+  for (const list of props.planning) {
+    const channel = list.channels.find((c) => c.channel_number === number);
+    if (channel) return channel.source_label || channel.performer_name || `${number}`;
+  }
+  return `${number}`;
+}
 let ticker = null;
 onMounted(() => {
   ticker = setInterval(() => (now.value = Date.now()), 250);
@@ -238,6 +267,10 @@ const clockText = computed(() => {
 .display-changeover > div {
   margin-bottom: 4px;
   font-size: clamp(15px, 1.9vw, 22px);
+}
+.display-mixer-muted {
+  opacity: 0.5;
+  text-decoration: line-through;
 }
 .display-changeover-swap {
   color: #ffd27a;
