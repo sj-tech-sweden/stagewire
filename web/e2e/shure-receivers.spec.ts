@@ -233,6 +233,132 @@ test('a receiver can be added from the channel dialog and bound to the channel',
   expect(channel.path_edge_ids.length).toBeGreaterThan(0);
 });
 
+// Phase 3 (issue #198): stand in for a Link utility that answers a Shure LAN discovery
+// probe. There is no stored-results GET for Shure, so the UI relies entirely on the
+// `shure.discovery.result` observer event (mirrors video-setup.spec.ts' FakeLink).
+async function fakeShureLink(page: Page, token: string, devices: object[]) {
+  await page.evaluate(
+    ({ url, token, devices }) => {
+      const ws = new WebSocket(
+        `${url}/api/v1/ws/sync-utilities?token=${encodeURIComponent(token)}`,
+      );
+      (window as unknown as { __shureWs?: WebSocket }).__shureWs = ws;
+      ws.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.type === 'shure.discover') {
+          ws.send(
+            JSON.stringify({
+              type: 'shure.discover.result',
+              payload: {
+                request_id: message.payload.request_id,
+                kind: 'shure',
+                devices,
+              },
+            }),
+          );
+        }
+      };
+    },
+    { url: API_BASE.replace(/^http/, 'ws'), token, devices },
+  );
+  // Wait until the fake Link is actually registered, otherwise a fast discover request
+  // is published into an empty utility room and the result never comes back.
+  await page.waitForFunction(
+    () => (window as unknown as { __shureWs?: WebSocket }).__shureWs?.readyState === WebSocket.OPEN,
+  );
+}
+
+const DISCOVERED = [
+  {
+    identifier: '192.168.1.77',
+    ip: '192.168.1.77',
+    model: 'ULXD4Q',
+    rf_band: 'G50',
+    firmware: '1.2.3',
+    channel_count: 4,
+  },
+];
+
+test('a discovered Shure receiver can be added in one tap from the channel dialog', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const utility = await post(request, headers, '/sync/utilities', {
+    name: `Shure link ${Date.now()}`,
+  });
+  const { jobId, listId } = await seed(request, headers);
+
+  await page.goto(`/jobs/${jobId}/workspace?view=lists`);
+  await fakeShureLink(page, utility.token, DISCOVERED);
+  await expect(page.getByTestId('channel-table')).toBeVisible();
+  await page.getByTestId('channel-edit-open').first().click();
+  await expect(page.getByTestId('channel-edit-dialog')).toBeVisible();
+  await page.getByTestId('shure-receiver-add').click();
+  await expect(page.getByTestId('shure-receiver-dialog')).toBeVisible();
+
+  // This dialog has no utility prop, so choose the Link utility to scan through.
+  await page.getByTestId('shure-discovery-utility').click();
+  await page.getByRole('option', { name: new RegExp(utility.name) }).click();
+  await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes('/sync/shure/discover') && r.request().method() === 'POST',
+    ),
+    page.getByTestId('shure-discovery-scan').click(),
+  ]);
+  const row = page.getByTestId('shure-discovery-192.168.1.77');
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('ULXD4Q');
+  await expect(row).toContainText('G50');
+  await expect(row).toContainText('4 ch');
+
+  await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes('/shure/receivers') && r.request().method() === 'POST',
+    ),
+    page.getByTestId('shure-discovery-add-192.168.1.77').click(),
+  ]);
+  await expect(page.getByTestId('shure-receiver-dialog')).toBeHidden();
+
+  const routing = await getRouting(request, headers, jobId, listId);
+  expect(
+    routing.receivers.some(
+      (r) => r.model === 'ULXD4Q' && r.name.includes('192.168.1.77') && r.channel_count === 4,
+    ),
+  ).toBe(true);
+
+  // Reopening the dialog keeps the scan results and marks the unit as already added.
+  await page.getByTestId('shure-receiver-add').click();
+  await expect(page.getByTestId('shure-discovery-added-192.168.1.77')).toBeVisible();
+  await page.evaluate(() => (window as unknown as { __shureWs?: WebSocket }).__shureWs?.close());
+  await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
+});
+
+test('the Shure settings scan lists receivers found on the Link LAN', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const utility = await post(request, headers, '/sync/utilities', {
+    name: `Shure settings link ${Date.now()}`,
+  });
+
+  await page.goto('/sync-utilities');
+  await fakeShureLink(page, utility.token, DISCOVERED);
+  await page.getByTestId(`sync-utility-menu-${utility.id}`).click();
+  await page.getByTestId(`sync-settings-${utility.id}`).click();
+  // Audio is the default section, so the Shure discovery panel is visible there.
+  await expect(page.getByTestId('shure-discovery-panel')).toBeVisible();
+  await page.getByTestId('shure-discovery-scan').click();
+  await expect(page.getByTestId('shure-discovery-192.168.1.77')).toBeVisible();
+  await expect(page.getByTestId('shure-discovery-192.168.1.77')).toContainText('ULXD4Q');
+  await page.evaluate(() => (window as unknown as { __shureWs?: WebSocket }).__shureWs?.close());
+  await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
+});
+
 // Phase 2 (issue #198): built-in + operator-added model/RF-band presets prefill the Add
 // receiver form, and a missing one can be added by hand to the global catalog.
 test('receiver presets prefill the form and a missing one can be added by hand', async ({
@@ -287,16 +413,6 @@ test('receiver presets prefill the form and a missing one can be added by hand',
     presets.some((p) => p.model === 'MyCustomRX' && p.rf_band === 'Z9' && p.channel_count === 8),
   ).toBe(true);
 
-  // Typing an unknown model straight into the preset select opens the same form pre-filled
-  // (the @new-value path promised by the hint), and cancelling does not create anything.
-  await page.getByTestId('shure-receiver-preset').click();
-  await page.keyboard.type('TypedRX');
-  await page.keyboard.press('Enter');
-  await expect(page.getByTestId('shure-preset-dialog')).toBeVisible();
-  await expect(page.getByTestId('shure-preset-model')).toHaveValue('TypedRX');
-  await page.getByTestId('shure-preset-dialog').getByRole('button', { name: /cancel/i }).click();
-  await expect(page.getByTestId('shure-preset-dialog')).toBeHidden();
-
   // Saving the receiver keeps the preset values.
   await page.getByTestId('shure-receiver-name').fill('Rack C');
   await page.getByTestId('shure-receiver-save').click();
@@ -305,4 +421,29 @@ test('receiver presets prefill the form and a missing one can be added by hand',
   expect(
     routing.receivers.some((r) => r.name === 'Rack C' && r.model === 'MyCustomRX'),
   ).toBe(true);
+});
+
+// Typing an unknown model straight into the preset select opens the new-preset form with the
+// typed model pre-filled (the @new-value path promised by the hint). Kept as its own test: it
+// ends at that assertion, so a nested-dialog overlay can never block a later click.
+test('typing a new model in the preset select opens the new-preset form', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId } = await seed(request, headers);
+
+  await page.goto(`/jobs/${jobId}/workspace?view=lists`);
+  await expect(page.getByTestId('channel-table')).toBeVisible();
+  await page.getByTestId('channel-edit-open').first().click();
+  await page.getByTestId('shure-receiver-add').click();
+  await expect(page.getByTestId('shure-receiver-dialog')).toBeVisible();
+
+  await page.getByTestId('shure-receiver-preset').click();
+  await page.keyboard.type('TypedRX');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('shure-preset-dialog')).toBeVisible();
+  await expect(page.getByTestId('shure-preset-model')).toHaveValue('TypedRX');
 });

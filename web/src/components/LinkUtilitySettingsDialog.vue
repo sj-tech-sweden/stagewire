@@ -151,6 +151,18 @@
                   :label="t('syncUtilities.routingOffset')"
                   class="q-mb-sm"
                 />
+                <q-separator class="q-mt-md q-mb-md" />
+                <div class="text-subtitle2 q-mb-xs">
+                  {{ t('shure.title') }}
+                </div>
+                <!-- Phase 3: LAN discovery of Shure receivers, run by this Link utility. -->
+                <ShureDiscoveryPanel
+                  :utility-id="utility?.id || ''"
+                  :job-id="jobId"
+                  :list-id="listId"
+                  :receivers="shureReceivers"
+                  @added="loadShureReceivers"
+                />
               </template>
 
               <!-- Video: linked device, ATEM / HyperDeck API and discovery. -->
@@ -317,11 +329,16 @@ import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
+import ShureDiscoveryPanel from '@/components/ShureDiscoveryPanel.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   utility: { type: Object, default: null },
   defaultTab: { type: String, default: 'audio' },
+  // Optional job scope, forwarded by LinkPanel when the dialog opens from a job workspace.
+  // Shure receiver discovery can then create a receiver straight from a discovered unit.
+  jobId: { type: String, default: '' },
+  listId: { type: String, default: '' },
 });
 const emit = defineEmits(['update:modelValue', 'saved']);
 const { t } = useI18n();
@@ -413,6 +430,20 @@ const settingsAtemModel = ref('');
 const settingsDiscoveryResults = ref([]);
 const settingsDiscovering = ref(false);
 const settingsRequestId = ref(null);
+// Receivers already in the job, used to mark discovered units as "Already added".
+const shureReceivers = ref([]);
+async function loadShureReceivers() {
+  shureReceivers.value = [];
+  if (!props.jobId || !props.listId) return;
+  try {
+    const { data } = await api.get(
+      `/jobs/${props.jobId}/graph/lists/${props.listId}/shure-routing`,
+    );
+    shureReceivers.value = data.receivers || [];
+  } catch {
+    /* the discovery list still works without the markers */
+  }
+}
 const videoDeviceOptions = computed(() =>
   store.videoSetupDevices.map((device) => ({ label: device.label, value: device.value }))
 );
@@ -497,6 +528,7 @@ watch(
     };
     await store.loadVideoSetupDevices(item.id);
     if (videoDeviceOptions.value.length) onVideoDeviceChange(videoDeviceOptions.value[0].value);
+    await loadShureReceivers();
   },
   { immediate: true }
 );

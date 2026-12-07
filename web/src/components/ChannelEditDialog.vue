@@ -461,6 +461,15 @@
               :label="t('shure.encryption')"
               data-testid="shure-receiver-encryption"
             />
+            <q-separator class="q-mt-md q-mb-md" />
+            <!-- Phase 3: scan the LAN and add a discovered receiver in one tap. This dialog
+                 has jobId/listId, so the panel can create the receiver here. -->
+            <ShureDiscoveryPanel
+              :job-id="jobId"
+              :list-id="listId"
+              :receivers="receivers"
+              @added="onDiscoveredReceiverAdded"
+            />
           </q-card-section>
           <q-card-actions align="right">
             <q-btn
@@ -563,6 +572,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
+import ShureDiscoveryPanel from '@/components/ShureDiscoveryPanel.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { INSTRUMENT_GROUP_KEYS } from '@/utils/instrumentGroups';
@@ -876,6 +886,21 @@ async function saveNewReceiver() {
   } finally {
     newReceiverSaving.value = false;
   }
+}
+
+// A receiver added straight from a LAN discovery result takes the same local path as one
+// added through the form: offer it in the dropdown, select it and pre-fill slot 1. The backend
+// already published graph.device.upsert, so other open workspaces are live (§11).
+function onDiscoveredReceiverAdded(receiver) {
+  receivers.value = [
+    ...receivers.value.filter((r) => r.device_id !== receiver.device_id),
+    receiver,
+  ];
+  shure.value.receiver_id = receiver.device_id;
+  lastReceiverId.value = receiver.device_id;
+  if (!shure.value.receiver_channel) shure.value.receiver_channel = 1;
+  newReceiverOpen.value = false;
+  $q.notify({ type: 'positive', message: t('shure.receiverAdded') });
 }
 
 watch(

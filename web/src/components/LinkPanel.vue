@@ -290,6 +290,8 @@
     v-model="settingsOpen"
     :utility="settingsUtility"
     :default-tab="isVideo ? 'video' : 'audio'"
+    :job-id="jobId || ''"
+    :list-id="listId || ''"
     @saved="load"
   />
 </template>

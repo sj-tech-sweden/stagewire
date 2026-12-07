@@ -102,6 +102,36 @@ repo (§11), so other jobs pick up the change when their Add-receiver dialog ope
 re-fetches on open, like the report templates. These are server↔browser catalog events, not Link
 wire messages, so `LINK_PROTOCOL` is unchanged.
 
+## Receiver discovery (phase 3)
+
+`POST /sync/shure/discover` body `{utility_id}` asks **one** DB-validated Link to run its UDP
+broadcast probe (`< GET 0 MODEL >`, port 2202) — the same scoping as `video.discover`, so a
+revoked/unknown id is rejected and one user cannot trigger a UDP scan on every venue laptop.
+Link replies with `shure.discover.result` carrying
+`{request_id, kind:"shure", devices:[{identifier, ip, model, rf_band, channel_count, firmware}]}`;
+`sync/ws.py` forwards it to UI observers as `shure.discovery.result` (top-level device fields,
+not a `.payload` wrapper).
+
+Unlike video/ATEM there is **no stored results table or GET**: `ShureDiscoveryPanel` subscribes
+to the observer socket and correlates by `request_id` (with a 12 s "no answer" timeout). That
+keeps discovery a pure realtime path (§11) rather than a polling fallback. The shared
+`shureDiscovery` store means a scan started in the settings is still visible in the Add-receiver
+dialog later in the same browser session.
+
+The panel is used in two places (hyperdeck-tools' "Scan Network → results list → Already added
+→ Add to System" UX):
+
+- **Audio > Shure in the Link utility settings** — the utility id is known. When the dialog is
+  opened from a job workspace, `LinkPanel` also forwards `jobId`/`listId`, so a discovered unit
+  can be added in one tap; existing receivers from `/shure-routing` drive the "Already added"
+  marker.
+- **The Add-receiver dialog in a channel list** — `jobId`/`listId` are present, so one-click add
+  creates the receiver in that list. The panel resolves which Link utility to scan through from
+  `/sync/utilities`.
+
+No new Link wire message or capability was introduced (both `shure.discover` and
+`shure.discover.result` already existed), so `LINK_PROTOCOL` stays at 13.
+
 ## WebSocket messages (envelope `{"type", "payload"}`, `utility_only` where noted)
 
 Server → Link:

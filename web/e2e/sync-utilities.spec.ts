@@ -233,4 +233,5 @@ test('settings are grouped by domain and Shure/FreeShow toggles persist', async 
     (await rows.json()) as Array<{ id: string; settings: { domains: string[] } }>
   ).find((candidate) => candidate.id === utility.id);
   expect(stored!.settings.domains).toEqual(expect.arrayContaining(['shure', 'freeshow']));
+  await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
 });
