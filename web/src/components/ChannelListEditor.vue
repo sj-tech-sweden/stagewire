@@ -961,6 +961,7 @@ import {
   busChannelsFor,
   chainDevices,
   directConnections,
+  shureReceiverHop,
   patchSummary,
   flowTree,
   channelFlowTree,
@@ -1085,8 +1086,14 @@ const channelSummary = (ch) => {
 // The Patch column: the patch chain plus any cables made in the inspector (see patchSummary).
 const chain = (node) => patchSummary(node, graph.edges, graph.devices);
 // Cables to and from the node that are not in its patch chain, shown read-only in the chain dialog.
-const directLines = (node) =>
-  directConnections(node, graph.edges, graph.devices).map((d) => d.text);
+// A bound Shure receiver hop is a derived feed edge (not an editable step), so it is surfaced as
+// the first read-only line here.
+const directLines = (node) => {
+  const lines = directConnections(node, graph.edges, graph.devices).map((d) => d.text);
+  const hop = shureReceiverHop(node, graph.edges, graph.devices);
+  if (hop) lines.unshift(hop);
+  return lines;
+};
 const failed = (err) =>
   $q.notify({ type: "negative", message: apiErrorText(err) });
 

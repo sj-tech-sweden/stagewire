@@ -1,61 +1,76 @@
-// Shure receiver presets (issue #198). A preset is a set of STARTING DEFAULTS for the
-// "Add receiver" form: model, RF band and the per-unit defaults the operator would
-// otherwise type every time. They are deliberately not an authoritative hardware
-// database — the operator can still edit every field after picking one.
-//
-// Built-ins live here (like CONNECTOR_CHOICES / videoDeviceTemplates). User-added
-// presets live in the global DB and are fetched by stores/shureReceiverPresets.js,
-// so one catalog is shared by every job and venue.
+// Shure receiver presets (issue #198). Models and RF bands are picked SEPARATELY:
+// a model supplies the channel count and Dante/encryption defaults, a band supplies only
+// the RF band code. Built-ins live here (like CONNECTOR_CHOICES / videoDeviceTemplates);
+// operator-added rows live in two global DB catalogs, fetched by
+// stores/shureReceiverPresets.js. These are STARTING DEFAULTS, not an authoritative
+// hardware database -- every field stays editable after picking one.
 
-export const BUILTIN_SHURE_RECEIVER_PRESETS = [
-  { id: 'builtin:ulxd4-g50', model: 'ULXD4', rf_band: 'G50', channel_count: 1, dante: false, encryption: false },
-  { id: 'builtin:ulxd4d-g50', model: 'ULXD4D', rf_band: 'G50', channel_count: 2, dante: false, encryption: false },
-  { id: 'builtin:ulxd4q-g50', model: 'ULXD4Q', rf_band: 'G50', channel_count: 4, dante: false, encryption: false },
-  { id: 'builtin:ulxd4q-h50', model: 'ULXD4Q', rf_band: 'H50', channel_count: 4, dante: false, encryption: false },
-  { id: 'builtin:qlxd4-h50', model: 'QLXD4', rf_band: 'H50', channel_count: 1, dante: false, encryption: false },
-  { id: 'builtin:ad4q-g57', model: 'AD4Q', rf_band: 'G57', channel_count: 4, dante: false, encryption: false },
-  { id: 'builtin:slxd4-g59', model: 'SLXD4', rf_band: 'G59', channel_count: 1, dante: false, encryption: false },
+// One-, two- and four-channel SLX-D / SLX-D+ receivers. The original SLX-D has a single
+// (SLXD4) and a dual (SLXD4D) receiver but no quad; the four-channel version exists only
+// in SLX-D+ (SLXD4Q+). Channel count is the per-unit default for the Add-receiver form.
+export const BUILTIN_SHURE_RECEIVER_MODELS = [
+  { id: 'builtin:ulxd4', model: 'ULXD4', channel_count: 1, dante: false, encryption: false },
+  { id: 'builtin:ulxd4d', model: 'ULXD4D', channel_count: 2, dante: false, encryption: false },
+  { id: 'builtin:ulxd4q', model: 'ULXD4Q', channel_count: 4, dante: false, encryption: false },
+  { id: 'builtin:qlxd4', model: 'QLXD4', channel_count: 1, dante: false, encryption: false },
+  { id: 'builtin:ad4q', model: 'AD4Q', channel_count: 4, dante: false, encryption: false },
+  { id: 'builtin:slxd4', model: 'SLXD4', channel_count: 1, dante: false, encryption: false },
+  { id: 'builtin:slxd4d', model: 'SLXD4D', channel_count: 2, dante: false, encryption: false },
+  { id: 'builtin:slxd4-plus', model: 'SLXD4+', channel_count: 1, dante: false, encryption: false },
+  { id: 'builtin:slxd4d-plus', model: 'SLXD4D+', channel_count: 2, dante: false, encryption: false },
+  { id: 'builtin:slxd4q-plus', model: 'SLXD4Q+', channel_count: 4, dante: false, encryption: false },
 ];
 
-// A preset is uniquely a (model, band) pair. Built-ins win over a user-added row
-// that duplicates one, so typing "ULXD4Q / G50" again does not grow the catalog.
-export function shurePresetKey(preset) {
-  return `${String(preset?.model || '').trim().toLowerCase()}|${String(preset?.rf_band || '').trim().toLowerCase()}`;
-}
+// Common Shure RF band codes. Offered for every model; operators can add a missing band.
+export const BUILTIN_SHURE_RF_BANDS = [
+  { id: 'builtin:g50', code: 'G50' },
+  { id: 'builtin:h50', code: 'H50' },
+  { id: 'builtin:j50', code: 'J50' },
+  { id: 'builtin:l50', code: 'L50' },
+  { id: 'builtin:g57', code: 'G57' },
+  { id: 'builtin:h57', code: 'H57' },
+  { id: 'builtin:k59', code: 'K59' },
+  { id: 'builtin:g59', code: 'G59' },
+];
 
-export function shurePresetLabel(preset) {
-  const model = String(preset?.model || '').trim();
-  const band = String(preset?.rf_band || '').trim();
-  const base = band ? `${model} · ${band}` : model;
-  const channels = Number(preset?.channel_count) || 0;
-  return channels > 0 ? `${base} · ${channels} ch` : base;
-}
+const norm = (value) => String(value ?? '').trim().toLowerCase();
 
-export function shurePresetOptions(customRows = []) {
+function mergeUnique(builtins, customRows, key) {
   const seen = new Set();
   const out = [];
-  for (const preset of [...BUILTIN_SHURE_RECEIVER_PRESETS, ...customRows]) {
-    const key = shurePresetKey(preset);
-    if (!key || key === '|' || seen.has(key)) continue;
-    seen.add(key);
-    out.push({ ...preset, key, label: shurePresetLabel(preset) });
+  for (const row of [...builtins, ...customRows]) {
+    const value = norm(row[key]);
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    out.push({ ...row, label: String(row[key]).trim() });
   }
   return out;
 }
 
-// Apply a picked preset to the "Add receiver" form. Only the preset's own fields
-// are overwritten: name, IP and any per-install toggles the operator already set
-// stay as they are.
-export function applyShurePreset(form, preset) {
-  if (!preset) return form;
+export function shureModelOptions(customRows = []) {
+  return mergeUnique(BUILTIN_SHURE_RECEIVER_MODELS, customRows, 'model');
+}
+
+export function shureBandOptions(customRows = []) {
+  return mergeUnique(BUILTIN_SHURE_RF_BANDS, customRows, 'code');
+}
+
+// A model preset fills model + channel count + flags, but never the RF band (separate picker).
+export function applyShureModel(form, model) {
+  if (!model) return form;
   return {
     ...form,
-    model: String(preset.model || '').trim(),
-    rf_band: String(preset.rf_band || '').trim(),
-    channel_count: Number(preset.channel_count) || form.channel_count || 2,
-    dante: !!preset.dante,
-    encryption: !!preset.encryption,
+    model: String(model.model || '').trim(),
+    channel_count: Number(model.channel_count) || form.channel_count || 2,
+    dante: !!model.dante,
+    encryption: !!model.encryption,
   };
+}
+
+// A band preset fills only the RF band.
+export function applyShureBand(form, band) {
+  if (!band) return form;
+  return { ...form, rf_band: String(band.code || '').trim() };
 }
 
 // "Add receiver from Stockwire": Stockwire products have no dedicated model/band

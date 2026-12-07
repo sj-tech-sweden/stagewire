@@ -1,14 +1,15 @@
 import { test, expect } from '@playwright/test';
 import {
-  BUILTIN_SHURE_RECEIVER_PRESETS,
-  shurePresetKey,
-  shurePresetOptions,
-  applyShurePreset,
+  BUILTIN_SHURE_RECEIVER_MODELS,
+  BUILTIN_SHURE_RF_BANDS,
+  shureModelOptions,
+  shureBandOptions,
+  applyShureModel,
+  applyShureBand,
   receiverFromStockwireProduct,
 } from '../../src/utils/shureReceiverPresets';
 
-// Phase 2 (issue #198): built-in + user-added receiver presets and the Stockwire
-// prefill mapping are pure functions, so they are pinned here without a browser.
+// Two SEPARATE built-in catalogs: models (channel count + flags) and RF bands (just the code).
 
 const form = {
   name: 'Vox rack',
@@ -20,27 +21,62 @@ const form = {
   encryption: false,
 };
 
-test('built-in presets are offered and a duplicate custom row is suppressed', () => {
-  const options = shurePresetOptions([
-    { id: 'db-1', model: 'ULXD4Q', rf_band: 'G50', channel_count: 4, dante: false, encryption: false },
-    { id: 'db-2', model: 'MY-RX', rf_band: 'X1', channel_count: 8, dante: true, encryption: true },
-  ]);
-  expect(options.length).toBe(BUILTIN_SHURE_RECEIVER_PRESETS.length + 1);
-  expect(options.filter((o) => shurePresetKey(o) === 'ulxd4q|g50')).toHaveLength(1);
-  expect(options.find((o) => o.id === 'db-2').label).toContain('8 ch');
-  expect(options.find((o) => o.id === 'db-1')).toBeUndefined(); // built-in won
+test('the SLX-D and SLX-D+ 1/2/4-channel models are built in', () => {
+  const byModel = Object.fromEntries(
+    BUILTIN_SHURE_RECEIVER_MODELS.map((m) => [m.model, m.channel_count]),
+  );
+  expect(byModel.SLXD4).toBe(1);
+  expect(byModel.SLXD4D).toBe(2); // 2-channel SLX-D, no SLX-D quad
+  expect(byModel['SLXD4+']).toBe(1);
+  expect(byModel['SLXD4D+']).toBe(2);
+  expect(byModel['SLXD4Q+']).toBe(4); // four inputs: SLX-D+ only
+  expect(byModel.SLXD4Q).toBeUndefined();
+  // Existing families are still offered.
+  expect(byModel.ULXD4).toBe(1);
+  expect(byModel.ULXD4Q).toBe(4);
+  expect(byModel.AD4Q).toBe(4);
 });
 
-test('applying a preset fills only model/band/count/flags', () => {
-  const preset = { model: 'AD4Q', rf_band: 'G57', channel_count: 4, dante: true, encryption: false };
-  const next = applyShurePreset(form, preset);
-  expect(next.model).toBe('AD4Q');
-  expect(next.rf_band).toBe('G57');
+test('common RF bands are offered and custom rows are deduped against built-ins', () => {
+  const codes = BUILTIN_SHURE_RF_BANDS.map((b) => b.code);
+  expect(codes).toContain('G50');
+  expect(codes).toContain('G57');
+  expect(codes).toContain('G59');
+  const options = shureBandOptions([
+    { id: 'db-1', code: 'g50' }, // duplicate of a built-in (case-insensitive)
+    { id: 'db-2', code: 'Z9' },
+  ]);
+  expect(options.filter((o) => o.code.toLowerCase() === 'g50')).toHaveLength(1);
+  expect(options.find((o) => o.id === 'db-2').code).toBe('Z9');
+
+  const models = shureModelOptions([
+    { id: 'db-3', model: 'ulxd4q', channel_count: 4, dante: false, encryption: false },
+    { id: 'db-4', model: 'MY-RX', channel_count: 8, dante: true, encryption: true },
+  ]);
+  expect(models.filter((o) => o.model.toLowerCase() === 'ulxd4q')).toHaveLength(1);
+  expect(models.find((o) => o.id === 'db-4').label).toBe('MY-RX');
+});
+
+test('a model preset fills model/channel count/flags but never the RF band', () => {
+  const next = applyShureModel(form, {
+    model: 'SLXD4Q+',
+    channel_count: 4,
+    dante: true,
+    encryption: false,
+  });
+  expect(next.model).toBe('SLXD4Q+');
   expect(next.channel_count).toBe(4);
   expect(next.dante).toBe(true);
-  // Untouched operator edits survive.
+  expect(next.rf_band).toBe(''); // untouched: the band picker owns it
   expect(next.name).toBe('Vox rack');
   expect(next.ip).toBe('192.168.10.50');
+});
+
+test('a band preset fills only the RF band', () => {
+  const next = applyShureBand({ ...form, model: 'ULXD4Q', channel_count: 4 }, { code: 'G57' });
+  expect(next.rf_band).toBe('G57');
+  expect(next.model).toBe('ULXD4Q');
+  expect(next.channel_count).toBe(4);
 });
 
 test('a Stockwire product with the canonical shure_receiver spec prefills the form', () => {
@@ -65,7 +101,6 @@ test('a Stockwire product with the canonical shure_receiver spec prefills the fo
   expect(next.dante).toBe(true);
   expect(next.ip).toBe('192.168.10.50');
   expect(next.stockwire_product_id).toBe('4711');
-  expect(next.stockwire_product_name).toBe('Shure ULXD4Q G50 rack');
 });
 
 test('flat shure_* spec keys are a tolerant fallback and missing values stay put', () => {
@@ -77,7 +112,7 @@ test('flat shure_* spec keys are a tolerant fallback and missing values stay put
   const next = receiverFromStockwireProduct(product, form);
   expect(next.model).toBe('QLXD4');
   expect(next.rf_band).toBe('H50');
-  expect(next.channel_count).toBe(2); // form default kept
+  expect(next.channel_count).toBe(2);
   expect(next.stockwire_product_id).toBe('A-9');
 });
 

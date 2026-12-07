@@ -18,7 +18,7 @@ from app.core import db as db_mod
 from app.domains.auth.models import User
 from app.domains.auth.security import create_access_token, hash_password
 from app.domains.shure import service as shure_service
-from app.domains.shure.models import ShureReceiverPreset
+from app.domains.shure.models import ShureReceiverModel, ShureRfBand
 from app.domains.sync import service as sync_service
 from app.domains.sync.models import SyncAssignment, SyncUtility
 from app.domains.sync.schemas import LATEST_LINK_PROTOCOL, link_is_outdated
@@ -31,7 +31,8 @@ BASE = "/api/v1"
 @pytest.fixture(autouse=True)
 async def _clean_sync_rows():
     async with db_mod.SessionLocal() as db:
-        await db.execute(delete(ShureReceiverPreset))
+        await db.execute(delete(ShureReceiverModel))
+        await db.execute(delete(ShureRfBand))
         await db.execute(delete(SyncAssignment))
         await db.execute(delete(SyncUtility))
         await db.commit()
@@ -634,48 +635,51 @@ def test_greeting_replays_shure_assignment_and_status_dispatches(monkeypatch) ->
     assert status_payloads and status_payloads[0]["receivers"][0]["reachable"] is True
 
 
-# --- Phase 2: global receiver presets + Stockwire provenance ----------------------------------
+# --- Two independent receiver preset catalogs + Stockwire provenance -----------------------
 
 
-async def test_receiver_presets_are_listed_created_and_deleted(auth_headers: dict) -> None:
-    """Operator-added model/band presets form a global, idempotent catalog."""
+async def test_receiver_models_and_rf_bands_are_separate_idempotent_catalogs(
+    auth_headers: dict,
+) -> None:
+    """Models and bands are picked separately; each catalog is global and idempotent."""
     async with await _client(auth_headers) as client:
-        assert (await client.get(f"{BASE}/shure/receiver-presets")).json() == []
+        assert (await client.get(f"{BASE}/shure/receiver-models")).json() == []
+        assert (await client.get(f"{BASE}/shure/rf-bands")).json() == []
 
-        created = await client.post(
-            f"{BASE}/shure/receiver-presets",
-            json={
-                "model": "MyRX",
-                "rf_band": "Z9",
-                "channel_count": 8,
-                "dante": True,
-                "encryption": False,
-            },
+        model = await client.post(
+            f"{BASE}/shure/receiver-models",
+            json={"model": "SLXD4Q+", "channel_count": 4, "dante": True, "encryption": False},
         )
-        assert created.status_code == 201
-        row = created.json()
-        assert row["model"] == "MyRX"
-        assert row["channel_count"] == 8
-        assert row["dante"] is True
-        assert row["id"]
+        assert model.status_code == 201
+        m = model.json()
+        assert m["model"] == "SLXD4Q+" and m["channel_count"] == 4 and m["dante"] is True
+        assert m["id"]
 
-        # A repeated (model, band) -- even in different case -- returns the same row instead
-        # of growing the catalog (the connector-kinds precedent).
-        again = await client.post(
-            f"{BASE}/shure/receiver-presets",
-            json={"model": "myrx", "rf_band": "z9", "channel_count": 2},
+        band = await client.post(f"{BASE}/shure/rf-bands", json={"code": "G57"})
+        assert band.status_code == 201
+        b = band.json()
+        assert b["code"] == "G57" and b["id"]
+
+        # Idempotent on the name / code (case-insensitive).
+        again_m = await client.post(
+            f"{BASE}/shure/receiver-models", json={"model": "slxd4q+", "channel_count": 2}
         )
-        assert again.status_code == 201
-        assert again.json()["id"] == row["id"]
+        assert again_m.json()["id"] == m["id"]
+        again_b = await client.post(f"{BASE}/shure/rf-bands", json={"code": "g57"})
+        assert again_b.json()["id"] == b["id"]
 
-        listed = (await client.get(f"{BASE}/shure/receiver-presets")).json()
-        assert [r["id"] for r in listed] == [row["id"]]
+        assert [r["id"] for r in (await client.get(f"{BASE}/shure/receiver-models")).json()] == [
+            m["id"]
+        ]
+        assert [r["id"] for r in (await client.get(f"{BASE}/shure/rf-bands")).json()] == [b["id"]]
 
-        removed = await client.delete(f"{BASE}/shure/receiver-presets/{row['id']}")
-        assert removed.status_code == 204
-        assert (await client.get(f"{BASE}/shure/receiver-presets")).json() == []
-        missing = await client.delete(f"{BASE}/shure/receiver-presets/{uuid.uuid4()}")
-        assert missing.status_code == 404
+        assert (await client.delete(f"{BASE}/shure/receiver-models/{m['id']}")).status_code == 204
+        assert (await client.get(f"{BASE}/shure/receiver-models")).json() == []
+        assert (await client.delete(f"{BASE}/shure/rf-bands/{b['id']}")).status_code == 204
+        assert (await client.get(f"{BASE}/shure/rf-bands")).json() == []
+        assert (
+            await client.delete(f"{BASE}/shure/receiver-models/{uuid.uuid4()}")
+        ).status_code == 404
 
 
 async def test_preset_create_publishes_a_job_room_event(auth_headers: dict, monkeypatch) -> None:
@@ -689,14 +693,15 @@ async def test_preset_create_publishes_a_job_room_event(auth_headers: dict, monk
     async with await _client(auth_headers) as client:
         job_id = (await client.post(f"{BASE}/jobs", json={"title": "Presets"})).json()["id"]
         res = await client.post(
-            f"{BASE}/shure/receiver-presets",
+            f"{BASE}/shure/receiver-models",
             params={"job_id": job_id},
-            json={"model": "RX-1", "rf_band": "A1"},
+            json={"model": "RX-1", "channel_count": 2},
         )
         assert res.status_code == 201
     assert len(captured) == 1
     assert captured[0][0] == job_id
     assert captured[0][1] == "shure.preset.upsert"
+    assert captured[0][2]["kind"] == "model"
     assert captured[0][2]["model"] == "RX-1"
 
 

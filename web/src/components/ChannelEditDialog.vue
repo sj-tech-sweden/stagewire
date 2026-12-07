@@ -416,10 +416,13 @@
               data-testid="shure-receiver-stockwire"
               @update:model-value="onStockwirePick"
             />
+            <!-- Two SEPARATE pickers (issue #198): a model supplies the channel count and
+                 Dante/encryption defaults, an RF band supplies only the band code. Both can
+                 be extended by typing a new value or with the + button. -->
             <div class="row items-center q-gutter-sm">
               <q-select
-                v-model="selectedPresetId"
-                :options="presetOptions"
+                v-model="selectedModelId"
+                :options="modelOptions"
                 option-label="label"
                 option-value="id"
                 emit-value
@@ -429,19 +432,47 @@
                 dense
                 outlined
                 class="col"
-                :label="t('shure.preset')"
-                :hint="t('shure.presetHint')"
-                data-testid="shure-receiver-preset"
-                @new-value="onNewPreset"
+                :label="t('shure.presetModel')"
+                :hint="t('shure.presetModelHint')"
+                data-testid="shure-receiver-model-preset"
+                @new-value="onNewModel"
               />
               <q-btn
                 flat
                 round
                 dense
                 icon="add"
-                :aria-label="t('shure.addPreset')"
-                data-testid="shure-receiver-add-preset"
-                @click="openNewPreset"
+                :aria-label="t('shure.addModel')"
+                data-testid="shure-receiver-add-model-preset"
+                @click="openNewPreset('model')"
+              />
+            </div>
+            <div class="row items-center q-gutter-sm">
+              <q-select
+                v-model="selectedBandId"
+                :options="bandOptions"
+                option-label="label"
+                option-value="id"
+                emit-value
+                map-options
+                use-input
+                clearable
+                dense
+                outlined
+                class="col"
+                :label="t('shure.presetBand')"
+                :hint="t('shure.presetBandHint')"
+                data-testid="shure-receiver-band-preset"
+                @new-value="onNewBand"
+              />
+              <q-btn
+                flat
+                round
+                dense
+                icon="add"
+                :aria-label="t('shure.addBand')"
+                data-testid="shure-receiver-add-band-preset"
+                @click="openNewPreset('band')"
               />
             </div>
             <q-input
@@ -530,7 +561,7 @@
         <q-card style="min-width: 320px; max-width: 100vw">
           <q-card-section class="row items-center q-pb-none">
             <div class="text-h6">
-              {{ t('shure.newPreset') }}
+              {{ newPresetKind === 'band' ? t('shure.newBand') : t('shure.newPreset') }}
             </div>
             <q-space />
             <q-btn
@@ -543,6 +574,7 @@
           </q-card-section>
           <q-card-section class="q-gutter-sm">
             <q-input
+              v-if="newPresetKind === 'model'"
               v-model="newPreset.model"
               dense
               outlined
@@ -550,31 +582,34 @@
               data-testid="shure-preset-model"
             />
             <q-input
-              v-model="newPreset.rf_band"
+              v-if="newPresetKind === 'band'"
+              v-model="newPreset.code"
               dense
               outlined
-              :label="t('shure.rfBand')"
+              :label="t('shure.bandCode')"
               data-testid="shure-preset-band"
             />
-            <q-input
-              v-model.number="newPreset.channel_count"
-              type="number"
-              :min="1"
-              dense
-              outlined
-              :label="t('shure.channelCount')"
-              data-testid="shure-preset-count"
-            />
-            <q-toggle
-              v-model="newPreset.dante"
-              :label="t('shure.dante')"
-              data-testid="shure-preset-dante"
-            />
-            <q-toggle
-              v-model="newPreset.encryption"
-              :label="t('shure.encryption')"
-              data-testid="shure-preset-encryption"
-            />
+            <template v-if="newPresetKind === 'model'">
+              <q-input
+                v-model.number="newPreset.channel_count"
+                type="number"
+                :min="1"
+                dense
+                outlined
+                :label="t('shure.channelCount')"
+                data-testid="shure-preset-count"
+              />
+              <q-toggle
+                v-model="newPreset.dante"
+                :label="t('shure.dante')"
+                data-testid="shure-preset-dante"
+              />
+              <q-toggle
+                v-model="newPreset.encryption"
+                :label="t('shure.encryption')"
+                data-testid="shure-preset-encryption"
+              />
+            </template>
           </q-card-section>
           <q-card-actions align="right">
             <q-btn
@@ -607,7 +642,7 @@ import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { INSTRUMENT_GROUP_KEYS } from '@/utils/instrumentGroups';
 import { PRESET_COLOURS, colourToHex, normalizeHex, readableTextColour } from '@/utils/colour';
-import { applyShurePreset, receiverFromStockwireProduct } from '@/utils/shureReceiverPresets';
+import { applyShureModel, applyShureBand, receiverFromStockwireProduct } from '@/utils/shureReceiverPresets';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { useStockwireStore } from '@/stores/stockwire';
@@ -689,20 +724,26 @@ const lastReceiverId = ref('');
 const newReceiverOpen = ref(false);
 const newReceiverSaving = ref(false);
 const newReceiver = ref(emptyNewReceiver());
-// Phase 2: pull the receiver from Stockwire, pick a model/band preset, and add a missing
-// preset by hand. All of these only prefill the form above; fields stay editable.
+// Two SEPARATE pickers (issue #198): a model preset fills model/channel count/flags, an RF
+// band preset fills only the band. Both are extendable by typing a new value or with +.
 const stockwirePick = ref(null);
-const selectedPresetId = ref(null);
+const selectedModelId = ref(null);
+const selectedBandId = ref(null);
 const newPresetOpen = ref(false);
 const newPresetSaving = ref(false);
+const newPresetKind = ref('model');
 const pendingPresetDone = ref(null);
 const newPreset = ref(emptyNewPreset());
-const presetOptions = computed(() => shurePresets.options);
+const modelOptions = computed(() => shurePresets.modelOptions);
+const bandOptions = computed(() => shurePresets.bandOptions);
 
-// Selecting a preset (built-in, DB row, or one just created) applies its defaults.
-watch(selectedPresetId, (id) => {
-  const preset = presetOptions.value.find((option) => option.id === id);
-  if (preset) newReceiver.value = applyShurePreset(newReceiver.value, preset);
+watch(selectedModelId, (id) => {
+  const row = modelOptions.value.find((option) => option.id === id);
+  if (row) newReceiver.value = applyShureModel(newReceiver.value, row);
+});
+watch(selectedBandId, (id) => {
+  const row = bandOptions.value.find((option) => option.id === id);
+  if (row) newReceiver.value = applyShureBand(newReceiver.value, row);
 });
 
 function emptyShure() {
@@ -722,7 +763,7 @@ function emptyNewReceiver() {
   };
 }
 function emptyNewPreset() {
-  return { model: '', rf_band: '', channel_count: 2, dante: false, encryption: false };
+  return { kind: 'model', model: '', code: '', channel_count: 2, dante: false, encryption: false };
 }
 
 // A picked Stockwire product only carries id/name/sku/... on the wire, so fetch the product's
@@ -739,16 +780,24 @@ async function onStockwirePick(value) {
   }
 }
 
-// q-select's @new-value: typing an unknown model opens the preset form with it pre-filled.
-// `done` is kept so the freshly created row can be selected once the server returns its id.
-function onNewPreset(value, done) {
+// q-select's @new-value: typing an unknown model OR band opens the preset form with it
+// pre-filled. `done` is kept so the freshly created row can be selected once saved.
+function onNewModel(value, done) {
   pendingPresetDone.value = done;
-  newPreset.value = { ...emptyNewPreset(), model: String(value || '').trim() };
+  newPreset.value = { ...emptyNewPreset(), kind: 'model', model: String(value || '').trim() };
+  newPresetKind.value = 'model';
   newPresetOpen.value = true;
 }
-function openNewPreset() {
+function onNewBand(value, done) {
+  pendingPresetDone.value = done;
+  newPreset.value = { ...emptyNewPreset(), kind: 'band', code: String(value || '').trim() };
+  newPresetKind.value = 'band';
+  newPresetOpen.value = true;
+}
+function openNewPreset(kind = 'model') {
   pendingPresetDone.value = null;
-  newPreset.value = emptyNewPreset();
+  newPreset.value = { ...emptyNewPreset(), kind };
+  newPresetKind.value = kind;
   newPresetOpen.value = true;
 }
 function cancelNewPreset() {
@@ -759,33 +808,44 @@ function cancelNewPreset() {
   }
 }
 async function saveNewPreset() {
-  const model = String(newPreset.value.model || '').trim();
-  if (!model) {
-    $q.notify({ type: 'negative', message: t('shure.presetModelRequired') });
+  const isBand = newPresetKind.value === 'band';
+  const name = String(isBand ? newPreset.value.code : newPreset.value.model || '').trim();
+  if (!name) {
+    $q.notify({
+      type: 'negative',
+      message: t(isBand ? 'shure.bandRequired' : 'shure.presetModelRequired'),
+    });
     return;
   }
   newPresetSaving.value = true;
   try {
-    const created = await shurePresets.add(
-      {
-        model,
-        rf_band: String(newPreset.value.rf_band || '').trim(),
-        channel_count: Number(newPreset.value.channel_count) || 2,
-        dante: !!newPreset.value.dante,
-        encryption: !!newPreset.value.encryption,
-      },
-      props.jobId,
-    );
+    let created;
+    if (isBand) {
+      created = await shurePresets.addBand(name, props.jobId);
+      newReceiver.value = applyShureBand(newReceiver.value, created);
+    } else {
+      created = await shurePresets.addModel(
+        {
+          model: name,
+          channel_count: Number(newPreset.value.channel_count) || 2,
+          dante: !!newPreset.value.dante,
+          encryption: !!newPreset.value.encryption,
+        },
+        props.jobId,
+      );
+      newReceiver.value = applyShureModel(newReceiver.value, created);
+    }
     newPresetOpen.value = false;
     if (pendingPresetDone.value) {
       pendingPresetDone.value(created.id, 'add-unique');
       pendingPresetDone.value = null;
+    } else if (isBand) {
+      selectedBandId.value = created.id;
     } else {
-      selectedPresetId.value = created.id;
+      selectedModelId.value = created.id;
     }
-    // Apply directly as well: a row duplicating a built-in is deduped out of `options`, so the
-    // selectedPresetId watch alone could not find it to prefill the form.
-    newReceiver.value = applyShurePreset(newReceiver.value, created);
+    // Applied directly above as well: a row duplicating a built-in is deduped out of the
+    // options list, so the selection watch alone could not find it to prefill the form.
     $q.notify({ type: 'positive', message: t('shure.presetSaved') });
   } catch (err) {
     $q.notify({ type: 'negative', message: apiErrorText(err, t('shure.presetAddFailed')) });
@@ -919,7 +979,8 @@ function onReceiverSelect(value) {
 }
 function openNewReceiver() {
   newReceiver.value = emptyNewReceiver();
-  selectedPresetId.value = null;
+  selectedModelId.value = null;
+  selectedBandId.value = null;
   stockwirePick.value = null;
   newReceiverOpen.value = true;
   // The catalog is global: re-fetch on open so a preset added in another job (which this

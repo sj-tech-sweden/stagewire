@@ -73,34 +73,45 @@ drift" note; `dynamic_performer` is intended for ShowLink-capable setups.
   unknown/revoked id is rejected. Scoping to one utility also prevents an arbitrary user from
   triggering a UDP scan on every venue laptop.
 
-- `GET    /shure/receiver-presets` → operator-added model / RF-band presets (global catalog).
-- `POST   /shure/receiver-presets` → add a missing preset, idempotent on `(model, rf_band)`
-  case-insensitively. Optional `?job_id=` selects the room that gets the realtime event.
-- `DELETE /shure/receiver-presets/{id}` → remove one.
+- `GET    /shure/receiver-models` → operator-added MODEL presets (name + channel count +
+  Dante/encryption defaults).
+- `POST   /shure/receiver-models` → add a missing model, idempotent on the name case-insensitively.
+  Optional `?job_id=` selects the room that gets the realtime event.
+- `DELETE /shure/receiver-models/{id}` → remove one.
+- `GET    /shure/rf-bands` → operator-added RF BAND presets (just the code).
+- `POST   /shure/rf-bands` → add a missing band, idempotent on the code case-insensitively.
+- `DELETE /shure/rf-bands/{id}` → remove one.
 
 Every mutation publishes the existing `graph.*` realtime events and re-pushes `shure.assignment`
 (AGENTS.md §11).
 
-## Receiver presets and Stockwire provenance (phase 2)
+## Receiver presets and Stockwire provenance (phase 2, split into two catalogs in phase 7)
 
 Adding a receiver offers two starting points; both only **prefill** the form, so every field stays
 editable:
 
-- **Built-in + global presets.** Common `model` / `rf_band` pairs ship as a static list in the web
-  app (`web/src/utils/shureReceiverPresets.js`). Missing ones are added by hand and stored in the
-  `shure_receiver_presets` table, so the catalog is shared by every job and venue — the same
-  "built-ins + user-added global DB rows" shape as connector kinds. A preset supplies `model`,
-  `rf_band` and the defaults `channel_count` / `dante` / `encryption`.
+- **Two SEPARATE pickers.** A **model** picker and an **RF band** picker. Model presets carry
+  `model` + `channel_count` / `dante` / `encryption` defaults; band presets carry only the code.
+  Built-ins ship as static lists in `web/src/utils/shureReceiverPresets.js`. The model built-ins
+  include the ULX-D / QLX-D / Axient Digital families and the full SLX-D / SLX-D+ 1/2/4-channel
+  set: `SLXD4` (1), `SLXD4D` (2), `SLXD4+` (1), `SLXD4D+` (2), `SLXD4Q+` (4). There is no
+  `SLXD4Q` (the 4-channel receiver exists only in SLX-D+). Common RF bands (G50, H50, J50, L50,
+  G57, H57, K59, G59) are offered for every model.
+  Missing values are added by hand into two independent global DB tables
+  (`shure_receiver_models`, `shure_rf_bands`), so both catalogs are shared by every job and venue —
+  the same "built-ins + user-added global DB rows" shape as connector kinds. The old combined
+  `(model, rf_band)` catalog was introduced on this same unmerged branch, so no production rows
+  needed migrating.
 - **From Stockwire.** `StockwireProductPicker` supplies the product, then
   `GET /stockwire/products/{id}` supplies its free-form `specs`. The canonical wireless shape is
   `specs.shure_receiver = {model, rf_band, channel_count, dante, encryption}`; flat `specs.shure_*`
   keys are a tolerant fallback. The product id and name are saved on the receiver for provenance.
 
 A preset create/delete publishes `shure.preset.upsert` / `shure.preset.delete` into the **job room**
-that triggered it, so two people editing the same job stay live. There is no global room in this
-repo (§11), so other jobs pick up the change when their Add-receiver dialog opens — the store
-re-fetches on open, like the report templates. These are server↔browser catalog events, not Link
-wire messages, so `LINK_PROTOCOL` is unchanged.
+that triggered it, with a `kind` discriminator (`model` / `band`) so two people editing the same
+job stay live. There is no global room in this repo (§11), so other jobs pick up the change when
+their Add-receiver dialog opens — the store re-fetches on open, like the report templates. These
+are server↔browser catalog events, not Link wire messages, so `LINK_PROTOCOL` is unchanged.
 
 ## Receiver discovery (phase 3)
 

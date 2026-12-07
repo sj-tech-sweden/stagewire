@@ -20,7 +20,7 @@ from app.domains.auth.deps import get_current_user
 from app.domains.graph import backfill
 from app.domains.graph.models import GraphDevice
 from app.domains.shure import schemas, service
-from app.domains.shure.models import ShureReceiverPreset
+from app.domains.shure.models import ShureReceiverModel, ShureRfBand
 
 logger = logging.getLogger(__name__)
 
@@ -197,22 +197,27 @@ async def request_shure_discovery(
     }
 
 
-# --- Global receiver model / RF-band presets (issue #198, phase 2) ---------------------------
-# Built-ins ship in the web app; only operator-added rows live here. There is no global
-# realtime room in this repo (§11), so a create/delete is published into the job room that
-# triggered it: two people editing the SAME job stay live, while other jobs pick the change
-# up when they open the Add-receiver dialog (the store re-fetches on open).
+# --- Two independent receiver preset catalogs (issue #198) -----------------------------------
+# Models (name + channel count + Dante/encryption defaults) and RF bands (just the code) are
+# picked SEPARATELY. Built-ins ship in the web app; only operator-added rows live here. There
+# is no global realtime room (§11), so a create/delete is published into the triggering job
+# room with a `kind` discriminator; two people editing the same job stay live, while other
+# jobs pick the change up when they open the Add-receiver dialog.
 
 
-def _preset_payload(row: ShureReceiverPreset) -> dict:
+def _model_payload(row: ShureReceiverModel) -> dict:
     return {
+        "kind": "model",
         "id": str(row.id),
         "model": row.model,
-        "rf_band": row.rf_band,
         "channel_count": row.channel_count,
         "dante": bool(row.dante),
         "encryption": bool(row.encryption),
     }
+
+
+def _band_payload(row: ShureRfBand) -> dict:
+    return {"kind": "band", "id": str(row.id), "code": row.code}
 
 
 async def _publish_preset_event(job_id: uuid.UUID | None, event_type: str, payload: dict) -> None:
@@ -225,49 +230,37 @@ async def _publish_preset_event(job_id: uuid.UUID | None, event_type: str, paylo
         logger.warning("could not publish %s for job %s", event_type, job_id)
 
 
-@router.get("/shure/receiver-presets", response_model=list[schemas.ShureReceiverPresetRead])
-async def list_shure_receiver_presets(
+@router.get("/shure/receiver-models", response_model=list[schemas.ShureReceiverModelRead])
+async def list_shure_receiver_models(
     db: AsyncSession = Depends(get_db),
-) -> list[ShureReceiverPreset]:
-    """User-added presets, ordered. The web app merges these with its built-in list."""
-    rows = await db.scalars(
-        select(ShureReceiverPreset).order_by(ShureReceiverPreset.model, ShureReceiverPreset.rf_band)
-    )
+) -> list[ShureReceiverModel]:
+    rows = await db.scalars(select(ShureReceiverModel).order_by(ShureReceiverModel.model))
     return list(rows.all())
 
 
 @router.post(
-    "/shure/receiver-presets",
-    response_model=schemas.ShureReceiverPresetRead,
+    "/shure/receiver-models",
+    response_model=schemas.ShureReceiverModelRead,
     status_code=status.HTTP_201_CREATED,
 )
-async def add_shure_receiver_preset(
-    payload: schemas.ShureReceiverPresetCreate,
+async def add_shure_receiver_model(
+    payload: schemas.ShureReceiverModelCreate,
     job_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
-) -> ShureReceiverPreset:
-    """Add a missing model/band preset. Idempotent like connector-kinds.
-
-    ``job_id`` is optional and only selects the room that receives the realtime event; the
-    catalog itself is global, so a preset added in one job is offered in every job.
-    """
+) -> ShureReceiverModel:
+    """Add a missing model. Idempotent on the model name (case-insensitive)."""
     model = payload.model.strip()
-    band = payload.rf_band.strip()
     if not model:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Model is required")
     existing = (
         await db.scalars(
-            select(ShureReceiverPreset).where(
-                func.lower(ShureReceiverPreset.model) == model.lower(),
-                func.lower(ShureReceiverPreset.rf_band) == band.lower(),
-            )
+            select(ShureReceiverModel).where(func.lower(ShureReceiverModel.model) == model.lower())
         )
     ).first()
     if existing is not None:
         return existing
-    row = ShureReceiverPreset(
+    row = ShureReceiverModel(
         model=model,
-        rf_band=band,
         channel_count=payload.channel_count,
         dante=payload.dante,
         encryption=payload.encryption,
@@ -275,23 +268,69 @@ async def add_shure_receiver_preset(
     db.add(row)
     await db.commit()
     await db.refresh(row)
-    await _publish_preset_event(job_id, "shure.preset.upsert", _preset_payload(row))
+    await _publish_preset_event(job_id, "shure.preset.upsert", _model_payload(row))
     return row
 
 
-@router.delete("/shure/receiver-presets/{preset_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_shure_receiver_preset(
-    preset_id: uuid.UUID,
+@router.delete("/shure/receiver-models/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_shure_receiver_model(
+    model_id: uuid.UUID,
     job_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    row = await db.get(ShureReceiverPreset, preset_id)
+    row = await db.get(ShureReceiverModel, model_id)
     if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Preset not found")
-    payload = {"id": str(row.id)}
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Model preset not found")
     await db.delete(row)
     await db.commit()
-    await _publish_preset_event(job_id, "shure.preset.delete", payload)
+    await _publish_preset_event(job_id, "shure.preset.delete", {"kind": "model", "id": str(row.id)})
+
+
+@router.get("/shure/rf-bands", response_model=list[schemas.ShureRfBandRead])
+async def list_shure_rf_bands(db: AsyncSession = Depends(get_db)) -> list[ShureRfBand]:
+    rows = await db.scalars(select(ShureRfBand).order_by(ShureRfBand.code))
+    return list(rows.all())
+
+
+@router.post(
+    "/shure/rf-bands",
+    response_model=schemas.ShureRfBandRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_shure_rf_band(
+    payload: schemas.ShureRfBandCreate,
+    job_id: uuid.UUID | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> ShureRfBand:
+    """Add a missing RF band. Idempotent on the code (case-insensitive)."""
+    code = payload.code.strip()
+    if not code:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Band code is required")
+    existing = (
+        await db.scalars(select(ShureRfBand).where(func.lower(ShureRfBand.code) == code.lower()))
+    ).first()
+    if existing is not None:
+        return existing
+    row = ShureRfBand(code=code)
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    await _publish_preset_event(job_id, "shure.preset.upsert", _band_payload(row))
+    return row
+
+
+@router.delete("/shure/rf-bands/{band_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_shure_rf_band(
+    band_id: uuid.UUID,
+    job_id: uuid.UUID | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    row = await db.get(ShureRfBand, band_id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "RF band preset not found")
+    await db.delete(row)
+    await db.commit()
+    await _publish_preset_event(job_id, "shure.preset.delete", {"kind": "band", "id": str(row.id)})
 
 
 # --- Persisted LAN reading (issue #198, phase 4) ------------------------------------------------

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { channelFlowTree } from '../../src/utils/workspace';
+import { channelFlowTree, shureReceiverHop } from '../../src/utils/workspace';
 
 // Phase 5 (issue #198): the Shure receiver is a REAL device hop in the signal flow,
 // between the wireless transmitter and the wired Receiver -> Stagebox -> Mixer chain.
@@ -81,4 +81,11 @@ test('without a wireless hop the flow is unchanged (regression guard)', () => {
   ];
   const tree = channelFlowTree(channel, plainEdges, devices, 'Vox', [])[0];
   expect(labels(tree)).toEqual(['Rack A', 'Ch 1 Vox']);
+});
+
+test('the chain editor shows the derived TX -> receiver hop as a read-only direct line', () => {
+  expect(shureReceiverHop(channel, edges, devices)).toContain('Vox (TX)');
+  expect(shureReceiverHop(channel, edges, devices)).toContain('Rack A');
+  expect(shureReceiverHop({ ...channel, kind: 'output' }, edges, devices)).toBeNull();
+  expect(shureReceiverHop(channel, [], devices)).toBeNull();
 });

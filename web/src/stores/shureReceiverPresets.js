@@ -1,49 +1,71 @@
 import { defineStore } from 'pinia';
 import { api } from '@/boot/api';
-import { shurePresetOptions } from '@/utils/shureReceiverPresets';
+import { shureModelOptions, shureBandOptions } from '@/utils/shureReceiverPresets';
 
-// Global Shure receiver model / RF-band presets (issue #198, phase 2). Built-ins ship in
-// utils/shureReceiverPresets.js; `custom` holds the operator-added DB rows. The catalog is
-// shared by every job, so it is fetched when the Add-receiver dialog opens (the same
-// re-fetch-on-open precedent as the report templates), and job-room realtime events keep
-// two people editing the SAME job in sync without a manual refresh (AGENTS.md §11).
+// Two independent global Shure receiver preset catalogs (issue #198): models (name +
+// channel count + Dante/encryption defaults) and RF bands (just the code). Built-ins ship
+// in utils/shureReceiverPresets.js; `models`/`bands` hold the operator-added DB rows.
+// Fetched when the Add-receiver dialog opens; job-room realtime events (with a `kind`
+// discriminator) keep two people editing the SAME job in sync (AGENTS.md §11).
+
 export const useShureReceiverPresetsStore = defineStore('shureReceiverPresets', {
   state: () => ({
-    custom: [],
+    models: [],
+    bands: [],
   }),
   getters: {
-    options: (state) => shurePresetOptions(state.custom),
+    modelOptions: (state) => shureModelOptions(state.models),
+    bandOptions: (state) => shureBandOptions(state.bands),
   },
   actions: {
     async load() {
-      const { data } = await api.get('/shure/receiver-presets');
-      this.custom = data;
+      const [{ data: models }, { data: bands }] = await Promise.all([
+        api.get('/shure/receiver-models'),
+        api.get('/shure/rf-bands'),
+      ]);
+      this.models = models;
+      this.bands = bands;
     },
-    async add(preset, jobId) {
-      const { data } = await api.post('/shure/receiver-presets', preset, {
+    async addModel(model, jobId) {
+      const { data } = await api.post('/shure/receiver-models', model, {
         params: jobId ? { job_id: jobId } : {},
       });
-      // Idempotent on the server: a repeated (model, band) returns the existing row.
-      const idx = this.custom.findIndex((row) => row.id === data.id);
-      if (idx >= 0) this.custom.splice(idx, 1, data);
-      else this.custom.push(data);
+      const idx = this.models.findIndex((row) => row.id === data.id);
+      if (idx >= 0) this.models.splice(idx, 1, data);
+      else this.models.push(data);
       return data;
     },
-    async remove(id, jobId) {
-      await api.delete(`/shure/receiver-presets/${id}`, {
+    async addBand(code, jobId) {
+      const { data } = await api.post('/shure/rf-bands', { code }, {
         params: jobId ? { job_id: jobId } : {},
       });
-      this.custom = this.custom.filter((row) => row.id !== id);
+      const idx = this.bands.findIndex((row) => row.id === data.id);
+      if (idx >= 0) this.bands.splice(idx, 1, data);
+      else this.bands.push(data);
+      return data;
     },
-    // Applied by the job workspace's socket handler. Other jobs re-fetch on dialog open.
+    async removeModel(id, jobId) {
+      await api.delete(`/shure/receiver-models/${id}`, {
+        params: jobId ? { job_id: jobId } : {},
+      });
+      this.models = this.models.filter((row) => row.id !== id);
+    },
+    async removeBand(id, jobId) {
+      await api.delete(`/shure/rf-bands/${id}`, {
+        params: jobId ? { job_id: jobId } : {},
+      });
+      this.bands = this.bands.filter((row) => row.id !== id);
+    },
     applyEvent(event) {
       const row = event.payload || {};
+      const list = row.kind === 'band' ? this.bands : this.models;
       if (event.type === 'shure.preset.upsert') {
-        const idx = this.custom.findIndex((item) => item.id === row.id);
-        if (idx >= 0) this.custom.splice(idx, 1, { ...row });
-        else this.custom.push({ ...row });
+        const idx = list.findIndex((item) => item.id === row.id);
+        if (idx >= 0) list.splice(idx, 1, { ...row });
+        else list.push({ ...row });
       } else if (event.type === 'shure.preset.delete') {
-        this.custom = this.custom.filter((item) => item.id !== row.id);
+        if (row.kind === 'band') this.bands = this.bands.filter((item) => item.id !== row.id);
+        else this.models = this.models.filter((item) => item.id !== row.id);
       }
     },
   },

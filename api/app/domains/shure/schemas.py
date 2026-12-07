@@ -46,25 +46,36 @@ class ShureReceiverCreate(BaseModel):
     stockwire_product_name: str | None = None
 
 
-class ShureReceiverPresetCreate(BaseModel):
-    """Body for adding a user-defined receiver model / RF-band preset (global catalog)."""
+class ShureReceiverModelCreate(BaseModel):
+    """Body for adding a user-defined receiver model preset (global catalog)."""
 
     model: str = Field(..., min_length=1, max_length=64)
-    rf_band: str = Field("", max_length=64)
     channel_count: int = Field(2, ge=1, le=64)
     dante: bool = False
     encryption: bool = False
 
 
-class ShureReceiverPresetRead(BaseModel):
+class ShureReceiverModelRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
     model: str
-    rf_band: str
     channel_count: int
     dante: bool
     encryption: bool
+
+
+class ShureRfBandCreate(BaseModel):
+    """Body for adding a user-defined RF band preset (just the code)."""
+
+    code: str = Field(..., min_length=1, max_length=64)
+
+
+class ShureRfBandRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    code: str
 
 
 class ShureObservedSnapshot(BaseModel):

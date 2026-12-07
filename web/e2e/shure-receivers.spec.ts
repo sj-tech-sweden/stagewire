@@ -493,9 +493,9 @@ test('a list default CHAN_NAME mode is inherited and can be overridden per chann
   expect((await modeOf())?.name_mode).toBe('disabled');
 });
 
-// Phase 2 (issue #198): built-in + operator-added model/RF-band presets prefill the Add
-// receiver form, and a missing one can be added by hand to the global catalog.
-test('receiver presets prefill the form and a missing one can be added by hand', async ({
+// Two SEPARATE pickers: a model preset fills model/channel count/flags, an RF band preset
+// fills only the band. Missing values can be added by hand into either global catalog.
+test('model and RF band presets are separate and a missing one can be added by hand', async ({
   page,
   request,
 }) => {
@@ -511,43 +511,62 @@ test('receiver presets prefill the form and a missing one can be added by hand',
   await page.getByTestId('shure-receiver-add').click();
   await expect(page.getByTestId('shure-receiver-dialog')).toBeVisible();
 
-  // Both entry points are reachable by tap; the Stockwire picker degrades to a plain
-  // typed-name field when the integration is not configured.
   await expect(page.getByTestId('shure-receiver-stockwire')).toBeVisible();
-  await expect(page.getByTestId('shure-receiver-add-preset')).toBeVisible();
+  await expect(page.getByTestId('shure-receiver-add-model-preset')).toBeVisible();
+  await expect(page.getByTestId('shure-receiver-add-band-preset')).toBeVisible();
 
-  // A built-in preset fills model / band / channel count but leaves the name alone.
-  await page.getByTestId('shure-receiver-preset').click();
-  await page.getByRole('option', { name: /ULXD4Q · G50/ }).click();
-  await expect(page.getByTestId('shure-receiver-model')).toHaveValue('ULXD4Q');
-  await expect(page.getByTestId('shure-receiver-band')).toHaveValue('G50');
+  // A built-in model fills model + channel count, NOT the band.
+  await page.getByTestId('shure-receiver-model-preset').click();
+  await page.getByRole('option', { name: 'SLXD4Q+', exact: true }).click();
+  await expect(page.getByTestId('shure-receiver-model')).toHaveValue('SLXD4Q+');
   await expect(page.getByTestId('shure-receiver-count')).toHaveValue('4');
+  await expect(page.getByTestId('shure-receiver-band')).toHaveValue('');
 
-  // A model/band we do not have is added manually, then offered to every job.
-  await page.getByTestId('shure-receiver-add-preset').click();
+  // A built-in band fills only the band.
+  await page.getByTestId('shure-receiver-band-preset').click();
+  await page.getByRole('option', { name: 'G57', exact: true }).click();
+  await expect(page.getByTestId('shure-receiver-band')).toHaveValue('G57');
+  await expect(page.getByTestId('shure-receiver-model')).toHaveValue('SLXD4Q+');
+
+  // Add a missing model manually (its own catalog).
+  await page.getByTestId('shure-receiver-add-model-preset').click();
   await expect(page.getByTestId('shure-preset-dialog')).toBeVisible();
   await page.getByTestId('shure-preset-model').fill('MyCustomRX');
-  await page.getByTestId('shure-preset-band').fill('Z9');
   await page.getByTestId('shure-preset-count').fill('8');
   await Promise.all([
     page.waitForResponse(
-      (r) => r.url().includes('/shure/receiver-presets') && r.request().method() === 'POST',
+      (r) => r.url().includes('/shure/receiver-models') && r.request().method() === 'POST',
     ),
     page.getByTestId('shure-preset-save').click(),
   ]);
   await expect(page.getByTestId('shure-preset-dialog')).toBeHidden();
   await expect(page.getByTestId('shure-receiver-model')).toHaveValue('MyCustomRX');
-  await expect(page.getByTestId('shure-receiver-band')).toHaveValue('Z9');
   await expect(page.getByTestId('shure-receiver-count')).toHaveValue('8');
 
-  const presets = (await (
-    await request.get(`${API_BASE}/api/v1/shure/receiver-presets`, { headers })
-  ).json()) as Array<{ model: string; rf_band: string; channel_count: number }>;
-  expect(
-    presets.some((p) => p.model === 'MyCustomRX' && p.rf_band === 'Z9' && p.channel_count === 8),
-  ).toBe(true);
+  // Add a missing band manually (the other catalog).
+  await page.getByTestId('shure-receiver-add-band-preset').click();
+  await expect(page.getByTestId('shure-preset-dialog')).toBeVisible();
+  await page.getByTestId('shure-preset-band').fill('Z9');
+  await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes('/shure/rf-bands') && r.request().method() === 'POST',
+    ),
+    page.getByTestId('shure-preset-save').click(),
+  ]);
+  await expect(page.getByTestId('shure-preset-dialog')).toBeHidden();
+  await expect(page.getByTestId('shure-receiver-band')).toHaveValue('Z9');
+  await expect(page.getByTestId('shure-receiver-model')).toHaveValue('MyCustomRX');
 
-  // Saving the receiver keeps the preset values.
+  const models = (await (
+    await request.get(`${API_BASE}/api/v1/shure/receiver-models`, { headers })
+  ).json()) as Array<{ model: string; channel_count: number }>;
+  expect(models.some((m) => m.model === 'MyCustomRX' && m.channel_count === 8)).toBe(true);
+  const bands = (await (
+    await request.get(`${API_BASE}/api/v1/shure/rf-bands`, { headers })
+  ).json()) as Array<{ code: string }>;
+  expect(bands.some((b) => b.code === 'Z9')).toBe(true);
+
+  // Saving the receiver keeps the picked values.
   await page.getByTestId('shure-receiver-name').fill('Rack C');
   await page.getByTestId('shure-receiver-save').click();
   await expect(page.getByTestId('shure-receiver-dialog')).toBeHidden();
@@ -557,10 +576,8 @@ test('receiver presets prefill the form and a missing one can be added by hand',
   ).toBe(true);
 });
 
-// Typing an unknown model straight into the preset select opens the new-preset form with the
-// typed model pre-filled (the @new-value path promised by the hint). Kept as its own test: it
-// ends at that assertion, so a nested-dialog overlay can never block a later click.
-test('typing a new model in the preset select opens the new-preset form', async ({
+// Typing an unknown model into the MODEL picker opens the new-preset form pre-filled.
+test('typing a new model in the model preset picker opens the new-preset form', async ({
   page,
   request,
 }) => {
@@ -575,11 +592,41 @@ test('typing a new model in the preset select opens the new-preset form', async 
   await page.getByTestId('shure-receiver-add').click();
   await expect(page.getByTestId('shure-receiver-dialog')).toBeVisible();
 
-  await page.getByTestId('shure-receiver-preset').click();
+  await page.getByTestId('shure-receiver-model-preset').click();
   await page.keyboard.type('TypedRX');
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('shure-preset-dialog')).toBeVisible();
   await expect(page.getByTestId('shure-preset-model')).toHaveValue('TypedRX');
+});
+
+// Phase 7 (issue #198): the receiver must be visible in BOTH the signal flow diagram
+// (ChainFlowDialog, built from channelFlowTree) and the chain editor (ChainDialog, read-only
+// direct line). The derived wireless_tx edge + transmitter/receiver nodes live in the graph.
+test('a bound receiver shows in the signal flow diagram and the chain editor', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId, channelId } = await seed(request, headers);
+  const receiver = await addReceiver(request, headers, jobId, listId, 'Shure Rack A');
+  await post(request, headers, `/jobs/${jobId}/graph/lists/${listId}/shure/connect`, {
+    channel_id: channelId,
+    receiver_id: receiver.id,
+    receiver_channel: 1,
+  });
+
+  await page.goto(`/jobs/${jobId}/workspace?view=lists`);
+  await expect(page.getByTestId('channel-table')).toBeVisible();
+
+  await page.getByTestId('show-flow').first().click();
+  await expect(page.getByTestId('chain-flow')).toContainText('Shure Rack A');
+  await page.keyboard.press('Escape');
+
+  await page.getByTestId('edit-chain').first().click();
+  await expect(page.getByTestId('chain-direct')).toContainText('(TX)');
+  await expect(page.getByTestId('chain-direct')).toContainText('Shure Rack A');
 });
 
 // Phase 4 (issue #198): the read-only Receivers panel is fed by Link's transient
