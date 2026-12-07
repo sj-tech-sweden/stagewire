@@ -711,6 +711,7 @@ async def ingest_rundown(
         "keys": keys,
         "missing_fields": missing,
         "songs": new_songs,
+        "customs": parsed.customs,
         "display": parsed.display,
     }
     row.last_fetch = {"ok": True, "at": _now()}

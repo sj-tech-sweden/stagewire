@@ -585,7 +585,8 @@ async def test_freeshow_output_reaches_the_screens_for_a_job_the_utility_serves(
             {"job_id": job_id, "cleared": False, "slide_text": "Hallelujah", "group": "Chorus"},
         )
         live = await screen.wait_for("display.live")
-        assert live["payload"]["section"] == "freeshow"
+        while live["payload"]["section"] != "freeshow":
+            live = await screen.wait_for("display.live")
         assert live["payload"]["data"]["slide_text"] == "Hallelujah"
         assert live["payload"]["data"]["cleared"] is False
 
@@ -593,7 +594,73 @@ async def test_freeshow_output_reaches_the_screens_for_a_job_the_utility_serves(
         await link.send("freeshow.live", {"job_id": str(uuid.uuid4()), "cleared": True})
         await link.send("sync.hello", {"capabilities": {"ontime": True}})
         await link.wait_for("sync.ready")
-        assert [m["payload"]["section"] for m in screen.of_type("display.live")] == ["freeshow"]
+        sections = [m["payload"]["section"] for m in screen.of_type("display.live")]
+        assert [x for x in sections if x != "link"] == ["freeshow"]
 
         await link.finish()
+        await screen.finish()
+
+
+def test_the_run_of_show_starts_at_the_running_entry():
+    from app.domains.display.live import rundown_section
+
+    songs = [{"event_id": f"e{i}", "title": f"T{i}", "cue": str(i)} for i in range(1, 9)]
+    section = rundown_section(songs, "e3")
+    assert [item["event_id"] for item in section["items"]] == ["e3", "e4", "e5", "e6", "e7", "e8"]
+    assert section["items"][0]["current"] is True and section["items"][1]["current"] is False
+    assert section["running"] is True
+    # nothing running: the run of show starts at the top, with nothing marked current
+    idle = rundown_section(songs, None)
+    assert idle["running"] is False and idle["items"][0]["event_id"] == "e1"
+    assert not any(item["current"] for item in idle["items"])
+
+
+def test_the_custom_fields_are_the_running_events_and_stay_in_order():
+    from app.domains.display.live import custom_section
+
+    customs = {"e1": {"Vem": "Lisa", "Typ": "Sång", "Pianist": ""}}
+    section = custom_section(customs, "e1")
+    assert section["fields"] == [{"key": "Typ", "value": "Sång"}, {"key": "Vem", "value": "Lisa"}]
+    assert custom_section(customs, "e9")["fields"] == []
+    assert custom_section(customs, None)["event_id"] is None
+
+
+async def test_a_link_shows_online_on_the_screens_and_offline_when_it_leaves(auth_headers):
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        list_id, utility = await _plan_for_utility(api, job_id)
+        assigned = await api.post(
+            f"{BASE}/sync/assignments",
+            json={"utility_id": utility["id"], "job_id": job_id, "list_id": list_id},
+        )
+        assert assigned.status_code == 200, assigned.text
+        token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, token, job_id)
+
+        screen = LiveSocket(token=token)
+        screen.start(display_ws)
+        await screen.wait_for("display.config")
+
+        link = LiveSocket(token=utility["token"])
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        await link.send(
+            "sync.hello", {"platform": "linux", "version": "1.0", "capabilities": {"protocol": 1}}
+        )
+        await link.wait_for("sync.ready")
+        online = [
+            m["payload"]["data"]
+            for m in screen.of_type("display.live")
+            if m["payload"]["section"] == "link"
+        ]
+        assert online and online[-1]["connected"] is True
+        assert online[-1]["outdated"] is True  # protocol 1 is older than the server's
+
+        await link.finish()
+        offline = [
+            m["payload"]["data"]
+            for m in screen.of_type("display.live")
+            if m["payload"]["section"] == "link"
+        ]
+        assert offline[-1]["connected"] is False
         await screen.finish()

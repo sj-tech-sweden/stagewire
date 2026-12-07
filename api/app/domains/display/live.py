@@ -21,7 +21,9 @@ from app.domains.micplan import service as micplan_service
 # Long enough that a briefly silent Link does not blank a screen, short enough that a show that
 # ended does not keep showing its last clock.
 TTL_SECONDS = 60
-SECTIONS = ("ontime", "shure", "changeover", "mixer", "freeshow")
+SECTIONS = ("ontime", "shure", "changeover", "mixer", "freeshow", "rundown", "custom", "link")
+# How many rundown entries a screen shows: the one running and the ones after it.
+RUNDOWN_ITEMS = 6
 PLAYBACK_STATES = ("play", "pause", "armed", "stop", "roll")
 
 _bus: RealtimeBus | None = None
@@ -102,9 +104,18 @@ async def ingest_ontime(db: AsyncSession, utility_id: uuid.UUID, payload: dict[s
             "duration_ms": _ms(payload.get("duration_ms")),
         },
     )
-    # The changeover is worked out from the rundown the plan already holds, against the event now.
-    songs = (row.snapshot or {}).get("songs") or []
+    # The changeover, the run of show and the custom fields all come from the rundown the plan
+    # already holds, read against the event now.
+    snapshot_data = row.snapshot or {}
+    songs = snapshot_data.get("songs") or []
     await push(db, job_id, "changeover", changeover_section(songs, event_id))
+    await push(db, job_id, "rundown", rundown_section(songs, event_id))
+    await push(
+        db,
+        job_id,
+        "custom",
+        custom_section(snapshot_data.get("customs") or {}, event_id),
+    )
 
 
 async def ingest_mixer(db: AsyncSession, utility_id: uuid.UUID, payload: dict[str, Any]) -> None:
@@ -181,6 +192,54 @@ def changeover_section(songs: list[dict[str, Any]], event_id: str | None) -> dic
         ],
         "changes": str(following.get("changes") or "")[:300],
     }
+
+
+def rundown_section(songs: list[dict[str, Any]], event_id: str | None) -> dict[str, Any]:
+    """The run of show from the event now: the running entry and the ones after it."""
+    index = next((i for i, s in enumerate(songs) if s.get("event_id") == event_id), None)
+    start = index if index is not None else 0
+    items = []
+    for position, song in enumerate(songs[start : start + RUNDOWN_ITEMS], start=start):
+        items.append({**_song_ref(song), "current": position == index})
+    return {"items": items, "running": index is not None}
+
+
+def custom_section(customs: dict[str, dict[str, str]], event_id: str | None) -> dict[str, Any]:
+    """The custom fields of the event now, as key/value rows in a stable order."""
+    fields = customs.get(event_id or "", {}) if event_id else {}
+    return {
+        "event_id": event_id or None,
+        "fields": [{"key": k, "value": v} for k, v in sorted(fields.items()) if v],
+    }
+
+
+async def refresh_link_health(db: AsyncSession, utility_id: uuid.UUID) -> None:
+    """Tell each job's screens whether the Link serving it is connected and current.
+
+    Called on connect, on hello, and on disconnect, so an offline Link shows on the screens without
+    waiting for its next message.
+    """
+    from app.domains.sync import service as sync_service
+    from app.domains.sync.models import SyncUtility
+    from app.domains.sync.schemas import link_is_outdated
+    from app.domains.sync.ws import manager as sync_manager
+    from app.domains.video import sync_service as video_sync
+
+    utility = await db.get(SyncUtility, utility_id)
+    if utility is None:
+        return
+    jobs = {a.job_id for a in await sync_service.list_assignments(db, utility_id=utility_id)} | {
+        a.job_id for a in await video_sync.list_assignments(db, utility_id=utility_id)
+    }
+    section = {
+        "name": utility.name,
+        "connected": str(utility_id) in sync_manager.connections,
+        "outdated": link_is_outdated(utility.capabilities or {}),
+        "version": utility.version,
+        "last_seen_at": utility.last_seen_at.isoformat() if utility.last_seen_at else None,
+    }
+    for job_id in jobs:
+        await push(db, job_id, "link", section)
 
 
 def _song_ref(song: dict[str, Any]) -> dict[str, str]:

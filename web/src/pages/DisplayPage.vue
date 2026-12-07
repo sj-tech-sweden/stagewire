@@ -120,6 +120,9 @@ function liveFor(type) {
   if (type === 'shure_health') return live.value.shure || null;
   if (type === 'mixer_status') return live.value.mixer || null;
   if (type === 'freeshow_context') return live.value.freeshow || null;
+  if (type === 'ontime_rundown') return live.value.rundown || null;
+  if (type === 'custom_fields') return live.value.custom || null;
+  if (type === 'link_health') return live.value.link || null;
   if (type === 'line_check') return { mixer: live.value.mixer || null, shure: live.value.shure || null };
   if (type === 'changeover') return live.value.changeover || null;
   return null;

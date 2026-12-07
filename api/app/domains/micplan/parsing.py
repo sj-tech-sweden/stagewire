@@ -78,6 +78,9 @@ class ParsedRundown:
     songs: list[Song]
     # key -> first-seen display spelling, for everyone named in a soloist or role field.
     display: dict[str, str]
+    # event id -> that event's custom fields as text, for the display screens. Kept apart from the
+    # songs so a changed note does not count as a changed rundown under an accepted plan.
+    customs: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 def parse_rundown(
@@ -95,6 +98,7 @@ def parse_rundown(
     """
     entries = rundown.get("entries") or {}
     order = rundown.get("flatOrder") or rundown.get("order") or list(entries)
+    customs: dict[str, dict[str, str]] = {}
     songs: list[Song] = []
     display: dict[str, str] = {}
     position = 0
@@ -113,6 +117,13 @@ def parse_rundown(
             for key, shown in people:
                 display.setdefault(key, shown)
             roles[role] = [key for key, _ in people]
+        event_id = str(entry.get("id") or entry_id)
+        # The Ontime custom columns as text, capped: they are notes for a screen, not planning data.
+        customs[event_id] = {
+            str(key): str(value)[:300]
+            for key, value in list(custom.items())[:20]
+            if value not in (None, "")
+        }
         songs.append(
             Song(
                 event_id=str(entry.get("id") or entry_id),
@@ -126,4 +137,4 @@ def parse_rundown(
             )
         )
         position += 1
-    return ParsedRundown(songs=songs, display=display)
+    return ParsedRundown(songs=songs, display=display, customs=customs)

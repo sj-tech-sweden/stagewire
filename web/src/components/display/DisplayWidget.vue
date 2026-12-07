@@ -76,6 +76,75 @@
       </div>
     </template>
 
+    <template v-else-if="type === 'ontime_rundown'">
+      <div
+        v-if="live?.items?.length"
+        class="display-run"
+        data-testid="display-run"
+      >
+        <div
+          v-for="item in live.items"
+          :key="item.event_id"
+          class="display-run-row"
+          :class="{ 'is-current': item.current }"
+          data-testid="display-run-row"
+        >
+          <span class="display-board-number">{{ item.cue }}</span>
+          <span class="display-run-title">{{ item.title }}</span>
+        </div>
+      </div>
+      <div
+        v-else
+        class="display-widget-empty"
+      >
+        {{ t('display.live.noRundown') }}
+      </div>
+    </template>
+
+    <template v-else-if="type === 'custom_fields'">
+      <div
+        v-for="field in live?.fields || []"
+        :key="field.key"
+        class="display-custom-row"
+      >
+        <span class="display-board-performer">{{ field.key }}</span>
+        <span class="display-custom-value">{{ field.value }}</span>
+      </div>
+      <div
+        v-if="!live?.fields?.length"
+        class="display-widget-empty"
+      >
+        {{ t('display.live.noCustom') }}
+      </div>
+    </template>
+
+    <template v-else-if="type === 'link_health'">
+      <div
+        v-if="live"
+        class="display-link"
+        data-testid="display-link-health"
+      >
+        <div :class="live.connected ? 'text-positive' : 'text-negative'">
+          {{ live.connected ? t('display.live.linkOnline') : t('display.live.linkOffline') }}
+        </div>
+        <div
+          v-if="live.outdated"
+          class="text-warning"
+        >
+          {{ t('display.live.linkOutdated') }}
+        </div>
+        <div class="display-widget-empty">
+          {{ live.name }} · {{ live.version || '—' }}
+        </div>
+      </div>
+      <div
+        v-else
+        class="display-widget-empty"
+      >
+        {{ t('display.live.noLink') }}
+      </div>
+    </template>
+
     <template v-else-if="type === 'freeshow_context'">
       <div
         v-if="live"
@@ -372,6 +441,36 @@ const clockText = computed(() => {
 .display-lc-cell.is-both {
   background: #2fa86a;
   font-weight: 700;
+}
+.display-run-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 8px;
+  font-size: clamp(16px, 2.2vw, 26px);
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+.display-run-row.is-current {
+  background: #1f4d3a;
+  font-weight: 700;
+}
+.display-run-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.display-custom-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 8px;
+  font-size: clamp(15px, 2vw, 24px);
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.display-link {
+  font-size: clamp(16px, 2.2vw, 26px);
+  display: grid;
+  gap: 4px;
 }
 .display-fs-group {
   opacity: 0.7;

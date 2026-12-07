@@ -307,6 +307,17 @@ async def _send_presets(websocket: WebSocket, db, utility_id) -> None:
         )
 
 
+async def _refresh_link_health(utility_id: UUID) -> None:
+    """Best-effort: the screens' Link health follows the connection (issue #199)."""
+    from app.domains.display import live as display_live
+
+    try:
+        async with db_mod.SessionLocal() as fresh:
+            await display_live.refresh_link_health(fresh, utility_id)
+    except Exception:  # noqa: BLE001 - a screen's health badge must never break the Link socket
+        logger.warning("could not refresh display link health", exc_info=True)
+
+
 @router.websocket("/ws/sync-utilities")
 async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_db)) -> None:
     utility, is_observer = await _authenticate(websocket, db)
@@ -424,6 +435,7 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
             utility_id,
             {"type": "sync.presence", "payload": {"utility_id": utility_id, "connected": True}},
         )
+        await _refresh_link_health(utility.id)
     except BaseException:
         # The greeting sends can fail if the utility closes during the handshake (or the task is
         # cancelled). This runs before the receive loop's own try/finally, so without this the
@@ -449,6 +461,7 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
             payload = message.get("payload") or {}
             if event_type == "sync.hello":
                 await service.record_hello(db, utility, payload)
+                await _refresh_link_health(utility.id)
                 # A hello can be re-sent after the operator enables the FreeShow / Shure plugin
                 # locally: replay the planned endpoints and receivers so the (now capable) Link
                 # starts reporting on them.
@@ -896,6 +909,7 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
         pass
     finally:
         manager.disconnect(utility_id, websocket)
+        await _refresh_link_health(UUID(utility_id))
         # Publish the disconnect presence on THIS handler's loop. A detached
         # asyncio.create_task() outlives the handler and, on Python 3.15, keeps
         # Starlette's TestClient anyio portal alive at shutdown: asyncio.Runner.close()
