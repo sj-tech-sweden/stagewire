@@ -1,0 +1,320 @@
+<template>
+  <div
+    class="display-screen"
+    data-testid="display-page"
+  >
+    <div
+      v-if="mode === 'pairing'"
+      class="display-pair column items-center justify-center"
+    >
+      <div class="display-pair-title">
+        {{ t('display.pair.title') }}
+      </div>
+      <div
+        class="display-pair-code"
+        data-testid="display-code"
+      >
+        {{ code || '------' }}
+      </div>
+      <img
+        v-if="qr"
+        :src="qr"
+        alt=""
+        class="display-qr"
+        data-testid="display-qr"
+      >
+      <div class="display-pair-hint">
+        {{ expired ? t('display.pair.expired') : t('display.pair.hint') }}
+      </div>
+      <q-btn
+        v-if="expired"
+        color="primary"
+        no-caps
+        :label="t('display.pair.refresh')"
+        data-testid="display-refresh-code"
+        @click="startPairing"
+      />
+    </div>
+    <div
+      v-else
+      class="display-paired column no-wrap"
+    >
+      <div
+        v-if="!online"
+        class="display-offline"
+        data-testid="display-offline"
+      >
+        {{ t('display.offline') }}
+      </div>
+      <div class="display-name">
+        {{ config?.screen?.name }}
+      </div>
+      <div
+        class="display-grid"
+        data-testid="display-grid"
+      >
+        <DisplayWidget
+          v-for="(widget, index) in widgets"
+          :key="`${widget.type}-${index}`"
+          :type="widget.type"
+          :span="widget.span"
+          :source="widget.source"
+          :planning="planning"
+        />
+      </div>
+    </div>
+    <div
+      v-for="banner in banners"
+      :key="banner.id"
+      class="display-banner"
+      :class="`tone-${banner.tone}`"
+      data-testid="display-banner"
+    >
+      <span class="display-banner-text">{{ banner.text }}</span>
+      <q-btn
+        flat
+        dense
+        no-caps
+        :label="t('display.banner.dismiss')"
+        @click="dismissBanner(banner.id)"
+      />
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+import QRCode from 'qrcode';
+import { api } from '@/boot/api';
+import { useDisplaySocket } from '@/composables/useDisplaySocket';
+import DisplayWidget from '@/components/display/DisplayWidget.vue';
+
+// The public screen (issue #199). No login: the screen's device token, generated here and kept in
+// localStorage, is its identity. Until it is claimed the screen shows a pairing code; afterwards
+// it renders the view the server sends. The last view is cached locally, so a screen that loses
+// its connection keeps showing it and resyncs when the socket comes back.
+const DEVICE_KEY = 'sw_display_token';
+const SNAPSHOT_KEY = 'sw_display_snapshot';
+const HEARTBEAT_MS = 15000;
+
+const { t } = useI18n();
+const mode = ref('pairing');
+const code = ref('');
+const qr = ref('');
+const expiresAt = ref(null);
+const now = ref(Date.now());
+const config = ref(null);
+const online = ref(true);
+const banners = ref([]);
+
+const expired = computed(() => !!expiresAt.value && Date.parse(expiresAt.value) < now.value);
+const widgets = computed(() => config.value?.grid?.widgets || []);
+const planning = computed(() => config.value?.planning || []);
+
+function deviceToken() {
+  let token = localStorage.getItem(DEVICE_KEY);
+  if (!token) {
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    token = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(DEVICE_KEY, token);
+  }
+  return token;
+}
+
+const token = deviceToken();
+
+function cacheConfig(payload) {
+  config.value = payload;
+  localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(payload));
+}
+
+function loadCachedConfig() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(SNAPSHOT_KEY) || 'null');
+    if (cached) config.value = cached;
+  } catch {
+    /* a damaged cache is just ignored; the server sends the view on connect */
+  }
+}
+
+const pending = useDisplaySocket('/ws/display/pending', token, onPendingEvent);
+const paired = useDisplaySocket('/ws/display', token, onPairedEvent, onPairedStatus);
+
+function onPendingEvent(message) {
+  if (message.type === 'display.pending') {
+    code.value = message.payload.pairing_code;
+    expiresAt.value = message.payload.expires_at;
+  }
+  if (message.type === 'display.claimed') {
+    pending.disconnect();
+    enterPaired();
+  }
+}
+
+function onPairedEvent(message) {
+  if (message.type === 'display.config') {
+    cacheConfig(message.payload);
+    mode.value = 'paired';
+  } else if (message.type === 'display.banner') {
+    showBanner(message.payload);
+  } else if (message.type === 'display.unpaired') {
+    // The operator removed this screen: forget the token and pair again from scratch.
+    localStorage.removeItem(DEVICE_KEY);
+    localStorage.removeItem(SNAPSHOT_KEY);
+    window.location.reload();
+  }
+}
+
+function onPairedStatus(status) {
+  online.value = status === 'open';
+  if (status === 'open') sendViewport();
+}
+
+function sendViewport() {
+  paired.send('display.hello', { viewport: { width: window.innerWidth, height: window.innerHeight } });
+}
+
+function enterPaired() {
+  mode.value = 'paired';
+  paired.connect();
+}
+
+function showBanner(payload) {
+  banners.value = [...banners.value, payload];
+  if (payload.seconds) {
+    setTimeout(() => dismissBanner(payload.id), payload.seconds * 1000);
+  }
+}
+
+function dismissBanner(id) {
+  banners.value = banners.value.filter((b) => b.id !== id);
+}
+
+async function startPairing() {
+  try {
+    const { data } = await api.post('/display/pairing', { device_token: token });
+    if (data.claimed) {
+      enterPaired();
+      return;
+    }
+    code.value = data.pairing_code;
+    expiresAt.value = data.expires_at;
+    qr.value = await QRCode.toDataURL(data.pairing_code, { width: 240, margin: 1 });
+    mode.value = 'pairing';
+    pending.connect();
+  } catch {
+    // Offline or the server is down: keep whatever this screen last showed and try again soon.
+    if (config.value) enterPaired();
+    else setTimeout(startPairing, 5000);
+  }
+}
+
+let heartbeat = null;
+let ticker = null;
+let resizeTimer = null;
+
+function onResize() {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(sendViewport, 400);
+}
+
+onMounted(() => {
+  loadCachedConfig();
+  if (config.value) enterPaired();
+  startPairing();
+  heartbeat = setInterval(() => paired.send('display.heartbeat'), HEARTBEAT_MS);
+  ticker = setInterval(() => (now.value = Date.now()), 15000);
+  window.addEventListener('resize', onResize);
+});
+
+onUnmounted(() => {
+  clearInterval(heartbeat);
+  clearInterval(ticker);
+  clearTimeout(resizeTimer);
+  window.removeEventListener('resize', onResize);
+});
+</script>
+
+<style scoped>
+.display-screen {
+  min-height: 100vh;
+  background: #0c1114;
+  color: #e6f2ef;
+  padding: 16px;
+  position: relative;
+}
+.display-pair {
+  min-height: 100vh;
+  gap: 16px;
+  text-align: center;
+}
+.display-pair-title {
+  font-size: clamp(18px, 3vw, 32px);
+  opacity: 0.8;
+}
+.display-pair-code {
+  font-family: monospace;
+  font-size: clamp(56px, 14vw, 180px);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1;
+}
+.display-qr {
+  width: min(240px, 60vw);
+  background: #fff;
+  padding: 8px;
+  border-radius: 8px;
+}
+.display-pair-hint {
+  max-width: 520px;
+  opacity: 0.7;
+}
+.display-offline {
+  background: #5a4300;
+  color: #ffe9a8;
+  padding: 6px 12px;
+  border-radius: 6px;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+.display-name {
+  font-size: clamp(20px, 2.6vw, 34px);
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.display-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 599px) {
+  .display-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.display-banner {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 24px;
+  font-size: clamp(22px, 3.4vw, 44px);
+  font-weight: 700;
+  z-index: 10;
+}
+.display-banner.tone-info {
+  background: #1e4d6b;
+}
+.display-banner.tone-warn {
+  background: #8a5a00;
+}
+.display-banner.tone-alert {
+  background: #8c1d1d;
+}
+</style>

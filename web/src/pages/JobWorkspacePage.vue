@@ -101,6 +101,15 @@
           data-testid="open-job-details"
           @click="jobDialog = true"
         />
+        <q-btn
+          flat
+          no-caps
+          icon="tv"
+          :label="$q.screen.lt.sm ? undefined : t('display.manage.title')"
+          :aria-label="t('display.manage.title')"
+          data-testid="open-displays"
+          @click="router.push(`/jobs/${jobId}/displays`)"
+        />
         <template v-if="!$q.screen.lt.sm">
           <q-btn
             v-if="job?.stockwire_job_id && stockwireStore.isEnabled"

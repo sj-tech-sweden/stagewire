@@ -12,6 +12,7 @@ const routes = [
         alias: 'jobs/:jobId/workspace',
         component: () => import('@/pages/JobWorkspacePage.vue'),
       },
+      { path: 'jobs/:jobId/displays', component: () => import('@/pages/JobDisplaysPage.vue') },
       ...Object.entries({
         'stage-plot': 'canvas',
         'patch-sheets': 'lists',
@@ -40,6 +41,8 @@ const routes = [
   // Read-only, login-free day-of-show crew view. Lives outside MainLayout on purpose: it
   // carries no user session and must never trigger the "redirect to login" guard.
   { path: '/jobs/:jobId/view', component: () => import('@/pages/JobShareViewPage.vue') },
+  // A display screen (issue #199): pairs and renders with no login, like the crew view above.
+  { path: '/display', component: () => import('@/pages/DisplayPage.vue') },
   { path: '/:catchAll(.*)*', component: () => import('@/pages/ErrorNotFound.vue') },
 ];
 

@@ -28,6 +28,7 @@ async def _setup_db():
     import app.domains.audio.models  # noqa: F401
     import app.domains.auth.models  # noqa: F401
     import app.domains.connectors.models  # noqa: F401
+    import app.domains.display.models  # noqa: F401  (display screens and presets)
     import app.domains.graph.models  # noqa: F401
     import app.domains.history.models  # noqa: F401
     import app.domains.lighting.models  # noqa: F401
@@ -93,8 +94,11 @@ def _reset_realtime_managers():
     yield
     from app.domains.audio.ws import manager as job_manager
     from app.domains.audio.ws import venue_manager
+    from app.domains.display.ws import manager as display_manager
     from app.domains.sync.ws import manager as utility_manager
 
+    display_manager.paired.clear()
+    display_manager.pending.clear()
     utility_manager.connections.clear()
     utility_manager.job_rooms.clear()
     utility_manager.observers.clear()

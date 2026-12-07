@@ -13,6 +13,11 @@ from app.domains.audio.router import router as audio_router
 from app.domains.audio.ws import router as audio_ws_router
 from app.domains.auth.router import router as auth_router
 from app.domains.connectors.router import router as connectors_router
+from app.domains.display.router import display_error_handler
+from app.domains.display.router import public_router as display_public_router
+from app.domains.display.router import router as display_router
+from app.domains.display.service import DisplayError
+from app.domains.display.ws import router as display_ws_router
 from app.domains.graph.elements import router as graph_elements_router
 from app.domains.graph.lists import router as graph_lists_router
 from app.domains.graph.lists import venue_router as graph_lists_venue_router
@@ -64,6 +69,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     add_cors(app)
+    app.add_exception_handler(DisplayError, display_error_handler)
     # Records every write request's row changes so it can be undone (see domains/history).
     app.add_middleware(HistoryMiddleware)
 
@@ -87,6 +93,9 @@ def create_app() -> FastAPI:
     app.include_router(rigging_venue_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
     app.include_router(share_router, prefix="/api/v1")
+    app.include_router(display_router, prefix="/api/v1")
+    app.include_router(display_public_router, prefix="/api/v1")
+    app.include_router(display_ws_router, prefix="/api/v1")
     app.include_router(shure_router, prefix="/api/v1")
     app.include_router(stockwire_router, prefix="/api/v1")
     app.include_router(stockwire_public_router, prefix="/api/v1")

@@ -26,7 +26,7 @@ export default route(function (/* ctx */) {
     const token = localStorage.getItem('sw_access_token')
     // The read-only crew view is reached by a share token in the URL, never by a user session,
     // so it must pass the guard without a login.
-    const publicRoutes = ['/login', '/setup']
+    const publicRoutes = ['/login', '/setup', '/display']
     const isPublicShareView = isShareViewPath(to.path)
 
     if (publicRoutes.includes(to.path) || isPublicShareView) {
