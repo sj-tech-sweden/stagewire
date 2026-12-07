@@ -190,6 +190,7 @@ class SyncEngine:
         self.freeshow_errors: list[str] = []
         self._freeshow_poll_task: asyncio.Task | None = None
         self._freeshow_live_sent: dict[str, tuple[dict, float]] = {}  # job -> (state, when)
+        self._freeshow_show_names: dict[str, str] = {}  # FreeShow show id -> name
         # Shure wireless integration (issue #198): the plugin owns the per-job receiver
         # mappings; the engine owns ONE cancellable poll task that applies CHAN_NAME and reports
         # lightweight status for every assignment (mirrors the FreeShow loop).
@@ -2219,12 +2220,17 @@ class SyncEngine:
                 cleared = await client.call("get_cleared")
                 text = await client.call("get_output_slide_text")
                 group = await client.call("get_output_group_name")
+                output = await client.call("get_output")
+                show_name = await self._freeshow_show_name(client, output)
         except Exception:  # noqa: BLE001 - FreeShow unreachable: keep what the screens have
             return
+        slide = output.get("slide") if isinstance(output, dict) else None
         state = {
             "cleared": isinstance(cleared, dict) and bool(cleared.get("all")),
             "slide_text": str(text or "")[:500],
             "group": str(group or "")[:120],
+            "show_name": show_name[:120],
+            "slide_index": slide.get("index") if isinstance(slide, dict) else None,
         }
         now = time.monotonic()
         previous = self._freeshow_live_sent.get(job_id)
@@ -2232,6 +2238,21 @@ class SyncEngine:
             return
         self._freeshow_live_sent[job_id] = (state, now)
         await self._send(websocket, "freeshow.live", {"job_id": job_id, **state})
+
+    async def _freeshow_show_name(self, client, output) -> str:
+        """The name of the show on the output, from ``get_show``, cached by show id.
+
+        Show names do not change while a show runs, so each id is looked up once per process.
+        """
+        slide = output.get("slide") if isinstance(output, dict) else None
+        show_id = str(slide.get("id") or "") if isinstance(slide, dict) else ""
+        if not show_id:
+            return ""
+        if show_id not in self._freeshow_show_names:
+            data = await client.call("get_show", id=show_id)
+            name = data.get("name") if isinstance(data, dict) else ""
+            self._freeshow_show_names[show_id] = str(name or "")
+        return self._freeshow_show_names[show_id]
 
     def _cancel_freeshow_poll(self) -> None:
         """Stop the in-flight FreeShow poll task before its socket goes away.

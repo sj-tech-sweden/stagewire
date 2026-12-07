@@ -563,6 +563,10 @@ class FakeFSClient:
             return self.live_output["slide_text"]
         if action == "get_output_group_name":
             return self.live_output["group"]
+        if action == "get_output":
+            return {"slide": {"id": "show-9", "index": 2, "line": 0}} if not self.live_output["cleared"]["all"] else {"slide": None}
+        if action == "get_show":
+            return {"name": "Julens sånger"}
         return None
 
     async def health(self) -> list:
@@ -1168,6 +1172,8 @@ async def test_freeshow_live_output_is_reported_and_only_when_it_changes(config:
             "cleared": False,
             "slide_text": "Hallelujah",
             "group": "Chorus",
+            "show_name": "Julens sånger",
+            "slide_index": 2,
         }
         # nothing changed: no second message within the resync window
         assert len(live) == 1

@@ -159,7 +159,7 @@
         </div>
         <template v-else>
           <div class="display-fs-group">
-            {{ live.group || '—' }}
+            {{ live.show_name ? `${live.show_name} · ` : '' }}{{ live.group || '—' }}
           </div>
           <div class="display-fs-text">
             {{ live.slide_text || t('display.live.outputNoText') }}

@@ -307,6 +307,12 @@ async def _send_presets(websocket: WebSocket, db, utility_id) -> None:
         )
 
 
+def _int_or_none(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
 async def _refresh_link_health(utility_id: UUID) -> None:
     """Best-effort: the screens' Link health follows the connection (issue #199)."""
     from app.domains.display import live as display_live
@@ -881,6 +887,8 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                             "cleared": payload.get("cleared") is True,
                             "slide_text": str(payload.get("slide_text") or "")[:500],
                             "group": str(payload.get("group") or "")[:120],
+                            "show_name": str(payload.get("show_name") or "")[:120],
+                            "slide_index": _int_or_none(payload.get("slide_index")),
                         },
                     )
             elif event_type == "mixer.status":
