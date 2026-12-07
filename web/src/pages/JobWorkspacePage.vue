@@ -1316,6 +1316,7 @@ import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useMicPlanStore } from '@/stores/micplan';
 import { useHistoryStore } from '@/stores/history';
 import { useFreeshowStore } from '@/stores/freeshow';
+import { useShureReceiverPresetsStore } from '@/stores/shureReceiverPresets';
 import { useJobSocket } from '@/composables/useJobSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
 import {
@@ -1642,6 +1643,11 @@ const socket = useJobSocket(jobId, (event) => {
     // Realtime only (issue #195): Link's readiness report has no persisted/REST form. Applying it
     // straight to the store is the whole sync path — never schedule a graph refetch for it.
     freeshowStore.apply(event);
+  } else if (event.type === 'shure.preset.upsert' || event.type === 'shure.preset.delete') {
+    // A co-editor added/removed a global receiver preset. The catalog is global but the room is
+    // job-scoped (§11): keeping this job's Add-receiver picker live is the exact acceptance case;
+    // other jobs pick the change up when their dialog opens.
+    useShureReceiverPresetsStore().applyEvent(event);
   } else if (event.type.startsWith('graph.')) {
     // Graph edits (e.g. renaming an input another client uses as a MultiView
     // source) must reach the store live, not only on the next manual refetch.

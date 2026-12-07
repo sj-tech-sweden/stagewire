@@ -35,6 +35,31 @@ class ShureReceiverCreate(BaseModel):
     dante: bool = False
     encryption: bool = False
     port: int = Field(SHURE_DEFAULT_PORT, ge=1, le=65535)
+    # Provenance when the receiver was prefilled from a Stockwire product. Stored as graph
+    # attributes (not inside ``attributes.shure``) so it matches the channel/device convention.
+    stockwire_product_id: str | None = None
+    stockwire_product_name: str | None = None
+
+
+class ShureReceiverPresetCreate(BaseModel):
+    """Body for adding a user-defined receiver model / RF-band preset (global catalog)."""
+
+    model: str = Field(..., min_length=1, max_length=64)
+    rf_band: str = Field("", max_length=64)
+    channel_count: int = Field(2, ge=1, le=64)
+    dante: bool = False
+    encryption: bool = False
+
+
+class ShureReceiverPresetRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    model: str
+    rf_band: str
+    channel_count: int
+    dante: bool
+    encryption: bool
 
 
 class ShureReceiverRead(BaseModel):
@@ -47,6 +72,9 @@ class ShureReceiverRead(BaseModel):
     channel_count: int = 1
     dante: bool = False
     encryption: bool = False
+    # Provenance when this receiver was added from Stockwire (issue #198, phase 2).
+    stockwire_product_id: str = ""
+    stockwire_product_name: str = ""
     # Reserved for the deferred verification layer: what Link last observed on the LAN.
     observed: dict = Field(default_factory=dict)
 

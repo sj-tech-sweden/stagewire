@@ -26,6 +26,9 @@ dashboard is built; only lightweight status/discovery events are emitted.
 - `ports`: one `out{n}` per channel:
   `{"id":"out1","direction":"out","signal":"audio","connector":"xlr3","channels":1,"label":"Ch 1"}`
 - `attributes.shure`: `{model, ip, port (default 2202), rf_band, channel_count, dante, encryption}`
+- `attributes.stockwire_product_id` / `stockwire_product_name`: provenance when the receiver was
+  prefilled from a Stockwire product (phase 2). Kept next to the other graph attributes, matching
+  the channel/device convention rather than living inside the Shure protocol bag.
 - `attributes.shure.observed`: reserved for the deferred verification layer (not written by the
   foundation slice — status is transient over the wire).
 
@@ -70,8 +73,34 @@ drift" note; `dynamic_performer` is intended for ShowLink-capable setups.
   unknown/revoked id is rejected. Scoping to one utility also prevents an arbitrary user from
   triggering a UDP scan on every venue laptop.
 
+- `GET    /shure/receiver-presets` → operator-added model / RF-band presets (global catalog).
+- `POST   /shure/receiver-presets` → add a missing preset, idempotent on `(model, rf_band)`
+  case-insensitively. Optional `?job_id=` selects the room that gets the realtime event.
+- `DELETE /shure/receiver-presets/{id}` → remove one.
+
 Every mutation publishes the existing `graph.*` realtime events and re-pushes `shure.assignment`
 (AGENTS.md §11).
+
+## Receiver presets and Stockwire provenance (phase 2)
+
+Adding a receiver offers two starting points; both only **prefill** the form, so every field stays
+editable:
+
+- **Built-in + global presets.** Common `model` / `rf_band` pairs ship as a static list in the web
+  app (`web/src/utils/shureReceiverPresets.js`). Missing ones are added by hand and stored in the
+  `shure_receiver_presets` table, so the catalog is shared by every job and venue — the same
+  "built-ins + user-added global DB rows" shape as connector kinds. A preset supplies `model`,
+  `rf_band` and the defaults `channel_count` / `dante` / `encryption`.
+- **From Stockwire.** `StockwireProductPicker` supplies the product, then
+  `GET /stockwire/products/{id}` supplies its free-form `specs`. The canonical wireless shape is
+  `specs.shure_receiver = {model, rf_band, channel_count, dante, encryption}`; flat `specs.shure_*`
+  keys are a tolerant fallback. The product id and name are saved on the receiver for provenance.
+
+A preset create/delete publishes `shure.preset.upsert` / `shure.preset.delete` into the **job room**
+that triggered it, so two people editing the same job stay live. There is no global room in this
+repo (§11), so other jobs pick up the change when their Add-receiver dialog opens — the store
+re-fetches on open, like the report templates. These are server↔browser catalog events, not Link
+wire messages, so `LINK_PROTOCOL` is unchanged.
 
 ## WebSocket messages (envelope `{"type", "payload"}`, `utility_only` where noted)
 

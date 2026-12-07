@@ -84,6 +84,8 @@ def receiver_view(device: GraphDevice) -> schemas.ShureReceiverRead:
         channel_count=int(shure.get("channel_count") or 1),
         dante=bool(shure.get("dante")),
         encryption=bool(shure.get("encryption")),
+        stockwire_product_id=str((device.attributes or {}).get("stockwire_product_id") or ""),
+        stockwire_product_name=str((device.attributes or {}).get("stockwire_product_name") or ""),
         observed=dict(shure.get("observed") or {})
         if isinstance(shure.get("observed"), dict)
         else {},
@@ -266,12 +268,18 @@ async def create_receiver(
         "dante": payload.dante,
         "encryption": payload.encryption,
     }
+    attributes: dict = {"shure": shure, "device_type": schemas.SHURE_KIND}
+    # Provenance lives next to the other graph attributes (like a channel's
+    # stockwire_product_id), not inside the Shure protocol bag.
+    if payload.stockwire_product_id:
+        attributes["stockwire_product_id"] = str(payload.stockwire_product_id)
+        attributes["stockwire_product_name"] = str(payload.stockwire_product_name or "")
     device = GraphDevice(
         job_id=job_id,
         domain="audio",
         kind=schemas.SHURE_KIND,
         name=payload.name,
-        attributes={"shure": shure, "device_type": schemas.SHURE_KIND},
+        attributes=attributes,
         ports=receiver_ports(payload.channel_count),
     )
     db.add(device)

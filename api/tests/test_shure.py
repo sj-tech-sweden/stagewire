@@ -18,6 +18,7 @@ from app.core import db as db_mod
 from app.domains.auth.models import User
 from app.domains.auth.security import create_access_token, hash_password
 from app.domains.shure import service as shure_service
+from app.domains.shure.models import ShureReceiverPreset
 from app.domains.sync import service as sync_service
 from app.domains.sync.models import SyncAssignment, SyncUtility
 from app.domains.sync.schemas import LATEST_LINK_PROTOCOL, link_is_outdated
@@ -30,6 +31,7 @@ BASE = "/api/v1"
 @pytest.fixture(autouse=True)
 async def _clean_sync_rows():
     async with db_mod.SessionLocal() as db:
+        await db.execute(delete(ShureReceiverPreset))
         await db.execute(delete(SyncAssignment))
         await db.execute(delete(SyncUtility))
         await db.commit()
@@ -498,3 +500,96 @@ def test_greeting_replays_shure_assignment_and_status_dispatches(monkeypatch) ->
     assert any(evt == "shure.status" for _, evt, _ in job_events)
     status_payloads = [p for _, evt, p in job_events if evt == "shure.status"]
     assert status_payloads and status_payloads[0]["receivers"][0]["reachable"] is True
+
+
+# --- Phase 2: global receiver presets + Stockwire provenance ----------------------------------
+
+
+async def test_receiver_presets_are_listed_created_and_deleted(auth_headers: dict) -> None:
+    """Operator-added model/band presets form a global, idempotent catalog."""
+    async with await _client(auth_headers) as client:
+        assert (await client.get(f"{BASE}/shure/receiver-presets")).json() == []
+
+        created = await client.post(
+            f"{BASE}/shure/receiver-presets",
+            json={
+                "model": "MyRX",
+                "rf_band": "Z9",
+                "channel_count": 8,
+                "dante": True,
+                "encryption": False,
+            },
+        )
+        assert created.status_code == 201
+        row = created.json()
+        assert row["model"] == "MyRX"
+        assert row["channel_count"] == 8
+        assert row["dante"] is True
+        assert row["id"]
+
+        # A repeated (model, band) -- even in different case -- returns the same row instead
+        # of growing the catalog (the connector-kinds precedent).
+        again = await client.post(
+            f"{BASE}/shure/receiver-presets",
+            json={"model": "myrx", "rf_band": "z9", "channel_count": 2},
+        )
+        assert again.status_code == 201
+        assert again.json()["id"] == row["id"]
+
+        listed = (await client.get(f"{BASE}/shure/receiver-presets")).json()
+        assert [r["id"] for r in listed] == [row["id"]]
+
+        removed = await client.delete(f"{BASE}/shure/receiver-presets/{row['id']}")
+        assert removed.status_code == 204
+        assert (await client.get(f"{BASE}/shure/receiver-presets")).json() == []
+        missing = await client.delete(f"{BASE}/shure/receiver-presets/{uuid.uuid4()}")
+        assert missing.status_code == 404
+
+
+async def test_preset_create_publishes_a_job_room_event(auth_headers: dict, monkeypatch) -> None:
+    """A co-editor in the same job sees the new preset without a manual refresh (§11)."""
+    captured: list[tuple[str, str, dict]] = []
+
+    async def capture(job_id, event_type, payload):
+        captured.append((str(job_id), event_type, payload))
+
+    monkeypatch.setattr("app.domains.shure.router.publish_job_event", capture)
+    async with await _client(auth_headers) as client:
+        job_id = (await client.post(f"{BASE}/jobs", json={"title": "Presets"})).json()["id"]
+        res = await client.post(
+            f"{BASE}/shure/receiver-presets",
+            params={"job_id": job_id},
+            json={"model": "RX-1", "rf_band": "A1"},
+        )
+        assert res.status_code == 201
+    assert len(captured) == 1
+    assert captured[0][0] == job_id
+    assert captured[0][1] == "shure.preset.upsert"
+    assert captured[0][2]["model"] == "RX-1"
+
+
+async def test_receiver_create_stores_stockwire_provenance(auth_headers: dict) -> None:
+    """A receiver added from Stockwire keeps the product id/name on the graph device."""
+    async with await _client(auth_headers) as client:
+        job_id, list_id, _ = await _seed(client)
+        res = await client.post(
+            f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/shure/receivers",
+            json={
+                "name": "Vox rack",
+                "model": "ULXD4Q",
+                "rf_band": "G50",
+                "channel_count": 4,
+                "stockwire_product_id": "4711",
+                "stockwire_product_name": "Shure ULXD4Q G50 rack",
+            },
+        )
+        assert res.status_code == 201
+        attrs = res.json()["attributes"]
+        assert attrs["stockwire_product_id"] == "4711"
+        assert attrs["stockwire_product_name"] == "Shure ULXD4Q G50 rack"
+
+        routing = (
+            await client.get(f"{BASE}/jobs/{job_id}/graph/lists/{list_id}/shure-routing")
+        ).json()
+        assert routing["receivers"][0]["stockwire_product_id"] == "4711"
+        assert routing["receivers"][0]["stockwire_product_name"] == "Shure ULXD4Q G50 rack"

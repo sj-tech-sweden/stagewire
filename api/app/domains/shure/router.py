@@ -9,6 +9,7 @@ import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
@@ -18,6 +19,7 @@ from app.domains.auth.deps import get_current_user
 from app.domains.graph import backfill
 from app.domains.graph.models import GraphDevice
 from app.domains.shure import schemas, service
+from app.domains.shure.models import ShureReceiverPreset
 
 logger = logging.getLogger(__name__)
 
@@ -192,3 +194,100 @@ async def request_shure_discovery(
         "kind": "shure",
         "utility_id": str(utility.id),
     }
+
+
+# --- Global receiver model / RF-band presets (issue #198, phase 2) ---------------------------
+# Built-ins ship in the web app; only operator-added rows live here. There is no global
+# realtime room in this repo (§11), so a create/delete is published into the job room that
+# triggered it: two people editing the SAME job stay live, while other jobs pick the change
+# up when they open the Add-receiver dialog (the store re-fetches on open).
+
+
+def _preset_payload(row: ShureReceiverPreset) -> dict:
+    return {
+        "id": str(row.id),
+        "model": row.model,
+        "rf_band": row.rf_band,
+        "channel_count": row.channel_count,
+        "dante": bool(row.dante),
+        "encryption": bool(row.encryption),
+    }
+
+
+async def _publish_preset_event(job_id: uuid.UUID | None, event_type: str, payload: dict) -> None:
+    """Best effort: a realtime hiccup must never fail a catalog edit."""
+    if job_id is None:
+        return
+    try:
+        await publish_job_event(job_id, event_type, payload)
+    except Exception:  # noqa: BLE001
+        logger.warning("could not publish %s for job %s", event_type, job_id)
+
+
+@router.get("/shure/receiver-presets", response_model=list[schemas.ShureReceiverPresetRead])
+async def list_shure_receiver_presets(
+    db: AsyncSession = Depends(get_db),
+) -> list[ShureReceiverPreset]:
+    """User-added presets, ordered. The web app merges these with its built-in list."""
+    rows = await db.scalars(
+        select(ShureReceiverPreset).order_by(ShureReceiverPreset.model, ShureReceiverPreset.rf_band)
+    )
+    return list(rows.all())
+
+
+@router.post(
+    "/shure/receiver-presets",
+    response_model=schemas.ShureReceiverPresetRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_shure_receiver_preset(
+    payload: schemas.ShureReceiverPresetCreate,
+    job_id: uuid.UUID | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> ShureReceiverPreset:
+    """Add a missing model/band preset. Idempotent like connector-kinds.
+
+    ``job_id`` is optional and only selects the room that receives the realtime event; the
+    catalog itself is global, so a preset added in one job is offered in every job.
+    """
+    model = payload.model.strip()
+    band = payload.rf_band.strip()
+    if not model:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Model is required")
+    existing = (
+        await db.scalars(
+            select(ShureReceiverPreset).where(
+                func.lower(ShureReceiverPreset.model) == model.lower(),
+                func.lower(ShureReceiverPreset.rf_band) == band.lower(),
+            )
+        )
+    ).first()
+    if existing is not None:
+        return existing
+    row = ShureReceiverPreset(
+        model=model,
+        rf_band=band,
+        channel_count=payload.channel_count,
+        dante=payload.dante,
+        encryption=payload.encryption,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    await _publish_preset_event(job_id, "shure.preset.upsert", _preset_payload(row))
+    return row
+
+
+@router.delete("/shure/receiver-presets/{preset_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_shure_receiver_preset(
+    preset_id: uuid.UUID,
+    job_id: uuid.UUID | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    row = await db.get(ShureReceiverPreset, preset_id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Preset not found")
+    payload = {"id": str(row.id)}
+    await db.delete(row)
+    await db.commit()
+    await _publish_preset_event(job_id, "shure.preset.delete", payload)

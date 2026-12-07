@@ -376,6 +376,44 @@
             />
           </q-card-section>
           <q-card-section class="q-gutter-sm">
+            <!-- Phase 2 (issue #198): a receiver can be prefilled from a Stockwire product or
+                 a model/RF-band preset. Both are only STARTING DEFAULTS — every field below
+                 stays editable, and the preset picker lets an operator add a missing one. -->
+            <StockwireProductPicker
+              :model-value="stockwirePick"
+              :label="t('shure.fromStockwire')"
+              :hint="t('shure.fromStockwireHint')"
+              data-testid="shure-receiver-stockwire"
+              @update:model-value="onStockwirePick"
+            />
+            <div class="row items-center q-gutter-sm">
+              <q-select
+                v-model="selectedPresetId"
+                :options="presetOptions"
+                option-label="label"
+                option-value="id"
+                emit-value
+                map-options
+                use-input
+                clearable
+                dense
+                outlined
+                class="col"
+                :label="t('shure.preset')"
+                :hint="t('shure.presetHint')"
+                data-testid="shure-receiver-preset"
+                @new-value="onNewPreset"
+              />
+              <q-btn
+                flat
+                round
+                dense
+                icon="add"
+                :aria-label="t('shure.addPreset')"
+                data-testid="shure-receiver-add-preset"
+                @click="openNewPreset"
+              />
+            </div>
             <q-input
               v-model="newReceiver.name"
               dense
@@ -441,6 +479,81 @@
           </q-card-actions>
         </q-card>
       </q-dialog>
+
+      <!-- A missing model/band can be typed straight into the preset select (which opens this
+           with the typed model pre-filled) or added with the + button. Sibling of the receiver
+           dialog, not nested inside it, so Quasar never stacks three dialogs. -->
+      <q-dialog
+        v-model="newPresetOpen"
+        :maximized="$q.screen.lt.sm"
+        data-testid="shure-preset-dialog"
+      >
+        <q-card style="min-width: 320px; max-width: 100vw">
+          <q-card-section class="row items-center q-pb-none">
+            <div class="text-h6">
+              {{ t('shure.newPreset') }}
+            </div>
+            <q-space />
+            <q-btn
+              icon="close"
+              flat
+              round
+              dense
+              @click="cancelNewPreset"
+            />
+          </q-card-section>
+          <q-card-section class="q-gutter-sm">
+            <q-input
+              v-model="newPreset.model"
+              dense
+              outlined
+              :label="t('shure.model')"
+              data-testid="shure-preset-model"
+            />
+            <q-input
+              v-model="newPreset.rf_band"
+              dense
+              outlined
+              :label="t('shure.rfBand')"
+              data-testid="shure-preset-band"
+            />
+            <q-input
+              v-model.number="newPreset.channel_count"
+              type="number"
+              :min="1"
+              dense
+              outlined
+              :label="t('shure.channelCount')"
+              data-testid="shure-preset-count"
+            />
+            <q-toggle
+              v-model="newPreset.dante"
+              :label="t('shure.dante')"
+              data-testid="shure-preset-dante"
+            />
+            <q-toggle
+              v-model="newPreset.encryption"
+              :label="t('shure.encryption')"
+              data-testid="shure-preset-encryption"
+            />
+          </q-card-section>
+          <q-card-actions align="right">
+            <q-btn
+              flat
+              :label="t('workspace.cancel')"
+              @click="cancelNewPreset"
+            />
+            <q-btn
+              color="primary"
+              unelevated
+              :loading="newPresetSaving"
+              :label="t('shure.save')"
+              data-testid="shure-preset-save"
+              @click="saveNewPreset"
+            />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
     </q-card>
   </q-dialog>
 </template>
@@ -454,8 +567,11 @@ import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { INSTRUMENT_GROUP_KEYS } from '@/utils/instrumentGroups';
 import { PRESET_COLOURS, colourToHex, normalizeHex, readableTextColour } from '@/utils/colour';
+import { applyShurePreset, receiverFromStockwireProduct } from '@/utils/shureReceiverPresets';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
+import { useStockwireStore } from '@/stores/stockwire';
+import { useShureReceiverPresetsStore } from '@/stores/shureReceiverPresets';
 
 // A consolidated editor for one sound channel-list row: it exposes the channel's full attribute set
 // (kind, source mic/stand, instrument group, performer, 48V, stereo, colour, wireless block and
@@ -473,6 +589,8 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'save', 'set-stereo']);
 const { t } = useI18n();
 const $q = useQuasar();
+const stockwireStore = useStockwireStore();
+const shurePresets = useShureReceiverPresetsStore();
 
 const inputTypes = ['microphone', 'di', 'wireless', 'fxReturn'].map((v) => ({
   value: v,
@@ -528,6 +646,21 @@ const lastReceiverId = ref('');
 const newReceiverOpen = ref(false);
 const newReceiverSaving = ref(false);
 const newReceiver = ref(emptyNewReceiver());
+// Phase 2: pull the receiver from Stockwire, pick a model/band preset, and add a missing
+// preset by hand. All of these only prefill the form above; fields stay editable.
+const stockwirePick = ref(null);
+const selectedPresetId = ref(null);
+const newPresetOpen = ref(false);
+const newPresetSaving = ref(false);
+const pendingPresetDone = ref(null);
+const newPreset = ref(emptyNewPreset());
+const presetOptions = computed(() => shurePresets.options);
+
+// Selecting a preset (built-in, DB row, or one just created) applies its defaults.
+watch(selectedPresetId, (id) => {
+  const preset = presetOptions.value.find((option) => option.id === id);
+  if (preset) newReceiver.value = applyShurePreset(newReceiver.value, preset);
+});
 
 function emptyShure() {
   return { receiver_id: '', receiver_channel: 0, name_mode: 'disabled', static_label: '' };
@@ -541,7 +674,81 @@ function emptyNewReceiver() {
     channel_count: 2,
     dante: false,
     encryption: false,
+    stockwire_product_id: null,
+    stockwire_product_name: '',
   };
+}
+function emptyNewPreset() {
+  return { model: '', rf_band: '', channel_count: 2, dante: false, encryption: false };
+}
+
+// A picked Stockwire product only carries id/name/sku/... on the wire, so fetch the product's
+// free-form `specs` before prefilling. A typed (non-catalog) name has no id and is ignored here —
+// the operator can still type the fields by hand, so the picker never blocks anything.
+async function onStockwirePick(value) {
+  stockwirePick.value = value;
+  if (!value || !value.id) return;
+  try {
+    const product = await stockwireStore.getProduct(value.id);
+    newReceiver.value = receiverFromStockwireProduct(product, newReceiver.value);
+  } catch (err) {
+    $q.notify({ type: 'warning', message: apiErrorText(err) });
+  }
+}
+
+// q-select's @new-value: typing an unknown model opens the preset form with it pre-filled.
+// `done` is kept so the freshly created row can be selected once the server returns its id.
+function onNewPreset(value, done) {
+  pendingPresetDone.value = done;
+  newPreset.value = { ...emptyNewPreset(), model: String(value || '').trim() };
+  newPresetOpen.value = true;
+}
+function openNewPreset() {
+  pendingPresetDone.value = null;
+  newPreset.value = emptyNewPreset();
+  newPresetOpen.value = true;
+}
+function cancelNewPreset() {
+  newPresetOpen.value = false;
+  if (pendingPresetDone.value) {
+    pendingPresetDone.value();
+    pendingPresetDone.value = null;
+  }
+}
+async function saveNewPreset() {
+  const model = String(newPreset.value.model || '').trim();
+  if (!model) {
+    $q.notify({ type: 'negative', message: t('shure.presetModelRequired') });
+    return;
+  }
+  newPresetSaving.value = true;
+  try {
+    const created = await shurePresets.add(
+      {
+        model,
+        rf_band: String(newPreset.value.rf_band || '').trim(),
+        channel_count: Number(newPreset.value.channel_count) || 2,
+        dante: !!newPreset.value.dante,
+        encryption: !!newPreset.value.encryption,
+      },
+      props.jobId,
+    );
+    newPresetOpen.value = false;
+    if (pendingPresetDone.value) {
+      pendingPresetDone.value(created.id, 'add-unique');
+      pendingPresetDone.value = null;
+    } else {
+      selectedPresetId.value = created.id;
+    }
+    // Apply directly as well: a row duplicating a built-in is deduped out of `options`, so the
+    // selectedPresetId watch alone could not find it to prefill the form.
+    newReceiver.value = applyShurePreset(newReceiver.value, created);
+    $q.notify({ type: 'positive', message: t('shure.presetSaved') });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err, t('shure.presetAddFailed')) });
+  } finally {
+    newPresetSaving.value = false;
+  }
 }
 
 // "New receiver…" is an action row, not a device id: keep it in the option list so both the select
@@ -618,7 +825,14 @@ function onReceiverSelect(value) {
 }
 function openNewReceiver() {
   newReceiver.value = emptyNewReceiver();
+  selectedPresetId.value = null;
+  stockwirePick.value = null;
   newReceiverOpen.value = true;
+  // The catalog is global: re-fetch on open so a preset added in another job (which this
+  // client's job room never hears about) shows up on the next open, like report templates.
+  shurePresets.load().catch(() => {
+    /* the built-in list always remains available; a failed fetch must not break the form */
+  });
 }
 
 async function saveNewReceiver() {
@@ -635,6 +849,8 @@ async function saveNewReceiver() {
         channel_count: Number(newReceiver.value.channel_count) || 2,
         dante: !!newReceiver.value.dante,
         encryption: !!newReceiver.value.encryption,
+        stockwire_product_id: newReceiver.value.stockwire_product_id || null,
+        stockwire_product_name: newReceiver.value.stockwire_product_name || '',
       },
     );
     // The POST returns a GraphDeviceRead ({ id, ... }). Add it to the local options and select it
