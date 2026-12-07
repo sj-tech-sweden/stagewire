@@ -411,6 +411,92 @@
         {{ device.domain }} · {{ device.kind || '—' }}
       </div>
 
+      <!-- Shure wireless receiver (issue #198, phase 6): show the configured unit plus the
+           transient shure.status report and the last saved observed snapshot. -->
+      <q-card
+        v-if="device.kind === 'wireless_receiver'"
+        flat
+        bordered
+        class="q-mb-md"
+        data-testid="inspector-shure"
+      >
+        <q-card-section>
+          <div class="text-subtitle2">
+            {{ t('shure.title') }}
+          </div>
+          <div class="text-caption text-grey-7 q-mb-xs">
+            {{ shureAttrs.model || '—' }}
+            <template v-if="shureAttrs.rf_band">
+              · {{ shureAttrs.rf_band }}
+            </template>
+            <template v-if="shureAttrs.ip">
+              · {{ shureAttrs.ip }}
+            </template>
+            · {{ shureAttrs.channel_count || 1 }} ch
+          </div>
+          <q-chip
+            v-if="shureLive"
+            dense
+            :color="shureLive.reachable ? 'positive' : 'negative'"
+            text-color="white"
+            data-testid="inspector-shure-live"
+          >
+            {{ shureLive.reachable ? t('shure.reachable') : t('shure.offline') }}
+          </q-chip>
+          <q-chip
+            v-else
+            dense
+            outline
+            class="text-grey-7"
+            data-testid="inspector-shure-waiting"
+          >
+            {{ t('shure.noLiveReading') }}
+          </q-chip>
+          <div
+            v-if="shureLive?.firmware"
+            class="text-caption text-grey-7 q-mt-xs"
+          >
+            {{ shureLive.firmware }}
+          </div>
+          <div
+            v-if="shureLive?.error"
+            class="text-caption text-negative"
+          >
+            {{ shureLive.error }}
+          </div>
+          <q-list
+            v-if="shureLive?.channels?.length"
+            separator
+            dense
+            class="q-mt-xs"
+          >
+            <q-item
+              v-for="ch in shureLive.channels"
+              :key="ch.channel"
+              :data-testid="`inspector-shure-channel-${ch.channel}`"
+            >
+              <q-item-section>
+                <q-item-label>
+                  {{ t('shure.slotN', { n: ch.channel }) }} ·
+                  {{ ch.frequency_mhz != null ? `${ch.frequency_mhz} MHz` : '—' }}
+                </q-item-label>
+                <q-item-label caption>
+                  {{ t('shure.colGroup') }} {{ ch.group || '—' }} ·
+                  {{ t('shure.colChannel') }} {{ ch.channel_number || '—' }}
+                </q-item-label>
+              </q-item-section>
+            </q-item>
+          </q-list>
+          <div
+            v-if="shureAttrs.observed?.observed_at"
+            class="text-caption text-grey-7 q-mt-xs"
+            data-testid="inspector-shure-observed"
+          >
+            {{ t('shure.lastSaved', { time: shureAttrs.observed.observed_at }) }}
+          </div>
+        </q-card-section>
+      </q-card>
+
       <PortUsage
         :device="device"
         class="q-mb-md"
@@ -936,6 +1022,7 @@ import { useGraphStore } from '@/stores/graph';
 import { useStagePlotStore } from '@/stores/stageplot';
 import { useStockwireStore } from '@/stores/stockwire';
 import { useNetboxStore } from '@/stores/netbox';
+import { useShureStatusStore } from '@/stores/shureStatus';
 import { getApiBaseUrl } from '@/utils/runtime-config';
 import { legacyId } from '@/utils/graphLegacy';
 import {
@@ -993,9 +1080,19 @@ const $q = useQuasar();
 const graph = useGraphStore();
 const stagePlot = useStagePlotStore();
 const stockwire = useStockwireStore();
+const shureStatus = useShureStatusStore();
 const shareApi = axios.create({ baseURL: `${getApiBaseUrl()}/api/v1` });
 const graphDevices = computed(() => props.graphData?.devices || graph.devices);
 const graphEdges = computed(() => props.graphData?.edges || graph.edges);
+// Shure wireless receiver (issue #198, phase 6): live Link telemetry (realtime-only store) and
+// the saved snapshot, both keyed off the graph device row.
+const shureAttrs = computed(() => props.device?.attributes?.shure || {});
+const shureLive = computed(
+  () =>
+    (shureStatus.forJob(props.jobId)?.receivers || []).find(
+      (r) => r.device_id === String(props.device?.id),
+    ) || null,
+);
 
 // A plot object links to a channel (a performer's name goes onto it) and to a device (the
 // microphone or other gear they use). Links are set by legacy id, through the plot store.

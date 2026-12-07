@@ -359,6 +359,76 @@
           </div>
         </div>
 
+        <!-- Shure wireless receiver (issue #198, phase 6): a first-class device type. These
+             fields write attributes.shure, so the row stays valid for shure-routing / Link. -->
+        <div
+          v-if="form.device_type === 'wireless_receiver'"
+          class="q-mt-md"
+          data-testid="shure-receiver-device"
+        >
+          <div class="text-subtitle2">
+            {{ t('shure.title') }}
+          </div>
+          <div class="row q-col-gutter-xs">
+            <q-input
+              v-model="form.shure.model"
+              class="col-12 col-sm-4"
+              dense
+              outlined
+              :label="t('shure.model')"
+              data-testid="shure-device-model"
+            />
+            <q-input
+              v-model="form.shure.ip"
+              class="col-12 col-sm-4"
+              dense
+              outlined
+              :label="t('shure.ip')"
+              data-testid="shure-device-ip"
+            />
+            <q-input
+              v-model="form.shure.rf_band"
+              class="col-12 col-sm-4"
+              dense
+              outlined
+              :label="t('shure.rfBand')"
+              data-testid="shure-device-band"
+            />
+            <q-input
+              v-model.number="form.shure.channel_count"
+              class="col-6 col-sm-3"
+              dense
+              outlined
+              type="number"
+              :min="1"
+              :label="t('shure.channelCount')"
+              data-testid="shure-device-count"
+            />
+            <q-input
+              v-model.number="form.shure.port"
+              class="col-6 col-sm-3"
+              dense
+              outlined
+              type="number"
+              :min="1"
+              :label="t('shure.port')"
+              data-testid="shure-device-port"
+            />
+          </div>
+          <div class="row q-gutter-md q-mt-xs">
+            <q-toggle
+              v-model="form.shure.dante"
+              :label="t('shure.dante')"
+              data-testid="shure-device-dante"
+            />
+            <q-toggle
+              v-model="form.shure.encryption"
+              :label="t('shure.encryption')"
+              data-testid="shure-device-encryption"
+            />
+          </div>
+        </div>
+
         <div class="row q-col-gutter-sm q-mt-md">
           <q-input
             v-model="form.weight_kg"

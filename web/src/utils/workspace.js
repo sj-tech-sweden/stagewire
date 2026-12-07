@@ -1021,6 +1021,7 @@ export const DEVICE_TYPES = [
   'screen',
   'projector',
   'fixture',
+  'wireless_receiver',
   'other',
 ];
 
@@ -1043,6 +1044,7 @@ export const POWERED_AUDIO_TYPES = new Set([
   'network',
   'computer',
   'recorder',
+  'wireless_receiver',
 ]);
 
 export function signalForType(type) {
@@ -1472,6 +1474,40 @@ export function freeshowBinding(form) {
   return Object.values(binding).some(Boolean) ? binding : null;
 }
 
+// Shure receiver settings (issue #198, phase 6). Kept in attributes.shure so a receiver created
+// from the Device Editor is a *valid* Shure row (the Shure endpoints, shure-routing and Link's
+// assignment all read that bag). channel_count also drives the out{n}/rf{n} port template.
+export function shureReceiverConfig(form) {
+  const raw = form?.shure || {};
+  return {
+    model: String(raw.model ?? '').trim(),
+    ip: String(raw.ip ?? '').trim(),
+    port: Number(raw.port) || 2202,
+    rf_band: String(raw.rf_band ?? '').trim(),
+    channel_count: Math.min(64, Math.max(1, Number(raw.channel_count) || 2)),
+    dante: !!raw.dante,
+    encryption: !!raw.encryption,
+  };
+}
+
+// One wired XLR out and one RF in per receiver slot. The rf{n} ports match the derived
+// channel_receiver_in edge (backfill.named_port also creates them for older receivers).
+export function shureReceiverPorts(channelCount) {
+  const n = Math.min(64, Math.max(1, Number(channelCount) || 2));
+  const ports = [];
+  for (let i = 1; i <= n; i += 1) {
+    ports.push({
+      id: `out${i}`, direction: 'out', signal: 'audio', connector: 'xlr3',
+      channels: 1, label: `Ch ${i}`,
+    });
+    ports.push({
+      id: `rf${i}`, direction: 'in', signal: 'audio', connector: null,
+      channels: 1, label: `RF ${i}`,
+    });
+  }
+  return ports;
+}
+
 export function deviceForm(node) {
   const attrs = node?.attributes || {};
   // The binding is surfaced either as the read payload's top-level `freeshow` or as the raw
@@ -1488,6 +1524,8 @@ export function deviceForm(node) {
       stage_layout: binding.stage_layout || '',
       show_name: binding.show_name || '',
     },
+    // Seed the Shure receiver sub-form from attributes.shure (with create defaults when absent).
+    shure: shureReceiverConfig({ shure: attrs.shure }),
     stockwire_product_id: node?.stockwire_product_id ?? null,
     stockwire_product_name: node?.stockwire_product_name ?? null,
   };
@@ -1509,12 +1547,18 @@ export function devicePatch(node, form) {
   const freeshow = freeshowBinding(form);
   const hadFreeshow = Boolean(node?.freeshow || node?.attributes?.freeshow);
   if (freeshow || hadFreeshow) attributes.freeshow = freeshow;
+  // A wireless_receiver's ports are derived from its channel count, not the generic connector
+  // groups; write the whole shure bag so the Shure endpoints keep seeing a valid receiver.
+  const shure = form.device_type === 'wireless_receiver' ? shureReceiverConfig(form) : null;
+  if (shure) attributes.shure = shure;
   return {
     name: form.name,
     kind: form.device_type,
     notes: form.notes,
     attributes,
-    ports: portsFromGroups(form.ports, node.ports, form.device_type),
+    ports: shure
+      ? shureReceiverPorts(shure.channel_count)
+      : portsFromGroups(form.ports, node.ports, form.device_type),
     ...(form.stockwire_product_id !== (node.stockwire_product_id ?? null)
       ? { stockwire_product_id: form.stockwire_product_id, stockwire_product_name: form.stockwire_product_name }
       : {}),
@@ -1555,6 +1599,9 @@ export function deviceCreateBody(form) {
   // so a binding typed on a new device is never silently missing from the body.
   const freeshow = freeshowBinding(form);
   if (freeshow) body.attributes = { ...(body.attributes || {}), freeshow };
+  if (form.device_type === 'wireless_receiver') {
+    body.attributes = { ...(body.attributes || {}), shure: shureReceiverConfig(form) };
+  }
   const map = { power_w: 'power_watts' };
   for (const key of [...NUMBER_FIELDS, ...TEXT_FIELDS]) {
     const value = form[key];

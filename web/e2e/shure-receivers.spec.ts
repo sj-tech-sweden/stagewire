@@ -363,6 +363,51 @@ test('the Shure settings scan lists receivers found on the Link LAN', async ({
   await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
 });
 
+// Phase 6 (issue #198): wireless_receiver is a first-class device type. Creating one from
+// the Device Editor must produce a VALID Shure row (attributes.shure + out{n}/rf{n} ports),
+// not a half-valid generic device.
+test('a wireless receiver can be created from the Device Editor as a valid Shure row', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId } = await seed(request, headers);
+
+  await page.goto(`/jobs/${jobId}/workspace?view=devices`);
+  await page.getByTestId('new-device').click();
+  await page.getByTestId('device-name').fill('Rack from devices');
+  await page.getByTestId('device-type').click();
+  await page.locator('.q-menu .q-item', { hasText: /^Wireless receiver$/ }).click();
+  await expect(page.getByTestId('shure-receiver-device')).toBeVisible();
+  await page.getByTestId('shure-device-model').fill('ULXD4Q');
+  await page.getByTestId('shure-device-ip').fill('192.168.20.50');
+  await page.getByTestId('shure-device-band').fill('G50');
+  await page.getByTestId('shure-device-count').fill('4');
+  await page.getByTestId('device-save').click();
+
+  await expect
+    .poll(async () => {
+      const graph = (await (
+        await request.get(`${API_BASE}/api/v1/jobs/${jobId}/graph`, { headers })
+      ).json());
+      const rx = (graph.devices || []).find((d) => d.name === 'Rack from devices');
+      return rx?.attributes?.shure?.model;
+    })
+    .toBe('ULXD4Q');
+
+  const graph = (await (
+    await request.get(`${API_BASE}/api/v1/jobs/${jobId}/graph`, { headers })
+  ).json());
+  const rx = graph.devices.find((d) => d.name === 'Rack from devices');
+  expect(rx.kind).toBe('wireless_receiver');
+  expect(rx.attributes.shure.channel_count).toBe(4);
+  expect(rx.attributes.shure.ip).toBe('192.168.20.50');
+  expect(rx.ports.map((p) => p.id)).toContain('out4');
+  expect(rx.ports.map((p) => p.id)).toContain('rf4');
+});
+
 // Phase 2 (issue #198): built-in + operator-added model/RF-band presets prefill the Add
 // receiver form, and a missing one can be added by hand to the global catalog.
 test('receiver presets prefill the form and a missing one can be added by hand', async ({
