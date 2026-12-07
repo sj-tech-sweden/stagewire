@@ -850,15 +850,25 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
         pass
     finally:
         manager.disconnect(utility_id, websocket)
-        # Do not await here: TestClient (and a real shutdown) tears down the portal
-        # while this handler unwinds, and awaiting a DB-backed publish would surface
-        # as a CancelledError during disconnect. Fire-and-forget is fine for presence.
-        asyncio.create_task(
-            publish_utility_event(
-                utility_id,
-                {
-                    "type": "sync.presence",
-                    "payload": {"utility_id": utility_id, "connected": False},
-                },
+        # Publish the disconnect presence on THIS handler's loop. A detached
+        # asyncio.create_task() outlives the handler and, on Python 3.15, keeps
+        # Starlette's TestClient anyio portal alive at shutdown: asyncio.Runner.close()
+        # gathers every remaining task, so thread.join() hangs until pytest-timeout
+        # kills the test (a CI flake). Await it here instead, bounded so a slow or
+        # stale observer cannot hold the handler open either. Presence is best-effort:
+        # swallow cancellation during a genuine shutdown rather than re-raising.
+        try:
+            await asyncio.wait_for(
+                publish_utility_event(
+                    utility_id,
+                    {
+                        "type": "sync.presence",
+                        "payload": {"utility_id": utility_id, "connected": False},
+                    },
+                ),
+                timeout=2.0,
             )
-        )
+        except (TimeoutError, asyncio.CancelledError):
+            pass
+        except Exception:  # noqa: BLE001 - presence is best effort
+            logger.warning("could not publish utility disconnect presence")
