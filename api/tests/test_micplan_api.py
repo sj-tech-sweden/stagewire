@@ -6,12 +6,10 @@ list or Ontime; only an explicit accept does, and only for the proposal the call
 
 import asyncio
 import json
-import time
 from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from app.core import db as db_mod
@@ -133,23 +131,6 @@ async def _ingest(utility_id, job_id, list_id, events=SHOW, **kw):
         )
 
 
-def _settle(ws):
-    """Return once the server has finished everything sent on ``ws`` so far.
-
-    The tests below run the app on TestClient's own loop and thread, poll the result over REST and
-    then leave the ``with`` block. The socket handler keeps working after the row they poll for is
-    committed (publishing, building Link's tables), so leaving at once can tear the loop down while
-    it is mid-way and leave its long-lived DB session open, which then blocks the NEXT test's
-    commit ("database is locked" in CI). The handler takes messages one at a time, so the reply to
-    a hello proves everything before it is done.
-    """
-    ws.send_json({"type": "sync.hello", "payload": {"capabilities": {"ontime": True}}})
-    for _ in range(50):
-        if ws.receive_json()["type"] == "sync.ready":
-            return
-    raise AssertionError("the utility socket never answered the hello")
-
-
 def _plan(job_id, list_id):
     return f"{BASE}/jobs/{job_id}/mic-plan/{list_id}"
 
@@ -206,22 +187,26 @@ async def test_a_utility_reports_ontime_support_only_after_its_hello_says_so(cli
 
     assert mine((await client.get(_plan(job_id, list_id))).json())["supports_ontime"] is False
 
-    with TestClient(app) as test_client:
-        with test_client.websocket_connect(
-            f"/api/v1/ws/sync-utilities?token={utility['token']}"
-        ) as ws:
-            ws.send_json(
+    # Drive the handler on the test's own loop instead of a TestClient websocket portal: this
+    # file's REST client already runs on the pytest loop, and mixing it with TestClient's second
+    # (portal) loop is what cancels an aiosqlite rollback and hangs its shutdown on Python 3.15.
+    # record_hello commits before the handler returns, so no live-socket polling is needed.
+    await _run_socket(
+        _ScriptedSocket(
+            utility["token"],
+            [
                 {
                     "type": "sync.hello",
-                    "payload": {"platform": "x", "version": "1", "capabilities": {"ontime": True}},
+                    "payload": {
+                        "platform": "x",
+                        "version": "1",
+                        "capabilities": {"ontime": True},
+                    },
                 }
-            )
-            for _ in range(40):
-                state = (await client.get(_plan(job_id, list_id))).json()
-                if mine(state)["supports_ontime"]:
-                    break
-                time.sleep(0.05)
-    assert mine(state)["supports_ontime"] is True
+            ],
+        )
+    )
+    assert mine((await client.get(_plan(job_id, list_id))).json())["supports_ontime"] is True
 
 
 async def test_plan_utilities_expose_capabilities_for_fade_gating(client):
@@ -234,11 +219,12 @@ async def test_plan_utilities_expose_capabilities_for_fade_gating(client):
     def mine(state):
         return next(u for u in state["utilities"] if u["id"] == utility["id"])
 
-    with TestClient(app) as test_client:
-        with test_client.websocket_connect(
-            f"/api/v1/ws/sync-utilities?token={utility['token']}"
-        ) as ws:
-            ws.send_json(
+    # Same direct-handler pattern as the ontime-support test above: one event loop for both the
+    # socket and the REST reads, so TestClient's portal teardown is never involved.
+    await _run_socket(
+        _ScriptedSocket(
+            utility["token"],
+            [
                 {
                     "type": "sync.hello",
                     "payload": {
@@ -247,13 +233,9 @@ async def test_plan_utilities_expose_capabilities_for_fade_gating(client):
                         "capabilities": {"ontime": True, "protocol": LATEST_LINK_PROTOCOL},
                     },
                 }
-            )
-            for _ in range(40):
-                state = (await client.get(_plan(job_id, list_id))).json()
-                caps = mine(state).get("capabilities")
-                if caps and caps.get("protocol") == LATEST_LINK_PROTOCOL:
-                    break
-                time.sleep(0.05)
+            ],
+        )
+    )
     assert (
         mine((await client.get(_plan(job_id, list_id))).json())["capabilities"]["protocol"]
         == LATEST_LINK_PROTOCOL
@@ -765,28 +747,18 @@ async def test_link_gets_its_watches_on_connect_and_reports_a_rundown_over_the_s
     job_id, list_id, _, utility = await _setup(client)
     await _configure(client, job_id, list_id, utility["id"])
 
-    with TestClient(app) as test_client:
-        with test_client.websocket_connect(
-            f"/api/v1/ws/sync-utilities?token={utility['token']}"
-        ) as ws:
-            seen = []
-            for _ in range(10):
-                message = ws.receive_json()
-                seen.append(message["type"])
-                if message["type"] == "ontime.watch":
-                    watch = message["payload"]
-                    break
-            assert watch["watches"] == [{"job_id": job_id, "list_id": list_id, "rundown_id": ""}]
+    # Direct handler (no TestClient portal): the greeting lands in socket.messages and the rundown
+    # is ingested with a fresh session before the handler returns, so both assertions can be made
+    # immediately rather than polling over a second event loop.
+    socket = _ScriptedSocket(
+        utility["token"],
+        [{"type": "ontime.rundown", "payload": _rundown_payload(job_id, list_id, SHOW)}],
+    )
+    await _run_socket(socket)
+    watch = next(m for m in socket.messages if m["type"] == "ontime.watch")
+    assert watch["payload"]["watches"] == [{"job_id": job_id, "list_id": list_id, "rundown_id": ""}]
 
-            ws.send_json(
-                {"type": "ontime.rundown", "payload": _rundown_payload(job_id, list_id, SHOW)}
-            )
-            for _ in range(40):
-                state = (await client.get(_plan(job_id, list_id))).json()
-                if state["proposal"]:
-                    break
-                time.sleep(0.05)
-            _settle(ws)
+    state = (await client.get(_plan(job_id, list_id))).json()
     assert state["proposal"] is not None
     assert state["snapshot"]["song_count"] == 3
     # a rundown message must not have touched any channel
@@ -802,55 +774,40 @@ async def test_a_write_result_over_a_long_lived_socket_still_matches_an_accept_m
     job_id, list_id, _, utility = await _setup(client)
     await _configure(client, job_id, list_id, utility["id"])
 
-    with TestClient(app) as test_client:
-        with test_client.websocket_connect(
-            f"/api/v1/ws/sync-utilities?token={utility['token']}"
-        ) as ws:
-            ws.send_json(
-                {"type": "ontime.rundown", "payload": _rundown_payload(job_id, list_id, SHOW)}
-            )
-            for _ in range(40):
-                proposal = await _proposal(client, job_id, list_id)
-                if proposal:
-                    break
-                time.sleep(0.05)
-            assert proposal is not None
+    async def accept_over_rest_then_answer(received):
+        # The handler has already ingested the rundown (its own fresh session committed it), so
+        # the proposal is readable here on the same loop. Accepting over REST makes the API push
+        # an ontime.write to the still-connected socket, which is collected in ``received``.
+        proposal = await _proposal(client, job_id, list_id)
+        assert proposal is not None
+        # The accept goes over REST (a different session); Link is told to write.
+        res = await client.post(
+            f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
+        )
+        assert res.status_code == 200, res.text
+        write = next(m for m in received if m["type"] == "ontime.write")["payload"]
+        return {
+            "type": "ontime.write.result",
+            "payload": {
+                "request_id": write["request_id"],
+                "job_id": job_id,
+                "list_id": list_id,
+                "ok": True,
+                "results": [
+                    {"event_id": w["event_id"], "status": "written"} for w in write["writes"]
+                ],
+            },
+        }
 
-            # The accept goes over REST (a different session); Link is told to write.
-            res = await client.post(
-                f"{_plan(job_id, list_id)}/accept", json={"proposal_id": proposal["id"]}
-            )
-            assert res.status_code == 200, res.text
-            write = None
-            for _ in range(20):
-                message = ws.receive_json()
-                if message["type"] == "ontime.write":
-                    write = message["payload"]
-                    break
-            assert write is not None
-
-            ws.send_json(
-                {
-                    "type": "ontime.write.result",
-                    "payload": {
-                        "request_id": write["request_id"],
-                        "job_id": job_id,
-                        "list_id": list_id,
-                        "ok": True,
-                        "results": [
-                            {"event_id": w["event_id"], "status": "written"}
-                            for w in write["writes"]
-                        ],
-                    },
-                }
-            )
-            for _ in range(40):
-                state = (await client.get(_plan(job_id, list_id))).json()
-                if state["last_write"]["status"] == "done":
-                    break
-                time.sleep(0.05)
-            _settle(ws)
-    assert state["last_write"]["status"] == "done"
+    socket = _ScriptedSocket(
+        utility["token"],
+        [
+            {"type": "ontime.rundown", "payload": _rundown_payload(job_id, list_id, SHOW)},
+            accept_over_rest_then_answer,
+        ],
+    )
+    await _run_socket(socket)
+    assert (await client.get(_plan(job_id, list_id))).json()["last_write"]["status"] == "done"
 
 
 async def test_a_rundown_over_a_long_lived_socket_uses_the_current_config(client):
@@ -869,29 +826,21 @@ async def test_a_rundown_over_a_long_lived_socket_uses_the_current_config(client
         }
     ]
 
-    with TestClient(app) as test_client:
-        with test_client.websocket_connect(
-            f"/api/v1/ws/sync-utilities?token={utility['token']}"
-        ) as ws:
-            ws.send_json(
-                {"type": "ontime.rundown", "payload": _rundown_payload(job_id, list_id, SHOW)}
-            )
-            for _ in range(40):
-                state = (await client.get(_plan(job_id, list_id))).json()
-                if state["snapshot"]["song_count"]:
-                    break
-                time.sleep(0.05)
+    async def rename_then_resend(_received):
+        await _configure(client, job_id, list_id, utility["id"], solist_field="Vokal")
+        payload = _rundown_payload(job_id, list_id, renamed_show)
+        payload["custom_fields"] = other_fields
+        return {"type": "ontime.rundown", "payload": payload}
 
-            await _configure(client, job_id, list_id, utility["id"], solist_field="Vokal")
-            payload = _rundown_payload(job_id, list_id, renamed_show)
-            payload["custom_fields"] = other_fields
-            ws.send_json({"type": "ontime.rundown", "payload": payload})
-            for _ in range(40):
-                state = (await client.get(_plan(job_id, list_id))).json()
-                if [p["key"] for p in state["people"]] == ["eva"]:
-                    break
-                time.sleep(0.05)
-            _settle(ws)
+    socket = _ScriptedSocket(
+        utility["token"],
+        [
+            {"type": "ontime.rundown", "payload": _rundown_payload(job_id, list_id, SHOW)},
+            rename_then_resend,
+        ],
+    )
+    await _run_socket(socket)
+    state = (await client.get(_plan(job_id, list_id))).json()
     assert [p["key"] for p in state["people"]] == ["eva"]
 
 
@@ -1325,9 +1274,11 @@ class _ScriptedSocket(_GreetingSocket):
     """A utility socket that takes its greeting, then sends a script of messages and disconnects.
 
     A script entry is a message, or a function of the messages received so far that returns one (for
-    an answer that depends on what the API asked). Like ``_GreetingSocket`` it drives the handler to
-    completion on the test's own loop instead of through TestClient, whose handler thread outlives
-    the test on Python 3.15 and can leave SQLite locked for the next test (a CI flake).
+    an answer that depends on what the API asked). The function may also be a coroutine, so it can
+    drive the REST API on the test's own loop before handing back the next socket message. Like
+    ``_GreetingSocket`` it drives the handler to completion on the test's own loop instead of
+    through TestClient, whose second event loop can hang at teardown on Python 3.15 and can leave
+    SQLite locked for the next test (a CI flake).
     """
 
     def __init__(self, token: str, script: list) -> None:
@@ -1338,24 +1289,30 @@ class _ScriptedSocket(_GreetingSocket):
         if not self.script:
             raise WebSocketDisconnect()
         item = self.script.pop(0)
-        return json.dumps(item(self.messages) if callable(item) else item)
+        value = item(self.messages) if callable(item) else item
+        # An async step runs on this same loop, so the REST call and the socket handler never
+        # straddle two event loops (which is what cancels aiosqlite rollbacks on teardown).
+        if asyncio.iscoroutine(value):
+            value = await value
+        return json.dumps(value)
 
     def of_type(self, kind: str) -> list[dict]:
         return [m for m in self.messages if m["type"] == kind]
 
 
 async def _run_socket(socket: _GreetingSocket) -> None:
+    """Run the utility handler on the test's own loop, with no TestClient portal involved."""
     async with db_mod.SessionLocal() as db:
         await sync_utility_ws(socket, db)  # type: ignore[arg-type]
-    await asyncio.sleep(0)  # let the fire-and-forget "disconnected" presence task finish
+    # Yield once so anything the handler scheduled on this loop settles before the next test
+    # reuses the shared SQLite database.
+    await asyncio.sleep(0)
 
 
 async def test_link_gets_the_live_table_when_it_connects(client, sent):
     job_id, list_id, utility, _ = await _accepted(client, sent)
     socket = _GreetingSocket(utility["token"])
-    async with db_mod.SessionLocal() as db:
-        await sync_utility_ws(socket, db)  # type: ignore[arg-type]
-    await asyncio.sleep(0)  # let the fire-and-forget "disconnected" presence task finish
+    await _run_socket(socket)
     live = next((m for m in socket.messages if m["type"] == "ontime.live"), None)
     assert live is not None and live["utility_only"] is True
     assert live["payload"]["enabled"] is True and "s1" in live["payload"]["songs"]
