@@ -122,6 +122,11 @@ class FakeOntimeNow:
         self.polls = 0
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        # The running order and custom field labels (protocol 18) are read alongside the poll.
+        if request.url.path == "/data/rundowns/current":
+            return httpx.Response(200, json={"entries": {}, "flatOrder": []})
+        if request.url.path == "/data/custom-fields":
+            return httpx.Response(200, json={})
         self.polls += 1
         if self.down:
             raise httpx.ConnectError("no route")

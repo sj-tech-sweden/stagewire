@@ -253,6 +253,35 @@ async def create_preset(db: AsyncSession, job_id: uuid.UUID, name: str, grid: An
     return row
 
 
+async def update_preset(
+    db: AsyncSession, job_id: uuid.UUID, preset_id: uuid.UUID, name: str | None, grid: Any
+) -> ScreenPreset | None:
+    row = await db.scalar(
+        select(ScreenPreset).where(ScreenPreset.id == preset_id, ScreenPreset.job_id == job_id)
+    )
+    if row is None:
+        return None
+    if name is not None:
+        row.name = name.strip()
+    if grid is not None:
+        try:
+            row.grid_config_json = presets.validate_grid(grid)
+        except ValueError as exc:
+            raise DisplayError(422, str(exc)) from exc
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+async def preview_data(db: AsyncSession, job_id: uuid.UUID) -> dict[str, Any]:
+    """The planning and live data a view is drawn with, and each widget's source, for the editor."""
+    return {
+        "planning": await planning_snapshot(db, job_id),
+        "live": await live_telemetry.snapshot(job_id),
+        "widget_sources": presets.WIDGET_SOURCES,
+    }
+
+
 async def delete_preset(db: AsyncSession, job_id: uuid.UUID, preset_id: uuid.UUID) -> bool:
     row = await db.scalar(
         select(ScreenPreset).where(ScreenPreset.id == preset_id, ScreenPreset.job_id == job_id)

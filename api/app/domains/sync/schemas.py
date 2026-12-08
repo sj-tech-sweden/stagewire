@@ -70,7 +70,9 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     and line-check widgets.
 # 17: `freeshow.live`: what FreeShow's output shows now (cleared or not, slide text, group), for the
 #     screens' cue context.
-LATEST_LINK_PROTOCOL = 17
+# 18: `ontime.playback` carries the running order (`schedule`) and the custom field labels
+#     (`custom_labels`), so the screens' run of show and custom fields work without a plan read.
+LATEST_LINK_PROTOCOL = 18
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7

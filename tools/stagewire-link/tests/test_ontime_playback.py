@@ -60,3 +60,42 @@ async def test_a_reply_without_a_timer_still_gives_the_running_event():
 
 async def test_running_event_keeps_its_answer():
     assert await _client({"eventNow": {"id": "abc"}}).running_event() == "abc"
+
+
+async def test_the_running_order_keeps_real_events_in_order_with_their_custom_fields():
+    rundown = {
+        "entries": {
+            "g1": {"id": "g1", "type": "group", "title": "Act 1"},
+            "e1": {"id": "e1", "type": "event", "title": "Opening", "cue": "1", "custom": {"Vem": "Lisa", "Pianist": ""}},
+            "e2": {"id": "e2", "type": "event", "title": "Skipped", "cue": "2", "skip": True},
+            "e3": {"id": "e3", "type": "event", "title": "Closing", "cue": "3", "custom": {"Typ": "Sång"}},
+        },
+        "flatOrder": ["g1", "e1", "e2", "e3"],
+    }
+    fields = {"Vem": {"label": "Who", "type": "text"}, "Typ": {"label": "Type", "type": "text"}}
+
+    def handler(request):
+        if request.url.path == "/data/rundowns/current":
+            return httpx.Response(200, json=rundown)
+        return httpx.Response(200, json=fields)
+
+    client = OntimeClient(BASE, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    schedule = await client.schedule()
+    assert [e["id"] for e in schedule["events"]] == ["e1", "e3"]
+    assert schedule["events"][0]["custom"] == {"Vem": "Lisa"}  # blank values are not sent
+    assert schedule["events"][0]["title"] == "Opening"
+    assert schedule["custom_labels"] == {"Vem": "Who", "Typ": "Type"}
+
+
+async def test_a_failed_label_read_keeps_the_running_order():
+    rundown = {"entries": {"e1": {"id": "e1", "type": "event", "title": "Only"}}, "flatOrder": ["e1"]}
+
+    def handler(request):
+        if request.url.path == "/data/custom-fields":
+            return httpx.Response(500, text="x")
+        return httpx.Response(200, json=rundown)
+
+    client = OntimeClient(BASE, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    schedule = await client.schedule()
+    assert [e["title"] for e in schedule["events"]] == ["Only"]
+    assert schedule["custom_labels"] == {}

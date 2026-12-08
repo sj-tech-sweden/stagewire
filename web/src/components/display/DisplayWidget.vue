@@ -103,15 +103,15 @@
 
     <template v-else-if="type === 'custom_fields'">
       <div
-        v-for="field in live?.fields || []"
+        v-for="field in customFields"
         :key="field.key"
         class="display-custom-row"
       >
         <span class="display-board-performer">{{ field.key }}</span>
-        <span class="display-custom-value">{{ field.value }}</span>
+        <span class="display-custom-value">{{ field.value || '—' }}</span>
       </div>
       <div
-        v-if="!live?.fields?.length"
+        v-if="!customFields.length"
         class="display-widget-empty"
       >
         {{ t('display.live.noCustom') }}
@@ -321,10 +321,18 @@ const props = defineProps({
   source: { type: String, default: 'link' },
   planning: { type: Array, default: () => [] },
   live: { type: Object, default: null },
+  // Custom field names to show, in this order. Empty shows every field of the running event.
+  fields: { type: Array, default: () => [] },
 });
 const { t } = useI18n();
 
 const now = ref(Date.now());
+
+const customFields = computed(() => {
+  const all = props.live?.fields || [];
+  if (!props.fields.length) return all;
+  return props.fields.map((key) => all.find((f) => f.key === key) || { key, value: '' });
+});
 
 // Each planned channel with its mixer signal and its wireless receiver's audio. Both sides must
 // show signal to count as a verified path. The Shure AUDIO_LVL scale is not confirmed on hardware

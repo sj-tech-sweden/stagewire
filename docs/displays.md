@@ -70,12 +70,12 @@ Values are cached for 60 s, never written to the database.
 | Section | Source | Link message | Protocol |
 | --- | --- | --- | --- |
 | `ontime` | Ontime `/api/poll`: `timer.playback`, `timer.current`, `timer.duration`, `eventNow` | `ontime.playback` | 14 |
+| `rundown` | Ontime's running order, sent with each timer message (`schedule`); falls back to the mic plan's rundown for older Links | `ontime.playback` | 18 |
+| `custom` | Custom fields of the running event, the field keys the show uses and their labels (`custom_labels`) | `ontime.playback` | 18 |
 | `shure` | Shure receivers: levels, frequency, reachable, battery bars | `shure.status` | 13 (battery 15) |
 | `mixer` | Mixing Station: mute (`ch.N-1.mix.on`) and signal (metering subscription) | `mixer.status` | 16 |
 | `freeshow` | FreeShow output: cleared, slide text, group, show name, slide index | `freeshow.live` | 17 |
-| `changeover` | Derived from the rundown the mic plan holds | none (uses `ontime.playback`) | - |
-| `rundown` | Derived: the running entry and the five after it | none | - |
-| `custom` | The running event's Ontime custom fields, kept in the plan snapshot | none | - |
+| `changeover` | Derived from the mic plan's written blocks, against the running event | none (uses `ontime.playback`) | - |
 | `link` | Utility presence: connected, out of date, version | none (refreshed on connect, hello, disconnect) | - |
 
 ### Signal, and why it holds
@@ -104,6 +104,13 @@ Not verified (needs hardware):
   checked on a receiver. The audio-level scale and the audio threshold used by the line-check
   widget (above zero) are placeholders. RF diversity and transmitter mute are not read at all.
 - The hysteresis under intermittent sources on the CQ-18 (the sample so far had steady sources).
+
+## Custom views
+
+A custom view is a list of widgets, each with a width (1-4 of the grid) and, for the custom fields
+widget, the field names to show in order. The editor (on the Displays page) draws the view with the
+same components a screen uses, using the job's current planning and live data, so the preview is
+what the screens show. Built-in views are fixed in code: edit one by copying it first.
 
 ## Pairing and control security
 

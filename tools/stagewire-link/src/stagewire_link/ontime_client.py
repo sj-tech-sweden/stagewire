@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import httpx
 
+# A show's running order sent to the screens; longer shows are cut to this many events.
+SCHEDULE_EVENTS = 120
+
 # Ontime's timer.playback values (runtime data). Anything else is read as stopped.
 PLAYBACK_STATES = ("play", "pause", "armed", "stop", "roll")
 
@@ -77,6 +80,49 @@ class OntimeClient:
             "current_ms": _ms_or_none(timer.get("current")),
             "duration_ms": _ms_or_none(timer.get("duration")),
         }
+
+    async def schedule(self) -> dict:
+        """The running order and the custom field labels, for the display screens (issue #199).
+
+        ``GET /data/rundowns/current`` lists the events in running order (``flatOrder``). Only real,
+        non-skipped events are kept, each with its title, cue and custom columns as text, capped so
+        a long show stays a small message. ``GET /data/custom-fields`` gives each key's label. A
+        failed label read leaves the keys as their own labels rather than failing the schedule.
+        """
+        data = await self._get("/data/rundowns/current")
+        events: list[dict] = []
+        if isinstance(data, dict):
+            entries = data.get("entries") if isinstance(data.get("entries"), dict) else {}
+            order = data.get("flatOrder") or data.get("order") or list(entries)
+            for entry_id in order:
+                entry = entries.get(entry_id)
+                if not isinstance(entry, dict) or entry.get("type") != "event" or entry.get("skip"):
+                    continue
+                custom = entry.get("custom") if isinstance(entry.get("custom"), dict) else {}
+                events.append(
+                    {
+                        "id": str(entry.get("id") or entry_id),
+                        "title": str(entry.get("title") or "")[:200],
+                        "cue": str(entry.get("cue") or "")[:40],
+                        "custom": {
+                            str(key): str(value)[:300]
+                            for key, value in list(custom.items())[:20]
+                            if value not in (None, "")
+                        },
+                    }
+                )
+                if len(events) >= SCHEDULE_EVENTS:
+                    break
+        labels: dict[str, str] = {}
+        try:
+            definitions = await self._get("/data/custom-fields")
+        except OntimeClientError:
+            definitions = None
+        if isinstance(definitions, dict):
+            for key, definition in definitions.items():
+                label = definition.get("label") if isinstance(definition, dict) else None
+                labels[str(key)] = str(label or key)[:120]
+        return {"events": events, "custom_labels": labels}
 
     async def running_event(self) -> str | None:
         """Id of the event Ontime is running right now, or ``None`` when nothing is."""

@@ -112,7 +112,9 @@ HEARTBEAT_SECONDS = 30
 # 16: channel mute state (`mixer.status`) for the screens' mixer widget, read from Mixing Station.
 # 17: `freeshow.live`: what FreeShow's output shows now (cleared or not, the slide text and its group),
 # for the screens' cue context. Sent when it changes.
-LINK_PROTOCOL = 17
+# 18: `ontime.playback` carries the running order (`schedule`) and the custom field labels, so the
+# screens' run of show and custom fields do not depend on the mic plan having read the rundown.
+LINK_PROTOCOL = 18
 
 # How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
 FREESHOW_LIVE_SECONDS = 2
@@ -213,6 +215,9 @@ class SyncEngine:
         self._playback_sent_at = 0.0
         self._mixer_polled_at = 0.0
         self._mutes: dict[int, bool] = {}
+        self._schedule: dict = {}
+        self._schedule_at = 0.0
+        self._schedule_event: str | None = None
         self._meters: MixerMeters | None = None
         self._meters_url = ""
         self._mixer_sent: dict[str, tuple] = {}  # list id -> the mutes last sent
@@ -810,6 +815,18 @@ class SyncEngine:
         await self._report_now()
         return False
 
+    async def _refresh_schedule(self, client, event_id: str | None) -> None:
+        """Re-read the running order when the event changes, and at least every 30 s."""
+        now = time.monotonic()
+        if self._schedule and now - self._schedule_at < 30 and event_id == self._schedule_event:
+            return
+        try:
+            self._schedule = await client.schedule()
+        except OntimeClientError as exc:
+            logger.debug("ontime: running order unavailable: %s", exc)
+            return
+        self._schedule_at, self._schedule_event = now, event_id
+
     async def _report_playback(self, snapshot: dict) -> None:
         """Tell Stagewire the timer and running event, for its display screens (issue #199).
 
@@ -839,6 +856,8 @@ class SyncEngine:
                         "event_title": snapshot["event_title"],
                         "current_ms": snapshot["current_ms"],
                         "duration_ms": snapshot["duration_ms"],
+                        "schedule": self._schedule.get("events") or [],
+                        "custom_labels": self._schedule.get("custom_labels") or {},
                     },
                 )
             except Exception:  # noqa: BLE001 - a lost timer report only leaves the screen stale
@@ -971,6 +990,7 @@ class SyncEngine:
                 snapshot = await state["client"].poll()
                 event_id = snapshot["event_id"]
                 status.update(ontime="connected")
+                await self._refresh_schedule(state["client"], event_id)
                 await self._report_playback(snapshot)
                 if not self._live_seen or event_id != self.live_event_id:
                     self._live_seen = True

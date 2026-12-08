@@ -84,5 +84,28 @@ def validate_grid(grid: Any) -> dict[str, Any]:
         span = widget.get("span", 1)
         if not isinstance(span, int) or not 1 <= span <= MAX_SPAN:
             raise ValueError(f"a widget span is 1 to {MAX_SPAN}")
-        clean.append({"type": kind, "span": span})
+        item: dict[str, Any] = {"type": kind, "span": span}
+        if kind == "custom_fields":
+            # The custom fields to show, in the order given. Empty means every field of the event.
+            item["fields"] = _field_keys(widget.get("fields"))
+        clean.append(item)
     return {"widgets": clean}
+
+
+MAX_FIELDS = 20
+
+
+def _field_keys(value: Any) -> list[str]:
+    if value in (None, ""):
+        return []
+    if not isinstance(value, list) or len(value) > MAX_FIELDS:
+        raise ValueError(f"a custom fields widget lists up to {MAX_FIELDS} field names")
+    keys: list[str] = []
+    for key in value:
+        if not isinstance(key, str) or len(key) > 64:
+            raise ValueError("a custom field name is text of up to 64 characters")
+        name = key.strip()
+        # A blank entry (an empty field left in the editor) is dropped rather than rejected.
+        if name and name not in keys:
+            keys.append(name)
+    return keys

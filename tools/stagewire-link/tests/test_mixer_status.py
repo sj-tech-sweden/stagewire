@@ -50,5 +50,5 @@ async def test_duplicates_are_read_once_and_the_order_is_by_number():
     assert console.asked == [MUTE_PATH.format(index=0), MUTE_PATH.format(index=4)]
 
 
-def test_link_protocol_is_17():
-    assert LINK_PROTOCOL == 17
+def test_link_protocol_is_18():
+    assert LINK_PROTOCOL == 18

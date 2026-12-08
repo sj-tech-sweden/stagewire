@@ -12,11 +12,13 @@ import time
 import uuid
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.realtime_bus import RealtimeBus
 from app.domains.micplan import ontime_block
 from app.domains.micplan import service as micplan_service
+from app.domains.micplan.models import MicPlan
 
 # Long enough that a briefly silent Link does not blank a screen, short enough that a show that
 # ended does not keep showing its last clock.
@@ -109,13 +111,20 @@ async def ingest_ontime(db: AsyncSession, utility_id: uuid.UUID, payload: dict[s
     snapshot_data = row.snapshot or {}
     songs = snapshot_data.get("songs") or []
     await push(db, job_id, "changeover", changeover_section(songs, event_id))
-    await push(db, job_id, "rundown", rundown_section(songs, event_id))
-    await push(
-        db,
-        job_id,
-        "custom",
-        custom_section(snapshot_data.get("customs") or {}, event_id),
-    )
+    # Link sends the running order with each timer message (protocol 18), so the run of show does
+    # not wait for someone to read the rundown in the mic plan. Older Links fall back to the plan.
+    schedule = _schedule_events(payload.get("schedule"))
+    if schedule is not None:
+        # The same shape the plan's songs have, so one rundown_section serves both sources.
+        as_songs = [{"event_id": e["id"], "title": e["title"], "cue": e["cue"]} for e in schedule]
+        await push(db, job_id, "rundown", rundown_section(as_songs, event_id))
+        customs = {e["id"]: e["custom"] for e in schedule}
+        labels = _labels(payload.get("custom_labels"))
+    else:
+        await push(db, job_id, "rundown", rundown_section(songs, event_id))
+        customs = snapshot_data.get("customs") or {}
+        labels = {}
+    await push(db, job_id, "custom", custom_section(customs, event_id, labels))
 
 
 async def ingest_mixer(db: AsyncSession, utility_id: uuid.UUID, payload: dict[str, Any]) -> None:
@@ -204,13 +213,46 @@ def rundown_section(songs: list[dict[str, Any]], event_id: str | None) -> dict[s
     return {"items": items, "running": index is not None}
 
 
-def custom_section(customs: dict[str, dict[str, str]], event_id: str | None) -> dict[str, Any]:
-    """The custom fields of the event now, as key/value rows in a stable order."""
+def custom_section(
+    customs: dict[str, dict[str, str]],
+    event_id: str | None,
+    labels: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """The custom fields of the event now, plus every field key the show uses (for the editor)."""
     fields = customs.get(event_id or "", {}) if event_id else {}
+    keys = sorted({key for event in customs.values() for key in event})
     return {
         "event_id": event_id or None,
         "fields": [{"key": k, "value": v} for k, v in sorted(fields.items()) if v],
+        "keys": keys,
+        "labels": {key: (labels or {}).get(key, key) for key in keys},
     }
+
+
+def _labels(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {str(k)[:64]: str(v)[:120] for k, v in list(value.items())[:60]}
+
+
+def _schedule_events(value: Any) -> list[dict[str, Any]] | None:
+    """The running order Link sent, validated; None when there is none (an older Link)."""
+    if not isinstance(value, list):
+        return None
+    events: list[dict[str, Any]] = []
+    for item in value[:120]:
+        if not isinstance(item, dict) or not str(item.get("id") or ""):
+            continue
+        custom = item.get("custom") if isinstance(item.get("custom"), dict) else {}
+        events.append(
+            {
+                "id": str(item["id"])[:64],
+                "title": str(item.get("title") or "")[:200],
+                "cue": str(item.get("cue") or "")[:40],
+                "custom": {str(k)[:64]: str(v)[:300] for k, v in list(custom.items())[:20]},
+            }
+        )
+    return events
 
 
 async def refresh_link_health(db: AsyncSession, utility_id: uuid.UUID) -> None:
@@ -228,9 +270,19 @@ async def refresh_link_health(db: AsyncSession, utility_id: uuid.UUID) -> None:
     utility = await db.get(SyncUtility, utility_id)
     if utility is None:
         return
-    jobs = {a.job_id for a in await sync_service.list_assignments(db, utility_id=utility_id)} | {
-        a.job_id for a in await video_sync.list_assignments(db, utility_id=utility_id)
-    }
+    # A Link serves a job through its sync and video assignments, and also through the mic plan it
+    # is configured for. All three count, or a Link that only runs the plan shows as absent.
+    jobs = (
+        {a.job_id for a in await sync_service.list_assignments(db, utility_id=utility_id)}
+        | {a.job_id for a in await video_sync.list_assignments(db, utility_id=utility_id)}
+        | set(
+            (
+                await db.scalars(
+                    select(MicPlan.job_id).where(MicPlan.utility_id == utility_id).distinct()
+                )
+            ).all()
+        )
+    )
     section = {
         "name": utility.name,
         "connected": str(utility_id) in sync_manager.connections,
