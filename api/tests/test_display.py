@@ -690,6 +690,12 @@ def test_a_custom_fields_widget_keeps_its_chosen_fields_in_order():
     assert "fields" not in grid["widgets"][1]  # only the custom fields widget carries names
     with pytest.raises(ValueError):
         presets.validate_grid({"widgets": [{"type": "custom_fields", "fields": ["x" * 65]}]})
+
+
+def test_the_clock_widget_is_valid_and_needs_no_plan_or_link():
+    grid = presets.validate_grid({"widgets": [{"type": "clock", "span": 2}]})
+    assert grid["widgets"] == [{"type": "clock", "span": 2}]
+    assert presets.WIDGET_SOURCES["clock"] == "local"
     with pytest.raises(ValueError):
         presets.validate_grid({"widgets": [{"type": "custom_fields", "fields": "Vem"}]})
 

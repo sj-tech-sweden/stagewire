@@ -3436,6 +3436,7 @@ export default {
     widgets: {
       mic_board: "Mic & performer board",
       mic_plan: "Mic plan by song",
+      clock: "Clock",
       ontime_clock: "Ontime clock",
       ontime_rundown: "Run of show",
       custom_fields: "Custom fields",

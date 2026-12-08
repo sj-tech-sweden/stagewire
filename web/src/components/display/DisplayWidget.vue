@@ -302,6 +302,15 @@
       </div>
     </template>
 
+    <template v-else-if="type === 'clock'">
+      <div
+        class="display-clock"
+        data-testid="display-time-of-day"
+      >
+        {{ timeOfDay }}
+      </div>
+    </template>
+
     <template v-else-if="source === 'planning'">
       <div
         v-for="list in planning"
@@ -447,6 +456,17 @@ const remainingMs = computed(() => {
   const sinceReport = data.playback === 'play' && data.received_at ? now.value - data.received_at : 0;
   return data.current_ms - sinceReport;
 });
+
+// Time of day on this device, HH:MM:SS. It follows the screen's own clock (kept right by the OS) so
+// it needs no message from the server; the 250ms ticker above is what moves it on.
+const timeOfDay = computed(() =>
+  new Date(now.value).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }),
+);
 
 const clockText = computed(() => {
   if (remainingMs.value == null) return '--:--';

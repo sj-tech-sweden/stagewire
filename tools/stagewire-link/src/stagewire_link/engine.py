@@ -397,7 +397,9 @@ class SyncEngine:
             ]
         return {
             "platform": "python",
-            "version": "0.1.0",
+            # The protocol number doubles as the version: it is the one number that says how new this
+            # Link is, and Stagewire compares it against LATEST_LINK_PROTOCOL for the "outdated" badge.
+            "version": str(LINK_PROTOCOL),
             "console_model": console_model,
             "capabilities": capabilities,
         }

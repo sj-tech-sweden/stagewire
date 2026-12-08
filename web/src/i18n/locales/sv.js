@@ -3440,6 +3440,7 @@ export default {
     widgets: {
       mic_board: "Mikrofon- och artistlista",
       mic_plan: "Mikplan per låt",
+      clock: "Klocka",
       ontime_clock: "Ontime-klocka",
       ontime_rundown: "Körschema",
       custom_fields: "Egna fält",

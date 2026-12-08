@@ -402,6 +402,7 @@ async function copyAddress() {
 
 const widgetKinds = [
   'mic_board',
+  'clock',
   'ontime_clock',
   'ontime_rundown',
   'custom_fields',

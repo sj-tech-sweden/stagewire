@@ -13,6 +13,8 @@ from typing import Any
 
 WIDGET_SOURCES: dict[str, str] = {
     "mic_board": "planning",
+    # The time of day. Needs neither the plan nor Link: each screen reads its own device clock.
+    "clock": "local",
     "ontime_clock": "link",
     "ontime_rundown": "link",
     "custom_fields": "link",
