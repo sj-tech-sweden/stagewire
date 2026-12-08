@@ -86,6 +86,9 @@ def _open_udp_endpoint() -> UdpEndpoint:
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        # Deliberately all interfaces: discovery broadcasts from here and the devices answer to this
+        # source port, on whichever network card they share with the laptop. Binding one interface
+        # would miss replies on a multi-homed venue laptop (wired + Wi-Fi). The port is ephemeral.
         sock.bind(("0.0.0.0", 0))
         sock.setblocking(False)
     except BaseException:

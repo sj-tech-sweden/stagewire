@@ -15,7 +15,12 @@ from typing import Any
 # People are listed as free text. Real shows mix commas, "&", "och" ("and") and slashes
 # ("Cissi/Inglis"), so all of those separate names. Matching is exact after trim + casefold:
 # fuzzy matching would merge distinct people such as "Mikael" and "Mikaela".
-_SEPARATORS = re.compile(r"\s*(?:,|&|/|;|\+|\boch\b|\band\b)\s*", re.IGNORECASE)
+#
+# The separator carries no surrounding ``\s*``: with it, a long run of spaces that never reaches a
+# separator is retried from every start position (quadratic time on text a user can type, which
+# CodeQL flags). Without it the split is linear, and the blanks around a name are stripped by the
+# caller (``split_names`` trims every part), so the result is the same.
+_SEPARATORS = re.compile(r"[,&/;+]|\boch\b|\band\b", re.IGNORECASE)
 _SPACES = re.compile(r"\s+")
 
 
