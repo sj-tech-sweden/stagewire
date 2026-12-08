@@ -869,6 +869,7 @@ async def update_point(
             changes[key] = str(value) if value else None
         elif key in ("position", "point_type", *POINT_KEYS, "parallel", "bus_connector"):
             changes[key] = value
+    _label_moves_socket(found[1], changes, cleared)
     points = [
         {
             **{k: v for k, v in p.items() if k not in cleared},
@@ -881,6 +882,25 @@ async def update_point(
     ]
     await _store_points(db, node, points)
     return await get_point(db, kind, owner_id, point_id)
+
+
+def _label_moves_socket(point: dict, changes: dict, cleared: set[str]) -> None:
+    """A new ``patch_label`` with a different number moves the point's chosen input socket.
+
+    Surfaces that do not send sockets yet (a label typed in the patch drawer, an older client)
+    still say "In 7" by editing the label. Without this, the stored ``in_socket`` would win and the
+    next sync would silently rewrite the label back (``console.stamp_soft_hop``). The port stays;
+    only the number follows the label. An edit that sends ``in_socket`` itself is left alone.
+    """
+    from app.domains.audio.console import parse_socket
+
+    if "patch_label" not in changes or {"in_socket", "in_port"} & (set(changes) | cleared):
+        return
+    if not point.get("in_port"):
+        return
+    number = parse_socket(changes["patch_label"])
+    if number and number != (point.get("in_socket") or 1):
+        changes["in_socket"] = number
 
 
 async def delete_point(
@@ -1197,7 +1217,7 @@ async def sync_edges(builder) -> None:
                 first_connector = first[0].get("connector") if first else ""
                 destination = first[1] if first else node
                 dport, socket_attrs = _arrival(
-                    builder, node, first[0] if first else None, destination, first_connector
+                    builder, first[0] if first else None, destination, first_connector
                 )
                 edge_attrs = {
                     "channel_id": str(node.id),
@@ -1226,9 +1246,7 @@ async def sync_edges(builder) -> None:
             )
             row = _ns(point)
             following = points[index + 1][0] if index + 1 < len(points) else None
-            dport, socket_attrs = _arrival(
-                builder, node, following, destination, destination_connector
-            )
+            dport, socket_attrs = _arrival(builder, following, destination, destination_connector)
             sport, out_attrs = _departure(builder, point, source_step, destination_connector)
             builder.edge(
                 f"channel_patch_points:{point['point_id']}",
@@ -1281,7 +1299,7 @@ async def sync_edges(builder) -> None:
                 sport, out_attrs = "out", {}
             else:
                 sport, out_attrs = _departure(builder, vars(parent), src, point.connector)
-            dport, in_attrs = _arrival(builder, None, vars(point), target, point.connector)
+            dport, in_attrs = _arrival(builder, vars(point), target, point.connector)
             builder.edge(
                 f"output_patch_points:{point.id}",
                 "audio",
@@ -1392,27 +1410,20 @@ def _has_port(device: GraphDevice, port_id: str | None, direction: str) -> bool:
 
 
 def _arrival(
-    builder: Any,
-    channel: GraphDevice | None,
-    point: dict | None,
-    destination: GraphDevice,
-    connector: str,
+    builder: Any, point: dict | None, destination: GraphDevice, connector: str
 ) -> tuple[str, dict]:
     """Port and socket attributes for an edge arriving at ``destination`` (a step's device).
 
-    In order: the step's own ``in_port``/``in_socket`` (an exact socket someone chose), else the
-    channel's soft patch (``_soft_port``), else the sync's connector guess. The guess runs only
-    when needed because ``Backfill.port`` invents a port on a device without one. A chosen port the
-    device no longer has (its connectors were edited) is ignored rather than drawn as an edge to a
-    port that does not exist.
+    The step's own ``in_port``/``in_socket`` win; otherwise the sync guesses a port from the
+    connector. The soft patch needs no special case: ``reconcile_soft_patch`` has already stamped
+    its socket onto the strip-side hop (``console.stamp_soft_hop``) before any edge is drawn. The
+    guess runs only when needed because ``Backfill.port`` invents a port on a device without one.
+    A chosen port the device no longer has (its connectors were edited) is ignored rather than
+    drawn as an edge to a port that does not exist.
     """
     if point is not None and _has_port(destination, point.get("in_port"), "in"):
         socket = point.get("in_socket")
         return point["in_port"], ({"dst_socket": socket} if socket else {})
-    if channel is not None:
-        soft = _soft_port(channel, destination, None)
-        if soft[0] is not None:
-            return soft
     return builder.port(destination, "in", "audio", connector or ""), {}
 
 
@@ -1425,21 +1436,6 @@ def _departure(
         socket = point.get("out_socket")
         return point["out_port"], ({"src_socket": socket} if socket else {})
     return builder.port(source, "out", "audio", connector or ""), {}
-
-
-def _soft_port(
-    channel: GraphDevice, destination: GraphDevice, default_port: str | None
-) -> tuple[str | None, dict]:
-    """The port (and socket) an edge arrives on when its destination is the soft-patched hop.
-
-    A cable into the stagebox / Dante card the strip is soft patched to ends on that device's real
-    input socket, so the signal flow can say "AR2412 · XLR in 5" instead of an anonymous port.
-    Any other destination keeps the port the sync chose.
-    """
-    ref = (channel.attributes or {}).get("dsp_source")
-    if ref and destination is not channel and str(destination.id) == str(ref.get("device_id")):
-        return ref["port_id"], {"dst_socket": ref.get("socket")}
-    return default_port, {}
 
 
 def reconcile_out_endpoints(
@@ -1526,6 +1522,10 @@ def reconcile_soft_patch(channels: list[GraphDevice], by_id: dict) -> None:
         )
         if pinned is not None:
             changed["points"] = pinned
+        # ... and carrying the exact socket, so the edge into it is drawn on that socket
+        stamped = console.stamp_soft_hop(changed.get("points") or [], ref)
+        if stamped is not None:
+            changed["points"] = stamped
         if changed != attrs:
             node.attributes = changed
 

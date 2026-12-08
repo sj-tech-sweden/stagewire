@@ -232,7 +232,7 @@ Update this after every section: tick the box, add a line to the handover notes,
 
 - [x] 0. Plan in the repo, branch pushed, draft PR open
 - [x] 1. Socket fields on chain points (backend)
-- [ ] 2. `dsp_source` as a projection
+- [x] 2. `dsp_source` as a projection
 - [ ] 3. One patch operation (`graph/patching.py`, routes, all write paths through it)
 - [ ] 4. Existing data (migration + `socket_conflict` in validate)
 - [ ] 5. Shared socket picker (`patching.js`, `SocketPicker.vue`, `usePatch.js`)
@@ -247,31 +247,47 @@ Update this after every section: tick the box, add a line to the handover notes,
   - **Point fields:** chain points take `in_port`, `in_socket`, `out_port` and `out_socket`
     (`audio_native.SOCKET_KEYS` / `socket_fields`). They are left out of the point, not stored as null, when
     unset.
-  - **Writing them:**
-    - `ChainStep` (`graph/lists.py`, base class `StepSockets`) and the legacy patch-point schemas
-      (`audio/schemas.py`, `PointSockets`) accept them.
-    - On a point PATCH, an explicit null clears a socket, and a field that isn't sent is kept.
-  - **The sync uses them** (`audio_native._arrival` / `_departure`). In order:
-    1. the step's chosen port and socket, if the device really has that port;
-    2. otherwise the soft patch (`_soft_port`, still there);
-    3. otherwise the connector guess.
-
-    Edges get `dst_socket` / `src_socket` attributes. The bus hop edges work the same way.
-  - **Video:** steps take `source_socket` / `input_socket` (`video_native.SOCKET_KEYS`). They go onto the points,
-    the edge `src_socket` / `dst_socket`, and the video reader rows and read schemas.
-  - **Tests:** `api/tests/test_patch_sockets.py`. The full suite is green (918 passed).
-- **Deviation from the plan:** `_soft_port` is not removed yet. It stays as the fallback until section 2 makes
-  the soft patch write `in_port` / `in_socket` on its hop; remove it then.
-- **Watch out (for section 6):** the frontend chain editor (`ChainDialog` → `graph.replaceChain`) does not send the
-  socket fields yet. Once anything sets sockets, saving a chain from the UI drops them. Section 6 must
-  round-trip `in_port`, `in_socket`, `out_port` and `out_socket` in `chainForm` / `cleaned()`.
-- **Next:** section 2.
-  - `console_service.sync_to_chain` (`api/app/domains/audio/console_service.py`) writes `in_port` /
-    `in_socket` on the soft-patched hop.
-  - `console.derive_from_chain` / `audio_native.reconcile_soft_patch` read them, with
-    `parse_socket(patch_label)` only as a fallback.
-  - The same for `direct_out`.
-  - Then remove `_soft_port`.
+  - **Writing them:** `ChainStep` (`StepSockets`) and the legacy point schemas (`PointSockets`) accept them. On
+    a point PATCH, an explicit null clears a socket, and a field that isn't sent is kept.
+  - **The sync uses them** (`audio_native._arrival` / `_departure`): first the step's chosen port and socket
+    (if the device has that port), otherwise the connector guess. Edges get `dst_socket` / `src_socket`.
+  - **Video:** steps take `source_socket` / `input_socket`. Tests: `api/tests/test_patch_sockets.py`.
+- **Done: section 2 (`dsp_source` as a projection).**
+  - **Writing:** `console_service.sync_to_chain` writes `in_port` / `in_socket` on the soft-patched hop. On a
+    clear or move, the old hop drops that socket.
+  - **Reading:** `console.derive_from_chain` reads the hop's `in_port` / `in_socket` first. The "In N" label
+    is a fallback for older hops.
+  - **Stamping:** `console.stamp_soft_hop` (called in `audio_native.reconcile_soft_patch` on every sync)
+    writes the derived soft patch back onto the hop. So old jobs heal on their next sync, before the
+    section 4 migration.
+  - **`_soft_port` removed:** edges into the soft-patched socket now come only from the hop's fields.
+  - **Label edits move the socket:** `audio_native._label_moves_socket` handles a surface that edits only the
+    label ("In 9"). A label that keeps the number ("In 9 (kick)") stays as typed.
+  - **Buses:**
+    - `sync_output_to_chain` puts `out_port` / `out_socket` (the endpoint's first socket) on the endpoint
+      hop.
+    - `derive_out_endpoints` reads a hop's `out_port` / `out_socket` before its label, so a bus out socket
+      picked on a chain step becomes the bus endpoint.
+  - **Rule to know:** on the strip-side hop (the last hop on a console-domain device), the socket belongs to
+    the soft patch. A chain save that keeps that device but sends no socket keeps the soft patch (the old
+    "kept" rule), so the socket is stamped back. A null on that hop's socket does not unpatch the strip;
+    clearing the soft patch (or, after section 3, `unpatch`) does.
+  - **Tests:** `api/tests/test_soft_patch_projection.py`. Full backend suite green (923 passed).
+- **Deviation from the plan:** `direct_out` is **not** made a chain projection. Direct outs have no chain steps
+  today (the chain is input-side only) and are already stored in one place, so there is no second store to
+  remove. Section 3 must still count `direct_out` in socket occupancy.
+- **Watch out (for section 6):** the frontend chain editor (`ChainDialog` → `graph.replaceChain`) does not send
+  socket fields yet.
+  - **The soft-patched hop is safe:** its socket survives through the soft patch, which is "kept" and stamped
+    back.
+  - **Other hops lose theirs:** a socket chosen on any other hop is dropped by a UI chain save.
+  - **The fix:** section 6 must round-trip `in_port`, `in_socket`, `out_port` and `out_socket` in
+    `chainForm` / `cleaned()`.
+- **Next: section 3.** Build `api/app/domains/graph/patching.py`:
+  - `socket_occupancy` (from audio/video edges plus `dsp_source` / `direct_out` / `out_endpoints`), and
+    `patch` / `unpatch` with a structured 409 and `move`;
+  - routes `POST` / `DELETE /jobs/{job}/graph/patch` and `GET /jobs/{job}/graph/sockets`;
+  - route the occupancy checks of soft patch, auto patch, chain PUTs and `create_edge` through it.
 - **Decisions (from the user, 2026-12-08):**
   - chain points stay the source of truth;
   - split source stays allowed;

@@ -189,7 +189,10 @@ async def test_channel_chain_steps_put_the_hop_edges_on_the_chosen_sockets(auth_
         assert "dst_socket" not in _edge(edges, mic["id"], box["id"])["attributes"]
         hop = _edge(edges, box["id"], desk["id"])
         assert "src_socket" not in hop["attributes"]
-        assert "dst_socket" not in hop["attributes"]
+        # ... except on the strip-side hop: the first save soft patched the strip to console in 12
+        # (derived from the hop's socket), and a chain save that keeps the console but sends no
+        # socket keeps that soft patch, so the sync stamps it back onto the hop
+        assert hop["attributes"]["dst_socket"] == 12
 
 
 @pytest.mark.asyncio
@@ -251,6 +254,17 @@ async def test_patch_point_create_update_and_clear_sockets(auth_headers):
         assert res.status_code < 300, res.text
 
         path = f"{BASE}/jobs/{job}/channels/{ch['id']}/patch-points"
+        # a console after the stagebox: the stagebox hop is then not the strip end, so its socket
+        # is the user's to set and clear (the strip-side hop's socket belongs to the soft patch)
+        desk = await _post(
+            client, auth_headers, f"/jobs/{job}/devices", {"name": "Desk", "device_type": "mixer"}
+        )
+        res = await client.post(
+            path,
+            headers=auth_headers,
+            json={"device_id": desk["id"], "connector": "xlr3", "position": 1},
+        )
+        assert res.status_code < 300, res.text
         res = await client.post(
             path,
             headers=auth_headers,

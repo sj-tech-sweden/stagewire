@@ -437,11 +437,13 @@ async def sync_to_chain(
     """Soft patch -> chain: make the channel's patch chain say what its ``dsp_source`` says.
 
     Setting a socket puts it on the chain's *last* hop: an existing point for that device is
-    relabelled (``In 5``) and given the port's connector; otherwise a point is appended (flagged
-    ``soft_patch`` so a later clear removes only what this created). Clearing removes the flagged
-    point, and moving to another device removes the old flagged point. The graph sync that follows
-    every write turns the points into edges, and ``reconcile_soft_patch`` then confirms the result
-    (a no-op, because the chain now agrees).
+    given the exact ``in_port``/``in_socket`` (issue #263), relabelled (``In 5``) and given the
+    port's connector; otherwise a point is appended (flagged ``soft_patch`` so a later clear removes
+    only what this created). Clearing removes the flagged point, and moving to another device
+    removes the old flagged point. A hop for the old device that stays (one the user made) loses
+    the old socket: the chain is the source of truth, so a socket left on it would bring the soft
+    patch straight back. The graph sync that follows every write turns the points into edges, and
+    ``reconcile_soft_patch`` then confirms the result (a no-op, because the chain now agrees).
     """
     points = [dict(p) for p in (_attrs(node).get("points") or [])]
     if old_ref and (not new_ref or str(new_ref["device_id"]) != str(old_ref["device_id"])):
@@ -457,6 +459,16 @@ async def sync_to_chain(
             )
 
         points = [p for p in points if not is_old_hop(p)]
+    if old_ref:
+        # a hop still holding the old socket lets go of it (a same-device move re-sets it below)
+        for p in points:
+            if (
+                str(p.get("device_id")) == str(old_ref["device_id"])
+                and p.get("in_port") == old_ref.get("port_id")
+                and (p.get("in_socket") or 1) == (old_ref.get("socket") or 1)
+            ):
+                p.pop("in_port", None)
+                p.pop("in_socket", None)
     if new_ref:
         hardware = await job_hardware(db, node.job_id)
         device = next((d for d in hardware if str(d.id) == str(new_ref["device_id"])), None)
@@ -471,6 +483,8 @@ async def sync_to_chain(
             existing.update(
                 patch_label=label,
                 connector=port.get("connector") or existing.get("connector") or "",
+                in_port=new_ref["port_id"],
+                in_socket=new_ref.get("socket") or 1,
                 revision=(existing.get("revision") or 1) + 1,
             )
             # the stagebox is the last hop into the strip: anything after it would contradict that
@@ -485,6 +499,8 @@ async def sync_to_chain(
                     "patch_label": label,
                     "notes": "",
                     "device_id": str(new_ref["device_id"]),
+                    "in_port": new_ref["port_id"],
+                    "in_socket": new_ref.get("socket") or 1,
                     "revision": 1,
                     "soft_patch": True,
                 }
@@ -844,6 +860,9 @@ async def sync_output_to_chain(
                         "patch_label": _label_for([int(r["socket"]) for r in refs]),
                         "notes": "",
                         "device_id": device_id,
+                        # where the bus leaves this device: the endpoint's first socket (#263)
+                        "out_port": refs[0]["port_id"],
+                        "out_socket": int(refs[0].get("socket") or 1),
                         "revision": 1,
                         "soft_patch": True,
                         "parallel": True,
