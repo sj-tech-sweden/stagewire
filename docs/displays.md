@@ -60,11 +60,59 @@ Built-in views ship in `api/app/domains/display/presets.py`, shared by every job
 from the same widget types. A widget renders its planning data when it has any, and otherwise says
 it is waiting for Link.
 
-## Phase 1 and what follows
+## Live sections (phase 2)
 
-Phase 1 (this change): pairing, claim, the screen manager, live preset and banner control, offline
-caching, and the mic and performer board from the channel lists.
+Link reports live state for a job, and the server keeps the latest value of each section in the
+realtime cache (Valkey when on, in-process otherwise). Each change goes to the job's screens as
+`display.live` `{section, data}`, and a new screen gets every section in its `display.config`.
+Values are cached for 60 s, never written to the database.
 
-Phase 2 adds live telemetry from Link: Ontime clock and rundown, Shure wireless health, Mixing
-Station channel state, and FreeShow context. That requires a Link protocol bump (AGENTS.md section 12).
-Phase 2 also adds the changeover diff card and the line-check matrix, which need block data.
+| Section | Source | Link message | Protocol |
+| --- | --- | --- | --- |
+| `ontime` | Ontime `/api/poll`: `timer.playback`, `timer.current`, `timer.duration`, `eventNow` | `ontime.playback` | 14 |
+| `shure` | Shure receivers: levels, frequency, reachable, battery bars | `shure.status` | 13 (battery 15) |
+| `mixer` | Mixing Station: mute (`ch.N-1.mix.on`) and signal (metering subscription) | `mixer.status` | 16 |
+| `freeshow` | FreeShow output: cleared, slide text, group, show name, slide index | `freeshow.live` | 17 |
+| `changeover` | Derived from the rundown the mic plan holds | none (uses `ontime.playback`) | - |
+| `rundown` | Derived: the running entry and the five after it | none | - |
+| `custom` | The running event's Ontime custom fields, kept in the plan snapshot | none | - |
+| `link` | Utility presence: connected, out of date, version | none (refreshed on connect, hello, disconnect) | - |
+
+### Signal, and why it holds
+
+A channel lights above -50 dB and stays lit until it has been below -60 dB for 1.5 s. Without the
+hold, sources that come and go flicker between phrases. A reading older than 2 s is unknown, never
+silence. Mixing Station's silence floor differs between desks (about -90 dB on one, -100 to -110 dB
+on the CQ-18), which both sit far below the on threshold.
+
+### Verified and not verified
+
+Verified on the running services on this machine:
+
+- Ontime: a test event started and stopped. `timer.current` counts down in ms, `playback` is `play`
+  while running, `eventNow` carries the id and title.
+- FreeShow: the output was started and cleared. `get_output_slide_text`, `get_output_group_name`,
+  `get_cleared` and `get_output` (no id, giving the slide and show) return the values the parser
+  reads.
+- Mixing Station (Allen & Heath CQ-18, 192.168.8.208): mute reads are booleans, the metering
+  subscription returns levels for all 32 strips, and the fed strips light (3 Spotify, 10, 25
+  Teams bus). Strip = channel number - 1.
+
+Not verified (needs hardware):
+
+- Shure: the battery bar read (`BATT_BARS`) comes from Shure's command reference and has not been
+  checked on a receiver. The audio-level scale and the audio threshold used by the line-check
+  widget (above zero) are placeholders. RF diversity and transmitter mute are not read at all.
+- The hysteresis under intermittent sources on the CQ-18 (the sample so far had steady sources).
+
+## Pairing and control security
+
+The pairing endpoint is public, so it prunes expired unclaimed screens on each request. It has no
+rate limit yet. The device token is the screen's only credential, and only its SHA-256 hash is
+stored. Claiming needs a manager or admin. Screens only ever receive their own job's sections.
+
+## What remains
+
+- Shure hardware checks (above).
+- Rate limiting on the public pairing endpoint.
+- Live Link plugin status on the link section (Link does not report per-plugin status yet).

@@ -203,7 +203,7 @@ function enterPaired() {
 function showBanner(payload) {
   banners.value = [...banners.value, payload];
   if (payload.seconds) {
-    setTimeout(() => dismissBanner(payload.id), payload.seconds * 1000);
+    later(() => dismissBanner(payload.id), payload.seconds * 1000);
   }
 }
 
@@ -226,8 +226,18 @@ async function startPairing() {
   } catch {
     // Offline or the server is down: keep whatever this screen last showed and try again soon.
     if (config.value) enterPaired();
-    else setTimeout(startPairing, 5000);
+    else later(startPairing, 5000);
   }
+}
+
+// Timers this page started itself. Cleared on unmount, so nothing fires after the screen is gone.
+const timers = new Set();
+function later(fn, ms) {
+  const id = setTimeout(() => {
+    timers.delete(id);
+    fn();
+  }, ms);
+  timers.add(id);
 }
 
 let heartbeat = null;
@@ -249,6 +259,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  for (const id of timers) clearTimeout(id);
+  timers.clear();
   clearInterval(heartbeat);
   clearInterval(ticker);
   clearTimeout(resizeTimer);
