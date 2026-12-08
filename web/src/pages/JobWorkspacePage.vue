@@ -1350,6 +1350,9 @@ import {
   convertedElementPlacement,
   duplicateDevicePayload,
   devicesShownAsElements,
+  deviceHintsFor,
+  plotDevicesFor,
+  cableAnchorsFor,
   isPlotElement,
   isVirtual,
   linkRoleFor,
@@ -1445,43 +1448,13 @@ const listDevices = computed(() =>
     .sort((a, b) => (a.domain === b.domain ? a.position - b.position : a.domain.localeCompare(b.domain))),
 );
 const shownAsElements = computed(() => devicesShownAsElements(graph.edges));
-// A linked device's kind/name is the most specific clue for auto-guessing a legacy item's icon.
-// Link edges are deliberately not drawn on the canvas, so pass the hints separately.
-const deviceHints = computed(() => {
-  const byId = new Map(graph.devices.map((d) => [d.id, d]));
-  const hints = {};
-  for (const e of graph.edges) {
-    if (e.signal !== 'link' || e.attributes?.role !== 'device') continue;
-    const d = byId.get(e.dst_device_id);
-    if (d) hints[e.src_device_id] = `${d.kind || ''} ${d.name || ''}`.trim();
-  }
-  return hints;
-});
+// Icon hints for legacy items and cable-end anchors for devices drawn through their element; both
+// are shared with the crew view (utils/workspace.js) so the two maps cannot drift apart.
+const deviceHints = computed(() => deviceHintsFor(graph.devices, graph.edges));
 const canvasDevices = computed(() =>
-  graph.devices.filter(
-    (d) =>
-      visibleOnLayers(d, layers) &&
-      !isVirtual(d) &&
-      !shownAsElements.value.has(d.id) &&
-      d.canvas_x_cm != null &&
-      d.canvas_y_cm != null,
-  ),
+  plotDevicesFor(graph.devices, graph.edges).filter((d) => visibleOnLayers(d, layers)),
 );
-// A device drawn on the plot as an element (its link edge) has no box of its own, so a cable to it
-// is anchored at the element's position: the element is returned under the device's id. These are
-// used only to place cable ends, never drawn as devices.
-const cableAnchors = computed(() => {
-  const byId = new Map(graph.devices.map((d) => [d.id, d]));
-  const anchors = [];
-  for (const e of graph.edges) {
-    if (e.signal !== 'link' || e.attributes?.role !== 'device') continue;
-    const element = byId.get(e.src_device_id);
-    const device = byId.get(e.dst_device_id);
-    if (!element || !device || element.canvas_x_cm == null || element.canvas_y_cm == null) continue;
-    anchors.push({ ...element, id: device.id });
-  }
-  return anchors;
-});
+const cableAnchors = computed(() => cableAnchorsFor(graph.devices, graph.edges));
 // Gear is on the stage plot once it has a position. Anything else is offered as a chip to place,
 // so the canvas never shows gear that is not part of the plot.
 const unplacedGear = computed(() =>

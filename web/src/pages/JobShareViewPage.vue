@@ -240,23 +240,30 @@
               class="q-pa-none"
             >
               <div
-                v-if="placedDevices.length"
+                v-if="mapDevices.length"
                 class="q-pa-sm"
               >
                 <div
-                  ref="mapHost"
                   data-testid="share-stage-map"
                   class="full-width"
                 >
+                  <!-- The editor's canvas in viewport mode: fitted to everything on the plot, with
+                       drag / pinch / wheel to move around and a fit button. Cables are the routed
+                       ones (cableways, audience detour, waypoints), not straight signal lines. -->
                   <WorkspaceCanvas
-                    :devices="placedDevices"
+                    :devices="mapDevices"
                     :edges="edges"
+                    :anchors="cableAnchors"
+                    :device-hints="deviceHints"
                     :frame="frame"
-                    :selected-id="selectedId"
-                    :zoom="zoom"
+                    :cables="cableRows"
+                    :cableways="cablePlan.cableways"
+                    :selected-id="mapSelectedId"
                     :device-scale="1"
+                    :show-links="false"
                     readonly
-                    @select="(id) => (selectedId = id)"
+                    viewport
+                    @select="onMapSelect"
                   />
                 </div>
 
@@ -456,12 +463,22 @@
 
 <script setup>
 import axios from 'axios';
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import { getApiBaseUrl } from '@/utils/runtime-config';
-import { isGear } from '@/utils/workspace';
-import { frameFromJob, fitWidthZoom } from '@/utils/plotFrame';
+import {
+  cableAnchorsFor,
+  deviceHintsFor,
+  drawnIdOf,
+  isGear,
+  isPlotElement,
+  linkedDeviceIdOf,
+  plotDevicesFor,
+} from '@/utils/workspace';
+import { frameFromJob } from '@/utils/plotFrame';
+import { emptyCablePlan } from '@/utils/cables';
+import { buildCableRowsFromGraph } from '@/utils/graphLegacy';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import DeviceInspector from '@/components/DeviceInspector.vue';
 import DeviceShareDetail from '@/components/DeviceShareDetail.vue';
@@ -652,17 +669,30 @@ const filteredDevices = computed(() => {
   );
 });
 
-// Only real gear that has been placed on the plot is drawn on the map.
-const placedDevices = computed(() =>
-  gear.value.filter(
-    (d) => typeof d.canvas_x_cm === 'number' && typeof d.canvas_y_cm === 'number',
-  ),
-);
+// The map draws what the editor's plot draws (gear, plot elements and presets, power nodes), with a
+// device that is shown through its element drawn only as that element (utils/workspace.js).
+const mapDevices = computed(() => plotDevicesFor(devices.value, edges.value));
+const deviceHints = computed(() => deviceHintsFor(devices.value, edges.value));
+const cableAnchors = computed(() => cableAnchorsFor(devices.value, edges.value));
 
 const selected = computed(() => devices.value.find((d) => d.id === selectedId.value) || null);
-// Only a device that is actually drawn on the map may open the map-tab inspector, so a
-// channel selected from the patch tab never shows an inspector over an empty canvas.
-const selectedPlaced = computed(() => placedDevices.value.find((d) => d.id === selectedId.value) || null);
+// Only gear that is on the map (placed, or drawn through its element) may open the map-tab
+// inspector, so a channel selected from the patch tab never shows an inspector over the map.
+const selectedPlaced = computed(() => {
+  const d = selected.value;
+  if (!d || !isGear(d)) return null;
+  const onMap = mapDevices.value.some((m) => m.id === d.id) || cableAnchors.value.some((a) => a.id === d.id);
+  return onMap ? d : null;
+});
+// A tap on a plot element opens the device it stands for; a bare element (a bench, a riser) has
+// nothing to inspect and clears the selection.
+function onMapSelect(id) {
+  const node = devices.value.find((d) => d.id === id);
+  selectedId.value = node && isPlotElement(node) ? linkedDeviceIdOf(id, edges.value) : id;
+}
+// The selection is the device, but a device shown through its element is drawn only as that
+// element, so the map highlights the element instead.
+const mapSelectedId = computed(() => drawnIdOf(selectedId.value, edges.value));
 
 // Read-only bridge to the multi-domain patch drawer. The drawer expects a graph store
 // (edges/devices/issues + selectedId/selectedDeviceId it can mutate on device-link taps),
@@ -698,14 +728,21 @@ const noopEdge = async () => {};
 // map looks and feels identical to the workspace canvas.
 const frame = computed(() => frameFromJob(job.value));
 
-// Fit the stage frame to the panel width; fall back to a readable default until measured.
-const mapHost = ref(null);
-const mapWidth = ref(0);
-const zoom = ref(0.8);
-function fitMap() {
-  const w = mapWidth.value || mapHost.value?.clientWidth || 0;
-  if (w && frame.value?.width) zoom.value = fitWidthZoom(frame.value, w);
-}
+// Routed cables, built exactly as the editor's cable layer and the PDF report build them: from the
+// job's cable plan (cableways, manual waypoints, hidden cables) with the audience-area detour. Live
+// edits arrive as graph events and `job.update` (which reloads the job and its cable plan).
+const cablePlan = computed(() => emptyCablePlan(job.value?.cable_plan));
+const cableRows = computed(() => {
+  if (!devices.value.length) return [];
+  const f = frame.value;
+  return buildCableRowsFromGraph({
+    devices: devices.value,
+    edges: edges.value,
+    plan: job.value?.cable_plan,
+    audience: f.audience,
+    stageOffset: [f.stageX, f.stageY],
+  });
+});
 
 async function load() {
   if (!token) {
@@ -741,14 +778,6 @@ onBeforeUnmount(() => {
   clearTimeout(micTimer);
   clearTimeout(planTimer);
   clearTimeout(viewTimer);
-});
-
-// Fit the stage frame to the panel once the map is shown or the job (and thus frame) arrives.
-watch([tab, frame], () => {
-  if (tab.value === 'map') nextTick(fitMap);
-});
-onMounted(() => {
-  if (tab.value === 'map') nextTick(fitMap);
 });
 
 // Scanning looks up (rather than edits) gear by bound asset, Stockwire product, or name. If a
