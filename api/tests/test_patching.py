@@ -466,3 +466,97 @@ async def test_video_chains_share_the_rule_and_are_published(auth_headers, monke
         assert (await chain(screens[1], move=True)).status_code == 200
         row = (await job.sockets(router))[("sdi-out", 5)]
         assert [o["label"] for o in row["occupants"]] == ["Right"]
+
+
+def test_old_soft_patches_are_copied_onto_their_hops_once():
+    """The migration's copy (section 4): missing sockets filled, existing ones kept, idempotent."""
+    from app.domains.graph import patching
+
+    box, desk = "box-1", "desk-1"
+    channel = {
+        "dsp_source": {"device_id": box, "port_id": "in-xlr3", "socket": 5},
+        "points": [
+            {"point_id": "a", "position": 0, "device_id": box, "patch_label": "In 5"},
+            {"point_id": "b", "position": 1, "device_id": desk},
+        ],
+    }
+    copied = patching.sockets_from_soft_patch("channel", channel)
+    assert copied["points"][0] == {
+        "point_id": "a",
+        "position": 0,
+        "device_id": box,
+        "patch_label": "In 5",
+        "in_port": "in-xlr3",
+        "in_socket": 5,
+    }
+    assert "in_port" not in copied["points"][1]
+    assert patching.sockets_from_soft_patch("channel", copied) is None  # a second run: nothing
+
+    # a hop that already names a socket is not overwritten
+    chosen = {**channel, "points": [{**channel["points"][0], "in_port": "in-xlr3", "in_socket": 7}]}
+    assert patching.sockets_from_soft_patch("channel", chosen) is None
+
+    bus = {
+        "out_endpoints": [
+            {"id": "e", "refs": [{"device_id": box, "port_id": "out-xlr3", "socket": 3}]}
+        ],
+        "points": [
+            {"point_id": "root", "position": 0, "device_id": desk},
+            {
+                "point_id": "hop",
+                "position": 1,
+                "device_id": box,
+                "parent_id": "root",
+                "soft_patch": True,
+            },
+        ],
+    }
+    copied = patching.sockets_from_soft_patch("output", bus)
+    hop = copied["points"][1]
+    assert (hop["out_port"], hop["out_socket"]) == ("out-xlr3", 3)
+    assert patching.sockets_from_soft_patch("output", copied) is None
+
+
+@pytest.mark.asyncio
+async def test_validate_reports_sockets_old_data_uses_twice(auth_headers):
+    """Data saved before the rule may hold a clash: it is reported, never silently dropped."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job = await _job(client, auth_headers)
+        clean = (await client.get(f"{job.api}/graph/validate", headers=job.h)).json()
+        assert not [i for i in clean if i["code"] == "socket_conflict"]
+        ch1, _ = await job.channel(1, "Kick")
+        ch2, _ = await job.channel(2, "Snare")
+        hop = {
+            "point_id": None,
+            "position": 0,
+            "device_id": job.box["id"],
+            "in_port": "in-xlr3",
+            "in_socket": 3,
+        }
+        # a raw attribute write (as old data or an old client would have left it)
+        for i, ch in enumerate((ch1, ch2)):
+            node = await job.node(ch["id"])
+            res = await client.patch(
+                f"{job.api}/graph/devices/{ch['id']}",
+                json={
+                    "attributes": {
+                        "points": [{**hop, "point_id": f"00000000-0000-0000-0000-00000000000{i}"}]
+                    },
+                    "expected_revision": node["revision"],
+                },
+                headers=job.h,
+            )
+            assert res.status_code < 300, res.text
+        issues = (await client.get(f"{job.api}/graph/validate", headers=job.h)).json()
+        conflicts = [i for i in issues if i["code"] == "socket_conflict"]
+        # one per edge into the socket (each mic's cable), so the drawer shows it on both rows
+        graph = await job.graph()
+        into = {
+            e["id"]
+            for e in graph["edges"]
+            if e["dst_device_id"] == job.box["id"] and e["attributes"].get("dst_socket") == 3
+        }
+        assert len(into) == 2 and {i["edge_id"] for i in conflicts} == into
+        for issue in conflicts:
+            assert issue["device_id"] == job.box["id"]
+            assert "Ch 1 Kick" in issue["message"] and "Ch 2 Snare" in issue["message"]

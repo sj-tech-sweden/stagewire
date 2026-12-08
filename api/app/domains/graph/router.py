@@ -1221,7 +1221,7 @@ async def validate_graph(
     edges = await _all_edges(db, job_id)
     devices = {str(d.id): _as_dict(d) for d in await _all_devices(db, job_id)}
     rows = [_as_dict(e) for e in edges]
-    return [
+    issues = [
         schemas.IssueRead(**vars(issue))
         for row in rows
         for issue in topology.validate_edge(
@@ -1231,6 +1231,10 @@ async def validate_graph(
             rows,
         )
     ]
+    # sockets used twice by chains, soft patches or cables (#263): data saved before the one
+    # socket rule, reported here rather than dropped
+    occupancy = await patching.load(db, job_id)
+    return issues + [schemas.IssueRead(**i) for i in patching.conflict_issues(occupancy, edges)]
 
 
 @router.get("/power-load", response_model=schemas.PhaseLoadRead)

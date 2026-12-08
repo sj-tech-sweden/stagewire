@@ -928,3 +928,102 @@ async def publish(db: AsyncSession, job_id: uuid.UUID, changed: set[str]) -> Non
     for node in nodes:
         if node.kind in (CHANNEL, OUTPUT):
             await mirror._publish_owner(db, job_id, node)
+
+
+# --- existing data (section 4) ----------------------------------------------------------------
+
+
+def sockets_from_soft_patch(kind: str, attrs: dict) -> dict | None:
+    """The node's attributes with its soft patch copied onto its chain hops, or ``None``.
+
+    Jobs saved before #263 keep the soft patch only in ``dsp_source`` / ``out_endpoints`` and the
+    hop's "In 5" / "Out 3" label. This writes the exact sockets onto the hop where they are
+    missing, so the chain is the source of truth without waiting for a sync (the migration runs it
+    once; the sync's ``stamp_soft_hop`` does the same for a channel). Only *missing* fields are
+    filled: a hop that already names a socket is left alone, so running it twice changes nothing.
+
+    - a channel: the strip-side hop (the last point on the ``dsp_source`` device) gets
+      ``in_port``/``in_socket``;
+    - a bus: each endpoint's hop (a non-root point on the endpoint's device without an out
+      socket, the one ``sync_output_to_chain`` made first) gets ``out_port``/``out_socket`` of
+      the endpoint's first socket on that device.
+
+    Direct outs have no chain hop (the chain is input-side), so there is nothing to copy.
+    """
+    points = [dict(p) for p in attrs.get("points") or []]
+    if not points:
+        return None
+    changed = False
+    if kind == CHANNEL:
+        ref = attrs.get("dsp_source")
+        if isinstance(ref, dict) and ref.get("port_id"):
+            hop = next(
+                (
+                    p
+                    for p in sorted(points, key=lambda p: p.get("position") or 0, reverse=True)
+                    if str(p.get("device_id")) == str(ref.get("device_id"))
+                ),
+                None,
+            )
+            if hop is not None and not hop.get("in_port"):
+                hop.update(in_port=ref["port_id"], in_socket=_int(ref.get("socket")) or 1)
+                changed = True
+    elif kind == OUTPUT:
+        ordered = sorted(points, key=lambda p: p.get("position") or 0)
+        root = ordered[0]
+        for endpoint in attrs.get("out_endpoints") or []:
+            for ref in endpoint.get("refs") or []:
+                hop = next(
+                    (
+                        p
+                        for p in sorted(ordered, key=lambda p: not p.get("soft_patch"))
+                        if p is not root
+                        and str(p.get("device_id")) == str(ref.get("device_id"))
+                        and not p.get("out_port")
+                    ),
+                    None,
+                )
+                if hop is not None:
+                    hop.update(out_port=ref["port_id"], out_socket=_int(ref.get("socket")) or 1)
+                    changed = True
+                break  # the endpoint's first socket names the hop (stereo: the L socket)
+    return {**attrs, "points": points} if changed else None
+
+
+def conflict_issues(occupancy: Occupancy, edges: list[ConnectionEdge]) -> list[dict]:
+    """Clashes already in the data (``/graph/validate`` reports them; nothing is dropped).
+
+    A write never adds one (``guard``), so these come from data saved before #263 or by an older
+    client: two sources on one input socket, or two drivers / cables on one output. The issues UI
+    lists issues per edge, so each clash is reported on every edge that lands on that side of the
+    socket (the derived chain edges and hand-made cables); one with no such edge (a direct out
+    against a bus endpoint) is reported once, on the device.
+    """
+    issues: list[dict] = []
+    seen: set[tuple] = set()
+    for a, b in occupancy.clashes():
+        message = (
+            f"{occupancy.socket_text(a.key)} is used by both {a.owner.label} and {b.owner.label}"
+        )
+        device, port, socket = a.key
+        side = "dst" if a.direction == "in" else "src"
+        on_socket = [
+            str(e.id)
+            for e in edges
+            if str(getattr(e, f"{side}_device_id")) == device
+            and getattr(e, f"{side}_port") == port
+            and (_int((e.attributes or {}).get(f"{side}_socket")) or 1) == socket
+        ]
+        for edge_id in on_socket or [None]:
+            if (edge_id, message) in seen:
+                continue
+            seen.add((edge_id, message))
+            issues.append(
+                {
+                    "code": "socket_conflict",
+                    "message": message,
+                    "edge_id": edge_id,
+                    "device_id": device,
+                }
+            )
+    return issues

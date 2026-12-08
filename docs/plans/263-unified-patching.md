@@ -234,7 +234,7 @@ Update this after every section: tick the box, add a line to the handover notes,
 - [x] 1. Socket fields on chain points (backend)
 - [x] 2. `dsp_source` as a projection
 - [x] 3. One patch operation (`graph/patching.py`, routes, all write paths through it)
-- [ ] 4. Existing data (migration + `socket_conflict` in validate)
+- [x] 4. Existing data (migration + `socket_conflict` in validate)
 - [ ] 5. Shared socket picker (`patching.js`, `SocketPicker.vue`, `usePatch.js`)
 - [ ] 6. Surfaces (inspector, chain editor, soft patch grid)
 - [ ] 7. Views read back the same sockets
@@ -337,10 +337,27 @@ Update this after every section: tick the box, add a line to the handover notes,
       insert and unpatch; a chain save refused, then moved; bad sockets; video chains and publishing.
 
     Full suite: 935 passed.
-- **Next: section 4.**
-  - An Alembic data migration copying `dsp_source` onto the hop's `in_port` / `in_socket`, where it is
-    missing. `stamp_soft_hop` already heals on sync, so the migration makes it permanent without a sync.
-  - `GET /graph/validate` adds `socket_conflict` issues from `patching.load(db, job).clashes()`.
+- **Done: section 4 (existing data).**
+  - **Migration** `api/migrations/versions/zz_p2a3t4c5h6s7_patch_sockets.py` (data only, revises
+    `f1g2h3i4j5k6`). It calls `patching.sockets_from_soft_patch`:
+    - a channel's `dsp_source` goes onto its strip-side hop as `in_port` / `in_socket`;
+    - a bus endpoint's first socket goes onto its endpoint hop as `out_port` / `out_socket`.
+
+    It only fills missing fields, so it is idempotent. Direct outs have no hop, so there is nothing to copy.
+    It logs how many chains it changed, plus a warning per job that has socket conflicts.
+  - **Tried on a copy of the dev DB:** 531 chains copied, `downgrade -1` / `upgrade head` copied 0 the
+    second time, and no conflicts were logged. The copy was dropped afterwards.
+  - **`GET /graph/validate`** adds `socket_conflict` issues (`patching.conflict_issues`). Each is attached
+    to every edge landing on that side of the socket, because the patch drawer lists issues per edge. A clash
+    with no edge (a direct out against a bus endpoint) gets `edge_id: null` and the device.
+  - **Tests:** the copy (filled / kept / idempotent, channel and bus), and validate on seeded old data.
+    Full suite: 937 passed.
+- **Next: section 5 (frontend).**
+  - `web/src/utils/patching.js`: `socketRows`, `occupantLabel`, `patchConflict` (parses the 409 above:
+    `detail.code === 'socket_in_use'`, `detail.sockets[]`).
+  - `web/src/components/SocketPicker.vue` on `GET /graph/sockets?device_id=`.
+  - `web/src/composables/usePatch.js`: on a 409, a move dialog, then a retry. The retry sends `move: true`
+    in the body for `/graph/patch`, and `?move=true` for the soft patch and chain PUTs.
 - **Decisions (from the user, 2026-12-08):**
   - chain points stay the source of truth;
   - split source stays allowed;
