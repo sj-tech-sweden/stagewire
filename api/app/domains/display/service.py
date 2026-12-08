@@ -297,24 +297,36 @@ async def delete_preset(db: AsyncSession, job_id: uuid.UUID, preset_id: uuid.UUI
     return True
 
 
-async def plan_uses(
-    db: AsyncSession, job_id: uuid.UUID
-) -> dict[str, dict[str, list[dict[str, str]]]]:
-    """list id -> song event id -> planned person and mic pairs, from the written blocks."""
+async def plan_uses(db: AsyncSession, job_id: uuid.UUID) -> dict[str, dict[str, Any]]:
+    """Per channel list: the planned mics of each song, and the songs themselves.
+
+    The songs are the mic plan's own rundown, so the card has a source when Link has not sent the
+    running order (an older Link). ``uses`` is song event id -> person / mic pairs.
+    """
     from app.domains.micplan.models import MicPlan
     from app.domains.micplan.ontime_block import parse_block
 
     rows = await db.scalars(select(MicPlan).where(MicPlan.job_id == job_id))
-    out: dict[str, dict[str, list[dict[str, str]]]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for row in rows.all():
+        snapshot = row.snapshot or {}
+        customs = snapshot.get("customs") or {}
         per_song: dict[str, list[dict[str, str]]] = {}
-        for song in (row.snapshot or {}).get("songs") or []:
+        songs: list[dict[str, Any]] = []
+        for song in snapshot.get("songs") or []:
+            event_id = str(song.get("event_id") or "")
             pairs = parse_block(str(song.get("ljud") or ""))
             if pairs:
-                per_song[str(song.get("event_id") or "")] = [
-                    {"person": person, "mic": mic} for person, mic in pairs
-                ]
-        out[str(row.list_id)] = per_song
+                per_song[event_id] = [{"person": person, "mic": mic} for person, mic in pairs]
+            songs.append(
+                {
+                    "event_id": event_id,
+                    "title": str(song.get("title") or "")[:200],
+                    "cue": str(song.get("cue") or "")[:40],
+                    "custom": customs.get(event_id) or {},
+                }
+            )
+        out[str(row.list_id)] = {"uses": per_song, "songs": songs}
     return out
 
 
@@ -328,7 +340,8 @@ async def planning_snapshot(db: AsyncSession, job_id: uuid.UUID) -> list[dict[st
             {
                 "id": read["id"],
                 "name": read["name"],
-                "uses": uses.get(read["id"], {}),
+                "uses": uses.get(read["id"], {}).get("uses", {}),
+                "songs": uses.get(read["id"], {}).get("songs", []),
                 "channels": [
                     {
                         "channel_number": ch["channel_number"],

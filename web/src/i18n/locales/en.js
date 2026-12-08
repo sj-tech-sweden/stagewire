@@ -3409,6 +3409,7 @@ export default {
     noRundown: "No run of show yet. It appears once Ontime reports a running block.",
     noMics: "No mics planned for this song.",
     noSongs: "No songs yet. They appear once Ontime reports its running order.",
+    micPlanNeedsLink: "This Link is out of date, so it does not send the running order. Update and restart it.",
     noCustom: "No custom fields for this block.",
     linkOnline: "Link online",
     linkOffline: "Link offline",

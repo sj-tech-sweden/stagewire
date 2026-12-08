@@ -852,3 +852,5 @@ async def test_the_planned_mics_of_each_song_reach_the_planning_data(auth_header
         preview = (await api.get(f"{BASE}/display/preview", params={"job_id": job_id})).json()
         planned = [lst for lst in preview["planning"] if lst["id"] == list_id][0]
         assert planned["uses"] == {"e1": [{"person": "Anna", "mic": "Mic 3"}]}
+        # the plan's own songs back the card when an older Link sends no running order
+        assert [song["event_id"] for song in planned["songs"]] == ["e1", "e2"]

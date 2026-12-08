@@ -65,7 +65,7 @@
         v-else
         class="display-widget-empty"
       >
-        {{ t('display.live.noSongs') }}
+        {{ props.live?.link?.outdated ? t('display.live.micPlanNeedsLink') : t('display.live.noSongs') }}
       </div>
     </template>
 
@@ -371,7 +371,10 @@ const now = ref(Date.now());
 // come from the mic plan's written blocks; the card shows the custom fields the view chose.
 // "current_next" keeps the running song and the one after; with nothing running it keeps the first two.
 const planRows = computed(() => {
-  const events = props.live?.schedule?.events || [];
+  // The running order from Link when it has sent one; otherwise the mic plan's own songs, so the card
+  // still shows the show when an older Link is in use.
+  const fromPlan = props.planning.find((list) => (list.songs || []).length)?.songs || [];
+  const events = props.live?.schedule?.events?.length ? props.live.schedule.events : fromPlan;
   const labels = props.live?.schedule?.labels || {};
   const runningId = props.live?.ontime?.event_id || null;
   const index = events.findIndex((e) => e.id === runningId);

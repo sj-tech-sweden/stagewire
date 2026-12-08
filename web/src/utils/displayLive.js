@@ -11,7 +11,13 @@ export function liveForType(type, live) {
   if (type === 'changeover') return sections.changeover || null;
   if (type === 'custom_fields') return sections.custom || null;
   if (type === 'link_health') return sections.link || null;
-  if (type === 'mic_plan') return { ontime: sections.ontime || null, schedule: sections.schedule || null };
+  if (type === 'mic_plan') {
+    return {
+      ontime: sections.ontime || null,
+      schedule: sections.schedule || null,
+      link: sections.link || null,
+    };
+  }
   if (type === 'ontime_rundown') return sections.rundown || null;
   return null;
 }

@@ -34,6 +34,10 @@ SECTIONS = (
     "link",
     "schedule",
 )
+# The running order and custom fields change rarely and a Link can go quiet between shows, so they
+# stay available much longer than the moment-to-moment sections.
+LONG_LIVED_SECTIONS = frozenset({"rundown", "custom", "schedule"})
+LONG_TTL_SECONDS = 600
 # How many rundown entries a screen shows: the one running and the ones after it.
 RUNDOWN_ITEMS = 6
 PLAYBACK_STATES = ("play", "pause", "armed", "stop", "roll")
@@ -85,7 +89,8 @@ async def push(db: AsyncSession, job_id: uuid.UUID | str, section: str, data: di
     from app.domains.display.ws import publish_display_event
 
     data = {**data, "received_at": _now_ms()}
-    await _realtime().cache_set(_key(job_id, section), json.dumps(data), TTL_SECONDS)
+    ttl = LONG_TTL_SECONDS if section in LONG_LIVED_SECTIONS else TTL_SECONDS
+    await _realtime().cache_set(_key(job_id, section), json.dumps(data), ttl)
     for screen in await service.list_screens(db, uuid.UUID(str(job_id))):
         await publish_display_event(
             screen.id, {"type": "display.live", "payload": {"section": section, "data": data}}

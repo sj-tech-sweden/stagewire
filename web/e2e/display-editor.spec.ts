@@ -132,6 +132,10 @@ test('a mic plan card shows the current and next song with the chosen custom fie
   await expect(rows.first()).toContainText('Linn');
   await expect(rows.nth(1)).toContainText('Third');
   await expect(screenPage.getByTestId('display-mic-plan')).toContainText('Who');
+  // a reload keeps the card: the running order is cached for longer than the timer
+  await screenPage.reload();
+  await expect(screenPage.getByTestId('display-mp-row')).toHaveCount(2, { timeout: 10000 });
+  await expect(screenPage.getByTestId('display-mp-row').first()).toHaveClass(/is-current/);
   link.close();
   await screen.close();
 });

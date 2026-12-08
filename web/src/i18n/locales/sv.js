@@ -3413,6 +3413,7 @@ export default {
     noRundown: "Inget körschema än. Det visas när Ontime rapporterar ett pågående block.",
     noMics: "Inga mikrofoner planerade för den här låten.",
     noSongs: "Inga låtar än. De visas när Ontime rapporterar sin körordning.",
+    micPlanNeedsLink: "Den här Link-versionen är föråldrad och skickar ingen körordning. Uppdatera och starta om den.",
     noCustom: "Inga egna fält för det här blocket.",
     linkOnline: "Link ansluten",
     linkOffline: "Link frånkopplad",
