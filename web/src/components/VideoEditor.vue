@@ -1354,6 +1354,9 @@
       :devices="gear"
       :fields="chainFields"
       :branching="chainKind === 'video_output'"
+      socket-mode="video"
+      :sockets="chainSockets"
+      :owner-id="chainNode?.id || null"
       @save="saveChain"
     />
 
@@ -1406,6 +1409,8 @@ import { useFreeshowStore } from '@/stores/freeshow';
 import { videoIoSummary } from '@/utils/videoDeviceTemplates';
 import LinkPanel from '@/components/LinkPanel.vue';
 import ChainDialog from '@/components/ChainDialog.vue';
+import { usePatch } from '@/composables/usePatch';
+import { isCancelled } from '@/utils/patching';
 import ChainFlowDialog from '@/components/ChainFlowDialog.vue';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
@@ -1432,6 +1437,7 @@ const scopeId = computed(() => props.venueId || props.jobId);
 const { t } = useI18n();
 const $q = useQuasar();
 const graph = useGraphStore();
+const patcher = usePatch();
 const freeshow = useFreeshowStore();
 const listId = ref(null);
 
@@ -1860,12 +1866,19 @@ const chainNode = ref(null);
 const chainKind = ref('video_input');
 const chainInitial = ref([]);
 
-const chainFields = [
+// On a job the ports are picked as exact sockets (issue #263: ChainDialog's video socket pickers);
+// a venue base rig has no socket list, so it keeps typing the port names.
+const chainFields = computed(() => [
   { key: 'connector', label: 'workspace.stepConnector' },
   { key: 'patch_label', label: 'workspace.stepLabel' },
-  { key: 'source_port', label: 'workspace.stepSourcePort' },
-  { key: 'input_port', label: 'workspace.stepInputPort' },
-];
+  ...(props.venueId
+    ? [
+        { key: 'source_port', label: 'workspace.stepSourcePort' },
+        { key: 'input_port', label: 'workspace.stepInputPort' },
+      ]
+    : []),
+]);
+const chainSockets = ref([]);
 const sourceTypes = ['camera', 'computer', 'other'].map((v) => ({
   value: v,
   label: t(`workspace.source${v[0].toUpperCase()}${v.slice(1)}`),
@@ -2134,11 +2147,22 @@ function openChain(node, kind) {
   chainKind.value = kind;
   chainInitial.value = videoChainForm(node, graph.edges, graph.devices);
   chainOpen.value = true;
+  chainSockets.value = [];
+  if (!props.venueId) {
+    patcher
+      .loadSockets(props.jobId)
+      .then((rows) => (chainSockets.value = rows))
+      .catch(() => (chainSockets.value = []));
+  }
 }
 
+// A taken socket asks "move it here?" and saves again with move (the same dialog as every surface).
 async function saveChain(steps) {
   try {
-    await graph.replaceChain(scopeId.value, chainKind.value, chainNode.value.id, steps);
+    const result = await patcher.withMove((move) =>
+      graph.replaceChain(scopeId.value, chainKind.value, chainNode.value.id, steps, { move }),
+    );
+    if (isCancelled(result)) return;
     chainOpen.value = false;
   } catch (err) {
     failed(err);

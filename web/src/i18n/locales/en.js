@@ -1275,6 +1275,11 @@ export default {
     showLess: "Show less",
   },
   patching: {
+    stepIn: "In: where the signal arrives at {name}",
+    stepOut: "Out: where the signal leaves {name}",
+    inShort: "In",
+    outShort: "Out",
+    noSockets: "Sockets: none chosen",
     section: "Patch",
     fromThis: "From this device",
     intoThis: "Into this device",

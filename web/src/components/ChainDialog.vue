@@ -40,189 +40,224 @@
             <div
               v-if="!step.hidden"
               class="row q-col-gutter-xs items-center q-mb-md chain-step"
-              :class="{ 'chain-step-locked': step.locked }"
+              :class="{ 'chain-step-soft': isSoftPatched(i) }"
               data-testid="chain-step"
             >
               <div class="col-auto text-grey-6">
                 {{ displayedNumber(i) }}
               </div>
-              <!-- The soft-patched hop: the device whose socket feeds the mixer strip. It is always the
-               last step (source first, analog hops in between), so it cannot be moved, changed or
-               removed here; its socket is changed in the console panel's Soft patch tab. -->
-              <template v-if="step.locked">
-                <div class="col row items-center q-gutter-sm">
-                  <q-icon
-                    name="lock"
-                    color="primary"
-                  />
-                  <span
-                    class="text-subtitle2"
-                    data-testid="chain-locked-device"
-                  >{{ deviceName(step.device_id) }}</span>
-                  <q-badge
-                    color="primary"
-                    data-testid="chain-locked-badge"
-                  >
-                    {{ t('workspace.softPatchBadge', { label: lock?.label || step.patch_label }) }}
-                  </q-badge>
-                </div>
-                <div class="col-auto">
-                  <q-btn
-                    flat
-                    dense
-                    no-caps
-                    icon="settings_input_component"
-                    :label="t('workspace.changeInSoftPatch')"
-                    data-testid="chain-change-soft-patch"
-                    @click="emit('open-soft-patch')"
-                  />
-                </div>
-                <div class="col-12 text-caption text-grey-6">
-                  {{ t(lockedHintKey) }}
-                </div>
-              </template>
-              <template v-else>
-                <q-select
-                  v-model="step.device_id"
-                  class="col"
-                  dense
-                  outlined
-                  emit-value
-                  map-options
-                  use-input
-                  input-debounce="0"
-                  :options="filtered"
-                  :label="t('workspace.stepDevice')"
-                  :hint="isNewDeviceValue(step.device_id) ? t('workspace.newDeviceHint') : ''"
-                  :display-value="stepDeviceLabel(step)"
-                  data-testid="chain-device"
-                  @filter="filterDevices"
+              <!-- The soft-patched hop (the socket feeding the mixer strip, or the output a bus leaves
+               by) is an ordinary step (issue #263): its socket is edited here or in the Soft patch tab,
+               and the server keeps a channel's soft-patched hop at the strip end. The badge says so. -->
+              <div
+                v-if="isSoftPatched(i)"
+                class="col-12 row items-center q-gutter-sm"
+              >
+                <q-badge
+                  color="primary"
+                  data-testid="chain-soft-patch-badge"
                 >
-                  <template #option="scope">
-                    <q-item
-                      v-bind="scope.itemProps"
-                      :data-testid="scope.opt.create ? 'chain-device-create' : undefined"
+                  {{ t('workspace.softPatchBadge', { label: softLabel(step) }) }}
+                </q-badge>
+                <q-btn
+                  flat
+                  dense
+                  no-caps
+                  size="sm"
+                  icon="settings_input_component"
+                  :label="t('workspace.changeInSoftPatch')"
+                  data-testid="chain-change-soft-patch"
+                  @click="emit('open-soft-patch')"
+                />
+              </div>
+              <q-select
+                v-model="step.device_id"
+                class="col"
+                dense
+                outlined
+                emit-value
+                map-options
+                use-input
+                input-debounce="0"
+                :options="filtered"
+                :label="t('workspace.stepDevice')"
+                :hint="isNewDeviceValue(step.device_id) ? t('workspace.newDeviceHint') : ''"
+                :display-value="stepDeviceLabel(step)"
+                data-testid="chain-device"
+                @filter="filterDevices"
+                @update:model-value="clearSockets(step)"
+              >
+                <template #option="scope">
+                  <q-item
+                    v-bind="scope.itemProps"
+                    :data-testid="scope.opt.create ? 'chain-device-create' : undefined"
+                  >
+                    <q-item-section
+                      v-if="scope.opt.create"
+                      avatar
                     >
-                      <q-item-section
-                        v-if="scope.opt.create"
-                        avatar
-                      >
-                        <q-icon
-                          name="add_circle"
-                          color="primary"
-                        />
-                      </q-item-section>
-                      <q-item-section>
-                        <q-item-label>{{ scope.opt.label }}</q-item-label>
-                      </q-item-section>
-                    </q-item>
-                  </template>
-                </q-select>
+                      <q-icon
+                        name="add_circle"
+                        color="primary"
+                      />
+                    </q-item-section>
+                    <q-item-section>
+                      <q-item-label>{{ scope.opt.label }}</q-item-label>
+                    </q-item-section>
+                  </q-item>
+                </template>
+              </q-select>
+              <q-btn
+                flat
+                dense
+                round
+                icon="edit"
+                class="tap-target"
+                :disable="!step.device_id || isNewDeviceValue(step.device_id)"
+                :aria-label="t('workspace.editDevice')"
+                data-testid="chain-edit-device"
+                @click="editedId = step.device_id"
+              >
+                <q-tooltip>{{ t('workspace.editDevice') }}</q-tooltip>
+              </q-btn>
+              <StockwireProductPicker
+                v-if="contextKind === 'job' && stockwire.isEnabled"
+                class="col-12 col-sm-4"
+                :model-value="null"
+                own
+                :label="t('workspace.stepFromStockwire')"
+                :hint="''"
+                data-testid="chain-stockwire"
+                @update:model-value="(p) => addFromStockwire(step, p)"
+              />
+              <div class="col-auto">
                 <q-btn
                   flat
                   dense
                   round
-                  icon="edit"
-                  class="tap-target"
-                  :disable="!step.device_id || isNewDeviceValue(step.device_id)"
-                  :aria-label="t('workspace.editDevice')"
-                  data-testid="chain-edit-device"
-                  @click="editedId = step.device_id"
-                >
-                  <q-tooltip>{{ t('workspace.editDevice') }}</q-tooltip>
-                </q-btn>
-                <StockwireProductPicker
-                  v-if="contextKind === 'job' && stockwire.isEnabled"
-                  class="col-12 col-sm-4"
-                  :model-value="null"
-                  own
-                  :label="t('workspace.stepFromStockwire')"
-                  :hint="''"
-                  data-testid="chain-stockwire"
-                  @update:model-value="(p) => addFromStockwire(step, p)"
+                  icon="arrow_upward"
+                  :disable="i === 0 || branching"
+                  :aria-label="t('workspace.stepUp')"
+                  @click="move(i, -1)"
                 />
-                <div class="col-auto">
-                  <q-btn
-                    flat
-                    dense
-                    round
-                    icon="arrow_upward"
-                    :disable="i === 0 || branching"
-                    :aria-label="t('workspace.stepUp')"
-                    @click="move(i, -1)"
-                  />
-                  <q-btn
-                    flat
-                    dense
-                    round
-                    icon="arrow_downward"
-                    :disable="i === steps.length - 1 || branching || !!steps[i + 1]?.locked"
-                    :aria-label="t('workspace.stepDown')"
-                    @click="move(i, 1)"
-                  />
-                  <q-btn
-                    flat
-                    dense
-                    round
-                    color="negative"
-                    icon="close"
-                    :aria-label="t('workspace.remove')"
-                    @click="steps.splice(i, 1)"
-                  />
-                </div>
-                <div class="col-12 chain-fields-gap" />
-                <template
-                  v-for="field in fields"
-                  :key="field.key"
-                >
-                  <ConnectorSelect
-                    v-if="field.key === 'connector'"
-                    v-model="step.connector"
-                    class="col-6 col-sm"
-                    :label="t(field.label)"
-                    :data-testid="`chain-${field.key}`"
-                  />
-                  <q-input
-                    v-else
-                    v-model="step[field.key]"
-                    class="col-6 col-sm"
-                    dense
-                    outlined
-                    :label="t(field.label)"
-                    :data-testid="`chain-${field.key}`"
-                  />
-                </template>
-                <q-select
-                  v-if="busChannels.length"
-                  v-model="step.bus_connector"
+                <q-btn
+                  flat
+                  dense
+                  round
+                  icon="arrow_downward"
+                  :disable="i === steps.length - 1 || branching"
+                  :aria-label="t('workspace.stepDown')"
+                  @click="move(i, 1)"
+                />
+                <q-btn
+                  flat
+                  dense
+                  round
+                  color="negative"
+                  icon="close"
+                  :aria-label="t('workspace.remove')"
+                  @click="steps.splice(i, 1)"
+                />
+              </div>
+              <div class="col-12 chain-fields-gap" />
+              <template
+                v-for="field in fields"
+                :key="field.key"
+              >
+                <ConnectorSelect
+                  v-if="field.key === 'connector'"
+                  v-model="step.connector"
+                  class="col-6 col-sm"
+                  :label="t(field.label)"
+                  :data-testid="`chain-${field.key}`"
+                />
+                <q-input
+                  v-else
+                  v-model="step[field.key]"
                   class="col-6 col-sm"
                   dense
                   outlined
-                  clearable
-                  use-input
-                  hide-selected
-                  fill-input
-                  new-value-mode="add-unique"
-                  input-debounce="0"
-                  :options="busChannels"
-                  :label="t('workspace.busChannel')"
-                  data-testid="chain-bus-channel"
-                  @new-value="(v, done) => done(v.trim(), 'add-unique')"
-                />
-                <q-select
-                  v-if="branching && i > 0"
-                  v-model="step.parent_index"
-                  class="col-6 col-sm"
-                  dense
-                  outlined
-                  emit-value
-                  map-options
-                  clearable
-                  :options="parentOptions(i)"
-                  :label="t('workspace.stepFrom')"
-                  data-testid="chain-from-step"
+                  :label="t(field.label)"
+                  :data-testid="`chain-${field.key}`"
                 />
               </template>
+              <q-select
+                v-if="busChannels.length"
+                v-model="step.bus_connector"
+                class="col-6 col-sm"
+                dense
+                outlined
+                clearable
+                use-input
+                hide-selected
+                fill-input
+                new-value-mode="add-unique"
+                input-debounce="0"
+                :options="busChannels"
+                :label="t('workspace.busChannel')"
+                data-testid="chain-bus-channel"
+                @new-value="(v, done) => done(v.trim(), 'add-unique')"
+              />
+              <q-select
+                v-if="branching && i > 0"
+                v-model="step.parent_index"
+                class="col-6 col-sm"
+                dense
+                outlined
+                emit-value
+                map-options
+                clearable
+                :options="parentOptions(i)"
+                :label="t('workspace.stepFrom')"
+                data-testid="chain-from-step"
+              />
+              <!-- exact sockets (issue #263): where the signal arrives at this device, and where it
+                   leaves the device before it; folded away so a long chain stays short on a phone -->
+              <q-expansion-item
+                v-if="socketsOn && step.device_id && !isNewDeviceValue(step.device_id)"
+                class="col-12"
+                dense
+                dense-toggle
+                icon="settings_input_component"
+                header-class="q-px-none text-caption"
+                :label="socketSummary(step, i)"
+                data-testid="chain-sockets"
+              >
+                <div class="row q-col-gutter-sm q-pt-xs">
+                  <!-- signal order: audio In then Out (same device), video Out (parent) then In -->
+                  <div
+                    v-if="fromDevice(i)"
+                    :class="['col-12 col-sm-6', { 'order-last': !video }]"
+                  >
+                    <div class="text-caption text-grey-6 q-mb-xs">
+                      {{ t('patching.stepOut', { name: deviceName(fromDevice(i)) }) }}
+                    </div>
+                    <SocketPicker
+                      :model-value="outRef(step, i)"
+                      :sockets="sockets"
+                      direction="out"
+                      :fixed-device="fromDevice(i)"
+                      :owner-id="ownerId"
+                      data-testid="chain-out-socket"
+                      @update:model-value="(r) => setOut(step, i, r)"
+                    />
+                  </div>
+                  <div class="col-12 col-sm-6">
+                    <div class="text-caption text-grey-6 q-mb-xs">
+                      {{ t('patching.stepIn', { name: deviceName(step.device_id) }) }}
+                    </div>
+                    <SocketPicker
+                      :model-value="inRef(step)"
+                      :sockets="sockets"
+                      direction="in"
+                      :fixed-device="step.device_id"
+                      :owner-id="ownerId"
+                      data-testid="chain-in-socket"
+                      @update:model-value="(r) => setIn(step, r)"
+                    />
+                  </div>
+                </div>
+              </q-expansion-item>
             </div>
           </template>
           <q-btn
@@ -269,6 +304,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
 import DeviceEditDialog from '@/components/DeviceEditDialog.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
+import SocketPicker from '@/components/SocketPicker.vue';
 import { useGraphStore } from '@/stores/graph';
 import {
   chainDeviceOptions,
@@ -285,8 +321,8 @@ const props = defineProps({
   modelValue: { type: Boolean, default: false },
   title: { type: String, default: '' },
   initial: { type: Array, default: () => [] },
-  // {device_id, label, ...} of a channel's soft-patched hop (see softPatchInfo); the matching step
-  // in `initial` is flagged `locked` and stays last
+  // {device_id, label, ...} of a channel's soft-patched hop (see softPatchInfo): the last step on
+  // that device gets the soft patch badge
   lock: { type: Object, default: null },
   // Cables made outside the chain (in the inspector), shown read-only so the endpoints are visible.
   direct: { type: Array, default: () => [] },
@@ -298,13 +334,16 @@ const props = defineProps({
   busChannels: { type: Array, default: () => [] },
   // i18n key for the hint line; buses explain that the path runs from the bus to its outputs.
   hintKey: { type: String, default: 'workspace.chainHint' },
-  // i18n key for the note under a locked soft-patched hop; buses invert the input-channel wording.
-  lockedHintKey: { type: String, default: 'workspace.softPatchLockedHint' },
   // Name of the source node for chains whose first step is hidden (a bus feeds its own chain).
   sourceLabel: { type: String, default: '' },
-  // When true, locked steps keep their place instead of being moved to the end on Save. Bus chains
-  // lock several soft-patch hops in the middle of a branched chain, where reordering would rewire it.
-  lockInPlace: { type: Boolean, default: false },
+  // Exact sockets per step (issue #263): 'audio' (in_port/in_socket, out_port/out_socket on the
+  // step's own device) or 'video' (input_port/input_socket on the step's device, source_port/
+  // source_socket on the device it comes from). `sockets` are the rows of GET /graph/sockets; with
+  // none (a venue base rig) the pickers are hidden and the steps' sockets are sent back unchanged.
+  socketMode: { type: String, default: null },
+  sockets: { type: Array, default: () => [] },
+  // the channel / bus / video node the chain belongs to: its own sockets are not shown as taken
+  ownerId: { type: String, default: null },
   fields: {
     type: Array,
     default: () => [
@@ -333,11 +372,80 @@ const blank = () => ({
   connector: '',
   patch_label: '',
   in_port: '',
+  in_socket: null,
   out_port: '',
+  out_socket: null,
+  source_port: '',
+  source_socket: null,
+  input_port: '',
+  input_socket: null,
   bus_connector: '',
   notes: '',
   parent_index: null,
 });
+
+// --- sockets (issue #263) -------------------------------------------------------------------------
+const socketsOn = computed(() => !!props.socketMode && props.sockets.length > 0);
+const video = computed(() => props.socketMode === 'video');
+// the keys a step keeps its arrival and its departure socket in
+const inKeys = computed(() => (video.value ? ['input_port', 'input_socket'] : ['in_port', 'in_socket']));
+const outKeys = computed(() => (video.value ? ['source_port', 'source_socket'] : ['out_port', 'out_socket']));
+const lastVisible = computed(() => steps.value.reduce((last, s, i) => (s.hidden ? last : i), -1));
+// The device the signal leaves to reach step i, i.e. whose output socket the "Out" picker shows:
+// - audio: the step's own device (the socket it leaves by toward the next step), on every step but
+//   the last of a channel chain (that one feeds the strip); every step of a branching bus chain;
+// - video: the step's parent (the previous step, or "From step" on a branching chain), whose
+//   output the step is fed from; a first step / root has none.
+function fromDevice(i) {
+  const step = steps.value[i];
+  if (!step) return null;
+  if (!video.value) return props.branching || i < lastVisible.value ? step.device_id : null;
+  const parent = props.branching ? steps.value[step.parent_index] : steps.value[i - 1];
+  return parent && !parent.hidden && !isNewDeviceValue(parent.device_id) ? parent.device_id : null;
+}
+const refFrom = (deviceId, [portKey, socketKey], step) =>
+  deviceId && step[portKey] ? { device_id: deviceId, port_id: step[portKey], socket: step[socketKey] || 1 } : null;
+const inRef = (step) => refFrom(step.device_id, inKeys.value, step);
+const outRef = (step, i) => refFrom(fromDevice(i), outKeys.value, step);
+function setSocket(step, [portKey, socketKey], ref) {
+  step[portKey] = ref?.port_id || '';
+  step[socketKey] = ref ? ref.socket || 1 : null;
+}
+const setIn = (step, ref) => setSocket(step, inKeys.value, ref);
+const setOut = (step, i, ref) => setSocket(step, outKeys.value, ref);
+// a step moved to another device keeps no socket of the old one
+function clearSockets(step) {
+  setSocket(step, inKeys.value, null);
+  setSocket(step, outKeys.value, null);
+}
+// "XLR in 3" for a chosen socket (the number only on a port with several sockets)
+function refText(ref) {
+  if (!ref) return '';
+  const row = props.sockets.find((r) => r.device_id === ref.device_id && r.port_id === ref.port_id);
+  const many = (Number(row?.sockets) || 1) > 1;
+  return `${row?.label || ref.port_id}${many ? ` ${ref.socket || 1}` : ''}`;
+}
+// The folded line, in signal order (section 8 of the #263 plan). Audio: the signal arrives at the
+// step's device, then leaves it ("In 7 → Out 2"). Video: it leaves the parent device, then arrives
+// at the step's ("Out 2 → In 7").
+function socketSummary(step, i) {
+  const out = outRef(step, i);
+  const into = inRef(step);
+  const inText = into ? `${t('patching.inShort')} ${refText(into)}` : '';
+  const outText = out ? `${t('patching.outShort')} ${refText(out)}` : '';
+  const parts = (video.value ? [outText, inText] : [inText, outText]).filter(Boolean);
+  return parts.length ? parts.join(' → ') : t('patching.noSockets');
+}
+
+// The soft-patched hop: a bus's endpoint hops (flagged by busChainEditorSteps) or, for a channel,
+// the last step on the soft patch's device.
+function isSoftPatched(i) {
+  const step = steps.value[i];
+  if (step?.softPatched) return true;
+  if (!props.lock?.device_id || String(step?.device_id) !== String(props.lock.device_id)) return false;
+  return !steps.value.slice(i + 1).some((s) => String(s.device_id) === String(props.lock.device_id));
+}
+const softLabel = (step) => (step.softPatched ? step.patch_label : props.lock?.label || step.patch_label);
 // The picker's devices, plus a typed-but-not-yet-created device of any step so it keeps showing its
 // name after it is chosen (it only becomes a real device on Save).
 const options = () => [
@@ -406,26 +514,15 @@ const deviceName = (id) => props.devices.find((d) => d.id === id)?.name || graph
 // Hidden steps (e.g. a bus's input hop) don't get a visible number or a parent-picker slot.
 const displayedNumber = (i) => steps.value.slice(0, i + 1).filter((s) => !s.hidden).length;
 
-// Channels have one locked soft-patched hop at the strip end, so a new device goes before it. Bus
-// chains lock several soft-patch outputs that the bus leaves *through*: those stay first and a new
-// device is appended after them. That order lets the "Från steg" picker offer every output as a
-// parent (it only lists earlier steps) and keeps the saved parent_index valid (a parent must be an
-// earlier step). It also matches the locked hint, which says to add devices after the output.
+// A new step goes at the end; the server keeps a channel's soft-patched hop at the strip end, and a
+// bus's new step can pick its parent ("From step") among all the steps before it.
 function addStep() {
-  if (props.lockInPlace) {
-    steps.value.push(blank());
-    return;
-  }
-  const at = steps.value.findIndex((s) => s.locked);
-  if (at < 0) steps.value.push(blank());
-  else steps.value.splice(at, 0, blank());
+  steps.value.push(blank());
 }
 
 function move(i, delta) {
   const target = i + delta;
-  // a step may not be moved onto (or past) the locked soft-patched hop at the end
-  const limit = steps.value.findIndex((s) => s.locked);
-  if (target < 0 || target >= steps.value.length || (limit >= 0 && target >= limit)) return;
+  if (target < 0 || target >= steps.value.length) return;
   const [item] = steps.value.splice(i, 1);
   steps.value.splice(target, 0, item);
 }
@@ -462,14 +559,13 @@ async function save() {
 }
 
 function cleaned() {
-  // Channels keep their single locked soft-patched hop last; bus chains lock several hops in place
-  // (reordering them would rewire their parent_index links).
-  const ordered = props.lockInPlace
-    ? steps.value
-    : [...steps.value.filter((s) => !s.locked), ...steps.value.filter((s) => s.locked)];
-  return ordered.map((s) => ({
+  // the steps' sockets are sent back as they are (picked here, or unchanged), so a save never drops
+  // a socket chosen elsewhere; an empty port is "" and an empty socket null
+  const socketKeys = !props.socketMode ? [] : [...inKeys.value, ...outKeys.value];
+  return steps.value.map((s) => ({
     device_id: s.device_id,
     ...Object.fromEntries(props.fields.map((f) => [f.key, s[f.key] || ''])),
+    ...Object.fromEntries(socketKeys.map((k) => [k, k.endsWith('_socket') ? s[k] || null : s[k] || ''])),
     notes: s.notes || '',
     ...(props.busChannels.length ? { bus_connector: s.bus_connector || null } : {}),
     ...(props.branching ? { parent_index: s.parent_index ?? null } : {}),
@@ -495,7 +591,7 @@ function cleaned() {
   min-height: 0;
   overflow: auto;
 }
-.chain-step-locked {
+.chain-step-soft {
   border-left: 3px solid var(--q-primary);
   padding-left: 8px;
 }

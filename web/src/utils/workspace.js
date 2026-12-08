@@ -1001,13 +1001,18 @@ export const videoRowsOf = (devices, listId, kind) =>
 // Every point of a video chain with the data the chain dialog edits, in order. Input chains have
 // one edge per point; output chains keep the points that start a branch on the destination node.
 export function videoChainForm(node, edges, devices) {
-  const points = [];
-  for (const edge of edges) {
-    const attrs = edge.attributes || {};
-    if (attrs.chain !== node.id || !attrs.point_id) continue;
-    points.push({ ...attrs, device_id: edge.dst_device_id });
+  let points = [];
+  if (Array.isArray(node.attributes?.points)) {
+    // the chain's own points are the source of truth (issue #263), sockets included
+    points = node.attributes.points.map((p) => ({ ...p }));
+  } else {
+    for (const edge of edges) {
+      const attrs = edge.attributes || {};
+      if (attrs.chain !== node.id || !attrs.point_id) continue;
+      points.push({ ...attrs, device_id: edge.dst_device_id });
+    }
+    for (const root of node.attributes?.roots || []) points.push(root);
   }
-  for (const root of node.attributes?.roots || []) points.push(root);
   points.sort((a, b) => (a.position || 0) - (b.position || 0));
   const index = new Map(points.map((p, i) => [p.point_id, i]));
   return points
@@ -1017,7 +1022,9 @@ export function videoChainForm(node, edges, devices) {
       connector: p.connector || '',
       patch_label: p.patch_label || '',
       source_port: p.source_port || '',
+      source_socket: p.source_socket || null,
       input_port: p.input_port || '',
+      input_socket: p.input_socket || null,
       notes: p.notes || '',
       parent_index: p.parent_id && index.has(p.parent_id) ? index.get(p.parent_id) : null,
     }));
@@ -1037,8 +1044,28 @@ export const videoChainDevices = (node, edges, devices) =>
 export const nextChannelNumber = (channels) =>
   channels.reduce((max, c) => Math.max(max, c.attributes?.channel_number || 0), 0) + 1;
 
-// Steps the chain dialog edits, rebuilt from the graph so saving sends the whole chain.
+// Steps the chain dialog edits, rebuilt from the graph so saving sends the whole chain. A channel's
+// or bus's own points are read when the node has them (they are the source of truth and carry the
+// exact sockets, issue #263; the edges the sync draws do not), else the chain's edges.
 export function chainForm(node, edges, devices) {
+  if (['channel', 'output'].includes(node?.kind) && Array.isArray(node.attributes?.points)) {
+    const points = [...node.attributes.points].sort((a, b) => (a.position || 0) - (b.position || 0));
+    const index = new Map(points.map((p, i) => [p.point_id, i]));
+    return points
+      .filter((p) => devices.some((d) => d.id === p.device_id))
+      .map((p) => ({
+        device_id: p.device_id,
+        connector: p.connector || '',
+        patch_label: p.patch_label || '',
+        ...(node.kind === 'output' ? { bus_connector: p.bus_connector || '' } : {}),
+        in_port: p.in_port || '',
+        in_socket: p.in_socket || null,
+        out_port: p.out_port || '',
+        out_socket: p.out_socket || null,
+        notes: p.notes || '',
+        parent_index: p.parent_id && index.has(p.parent_id) ? index.get(p.parent_id) : null,
+      }));
+  }
   const byPos = [];
   for (const edge of edges) {
     const attrs = edge.attributes || {};
@@ -2017,10 +2044,11 @@ export function busPatchLabel(bus) {
   return [...new Set(labels)].join(' · ');
 }
 
-// Steps for a bus's Edit-patch dialog. Soft-patched output hops (out_endpoints) are locked — they are
-// edited in the Soft patch tab, like a channel's locked soft-patched device. Other hops (a manual
-// device such as a speaker further down the chain, or a manual hop stored at position 0) stay visible
-// and editable. Only a console root hop — the list's mixer feeding the bus, which is not itself a
+// Steps for a bus's Edit-patch dialog. Soft-patched output hops (out_endpoints) are flagged
+// `softPatched` for a badge, but are ordinary editable steps (issue #263: their Out socket is the
+// bus endpoint, editable here or in the Soft patch tab; the server keeps both in step). Other hops
+// (a manual device such as a speaker further down the chain, or a manual hop stored at position 0)
+// are listed as they are. Only a console root hop — the list's mixer feeding the bus, which is not itself a
 // soft-patch output — is hidden, because the bus is the source. Steps keep their position and
 // parent_index untouched: cleaned() saves every step back, so reindexing here would rewire the bus.
 export function busChainEditorSteps(bus, steps, edges, devices = [], isMixer = () => false) {
@@ -2042,7 +2070,7 @@ export function busChainEditorSteps(bus, steps, edges, devices = [], isMixer = (
       ...s,
       patch_label: patchLabel,
       hidden: isConsoleRoot,
-      locked: softIds.has(String(s.device_id)),
+      softPatched: softIds.has(String(s.device_id)),
     };
   });
 }

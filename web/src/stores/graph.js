@@ -349,7 +349,9 @@ export const useGraphStore = defineStore('graph', {
       }
       await this.fetchGraph(this.scopeId, this.scopeKind);
     },
-    async replaceChain(jobId, kind, nodeId, steps) {
+    // `move` (issue #263): free sockets another channel / bus / cable holds instead of the 409
+    // `socket_in_use`; the chain editors retry with it after the user agreed (usePatch.withMove).
+    async replaceChain(jobId, kind, nodeId, steps, { move = false } = {}) {
       const route =
         {
           output: 'outputs',
@@ -358,7 +360,7 @@ export const useGraphStore = defineStore('graph', {
           video_output: 'video-outputs',
         }[kind] || 'channels';
       const url = `${baseFor(this, jobId)}/${route}/${nodeId}/chain`;
-      const { data } = await api.put(url, { steps });
+      const { data } = await api.put(url, { steps }, move ? { params: { move: true } } : undefined);
       // the server synced; refetch so devices created for the chain and edge changes all arrive
       await this.fetchGraph(this.scopeId, this.scopeKind);
       return data;

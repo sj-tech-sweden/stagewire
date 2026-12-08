@@ -1275,6 +1275,11 @@ export default {
     showLess: "Visa mindre",
   },
   patching: {
+    stepIn: "In: där signalen kommer in i {name}",
+    stepOut: "Ut: där signalen lämnar {name}",
+    inShort: "In",
+    outShort: "Ut",
+    noSockets: "Uttag: inga valda",
     section: "Patcha",
     fromThis: "Från den här enheten",
     intoThis: "In i den här enheten",

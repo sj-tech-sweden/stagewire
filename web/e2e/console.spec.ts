@@ -656,12 +656,13 @@ test('a soft-patched channel shows its socket in the signal flow, with analog ho
   await expect(flow).toContainText('in 5');
   await expect(flow).toContainText('Ch 1');
   await page.getByTestId('flow-edit-chain').click();
-  // the soft-patched hop is locked last; a snake can be added in front of it
-  await expect(page.getByTestId('chain-locked-badge')).toContainText('In 5');
+  // the soft-patched hop is an ordinary step with a badge (#263); a snake added after it is moved
+  // in front of it by the server, which keeps the soft-patched stagebox at the strip end
+  await expect(page.getByTestId('chain-soft-patch-badge')).toContainText('In 5');
   await page.getByTestId('chain-add-step').click();
   const steps = page.getByTestId('chain-step');
   await expect(steps).toHaveCount(2);
-  await steps.first().getByTestId('chain-device').click();
+  await steps.last().getByTestId('chain-device').click();
   await page.getByRole('option', { name: 'Snake' }).click();
   await page.getByTestId('chain-save').click();
   // the server kept the stagebox last: snake first, stagebox (soft patch) at the strip end
@@ -851,7 +852,7 @@ test('a bus chain offers every soft-patch output as a parent for manual devices'
   await page.getByTestId('console-bus-show-flow').first().click();
   await page.getByTestId('flow-edit-chain').click();
 
-  // The two locked soft-patch outputs come first; new devices append after them, so the "From step"
+  // The two soft-patch outputs come first; new devices append after them, so the "From step"
   // picker can list both outputs as parents (it only offers earlier steps).
   await page.getByTestId('chain-add-step').click();
   await page.getByTestId('chain-add-step').click();
@@ -861,6 +862,8 @@ test('a bus chain offers every soft-patch output as a parent for manual devices'
   const second = steps.nth(3);
   await first.getByTestId('chain-device').click();
   await page.getByRole('option', { name: 'Speaker A', exact: true }).click();
+  // the step grows a Sockets row once it has a device: let the first menu close before the next
+  await expect(page.locator('.q-menu')).toHaveCount(0);
   await second.getByTestId('chain-device').click();
   await page.getByRole('option', { name: 'Speaker B', exact: true }).click();
 
@@ -869,6 +872,7 @@ test('a bus chain offers every soft-patch output as a parent for manual devices'
   await expect(page.getByRole('option', { name: 'From step 1', exact: true })).toBeVisible();
   await expect(page.getByRole('option', { name: 'From step 2', exact: true })).toBeVisible();
   await page.getByRole('option', { name: 'From step 2', exact: true }).click();
+  await expect(page.locator('.q-menu')).toHaveCount(0);
   await second.getByTestId('chain-from-step').click();
   await page.getByRole('option', { name: 'From step 1', exact: true }).click();
   await page.getByTestId('chain-save').click();

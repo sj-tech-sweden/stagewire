@@ -264,7 +264,7 @@ Update this after every section: tick the box, add a line to the handover notes,
 - [x] 3. One patch operation (`graph/patching.py`, routes, all write paths through it)
 - [x] 4. Existing data (migration + `socket_conflict` in validate)
 - [x] 5. Shared socket picker (`patching.js`, `SocketPicker.vue`, `usePatch.js`)
-- [ ] 6. Surfaces (inspector, chain editor, soft patch grid)
+- [x] 6. Surfaces (inspector, chain editor, soft patch grid)
 - [ ] 7. Views read back the same sockets
 - [ ] 8. Signal order and labels audit (source → destination everywhere, In/Out on the right end)
 - [ ] Docs (`docs/patching.md`)
@@ -407,13 +407,52 @@ Update this after every section: tick the box, add a line to the handover notes,
   - **Unit specs:** run them with Node 24 (`PATH=~/.nvm/versions/node/v24.18.1/bin:$PATH`), e.g.
     `./node_modules/.bin/playwright test --project=chromium e2e/unit/patching.spec.ts`. The default Node
     fails on the ESM `require`.
-- **Next: section 6 (surfaces).** Largest section:
-  - inspector Patch section (direction toggle, two pickers, "For" select, `usePatch.patch` / `unpatch`);
-  - ChainDialog In/Out pickers, round-tripping `in_*` / `out_*`, and removing the lock helpers;
-  - video editor pickers;
-  - ConsolePanel: wrap `assignSocket` and friends in `withMove` with `?move=true`.
+- **Done: section 6 (surfaces).**
+  - **Inspector (`DeviceInspector.vue`):** a Patch section (`inspector-patch-section`).
+    - A direction toggle (`patch-direction`: from / into this device), this device's socket
+      (`patch-this-side`) and the other side (`patch-other-side`), both `SocketPicker`s.
+    - A "For" select (`patch-owner`): a plain cable, or a channel / bus whose chain passes through either
+      device. It is pre-filled when obvious (`patching.obviousOwner`; the mic's own channel first).
+    - Submit goes through `usePatch.patch`, so a taken socket asks to move it.
+    - The old connect form stays as "Other cable (power, data, DMX…)", collapsed when the patch section
+      applies.
+    - Connection rows show in before out, with the socket on both ends and a direction icon
+      (`inspector-connection`, `data-direction`). Remove unpatches a derived edge that has a socket and
+      deletes any other edge. `PortUsage` takes the socket occupancy.
+  - **Chain editor (`ChainDialog.vue`):**
+    - The lock UI is gone. The strip-side hop is a normal step with a `chain-soft-patch-badge` and a
+      `chain-change-soft-patch` action.
+    - Each step has a `chain-sockets` expansion with In / Out `SocketPicker`s (`chain-in-socket`,
+      `chain-out-socket`). Props: `socketMode` (`audio` | `video`), `sockets`, `ownerId`.
+    - The socket summary reads in signal order: audio "In → Out", video "Out → In" (the step lists the
+      upstream output first). This is a section 8 fix done early.
+    - `chainForm` / `videoChainForm` read the socket fields from the points, and `cleaned()` sends them back,
+      so a UI save no longer drops a socket (the section 2 "watch out" is closed).
+    - Saves go through `withMove` (`graph.replaceChain(..., { move })`) in `ChannelListEditor`,
+      `ConsolePanel` (bus chain) and `VideoEditor`.
+  - **Video editor:** socket pickers in the job. The venue base rig keeps its free-text port fields (no
+    `/graph/sockets` for a venue).
+  - **Soft patch grid (`ConsolePanel.vue`):** `assignSocket`, "patch selected from here" and auto (non dry
+    run) use `withMove` with `?move=true`. The grid UI is unchanged. Its own click rules (select the owner,
+    split source) still apply first, so the move dialog only shows for a hold the grid doesn't show (a chain
+    hop or a cable).
+  - **Lock helpers left for section 7:** `busChainEditorSteps` now marks the step `softPatched` instead of
+    `locked`. `chainStepsWithLock` / `withLockedLast` / `lockedStepIndex` are still used by
+    `channelFlowTree`; section 7 removes them.
+  - **Tests:**
+    - `web/e2e/patching.spec.ts`: the inspector patch, the move dialog (cancel, then ok), the phone, and the
+      chain editor (exact sockets on two hops, read back from the points and `dsp_source`);
+    - `console.spec.ts`: the soft-patch badge replaces the lock badge. The bus parent test waits for menus
+      to close between option clicks (it raced before);
+    - `e2e/unit/workspace.spec.ts`: `softPatched` instead of `locked`.
 
-  Update `console.spec.ts:632,677` and `workspace.spec.ts:2171`.
+    Patching + console e2e: 43 passed. Video / workspace / share view: 93 passed. Three video specs
+    (multiview, video setup, video sync) failed once and passed on a rerun; they look flaky, not related.
+- **Next: section 7 (views read back the same sockets).**
+  - `channelFlowTree` without `chainStepsWithLock`, then remove the lock helpers and their unit test
+    (`e2e/unit/workspace.spec.ts`, around line 1580).
+  - Check `edgeRows` (drawer, both sockets), `graph_context.py` (PDF patch sheet), `console_context.py`
+    (stage patch, `_signal_path`), `crewSheets.js` and `patchSummary` all print the same hop and socket.
 - **Decisions (from the user, 2026-12-08):**
   - chain points stay the source of truth;
   - split source stays allowed;

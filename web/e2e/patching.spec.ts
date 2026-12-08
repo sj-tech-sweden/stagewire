@@ -148,3 +148,37 @@ test('the patch section works on a phone', async ({ page, request }) => {
   const box = await section.boundingBox();
   expect(box!.x + box!.width).toBeLessThanOrEqual(390 + 1);
 });
+
+test('the chain editor picks exact sockets on every hop, and a save keeps them', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const s = await seed(page, request);
+  const { ch } = await s.channel(1, 'Vox');
+  // mic -> AB168 -> AR2412 (In 3, the soft patch) -> strip
+  await call(request, s.h, 'PUT', `${s.api}/graph/channels/${ch.id}/chain`, {
+    steps: [{ device_id: s.box2.id }, { device_id: s.box.id, in_port: 'in-xlr3', in_socket: 3 }],
+  });
+  await page.goto(`/jobs/${s.job.id}/workspace?view=lists`);
+  await page.getByTestId('show-flow').first().click();
+  await page.getByTestId('flow-edit-chain').click();
+  const steps = page.getByTestId('chain-step');
+  await expect(steps).toHaveCount(2);
+  await expect(steps.nth(1).getByTestId('chain-soft-patch-badge')).toContainText('In 3');
+
+  // AB168: arrives on In 7, leaves by Out 2 (summary in signal order)
+  await steps.nth(0).getByTestId('chain-sockets').click();
+  await steps.nth(0).getByTestId('chain-in-socket').getByTestId('socket-picker-socket-7').click();
+  await steps.nth(0).getByTestId('chain-out-socket').getByTestId('socket-picker-socket-2').click();
+  await expect(steps.nth(0).getByTestId('chain-sockets')).toContainText(/In .*7 → Out .*2/);
+  // AR2412 (the last hop) has no Out: it feeds the strip; its In moves from 3 to 4
+  await steps.nth(1).getByTestId('chain-sockets').click();
+  await expect(steps.nth(1).getByTestId('chain-out-socket')).toHaveCount(0);
+  await steps.nth(1).getByTestId('chain-in-socket').getByTestId('socket-picker-socket-4').click();
+  await page.getByTestId('chain-save').click();
+
+  await expect.poll(async () => (await s.node(ch.id))?.attributes?.dsp_source?.socket).toBe(4);
+  const points = [...(await s.node(ch.id)).attributes.points].sort((a, b) => a.position - b.position);
+  expect(points.map((p: Record<string, unknown>) => [p.device_id, p.in_socket ?? null, p.out_socket ?? null])).toEqual([
+    [s.box2.id, 7, 2],
+    [s.box.id, 4, null],
+  ]);
+});

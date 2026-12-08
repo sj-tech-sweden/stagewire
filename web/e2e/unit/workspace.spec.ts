@@ -785,7 +785,7 @@ test('a bus flow spreads parentless devices one per soft-patch output', () => {
     { attributes: { chain: 'choir', position: 2 } },
     { attributes: { chain: 'choir', position: 3 } },
   ];
-  // Two manual devices with an empty "Från steg", followed by the two locked soft-patch steps.
+  // Two manual devices with an empty "Från steg", followed by the two soft-patch steps.
   const steps = [
     { device_id: 'zxa', parent_index: null },
     { device_id: 'zxa', parent_index: null },
@@ -815,7 +815,7 @@ test('a bus chain editor hides only a console feed, locks soft-patch outputs, an
   ];
   const steps = [
     { device_id: 'mixer', parent_index: null }, // console feed -> hidden
-    { device_id: 'box', parent_index: 0 },       // soft-patch output -> locked
+    { device_id: 'box', parent_index: 0 },       // soft-patch output -> badged
     { device_id: 'spk', parent_index: 0 },       // manual step -> visible + editable
   ];
   const bus = {
@@ -824,7 +824,7 @@ test('a bus chain editor hides only a console feed, locks soft-patch outputs, an
   };
   const editorSteps = busChainEditorSteps(bus, steps, edges, devices, isMixer);
   expect(editorSteps.map((s) => s.hidden)).toEqual([true, false, false]);
-  expect(editorSteps.map((s) => s.locked)).toEqual([false, true, false]);
+  expect(editorSteps.map((s) => s.softPatched)).toEqual([false, true, false]);
   // Saving sends every step back unchanged: position and parent_index are not rewired.
   expect(editorSteps[1]).toMatchObject({ device_id: 'box', parent_index: 0 });
   expect(editorSteps[2]).toMatchObject({ device_id: 'spk', parent_index: 0 });
@@ -837,7 +837,7 @@ test('a bus chain editor hides only a console feed, locks soft-patch outputs, an
   const out1Bus = { id: 'out1', name: 'Out 1', out_endpoints: [{ refs: [{ device_id: 'box', socket: 5 }] }] };
   const out1Editor = busChainEditorSteps(out1Bus, manualRootSteps, edges, devices, isMixer);
   expect(out1Editor.map((s) => s.hidden)).toEqual([false, false]);
-  expect(out1Editor.map((s) => s.locked)).toEqual([false, true]);
+  expect(out1Editor.map((s) => s.softPatched)).toEqual([false, true]);
 });
 
 test('a bus patched to the console own ports keeps the console in the flow and labels the sockets', () => {
@@ -860,9 +860,9 @@ test('a bus patched to the console own ports keeps the console in the flow and l
   expect(tree[0].children.map((n) => n.label)).toEqual(['GLD-80']);
   expect(tree[0].children[0].patch_label).toBe('Out 3–4 · Out 2 (L)');
 
-  // The editor keeps it visible, locked, and shows the sockets.
+  // The editor keeps it visible, badged as the soft patch (editable, #263), and shows the sockets.
   const editor = busChainEditorSteps(bus, steps, edges, devices, isMixer);
-  expect(editor[0]).toMatchObject({ hidden: false, locked: true });
+  expect(editor[0]).toMatchObject({ hidden: false, softPatched: true });
   expect(editor[0].patch_label).toBe('Out 3–4 · Out 2 (L)');
   expect(busPatchLabel(bus)).toBe('Out 3–4 · Out 2 (L)');
 });
