@@ -45,6 +45,18 @@ def _rundown(*entries):
 # --- parsing -------------------------------------------------------------------------------
 
 
+def test_split_names_is_linear_on_a_long_run_of_spaces():
+    # a name field of thousands of spaces with no separator used to cost quadratic time
+    import time
+
+    text = "Anna" + " " * 50_000 + "x"
+    started = time.perf_counter()
+    assert [k for k, _ in split_names(text)] == ["anna x"]
+    assert time.perf_counter() - started < 1.0
+    keys = [k for k, _ in split_names("  Anna  and   Bo ,Cy+Di ;Ed")]
+    assert keys == ["anna", "bo", "cy", "di", "ed"]
+
+
 def test_split_names_handles_commas_ampersand_and_och():
     assert [k for k, _ in split_names("Julia & Karoline")] == ["julia", "karoline"]
     assert [k for k, _ in split_names("Fidde, Mikaela,  Lisa , X")] == [
