@@ -231,7 +231,7 @@ Decisions (user):
 Update this after every section: tick the box, add a line to the handover notes, then commit and push.
 
 - [x] 0. Plan in the repo, branch pushed, draft PR open
-- [ ] 1. Socket fields on chain points (backend)
+- [x] 1. Socket fields on chain points (backend)
 - [ ] 2. `dsp_source` as a projection
 - [ ] 3. One patch operation (`graph/patching.py`, routes, all write paths through it)
 - [ ] 4. Existing data (migration + `socket_conflict` in validate)
@@ -243,9 +243,35 @@ Update this after every section: tick the box, add a line to the handover notes,
 - [ ] PR marked ready for review
 
 ## Handover notes
-- **Done:** the plan is committed. No code changes yet.
-- **Next:** section 1. Start in `api/app/domains/graph/audio_native.py` (`new_point`, `create_point`,
-  `update_point`, `sync_edges`) and `api/app/domains/graph/lists.py` (`ChainStep`).
+- **Done: section 1 (socket fields on chain points).**
+  - **Point fields:** chain points take `in_port`, `in_socket`, `out_port` and `out_socket`
+    (`audio_native.SOCKET_KEYS` / `socket_fields`). They are left out of the point, not stored as null, when
+    unset.
+  - **Writing them:**
+    - `ChainStep` (`graph/lists.py`, base class `StepSockets`) and the legacy patch-point schemas
+      (`audio/schemas.py`, `PointSockets`) accept them.
+    - On a point PATCH, an explicit null clears a socket, and a field that isn't sent is kept.
+  - **The sync uses them** (`audio_native._arrival` / `_departure`). In order:
+    1. the step's chosen port and socket, if the device really has that port;
+    2. otherwise the soft patch (`_soft_port`, still there);
+    3. otherwise the connector guess.
+
+    Edges get `dst_socket` / `src_socket` attributes. The bus hop edges work the same way.
+  - **Video:** steps take `source_socket` / `input_socket` (`video_native.SOCKET_KEYS`). They go onto the points,
+    the edge `src_socket` / `dst_socket`, and the video reader rows and read schemas.
+  - **Tests:** `api/tests/test_patch_sockets.py`. The full suite is green (918 passed).
+- **Deviation from the plan:** `_soft_port` is not removed yet. It stays as the fallback until section 2 makes
+  the soft patch write `in_port` / `in_socket` on its hop; remove it then.
+- **Watch out (for section 6):** the frontend chain editor (`ChainDialog` → `graph.replaceChain`) does not send the
+  socket fields yet. Once anything sets sockets, saving a chain from the UI drops them. Section 6 must
+  round-trip `in_port`, `in_socket`, `out_port` and `out_socket` in `chainForm` / `cleaned()`.
+- **Next:** section 2.
+  - `console_service.sync_to_chain` (`api/app/domains/audio/console_service.py`) writes `in_port` /
+    `in_socket` on the soft-patched hop.
+  - `console.derive_from_chain` / `audio_native.reconcile_soft_patch` read them, with
+    `parse_socket(patch_label)` only as a fallback.
+  - The same for `direct_out`.
+  - Then remove `_soft_port`.
 - **Decisions (from the user, 2026-12-08):**
   - chain points stay the source of truth;
   - split source stays allowed;

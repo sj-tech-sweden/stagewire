@@ -111,7 +111,20 @@ class OutputCreate(BaseModel):
     color_code: str | None = None
 
 
-class ChainStep(BaseModel):
+class StepSockets(BaseModel):
+    """The exact sockets a step is patched on (issue #263; see ``audio_native.SOCKET_KEYS``).
+
+    ``in_*`` is where the signal enters this step's device, ``out_*`` where it leaves it. Optional:
+    a step without them keeps the port the sync guesses from its connector.
+    """
+
+    in_port: str | None = Field(None, max_length=64)
+    in_socket: int | None = Field(None, ge=1)
+    out_port: str | None = Field(None, max_length=64)
+    out_socket: int | None = Field(None, ge=1)
+
+
+class ChainStep(StepSockets):
     device_id: UUID
     point_type: str | None = None
     connector: str = ""
@@ -423,6 +436,9 @@ class VideoStep(BaseModel):
     notes: str = ""
     source_port: str = ""
     input_port: str = ""
+    # the socket within ``source_port`` / ``input_port`` when that port has several (issue #263)
+    source_socket: int | None = Field(None, ge=1)
+    input_socket: int | None = Field(None, ge=1)
     parent_index: int | None = None
 
 

@@ -203,6 +203,29 @@ CLEARABLE = {
 }
 POINT_KEYS = ("connector", "patch_label", "notes")
 POINT_TEXT = ("point_type", "connector", "patch_label", "notes")
+# The exact sockets a chain step is patched on (issue #263). ``in_port``/``in_socket`` is where the
+# signal enters the step's device, ``out_port``/``out_socket`` where it leaves it. All optional: a
+# step without them keeps the port the sync guesses from its connector (``Backfill.port``), so
+# plots saved before these fields existed render exactly as before. A socket is a 1-based number
+# within a multi-channel port (a stagebox's "XLR in" with ``channels: 24``); ``None`` on a port
+# without ``channels`` means the port itself is the one socket.
+SOCKET_KEYS = ("in_port", "in_socket", "out_port", "out_socket")
+
+
+def socket_fields(source: Any) -> dict:
+    """The socket fields set on ``source`` (a step model, a dict or a point), unset ones left out.
+
+    Left out rather than stored as ``None`` so an old point and a point written without sockets
+    look the same, and ``point.get("in_port")`` is the one test for "was a socket chosen".
+    """
+    get = source.get if isinstance(source, dict) else (lambda k: getattr(source, k, None))
+    out: dict = {}
+    for key in SOCKET_KEYS:
+        value = get(key)
+        if value is None or value == "":
+            continue
+        out[key] = int(value) if key.endswith("_socket") else str(value)
+    return out
 
 
 def _first_out_ref(endpoints: list | None) -> dict | None:
@@ -299,6 +322,7 @@ def point_row(point: dict, owner: GraphDevice, devices: dict) -> SimpleNamespace
         notes=point.get("notes") or "",
         device_id=devices.get(_uuid(point.get("device_id"))),
         revision=point.get("revision") or 1,
+        **{key: point.get(key) for key in SOCKET_KEYS},
     )
     if owner.kind == CHANNEL:
         row.channel_id = public_id(owner)
@@ -807,6 +831,7 @@ async def create_point(
         "notes": data.get("notes") or "",
         "device_id": await _device_node_id(db, node.job_id, data.get("device_id")),
         "revision": 1,
+        **socket_fields(data),
     }
     if kind == OUTPUT:
         point.update(
@@ -827,7 +852,15 @@ async def update_point(
     node, _ = found
     data = _text(data)
     changes: dict[str, Any] = {}
+    cleared: set[str] = set()
     for key, value in data.items():
+        if key in SOCKET_KEYS:
+            # an explicit null (or "") clears a chosen socket; the sync then guesses again
+            if value is None or value == "":
+                cleared.add(key)
+            else:
+                changes.update(socket_fields({key: value}))
+            continue
         if value is None and key not in CLEARABLE:
             continue
         if key == "device_id":
@@ -837,7 +870,11 @@ async def update_point(
         elif key in ("position", "point_type", *POINT_KEYS, "parallel", "bus_connector"):
             changes[key] = value
     points = [
-        {**p, **changes, "revision": (p.get("revision") or 1) + 1}
+        {
+            **{k: v for k, v in p.items() if k not in cleared},
+            **changes,
+            "revision": (p.get("revision") or 1) + 1,
+        }
         if p["point_id"] == str(point_id)
         else p
         for p in (node.attributes or {}).get("points", [])
@@ -886,6 +923,7 @@ def new_point(
         "notes": getattr(step, "notes", "") or "",
         "device_id": str(device_node_id),
         "revision": 1,
+        **socket_fields(step),
     }
     if output:
         point.update(
@@ -1158,10 +1196,8 @@ async def sync_edges(builder) -> None:
                 first = points[0] if points else None
                 first_connector = first[0].get("connector") if first else ""
                 destination = first[1] if first else node
-                dport, socket_attrs = _soft_port(
-                    node,
-                    destination,
-                    builder.port(destination, "in", "audio", first_connector or ""),
+                dport, socket_attrs = _arrival(
+                    builder, node, first[0] if first else None, destination, first_connector
                 )
                 edge_attrs = {
                     "channel_id": str(node.id),
@@ -1189,20 +1225,21 @@ async def sync_edges(builder) -> None:
                 else (node.attributes or {}).get("input_type")
             )
             row = _ns(point)
-            dport, socket_attrs = _soft_port(
-                node,
-                destination,
-                builder.port(destination, "in", "audio", destination_connector or ""),
+            following = points[index + 1][0] if index + 1 < len(points) else None
+            dport, socket_attrs = _arrival(
+                builder, node, following, destination, destination_connector
             )
+            sport, out_attrs = _departure(builder, point, source_step, destination_connector)
             builder.edge(
                 f"channel_patch_points:{point['point_id']}",
                 "audio",
                 source_step,
-                builder.port(source_step, "out", "audio", destination_connector or ""),
+                sport,
                 destination,
                 dport,
                 attributes={
                     **socket_attrs,
+                    **out_attrs,
                     "channel_number": number,
                     "cable_point_id": (
                         str(points[index + 1][0]["point_id"]) if index + 1 < len(points) else None
@@ -1240,14 +1277,21 @@ async def sync_edges(builder) -> None:
             src = bus if parent is chain[0] else by_id.get(_uuid(parent.device))
             if src is None:
                 continue
+            if src is bus:
+                sport, out_attrs = "out", {}
+            else:
+                sport, out_attrs = _departure(builder, vars(parent), src, point.connector)
+            dport, in_attrs = _arrival(builder, None, vars(point), target, point.connector)
             builder.edge(
                 f"output_patch_points:{point.id}",
                 "audio",
                 src,
-                "out" if src is bus else builder.port(src, "out", "audio", point.connector),
+                sport,
                 target,
-                builder.port(target, "in", "audio", point.connector),
+                dport,
                 attributes={
+                    **in_attrs,
+                    **out_attrs,
                     "output_id": str(public_id(bus)),
                     "parallel": point.parallel,
                     **_point_attrs(point, bus, bus_connector=True),
@@ -1340,9 +1384,52 @@ def reconcile_stereo_links(channels: list[GraphDevice], lists: list[GraphDevice]
                 node.name = _channel_name(merged)
 
 
-def _soft_port(
-    channel: GraphDevice, destination: GraphDevice, default_port: str
+def _has_port(device: GraphDevice, port_id: str | None, direction: str) -> bool:
+    return bool(port_id) and any(
+        p.get("id") == port_id and p.get("direction") in (direction, "both")
+        for p in device.ports or []
+    )
+
+
+def _arrival(
+    builder: Any,
+    channel: GraphDevice | None,
+    point: dict | None,
+    destination: GraphDevice,
+    connector: str,
 ) -> tuple[str, dict]:
+    """Port and socket attributes for an edge arriving at ``destination`` (a step's device).
+
+    In order: the step's own ``in_port``/``in_socket`` (an exact socket someone chose), else the
+    channel's soft patch (``_soft_port``), else the sync's connector guess. The guess runs only
+    when needed because ``Backfill.port`` invents a port on a device without one. A chosen port the
+    device no longer has (its connectors were edited) is ignored rather than drawn as an edge to a
+    port that does not exist.
+    """
+    if point is not None and _has_port(destination, point.get("in_port"), "in"):
+        socket = point.get("in_socket")
+        return point["in_port"], ({"dst_socket": socket} if socket else {})
+    if channel is not None:
+        soft = _soft_port(channel, destination, None)
+        if soft[0] is not None:
+            return soft
+    return builder.port(destination, "in", "audio", connector or ""), {}
+
+
+def _departure(
+    builder: Any, point: dict | None, source: GraphDevice, connector: str
+) -> tuple[str, dict]:
+    """Port and socket attributes for an edge leaving a step's device: the step's chosen
+    ``out_port``/``out_socket`` when the device has that port, else the sync's guess."""
+    if point is not None and _has_port(source, point.get("out_port"), "out"):
+        socket = point.get("out_socket")
+        return point["out_port"], ({"src_socket": socket} if socket else {})
+    return builder.port(source, "out", "audio", connector or ""), {}
+
+
+def _soft_port(
+    channel: GraphDevice, destination: GraphDevice, default_port: str | None
+) -> tuple[str | None, dict]:
     """The port (and socket) an edge arrives on when its destination is the soft-patched hop.
 
     A cable into the stagebox / Dante card the strip is soft patched to ends on that device's real
@@ -1460,6 +1547,7 @@ def _ns(point: dict) -> SimpleNamespace:
         parallel=bool(point.get("parallel")),
         bus_connector=point.get("bus_connector"),
         device=point.get("device_id"),
+        **{key: point.get(key) for key in SOCKET_KEYS},
     )
 
 
