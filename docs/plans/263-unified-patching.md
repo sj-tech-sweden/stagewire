@@ -235,7 +235,7 @@ Update this after every section: tick the box, add a line to the handover notes,
 - [x] 2. `dsp_source` as a projection
 - [x] 3. One patch operation (`graph/patching.py`, routes, all write paths through it)
 - [x] 4. Existing data (migration + `socket_conflict` in validate)
-- [ ] 5. Shared socket picker (`patching.js`, `SocketPicker.vue`, `usePatch.js`)
+- [x] 5. Shared socket picker (`patching.js`, `SocketPicker.vue`, `usePatch.js`)
 - [ ] 6. Surfaces (inspector, chain editor, soft patch grid)
 - [ ] 7. Views read back the same sockets
 - [ ] Docs (`docs/patching.md`)
@@ -352,12 +352,39 @@ Update this after every section: tick the box, add a line to the handover notes,
     with no edge (a direct out against a bus endpoint) gets `edge_id: null` and the device.
   - **Tests:** the copy (filled / kept / idempotent, channel and bus), and validate on seeded old data.
     Full suite: 937 passed.
-- **Next: section 5 (frontend).**
-  - `web/src/utils/patching.js`: `socketRows`, `occupantLabel`, `patchConflict` (parses the 409 above:
-    `detail.code === 'socket_in_use'`, `detail.sockets[]`).
-  - `web/src/components/SocketPicker.vue` on `GET /graph/sockets?device_id=`.
-  - `web/src/composables/usePatch.js`: on a 409, a move dialog, then a retry. The retry sends `move: true`
-    in the body for `/graph/patch`, and `?move=true` for the soft patch and chain PUTs.
+- **Done: section 5 (shared socket picker).**
+  - **`web/src/utils/patching.js` (pure, unit-tested):**
+    - `socketDevices`, `socketRows` (ports with ordered sockets and a `used` count), `occupantLabel`,
+      `occupantsText`, `socketText`, `refOf`, `sameSocket`;
+    - `ownedBy`: the thing being patched isn't shown its own socket as taken;
+    - `filterSockets`, `patchConflict` (only `socket_in_use` 409s), and `retryWithMove(run, confirm)`, which
+      resolves to `{ cancelled: true }` when the user says no (`isCancelled`).
+  - **`web/src/composables/usePatch.js`:** `patch(jobId, body)`, `unpatch`, `loadSockets(jobId, deviceId?)`,
+    `withMove(run)` for any write that takes `move`, and `confirmMove`. That is the one Quasar dialog, with
+    test ids `patch-move-ok` / `patch-move-cancel`.
+  - **`web/src/components/SocketPicker.vue`:**
+    - device select → ports → socket grid, styled like the ConsolePanel grid;
+    - port chips with a `used/n` badge, or a select on a phone or for more than 8 ports;
+    - a search box and pager above 16 / 64 sockets;
+    - a split badge, and taken sockets show their holder;
+    - props: `modelValue`, `sockets` (the parent loads them once), `direction`, `fixedDevice`, `deviceIds`,
+      `ownerId`, `label`. A taken socket can still be picked; the write then asks to move it.
+    - Test ids: `socket-picker`, `-device`, `-port[-<id>]`, `-socket-<n>` (with `data-taken`), `-holder`,
+      `-shared`, `-search`, `-pager`, `-grid`.
+  - **i18n:** a `patching.*` block in en and sv.
+  - **Backend:** the `/graph/sockets` rows also carry `device_name`.
+  - **Tests:** `web/e2e/unit/patching.spec.ts` (7). The picker isn't mounted anywhere yet, so it was compiled
+    with `@vue/compiler-sfc` to check the template. Its Playwright coverage comes with section 6.
+  - **Unit specs:** run them with Node 24 (`PATH=~/.nvm/versions/node/v24.18.1/bin:$PATH`), e.g.
+    `./node_modules/.bin/playwright test --project=chromium e2e/unit/patching.spec.ts`. The default Node
+    fails on the ESM `require`.
+- **Next: section 6 (surfaces).** Largest section:
+  - inspector Patch section (direction toggle, two pickers, "For" select, `usePatch.patch` / `unpatch`);
+  - ChainDialog In/Out pickers, round-tripping `in_*` / `out_*`, and removing the lock helpers;
+  - video editor pickers;
+  - ConsolePanel: wrap `assignSocket` and friends in `withMove` with `?move=true`.
+
+  Update `console.spec.ts:632,677` and `workspace.spec.ts:2171`.
 - **Decisions (from the user, 2026-12-08):**
   - chain points stay the source of truth;
   - split source stays allowed;

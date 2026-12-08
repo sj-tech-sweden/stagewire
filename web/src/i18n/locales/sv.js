@@ -1274,6 +1274,18 @@ export default {
     readMore: "Läs mer",
     showLess: "Visa mindre",
   },
+  patching: {
+    device: "Enhet",
+    port: "Port",
+    thisSocket: "det här uttaget",
+    noInputs: "Enheten har inga ingångar att patcha.",
+    noOutputs: "Enheten har inga utgångar att patcha.",
+    searchSockets: "Uttagsnummer eller namn",
+    pickerHint: "Gråa uttag används redan (namnet säger av vad). Väljer du ett får du frågan om det ska flyttas hit.",
+    moveTitle: "Uttaget används",
+    moveQuestion: "{place} används av {holder}. Flytta hit?",
+    moveOk: "Flytta hit",
+  },
   auth: {
     login: {
       title: "Logga in",

@@ -281,6 +281,7 @@ async def test_a_plain_cable_takes_its_sockets_and_can_be_moved_or_unpatched(aut
         assert (edge["attributes"]["src_socket"], edge["attributes"]["dst_socket"]) == (4, 1)
         row = (await job.sockets(job.box))[("out-xlr3", 4)]
         assert [o["kind"] for o in row["occupants"]] == ["cable"]
+        assert (row["device_name"], row["sockets"], row["direction"]) == ("AR2412", 24, "out")
 
         # the same output to another amp input: the output already carries a cable
         _in_use(await job.patch({**cable, "dst": job.ref(2, box=amp)}), "AR2412 → Amp")

@@ -892,6 +892,7 @@ def socket_rows(occupancy: Occupancy, device: GraphDevice) -> list[dict]:
             rows.append(
                 {
                     "device_id": str(device.id),
+                    "device_name": device.name,
                     "port_id": port["id"],
                     "label": port.get("label") or port["id"],
                     "connector": port.get("connector"),

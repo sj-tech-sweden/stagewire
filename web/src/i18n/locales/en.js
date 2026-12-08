@@ -1274,6 +1274,18 @@ export default {
     readMore: "Read more",
     showLess: "Show less",
   },
+  patching: {
+    device: "Device",
+    port: "Port",
+    thisSocket: "this socket",
+    noInputs: "This device has no inputs to patch.",
+    noOutputs: "This device has no outputs to patch.",
+    searchSockets: "Socket number or name",
+    pickerHint: "Grey sockets are in use (the name says by what). Picking one asks whether to move it here.",
+    moveTitle: "Socket in use",
+    moveQuestion: "{place} is used by {holder}. Move it here?",
+    moveOk: "Move here",
+  },
   auth: {
     login: {
       title: "Sign in",
