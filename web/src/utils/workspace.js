@@ -1,5 +1,6 @@
 // Relative, not '@/': e2e/unit specs import this file in plain Node, where the alias is unknown.
 import { positiveDecimal } from './decimal';
+import { gearPresetForDevice } from './plotObjects';
 import { VIDEO_PORT_FIELDS } from './videoDeviceTemplates';
 
 export const DOMAINS = ['audio', 'lighting', 'video', 'power'];
@@ -319,9 +320,19 @@ export function devicesShownAsElements(edges) {
   );
 }
 
+// The size (cm) a device is drawn at when it has none of its own: a plot element is 60 x 60; other
+// gear takes the size of the "Add gear" preset it matches, else the plain DEVICE_BOX_CM. A size
+// stored on the device (width_cm / height_cm, from Stockwire's specs or set by hand) always wins:
+// callers only use this where that attribute is empty.
+export function defaultBoxCm(device) {
+  if (isPlotElement(device)) return { w: 60, h: 60 };
+  const gear = gearPresetForDevice(device);
+  return gear ? { w: gear.w, h: gear.h } : DEVICE_BOX_CM;
+}
+
 export function boxFor(device, zoom, scale = 1) {
   const attrs = device.attributes || {};
-  const fallback = isPlotElement(device) ? { w: 60, h: 60 } : DEVICE_BOX_CM;
+  const fallback = defaultBoxCm(device);
   const factor = isPlotElement(device) ? 1 : scale;
   return {
     w: Math.max(MIN_BOX_PX.w, (attrs.width_cm || fallback.w) * factor * zoom),
@@ -337,8 +348,8 @@ export function boxFor(device, zoom, scale = 1) {
 export function convertedElementPlacement(device, gear, centre) {
   const placed = device.canvas_x_cm != null && device.canvas_y_cm != null;
   const attrs = device.attributes || {};
-  // a device with no stored size is drawn in DEVICE_BOX_CM, so that is the size to keep
-  const fallback = placed ? DEVICE_BOX_CM : { w: gear.w || 60, h: gear.h || 60 };
+  // a device with no stored size is drawn at its default box (defaultBoxCm), so that is the size to keep
+  const fallback = placed ? defaultBoxCm(device) : { w: gear.w || 60, h: gear.h || 60 };
   return {
     position_x: placed ? device.canvas_x_cm : centre.x,
     position_y: placed ? device.canvas_y_cm : centre.y,

@@ -228,9 +228,11 @@ test('plot elements are drawn at their real size and rotate about their top-left
     attributes: { width_cm: 200, height_cm: 100 },
   };
   expect(boxFor(element, 0.5)).toEqual({ w: 100, h: 50 });
-  // gear is 60 x 30 cm unless sized, never smaller than a tappable minimum, and scales as a whole
-  expect(boxFor({ kind: 'mixer' }, 1)).toEqual({ w: 60, h: 30 });
-  expect(boxFor({ kind: 'mixer' }, 0.1)).toEqual({ w: 28, h: 16 });
+  // gear is 60 x 30 cm unless sized (or unless it matches an "Add gear" preset, which has its own
+  // default: a mixer is 90 x 45), never smaller than a tappable minimum, and scales as a whole
+  expect(boxFor({ kind: 'other' }, 1)).toEqual({ w: 60, h: 30 });
+  expect(boxFor({ kind: 'mixer' }, 1)).toEqual({ w: 90, h: 45 });
+  expect(boxFor({ kind: 'other' }, 0.1)).toEqual({ w: 28, h: 16 });
   expect(boxFor({ kind: 'mixer', attributes: { width_cm: 100, height_cm: 40 } }, 1, 0.5)).toEqual({ w: 50, h: 20 });
   const [x, y] = centerOf(element, 1);
   expect(Math.round(x)).toBe(50);

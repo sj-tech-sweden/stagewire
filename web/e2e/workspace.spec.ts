@@ -288,9 +288,10 @@ test('dragging from one device to another with the connect tool creates a connec
 
   await page.getByTestId('connect-tool').click();
   const { box, zoom } = await canvasGeometry(page);
-  // each device box is 96x40 px with its top-left at (cm * zoom)
-  const from = { x: box.x + 100 * zoom + 48, y: box.y + 100 * zoom + 20 };
-  const to = { x: box.x + 500 * zoom + 48, y: box.y + 100 * zoom + 20 };
+  // the top-left of each device box is at (cm * zoom). 15 px in is inside both boxes: the stagebox
+  // is the 60x30 cm default, and "Lead mic" now matches the 26x26 cm microphone preset.
+  const from = { x: box.x + 100 * zoom + 15, y: box.y + 100 * zoom + 15 };
+  const to = { x: box.x + 500 * zoom + 15, y: box.y + 100 * zoom + 15 };
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move((from.x + to.x) / 2, from.y, { steps: 5 });

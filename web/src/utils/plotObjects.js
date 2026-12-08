@@ -61,6 +61,60 @@ export const GEAR_ELEMENTS = [
 // of guessing one from the device name.
 export const gearIconId = (type) => GEAR_ELEMENTS.find((g) => g.type === type)?.iconId;
 
+// The "Add gear" preset a device that was created elsewhere (the device list, a Stockwire import, a
+// scan) should be drawn like, or null. Gear placed from the dropdown already carries its look;
+// this gives everything else the same icon, colour and default size so the plan reads alike.
+// The device's own type decides first (exact, so a stagebox is never guessed from its name); the
+// name and Stockwire product name are only read for the types the device type cannot tell apart
+// (a condenser mic and a hazer are both `other`). Most specific words come first. Null means "keep
+// the plain box", which is also what a device with no clue gets.
+const GEAR_BY_DEVICE_TYPE = {
+  analog_stagebox: 'stagebox',
+  stagebox: 'stagebox',
+  digital_stagebox: 'stagebox_digital',
+  split: 'split',
+  network: 'network_switch',
+  mixer: 'mixer',
+  camera: 'camera',
+  ptz_camera: 'camera',
+  projector: 'projector',
+  switcher: 'switcher',
+};
+const GEAR_BY_NAME = [
+  [/condenser|kondensator/i, 'mic_condenser'],
+  [/lavalier|\blav\b|headset/i, 'mic_lavalier'],
+  [/boundary|\bpzm\b/i, 'mic_boundary'],
+  [/\bsub(woofer)?\b/i, 'speaker_sub'],
+  [/column|line.?array/i, 'speaker_column'],
+  [/wedge|\bmonitor\b/i, 'monitor'],
+  [/\biem\b|in.?ear/i, 'iem_transmitter'],
+  [/wireless.?(rx|receiver)|\breceiver\b/i, 'wireless_receiver'],
+  [/\bdi\b|di.?box/i, 'di'],
+  [/amp.?rack|\bamp(lifier)?\b/i, 'amp_rack'],
+  [/distro|power.?dist/i, 'power_distro'],
+  [/hazer|fogger|smoke/i, 'hazer'],
+  [/moving.?(head|light)|\bspot\b|\bbeam\b|\bwash\b/i, 'movingLight'],
+  [/\bmic(rophone)?\b|mikrofon/i, 'microphone'],
+  [/\bspeaker\b|\bpa\b|högtalare/i, 'speaker_main'],
+];
+export function gearPresetForDevice(device) {
+  if (!device) return null;
+  // A look picked by hand in the inspector (``attributes.gear_type``) beats every guess.
+  const chosen = GEAR_ELEMENTS.find((g) => g.type === device.attributes?.gear_type);
+  if (chosen) return chosen;
+  const byType = GEAR_BY_DEVICE_TYPE[String(device.device_type || device.kind || '').toLowerCase()];
+  // Names are only read on audio gear and lighting: "Confidence monitor" on a video device is not
+  // a stage wedge, and a video rack named "sub" is not a subwoofer.
+  const nameFits = !device.domain || device.domain === 'audio' || device.domain === 'lighting';
+  const type =
+    byType ||
+    (nameFits &&
+      GEAR_BY_NAME.find(([re]) =>
+        re.test(`${device.name || ''} ${device.stockwire_product_name || ''}`),
+      )?.[1]);
+  return GEAR_ELEMENTS.find((g) => g.type === type) || null;
+}
+
 export const SPEAKER_TYPES = new Set(GEAR_ELEMENTS.filter((g) => g.speaker).map((g) => g.type));
 export const isSpeakerType = (type) => SPEAKER_TYPES.has(type);
 

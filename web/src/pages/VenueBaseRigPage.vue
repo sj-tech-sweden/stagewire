@@ -483,7 +483,7 @@
           :hand="handTool || spaceHeld"
           free-space
           :devices="graph.devices"
-          :edges="graph.edges"
+          :edges="canvasEdges"
           :device-hints="venueDeviceHints"
           :outlets="outlets"
           :selected-id="graph.selectedDeviceId"
@@ -987,7 +987,7 @@ import { notifySpecsFill } from '@/utils/stockwireSpecs';
 import { duplicateDevicePayload, isVirtual } from '@/utils/workspace';
 import { applyOutletEvent, frameFromVenue, stageCentre } from '@/utils/plotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '@/utils/plotObjects';
-import { buildCableRowsFromGraph } from '@/utils/graphLegacy';
+import { buildCableRowsFromGraph, isCableEdge } from '@/utils/graphLegacy';
 import { emptyCablePlan } from '@/utils/cables';
 import { buildLevelCanvas, buildPressureCanvas } from '@/utils/acoustics';
 import { useGraphStore } from '@/stores/graph';
@@ -1330,6 +1330,13 @@ const showCables = ref(false);
 // the area is finished and saved onto the venue's audience_polygon.
 const audienceDrawing = ref(false);
 const audienceDraft = ref([]);
+
+// Edges a routed cable stands for are not drawn as straight lines (the cables replace them and obey
+// Show cables); other edges keep theirs.
+const canvasEdges = computed(() => {
+  const nodesById = new Map(graph.devices.map((d) => [d.id, d]));
+  return graph.edges.filter((e) => !isCableEdge(e, nodesById));
+});
 
 // --- Cable raceways & routing ----------------------------------------------------------------
 // Cableways and routing settings live on the venue (cable_plan), the same shape a job uses. A job

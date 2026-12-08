@@ -128,6 +128,8 @@ export default {
     modePower: "Rigging & power",
     audienceSavedToVenue: "The audience area was saved on the venue",
     addGearElement: "Add gear",
+    gearLook: "Look on the plan",
+    gearLookAuto: "Automatic",
     convertSpeaker: "Convert to speaker",
     objectDi: "DI",
     objectMulticore: "Multicore",

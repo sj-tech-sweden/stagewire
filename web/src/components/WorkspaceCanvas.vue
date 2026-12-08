@@ -293,11 +293,11 @@ import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { stairTreads } from '@/utils/plotFrame';
 import { levelAt, pressureAt } from '@/utils/acoustics';
-import { objectColor } from '@/utils/plotObjects';
+import { gearPresetForDevice, objectColor } from '@/utils/plotObjects';
 import { resolveStagePlotItem } from '@/utils/stagePlotPresets';
 import { stagePlotIcon } from '@/utils/stagePlotIcons';
 import {
-  DEVICE_BOX_CM,
+  defaultBoxCm,
   SIGNAL_COLOR,
   boxFor,
   isSidewaysTurn,
@@ -379,7 +379,7 @@ const hostWidth = ref(800);
 const rectOf = (device) =>
   isPlotElement(device)
     ? deviceRectCm(device, 1, { w: 60, h: 60 })
-    : deviceRectCm(device, props.deviceScale, DEVICE_BOX_CM);
+    : deviceRectCm(device, props.deviceScale, defaultBoxCm(device));
 
 // Things can sit outside the venue (a tech closet at (-50, 60), gear beyond the far wall). The
 // board grows to enclose them: `pad` is the extra room (cm) on each side. The Konva stage is
@@ -498,7 +498,18 @@ const isStagePlotItem = (device) => isPlotElement(device) || !!device.attributes
 const itemViews = computed(() => {
   const views = new Map();
   for (const device of props.devices) {
-    if (!isStagePlotItem(device)) continue;
+    if (!isStagePlotItem(device)) {
+      // Gear created elsewhere is drawn like the "Add gear" preset it matches (icon and colour).
+      const gear = gearPresetForDevice(device);
+      if (gear?.iconId) {
+        views.set(device.id, {
+          icon: stagePlotIcon(gear.iconId),
+          color: device.attributes?.color || gear.color,
+          explicit: true, // the preset layout: icon over the label, as on placed gear
+        });
+      }
+      continue;
+    }
     views.set(
       device.id,
       resolveStagePlotItem(
@@ -515,7 +526,11 @@ const fillFor = (device) => {
   const item = itemOf(device);
   // itemOf already received the full legacy colour fallback, so stageplot items (legacy or preset)
   // render with exactly the colour they had before, or their explicit override.
-  return item ? item.color : objectColor(device) || DOMAIN_FILL[device.domain] || DOMAIN_FILL.other;
+  if (item) return item.color;
+  // gear with no icon of its own (a mixer, a camera ...) still takes its preset's colour
+  const gear = gearPresetForDevice(device);
+  if (gear) return device.attributes?.color || gear.color;
+  return objectColor(device) || DOMAIN_FILL[device.domain] || DOMAIN_FILL.other;
 };
 const strokeFor = (device) => (needsBookingRequest(device) ? '#FFC107' : 'rgba(255,255,255,0.25)');
 
@@ -701,7 +716,14 @@ const cableLines = computed(() =>
       id: c.key,
       config: {
         points: toPx(c.points),
-        stroke: c.key === props.activeCableKey ? '#ffb300' : '#b0bec5',
+        // device-to-device runs take their signal's colour (dSnake green, DMX yellow, power red) so they
+        // read apart from the grey patch cables.
+        stroke:
+          c.key === props.activeCableKey
+            ? '#ffb300'
+            : c.kind === 'dsnake' || c.kind === 'run'
+              ? SIGNAL_COLOR[c.signal] || SIGNAL_COLOR.data
+              : '#b0bec5',
         strokeWidth: c.key === props.activeCableKey ? 3 : 2,
         dash: c.mode === 'direct' ? [8, 6] : undefined,
         lineCap: 'round',

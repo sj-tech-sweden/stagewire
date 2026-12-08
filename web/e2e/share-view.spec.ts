@@ -451,8 +451,10 @@ test('the crew map reuses the workspace canvas and opens a read-only inspector o
   // surface (the standalone page can overflow horizontally, so viewport maths would miss).
   const zoom = Number(await canvas.getAttribute('data-zoom'));
   const [panX, panY] = (await canvas.getAttribute('data-pan'))!.split(',').map(Number);
-  const rx = panX + 500 * zoom + 30 * zoom;
-  const ry = panY + 300 * zoom + 15 * zoom;
+  // 10 cm in from the corner: inside the microphone's 26 x 26 cm preset box, which a device with no
+  // size of its own is now drawn at (it used to be the plain 60 x 30 box).
+  const rx = panX + 500 * zoom + 10 * zoom;
+  const ry = panY + 300 * zoom + 10 * zoom;
   await canvas.click({ position: { x: rx, y: ry } });
 
   const detail = page.getByTestId('share-map-detail');

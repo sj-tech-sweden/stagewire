@@ -1,4 +1,5 @@
 import { buildCableRows } from './cables';
+import { defaultBoxCm } from './workspace';
 
 // The plot and the cable list were written against the legacy shapes (channel lists with
 // patch points, video lists, plot elements). This rebuilds those shapes from the graph, using
@@ -85,6 +86,59 @@ export function elementsFromGraph(devices, edges) {
     .filter((d) => d.kind === 'plot_element')
     .sort(byCreated)
     .map((node) => elementFromNode(node, links.get(node.id) || {}, nodes));
+}
+
+// Where an edge that ends on a channel lands on the stage plot. A channel is virtual (no position),
+// so the line goes to the mixer that owns the strip, except that a source feeding a soft-patched
+// channel (a mic drawn to the strip) lands on the stagebox/card the strip is soft patched to
+// (``dsp_source``), since that is where its cable physically plugs in. The soft-patched device's
+// own hop into the strip still goes to the mixer: that is the stagebox-to-console link.
+export function channelEndpoint(channel, otherEndId, mixerId, deviceIds) {
+  const soft = channel?.attributes?.dsp_source?.device_id;
+  if (soft && soft !== otherEndId && deviceIds.has(soft)) return soft;
+  return mixerId;
+}
+
+// A dSnake link: a device-to-device edge between two dSnake-family ports (a stagebox uplink to the
+// console or to another box's expander). The test follows the server's (api/app/domains/sync/
+// service.py, "dsnake" in either port id) and also accepts slink and a port whose connector or
+// label says dSnake, the family api/app/domains/audio/dsnake.py FAMILY_CONNECTORS lists.
+export function isDsnakeEdge(edge, nodesById) {
+  if (!edge || edge.signal === 'link' || edge.attributes?.chain || edge.attributes?.channel_source) {
+    return false;
+  }
+  const named = (device, portId) => {
+    if (/dsnake|slink/i.test(portId || '')) return true;
+    const port = (device?.ports || []).find((p) => p.id === portId);
+    return /dsnake|slink/i.test(`${port?.connector || ''} ${port?.label || ''}`);
+  };
+  return (
+    named(nodesById.get(edge.src_device_id), edge.src_port) ||
+    named(nodesById.get(edge.dst_device_id), edge.dst_port)
+  );
+}
+
+// Gear that has a place on the plan: not a virtual node (channel, list, universe ...) and not a plot
+// element. A cable can only run between two of these.
+const isGear = (node) => !!node && !VIRTUAL.has(node.kind) && node.kind !== 'plot_element';
+
+// A plain device-to-device run: any other edge between two pieces of gear (a DMX or power run, a
+// video or data cable, a connection drawn by hand). The chain hops and channel sources have their
+// own cables, and link edges are plot-element bookkeeping, so none of those count.
+export function isDeviceRunEdge(edge, nodesById) {
+  if (!edge || edge.signal === 'link' || edge.attributes?.chain || edge.attributes?.channel_source) {
+    return false;
+  }
+  return isGear(nodesById.get(edge.src_device_id)) && isGear(nodesById.get(edge.dst_device_id));
+}
+
+// An edge a routed cable stands for. Its straight line is never drawn: the cable replaces it, and is
+// hidden with Show cables off. Edges to a virtual node have no place on the plan and no cable.
+export function isCableEdge(edge, nodesById) {
+  return (
+    !!(edge.attributes?.chain || edge.attributes?.channel_source) ||
+    isDeviceRunEdge(edge, nodesById)
+  );
 }
 
 export function legacyViewFromGraph(devices, edges) {
@@ -221,9 +275,44 @@ export function legacyViewFromGraph(devices, edges) {
       position_x: node.canvas_x_cm,
       position_y: node.canvas_y_cm,
       rotation: node.canvas_rotation || 0,
-      width_cm: node.attributes?.width_cm ?? 60,
-      height_cm: node.attributes?.height_cm ?? 30,
+      // the size the canvas draws it at (its own, else its gear preset's), or a cable would end at
+      // the centre of a different box than the one on screen
+      width_cm: node.attributes?.width_cm || defaultBoxCm(node).w,
+      height_cm: node.attributes?.height_cm || defaultBoxCm(node).h,
       linked_device_id: legacyId(node),
+    });
+  }
+
+  // Device-to-device runs (dSnake, DMX, power, video, hand-drawn) are cables of their own. The key
+  // carries the edge id, so a saved route or a hidden flag stays with the link.
+  const dsnakeLinks = edges
+    .filter((e) => isDeviceRunEdge(e, nodes))
+    .map((e) => ({
+      id: e.id,
+      kind: isDsnakeEdge(e, nodes) ? 'dsnake' : 'run',
+      signal: isDsnakeEdge(e, nodes) ? 'audio' : e.signal,
+      fromDeviceId: legacyId(nodes.get(e.src_device_id)),
+      toDeviceId: legacyId(nodes.get(e.dst_device_id)),
+      label: `${nodes.get(e.src_device_id)?.name || '?'} → ${nodes.get(e.dst_device_id)?.name || '?'}`,
+    }));
+
+  // A gear device feeding a channel (a mic on the plan, a wireless receiver) is a cable of its own:
+  // its edge runs from the source to the chain's first hop and has no chain attributes. It is
+  // skipped in deriveCables when a plot element is linked to the channel, which already draws it.
+  const channelNode = (graphId) => nodes.get(graphId);
+  for (const e of edges) {
+    if (e.signal === 'link' || !e.attributes?.channel_source) continue;
+    const channel = channelNode(e.attributes.channel_id);
+    if (!channel) continue;
+    const label = `Ch ${channel.attributes?.channel_number ?? ''}${channel.name ? ` ${channel.name}` : ''}`.trim();
+    dsnakeLinks.push({
+      id: e.id,
+      kind: 'source',
+      signal: 'audio',
+      channelId: legacyId(channel),
+      fromDeviceId: legacyId(nodes.get(e.src_device_id)),
+      toDeviceId: legacyId(nodes.get(e.dst_device_id)),
+      label,
     });
   }
 
@@ -231,7 +320,7 @@ export function legacyViewFromGraph(devices, edges) {
     .filter((d) => d.kind !== 'plot_element' && d.kind !== 'channel_list')
     .map((d) => ({ id: legacyId(d), name: d.name }));
 
-  return { lists, videoLists, elements, devices: plain };
+  return { lists, videoLists, elements, devices: plain, dsnakeLinks };
 }
 
 const NODE_ATTRIBUTES = [

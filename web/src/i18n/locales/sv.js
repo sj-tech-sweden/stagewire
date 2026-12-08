@@ -128,6 +128,8 @@ export default {
     modePower: "Rigg & ström",
     audienceSavedToVenue: "Publikytan sparades på lokalen",
     addGearElement: "Lägg till utrustning",
+    gearLook: "Utseende på planen",
+    gearLookAuto: "Automatiskt",
     convertSpeaker: "Konvertera till högtalare",
     objectDi: "DI",
     objectMulticore: "Multikabel",
