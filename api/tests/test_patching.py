@@ -11,9 +11,14 @@ checked against the same occupancy:
   and ``move`` frees the occupant instead.
 """
 
+from uuid import UUID
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.core import db as db_mod
+from app.domains.graph import patching
+from app.domains.reports import registry
 from app.main import app
 
 BASE = "/api/v1"
@@ -363,6 +368,48 @@ async def test_patch_into_a_chain_inserts_the_hop_and_unpatch_frees_the_soft_pat
         attrs = (await job.node(ch["id"]))["attributes"]
         assert [p["device_id"] for p in attrs["points"]] == [job.box["id"]]
         assert attrs["dsp_source"] == job.ref(5)
+
+
+@pytest.mark.asyncio
+async def test_reports_print_the_same_hop_sockets_as_the_chain(auth_headers):
+    """Section 7: the PDF patch sheet and the console sheet read the hop sockets off the chain."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job = await _job(client, auth_headers)
+        ch, mic = await job.channel(1, "Vox")
+        owner = {"kind": "channel", "id": ch["id"]}
+        # mic -> AR2412 In 5, AR2412 Out 2 -> AB168 In 9 (the soft patch)
+        for body in (
+            {"src": {"device_id": mic["id"], "port_id": "out-xlr3"}, "dst": job.ref(5)},
+            {"src": job.ref(2, port="out-xlr3"), "dst": job.ref(9, box=job.box2)},
+        ):
+            res = await job.patch({**body, "owner": owner})
+            assert res.status_code == 200, res.text
+        job_id = UUID(job.api.rsplit("/", 1)[1])
+
+    async with db_mod.SessionLocal() as db:
+        sheets = (await registry._patch_sheet_context(db, job_id))["patchpoint_sheets"]
+        dsp = (await registry._console_dsp_context(db, job_id))["console_dsp"]
+
+    def row(name):
+        sheet = next(s for s in sheets if s["name"] == name)
+        return next(r for r in sheet["rows"] if r["direction"] == "In")
+
+    # signal order on each hop: where it comes in, then where it leaves
+    assert row("AR2412")["patch_label"] == "In 5 → Out 2"
+    assert row("AB168")["patch_label"] == "In 9"
+    path = next(r for r in dsp if r["source_label"] == "Vox")["signal_path"]
+    assert "AR2412 In 5 → Out 2" in path
+    assert "AB168 In 9" in path
+    assert path.index("AR2412") < path.index("AB168")
+
+
+def test_hop_label_keeps_old_labels_and_adds_the_exact_sockets():
+    assert patching.hop_label({}) == ""
+    assert patching.hop_label({"patch_label": "In 5 (kick)"}) == "In 5 (kick)"
+    assert patching.hop_label({"in_socket": 3}) == "In 3"
+    assert patching.hop_label({"in_socket": 3, "out_socket": 4}) == "In 3 → Out 4"
+    assert patching.hop_label({"patch_label": "In 3", "out_socket": 4}) == "In 3 → Out 4"
+    assert patching.hop_label({"patch_label": "Out 4", "out_socket": 4}) == "Out 4"
 
 
 @pytest.mark.asyncio

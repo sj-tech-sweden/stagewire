@@ -265,7 +265,7 @@ Update this after every section: tick the box, add a line to the handover notes,
 - [x] 4. Existing data (migration + `socket_conflict` in validate)
 - [x] 5. Shared socket picker (`patching.js`, `SocketPicker.vue`, `usePatch.js`)
 - [x] 6. Surfaces (inspector, chain editor, soft patch grid)
-- [ ] 7. Views read back the same sockets
+- [x] 7. Views read back the same sockets
 - [ ] 8. Signal order and labels audit (source → destination everywhere, In/Out on the right end)
 - [ ] Docs (`docs/patching.md`)
 - [ ] Tests (backend, unit, Playwright) green; lint/format/build clean
@@ -448,11 +448,40 @@ Update this after every section: tick the box, add a line to the handover notes,
 
     Patching + console e2e: 43 passed. Video / workspace / share view: 93 passed. Three video specs
     (multiview, video setup, video sync) failed once and passed on a rerun; they look flaky, not related.
-- **Next: section 7 (views read back the same sockets).**
-  - `channelFlowTree` without `chainStepsWithLock`, then remove the lock helpers and their unit test
-    (`e2e/unit/workspace.spec.ts`, around line 1580).
-  - Check `edgeRows` (drawer, both sockets), `graph_context.py` (PDF patch sheet), `console_context.py`
-    (stage patch, `_signal_path`), `crewSheets.js` and `patchSummary` all print the same hop and socket.
+- **Done: section 7 (views read back the same sockets).**
+  - **Signal flow (`workspace.js`):**
+    - `chainStepsWithLock`, `withLockedLast` and `lockedStepIndex` are gone. `channelFlowTree` uses two
+      private helpers: `softStepIndex` (which hop carries the soft patch badge) and `withSoftHop`.
+    - `withSoftHop` still adds the soft-patched hop *for display* when the chain has none on that
+      device. The server stamps the socket onto an existing hop but does not create a missing one, and
+      the regression test for that production case stays.
+    - Every hop prints its socket on both ends: the edge's `dst_socket` / `src_socket` (the source's out
+      too), else the step's own `in_*` / `out_*`. `flowTree` (buses, video) reads `in_socket` /
+      `out_socket` and the video `input_socket` / `source_socket`. An older free-text port is shown as
+      typed (`stepPortLabel`).
+  - **Already right, unchanged:** the patch drawer (`edgeRows` prints both sockets), crew sheets (read the
+    projected `dsp_source` / `direct_out` and the soft patch socket list) and `patchSummary` (device names
+    only).
+  - **Reports (backend):**
+    - `graph_context._chain_points` reads the node's own `points` (the source of truth) when it has
+      them; derived edge attributes don't carry `in_socket` / `out_socket`. Old nodes without points
+      still read the edges.
+    - `patching.hop_label(point)` prints a hop in signal order, `"In 7 → Out 2"`. The point's label stays
+      first when set; the exact sockets fill in what it doesn't say. Used by the PDF patch sheet
+      (`patch_label` column) and the console sheet's `_signal_path`. The stage patch already read
+      `dsp_source`.
+  - **Tests:**
+    - unit: the lock helper test is replaced by a socket read-back test (`channelFlowTree` with and
+      without edges, `flowTree` for audio, video and old text);
+    - pytest: `test_reports_print_the_same_hop_sockets_as_the_chain`, `test_hop_label_...`;
+    - Playwright: the chain editor test now reopens the flow and finds `XLR3 in 7`, `out 2` and `in 4`.
+
+    Backend 937 + 2 passed. Unit 266 passed. E2E: patching, console, workspace, share view, reports (133)
+    and shure receivers passed.
+- **Next: section 8 (signal order and labels audit).** Collect the findings in these notes before fixing
+  them. Already done along the way: the chain dialog's socket summary (section 6) and `hop_label`
+  (section 7) read in signal order. Then the docs (`docs/patching.md`), a last full run, and mark PR #265
+  ready.
 - **Decisions (from the user, 2026-12-08):**
   - chain points stay the source of truth;
   - split source stays allowed;

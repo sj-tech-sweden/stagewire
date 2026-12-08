@@ -655,14 +655,14 @@ export function patchSummary(node, edges, devices) {
   return [...upstream, node.name, ...chain, ...downstream].join(' → ');
 }
 
-// --- soft patch in the signal flow / chain editor -----------------------------------------------
-// A channel's soft patch (`attributes.dsp_source` {device_id, port_id, socket}) is mirrored by the
-// server into its patch chain as the LAST hop: the device whose socket feeds the DSP strip. The
-// source (microphone) is at the other end and any analog hops (snakes, splitters, patch panels) sit
-// between them. These helpers find that hop and describe it; the server enforces the order too.
+// --- soft patch in the signal flow ---------------------------------------------------------------
+// A channel's soft patch (`attributes.dsp_source` {device_id, port_id, socket}) is a projection of
+// its chain (#263): the server stamps the socket onto the strip-side hop as `in_port` / `in_socket`
+// and keeps that hop last (`console.stamp_soft_hop` / `pin_soft_patch_last`). The source
+// (microphone) is at the other end, with any analog hops (snakes, splitters, patch panels) between.
 
-// Index of the soft-patched hop among chain `steps` (the last one for that device), or -1.
-export function lockedStepIndex(channel, steps) {
+// Index of the soft-patched hop among chain `steps` (the last one on that device), or -1.
+function softStepIndex(channel, steps) {
   const ref = channel?.attributes?.dsp_source;
   if (!ref?.device_id || !steps?.length) return -1;
   for (let i = steps.length - 1; i >= 0; i -= 1) {
@@ -671,15 +671,7 @@ export function lockedStepIndex(channel, steps) {
   return -1;
 }
 
-// `steps` with the soft-patched hop moved to the end (a copy; unchanged when there is none or it is
-// already last). Every step is kept, only the order changes.
-export function withLockedLast(channel, steps) {
-  const at = lockedStepIndex(channel, steps);
-  if (at < 0 || at === steps.length - 1) return [...(steps || [])];
-  return [...steps.slice(0, at), ...steps.slice(at + 1), steps[at]];
-}
-
-// What the locked hop shows: socket number, the port's connector and the label "In 5 (XLR3)".
+// What the soft-patched hop shows: socket number, the port's connector and the label "In 5 (XLR3)".
 export function softPatchInfo(channel, devices) {
   const ref = channel?.attributes?.dsp_source;
   if (!ref?.device_id) return null;
@@ -690,46 +682,47 @@ export function softPatchInfo(channel, devices) {
   return {
     device_id: ref.device_id,
     device_name: device?.name || '',
+    port_id: ref.port_id || '',
     socket,
     connector,
     label: `In ${socket}${connector ? ` (${connector})` : ''}`,
   };
 }
 
-// The chain a channel's chain dialog starts from: its steps with the soft-patched hop last and
-// flagged `locked`. When the chain lost that hop (it was edited elsewhere) it is put back, so saving
-// never drops the strip-side hop (the server would then clear the soft patch).
-export function chainStepsWithLock(channel, steps, devices) {
+// `steps` plus the soft-patched hop when the chain has none for that device (a stale graph read
+// mid-repatch, or a job saved before the server kept the hop). The flow then never jumps from the
+// source straight to the strip past the stagebox the channel is patched to. Display only: the chain
+// editor edits the real points and the server owns the hop.
+function withSoftHop(channel, steps, devices) {
   const info = softPatchInfo(channel, devices);
-  if (!info) return steps.map((s) => ({ ...s }));
-  const ordered = withLockedLast(channel, steps);
-  const at = lockedStepIndex(channel, ordered);
-  if (at >= 0) return ordered.map((s, i) => ({ ...s, locked: i === at }));
+  if (!info || softStepIndex(channel, steps) >= 0) return steps;
   return [
-    ...ordered.map((s) => ({ ...s })),
+    ...steps,
     {
       device_id: info.device_id,
       connector: info.connector.toLowerCase(),
       patch_label: `In ${info.socket}`,
-      in_port: '',
+      in_port: info.port_id,
+      in_socket: info.socket,
       out_port: '',
       notes: '',
       parent_index: null,
-      locked: true,
     },
   ];
 }
 
 // The channel's selected source and explicit patch points define its input route. Other cables
 // connected to the channel remain separate branches; a physical device does not imply port routing.
+// A step's own port as the flow prints it: a known port id gets its label ("XLR in 3"), anything
+// else (free text from an older chain) is shown as typed.
+function stepPortLabel(device, portId, socket) {
+  if (!portId) return '';
+  if ((device?.ports || []).some((p) => p.id === portId)) return portLabelOf(device, portId, socket || null);
+  return socket ? `${portId} ${socket}` : portId;
+}
+
 export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []) {
-  // A soft-patched channel can lose the hop edge that represents its dsp_source (e.g. a stale graph
-  // after a repatch). The chain editor already re-adds that hop with chainStepsWithLock; do the same
-  // here so the flow never jumps from the source straight to the mixer strip and skips the stagebox
-  // the channel is actually patched to. It is a no-op when the hop is already present.
-  if (channel?.attributes?.dsp_source?.device_id) {
-    steps = chainStepsWithLock(channel, steps, devices);
-  }
+  steps = withSoftHop(channel, steps, devices);
   const byId = new Map(devices.map((d) => [d.id, d]));
   const sourceId = channel.attributes?.source_device_id;
   const ownerMixer = mixerForChannel(channel, devices);
@@ -809,7 +802,7 @@ export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []
       ? []
       : incomingEdges.map((edge) => ({ edge, device: byId.get(edge.src_device_id) }));
   const soft = softPatchInfo(channel, devices);
-  const softIndex = lockedStepIndex(channel, steps);
+  const softIndex = softStepIndex(channel, steps);
   // The end of the flow is the mixer strip: "Console · Ch 5 Vox", with the last cable's connector
   // and (for a soft-patched strip) its "In 5" label on the cable into the channel.
   const stripName = sourceLabel || channel.name;
@@ -849,14 +842,16 @@ export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []
         device_id: step.device_id || null,
         label: device?.name || '?',
         kind: 'device',
+        // both ends of every hop name the exact socket (#263): the edge's socket, else the step's
+        // own chosen port and socket (a hop whose edge the graph has not caught up with yet)
         in_port:
           incoming?.dst_device_id === device?.id
             ? portLabelOf(device, incoming.dst_port, incoming.attributes?.dst_socket || null)
-            : step.in_port || '',
+            : stepPortLabel(device, step.in_port, step.in_socket),
         out_port:
           outgoing?.src_device_id === device?.id
-            ? portLabelOf(device, outgoing.src_port)
-            : step.out_port || '',
+            ? portLabelOf(device, outgoing.src_port, outgoing.attributes?.src_socket || null)
+            : stepPortLabel(device, step.out_port, step.out_socket),
         connector: step.connector || '',
         patch_label: step.patch_label || '',
         // the soft-patched hop shows the real input socket it is plugged into: "XLR3 in 5"
@@ -893,9 +888,9 @@ export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []
   // steps (the directFeeds branch) -- previously the wrapper only lived inside the `if` branch.
   let sourceOutPort = '';
   if (wirelessEdge && sourceDevice && wirelessEdge.src_device_id === sourceDevice.id) {
-    sourceOutPort = portLabelOf(sourceDevice, wirelessEdge.src_port);
+    sourceOutPort = portLabelOf(sourceDevice, wirelessEdge.src_port, wirelessEdge.attributes?.src_socket || null);
   } else if (sourceEdge && sourceDevice && sourceEdge.src_device_id === sourceDevice.id) {
-    sourceOutPort = portLabelOf(sourceDevice, sourceEdge.src_port);
+    sourceOutPort = portLabelOf(sourceDevice, sourceEdge.src_port, sourceEdge.attributes?.src_socket || null);
   }
   const firstHopId = wirelessEdge ? wirelessEdge.dst_device_id : steps[0]?.device_id;
   const decorate = (r) => {
@@ -1935,18 +1930,23 @@ export function fillFormFromSpecs(form, product, specs) {
 // from `parent_index`; without one it follows the previous step, except in a video output where
 // a step without a parent starts its own branch (`separateRoots`).
 export function flowTree(sourceLabel, steps, devices, { separateRoots = false } = {}) {
-  const nodes = steps.map((step, i) => ({
-    id: `step-${i}`,
-    // the device node behind the box, so the flow can open it for editing
-    device_id: step.device_id || null,
-    label: devices.find((d) => d.id === step.device_id)?.name || '?',
-    kind: 'device',
-    in_port: step.in_port || step.input_port || '',
-    out_port: step.out_port || step.source_port || '',
-    connector: step.connector || '',
-    patch_label: step.patch_label || '',
-    children: [],
-  }));
+  const nodes = steps.map((step, i) => {
+    const device = devices.find((d) => d.id === step.device_id);
+    return {
+      id: `step-${i}`,
+      // the device node behind the box, so the flow can open it for editing
+      device_id: step.device_id || null,
+      label: device?.name || '?',
+      kind: 'device',
+      // the exact sockets chosen on the step (#263); audio steps name them in_/out_, video steps
+      // input_/source_
+      in_port: stepPortLabel(device, step.in_port || step.input_port, step.in_socket ?? step.input_socket),
+      out_port: stepPortLabel(device, step.out_port || step.source_port, step.out_socket ?? step.source_socket),
+      connector: step.connector || '',
+      patch_label: step.patch_label || '',
+      children: [],
+    };
+  });
   const roots = [];
   steps.forEach((step, i) => {
     let parent = step.parent_index;

@@ -181,4 +181,11 @@ test('the chain editor picks exact sockets on every hop, and a save keeps them',
     [s.box2.id, 7, 2],
     [s.box.id, 4, null],
   ]);
+  // the signal flow reads the same sockets back on each hop (section 7)
+  await page.reload();
+  await page.getByTestId('show-flow').first().click();
+  const flow = page.getByTestId('chain-flow');
+  await expect(flow).toContainText(/XLR3 in 7/i);
+  await expect(flow).toContainText(/XLR3 out 2/i);
+  await expect(flow).toContainText(/XLR3 in 4/i);
 });

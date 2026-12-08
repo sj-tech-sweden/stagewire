@@ -1576,31 +1576,60 @@ const softDevices = [
   { id: 'desk', name: 'GLD', kind: 'mixer', device_type: 'mixer', sound_list_id: 'L', ports: [] },
 ];
 
-test('the soft-patched hop is found, kept last, and described', async () => {
-  const { lockedStepIndex, withLockedLast, softPatchInfo, chainStepsWithLock } = await import('../../src/utils/workspace');
-  const steps = [{ device_id: 'box' }, { device_id: 'snake' }];
-  expect(lockedStepIndex(softChannel, steps)).toBe(0);
-  expect(lockedStepIndex({ attributes: {} }, steps)).toBe(-1);
-  expect(withLockedLast(softChannel, steps).map((s: { device_id: string }) => s.device_id)).toEqual(['snake', 'box']);
-  // no soft patch / already last: order untouched
-  expect(withLockedLast({ attributes: {} }, steps)).toEqual(steps);
-  expect(withLockedLast(softChannel, [{ device_id: 'snake' }, { device_id: 'box' }]).map((s: { device_id: string }) => s.device_id)).toEqual(['snake', 'box']);
-  expect(softPatchInfo(softChannel, softDevices)).toMatchObject({ socket: 5, connector: 'XLR3', label: 'In 5 (XLR3)', device_name: 'AR2412' });
+test('the soft patch is described for the flow', async () => {
+  const { softPatchInfo } = await import('../../src/utils/workspace');
+  expect(softPatchInfo(softChannel, softDevices)).toMatchObject({ socket: 5, connector: 'XLR3', label: 'In 5 (XLR3)', device_name: 'AR2412', port_id: 'in-xlr3' });
   expect(softPatchInfo({ attributes: {} }, softDevices)).toBeNull();
-  // the chain editor starts from: snake first, the locked stagebox last
-  const form = chainStepsWithLock(softChannel, steps, softDevices);
-  expect(form.map((s: { device_id: string; locked: boolean }) => [s.device_id, s.locked])).toEqual([['snake', false], ['box', true]]);
-  // a chain that lost the hop gets it back (locked, labelled), so saving never drops it
-  const restored = chainStepsWithLock(softChannel, [{ device_id: 'snake' }], softDevices);
-  expect(restored.at(-1)).toMatchObject({ device_id: 'box', locked: true, patch_label: 'In 5', connector: 'xlr3' });
-  // a channel without a soft patch is untouched
-  expect(chainStepsWithLock({ attributes: {} }, steps, softDevices)).toEqual(steps);
+});
+
+test('every hop in the signal flow names its exact sockets on both ends (#263)', async () => {
+  const { channelFlowTree, flowTree } = await import('../../src/utils/workspace');
+  const devices = [
+    ...softDevices.filter((d) => d.id !== 'snake'),
+    { id: 'snake', name: 'Snake', kind: 'analog_snake', ports: [
+      { id: 'in-xlr3', direction: 'in', connector: 'xlr3', channels: 16 },
+      { id: 'out-xlr3', direction: 'out', connector: 'xlr3', channels: 16 },
+    ] },
+    { id: 'mic', name: 'SM58', kind: 'mic', ports: [{ id: 'out-xlr3', direction: 'out', connector: 'xlr3' }] },
+  ];
+  const channel = { ...softChannel, attributes: { ...softChannel.attributes, source_device_id: 'mic' } };
+  const edges = [
+    { id: 'e-src', signal: 'audio', src_device_id: 'mic', dst_device_id: 'snake', src_port: 'out-xlr3', dst_port: 'in-xlr3',
+      attributes: { channel_source: true, channel_id: 'ch1', dst_socket: 7 } },
+    { id: 'e0', signal: 'audio', src_device_id: 'snake', dst_device_id: 'box', src_port: 'out-xlr3', dst_port: 'in-xlr3',
+      attributes: { chain: 'ch1', position: 0, src_socket: 2, dst_socket: 5 } },
+    { id: 'e1', signal: 'audio', src_device_id: 'box', dst_device_id: 'ch1', src_port: 'out', dst_port: 'in',
+      attributes: { chain: 'ch1', position: 1 } },
+  ];
+  const steps = [
+    { device_id: 'snake', in_port: 'in-xlr3', in_socket: 7, out_port: 'out-xlr3', out_socket: 2 },
+    { device_id: 'box', in_port: 'in-xlr3', in_socket: 5, patch_label: 'In 5' },
+  ];
+  const [root] = channelFlowTree(channel, edges, devices, 'Vox', steps);
+  expect(root.label).toBe('SM58');
+  const snake = root.children[0];
+  expect([snake.label, snake.in_port, snake.out_port]).toEqual(['Snake', 'XLR3 in 7', 'XLR3 out 2']);
+  expect([snake.children[0].label, snake.children[0].in_port]).toEqual(['AR2412', 'XLR3 in 5']);
+  // without edges yet (a save the graph has not caught up with), the step's own sockets are shown
+  const [early] = channelFlowTree(channel, [], devices, 'Vox', steps);
+  const earlySnake = early.children[0];
+  expect([earlySnake.in_port, earlySnake.out_port]).toEqual(['XLR3 in 7', 'XLR3 out 2']);
+  // the plain flow (buses, video) reads them too; an older free-text port is printed as typed
+  const [plain] = flowTree('Mix 1', [
+    { device_id: 'snake', out_port: 'out-xlr3', out_socket: 4 },
+    { device_id: 'box', in_port: 'XLR 9 (old text)' },
+  ], devices);
+  expect(plain.children[0].out_port).toBe('XLR3 out 4');
+  expect(plain.children[0].children[0].in_port).toBe('XLR 9 (old text)');
+  // video steps use source_/input_ names
+  const [video] = flowTree('', [{ device_id: 'snake', source_port: 'out-xlr3', source_socket: 3, input_port: 'in-xlr3', input_socket: 1 }], devices);
+  expect([video.in_port, video.out_port]).toEqual(['XLR3 in 1', 'XLR3 out 3']);
 });
 
 test('the signal flow keeps the soft-patched stagebox even when the chain hop edge is missing', async () => {
   const { channelFlowTree } = await import('../../src/utils/workspace');
   // Production case: dsp_source says the channel is patched to the AR2412, but the chain graph has
-  // no hop for it (stale/missing edge). The editor re-adds the hop; the flow must do the same instead
+  // no hop for it (stale/missing edge). The flow adds the hop for display instead
   // of showing the source wired straight into the mixer strip.
   const sourceEdge = { id: 'e0', signal: 'audio', src_device_id: 'pro-d2', dst_device_id: 'ch1', src_port: 'out', dst_port: 'in',
     attributes: { channel_source: true, channel_id: 'ch1' } };

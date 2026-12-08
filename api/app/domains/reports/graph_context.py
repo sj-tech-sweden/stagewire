@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.audio.wwb import wireless_frequency_summary
 from app.domains.graph import plot_native
 from app.domains.graph.models import ConnectionEdge, GraphDevice
+from app.domains.graph.patching import hop_label
 from app.domains.graph.readers import channel_view
 
 
@@ -91,8 +92,24 @@ def channel_rows(devices: list[Any], edges: list[Any]) -> list[dict]:
     return rows
 
 
-def _chain_points(node: Any, edges: list[Any]) -> list[dict]:
-    """Patch points of one chain (an input channel or an output bus), in order."""
+def _chain_points(node: Any, edges: list[Any], by_id: dict[str, Any] | None = None) -> list[dict]:
+    """Patch points of one chain (an input channel or an output bus), in order.
+
+    The node's own ``points`` are the source of truth (#263) and carry the exact hop sockets
+    (``in_socket`` / ``out_socket``), which the derived edges' attributes do not. Points on a
+    device that is not in the job are skipped, as the edges never drew them. A node without
+    ``points`` (older data) falls back to reading its chain edges.
+    """
+    stored = (node.attributes or {}).get("points")
+    if isinstance(stored, list) and by_id is not None:
+        return sorted(
+            (
+                {**p, "device_id": str(p.get("device_id"))}
+                for p in stored
+                if str(p.get("device_id")) in by_id
+            ),
+            key=lambda p: p.get("position") or 0,
+        )
     points = []
     for edge in edges:
         attrs = edge.attributes or {}
@@ -148,7 +165,7 @@ def patch_sheets(devices: list[Any], edges: list[Any]) -> list[dict]:
             key=lambda d: channel_view(d).channel_number,
         ):
             channel = channel_view(node)
-            points = _chain_points(node, edges)
+            points = _chain_points(node, edges, by_id)
             for point in points:
                 add_row(
                     point,
@@ -172,7 +189,7 @@ def patch_sheets(devices: list[Any], edges: list[Any]) -> list[dict]:
                             for v in (names.get(point["device_id"], ""), console_patch(points))
                             if v
                         ),
-                        "patch_label": point.get("patch_label") or "",
+                        "patch_label": hop_label(point),
                         "connector": point.get("connector") or "",
                         "notes": " · ".join(
                             v for v in (channel.notes, point.get("notes") or "") if v
@@ -180,7 +197,7 @@ def patch_sheets(devices: list[Any], edges: list[Any]) -> list[dict]:
                     },
                 )
         for bus in sorted(_in_list(devices, "output", channel_list.id), key=lambda d: d.position):
-            points = _chain_points(bus, edges)
+            points = _chain_points(bus, edges, by_id)
             for point in points:
                 add_row(
                     point,
@@ -203,7 +220,7 @@ def patch_sheets(devices: list[Any], edges: list[Any]) -> list[dict]:
                             for v in (names.get(point["device_id"], ""), console_patch(points))
                             if v
                         ),
-                        "patch_label": point.get("patch_label") or "",
+                        "patch_label": hop_label(point),
                         "connector": point.get("connector") or "",
                         "notes": " · ".join(
                             v for v in (bus.notes or "", point.get("notes") or "") if v

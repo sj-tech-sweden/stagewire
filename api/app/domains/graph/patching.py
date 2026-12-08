@@ -934,6 +934,22 @@ async def publish(db: AsyncSession, job_id: uuid.UUID, changed: set[str]) -> Non
 # --- existing data (section 4) ----------------------------------------------------------------
 
 
+def hop_label(point: dict) -> str:
+    """How a report prints one hop's sockets, in signal order: ``"In 7 → Out 2"``.
+
+    The point's ``patch_label`` stays first when it is set (it already names the input, e.g. the
+    soft patch's ``"In 5"`` or a typed ``"In 5 (kick)"``); otherwise the exact ``in_socket`` is
+    used. The exact ``out_socket`` is added after it unless the label already says it. A hop with
+    neither a label nor sockets prints nothing, so older chains read exactly as before.
+    """
+    label = (point.get("patch_label") or "").strip()
+    parts = [label or (f"In {point['in_socket']}" if point.get("in_socket") else "")]
+    out = point.get("out_socket")
+    if out and f"Out {out}" not in label:
+        parts.append(f"Out {out}")
+    return " → ".join(p for p in parts if p)
+
+
 def sockets_from_soft_patch(kind: str, attrs: dict) -> dict | None:
     """The node's attributes with its soft patch copied onto its chain hops, or ``None``.
 
