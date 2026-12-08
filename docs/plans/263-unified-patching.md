@@ -182,6 +182,34 @@ Decisions (user):
 - **Small reader updates** where a socket label is printed: `graph_context.py`, `console_context.py`,
   `crewSheets.js`, `edgeRows`.
 
+### 8. Signal order and labels (audit, added 2026-12-08 at the user's request)
+Every place that lists hops, sockets or connections must read **in the direction the signal travels**, with the
+right word on each end. Look for inconsistencies and fix them (each fix gets a test):
+- **Order: source → destination, everywhere.**
+  - **Audio input chains:** mic/DI → stagebox → … → console strip.
+  - **Bus output chains:** console → branch devices → amp/speaker/recorder. Parallel branches are listed under
+    their parent, not mixed in by position.
+  - **Video:**
+    - input chains run source → switcher input;
+    - output chains run switcher/router → processors → display/projector.
+  - **Where to check:**
+    - the chain editors (`ChainDialog`, video editor step lists);
+    - the signal flow tree (`channelFlowTree`);
+    - the inspector connection list (inputs before outputs, or grouped by direction, never interleaved);
+    - the patch drawer `edgeRows`;
+    - the crew sheets / share view;
+    - PDF patch sheet, stage patch, console sheet `_signal_path`, and the cable list.
+- **Labels: each end says which way it faces.**
+  - A hop is written "`<from device> <out socket>` → `<to device> <in socket>`", for example
+    "AR2412 Out 5 → AB168 In 9". An *In* label is never on the sending side, and an *Out* label never on the
+    receiving one.
+  - Check the `patch_label` defaults ("In N" for an arrival, "Out N" for a departure), `portLabelOf`, the
+    picker's `socketText`, and the 409 / validate messages.
+- **Mixed-direction places:** in the inspector, "From this device" and "Into this device" use the device as
+  source and destination respectively, so the other device is shown on the correct side of the arrow.
+- **Report first, then fix:** list each inconsistency found in the handover notes before fixing it, so the user
+  can see what changed and why.
+
 ## Docs
 - **New `docs/patching.md`:** the model (points → edges + `dsp_source`), socket fields, the occupancy rules, the
   patch API and the 409/move contract, which surfaces call it, and how conflicts are reported.
@@ -238,6 +266,7 @@ Update this after every section: tick the box, add a line to the handover notes,
 - [x] 5. Shared socket picker (`patching.js`, `SocketPicker.vue`, `usePatch.js`)
 - [ ] 6. Surfaces (inspector, chain editor, soft patch grid)
 - [ ] 7. Views read back the same sockets
+- [ ] 8. Signal order and labels audit (source → destination everywhere, In/Out on the right end)
 - [ ] Docs (`docs/patching.md`)
 - [ ] Tests (backend, unit, Playwright) green; lint/format/build clean
 - [ ] PR marked ready for review
