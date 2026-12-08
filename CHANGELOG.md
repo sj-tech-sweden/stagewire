@@ -1,5 +1,51 @@
 # Changelog
 
+## [1.18.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.17.0...stagewire-v1.18.0) (2026-12-08)
+
+
+### Features
+
+* **display:** a mic plan card by song, with a scope and chosen custom fields (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199)) ([d4a8c08](https://github.com/sj-tech-sweden/stagewire/commit/d4a8c08890b893345ae1841102295eb6ec6cd5ca))
+* **display:** changeover card from the rundown (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199), phase 2b) ([ffb91c5](https://github.com/sj-tech-sweden/stagewire/commit/ffb91c5086f4bbc1d9da28256e473152f98ebc26))
+* **display:** channel mute on the screens, read from Mixing Station (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199), phase 2d) ([27228e5](https://github.com/sj-tech-sweden/stagewire/commit/27228e5b6b8020bc81ed98cc5f046ecf248ad7e2))
+* **display:** channel signal and the line-check matrix (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199), phase 2d) ([0d4035e](https://github.com/sj-tech-sweden/stagewire/commit/0d4035ef6ac4f31ddfbc11cad4da3ac0fb000229))
+* **display:** clock widget; Link reports its protocol number as its version (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199)) ([e6f6882](https://github.com/sj-tech-sweden/stagewire/commit/e6f6882664b4c897e0030c547592c4101101d145))
+* **display:** custom views with a live editor, the running order from Link, and a Link health fix (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199)) ([0e2875e](https://github.com/sj-tech-sweden/stagewire/commit/0e2875e3740d5ad590d8b1bfae71531eade493fb))
+* **display:** FreeShow output on the screens (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199), phase 2e) ([58393f1](https://github.com/sj-tech-sweden/stagewire/commit/58393f1489110d83fad038e99704d2687d99f39c))
+* **display:** FreeShow show name and slide on the screens, verified live (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199), phase 2e) ([a242306](https://github.com/sj-tech-sweden/stagewire/commit/a24230698d0f40c8c2b63d842038b91d5cdbe776))
+* **display:** live Ontime timer and Shure levels on display screens (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199), phase 2a) ([cfebc65](https://github.com/sj-tech-sweden/stagewire/commit/cfebc6592b67a4192648f7f2f7020312c12b7f59))
+* **display:** run of show, custom fields and Link health on the screens (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199), phase 2f) ([e7dcb3c](https://github.com/sj-tech-sweden/stagewire/commit/e7dcb3c09bd963c3ea9e5d1bccba444d768ea7c9))
+* **display:** screens phase 1–2, clock widget, Link version = protocol (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199)) ([093fa93](https://github.com/sj-tech-sweden/stagewire/commit/093fa934ddf191b21126d0687c58ca4d11fc54f5))
+* **display:** showday display screens, phase 1 (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199)) ([f5e70a7](https://github.com/sj-tech-sweden/stagewire/commit/f5e70a70e29d6da96562eff8e5374ac4f9acfe37))
+* **display:** showday display screens, phase 1 (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199)) ([6276765](https://github.com/sj-tech-sweden/stagewire/commit/627676524419526acd21ead19070b66bfb02e18a))
+* **shure:** Shure wireless integration — foundation (issue [#198](https://github.com/sj-tech-sweden/stagewire/issues/198)) ([#250](https://github.com/sj-tech-sweden/stagewire/issues/250)) ([9227e02](https://github.com/sj-tech-sweden/stagewire/commit/9227e02d1246ce4b68aa1c6946ef7817157944e1))
+* **shure:** transmitter battery bars for display screens (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199), phase 2c) ([5013dc1](https://github.com/sj-tech-sweden/stagewire/commit/5013dc100224c559b5bf631a81c8057bc36a5ad1))
+* **video:** FreeShow bridge — video I/O modelling + Link plugin (issue [#195](https://github.com/sj-tech-sweden/stagewire/issues/195)) ([#248](https://github.com/sj-tech-sweden/stagewire/issues/248)) ([7b90474](https://github.com/sj-tech-sweden/stagewire/commit/7b904749dbd7b0da3aaf0ed46ca9c71cab6abd97))
+* **web:** better instrument and gear icons, one outlet icon, upright labels, keep placement on convert ([#251](https://github.com/sj-tech-sweden/stagewire/issues/251)) ([eee3264](https://github.com/sj-tech-sweden/stagewire/commit/eee32640f0915e55fb8df5bb6f3864718bdd6f01))
+* **web:** link the job workspace to its Displays page ([09c2c2b](https://github.com/sj-tech-sweden/stagewire/commit/09c2c2be69b96d058bfa6badd8a4be4f1e8e2130))
+
+
+### Bug Fixes
+
+* **display:** clear the screen page's timers on unmount; document phase 2 (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199)) ([452c5fa](https://github.com/sj-tech-sweden/stagewire/commit/452c5fa6778587e168c214983114afbf4f75ed4a))
+* **display:** the mic plan card does not depend on the running order alone (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199)) ([0b94efd](https://github.com/sj-tech-sweden/stagewire/commit/0b94efdf61d4737d7f0fc6ed2b981b4ba0328eb6))
+* **display:** the view editor fills the screen (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199)) ([08a3079](https://github.com/sj-tech-sweden/stagewire/commit/08a307949ecc2daccc0402015118097a0cee7caa))
+* **link:** follow Ontime for any watched plan; protocol 19 (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199)) ([95a3793](https://github.com/sj-tech-sweden/stagewire/commit/95a3793f076dcd26e808783870d67dcc48228e7d))
+* **link:** hold channel signal through quiet gaps (issue [#199](https://github.com/sj-tech-sweden/stagewire/issues/199), phase 2d) ([9ef1748](https://github.com/sj-tech-sweden/stagewire/commit/9ef1748c6f0fed3a358f73f297b84492769ec8d7))
+* **web:** make the console Buses tab and other console views usable on phones ([#245](https://github.com/sj-tech-sweden/stagewire/issues/245)) ([6005d88](https://github.com/sj-tech-sweden/stagewire/commit/6005d88e2a00fdfe63fbb194357a8be3673873e7))
+* **web:** one releases/latest link for downloading Link ([097b8a7](https://github.com/sj-tech-sweden/stagewire/commit/097b8a74e13c58c85904c04e54f964372c9257cb))
+* **web:** one releases/latest link for downloading Link (fixes [#253](https://github.com/sj-tech-sweden/stagewire/issues/253)) ([6e62436](https://github.com/sj-tech-sweden/stagewire/commit/6e62436e95189298144e30592ef1b277fbb1a9fe))
+
+
+### Other
+
+* **deps:** update dependency vue-i18n to v11.4.26 ([#246](https://github.com/sj-tech-sweden/stagewire/issues/246)) ([307d430](https://github.com/sj-tech-sweden/stagewire/commit/307d4308495574045f3ea54465733930ff5dd5fa))
+* **deps:** update frontend dependencies ([8d5e9e7](https://github.com/sj-tech-sweden/stagewire/commit/8d5e9e7482d70fe4b3a4ab22778ae9b4474c4c0f))
+* **deps:** update frontend dependencies ([ed71a84](https://github.com/sj-tech-sweden/stagewire/commit/ed71a8470a7c3567c12a7dbe8b10ce68b91a0acf))
+* **sync:** drive websocket tests on the test loop instead of TestClient ([b1abc55](https://github.com/sj-tech-sweden/stagewire/commit/b1abc55c08385f76933d1b71e2dabcc904e51ba7))
+* **sync:** drive websocket tests on the test loop instead of TestClient ([b88d0ee](https://github.com/sj-tech-sweden/stagewire/commit/b88d0eedd0c779f81086244e79938d9951d5ea21))
+* **sync:** move the last TestClient websocket tests onto the test loop ([f8982af](https://github.com/sj-tech-sweden/stagewire/commit/f8982afbcb4a60108f581e3fd395c46c143884de))
+
 ## [1.17.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.16.0...stagewire-v1.17.0) (2026-12-06)
 
 
