@@ -1,0 +1,150 @@
+import { test, expect, APIRequestContext, Locator, Page } from '@playwright/test';
+import { ensureAdmin, login, API_BASE } from './helpers';
+
+// Patching from the device inspector (issue #263, section 6): one exact socket on each end, in
+// either direction, written into the channel's chain, so the soft patch grid shows the same socket;
+// a taken socket asks "move it here?" and moving works.
+
+test.beforeEach(async ({ request }) => {
+  await ensureAdmin(request);
+});
+
+async function authedHeaders(page: Page) {
+  const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  return { Authorization: `Bearer ${token}` };
+}
+
+async function call(request: APIRequestContext, headers: Record<string, string>, method: string, path: string, data?: object) {
+  const res = await request.fetch(`${API_BASE}/api/v1${path}`, { method, headers, data });
+  expect(res.status(), `${method} ${path}: ${await res.text()}`).toBeLessThan(300);
+  return res.json();
+}
+
+async function rowWithInputValue(table: Locator, value: string, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const rows = table.locator('tbody tr:has(input)');
+    const count = await rows.count();
+    for (let index = 0; index < count; index += 1) {
+      const row = rows.nth(index);
+      if ((await row.locator('input').first().inputValue().catch(() => null)) === value) return row;
+    }
+    if (Date.now() > deadline) throw new Error(`No workspace row has an input with value "${value}"`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+}
+
+const PORTS = [
+  { id: 'in-xlr3', direction: 'in', connector: 'xlr3', count: 8 },
+  { id: 'out-xlr3', direction: 'out', connector: 'xlr3', count: 8 },
+];
+const MIC = [{ id: 'out-xlr3', direction: 'out', connector: 'xlr3', count: 1 }];
+
+// A job with two wired stageboxes and channels each fed by their own mic.
+async function seed(page: Page, request: APIRequestContext) {
+  await login(page);
+  const h = await authedHeaders(page);
+  const job = await call(request, h, 'POST', '/jobs', { title: `E2E Patch ${Date.now()}` });
+  const api = `/jobs/${job.id}`;
+  const list = await call(request, h, 'POST', `${api}/channel-lists`, { name: 'FOH' });
+  const box = await call(request, h, 'POST', `${api}/devices`, { name: 'AR2412', device_type: 'analog_stagebox', ports: PORTS });
+  const box2 = await call(request, h, 'POST', `${api}/devices`, { name: 'AB168', device_type: 'analog_stagebox', ports: PORTS });
+  await call(request, h, 'POST', `${api}/graph/edges`, {
+    signal: 'audio', src_device_id: box.id, src_port: 'out-xlr3', dst_device_id: box2.id, dst_port: 'in-xlr3',
+  });
+  const channel = async (n: number, label: string) => {
+    const ch = await call(request, h, 'POST', `${api}/channel-lists/${list.id}/channels`, { channel_number: n, source_label: label });
+    const mic = await call(request, h, 'POST', `${api}/devices`, { name: `Mic ${label}`, device_type: 'mic', ports: MIC });
+    const graph = await call(request, h, 'GET', `${api}/graph`);
+    const node = graph.devices.find((d: { id: string }) => d.id === ch.id);
+    await call(request, h, 'PATCH', `${api}/graph/devices/${ch.id}`, {
+      attributes: { source_device_id: mic.id }, expected_revision: node.revision,
+    });
+    return { ch, mic };
+  };
+  const node = async (id: string) =>
+    (await call(request, h, 'GET', `${api}/graph`)).devices.find((d: { id: string }) => d.id === id);
+  return { h, api, job, list, box, box2, channel, node };
+}
+
+async function inspect(page: Page, jobId: string, name: string) {
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('mode-toggle').getByText(/^(all gear|all utrustning)$/i).click();
+  const row = await rowWithInputValue(page.getByTestId('workspace-table'), name);
+  await row.locator('td').nth(1).click();
+  await expect(page.getByTestId('inspector-patch-section')).toBeVisible();
+}
+
+// Patch a mic into socket `socket` of the inspected stagebox ("Into this device").
+async function patchMicInto(page: Page, micName: string, socket: number) {
+  const section = page.getByTestId('inspector-patch-section');
+  await section.getByTestId('patch-direction').getByText(/^(Into this device|In i den här enheten)$/).click();
+  await section.getByTestId('patch-other-side').getByTestId('socket-picker-device').click();
+  await page.locator('.q-menu .q-item', { hasText: micName }).click();
+  await section.getByTestId('patch-this-side').getByTestId(`socket-picker-socket-${socket}`).click();
+  // the mic is the channel's own source, so "For" is that channel without asking
+  await expect(section.getByTestId('patch-owner')).toHaveValue(new RegExp(micName.replace('Mic ', '')));
+  await section.getByTestId('patch-submit').click();
+}
+
+test('the inspector patches a mic into an exact stagebox input, and the soft patch follows', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const s = await seed(page, request);
+  const { ch } = await s.channel(1, 'Vox');
+  await inspect(page, s.job.id, 'AR2412');
+
+  await patchMicInto(page, 'Mic Vox', 3);
+  await expect.poll(async () => (await s.node(ch.id))?.attributes?.dsp_source).toEqual({
+    device_id: s.box.id, port_id: 'in-xlr3', socket: 3,
+  });
+  // the connection list reads in signal order with the socket on the receiving end
+  const incoming = page.getByTestId('inspector-connection').filter({ hasText: 'Mic Vox' });
+  await expect(incoming).toHaveAttribute('data-direction', 'in');
+  await expect(incoming).toContainText(/Mic Vox .*→ AR2412 .*3/);
+  // the picker now shows the socket as Ch 1's: not taken while patching for Ch 1 itself, taken for
+  // anything else (a plain cable)
+  const taken = page.getByTestId('patch-this-side').getByTestId('socket-picker-socket-3');
+  await expect(taken).toContainText('Ch 1 Vox');
+  await expect(taken).toHaveAttribute('data-taken', 'false');
+  await page.getByTestId('patch-owner').click();
+  await page.locator('.q-menu .q-item', { hasText: /plain cable|vanlig kabel/ }).click();
+  await expect(taken).toHaveAttribute('data-taken', 'true');
+});
+
+test('patching onto a taken socket asks to move it, and moving takes it over', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const s = await seed(page, request);
+  const kick = await s.channel(1, 'Kick');
+  const snare = await s.channel(2, 'Snare');
+  await call(request, s.h, 'PUT', `${s.api}/channels/${kick.ch.id}/soft-patch`, {
+    device_id: s.box.id, port_id: 'in-xlr3', socket: 4,
+  });
+  await inspect(page, s.job.id, 'AR2412');
+
+  // cancelling keeps Kick where it is
+  await patchMicInto(page, 'Mic Snare', 4);
+  await expect(page.getByText(/is used by Ch 1 Kick|används av Ch 1 Kick/)).toBeVisible();
+  await page.getByTestId('patch-move-cancel').click();
+  expect((await s.node(kick.ch.id)).attributes.dsp_source?.socket).toBe(4);
+
+  await page.getByTestId('inspector-patch-section').getByTestId('patch-submit').click();
+  await page.getByTestId('patch-move-ok').click();
+  await expect.poll(async () => (await s.node(snare.ch.id))?.attributes?.dsp_source?.socket).toBe(4);
+  expect((await s.node(kick.ch.id)).attributes.dsp_source).toBeFalsy();
+});
+
+test('the patch section works on a phone', async ({ page, request }) => {
+  const s = await seed(page, request);
+  const { ch } = await s.channel(1, 'Vox');
+  // the workspace table is cards on a phone: open the inspector wide, then narrow the screen
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await inspect(page, s.job.id, 'AR2412');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const section = page.getByTestId('inspector-patch-section');
+  await expect(section).toBeVisible(); // the resize re-renders the inspector
+  await patchMicInto(page, 'Mic Vox', 6);
+  await expect.poll(async () => (await s.node(ch.id))?.attributes?.dsp_source?.socket).toBe(6);
+  // nothing in the section is wider than the screen
+  const box = await section.boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390 + 1);
+});

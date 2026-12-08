@@ -115,3 +115,92 @@ export async function retryWithMove(run, confirm) {
 }
 
 export const isCancelled = (result) => !!result && result.cancelled === true;
+
+// --- the inspector's patch section ------------------------------------------------------------
+
+// The channels and buses a patch between these devices can belong to ("For"): those whose chain
+// already passes through one of them, or (a channel) whose own source is one of them (`bySource`).
+// Channels in number order, then buses by name. The patch is written into the chosen chain; with
+// none it is a plain cable.
+export function patchOwners(devices, deviceIds) {
+  const ids = new Set((deviceIds || []).filter(Boolean).map(String));
+  const fedBy = (d) =>
+    d.kind === 'channel' &&
+    [d.attributes?.source_device_id, d.attributes?.receiver_id].some((x) => x && ids.has(String(x)));
+  const touches = (d) => (d.attributes?.points || []).some((p) => ids.has(String(p.device_id))) || fedBy(d);
+  const channels = (devices || [])
+    .filter((d) => d.kind === 'channel' && touches(d))
+    .sort((a, b) => (a.attributes?.channel_number ?? 0) - (b.attributes?.channel_number ?? 0))
+    .map((d) => {
+      const n = d.attributes?.channel_number;
+      return {
+        kind: 'channel',
+        id: d.id,
+        label: `${n != null ? `Ch ${n} ` : ''}${d.name || ''}`.trim(),
+        bySource: fedBy(d),
+      };
+    });
+  const buses = (devices || [])
+    .filter((d) => d.kind === 'output' && touches(d))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+    .map((d) => ({ kind: 'output', id: d.id, label: d.name || '', bySource: false }));
+  return [...channels, ...buses];
+}
+
+// The owner "For" can pre-fill: the one channel fed by one of the devices (a mic belongs to one
+// channel, however many chains already pass the stagebox), else the only candidate; null when the
+// choice is the user's.
+export function obviousOwner(owners) {
+  const fed = (owners || []).filter((o) => o.bySource);
+  if (fed.length === 1) return fed[0];
+  return fed.length === 0 && owners?.length === 1 ? owners[0] : null;
+}
+
+// An edge the sync draws from a chain (it is redrawn from the chain, so removing it means freeing
+// the socket in the chain, not deleting the row).
+export const isDerivedEdge = (e) => !!(e?.attributes?.legacy_ref || e?.attributes?.chain);
+
+// The device's connections in the direction the signal travels (issue #263, section 8): what comes
+// *into* it first, then what goes *out* of it, each written "from → to" with the socket on each end
+// ("AR2412 XLR out 5 → AB168 XLR in 9"). `portLabel(device, portId, socket)` names a port.
+export function connectionRows(edges, device, devicesById, portLabel) {
+  const id = device?.id;
+  if (!id) return [];
+  const rows = [];
+  for (const e of edges || []) {
+    if (e.src_device_id !== id && e.dst_device_id !== id) continue;
+    const src = e.src_device_id === id ? device : devicesById.get(e.src_device_id);
+    const dst = e.dst_device_id === id ? device : devicesById.get(e.dst_device_id);
+    const srcSocket = e.attributes?.src_socket || null;
+    const dstSocket = e.attributes?.dst_socket || null;
+    const into = e.dst_device_id === id;
+    rows.push({
+      id: e.id,
+      signal: e.signal,
+      direction: into ? 'in' : 'out',
+      fromName: src?.name || e.src_device_id,
+      fromPort: portLabel(src, e.src_port, srcSocket),
+      toName: dst?.name || e.dst_device_id,
+      toPort: portLabel(dst, e.dst_port, dstSocket),
+      patchLabel: e.attributes?.patch_label || '',
+      connector: e.attributes?.connector || '',
+      derived: isDerivedEdge(e),
+      // this device's own end, which is what "remove" frees for a chain-drawn connection
+      mine: into
+        ? { device_id: id, port_id: e.dst_port, socket: dstSocket }
+        : { device_id: id, port_id: e.src_port, socket: srcSocket },
+    });
+  }
+  const order = { in: 0, out: 1 };
+  return rows
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => order[a.r.direction] - order[b.r.direction] || a.i - b.i)
+    .map(({ r }) => r);
+}
+
+// Port usage counted in sockets (used / count per port), for PortUsage when socket rows are known.
+export function socketUsage(device, sockets) {
+  return socketRows(sockets, device?.id, 'in')
+    .concat(socketRows(sockets, device?.id, 'out').filter((p) => p.direction === 'out'))
+    .map((p) => ({ id: p.port_id, direction: p.direction, connector: p.connector || p.label, capacity: p.count, used: p.used }));
+}

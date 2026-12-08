@@ -153,6 +153,7 @@ import {
   filterSockets,
   occupantsText,
   ownedBy,
+  refOf,
   sameSocket,
   socketDevices,
   socketRows,
@@ -223,7 +224,9 @@ function pickDevice(id) {
   pickedDevice.value = id;
   pickedPort.value = null;
   search.value = '';
-  emit('update:modelValue', null);
+  // a device with one single-socket port (a mic, a DI) has nothing left to choose: pick it
+  const only = ports.value.length === 1 && ports.value[0].count === 1 ? ports.value[0] : null;
+  emit('update:modelValue', only ? refOf(only.sockets[0]) : null);
 }
 function pickPort(id) {
   pickedPort.value = id;
@@ -236,7 +239,7 @@ function pickPort(id) {
 }
 // A taken socket can be picked too: the write then asks whether to move its holder here.
 function pickSocket(s) {
-  emit('update:modelValue', { device_id: s.device_id, port_id: s.port_id, socket: s.socket });
+  emit('update:modelValue', refOf(s));
 }
 </script>
 

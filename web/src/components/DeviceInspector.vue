@@ -503,6 +503,7 @@
 
       <PortUsage
         :device="device"
+        :sockets="canPatch ? jobSockets : null"
         class="q-mb-md"
       />
 
@@ -599,11 +600,105 @@
         </div>
       </div>
 
+      <!-- Patch (issue #263): one exact socket on each end, in either direction, written into the
+           chosen channel's or bus's chain (or a plain cable). A taken socket asks to move it here. -->
       <q-expansion-item
+        v-if="canPatch && !readonly"
         dense
         default-opened
+        icon="settings_input_component"
+        :label="t('patching.section')"
+        data-testid="inspector-patch-section"
+      >
+        <div class="q-gutter-sm q-pa-sm">
+          <q-btn-toggle
+            v-model="patchForm.way"
+            spread
+            no-caps
+            dense
+            toggle-color="primary"
+            :options="[
+              { label: t('patching.fromThis'), value: 'from' },
+              { label: t('patching.intoThis'), value: 'into' },
+            ]"
+            data-testid="patch-direction"
+          />
+          <!-- written in signal order: the sending end first, the receiving end second -->
+          <div class="text-caption text-grey-6">
+            {{ patchForm.way === 'from' ? t('patching.fromSocketOf', { name: device.name }) : t('patching.fromOther') }}
+          </div>
+          <SocketPicker
+            v-if="patchForm.way === 'from'"
+            v-model="patchForm.mine"
+            :sockets="jobSockets"
+            direction="out"
+            :fixed-device="device.id"
+            :owner-id="patchForm.owner?.id || null"
+            data-testid="patch-this-side"
+          />
+          <SocketPicker
+            v-else
+            v-model="patchForm.other"
+            :sockets="jobSockets"
+            direction="out"
+            :device-ids="otherSocketDevices"
+            :owner-id="patchForm.owner?.id || null"
+            data-testid="patch-other-side"
+          />
+          <q-icon
+            name="south"
+            size="sm"
+            class="block q-mx-auto text-grey-6"
+          />
+          <div class="text-caption text-grey-6">
+            {{ patchForm.way === 'into' ? t('patching.intoSocketOf', { name: device.name }) : t('patching.intoOther') }}
+          </div>
+          <SocketPicker
+            v-if="patchForm.way === 'into'"
+            v-model="patchForm.mine"
+            :sockets="jobSockets"
+            direction="in"
+            :fixed-device="device.id"
+            :owner-id="patchForm.owner?.id || null"
+            data-testid="patch-this-side"
+          />
+          <SocketPicker
+            v-else
+            v-model="patchForm.other"
+            :sockets="jobSockets"
+            direction="in"
+            :device-ids="otherSocketDevices"
+            :owner-id="patchForm.owner?.id || null"
+            data-testid="patch-other-side"
+          />
+          <q-select
+            v-model="patchForm.owner"
+            dense
+            outlined
+            :options="ownerOptions"
+            option-value="id"
+            option-label="label"
+            :label="t('patching.forOwner')"
+            :hint="t('patching.forOwnerHint')"
+            data-testid="patch-owner"
+          />
+          <q-btn
+            color="primary"
+            no-caps
+            :disable="!patchForm.mine || !patchForm.other"
+            :loading="patching"
+            :label="t('patching.patchAction')"
+            data-testid="patch-submit"
+            @click="submitPatch"
+          />
+        </div>
+      </q-expansion-item>
+
+      <q-expansion-item
+        dense
+        :default-opened="!canPatch"
         icon="cable"
-        :label="t('workspace.connect')"
+        :label="canPatch ? t('patching.otherCable') : t('workspace.connect')"
         data-testid="inspector-connect-section"
       >
         <div class="q-gutter-sm q-pa-sm">
@@ -691,7 +786,19 @@
               <q-item
                 v-for="c in deviceConnections"
                 :key="c.id"
+                :data-direction="c.direction"
+                data-testid="inspector-connection"
               >
+                <q-item-section
+                  side
+                  class="q-pr-xs"
+                >
+                  <q-icon
+                    :name="c.direction === 'in' ? 'login' : 'logout'"
+                    size="xs"
+                    :title="c.direction === 'in' ? t('patching.incoming') : t('patching.outgoing')"
+                  />
+                </q-item-section>
                 <q-item-section>
                   <div class="text-caption">
                     {{ c.fromName }}
@@ -716,7 +823,7 @@
                     color="negative"
                     :aria-label="t('workspace.removeConnection')"
                     data-testid="remove-connection"
-                    @click="removeConnection(c.id)"
+                    @click="removeConnection(c)"
                   />
                 </q-item-section>
               </q-item>
@@ -1042,6 +1149,9 @@ import {
   portLabelOf,
 } from '@/utils/workspace';
 import PortUsage from '@/components/PortUsage.vue';
+import SocketPicker from '@/components/SocketPicker.vue';
+import { usePatch } from '@/composables/usePatch';
+import { connectionRows, isCancelled, obviousOwner, patchOwners } from '@/utils/patching';
 import RotationControl from '@/components/RotationControl.vue';
 import StackOrderControl from '@/components/StackOrderControl.vue';
 import CalcInput from '@/components/CalcInput.vue';
@@ -1346,33 +1456,101 @@ async function linkElement(links) {
 const form = reactive({ srcPort: null, dstId: null, dstPort: null, channels: 1 });
 const rejected = ref([]);
 const traces = reactive({ upstream: null, downstream: null });
-// The device's own connections, so the connect section shows what is already patched to it
-// (a freshly made connection appears here immediately, without opening the trace).
-const deviceConnections = computed(() => {
-  const id = props.device?.id;
-  if (!id) return [];
-  return graphEdges.value
-    .filter((e) => e.src_device_id === id || e.dst_device_id === id)
-    .map((e) => {
-      const isSrc = e.src_device_id === id;
-      const otherId = isSrc ? e.dst_device_id : e.src_device_id;
-      const other = devicesById.value.get(otherId);
-      const otherName = other?.name || otherId;
-      const socket = e.attributes?.dst_socket || null;
-      const srcName = isSrc ? props.device.name : otherName;
-      const dstName = isSrc ? otherName : props.device.name;
-      return {
-        id: e.id,
-        signal: e.signal,
-        fromName: srcName,
-        fromPort: portLabelOf(isSrc ? props.device : other, e.src_port),
-        toName: dstName,
-        toPort: portLabelOf(isSrc ? other : props.device, e.dst_port, socket),
-        patchLabel: e.attributes?.patch_label || '',
-        connector: e.attributes?.connector || '',
-      };
-    });
+// The device's own connections, so the connect section shows what is already patched to it (a
+// freshly made connection appears here immediately, without opening the trace). Listed in signal
+// order, what comes in before what goes out, with the socket on both ends (issue #263).
+const deviceConnections = computed(() =>
+  connectionRows(graphEdges.value, props.device, devicesById.value, portLabelOf),
+);
+
+// --- patching (issue #263) ----------------------------------------------------------------------
+// The job's sockets and who holds them (GET /graph/sockets): the pickers, the port usage and the
+// "For" pre-fill all read them. Reloaded when the device changes, after a patch, and when the graph
+// changes under us (another client patched: the realtime events update the store).
+const patcher = usePatch();
+const jobSockets = ref([]);
+const patching = ref(false);
+const patchForm = reactive({ way: 'from', mine: null, other: null, owner: null });
+const canPatch = computed(
+  () => !!props.device && jobSockets.value.some((r) => r.device_id === props.device.id),
+);
+const otherSocketDevices = computed(() => [
+  ...new Set(jobSockets.value.map((r) => r.device_id).filter((id) => id !== props.device?.id)),
+]);
+const plainCable = computed(() => ({ kind: null, id: null, label: t('patching.plainCable') }));
+const ownerOptions = computed(() => [
+  plainCable.value,
+  ...patchOwners(graphDevices.value, [props.device?.id, patchForm.other?.device_id]),
+]);
+async function loadJobSockets() {
+  if (props.readonly || !props.jobId || !props.device || isVirtual(props.device)) {
+    jobSockets.value = [];
+    return;
+  }
+  try {
+    jobSockets.value = await patcher.loadSockets(props.jobId);
+  } catch {
+    jobSockets.value = []; // the section just stays hidden; the old connect form still works
+  }
+}
+let socketTimer = null;
+const graphSignature = computed(() =>
+  [...graphEdges.value.map((e) => `${e.id}:${e.revision}`), ...graphDevices.value.map((d) => `${d.id}:${d.revision}`)].join(','),
+);
+watch(graphSignature, () => {
+  clearTimeout(socketTimer);
+  socketTimer = setTimeout(loadJobSockets, 300);
 });
+watch(
+  () => props.device?.id,
+  () => {
+    Object.assign(patchForm, { way: 'from', mine: null, other: null, owner: plainCable.value });
+    loadJobSockets();
+  },
+  { immediate: true },
+);
+watch(
+  () => patchForm.way,
+  () => Object.assign(patchForm, { mine: null, other: null }),
+);
+// "For" follows the other device: the channel that device feeds (its mic), or the only channel or
+// bus running through the two, is the obvious owner; a choice that no longer applies falls back to
+// a plain cable.
+watch(
+  () => patchForm.other?.device_id,
+  () => {
+    const owners = ownerOptions.value.filter((o) => o.id);
+    const obvious = obviousOwner(owners);
+    if (obvious) patchForm.owner = obvious;
+    else if (!owners.some((o) => o.id === patchForm.owner?.id)) patchForm.owner = plainCable.value;
+  },
+);
+async function submitPatch() {
+  const fromThis = patchForm.way === 'from';
+  const src = fromThis ? patchForm.mine : patchForm.other;
+  const dst = fromThis ? patchForm.other : patchForm.mine;
+  if (!src || !dst) return;
+  const port = (props.device.ports || []).find((p) => p.id === patchForm.mine.port_id);
+  const signal = port?.signal || DOMAIN_SIGNAL[props.device.domain];
+  const owner = patchForm.owner?.id ? { kind: patchForm.owner.kind, id: patchForm.owner.id } : null;
+  patching.value = true;
+  try {
+    const result = await patcher.patch(props.jobId, {
+      src,
+      dst,
+      signal: signal === 'video' ? 'video' : 'audio',
+      owner,
+    });
+    if (isCancelled(result)) return;
+    $q.notify({ type: 'positive', message: t('patching.patched') });
+    patchForm.other = null;
+    await loadJobSockets();
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  } finally {
+    patching.value = false;
+  }
+}
 
 // AVL signal domains (audio/video/lighting) carry IP-networked control gear; power and
 // rigging nodes don't, so the Network & Control panel is hidden for them.
@@ -1699,10 +1877,14 @@ async function connect(force) {
   }
 }
 
-async function removeConnection(edgeId) {
+// A connection drawn from a chain is redrawn by the next sync if only its row is deleted, so it is
+// removed by freeing this device's socket in the chain (unpatch); a hand-made cable is deleted.
+async function removeConnection(row) {
   if (props.readonly) return;
   try {
-    await graph.deleteEdge(props.jobId, edgeId);
+    if (row.derived && row.mine.socket) await patcher.unpatch(props.jobId, row.mine);
+    else await graph.deleteEdge(props.jobId, row.id);
+    await loadJobSockets();
   } catch (err) {
     $q.notify({ type: 'negative', message: apiErrorText(err) });
   }

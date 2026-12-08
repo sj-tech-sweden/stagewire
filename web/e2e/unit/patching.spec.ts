@@ -1,6 +1,11 @@
 import { test, expect } from '@playwright/test';
 import {
+  connectionRows,
   filterSockets,
+  isDerivedEdge,
+  obviousOwner,
+  patchOwners,
+  socketUsage,
   isCancelled,
   occupantLabel,
   occupantsText,
@@ -132,4 +137,61 @@ test('a taken socket asks once and retries with move; no keeps it; other errors 
   // a 422 (bad socket) is the caller's to report
   const bad = { response: { status: 422, data: { detail: 'no socket 25' } } };
   await expect(retryWithMove(async () => { throw bad; }, yes)).rejects.toBe(bad);
+});
+
+test('"For" offers the channels and buses that run through either device, channels first', () => {
+  const devices = [
+    { id: 'bus', kind: 'output', name: 'Mon 1', attributes: { points: [{ device_id: 'box' }] } },
+    { id: 'ch2', kind: 'channel', name: 'Snare', attributes: { channel_number: 2, points: [{ device_id: 'box' }] } },
+    { id: 'ch1', kind: 'channel', name: 'Kick', attributes: { channel_number: 1, source_device_id: 'mic' } },
+    { id: 'ch3', kind: 'channel', name: 'Elsewhere', attributes: { channel_number: 3, points: [{ device_id: 'x' }] } },
+  ];
+  const owners = patchOwners(devices, ['box', 'mic']);
+  expect(owners).toEqual([
+    { kind: 'channel', id: 'ch1', label: 'Ch 1 Kick', bySource: true },
+    { kind: 'channel', id: 'ch2', label: 'Ch 2 Snare', bySource: false },
+    { kind: 'output', id: 'bus', label: 'Mon 1', bySource: false },
+  ]);
+  expect(patchOwners(devices, [null])).toEqual([]);
+  // the mic's own channel wins over chains that merely pass the stagebox
+  expect(obviousOwner(owners)?.id).toBe('ch1');
+  expect(obviousOwner(owners.slice(1))).toBeNull();
+  expect(obviousOwner([owners[2]])?.id).toBe('bus');
+});
+
+test('connections read in signal order, from -> to, with a socket on each end', () => {
+  const box = { id: 'box', name: 'AR2412', ports: [] };
+  const byId = new Map([
+    ['mic', { id: 'mic', name: 'SM58', ports: [] }],
+    ['box2', { id: 'box2', name: 'AB168', ports: [] }],
+  ]);
+  const label = (d: { name: string } | undefined, port: string, socket: number | null) =>
+    `${port}${socket ? ` ${socket}` : ''}`;
+  const edges = [
+    // listed out first on purpose: the rows still put what comes in before what goes out
+    { id: 'e-out', signal: 'audio', src_device_id: 'box', src_port: 'out', dst_device_id: 'box2', dst_port: 'in',
+      attributes: { src_socket: 5, dst_socket: 9, legacy_ref: 'channel_patch_points:p' } },
+    { id: 'e-in', signal: 'audio', src_device_id: 'mic', src_port: 'out', dst_device_id: 'box', dst_port: 'in',
+      attributes: { dst_socket: 5 } },
+    { id: 'other', signal: 'audio', src_device_id: 'mic', src_port: 'out', dst_device_id: 'box2', dst_port: 'in', attributes: {} },
+  ];
+  const rows = connectionRows(edges, box, byId, label);
+  expect(rows.map((r) => [r.id, r.direction, `${r.fromName} ${r.fromPort} -> ${r.toName} ${r.toPort}`])).toEqual([
+    ['e-in', 'in', 'SM58 out -> AR2412 in 5'],
+    ['e-out', 'out', 'AR2412 out 5 -> AB168 in 9'],
+  ]);
+  // removing frees this device's own end of a chain-drawn connection
+  expect(rows[1]).toMatchObject({ derived: true, mine: { device_id: 'box', port_id: 'out', socket: 5 } });
+  expect(rows[0]).toMatchObject({ derived: false, mine: { device_id: 'box', port_id: 'in', socket: 5 } });
+  expect(isDerivedEdge({ attributes: { chain: 'v1' } })).toBe(true);
+});
+
+test('port usage counts occupied sockets per port, once per port', () => {
+  expect(socketUsage({ id: 'box' }, ROWS)).toEqual([
+    { id: 'in-xlr3', direction: 'in', connector: 'xlr3', capacity: 3, used: 2 },
+    { id: 'out-xlr3', direction: 'out', connector: 'xlr3', capacity: 1, used: 0 },
+  ]);
+  expect(socketUsage({ id: 'amp' }, ROWS)).toEqual([
+    { id: 'io', direction: 'both', connector: 'xlr3', capacity: 1, used: 0 },
+  ]);
 });
