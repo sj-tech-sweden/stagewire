@@ -1,0 +1,260 @@
+# Issue #263: one patching model (exact sockets, one write path, same everywhere)
+
+Branch: `feat/263-unified-patching` from `origin/main`. One PR.
+
+## Step 0: plan in the repo, so work can continue on another computer (done)
+1. Create the branch from `origin/main`.
+2. Add this plan as `docs/plans/263-unified-patching.md`, with a **Progress** checklist at the end. There is one
+   box per numbered section below, plus "Handover notes" (what is done, what is next, any decisions made while
+   working, and the commands to resume).
+3. Commit it (`docs: plan for #263 unified patching`) and push with upstream, then open a **draft PR** that links
+   #263.
+4. After each section is finished: tick its box, update the handover notes, commit the work and the plan
+   together, and push. A second computer can then `git fetch && git switch feat/263-unified-patching` and pick
+   up from the notes.
+
+## Context
+Patching works well in the soft patch grid and soft-patch auto patch, but not in the device inspector or the
+chain/flow editor:
+- **Inspector is output-only.** The inspected device is hard-wired as the source (`DeviceInspector.vue` `connect()`,
+  `sourcePortOptions` = `direction === 'out'`). Its own inputs are never offered.
+- **No exact socket.** Inspector source ports are per connector group (`out-xlr3 (xlr3)`), and nothing shows
+  free/in-use. Audio chain steps (`ChainStep`, `api/app/domains/graph/lists.py:114`) have no port or socket.
+  So every derived hop edge gets a port guessed by connector (`Backfill.port`, `backfill.py:121`). Only the
+  soft-patched hop gets a real socket (`_soft_port`, `audio_native.py:1343`).
+- **Two stores.**
+  - The real source of truth is each channel/bus node's `attributes.points` (chain). `dsp_source` and the hop
+    edges are derived from it by `backfill_job` → `sync_edges` / `reconcile_soft_patch` (chain wins, via
+    `parse_socket` on the free-text `patch_label`).
+  - A patch drawn in the inspector or drawer (`POST /graph/edges`) is a free-standing edge that never reaches
+    the chain or `dsp_source`.
+  - Views read different stores, and the client compensates for lost hops (`chainStepsWithLock`,
+    `withLockedLast`, `lockedStepIndex`).
+- **Occupancy rules differ per surface.**
+  - Soft patch: output sockets are exclusive (409); input sockets may be shared (split source).
+  - Edges: `topology.validate_edge` checks `dst_socket` only, and only for hand-made edges, never for
+    sync-made ones.
+
+Decisions (user):
+- **Chain points stay the single source of truth.**
+  - Steps gain exact in/out port + socket.
+  - `dsp_source` becomes a pure projection.
+  - Inspector/drawer audio patches for a channel or bus are written into its chain.
+- **Split source stays:** several strips may read one input socket.
+- **Occupied socket → structured 409 + "move it here?"** in every surface.
+- **One PR.**
+
+## Rules (enforced in one place)
+- **Socket key** = `(device_id, port_id, socket)`. A port without `channels` counts as one socket (`socket = null`).
+- **Output socket:** at most one patch.
+- **Input socket:** at most one *physical source*. Several strips whose hops into it come from the same upstream
+  (same source device/port/socket, or no source set) are a split source and allowed (labelled as now). A
+  different upstream is a conflict.
+- **Splits are device outputs.** A step's out socket must be free; branching (bus / video "From step") draws
+  each branch from a distinct output socket of the parent device when one is picked. The existing
+  shared-parent-port data stays readable and is reported, not broken.
+- **Out of scope for the rule:** link/data/network/dSnake/power/DMX edges keep their current validation
+  (dSnake already point-to-point).
+
+## Backend
+
+### 1. Socket fields on chain points
+- **Points** gain optional `in_port`, `in_socket`, `out_port`, `out_socket`.
+  - Read/written by `new_point` / `create_point` / `update_point` / `_store_points` (`audio_native.py:794-900`).
+  - Allowed in `ChainStep` (`lists.py:114`), and in the legacy patch-point schemas in `audio/schemas.py`.
+- **Video steps** already have `source_port` / `input_port`; add `source_socket` / `input_socket`
+  (`lists.py:419`, `video_native.py`).
+- **`sync_edges` uses them** when set (`audio_native.py:1125-1255`):
+  - the edge `src_port` = previous step's `out_port`, with `src_socket`;
+  - `dst_port` = this step's `in_port`, with `dst_socket`;
+  - the `channel_sources:` edge from the mic lands on the first hop's `in_port` / `in_socket`;
+  - unset fields fall back to `builder.port(...)` exactly as today (old data renders unchanged).
+- **`video_native.rebuild`** does the same for `source_socket` / `input_socket`.
+- **Remove `_soft_port`:** the soft-patched hop is just a point whose `in_port` / `in_socket` are set.
+
+### 2. `dsp_source` as a projection
+- **`console_service.sync_to_chain`** (`console_service.py:434`) writes `in_port` / `in_socket` on the console-domain
+  hop (keeping `patch_label="In N"` for display and old readers) instead of relying on `patch_label`.
+- **`reconcile_soft_patch` / `console.derive_from_chain`** (`console.py:1066-1150`) derive `dsp_source` from the
+  last console-domain hop's `in_port` / `in_socket`. They fall back to `parse_socket(patch_label)` only for points
+  without them.
+- **The same for `direct_out`:** the first hop after the console with `out_port` / `out_socket` on the console
+  step. Bus `out_endpoints` already derive from points (`derive_out_endpoints`); add the port/socket fields there.
+
+### 3. One patch operation: `app/domains/graph/patching.py` (new) + router
+- **`socket_occupancy(nodes, edges) -> dict[key, Occupant]`.** Built from all audio/video edges (which now carry
+  real sockets) plus `dsp_source` / `direct_out` / `out_endpoints`. An occupant says who it is
+  (`{kind: channel|bus|edge, id, label "Ch 5" / "Mix 2" / "Stagebox → GLD"}`), its upstream key, and its
+  direction. Used by every check below and by the read endpoint.
+- **`patch(db, job_id, PatchRequest)`**: `src {device_id, port_id, socket?}`, `dst {...}`,
+  `owner? {kind: channel|output|video_input|video_output, id}`, `move: bool`, `connector?`, `patch_label?`.
+  - **With an owner:** inserts or updates the hop in that chain's points:
+    - finds the step for `src.device` and the next step for `dst.device`;
+    - inserts the missing step(s) in order (before the console for an input chain);
+    - sets `out_*` / `in_*`;
+    - runs `backfill_job`.
+  - **Without an owner:** a device-to-device cable (amp → speaker, multicore). It goes through the existing
+    `create_edge` path with `src_socket` / `dst_socket`.
+  - **Conflicts:** checks both sockets against occupancy using the rules above.
+    - On conflict: **409** `{"code": "socket_in_use", "socket": {...}, "occupant": {...}}`.
+    - With `move=true`: frees the occupant in the same transaction. A chain hop gets its `in_*` / `out_*`
+      cleared (or `dsp_source` re-derived); a free edge is deleted. Then it patches.
+- **`unpatch(db, job_id, key | edge_id)`**: the inverse.
+- **Router.**
+  - `POST /jobs/{job}/graph/patch` and `DELETE /jobs/{job}/graph/patch`.
+  - `GET /jobs/{job}/graph/sockets?device_id=` returns each port's sockets with
+    `{port_id, label, connector, direction, socket, occupant | null, shared_with}`. Venue variant only if the
+    base rig needs it (it doesn't patch channels; skip unless trivial).
+  - Realtime: the backfill's `publish_changes` plus `graph.device.upsert`, and `channel.upsert` / `list.upsert`
+    through the existing `mirror._publish_owner`. No new event types.
+- **Every write path routes its occupancy check through `patching`:**
+  - soft patch `assign_socket` / `assign_many` / auto plan `taken` set (`console_service.py:350-760`,
+    `console.soft_patch_plan`);
+  - channel/output/video chain PUTs (`lists.py:356,373,605,631`), which now validate the step sockets;
+  - `create_edge` for audio/video sockets (`router.py:627`; `topology.validate_edge` keeps its other checks).
+
+  They all return the same 409 shape and all accept `move`. The soft patch keeps its existing strings in
+  `detail.message` for the toast.
+- **Also fix:** the video chain PUTs and `fill-from-switcher` currently publish no realtime events (rule 11);
+  have them publish like the audio chain PUTs.
+
+### 4. Existing data
+- **Alembic data migration** (`api/migrations/versions/zz_*_patch_sockets.py`):
+  - copies `dsp_source` → `in_port` / `in_socket` on the matching hop point, and `direct_out` likewise;
+  - does not touch anything else;
+  - logs a per-job count of conflicts.
+- **Report:** `GET /graph/validate` (`router.py:1083`) adds `socket_conflict` issues (two different upstreams on
+  one input socket, two patches on one output socket). These show in the existing issues UI, so legacy
+  violations are reported, never dropped.
+
+## Frontend
+
+### 5. Shared socket picker
+- **`web/src/utils/patching.js` (new):**
+  - `socketRows(sockets, deviceId, direction)` groups the `GET /graph/sockets` answer for the picker, reusing
+    `portLabelOf` / `groupPortsByDevice` / `socketRunText` naming. Label: `AR2412 · In 3 (XLR3)`.
+  - `occupantLabel`.
+  - `patchConflict(err)` parses the 409.
+- **`web/src/components/SocketPicker.vue` (new):** device select → port list with `used/n` badges → socket grid.
+  - Free sockets are outlined, taken ones show their owner, a split-source badge appears where shared.
+  - Search/paging via `pageOf` for big stageboxes.
+  - Direction prop; `v-model {device_id, port_id, socket}`.
+  - It visually reuses the ConsolePanel socket grid; that grid is not rewritten.
+  - Phone: the grid wraps; the port list becomes a select on `$q.screen.lt.sm`.
+- **`web/src/composables/usePatch.js` (new):**
+  - `patch(payload)` calls `POST /graph/patch`;
+  - on a `socket_in_use` 409 it shows one shared dialog ("Socket In 3 on AR2412 is used by Ch 5 — move it
+    here?") and retries with `move: true`;
+  - used by every surface below, so conflicts look the same everywhere.
+
+### 6. Surfaces
+- **Inspector (`DeviceInspector.vue`):** replace the connect form with a "Patch" section.
+  - **Direction toggle:** *From this device* / *Into this device*.
+  - **This device's side:** a SocketPicker filtered to its outs or ins.
+  - **Other side:** SocketPicker (device + socket).
+  - **"For" (owner) select:** channels/buses whose chain passes through either device, pre-filled when
+    unambiguous, with "None (plain cable)" as an option.
+  - The connection list shows sockets (`portLabelOf(dev, port, socket)` on both ends).
+  - `PortUsage` reads socket occupancy.
+  - Remove calls `unpatch`.
+- **Chain editor (`ChainDialog.vue`):**
+  - Each step gets an *In* socket picker (into this device). A step that feeds a branch, or the source, gets an
+    *Out* picker.
+  - Steps send `in_port`, `in_socket`, `out_port`, `out_socket`.
+  - The soft-patched hop is no longer a locked synthetic step. It is a normal step whose In socket is the soft
+    patch, editable here or in the grid, with the badge kept.
+  - Remove `chainStepsWithLock`, `withLockedLast`, `lockedStepIndex` and their call sites
+    (`ChannelListEditor.vue:842,1718`, `channelFlowTree` `workspace.js:786+`). `busChainEditorSteps` keeps
+    `hidden`, but no longer synthesises locks.
+  - The video editor's free-text `source_port` / `input_port` fields become pickers.
+- **Soft patch grid (`ConsolePanel.vue`):** keeps its UI, but `clickSocket` / `assignSocket` use `usePatch` for
+  the conflict/move dialog. The server enforces the same rule.
+- **Mic source picker (`ChannelListEditor.setSource`):** unchanged. The server lands the mic on the first hop's
+  real socket.
+
+### 7. Views (read-back, same data everywhere)
+- **Edges now carry the real sockets:**
+  - `channelFlowTree` / `chainForm` read `dst_socket` / `src_socket` from edges, plus the `in_socket` /
+    `out_socket` fields;
+  - `patchSummary`, the drawer (`edgeRows` shows both sockets), crew sheets (via the projected `dsp_source`),
+    PDF patch sheet (`graph_context._chain_points`), stage patch (`console_context.stage_patch_rows`), console
+    sheet `_signal_path` (points, now with sockets) and cable list all show the same hop and socket.
+- **Small reader updates** where a socket label is printed: `graph_context.py`, `console_context.py`,
+  `crewSheets.js`, `edgeRows`.
+
+## Docs
+- **New `docs/patching.md`:** the model (points → edges + `dsp_source`), socket fields, the occupancy rules, the
+  patch API and the 409/move contract, which surfaces call it, and how conflicts are reported.
+- Link from `docs/digital-stagebox-softpatch-plan.md`.
+- No Link protocol bump: the Link sync payload doesn't change.
+
+## Tests (rule 6a)
+- **Backend pytest (`api/tests/test_patching.py`):**
+  - Make the same patch (mic → AR2412 In 3 → GLD) via the soft patch PUT, auto patch, channel chain PUT with
+    sockets, `POST /graph/patch` with an owner, and the legacy patch-point POST.
+  - For each, read back:
+    - the hop edge `dst_socket` and the mic edge;
+    - `dsp_source`;
+    - `GET soft-patch` occupancy;
+    - `GET /graph/sockets`;
+    - `patch_sheets` and `stage_patch_rows` report contexts;
+    - the crew-sheets endpoint.
+  - The "same patch from every surface" cases share one fixture.
+- **Rules:**
+  - output socket double-use → 409;
+  - input socket with a different upstream → 409;
+  - same upstream (split source) → OK;
+  - `move=true` frees the old one;
+  - plain cable without an owner;
+  - unpatch.
+- **Migration:** the copy is idempotent, and `validate` reports a seeded conflict.
+- **Regression:** existing soft patch, dSnake, video split and #163/#164 tests stay green.
+- **Frontend unit** (`e2e/unit/patching.spec.ts`): `socketRows`, `occupantLabel`, `patchConflict`; update the
+  workspace unit tests that covered the removed lock helpers.
+- **Playwright:**
+  - inspector patches a source *into* a stagebox input socket and an output *from* it, and the soft patch grid +
+    signal flow show the same socket;
+  - the chain editor In-socket pick shows in the grid;
+  - patching an occupied socket shows the move dialog in the inspector and the grid, and moving works;
+  - phone viewport for the inspector picker;
+  - update the existing specs that relied on locked steps (`console.spec.ts:632,677`, `workspace.spec.ts:2171`).
+
+## Verification
+- `cd api && ./.venv/bin/ruff check app tests && ./.venv/bin/ruff format --check app tests && ./.venv/bin/pytest`
+- Alembic: `upgrade head` on a copy of dev data, then `downgrade -1` / `upgrade head` again.
+- `cd web && ./node_modules/.bin/eslint .`, plus a Quasar build with Node ≥ 22.22.
+- Rebuild the Docker stack. Run the Playwright console, workspace, share-view and new patching specs.
+- Manually on a phone viewport: patch from the inspector both ways, and see the socket in the grid, flow, patch
+  sheet PDF and crew view.
+
+## Progress
+Update this after every section: tick the box, add a line to the handover notes, then commit and push.
+
+- [x] 0. Plan in the repo, branch pushed, draft PR open
+- [ ] 1. Socket fields on chain points (backend)
+- [ ] 2. `dsp_source` as a projection
+- [ ] 3. One patch operation (`graph/patching.py`, routes, all write paths through it)
+- [ ] 4. Existing data (migration + `socket_conflict` in validate)
+- [ ] 5. Shared socket picker (`patching.js`, `SocketPicker.vue`, `usePatch.js`)
+- [ ] 6. Surfaces (inspector, chain editor, soft patch grid)
+- [ ] 7. Views read back the same sockets
+- [ ] Docs (`docs/patching.md`)
+- [ ] Tests (backend, unit, Playwright) green; lint/format/build clean
+- [ ] PR marked ready for review
+
+## Handover notes
+- **Done:** the plan is committed. No code changes yet.
+- **Next:** section 1. Start in `api/app/domains/graph/audio_native.py` (`new_point`, `create_point`,
+  `update_point`, `sync_edges`) and `api/app/domains/graph/lists.py` (`ChainStep`).
+- **Decisions (from the user, 2026-12-08):**
+  - chain points stay the source of truth;
+  - split source stays allowed;
+  - an occupied socket gets a structured 409 plus a "move it here?" offer;
+  - one PR.
+- **Resume on another computer:**
+  - `git fetch && git switch feat/263-unified-patching`.
+  - Backend: `cd api && ./.venv/bin/pytest`.
+  - Frontend: `cd web && ./node_modules/.bin/eslint .`.
+  - E2E: `docker compose up -d --build api web`, then
+    `E2E_BASE_URL=http://localhost:9010 ./node_modules/.bin/playwright test --project=chromium`.
+  - The Quasar build needs Node ≥ 22.22.
