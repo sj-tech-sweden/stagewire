@@ -27,6 +27,24 @@ def format_block(pairs: list[tuple[str, str]]) -> str:
     return f"[{TAG}: " + ", ".join(f"{person}:{mic}" for person, mic in safe) + "]"
 
 
+def parse_block(text: str) -> list[tuple[str, str]]:
+    """The ``(person, mic label)`` pairs in the tagged block of ``text``; [] if there is none.
+
+    The inverse of :func:`format_block` for what the plan itself wrote. A pair without a ``:`` is
+    skipped rather than guessed at.
+    """
+    block = current_block(text)
+    if not block:
+        return []
+    inner = block[len(f"[{TAG}:") : -1].strip()
+    pairs: list[tuple[str, str]] = []
+    for item in inner.split(","):
+        person, sep, mic = item.strip().rpartition(":")
+        if sep and person.strip() and mic.strip():
+            pairs.append((person.strip(), mic.strip()))
+    return pairs
+
+
 def _clean(value: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[\]\[\r\n]+", " ", value)).strip()
 

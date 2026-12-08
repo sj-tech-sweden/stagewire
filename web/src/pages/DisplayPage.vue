@@ -26,6 +26,35 @@
       <div class="display-pair-hint">
         {{ expired ? t('display.pair.expired') : t('display.pair.hint') }}
       </div>
+      <ol class="display-pair-steps">
+        <li>{{ t('display.pair.step1') }}</li>
+        <li>{{ t('display.pair.step2', { code: code || '------' }) }}</li>
+      </ol>
+      <div class="display-pair-actions row q-gutter-sm justify-center">
+        <q-btn
+          outline
+          no-caps
+          icon="content_copy"
+          :label="t('display.pair.copyCode')"
+          :disable="!code"
+          data-testid="display-copy-code"
+          @click="copyText(code)"
+        />
+        <q-btn
+          outline
+          no-caps
+          icon="link"
+          :label="t('display.pair.copyAddress')"
+          data-testid="display-copy-address"
+          @click="copyText(displayAddress)"
+        />
+      </div>
+      <div
+        class="display-pair-address"
+        data-testid="display-address"
+      >
+        {{ t('display.pair.addressHint') }} <strong>{{ displayAddress }}</strong>
+      </div>
       <q-btn
         v-if="expired"
         color="primary"
@@ -60,6 +89,9 @@
           :span="widget.span"
           :source="widget.source"
           :planning="planning"
+          :live="liveFor(widget.type)"
+          :fields="widget.fields || []"
+          :scope="widget.scope || 'all'"
         />
       </div>
     </div>
@@ -85,10 +117,12 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useQuasar } from 'quasar';
 import QRCode from 'qrcode';
 import { api } from '@/boot/api';
 import { useDisplaySocket } from '@/composables/useDisplaySocket';
 import DisplayWidget from '@/components/display/DisplayWidget.vue';
+import { liveForType } from '@/utils/displayLive';
 
 // The public screen (issue #199). No login: the screen's device token, generated here and kept in
 // localStorage, is its identity. Until it is claimed the screen shows a pairing code; afterwards
@@ -99,18 +133,44 @@ const SNAPSHOT_KEY = 'sw_display_snapshot';
 const HEARTBEAT_MS = 15000;
 
 const { t } = useI18n();
+const $q = useQuasar();
 const mode = ref('pairing');
 const code = ref('');
 const qr = ref('');
 const expiresAt = ref(null);
 const now = ref(Date.now());
 const config = ref(null);
+// The latest live sections (ontime, shure) from Link, as sent with the config and as they change.
+const live = ref({});
 const online = ref(true);
 const banners = ref([]);
+
+// The address an operator's device (or a kiosk's browser) opens to get a pairing code.
+const displayAddress = `${window.location.origin}/display`;
+
+async function copyText(value) {
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    // Plain-HTTP LAN pages have no clipboard API: select the text instead of failing silently.
+    const area = document.createElement('textarea');
+    area.value = value;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  }
+  $q.notify({ type: 'positive', message: t('display.pair.copied') });
+}
 
 const expired = computed(() => !!expiresAt.value && Date.parse(expiresAt.value) < now.value);
 const widgets = computed(() => config.value?.grid?.widgets || []);
 const planning = computed(() => config.value?.planning || []);
+
+function liveFor(type) {
+  return liveForType(type, live.value);
+}
 
 function deviceToken() {
   let token = localStorage.getItem(DEVICE_KEY);
@@ -125,8 +185,20 @@ function deviceToken() {
 
 const token = deviceToken();
 
+// Keep whichever copy of each live section is newer. A config can be built before a timer message
+// and still arrive after it, so the config's snapshot must not overwrite a newer section.
+function mergeLive(current, incoming) {
+  const merged = { ...current };
+  for (const [section, data] of Object.entries(incoming || {})) {
+    const existing = merged[section];
+    if (!existing || (data?.received_at ?? 0) >= (existing?.received_at ?? 0)) merged[section] = data;
+  }
+  return merged;
+}
+
 function cacheConfig(payload) {
   config.value = payload;
+  live.value = mergeLive(live.value, payload.live);
   localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(payload));
 }
 
@@ -157,6 +229,8 @@ function onPairedEvent(message) {
   if (message.type === 'display.config') {
     cacheConfig(message.payload);
     mode.value = 'paired';
+  } else if (message.type === 'display.live') {
+    live.value = mergeLive(live.value, { [message.payload.section]: message.payload.data });
   } else if (message.type === 'display.banner') {
     showBanner(message.payload);
   } else if (message.type === 'display.unpaired') {
@@ -184,7 +258,7 @@ function enterPaired() {
 function showBanner(payload) {
   banners.value = [...banners.value, payload];
   if (payload.seconds) {
-    setTimeout(() => dismissBanner(payload.id), payload.seconds * 1000);
+    later(() => dismissBanner(payload.id), payload.seconds * 1000);
   }
 }
 
@@ -207,8 +281,18 @@ async function startPairing() {
   } catch {
     // Offline or the server is down: keep whatever this screen last showed and try again soon.
     if (config.value) enterPaired();
-    else setTimeout(startPairing, 5000);
+    else later(startPairing, 5000);
   }
+}
+
+// Timers this page started itself. Cleared on unmount, so nothing fires after the screen is gone.
+const timers = new Set();
+function later(fn, ms) {
+  const id = setTimeout(() => {
+    timers.delete(id);
+    fn();
+  }, ms);
+  timers.add(id);
 }
 
 let heartbeat = null;
@@ -230,6 +314,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  for (const id of timers) clearTimeout(id);
+  timers.clear();
   clearInterval(heartbeat);
   clearInterval(ticker);
   clearTimeout(resizeTimer);
@@ -266,6 +352,16 @@ onUnmounted(() => {
   background: #fff;
   padding: 8px;
   border-radius: 8px;
+}
+.display-pair-steps {
+  text-align: left;
+  opacity: 0.85;
+  font-size: clamp(14px, 1.8vw, 20px);
+  line-height: 1.6;
+}
+.display-pair-address {
+  font-size: 14px;
+  opacity: 0.7;
 }
 .display-pair-hint {
   max-width: 520px;

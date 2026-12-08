@@ -24,6 +24,8 @@ from .fade import is_fadeable, lerp, quantize
 from .freeshow_client import FreeShowClient
 from .live_names import effective_names, managed_channels
 from .ms_client import MixingStationClient
+from .mixer_meters import MixerMeters
+from .mixer_status import read_mutes
 from .ontime_client import OntimeClient, OntimeClientError
 from .presets import (
     FadePlan,
@@ -103,7 +105,29 @@ HEARTBEAT_SECONDS = 30
 # 12: FreeShow bridge — freeshow.* messages + the freeshow plugin capability.
 # 13: Shure wireless integration (issue #198) — shure.assignment / shure.status / shure.discover
 # messages, the capabilities.shure flag and per-channel CHAN_NAME modes over TCP 2202.
-LINK_PROTOCOL = 13
+# 14: showday display screens (issue #199) — ontime.playback: the running event and its timer, so
+# a screen can count down the current block.
+# 15: transmitter battery bars per Shure channel (`battery_bars` in shure.status), for the screens'
+# wireless health widget.
+# 16: channel mute state (`mixer.status`) for the screens' mixer widget, read from Mixing Station.
+# 17: `freeshow.live`: what FreeShow's output shows now (cleared or not, the slide text and its group),
+# for the screens' cue context. Sent when it changes.
+# 18: `ontime.playback` carries the running order (`schedule`) and the custom field labels, so the
+# screens' run of show and custom fields do not depend on the mic plan having read the rundown.
+# 19: Ontime is followed for any watched plan. Before, a Link whose assigned list did not match the
+# watched plan sent no timer or running order, so the screens' clock and run of show went stale.
+LINK_PROTOCOL = 19
+
+# How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
+FREESHOW_LIVE_SECONDS = 2
+
+# How often the console's mute state is read for the display screens. Signal is live from the
+# metering subscription and is not polled.
+MIXER_POLL_SECONDS = 2
+
+# How often ontime.playback is re-sent when nothing changed, so a Stagewire that reconnected (or
+# a screen that just paired) is never more than this far behind the timer.
+PLAYBACK_RESYNC_SECONDS = 5
 
 # How long a recalled preset may take to show up when read back. The console answers in a few ms;
 # this only bounds a stuck recall (apply is asynchronous and reports nothing).
@@ -169,6 +193,8 @@ class SyncEngine:
         self.freeshow_assignments: dict[str, list[dict]] = {}
         self.freeshow_errors: list[str] = []
         self._freeshow_poll_task: asyncio.Task | None = None
+        self._freeshow_live_sent: dict[str, tuple[dict, float]] = {}  # job -> (state, when)
+        self._freeshow_show_names: dict[str, str] = {}  # FreeShow show id -> name
         # Shure wireless integration (issue #198): the plugin owns the per-job receiver
         # mappings; the engine owns ONE cancellable poll task that applies CHAN_NAME and reports
         # lightweight status for every assignment (mirrors the FreeShow loop).
@@ -187,6 +213,17 @@ class SyncEngine:
         )  # strips we ever renamed: restored to default later
         self.live_event_id: str | None = None
         self._live_seen = False  # False until Ontime answered once
+        self._playback_key: tuple | None = None  # what ontime.playback last carried
+        self._playback_sent_at = 0.0
+        self._mixer_polled_at = 0.0
+        self._mutes: dict[int, bool] = {}
+        self._schedule: dict = {}
+        self._schedule_at = 0.0
+        self._schedule_event: str | None = None
+        self._meters: MixerMeters | None = None
+        self._meters_url = ""
+        self._mixer_sent: dict[str, tuple] = {}  # list id -> the mutes last sent
+        self._mixer_sent_at: dict[str, float] = {}
         self._live_dirty = (
             False  # names on the console may not match what they should be
         )
@@ -360,7 +397,9 @@ class SyncEngine:
             ]
         return {
             "platform": "python",
-            "version": "0.1.0",
+            # The protocol number doubles as the version: it is the one number that says how new this
+            # Link is, and Stagewire compares it against LATEST_LINK_PROTOCOL for the "outdated" badge.
+            "version": str(LINK_PROTOCOL),
             "console_model": console_model,
             "capabilities": capabilities,
         }
@@ -780,6 +819,117 @@ class SyncEngine:
         await self._report_now()
         return False
 
+    async def _refresh_schedule(self, client, event_id: str | None) -> None:
+        """Re-read the running order when the event changes, and at least every 30 s."""
+        now = time.monotonic()
+        if self._schedule and now - self._schedule_at < 30 and event_id == self._schedule_event:
+            return
+        try:
+            self._schedule = await client.schedule()
+        except OntimeClientError as exc:
+            logger.debug("ontime: running order unavailable: %s", exc)
+            return
+        self._schedule_at, self._schedule_event = now, event_id
+
+    async def _report_playback(self, snapshot: dict) -> None:
+        """Tell Stagewire the timer and running event, for its display screens (issue #199).
+
+        Sent when playback, the event or the duration changes, and every few seconds otherwise.
+        The count itself is not sent each tick: a screen counts down from ``current_ms`` as of the
+        moment the message arrived. Best-effort, like ontime.now, and it only dedupes what was
+        actually sent, so a connection that was down is re-sent in full when it returns.
+        """
+        websocket = self._ws
+        if websocket is None:
+            return
+        key = (snapshot["playback"], snapshot["event_id"], snapshot["duration_ms"])
+        now = time.monotonic()
+        if key == self._playback_key and now - self._playback_sent_at < PLAYBACK_RESYNC_SECONDS:
+            return
+        self._playback_key, self._playback_sent_at = key, now
+        for plan in list(self.live_plans.values()):
+            try:
+                await self._send(
+                    websocket,
+                    "ontime.playback",
+                    {
+                        "job_id": str(plan.get("job_id") or ""),
+                        "list_id": str(plan.get("list_id") or ""),
+                        "playback": snapshot["playback"],
+                        "event_id": snapshot["event_id"],
+                        "event_title": snapshot["event_title"],
+                        "current_ms": snapshot["current_ms"],
+                        "duration_ms": snapshot["duration_ms"],
+                        "schedule": self._schedule.get("events") or [],
+                        "custom_labels": self._schedule.get("custom_labels") or {},
+                    },
+                )
+            except Exception:  # noqa: BLE001 - a lost timer report only leaves the screen stale
+                return
+
+    async def _report_mixer(self) -> None:
+        """Send Stagewire the mute and signal state of the strips the screens show (issue #199).
+
+        Mute is read from the console every ``MIXER_POLL_SECONDS``. Signal comes from the console's
+        metering subscription, which is kept open for the watched channels. A report goes out when
+        mute or signal changes, and on the usual resync. A console that cannot be reached is skipped
+        this round: the screens keep the last state they were sent.
+        """
+        websocket = self._ws
+        if websocket is None or not self.live_plans:
+            return
+        now = time.monotonic()
+        numbers: set[int] = set()
+        for plan in self.live_plans.values():
+            numbers |= managed_channels(plan, any_names=True)
+        if not numbers:
+            return
+        if self._meters is None or self._meters_url != self.config.ms_base_url:
+            if self._meters is not None:
+                await self._meters.stop()
+            self._meters = MixerMeters(self.config.ms_base_url)
+            self._meters_url = self.config.ms_base_url
+            self._meters.start()
+        self._meters.watch(numbers)
+        if now - self._mixer_polled_at >= MIXER_POLL_SECONDS:
+            self._mixer_polled_at = now
+            try:
+                async with MixingStationClient(
+                    self.config.ms_base_url,
+                    password=self.config.ms_api_password,
+                    user=self.config.ms_api_user,
+                ) as console:
+                    self._mutes = await read_mutes(console, numbers)
+            except Exception as exc:  # noqa: BLE001 - an unreachable console is not an error here
+                logger.debug("mixer status: console unavailable: %s", exc)
+        for list_id, plan in list(self.live_plans.items()):
+            watched = sorted(managed_channels(plan, any_names=True) & set(self._mutes))
+            if not watched:
+                continue
+            channels = [
+                {"number": n, "muted": self._mutes[n], "signal": self._meters.signal(n, now)}
+                for n in watched
+            ]
+            key = tuple((c["number"], c["muted"], c["signal"]) for c in channels)
+            if (
+                self._mixer_sent.get(list_id) == key
+                and now - self._mixer_sent_at.get(list_id, 0.0) < PLAYBACK_RESYNC_SECONDS
+            ):
+                continue
+            self._mixer_sent[list_id], self._mixer_sent_at[list_id] = key, now
+            try:
+                await self._send(
+                    websocket,
+                    "mixer.status",
+                    {
+                        "job_id": str(plan.get("job_id") or ""),
+                        "list_id": str(plan.get("list_id") or list_id),
+                        "channels": channels,
+                    },
+                )
+            except Exception:  # noqa: BLE001 - the next change or resync sends it again
+                return
+
     async def _report_now(self) -> None:
         """Best-effort: tell Stagewire the running song, for its "Now playing" line only."""
         websocket = self._ws
@@ -815,6 +965,10 @@ class SyncEngine:
                     await self._live_tick(state)
                 except Exception:
                     logger.exception("live names: iteration failed; continuing")
+                try:
+                    await self._report_mixer()
+                except Exception:
+                    logger.exception("mixer status: iteration failed; continuing")
                 await asyncio.sleep(
                     max(1, int(self.config.ontime_now_poll_seconds or 1))
                 )
@@ -824,8 +978,11 @@ class SyncEngine:
 
     async def _live_tick(self, state: dict) -> None:
         plan = self._live_plan()
+        # Any watched plan means Ontime is followed: the timer and running order go to the screens
+        # (issue #199) even when the assigned list does not match a plan, which used to stop them.
         following = bool(
             managed_channels(plan)
+            or any(managed_channels(p) for p in self.live_plans.values())
             or self.live_touched
             or self.preset_applied
             or self._presets_active()  # presets need the running song even with names off
@@ -837,8 +994,11 @@ class SyncEngine:
                     if state["client"] is not None:
                         await state["client"].__aexit__()
                     state["client"], state["url"] = self._ontime_client(), base
-                event_id = await state["client"].running_event()
+                snapshot = await state["client"].poll()
+                event_id = snapshot["event_id"]
                 status.update(ontime="connected")
+                await self._refresh_schedule(state["client"], event_id)
+                await self._report_playback(snapshot)
                 if not self._live_seen or event_id != self.live_event_id:
                     self._live_seen = True
                     self.live_event_id = event_id
@@ -2011,14 +2171,11 @@ class SyncEngine:
         plugin = get_plugin("freeshow")
         if plugin is None:
             return
+        readiness_every = max(1, int(getattr(self.config, "freeshow_poll_seconds", 10) or 10))
+        last_readiness = 0.0
         while True:
             try:
-                await asyncio.sleep(
-                    max(
-                        1,
-                        int(getattr(self.config, "freeshow_poll_seconds", 10) or 10),
-                    )
-                )
+                await asyncio.sleep(min(FREESHOW_LIVE_SECONDS, readiness_every))
                 if not getattr(self.config, "freeshow_enabled", False):
                     continue
                 # Snapshot both the mapping and each binding list so a replay
@@ -2027,6 +2184,11 @@ class SyncEngine:
                     (job_id, list(bindings))
                     for job_id, bindings in list(self.freeshow_assignments.items())
                 ]
+                for job_id, _bindings in assignments:
+                    await self._freeshow_live_for_job(websocket, job_id)
+                if time.monotonic() - last_readiness < readiness_every:
+                    continue
+                last_readiness = time.monotonic()
                 for job_id, bindings in assignments:
                     errors: list[str] = []
                     try:
@@ -2070,6 +2232,54 @@ class SyncEngine:
             except Exception as exc:  # noqa: BLE001 - the next tick can recover
                 status.update(freeshow="disconnected")
                 logger.warning("freeshow telemetry poll failed: %s", exc)
+
+    async def _freeshow_live_for_job(self, websocket, job_id: str) -> None:
+        """Report what FreeShow's output shows now, when it changes (issue #199, phase 2e).
+
+        Three documented getters, all reads: ``get_cleared`` (is the output clear), and the slide
+        text and group of the output. A FreeShow that is down is skipped: the screens keep the last
+        state they were sent rather than being told the output went blank.
+        """
+        base = getattr(self.config, "freeshow_base_url", "http://localhost:5505")
+        key = getattr(self.config, "freeshow_api_key", "")
+        try:
+            async with FreeShowClient(base, key) as client:
+                cleared = await client.call("get_cleared")
+                text = await client.call("get_output_slide_text")
+                group = await client.call("get_output_group_name")
+                output = await client.call("get_output")
+                show_name = await self._freeshow_show_name(client, output)
+        except Exception:  # noqa: BLE001 - FreeShow unreachable: keep what the screens have
+            return
+        slide = output.get("slide") if isinstance(output, dict) else None
+        state = {
+            "cleared": isinstance(cleared, dict) and bool(cleared.get("all")),
+            "slide_text": str(text or "")[:500],
+            "group": str(group or "")[:120],
+            "show_name": show_name[:120],
+            "slide_index": slide.get("index") if isinstance(slide, dict) else None,
+        }
+        now = time.monotonic()
+        previous = self._freeshow_live_sent.get(job_id)
+        if previous is not None and previous[0] == state and now - previous[1] < PLAYBACK_RESYNC_SECONDS:
+            return
+        self._freeshow_live_sent[job_id] = (state, now)
+        await self._send(websocket, "freeshow.live", {"job_id": job_id, **state})
+
+    async def _freeshow_show_name(self, client, output) -> str:
+        """The name of the show on the output, from ``get_show``, cached by show id.
+
+        Show names do not change while a show runs, so each id is looked up once per process.
+        """
+        slide = output.get("slide") if isinstance(output, dict) else None
+        show_id = str(slide.get("id") or "") if isinstance(slide, dict) else ""
+        if not show_id:
+            return ""
+        if show_id not in self._freeshow_show_names:
+            data = await client.call("get_show", id=show_id)
+            name = data.get("name") if isinstance(data, dict) else ""
+            self._freeshow_show_names[show_id] = str(name or "")
+        return self._freeshow_show_names[show_id]
 
     def _cancel_freeshow_poll(self) -> None:
         """Stop the in-flight FreeShow poll task before its socket goes away.

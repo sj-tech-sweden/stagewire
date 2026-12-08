@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 
 logger = logging.getLogger("stagewire.realtime")
 
@@ -34,6 +35,8 @@ class RealtimeBus:
         self.sender_id = sender_id
         self._task: asyncio.Task | None = None
         self._client = None
+        # Short-lived values (live telemetry) when Valkey is off: this worker's memory only.
+        self._cache: dict[str, tuple[float, str]] = {}
         if enabled and redis_url:
             try:
                 from redis import asyncio as redis_asyncio
@@ -65,6 +68,29 @@ class RealtimeBus:
             await self._client.publish(CHANNEL, json.dumps(envelope))
         except Exception:  # noqa: BLE001 - fan-out must not fail the originating write
             logger.warning("realtime publish failed", exc_info=True)
+
+    async def cache_set(self, key: str, value: str, ttl: int) -> None:
+        """Store a short-lived value every worker can read. Best-effort, never raises."""
+        if self._client is None:
+            self._cache[key] = (time.monotonic() + ttl, value)
+            return
+        try:
+            await self._client.set(key, value, ex=ttl)
+        except Exception:  # noqa: BLE001 - a missed cache write only delays a live value
+            logger.warning("realtime cache write failed", exc_info=True)
+
+    async def cache_get(self, key: str) -> str | None:
+        """The value stored under ``key`` and not yet expired, or None."""
+        if self._client is None:
+            entry = self._cache.get(key)
+            if entry is None or entry[0] < time.monotonic():
+                self._cache.pop(key, None)
+                return None
+            return entry[1]
+        try:
+            return await self._client.get(key)
+        except Exception:  # noqa: BLE001 - reads degrade to "no live value yet"
+            return None
 
     async def run(self, on_message) -> None:
         """Subscribe loop. Retries with backoff if Valkey drops. Intended to run as a task."""

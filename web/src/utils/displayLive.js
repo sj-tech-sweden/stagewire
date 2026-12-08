@@ -1,0 +1,23 @@
+// Which live section a widget draws from (issue #199). The screens and the view editor's preview
+// both use this, so a preview shows what a screen will show. Sections are named by the server
+// (api/app/domains/display/live.py).
+export function liveForType(type, live) {
+  const sections = live || {};
+  if (type === 'ontime_clock') return sections.ontime || null;
+  if (type === 'shure_health') return sections.shure || null;
+  if (type === 'mixer_status') return sections.mixer || null;
+  if (type === 'freeshow_context') return sections.freeshow || null;
+  if (type === 'line_check') return { mixer: sections.mixer || null, shure: sections.shure || null };
+  if (type === 'changeover') return sections.changeover || null;
+  if (type === 'custom_fields') return sections.custom || null;
+  if (type === 'link_health') return sections.link || null;
+  if (type === 'mic_plan') {
+    return {
+      ontime: sections.ontime || null,
+      schedule: sections.schedule || null,
+      link: sections.link || null,
+    };
+  }
+  if (type === 'ontime_rundown') return sections.rundown || null;
+  return null;
+}

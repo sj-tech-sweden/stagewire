@@ -202,6 +202,30 @@ async def create_preset(payload: schemas.PresetCreate, db: AsyncSession = Depend
     return {"id": str(row.id), "name": row.name, "grid": row.grid_config_json, "builtin": False}
 
 
+@router.get("/display/preview")
+async def preview(job_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    await _require_job(db, job_id)
+    return await service.preview_data(db, job_id)
+
+
+@router.patch("/display/presets/{preset_id}", dependencies=[Depends(require_editor)])
+async def update_preset(
+    preset_id: uuid.UUID,
+    payload: schemas.PresetUpdate,
+    job_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await _require_job(db, job_id)
+    row = await service.update_preset(db, job_id, preset_id, payload.name, payload.grid)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Preset not found in this job")
+    # Every screen on this view gets the new layout straight away.
+    for screen in await service.list_screens(db, job_id):
+        if screen.active_preset_id == str(preset_id):
+            await _push_config(db, screen)
+    return {"id": str(row.id), "name": row.name, "grid": row.grid_config_json, "builtin": False}
+
+
 @router.delete(
     "/display/presets/{preset_id}",
     status_code=status.HTTP_204_NO_CONTENT,

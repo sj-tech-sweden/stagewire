@@ -1,0 +1,345 @@
+"""Live telemetry for display screens (issue #199, phase 2).
+
+Link reports the timer (``ontime.playback``) and receiver state (``shure.status``) for a job. The
+latest value of each section is kept for a short time in the realtime cache, so a screen that
+pairs or reconnects gets it straight away, on any worker. Every change is also pushed to the job's
+screens as ``display.live``. Values are only cached, never written to the database: they are the
+state of a show that is happening now, and they go stale in seconds.
+"""
+
+import json
+import time
+import uuid
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.realtime_bus import RealtimeBus
+from app.domains.micplan import ontime_block
+from app.domains.micplan import service as micplan_service
+from app.domains.micplan.models import MicPlan
+
+# Long enough that a briefly silent Link does not blank a screen, short enough that a show that
+# ended does not keep showing its last clock.
+TTL_SECONDS = 60
+SECTIONS = (
+    "ontime",
+    "shure",
+    "changeover",
+    "mixer",
+    "freeshow",
+    "rundown",
+    "custom",
+    "link",
+    "schedule",
+)
+# The running order and custom fields change rarely and a Link can go quiet between shows, so they
+# stay available much longer than the moment-to-moment sections.
+LONG_LIVED_SECTIONS = frozenset({"rundown", "custom", "schedule"})
+LONG_TTL_SECONDS = 600
+# How many rundown entries a screen shows: the one running and the ones after it.
+RUNDOWN_ITEMS = 6
+PLAYBACK_STATES = ("play", "pause", "armed", "stop", "roll")
+
+_bus: RealtimeBus | None = None
+
+
+def _realtime() -> RealtimeBus:
+    # Imported on first use: the audio websocket module imports the sync and display code.
+    global _bus
+    if _bus is None:
+        from app.domains.audio.ws import realtime_bus
+
+        _bus = realtime_bus
+    return _bus
+
+
+def _key(job_id: uuid.UUID | str, section: str) -> str:
+    return f"stagewire:live:{job_id}:{section}"
+
+
+def _ms(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(value)
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+async def snapshot(job_id: uuid.UUID | str) -> dict[str, dict]:
+    """The latest value of every live section of a job, as last cached."""
+    values: dict[str, dict] = {}
+    for section in SECTIONS:
+        raw = await _realtime().cache_get(_key(job_id, section))
+        if not raw:
+            continue
+        try:
+            values[section] = json.loads(raw)
+        except ValueError:
+            continue
+    return values
+
+
+async def push(db: AsyncSession, job_id: uuid.UUID | str, section: str, data: dict) -> None:
+    """Cache one section's value and send it to every screen of the job."""
+    from app.domains.display import service
+    from app.domains.display.ws import publish_display_event
+
+    data = {**data, "received_at": _now_ms()}
+    ttl = LONG_TTL_SECONDS if section in LONG_LIVED_SECTIONS else TTL_SECONDS
+    await _realtime().cache_set(_key(job_id, section), json.dumps(data), ttl)
+    for screen in await service.list_screens(db, uuid.UUID(str(job_id))):
+        await publish_display_event(
+            screen.id, {"type": "display.live", "payload": {"section": section, "data": data}}
+        )
+
+
+async def ingest_ontime(db: AsyncSession, utility_id: uuid.UUID, payload: dict[str, Any]) -> None:
+    """Record the timer Link reports for one channel list, if that utility serves the list."""
+    try:
+        job_id = uuid.UUID(str(payload.get("job_id")))
+        list_id = uuid.UUID(str(payload.get("list_id")))
+    except ValueError:
+        return
+    row = await micplan_service.find_row(db, job_id, list_id)
+    if row is None or row.utility_id != utility_id:
+        return
+    playback = str(payload.get("playback") or "stop")
+    event_id = str(payload.get("event_id") or "") or None
+    await push(
+        db,
+        job_id,
+        "ontime",
+        {
+            "playback": playback if playback in PLAYBACK_STATES else "stop",
+            "event_id": event_id,
+            "event_title": str(payload.get("event_title") or "")[:200],
+            "current_ms": _ms(payload.get("current_ms")),
+            "duration_ms": _ms(payload.get("duration_ms")),
+        },
+    )
+    # The changeover, the run of show and the custom fields all come from the rundown the plan
+    # already holds, read against the event now.
+    snapshot_data = row.snapshot or {}
+    songs = snapshot_data.get("songs") or []
+    await push(db, job_id, "changeover", changeover_section(songs, event_id))
+    # Link sends the running order with each timer message (protocol 18), so the run of show does
+    # not wait for someone to read the rundown in the mic plan. Older Links fall back to the plan.
+    schedule = _schedule_events(payload.get("schedule"))
+    if schedule is not None:
+        # The same shape the plan's songs have, so one rundown_section serves both sources.
+        as_songs = [{"event_id": e["id"], "title": e["title"], "cue": e["cue"]} for e in schedule]
+        await push(db, job_id, "rundown", rundown_section(as_songs, event_id))
+        customs = {e["id"]: e["custom"] for e in schedule}
+        labels = _labels(payload.get("custom_labels"))
+        # Every song with its custom fields, for the mic plan card (the custom section is only the
+        # running one).
+        await push(db, job_id, "schedule", {"events": schedule, "labels": labels})
+    else:
+        await push(db, job_id, "rundown", rundown_section(songs, event_id))
+        customs = snapshot_data.get("customs") or {}
+        labels = {}
+    await push(db, job_id, "custom", custom_section(customs, event_id, labels))
+
+
+async def ingest_mixer(db: AsyncSession, utility_id: uuid.UUID, payload: dict[str, Any]) -> None:
+    """Record which strips are muted, for a channel list the utility serves."""
+    try:
+        job_id = uuid.UUID(str(payload.get("job_id")))
+        list_id = uuid.UUID(str(payload.get("list_id")))
+    except ValueError:
+        return
+    row = await micplan_service.find_row(db, job_id, list_id)
+    if row is None or row.utility_id != utility_id:
+        return
+    channels = []
+    for item in (payload.get("channels") or [])[:128]:
+        if not isinstance(item, dict):
+            continue
+        number = _ms(item.get("number"))
+        if number is None or not 1 <= number <= 512 or not isinstance(item.get("muted"), bool):
+            continue
+        signal = item.get("signal")
+        channels.append(
+            {
+                "number": number,
+                "muted": item["muted"],
+                # None means no fresh reading, which is not the same as silence.
+                "signal": signal if isinstance(signal, bool) else None,
+            }
+        )
+    await push(db, job_id, "mixer", {"channels": channels})
+
+
+def _bars(value: Any) -> int | None:
+    """Battery bars are 0-5 on Shure's receivers; anything else is not a reading."""
+    number = _ms(value)
+    return number if number is not None and 0 <= number <= 5 else None
+
+
+def changeover_section(songs: list[dict[str, Any]], event_id: str | None) -> dict[str, Any]:
+    """Who joins, who leaves and who swaps mic between the event now and the one after it.
+
+    ``songs`` is the rundown in running order, as the mic plan snapshot holds it. Each song's
+    people and mics are the tagged block in its ``ljud`` field (what the plan wrote to Ontime), and
+    its mic-change text is its ``changes`` field. Nothing is stored: this is recomputed on every
+    timer message, so a changed rundown is reflected at the next one.
+    """
+    empty: dict[str, Any] = {
+        "current": None,
+        "next": None,
+        "people_in": [],
+        "people_out": [],
+        "mic_changes": [],
+        "changes": "",
+    }
+    index = next((i for i, s in enumerate(songs) if s.get("event_id") == event_id), None)
+    if index is None:
+        return empty
+    current = songs[index]
+    following = songs[index + 1] if index + 1 < len(songs) else None
+    if following is None:
+        return {**empty, "current": _song_ref(current)}
+    now_pairs = dict(ontime_block.parse_block(current.get("ljud") or ""))
+    next_pairs = dict(ontime_block.parse_block(following.get("ljud") or ""))
+    return {
+        "current": _song_ref(current),
+        "next": _song_ref(following),
+        "people_in": [{"person": p, "mic": m} for p, m in next_pairs.items() if p not in now_pairs],
+        "people_out": [
+            {"person": p, "mic": m} for p, m in now_pairs.items() if p not in next_pairs
+        ],
+        "mic_changes": [
+            {"person": p, "from": now_pairs[p], "to": m}
+            for p, m in next_pairs.items()
+            if p in now_pairs and now_pairs[p] != m
+        ],
+        "changes": str(following.get("changes") or "")[:300],
+    }
+
+
+def rundown_section(songs: list[dict[str, Any]], event_id: str | None) -> dict[str, Any]:
+    """The run of show from the event now: the running entry and the ones after it."""
+    index = next((i for i, s in enumerate(songs) if s.get("event_id") == event_id), None)
+    start = index if index is not None else 0
+    items = []
+    for position, song in enumerate(songs[start : start + RUNDOWN_ITEMS], start=start):
+        items.append({**_song_ref(song), "current": position == index})
+    return {"items": items, "running": index is not None}
+
+
+def custom_section(
+    customs: dict[str, dict[str, str]],
+    event_id: str | None,
+    labels: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """The custom fields of the event now, plus every field key the show uses (for the editor)."""
+    fields = customs.get(event_id or "", {}) if event_id else {}
+    keys = sorted({key for event in customs.values() for key in event})
+    return {
+        "event_id": event_id or None,
+        "fields": [{"key": k, "value": v} for k, v in sorted(fields.items()) if v],
+        "keys": keys,
+        "labels": {key: (labels or {}).get(key, key) for key in keys},
+    }
+
+
+def _labels(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {str(k)[:64]: str(v)[:120] for k, v in list(value.items())[:60]}
+
+
+def _schedule_events(value: Any) -> list[dict[str, Any]] | None:
+    """The running order Link sent, validated; None when there is none (an older Link)."""
+    if not isinstance(value, list):
+        return None
+    events: list[dict[str, Any]] = []
+    for item in value[:120]:
+        if not isinstance(item, dict) or not str(item.get("id") or ""):
+            continue
+        custom = item.get("custom") if isinstance(item.get("custom"), dict) else {}
+        events.append(
+            {
+                "id": str(item["id"])[:64],
+                "title": str(item.get("title") or "")[:200],
+                "cue": str(item.get("cue") or "")[:40],
+                "custom": {str(k)[:64]: str(v)[:300] for k, v in list(custom.items())[:20]},
+            }
+        )
+    return events
+
+
+async def refresh_link_health(db: AsyncSession, utility_id: uuid.UUID) -> None:
+    """Tell each job's screens whether the Link serving it is connected and current.
+
+    Called on connect, on hello, and on disconnect, so an offline Link shows on the screens without
+    waiting for its next message.
+    """
+    from app.domains.sync import service as sync_service
+    from app.domains.sync.models import SyncUtility
+    from app.domains.sync.schemas import link_is_outdated
+    from app.domains.sync.ws import manager as sync_manager
+    from app.domains.video import sync_service as video_sync
+
+    utility = await db.get(SyncUtility, utility_id)
+    if utility is None:
+        return
+    # A Link serves a job through its sync and video assignments, and also through the mic plan it
+    # is configured for. All three count, or a Link that only runs the plan shows as absent.
+    jobs = (
+        {a.job_id for a in await sync_service.list_assignments(db, utility_id=utility_id)}
+        | {a.job_id for a in await video_sync.list_assignments(db, utility_id=utility_id)}
+        | set(
+            (
+                await db.scalars(
+                    select(MicPlan.job_id).where(MicPlan.utility_id == utility_id).distinct()
+                )
+            ).all()
+        )
+    )
+    section = {
+        "name": utility.name,
+        "connected": str(utility_id) in sync_manager.connections,
+        "outdated": link_is_outdated(utility.capabilities or {}),
+        "version": utility.version,
+        "last_seen_at": utility.last_seen_at.isoformat() if utility.last_seen_at else None,
+    }
+    for job_id in jobs:
+        await push(db, job_id, "link", section)
+
+
+def _song_ref(song: dict[str, Any]) -> dict[str, str]:
+    return {
+        "event_id": str(song.get("event_id") or ""),
+        "title": str(song.get("title") or "")[:200],
+        "cue": str(song.get("cue") or "")[:40],
+    }
+
+
+def shure_section(report: dict[str, Any]) -> dict[str, Any]:
+    """The receivers and channels a screen shows, from a shure.status report."""
+    receivers = []
+    for receiver in report.get("receivers") or []:
+        receivers.append(
+            {
+                "device_id": str(receiver.get("device_id") or ""),
+                "model": str(receiver.get("model") or ""),
+                "reachable": bool(receiver.get("reachable")),
+                "channels": [
+                    {
+                        "channel": _ms(channel.get("channel")) or 0,
+                        "name": str(channel.get("chan_name") or ""),
+                        "frequency_mhz": channel.get("frequency_mhz"),
+                        "rf_lvl": _ms(channel.get("rf_lvl")),
+                        "audio_lvl": _ms(channel.get("audio_lvl")),
+                        "battery_bars": _bars(channel.get("battery_bars")),
+                    }
+                    for channel in receiver.get("channels") or []
+                ],
+            }
+        )
+    return {"receivers": receivers}

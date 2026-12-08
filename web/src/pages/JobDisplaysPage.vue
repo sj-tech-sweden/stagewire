@@ -16,6 +16,27 @@
       </div>
     </div>
 
+    <q-banner
+      dense
+      rounded
+      class="bg-grey-9 q-mb-md"
+      data-testid="add-display-hint"
+    >
+      {{ t('display.manage.addHint') }}
+      <strong class="q-ml-xs">{{ displayAddress }}</strong>
+      <template #action>
+        <q-btn
+          flat
+          dense
+          no-caps
+          icon="content_copy"
+          :label="t('display.manage.copyAddress')"
+          data-testid="copy-display-address"
+          @click="copyAddress"
+        />
+      </template>
+    </q-banner>
+
     <q-card
       v-if="canEdit"
       flat
@@ -229,7 +250,7 @@
           icon="add"
           :label="t('display.manage.newPreset')"
           data-testid="new-preset"
-          @click="openPresetDialog"
+          @click="openEditor(null)"
         />
       </q-card-section>
       <q-list separator>
@@ -244,67 +265,43 @@
             </q-item-label>
           </q-item-section>
           <q-item-section
-            v-if="canEdit && !preset.builtin"
+            v-if="canEdit"
             side
           >
-            <q-btn
-              flat
-              round
-              dense
-              icon="delete"
-              color="negative"
-              :aria-label="t('display.manage.deletePreset')"
-              @click="deletePreset(preset)"
-            />
+            <div class="row no-wrap q-gutter-xs">
+              <q-btn
+                flat
+                no-caps
+                dense
+                icon="edit"
+                :label="preset.builtin ? t('display.manage.copyEdit') : t('display.manage.edit')"
+                data-testid="preset-edit"
+                @click="openEditor(preset)"
+              />
+              <q-btn
+                v-if="!preset.builtin"
+                flat
+                round
+                dense
+                icon="delete"
+                color="negative"
+                :aria-label="t('display.manage.deletePreset')"
+                data-testid="preset-delete"
+                @click="deletePreset(preset)"
+              />
+            </div>
           </q-item-section>
         </q-item>
       </q-list>
     </q-card>
 
-    <q-dialog v-model="presetDialog.open">
-      <q-card style="width: min(560px, 95vw)">
-        <q-card-section class="text-h6">
-          {{ t('display.manage.newPreset') }}
-        </q-card-section>
-        <q-card-section class="q-gutter-sm">
-          <q-input
-            v-model="presetDialog.name"
-            dense
-            outlined
-            :label="t('display.manage.presetName')"
-            data-testid="preset-name"
-          />
-          <div
-            v-for="kind in widgetKinds"
-            :key="kind"
-            class="row items-center no-wrap"
-          >
-            <q-checkbox
-              v-model="presetDialog.picked"
-              :val="kind"
-              :label="t(`display.widgets.${kind}`)"
-              class="col"
-            />
-          </div>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
-            :label="t('common.cancel')"
-          />
-          <q-btn
-            color="primary"
-            no-caps
-            :disable="!presetDialog.name || !presetDialog.picked.length"
-            :label="t('common.save')"
-            data-testid="preset-save"
-            @click="savePreset"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <CustomViewEditor
+      v-model="editor.open"
+      :job-id="jobId"
+      :view="editor.view"
+      :widget-types="widgetKinds"
+      @saved="onViewSaved"
+    />
 
     <q-dialog v-model="bannerDialog.open">
       <q-card style="width: min(480px, 95vw)">
@@ -367,6 +364,7 @@ import { useRoute } from 'vue-router';
 import { api } from '@/boot/api';
 import { useAuthStore } from '@/stores/auth';
 import { useJobSocket } from '@/composables/useJobSocket';
+import CustomViewEditor from '@/components/display/CustomViewEditor.vue';
 
 // The operator's view of one job's display screens (issue #199). Screens are paired and claimed
 // here; live status and changes arrive on the job room, so a second operator sees them immediately.
@@ -382,14 +380,33 @@ const presets = ref([]);
 const selected = ref([]);
 const bulkPreset = ref('stage_tech');
 const claim = reactive({ code: String(route.query.code || '').toUpperCase(), name: '', preset: 'stage_tech' });
-const presetDialog = reactive({ open: false, name: '', picked: ['mic_board'] });
+const editor = reactive({ open: false, view: null });
 const bannerDialog = reactive({ open: false, targets: null, text: '', tone: 'info', seconds: null });
+
+// The address a screen's browser opens to get a pairing code (see DisplayPage).
+const displayAddress = `${window.location.origin}/display`;
+
+async function copyAddress() {
+  try {
+    await navigator.clipboard.writeText(displayAddress);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = displayAddress;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  }
+  $q.notify({ type: 'positive', message: t('display.pair.copied') });
+}
 
 const widgetKinds = [
   'mic_board',
+  'clock',
   'ontime_clock',
   'ontime_rundown',
   'custom_fields',
+  'mic_plan',
   'shure_health',
   'mixer_status',
   'freeshow_context',
@@ -529,24 +546,16 @@ function removeScreen(screen) {
   });
 }
 
-function openPresetDialog() {
-  presetDialog.name = '';
-  presetDialog.picked = ['mic_board'];
-  presetDialog.open = true;
+function openEditor(preset) {
+  // A built-in view is fixed in code, so editing it means copying it into a custom view first.
+  if (!preset) editor.view = null;
+  else if (preset.builtin) editor.view = { id: null, name: `${preset.name} (copy)`, grid: preset.grid };
+  else editor.view = { id: preset.id, name: preset.name, grid: preset.grid };
+  editor.open = true;
 }
 
-async function savePreset() {
-  try {
-    await api.post('/display/presets', {
-      job_id: jobId.value,
-      name: presetDialog.name,
-      grid: { widgets: presetDialog.picked.map((type) => ({ type, span: 2 })) },
-    });
-    presetDialog.open = false;
-    presets.value = (await api.get('/display/presets', { params: { job_id: jobId.value } })).data;
-  } catch (error) {
-    fail(error);
-  }
+async function onViewSaved() {
+  await load();
 }
 
 async function deletePreset(preset) {

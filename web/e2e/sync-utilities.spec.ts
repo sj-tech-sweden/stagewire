@@ -57,10 +57,10 @@ test('register a utility, see live presence, and push a channel list', async ({
             // capabilities, which the utilities page shows under the utility's name
             payload: {
               platform: 'e2e',
-              version: '0.1.0',
+              version: '19',
               console_model: 'Allen&Heath Qu16',
               capabilities: {
-                protocol: 13,
+                protocol: 19,
                 console: {
                   model: 'Allen&Heath Qu16',
                   probed: true,

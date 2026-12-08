@@ -7,6 +7,7 @@ suite never depends on TestClient's portal teardown.
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
 
@@ -15,6 +16,7 @@ from app.domains.display import presets
 from app.domains.display.models import DisplayScreen
 from app.domains.display.service import hash_token
 from app.domains.display.ws import display_pending_ws, display_ws, manager
+from app.domains.sync.ws import sync_utility_ws
 from app.main import app
 from tests.live_socket import LiveSocket
 
@@ -311,3 +313,550 @@ async def test_a_screen_reconnects_with_its_token_after_a_reload(auth_headers):
         assert config["payload"]["screen"]["name"] == "Booth"
         await screen.finish()
     assert manager.paired == {}
+
+
+async def _section(screen, name: str) -> dict:
+    """The next ``display.live`` message for one section; a screen also gets ``link`` on connect."""
+    while True:
+        message = await screen.wait_for("display.live")
+        if message["payload"]["section"] == name:
+            return message
+
+
+async def _plan_for_utility(api: AsyncClient, job_id: str) -> tuple[str, dict]:
+    """A channel list bound to a Link utility with the Ontime domain, as the mic plan needs."""
+    list_id = (await api.post(f"{BASE}/jobs/{job_id}/channel-lists", json={"name": "FOH"})).json()[
+        "id"
+    ]
+    utility = (await api.post(f"{BASE}/sync/utilities", json={"name": "Timer Link"})).json()
+    res = await api.patch(
+        f"{BASE}/sync/utilities/{utility['id']}/settings",
+        json={"domains": ["audio", "ontime"], "ontime_base_url": "http://ontime:4001"},
+    )
+    assert res.status_code == 200, res.text
+    config = await api.put(
+        f"{BASE}/jobs/{job_id}/mic-plan/{list_id}/config",
+        json={
+            "utility_id": utility["id"],
+            "solist_field": "Solist",
+            "write_field": "Ljud",
+            "roles": [],
+            "ignored": [],
+        },
+    )
+    assert config.status_code == 200, config.text
+    return list_id, utility
+
+
+async def test_the_running_block_timer_reaches_the_screens_and_late_screens(auth_headers):
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        list_id, utility = await _plan_for_utility(api, job_id)
+        token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, token, job_id)
+
+        screen = LiveSocket(token=token)
+        screen.start(display_ws)
+        await screen.wait_for("display.config")
+
+        link = LiveSocket(token=utility["token"])
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        await link.send(
+            "ontime.playback",
+            {
+                "job_id": job_id,
+                "list_id": list_id,
+                "playback": "play",
+                "event_id": "e1",
+                "event_title": "Opening",
+                "current_ms": 90000,
+                "duration_ms": 120000,
+            },
+        )
+        live = await _section(screen, "ontime")
+        assert live["payload"]["data"]["playback"] == "play"
+        assert live["payload"]["data"]["current_ms"] == 90000
+        assert live["payload"]["data"]["event_title"] == "Opening"
+        assert live["payload"]["data"]["received_at"] > 0
+
+        # a screen that pairs now is told the current timer with its config
+        late_token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, late_token, job_id, name="Late screen")
+        late = LiveSocket(token=late_token)
+        late.start(display_ws)
+        config = await late.wait_for("display.config")
+        assert config["payload"]["live"]["ontime"]["playback"] == "play"
+
+        await late.finish()
+        await link.finish()
+        await screen.finish()
+
+
+async def test_a_timer_for_a_list_the_utility_does_not_serve_is_ignored(auth_headers):
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        _list_id, utility = await _plan_for_utility(api, job_id)
+        token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, token, job_id)
+
+        screen = LiveSocket(token=token)
+        screen.start(display_ws)
+        await screen.wait_for("display.config")
+
+        link = LiveSocket(token=utility["token"])
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        await link.send(
+            "ontime.playback",
+            {
+                "job_id": job_id,
+                "list_id": str(uuid.uuid4()),
+                "playback": "play",
+                "current_ms": 1000,
+            },
+        )
+        # A hello after the timer proves it was handled, and that nothing reached the screen.
+        await link.send("sync.hello", {"capabilities": {"ontime": True}})
+        await link.wait_for("sync.ready")
+        assert not [t for t in screen.types() if t == "display.live"] or all(
+            m["payload"]["section"] == "link" for m in screen.of_type("display.live")
+        )
+
+        await link.finish()
+        await screen.finish()
+
+
+def test_shure_status_becomes_channel_rows_for_the_screen():
+    from app.domains.display import live
+
+    report = {
+        "receivers": [
+            {
+                "device_id": "rx-1",
+                "model": "SLXD4",
+                "reachable": True,
+                "channels": [
+                    {
+                        "channel": 1,
+                        "chan_name": "Vox",
+                        "frequency_mhz": 514.1,
+                        "rf_lvl": 42,
+                        "audio_lvl": 17,
+                        "battery_bars": 4,
+                    },
+                ],
+            },
+            {"device_id": "rx-2", "reachable": False, "channels": []},
+        ]
+    }
+    section = live.shure_section(report)
+    assert section["receivers"][0]["channels"][0] == {
+        "channel": 1,
+        "name": "Vox",
+        "frequency_mhz": 514.1,
+        "rf_lvl": 42,
+        "audio_lvl": 17,
+        "battery_bars": 4,
+    }
+    assert section["receivers"][1]["reachable"] is False
+
+
+def test_the_mic_block_reads_back_what_the_plan_wrote():
+    from app.domains.micplan import ontime_block
+
+    block = ontime_block.format_block([("Anna", "Mic 3"), ("Kalle", "Mic 1")])
+    text = f"Fiol {block}"
+    assert ontime_block.parse_block(text) == [("Anna", "Mic 3"), ("Kalle", "Mic 1")]
+    assert ontime_block.parse_block("Fiol, no block here") == []
+
+
+def test_the_changeover_lists_joins_leaves_and_mic_swaps():
+    from app.domains.display.live import changeover_section
+    from app.domains.micplan import ontime_block
+
+    songs = [
+        {
+            "event_id": "s1",
+            "title": "One",
+            "cue": "1",
+            "ljud": ontime_block.format_block([("Anna", "Mic 3"), ("Bo", "Mic 2")]),
+            "changes": "",
+        },
+        {
+            "event_id": "s2",
+            "title": "Two",
+            "cue": "2",
+            "ljud": ontime_block.format_block([("Anna", "Mic 5"), ("Dan", "Mic 1")]),
+            "changes": "Anna: Mic 3 -> Mic 5",
+        },
+        {"event_id": "s3", "title": "Three", "cue": "3", "ljud": "", "changes": ""},
+    ]
+    section = changeover_section(songs, "s1")
+    assert section["current"]["title"] == "One"
+    assert section["next"]["title"] == "Two"
+    assert section["people_in"] == [{"person": "Dan", "mic": "Mic 1"}]
+    assert section["people_out"] == [{"person": "Bo", "mic": "Mic 2"}]
+    assert section["mic_changes"] == [{"person": "Anna", "from": "Mic 3", "to": "Mic 5"}]
+    assert section["changes"] == "Anna: Mic 3 -> Mic 5"
+
+
+def test_the_changeover_has_no_next_block_on_the_last_song_and_no_event_now():
+    from app.domains.display.live import changeover_section
+
+    songs = [{"event_id": "s1", "title": "Only", "ljud": ""}]
+    last = changeover_section(songs, "s1")
+    assert last["current"]["title"] == "Only" and last["next"] is None
+    nothing = changeover_section(songs, None)
+    assert nothing["current"] is None and nothing["next"] is None
+
+
+async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(auth_headers):
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        list_id, utility = await _plan_for_utility(api, job_id)
+        token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, token, job_id)
+
+        screen = LiveSocket(token=token)
+        screen.start(display_ws)
+        await screen.wait_for("display.config")
+
+        link = LiveSocket(token=utility["token"])
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        await link.send(
+            "mixer.status",
+            {
+                "job_id": job_id,
+                "list_id": list_id,
+                "channels": [
+                    {"number": 1, "muted": False, "signal": True},
+                    {"number": 2, "muted": True, "signal": None},
+                    {"number": 999, "muted": False},
+                    {"number": 3, "muted": "yes"},
+                ],
+            },
+        )
+        live = await _section(screen, "mixer")
+        assert live["payload"]["section"] == "mixer"
+        # no fresh reading stays "unknown": it is never reported as silence or as signal
+        assert live["payload"]["data"]["channels"] == [
+            {"number": 1, "muted": False, "signal": True},
+            {"number": 2, "muted": True, "signal": None},
+        ]
+
+        # the same mixer report from a list this utility does not serve goes nowhere
+        await link.send(
+            "mixer.status",
+            {
+                "job_id": job_id,
+                "list_id": str(uuid.uuid4()),
+                "channels": [{"number": 4, "muted": True}],
+            },
+        )
+        await link.send("sync.hello", {"capabilities": {"ontime": True}})
+        await link.wait_for("sync.ready")
+        sections = [m["payload"]["section"] for m in screen.of_type("display.live")]
+        assert [x for x in sections if x != "link"] == ["mixer"]
+
+        await link.finish()
+        await screen.finish()
+
+
+async def test_freeshow_output_reaches_the_screens_for_a_job_the_utility_serves(auth_headers):
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        utility = (await api.post(f"{BASE}/sync/utilities", json={"name": "FreeShow Link"})).json()
+        await api.post(
+            f"{BASE}/jobs/{job_id}/graph/devices",
+            json={
+                "domain": "video",
+                "kind": "freeshow_playback",
+                "name": "Playback",
+                "attributes": {"freeshow": {"output_id": "PGM"}},
+            },
+        )
+        pushed = await api.post(
+            f"{BASE}/sync/video/assignments", json={"utility_id": utility["id"], "job_id": job_id}
+        )
+        assert pushed.status_code == 200, pushed.text
+        token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, token, job_id)
+
+        screen = LiveSocket(token=token)
+        screen.start(display_ws)
+        await screen.wait_for("display.config")
+
+        link = LiveSocket(token=utility["token"])
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        await link.send(
+            "freeshow.live",
+            {"job_id": job_id, "cleared": False, "slide_text": "Hallelujah", "group": "Chorus"},
+        )
+        live = await _section(screen, "freeshow")
+        assert live["payload"]["data"]["slide_text"] == "Hallelujah"
+        assert live["payload"]["data"]["cleared"] is False
+
+        # a job this utility does not serve is ignored
+        await link.send("freeshow.live", {"job_id": str(uuid.uuid4()), "cleared": True})
+        await link.send("sync.hello", {"capabilities": {"ontime": True}})
+        await link.wait_for("sync.ready")
+        sections = [m["payload"]["section"] for m in screen.of_type("display.live")]
+        assert [x for x in sections if x != "link"] == ["freeshow"]
+
+        await link.finish()
+        await screen.finish()
+
+
+def test_the_run_of_show_starts_at_the_running_entry():
+    from app.domains.display.live import rundown_section
+
+    songs = [{"event_id": f"e{i}", "title": f"T{i}", "cue": str(i)} for i in range(1, 9)]
+    section = rundown_section(songs, "e3")
+    assert [item["event_id"] for item in section["items"]] == ["e3", "e4", "e5", "e6", "e7", "e8"]
+    assert section["items"][0]["current"] is True and section["items"][1]["current"] is False
+    assert section["running"] is True
+    # nothing running: the run of show starts at the top, with nothing marked current
+    idle = rundown_section(songs, None)
+    assert idle["running"] is False and idle["items"][0]["event_id"] == "e1"
+    assert not any(item["current"] for item in idle["items"])
+
+
+def test_the_custom_fields_are_the_running_events_and_stay_in_order():
+    from app.domains.display.live import custom_section
+
+    customs = {"e1": {"Vem": "Lisa", "Typ": "Sång", "Pianist": ""}}
+    section = custom_section(customs, "e1")
+    assert section["fields"] == [{"key": "Typ", "value": "Sång"}, {"key": "Vem", "value": "Lisa"}]
+    assert custom_section(customs, "e9")["fields"] == []
+    assert custom_section(customs, None)["event_id"] is None
+
+
+async def test_a_link_shows_online_on_the_screens_and_offline_when_it_leaves(auth_headers):
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        list_id, utility = await _plan_for_utility(api, job_id)
+        assigned = await api.post(
+            f"{BASE}/sync/assignments",
+            json={"utility_id": utility["id"], "job_id": job_id, "list_id": list_id},
+        )
+        assert assigned.status_code == 200, assigned.text
+        token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, token, job_id)
+
+        screen = LiveSocket(token=token)
+        screen.start(display_ws)
+        await screen.wait_for("display.config")
+
+        link = LiveSocket(token=utility["token"])
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        await link.send(
+            "sync.hello", {"platform": "linux", "version": "1.0", "capabilities": {"protocol": 1}}
+        )
+        await link.wait_for("sync.ready")
+        online = [
+            m["payload"]["data"]
+            for m in screen.of_type("display.live")
+            if m["payload"]["section"] == "link"
+        ]
+        assert online and online[-1]["connected"] is True
+        assert online[-1]["outdated"] is True  # protocol 1 is older than the server's
+
+        await link.finish()
+        offline = [
+            m["payload"]["data"]
+            for m in screen.of_type("display.live")
+            if m["payload"]["section"] == "link"
+        ]
+        assert offline[-1]["connected"] is False
+        await screen.finish()
+
+
+def test_a_custom_fields_widget_keeps_its_chosen_fields_in_order():
+    from app.domains.display import presets
+
+    grid = presets.validate_grid(
+        {
+            "widgets": [
+                {"type": "custom_fields", "span": 2, "fields": ["Vem", " Typ ", "Vem", ""]},
+                {"type": "mic_board", "span": 2, "fields": ["ignored"]},
+            ]
+        }
+    )
+    assert grid["widgets"][0]["fields"] == ["Vem", "Typ"]
+    assert "fields" not in grid["widgets"][1]  # only the custom fields widget carries names
+    with pytest.raises(ValueError):
+        presets.validate_grid({"widgets": [{"type": "custom_fields", "fields": ["x" * 65]}]})
+
+
+def test_the_clock_widget_is_valid_and_needs_no_plan_or_link():
+    grid = presets.validate_grid({"widgets": [{"type": "clock", "span": 2}]})
+    assert grid["widgets"] == [{"type": "clock", "span": 2}]
+    assert presets.WIDGET_SOURCES["clock"] == "local"
+    with pytest.raises(ValueError):
+        presets.validate_grid({"widgets": [{"type": "custom_fields", "fields": "Vem"}]})
+
+
+async def test_a_custom_view_can_be_renamed_and_its_grid_changed(auth_headers):
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        created = await api.post(
+            f"{BASE}/display/presets",
+            json={
+                "job_id": job_id,
+                "name": "Notes",
+                "grid": {"widgets": [{"type": "mic_board", "span": 2}]},
+            },
+        )
+        preset_id = created.json()["id"]
+        updated = await api.patch(
+            f"{BASE}/display/presets/{preset_id}",
+            params={"job_id": job_id},
+            json={
+                "name": "Notes and fields",
+                "grid": {
+                    "widgets": [
+                        {"type": "custom_fields", "span": 1, "fields": ["Vem"]},
+                        {"type": "mic_board", "span": 3},
+                    ]
+                },
+            },
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["name"] == "Notes and fields"
+        assert [w["type"] for w in updated.json()["grid"]["widgets"]] == [
+            "custom_fields",
+            "mic_board",
+        ]
+        bad = await api.patch(
+            f"{BASE}/display/presets/{preset_id}",
+            params={"job_id": job_id},
+            json={"grid": {"widgets": [{"type": "not-a-widget"}]}},
+        )
+        assert bad.status_code == 422
+        other_job = await api.patch(
+            f"{BASE}/display/presets/{preset_id}",
+            params={"job_id": str(uuid.uuid4())},
+            json={"name": "Nope"},
+        )
+        assert other_job.status_code in (404, 422)
+
+
+async def test_the_editor_preview_carries_the_widget_sources(auth_headers):
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        preview = (await api.get(f"{BASE}/display/preview", params={"job_id": job_id})).json()
+        assert preview["widget_sources"]["mic_board"] == "planning"
+        assert preview["widget_sources"]["custom_fields"] == "link"
+        assert "planning" in preview and "live" in preview
+
+
+async def test_the_running_order_from_link_fills_the_run_of_show_without_a_plan_read(auth_headers):
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        list_id, utility = await _plan_for_utility(api, job_id)
+        token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, token, job_id)
+
+        screen = LiveSocket(token=token)
+        screen.start(display_ws)
+        await screen.wait_for("display.config")
+
+        link = LiveSocket(token=utility["token"])
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        await link.send(
+            "ontime.playback",
+            {
+                "job_id": job_id,
+                "list_id": list_id,
+                "playback": "play",
+                "event_id": "e2",
+                "event_title": "Second",
+                "current_ms": 60000,
+                "duration_ms": 120000,
+                "schedule": [
+                    {"id": "e1", "title": "First", "cue": "1", "custom": {"Vem": "Lisa"}},
+                    {"id": "e2", "title": "Second", "cue": "2", "custom": {"Typ": "Sång"}},
+                    {"id": "e3", "title": "Third", "cue": "3", "custom": {}},
+                ],
+                "custom_labels": {"Vem": "Who", "Typ": "Type"},
+            },
+        )
+        rundown = await _section(screen, "rundown")
+        items = rundown["payload"]["data"]["items"]
+        assert [i["title"] for i in items] == ["Second", "Third"]
+        assert items[0]["current"] is True
+        schedule = await _section(screen, "schedule")
+        assert [e["id"] for e in schedule["payload"]["data"]["events"]] == ["e1", "e2", "e3"]
+        custom = await _section(screen, "custom")
+        assert custom["payload"]["data"]["keys"] == ["Typ", "Vem"]
+        assert custom["payload"]["data"]["labels"] == {"Typ": "Type", "Vem": "Who"}
+        assert custom["payload"]["data"]["fields"] == [{"key": "Typ", "value": "Sång"}]
+
+        await link.finish()
+        await screen.finish()
+
+
+def test_a_mic_plan_card_keeps_its_scope_and_fields():
+    from app.domains.display import presets
+
+    grid = presets.validate_grid(
+        {
+            "widgets": [
+                {
+                    "type": "mic_plan",
+                    "span": 4,
+                    "scope": "current_next",
+                    "fields": ["Vem", "Vem", " Typ "],
+                },
+                {"type": "mic_plan", "span": 2},
+            ]
+        }
+    )
+    assert grid["widgets"][0] == {
+        "type": "mic_plan",
+        "span": 4,
+        "scope": "current_next",
+        "fields": ["Vem", "Typ"],
+    }
+    assert grid["widgets"][1]["scope"] == "all" and grid["widgets"][1]["fields"] == []
+    with pytest.raises(ValueError):
+        presets.validate_grid({"widgets": [{"type": "mic_plan", "scope": "everything"}]})
+
+
+async def test_the_planned_mics_of_each_song_reach_the_planning_data(auth_headers):
+    from sqlalchemy import update
+
+    from app.domains.micplan.models import MicPlan
+
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        list_id, _utility = await _plan_for_utility(api, job_id)
+        from app.domains.micplan.ontime_block import format_block
+
+        songs = [
+            {
+                "event_id": "e1",
+                "title": "First",
+                "cue": "1",
+                "ljud": format_block([("Anna", "Mic 3")]),
+                "changes": "",
+            },
+            {"event_id": "e2", "title": "Second", "cue": "2", "ljud": "", "changes": ""},
+        ]
+        async with db_mod.SessionLocal() as db:
+            await db.execute(
+                update(MicPlan)
+                .where(MicPlan.list_id == uuid.UUID(list_id))
+                .values(snapshot={"songs": songs})
+            )
+            await db.commit()
+        preview = (await api.get(f"{BASE}/display/preview", params={"job_id": job_id})).json()
+        planned = [lst for lst in preview["planning"] if lst["id"] == list_id][0]
+        assert planned["uses"] == {"e1": [{"person": "Anna", "mic": "Mic 3"}]}
+        # the plan's own songs back the card when an older Link sends no running order
+        assert [song["event_id"] for song in planned["songs"]] == ["e1", "e2"]

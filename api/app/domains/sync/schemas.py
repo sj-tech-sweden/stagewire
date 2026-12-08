@@ -60,7 +60,21 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     `shure.discover` / `shure.discover.result` messages and the `capabilities.shure` flag, plus
 #     the per-channel `CHAN_NAME` modes. An older Link never talks to receivers on TCP 2202, so
 #     Stagewire must not expect receiver names or status from it.
-LATEST_LINK_PROTOCOL = 13
+# 14: showday display screens (issue #199): `ontime.playback`, the running event and its timer,
+#     so a display screen can count down the current block. An older Link never reports a timer,
+#     and the screen says it is waiting for Link.
+# 15: `battery_bars` per Shure channel in `shure.status` (transmitter battery, 0-5), for the
+#     screens' wireless health widget.
+# 16: `mixer.status`: the mute and signal state of the channel strips a job uses, read from
+#     Mixing Station (mute by REST, signal from the metering subscription), for the screens' mixer
+#     and line-check widgets.
+# 17: `freeshow.live`: what FreeShow's output shows now (cleared or not, slide text, group), for the
+#     screens' cue context.
+# 18: `ontime.playback` carries the running order (`schedule`) and the custom field labels
+#     (`custom_labels`), so the screens' run of show and custom fields work without a plan read.
+# 19: a Link follows Ontime for any watched plan, so the timer and running order keep flowing
+#     when the assigned list does not match. An older Link stops sending them in that case.
+LATEST_LINK_PROTOCOL = 19
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7

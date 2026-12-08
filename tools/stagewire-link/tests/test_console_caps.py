@@ -232,6 +232,8 @@ def test_hello_reports_console_capabilities_and_protocol_8() -> None:
     from stagewire_link.engine import LINK_PROTOCOL
 
     assert payload["capabilities"]["protocol"] == LINK_PROTOCOL
+    # the version shown on the Link utilities page is the protocol number, not a fixed 0.1.0
+    assert payload["version"] == str(LINK_PROTOCOL)
     assert set(payload["capabilities"]["console"]) >= {"model", "colors", "phantom", "dca", "sends", "patch"}
 
 

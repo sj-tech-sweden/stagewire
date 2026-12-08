@@ -52,6 +52,7 @@ def _channel_row(slot: int, status: dict) -> dict:
         "group_channel": str(status.get("group_channel") or ""),
         "audio_lvl": status.get("audio_lvl"),
         "rf_lvl": status.get("rf_lvl"),
+        "battery_bars": status.get("battery_bars"),
         "chan_name": str(status.get("chan_name") or ""),
         "encryption": str(status.get("encryption") or ""),
         "dante": str(status.get("dante") or ""),

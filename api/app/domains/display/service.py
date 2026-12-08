@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.audio import service as audio_service
 from app.domains.audio.schemas import ChannelListRead
+from app.domains.display import live as live_telemetry
 from app.domains.display import presets
 from app.domains.display.models import DisplayScreen, ScreenPreset
 
@@ -252,6 +253,35 @@ async def create_preset(db: AsyncSession, job_id: uuid.UUID, name: str, grid: An
     return row
 
 
+async def update_preset(
+    db: AsyncSession, job_id: uuid.UUID, preset_id: uuid.UUID, name: str | None, grid: Any
+) -> ScreenPreset | None:
+    row = await db.scalar(
+        select(ScreenPreset).where(ScreenPreset.id == preset_id, ScreenPreset.job_id == job_id)
+    )
+    if row is None:
+        return None
+    if name is not None:
+        row.name = name.strip()
+    if grid is not None:
+        try:
+            row.grid_config_json = presets.validate_grid(grid)
+        except ValueError as exc:
+            raise DisplayError(422, str(exc)) from exc
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+async def preview_data(db: AsyncSession, job_id: uuid.UUID) -> dict[str, Any]:
+    """The planning and live data a view is drawn with, and each widget's source, for the editor."""
+    return {
+        "planning": await planning_snapshot(db, job_id),
+        "live": await live_telemetry.snapshot(job_id),
+        "widget_sources": presets.WIDGET_SOURCES,
+    }
+
+
 async def delete_preset(db: AsyncSession, job_id: uuid.UUID, preset_id: uuid.UUID) -> bool:
     row = await db.scalar(
         select(ScreenPreset).where(ScreenPreset.id == preset_id, ScreenPreset.job_id == job_id)
@@ -267,15 +297,51 @@ async def delete_preset(db: AsyncSession, job_id: uuid.UUID, preset_id: uuid.UUI
     return True
 
 
+async def plan_uses(db: AsyncSession, job_id: uuid.UUID) -> dict[str, dict[str, Any]]:
+    """Per channel list: the planned mics of each song, and the songs themselves.
+
+    The songs are the mic plan's own rundown, so the card has a source when Link has not sent the
+    running order (an older Link). ``uses`` is song event id -> person / mic pairs.
+    """
+    from app.domains.micplan.models import MicPlan
+    from app.domains.micplan.ontime_block import parse_block
+
+    rows = await db.scalars(select(MicPlan).where(MicPlan.job_id == job_id))
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows.all():
+        snapshot = row.snapshot or {}
+        customs = snapshot.get("customs") or {}
+        per_song: dict[str, list[dict[str, str]]] = {}
+        songs: list[dict[str, Any]] = []
+        for song in snapshot.get("songs") or []:
+            event_id = str(song.get("event_id") or "")
+            pairs = parse_block(str(song.get("ljud") or ""))
+            if pairs:
+                per_song[event_id] = [{"person": person, "mic": mic} for person, mic in pairs]
+            songs.append(
+                {
+                    "event_id": event_id,
+                    "title": str(song.get("title") or "")[:200],
+                    "cue": str(song.get("cue") or "")[:40],
+                    "custom": customs.get(event_id) or {},
+                }
+            )
+        out[str(row.list_id)] = {"uses": per_song, "songs": songs}
+    return out
+
+
 async def planning_snapshot(db: AsyncSession, job_id: uuid.UUID) -> list[dict[str, Any]]:
     """The mic and performer board: each channel list with its channels' planned mics and people."""
     board = []
+    uses = await plan_uses(db, job_id)
     for channel_list in await audio_service.list_channel_lists(db, job_id):
         read = ChannelListRead.model_validate(channel_list).model_dump(mode="json")
         board.append(
             {
                 "id": read["id"],
                 "name": read["name"],
+                "uses": uses.get(read["id"], {}).get("uses", {}),
+                "songs": uses.get(read["id"], {}).get("songs", []),
                 "channels": [
                     {
                         "channel_number": ch["channel_number"],
@@ -285,6 +351,8 @@ async def planning_snapshot(db: AsyncSession, job_id: uuid.UUID) -> list[dict[st
                         "wireless_pack": ch["wireless_pack"] or "",
                         "wireless_frequency_mhz": ch["wireless_frequency_mhz"],
                         "wireless_channel": ch["wireless_channel"] or "",
+                        "receiver_id": ch["receiver_id"] or "",
+                        "receiver_channel": ch["receiver_channel"],
                     }
                     for ch in read["channels"]
                 ],
@@ -314,4 +382,5 @@ async def build_config(db: AsyncSession, screen: DisplayScreen) -> dict[str, Any
         "preset": {"id": (preset or {}).get("id", ""), "name": (preset or {}).get("name", "")},
         "grid": {"widgets": widgets},
         "planning": await planning_snapshot(db, screen.job_id) if screen.job_id else [],
+        "live": await live_telemetry.snapshot(screen.job_id) if screen.job_id else {},
     }

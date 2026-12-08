@@ -48,3 +48,8 @@ class PresetCreate(BaseModel):
     job_id: uuid.UUID
     name: str = Field(min_length=1, max_length=120)
     grid: dict
+
+
+class PresetUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    grid: dict | None = None

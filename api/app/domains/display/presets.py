@@ -13,6 +13,8 @@ from typing import Any
 
 WIDGET_SOURCES: dict[str, str] = {
     "mic_board": "planning",
+    # The time of day. Needs neither the plan nor Link: each screen reads its own device clock.
+    "clock": "local",
     "ontime_clock": "link",
     "ontime_rundown": "link",
     "custom_fields": "link",
@@ -21,6 +23,9 @@ WIDGET_SOURCES: dict[str, str] = {
     "freeshow_context": "link",
     "link_health": "link",
     "line_check": "link",
+    "changeover": "link",
+    # The mic plan by song: the planned mics are planning data; the running song is live.
+    "mic_plan": "planning",
 }
 
 MAX_SPAN = 4
@@ -36,7 +41,11 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         "id": "stage_tech",
         "name": "Stage tech · Mic & RF board",
         "grid": _widgets(
-            ("ontime_clock", 1), ("mic_board", 2), ("shure_health", 1), ("mixer_status", 2)
+            ("ontime_clock", 1),
+            ("changeover", 1),
+            ("mic_board", 2),
+            ("shure_health", 1),
+            ("mixer_status", 2),
         ),
     },
     {
@@ -79,5 +88,35 @@ def validate_grid(grid: Any) -> dict[str, Any]:
         span = widget.get("span", 1)
         if not isinstance(span, int) or not 1 <= span <= MAX_SPAN:
             raise ValueError(f"a widget span is 1 to {MAX_SPAN}")
-        clean.append({"type": kind, "span": span})
+        item: dict[str, Any] = {"type": kind, "span": span}
+        if kind == "custom_fields":
+            # The custom fields to show, in the order given. Empty means every field of the event.
+            item["fields"] = _field_keys(widget.get("fields"))
+        if kind == "mic_plan":
+            # "all" lists every song; "current_next" only the song running and the one after it.
+            scope = widget.get("scope") or "all"
+            if scope not in ("all", "current_next"):
+                raise ValueError("a mic plan scope is 'all' or 'current_next'")
+            item["scope"] = scope
+            item["fields"] = _field_keys(widget.get("fields"))
+        clean.append(item)
     return {"widgets": clean}
+
+
+MAX_FIELDS = 20
+
+
+def _field_keys(value: Any) -> list[str]:
+    if value in (None, ""):
+        return []
+    if not isinstance(value, list) or len(value) > MAX_FIELDS:
+        raise ValueError(f"a custom fields widget lists up to {MAX_FIELDS} field names")
+    keys: list[str] = []
+    for key in value:
+        if not isinstance(key, str) or len(key) > 64:
+            raise ValueError("a custom field name is text of up to 64 characters")
+        name = key.strip()
+        # A blank entry (an empty field left in the editor) is dropped rather than rejected.
+        if name and name not in keys:
+            keys.append(name)
+    return keys
