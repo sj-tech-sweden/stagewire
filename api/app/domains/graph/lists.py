@@ -6,7 +6,7 @@ as a shadow (so unmoved readers keep working) and the graph is synced straight a
 
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +22,7 @@ from app.domains.graph import (
     devices_native,
     dmx_native,
     fixtures_native,
+    patching,
     schemas,
     video_native,
 )
@@ -366,17 +367,47 @@ async def _chain_points(
     return points
 
 
+async def _chain_edge_ids(db: AsyncSession, job_id: UUID, node: GraphDevice) -> set[UUID]:
+    return {e.id for e in (await _chain_edges(db, job_id, node)).edges}
+
+
+async def _publish_video_chain(
+    db: AsyncSession, job_id: UUID, node: GraphDevice, old_edges: set[UUID], freed: set[str]
+) -> ChainRead:
+    """After a video chain write: tell open workspaces (rule 11) and answer with its edges.
+
+    ``video_native.rebuild`` replaces the chain's edges outright (they are not drawn by the sync),
+    so the old ones are announced as deleted and the new ones as upserted, with the node itself.
+    """
+    chain = await _chain_edges(db, job_id, node)
+    for edge_id in old_edges - {e.id for e in chain.edges}:
+        await publish_job_event(job_id, "graph.edge.delete", {"id": str(edge_id)})
+    for edge in chain.edges:
+        await publish_job_event(job_id, "graph.edge.upsert", edge.model_dump(mode="json"))
+    await _publish_graph(db, job_id, [node])
+    await patching.publish(db, job_id, freed - {str(node.id)})
+    return chain
+
+
 @router.put("/channels/{channel_id}/chain", response_model=ChainRead)
 async def replace_channel_chain(
-    job_id: UUID, channel_id: UUID, payload: Chain, db: AsyncSession = Depends(get_db)
+    job_id: UUID,
+    channel_id: UUID,
+    payload: Chain,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
+    db: AsyncSession = Depends(get_db),
 ) -> ChainRead:
     node = await _node(db, job_id, channel_id, "channel")
     points = await _chain_points(db, job_id, payload.steps, output=False)
+    before = await patching.snapshot(db, job_id)
     await audio_native.replace_points(db, node, points)
+    # the steps' sockets obey the one socket rule (#263): 409 socket_in_use, or freed with move
+    freed = await patching.guard(db, job_id, before, {str(node.id)}, move=move)
     await db.commit()
     await backfill_job(db, job_id)
     channel = await service.get_channel(db, public_id(node), job_id)
     await _publish_graph(db, job_id, [node])
+    await patching.publish(db, job_id, freed - {str(node.id)})
     await publish_job_event(
         job_id, "channel.upsert", audio_schemas.AudioChannelPatchRead.model_validate(channel)
     )
@@ -385,7 +416,11 @@ async def replace_channel_chain(
 
 @router.put("/outputs/{output_id}/chain", response_model=ChainRead)
 async def replace_output_chain(
-    job_id: UUID, output_id: UUID, payload: Chain, db: AsyncSession = Depends(get_db)
+    job_id: UUID,
+    output_id: UUID,
+    payload: Chain,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
+    db: AsyncSession = Depends(get_db),
 ) -> ChainRead:
     node = await _node(db, job_id, output_id, "output")
     for position, step in enumerate(payload.steps):
@@ -395,10 +430,13 @@ async def replace_output_chain(
                 "A step can only take its signal from an earlier step",
             )
     points = await _chain_points(db, job_id, payload.steps, output=True)
+    before = await patching.snapshot(db, job_id)
     await audio_native.replace_points(db, node, points)
+    freed = await patching.guard(db, job_id, before, {str(node.id)}, move=move)
     await db.commit()
     await backfill_job(db, job_id)
     await _publish_graph(db, job_id, [node])
+    await patching.publish(db, job_id, freed - {str(node.id)})
     await _publish_list(db, job_id, UUID(node.attributes["channel_list_id"]))
     return await _chain_edges(db, job_id, node)
 
@@ -620,7 +658,11 @@ async def fill_video_list_from_switcher(
 
 @router.put("/video-inputs/{input_id}/chain", response_model=ChainRead)
 async def replace_video_input_chain(
-    job_id: UUID, input_id: UUID, payload: VideoChain, db: AsyncSession = Depends(get_db)
+    job_id: UUID,
+    input_id: UUID,
+    payload: VideoChain,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
+    db: AsyncSession = Depends(get_db),
 ) -> ChainRead:
     node = await _node(db, job_id, input_id, "video_input")
     await video_native.require_step_devices(db, job_id, [s.device_id for s in payload.steps])
@@ -632,6 +674,8 @@ async def replace_video_input_chain(
             )
     for step in payload.steps:
         await _device_twin(db, job_id, step.device_id)
+    before = await patching.snapshot(db, job_id)
+    old_edges = await _chain_edge_ids(db, job_id, node)
     await video_native.rebuild(
         db,
         node,
@@ -640,13 +684,18 @@ async def replace_video_input_chain(
             for position, step in enumerate(payload.steps)
         ],
     )
+    freed = await patching.guard(db, job_id, before, {str(node.id)}, move=move)
     await db.commit()
-    return await _chain_edges(db, job_id, node)
+    return await _publish_video_chain(db, job_id, node, old_edges, freed)
 
 
 @router.put("/video-outputs/{output_id}/chain", response_model=ChainRead)
 async def replace_video_output_chain(
-    job_id: UUID, output_id: UUID, payload: VideoChain, db: AsyncSession = Depends(get_db)
+    job_id: UUID,
+    output_id: UUID,
+    payload: VideoChain,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
+    db: AsyncSession = Depends(get_db),
 ) -> ChainRead:
     node = await _node(db, job_id, output_id, "video_destination")
     for position, step in enumerate(payload.steps):
@@ -662,9 +711,12 @@ async def replace_video_output_chain(
     for position, step in enumerate(payload.steps):
         parent = points[step.parent_index]["point_id"] if step.parent_index is not None else None
         points.append(video_native.new_point(position, step.device_id, step, parent))
+    before = await patching.snapshot(db, job_id)
+    old_edges = await _chain_edge_ids(db, job_id, node)
     await video_native.rebuild(db, node, points)
+    freed = await patching.guard(db, job_id, before, {str(node.id)}, move=move)
     await db.commit()
-    return await _chain_edges(db, job_id, node)
+    return await _publish_video_chain(db, job_id, node, old_edges, freed)
 
 
 EFFECTIVE_KEYS = {

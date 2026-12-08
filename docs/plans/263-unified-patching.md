@@ -233,7 +233,7 @@ Update this after every section: tick the box, add a line to the handover notes,
 - [x] 0. Plan in the repo, branch pushed, draft PR open
 - [x] 1. Socket fields on chain points (backend)
 - [x] 2. `dsp_source` as a projection
-- [ ] 3. One patch operation (`graph/patching.py`, routes, all write paths through it)
+- [x] 3. One patch operation (`graph/patching.py`, routes, all write paths through it)
 - [ ] 4. Existing data (migration + `socket_conflict` in validate)
 - [ ] 5. Shared socket picker (`patching.js`, `SocketPicker.vue`, `usePatch.js`)
 - [ ] 6. Surfaces (inspector, chain editor, soft patch grid)
@@ -283,11 +283,64 @@ Update this after every section: tick the box, add a line to the handover notes,
   - **Other hops lose theirs:** a socket chosen on any other hop is dropped by a UI chain save.
   - **The fix:** section 6 must round-trip `in_port`, `in_socket`, `out_port` and `out_socket` in
     `chainForm` / `cleaned()`.
-- **Next: section 3.** Build `api/app/domains/graph/patching.py`:
-  - `socket_occupancy` (from audio/video edges plus `dsp_source` / `direct_out` / `out_endpoints`), and
-    `patch` / `unpatch` with a structured 409 and `move`;
-  - routes `POST` / `DELETE /jobs/{job}/graph/patch` and `GET /jobs/{job}/graph/sockets`;
-  - route the occupancy checks of soft patch, auto patch, chain PUTs and `create_edge` through it.
+- **Done: section 3 (one patch operation).** `api/app/domains/graph/patching.py`.
+  - **Occupancy is built from the sources of truth, not from edges:**
+    - chain points with exact sockets (audio `in_*` / `out_*`, video `input_*` / `source_*`);
+    - `dsp_source`, `direct_out` and bus `out_endpoints`;
+    - hand-made audio/video cables (no `legacy_ref` / `chain`), on a side with a socket or a single-socket
+      port.
+
+    The sync commits by itself, so occupancy can't come from derived edges. Building it from the nodes lets a
+    write be checked *before* commit (`snapshot` → write → `guard` → commit), and a refusal rolls back. A
+    point without an exact socket occupies nothing (its port is only a connector guess).
+  - **Two slots per socket:**
+    - `cable` (partner = the other end; a clash is a different owner plus a different known partner, so a
+      split source or an unknown upstream is fine);
+    - `route` (`dsp_source` shares; `direct_out` / endpoints are exclusive).
+  - **Only new clashes are refused:** clashes already there before a write are not blamed on it. Section 4
+    reports them.
+  - **409 shape:** `{code: "socket_in_use", message, sockets: [{socket, label, occupant}]}`. The key is
+    `sockets`, not `conflicts`, because `web/src/utils/history.js` treats a 409 with `detail.conflicts` as a
+    history conflict. The soft patch keeps its old wording in `message`, and `assign_many` keeps the detail
+    structured.
+  - **`move`** (body field on `/graph/patch`, query param elsewhere) frees the occupant instead (`free`):
+    - deletes a cable;
+    - drops a hop's socket fields (and its "In N" label);
+    - clears the soft patch when it is the strip's own socket;
+    - removes a direct out or bus endpoint.
+  - **Routes:**
+    - `POST /graph/patch`: with an `owner` (`channel` | `output`), the hop is written into that chain, and
+      missing hops are inserted next to their partner. Patching from the channel's own mic lands on the first
+      hop. A new last hop becomes the soft patch. Without an owner, a plain cable is made (still checked for
+      direction, connector and loops; 422 as before).
+    - `DELETE /graph/patch?device_id&port_id&socket` frees a socket.
+    - `GET /graph/sockets?device_id=` lists sockets with their occupants and `shared`.
+  - **Through the same check:**
+    - soft patch PUT, direct out, bulk, auto and the bus endpoints (all accept `?move=`);
+    - the 4 chain PUTs (`?move=`);
+    - `POST /graph/edges` (a 409 for a socket held by a chain or soft patch).
+
+    `create_edge` keeps its own 422 `invalid_connection` / `socket_in_use` for a duplicate hand-drawn cable,
+    which `test_audio_native.py:271` pins.
+  - **Realtime:** `patching.publish` sends `graph.device.upsert`, `graph.edge.delete` and the legacy
+    `channel.upsert` / `list.upsert` for everything a move changed. The video chain PUTs now publish their
+    node and edges (they published nothing before; rule 11).
+  - **Deviations:**
+    - video owners are not accepted on `/graph/patch` (422): video chains are patched in the video editor's
+      PUT, which uses the same rule;
+    - auto patch's `taken` planning set is unchanged (it plans around the route slot; the write is then
+      checked like any other);
+    - venue chains are not checked (there are no channels there).
+  - **Tests:** `api/tests/test_patching.py`:
+    - the same patch from the soft patch, the chain PUT, `/graph/patch` and auto reads back identically;
+    - split source vs. a second mic; output exclusivity and move; a plain cable, move and unpatch; chain
+      insert and unpatch; a chain save refused, then moved; bad sockets; video chains and publishing.
+
+    Full suite: 935 passed.
+- **Next: section 4.**
+  - An Alembic data migration copying `dsp_source` onto the hop's `in_port` / `in_socket`, where it is
+    missing. `stamp_soft_hop` already heals on sync, so the migration makes it permanent without a sync.
+  - `GET /graph/validate` adds `socket_conflict` issues from `patching.load(db, job).clashes()`.
 - **Decisions (from the user, 2026-12-08):**
   - chain points stay the source of truth;
   - split source stays allowed;

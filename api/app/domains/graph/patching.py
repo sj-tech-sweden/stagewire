@@ -1,0 +1,930 @@
+"""One patching model: who uses which physical socket, the occupancy rule, and the patch operation.
+
+Issue #263. Every surface that patches audio or video (the soft patch grid, auto patch, the chain
+editors, the device inspector / drawer and ``POST /graph/patch``) checks a socket against the same
+occupancy, built here from the *sources of truth* rather than from derived edges:
+
+- chain points (``attributes.points`` of channels, buses and video inputs/outputs) with their exact
+  ``in_port``/``in_socket``/``out_port``/``out_socket`` (video: ``input_port``/``input_socket``,
+  ``source_port``/``source_socket``). A point without an exact socket does not occupy one: its
+  port is only a guess by connector (``Backfill.port``);
+- the soft patch fields on channel and bus nodes (``dsp_source``, ``direct_out``,
+  ``out_endpoints``);
+- hand-made cables (edges without a ``legacy_ref`` or video ``chain``: drawn in the inspector or the
+  drawer), on a side with an explicit socket or on a single-socket port.
+
+Building it from the nodes, not from the edges the sync derives, means a write can be checked
+*before* it is committed (the sync commits on its own, so it cannot be rolled back).
+
+A socket has two slots, checked separately:
+
+- ``cable``: the physical cable on the socket. Its occupant knows its *partner*, the socket at the
+  other end (the upstream for an input, the downstream for an output). Two occupants clash when
+  they belong to different owners and their partners are both known and differ. So several strips
+  that read one input socket from the same upstream (a split source) are fine, while a second
+  microphone on the same stagebox input is not. An unknown partner (``None``) never clashes.
+- ``route``: what the console routes to or from the socket internally. ``dsp_source`` (an input
+  read by a strip) may be shared, so its partner is unknown. ``direct_out`` and bus endpoints
+  drive an output socket and are exclusive: their partner is the owner itself, so two owners always
+  differ.
+
+A clash is reported as a structured 409 (``socket_in_use``) with the socket and its occupant, and
+every write path accepts ``move`` to free the occupant instead (``free``).
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domains.graph import audio_native, devices_native
+from app.domains.graph.ids import public_id
+from app.domains.graph.models import ConnectionEdge, GraphDevice
+
+# (device id, port id, socket number); a port without ``channels`` is socket 1
+Key = tuple[str, str, int]
+# the other end of a cable: (device id, port id or None, socket or None); None parts are unknown.
+# An owner standing for itself (a strip, a bus) is ("owner:<id>", None, None).
+Ref = tuple[str, str | None, int | None]
+
+CHANNEL = audio_native.CHANNEL
+OUTPUT = audio_native.OUTPUT
+VIDEO_KINDS = ("video_input", "video_destination")
+PATCH_SIGNALS = ("audio", "video")
+
+
+@dataclass(frozen=True)
+class Owner:
+    """What a socket is used for: a channel, a bus, a video input/output, or a plain cable."""
+
+    kind: str  # channel | bus | video_input | video_output | cable
+    id: str  # graph node id (or edge id for a cable)
+    public_id: str  # the id the API uses for it
+    label: str
+
+
+@dataclass(frozen=True)
+class Occupant:
+    key: Key
+    slot: str  # cable | route
+    direction: str  # in | out
+    owner: Owner
+    partner: Ref | None
+    via: str  # point | edge | dsp_source | direct_out | endpoint
+    holder: str | None  # the point id, edge id or endpoint id that holds the socket
+
+
+def _attrs(node: Any) -> dict:
+    return getattr(node, "attributes", None) or {}
+
+
+def _port(device: GraphDevice | None, port_id: str | None) -> dict | None:
+    if device is None or not port_id:
+        return None
+    return next((p for p in device.ports or [] if p.get("id") == port_id), None)
+
+
+def _is_gear(node: GraphDevice | None) -> bool:
+    return node is not None and node.kind not in devices_native.NON_GEAR_KINDS
+
+
+def _int(value: Any) -> int | None:
+    try:
+        return int(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _self(owner: Owner) -> Ref:
+    return (f"owner:{owner.id}", None, None)
+
+
+def channel_label(node: GraphDevice) -> str:
+    number = _attrs(node).get("channel_number")
+    return f"Ch {number} {node.name or ''}".strip() if number is not None else node.name or ""
+
+
+def owner_of(node: GraphDevice) -> Owner:
+    kind = {
+        CHANNEL: "channel",
+        OUTPUT: "bus",
+        "video_input": "video_input",
+        "video_destination": "video_output",
+    }[node.kind]
+    label = channel_label(node) if node.kind == CHANNEL else node.name or ""
+    return Owner(kind, str(node.id), str(public_id(node)), label)
+
+
+class Occupancy:
+    """Every occupied socket of a job, from its nodes and hand-made cables (see the module doc)."""
+
+    def __init__(self, nodes: list[GraphDevice], edges: list[ConnectionEdge]):
+        self.nodes = {str(n.id): n for n in nodes}
+        self.occupants: list[Occupant] = []
+        for node in nodes:
+            if node.kind == CHANNEL:
+                self._channel(node)
+            elif node.kind == OUTPUT:
+                self._bus(node)
+            elif node.kind in VIDEO_KINDS:
+                self._video(node)
+        for edge in edges:
+            self._cable(edge)
+
+    # --- building ---------------------------------------------------------------------------
+
+    def key(self, device_id: Any, port_id: Any, socket: Any) -> Key | None:
+        """The socket key, when the device is gear and has that port (else nothing is occupied)."""
+        device = self.nodes.get(str(device_id))
+        if not _is_gear(device) or _port(device, port_id) is None:
+            return None
+        return (str(device_id), str(port_id), _int(socket) or 1)
+
+    def _ref(self, device_id: Any, port_id: Any, socket: Any) -> Ref | None:
+        device = self.nodes.get(str(device_id))
+        if not _is_gear(device):
+            return None
+        return (str(device_id), port_id or None, _int(socket))
+
+    def _add(self, key: Key | None, slot: str, direction: str, owner: Owner, **kw: Any) -> None:
+        if key is not None:
+            self.occupants.append(Occupant(key, slot, direction, owner, **kw))
+
+    def _points(self, node: GraphDevice) -> list[dict]:
+        return [
+            p
+            for p in sorted(_attrs(node).get("points") or [], key=lambda p: p.get("position") or 0)
+            if _is_gear(self.nodes.get(str(p.get("device_id"))))
+        ]
+
+    def _channel(self, node: GraphDevice) -> None:
+        owner = owner_of(node)
+        attrs = _attrs(node)
+        # the cable into the first hop comes from the receiver slot (a linked wireless channel) or
+        # the source device; its port is picked by the sync, so only the device is compared
+        upstream: Ref | None = None
+        receiver = self.nodes.get(str(attrs.get("receiver_id")))
+        if receiver is not None and receiver.kind == "wireless_receiver":
+            slot = attrs.get("receiver_channel")
+            upstream = (str(receiver.id), f"out{slot}" if slot else None, None)
+        elif attrs.get("source_device_id"):
+            upstream = self._ref(attrs["source_device_id"], None, None)
+        points = self._points(node)
+        for index, point in enumerate(points):
+            following = points[index + 1] if index + 1 < len(points) else None
+            self._add(
+                self.key(point["device_id"], point.get("in_port"), point.get("in_socket"))
+                if point.get("in_port")
+                else None,
+                "cable",
+                "in",
+                owner,
+                partner=upstream,
+                via="point",
+                holder=point.get("point_id"),
+            )
+            downstream = (
+                (str(following["device_id"]), following.get("in_port"), following.get("in_socket"))
+                if following is not None
+                else _self(owner)  # the last hop feeds the strip itself
+            )
+            self._add(
+                self.key(point["device_id"], point.get("out_port"), point.get("out_socket"))
+                if point.get("out_port")
+                else None,
+                "cable",
+                "out",
+                owner,
+                partner=downstream,
+                via="point",
+                holder=point.get("point_id"),
+            )
+            upstream = (str(point["device_id"]), point.get("out_port"), point.get("out_socket"))
+        for field, direction in (("dsp_source", "in"), ("direct_out", "out")):
+            ref = attrs.get(field)
+            if not isinstance(ref, dict):
+                continue
+            self._add(
+                self.key(ref.get("device_id"), ref.get("port_id"), ref.get("socket")),
+                "route",
+                direction,
+                owner,
+                # a strip reading an input shares it (split source); a direct out owns its output
+                partner=None if field == "dsp_source" else _self(owner),
+                via=field,
+                holder=None,
+            )
+
+    def _bus(self, node: GraphDevice) -> None:
+        owner = owner_of(node)
+        points = self._points(node)
+        by_id = {p.get("point_id"): p for p in points}
+        children: dict[str, list[dict]] = {}
+        for index, point in enumerate(points):
+            if index == 0:
+                continue  # the console root: the edge from it starts at the bus node
+            parent = by_id.get(point.get("parent_id")) if point.get("parent_id") else points[0]
+            if parent is None:
+                parent = points[index - 1]
+            children.setdefault(parent.get("point_id"), []).append(point)
+            upstream = (
+                _self(owner)
+                if parent is points[0]
+                else (str(parent["device_id"]), parent.get("out_port"), parent.get("out_socket"))
+            )
+            self._add(
+                self.key(point["device_id"], point.get("in_port"), point.get("in_socket"))
+                if point.get("in_port")
+                else None,
+                "cable",
+                "in",
+                owner,
+                partner=upstream,
+                via="point",
+                holder=point.get("point_id"),
+            )
+        for index, point in enumerate(points):
+            if index == 0 or not point.get("out_port"):
+                continue
+            key = self.key(point["device_id"], point.get("out_port"), point.get("out_socket"))
+            below = children.get(point.get("point_id")) or []
+            for child in below:
+                partner = (str(child["device_id"]), child.get("in_port"), child.get("in_socket"))
+                self._add(
+                    key,
+                    "cable",
+                    "out",
+                    owner,
+                    partner=partner,
+                    via="point",
+                    holder=point.get("point_id"),
+                )
+            if not below:
+                # a leaf's out socket is where the bus leaves the system: the route, like an
+                # endpoint (the soft patch writes both, so the same owner holds it twice)
+                self._add(
+                    key, "route", "out", owner, partner=_self(owner), via="point", holder=None
+                )
+        for endpoint in _attrs(node).get("out_endpoints") or []:
+            for ref in endpoint.get("refs") or []:
+                self._add(
+                    self.key(ref.get("device_id"), ref.get("port_id"), ref.get("socket")),
+                    "route",
+                    "out",
+                    owner,
+                    partner=_self(owner),
+                    via="endpoint",
+                    holder=endpoint.get("id"),
+                )
+
+    def _video(self, node: GraphDevice) -> None:
+        """Video chains: each point names the port it leaves its parent by and enters by."""
+        owner = owner_of(node)
+        points = self._points(node)
+        by_id = {p.get("point_id"): p for p in points}
+        previous: dict | None = None
+        for point in points:
+            if node.kind == "video_input":
+                parent = previous
+                previous = point
+            else:
+                parent = by_id.get(point.get("parent_id"))
+                if parent is None:
+                    continue  # a root: no cable leads into it
+            src = (
+                self.key(parent["device_id"], point.get("source_port"), point.get("source_socket"))
+                if parent is not None and point.get("source_port")
+                else None
+            )
+            dst = (
+                self.key(point["device_id"], point.get("input_port"), point.get("input_socket"))
+                if point.get("input_port")
+                else None
+            )
+            src_ref: Ref = (
+                (str(parent["device_id"]), point.get("source_port"), point.get("source_socket"))
+                if parent is not None
+                else _self(owner)
+            )
+            dst_ref: Ref = (
+                str(point["device_id"]),
+                point.get("input_port"),
+                point.get("input_socket"),
+            )
+            holder = point.get("point_id")
+            self._add(dst, "cable", "in", owner, partner=src_ref, via="point", holder=holder)
+            self._add(src, "cable", "out", owner, partner=dst_ref, via="point", holder=holder)
+
+    def _cable(self, edge: ConnectionEdge) -> None:
+        """A hand-made audio/video cable (derived chain edges are covered by their points)."""
+        attrs = edge.attributes or {}
+        if edge.signal not in PATCH_SIGNALS or attrs.get("legacy_ref") or attrs.get("chain"):
+            return
+        src = self.nodes.get(str(edge.src_device_id))
+        dst = self.nodes.get(str(edge.dst_device_id))
+        owner = Owner(
+            "cable",
+            str(edge.id),
+            str(edge.id),
+            f"{getattr(src, 'name', '?')} → {getattr(dst, 'name', '?')}",
+        )
+        sides = (
+            (src, edge.src_port, attrs.get("src_socket"), "out", dst, edge.dst_port, "dst_socket"),
+            (dst, edge.dst_port, attrs.get("dst_socket"), "in", src, edge.src_port, "src_socket"),
+        )
+        for device, port_id, socket, direction, other, other_port, other_key in sides:
+            port = _port(device, port_id)
+            if not _is_gear(device) or port is None:
+                continue
+            # a multi-socket port is occupied only where a socket was chosen; a single-socket
+            # port is the socket (a fan-out port the sync invented holds many cables: skipped)
+            single = port.get("channels") is None and (port.get("max_connections") or 1) <= 1
+            if socket is None and not single:
+                continue
+            partner = (
+                (str(other.id), other_port, _int(attrs.get(other_key)))
+                if _is_gear(other)
+                else _self(owner)
+            )
+            self._add(
+                (str(device.id), str(port_id), _int(socket) or 1),
+                "cable",
+                direction,
+                owner,
+                partner=partner,
+                via="edge",
+                holder=str(edge.id),
+            )
+
+    # --- reading ----------------------------------------------------------------------------
+
+    def at(self, key: Key) -> list[Occupant]:
+        return [o for o in self.occupants if o.key == key]
+
+    def clashes(self) -> list[tuple[Occupant, Occupant]]:
+        """Every pair of occupants that may not share their socket (each pair once)."""
+        by_key: dict[tuple[Key, str], list[Occupant]] = {}
+        for occupant in self.occupants:
+            by_key.setdefault((occupant.key, occupant.slot), []).append(occupant)
+        pairs = []
+        for group in by_key.values():
+            for i, a in enumerate(group):
+                for b in group[i + 1 :]:
+                    if clash(a, b):
+                        pairs.append((a, b))
+        return pairs
+
+    def socket_text(self, key: Key) -> str:
+        device = self.nodes.get(key[0])
+        port = _port(device, key[1]) or {}
+        name = port.get("label") or key[1]
+        many = (port.get("channels") or 1) > 1
+        return f"{getattr(device, 'name', '?')} {name}" + (f" socket {key[2]}" if many else "")
+
+
+def same_partner(a: Ref, b: Ref) -> bool:
+    """Same other end: the same device, and the same port and socket where both are known."""
+    if a[0] != b[0]:
+        return False
+    if a[1] and b[1] and a[1] != b[1]:
+        return False
+    return not (a[2] is not None and b[2] is not None and a[2] != b[2])
+
+
+def clash(a: Occupant, b: Occupant) -> bool:
+    if a.key != b.key or a.slot != b.slot or a.owner.id == b.owner.id:
+        return False
+    if a.partner is None or b.partner is None:
+        return False  # an unknown other end (a split strip, an unset upstream) shares the socket
+    return not same_partner(a.partner, b.partner)
+
+
+def pair_id(a: Occupant, b: Occupant) -> tuple:
+    return (a.key, a.slot, frozenset((a.owner.id, b.owner.id)))
+
+
+async def load(db: AsyncSession, job_id: uuid.UUID) -> Occupancy:
+    """The job's occupancy as it stands in this session (pending writes included)."""
+    nodes = (await db.scalars(select(GraphDevice).where(GraphDevice.job_id == job_id))).all()
+    edges = (
+        await db.scalars(
+            select(ConnectionEdge).where(
+                ConnectionEdge.job_id == job_id, ConnectionEdge.signal.in_(PATCH_SIGNALS)
+            )
+        )
+    ).all()
+    return Occupancy(list(nodes), list(edges))
+
+
+# --- API shapes -------------------------------------------------------------------------------
+
+
+def key_dict(key: Key) -> dict:
+    return {"device_id": key[0], "port_id": key[1], "socket": key[2]}
+
+
+def occupant_dict(occupant: Occupant) -> dict:
+    partner = occupant.partner
+    return {
+        "kind": occupant.owner.kind,
+        "id": occupant.owner.public_id,
+        "label": occupant.owner.label,
+        "slot": occupant.slot,
+        "direction": occupant.direction,
+        "via": occupant.via,
+        "partner": (
+            {"device_id": partner[0], "port_id": partner[1], "socket": partner[2]}
+            if partner is not None and not partner[0].startswith("owner:")
+            else None
+        ),
+    }
+
+
+def in_use(occupancy: Occupancy, blocking: list[Occupant], message: str | None = None):
+    """The 409 for sockets taken by ``blocking``: one shape for every surface.
+
+    ``message`` overrides the generated text (the soft patch keeps its wording for the toast);
+    ``sockets`` lists each blocked socket with its occupant so the UI can offer to move it.
+    """
+    first = blocking[0]
+    text = message or (f"{occupancy.socket_text(first.key)} is already used by {first.owner.label}")
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        detail={
+            "code": "socket_in_use",
+            "message": text,
+            "sockets": [
+                {
+                    "socket": key_dict(o.key),
+                    "label": occupancy.socket_text(o.key),
+                    "occupant": occupant_dict(o),
+                }
+                for o in blocking
+            ],
+        },
+    )
+
+
+def is_in_use(exc: HTTPException) -> bool:
+    return isinstance(exc.detail, dict) and exc.detail.get("code") == "socket_in_use"
+
+
+# --- checking a write -------------------------------------------------------------------------
+
+
+async def snapshot(db: AsyncSession, job_id: uuid.UUID) -> set[tuple]:
+    """The clashes before a write, so the write is blamed only for the ones it adds."""
+    return {pair_id(a, b) for a, b in (await load(db, job_id)).clashes()}
+
+
+async def guard(
+    db: AsyncSession,
+    job_id: uuid.UUID,
+    before: set[tuple],
+    touched: set[str],
+    *,
+    move: bool = False,
+    message: str | None = None,
+) -> set[str]:
+    """Refuse (409) a pending write that made an owner in ``touched`` clash with another owner.
+
+    Run after the write is flushed and before it is committed, so a refusal rolls it back. Clashes
+    that were already there (``before``) are legacy data: reported by ``/graph/validate``, never a
+    reason to refuse an unrelated write. With ``move`` the other occupant is freed instead and the
+    check runs again. Returns what was changed to free them, to publish: node ids, and
+    ``edge:<id>`` for a deleted cable.
+    """
+    freed: set[str] = set()
+    for _ in range(4):
+        occupancy = await load(db, job_id)
+        blocking: list[Occupant] = []
+        for a, b in occupancy.clashes():
+            if pair_id(a, b) in before:
+                continue
+            mine_a, mine_b = a.owner.id in touched, b.owner.id in touched
+            if mine_a and mine_b:
+                raise in_use(occupancy, [b], message)  # the write clashes with itself
+            if mine_a or mine_b:
+                blocking.append(b if mine_a else a)
+        if not blocking:
+            return freed
+        if not move:
+            raise in_use(occupancy, blocking, message)
+        for occupant in blocking:
+            freed |= await free(db, job_id, occupancy, occupant)
+        await db.flush()
+    raise in_use(await load(db, job_id), blocking, message)
+
+
+# --- freeing (move) ---------------------------------------------------------------------------
+
+
+async def free(
+    db: AsyncSession, job_id: uuid.UUID, occupancy: Occupancy, occupant: Occupant
+) -> set[str]:
+    """Take ``occupant`` off its socket; returns what it changed (see ``guard``).
+
+    - a hand-made cable is deleted;
+    - a chain point loses the socket fields on that side (and an ``In N`` label naming it). When
+      it is the strip's soft patch, ``dsp_source`` is cleared with it, or the label would bring it
+      back;
+    - a direct out or a bus endpoint is removed (the bus chain follows the endpoints).
+    """
+    if occupant.via == "edge":
+        edge = await db.get(ConnectionEdge, uuid.UUID(occupant.holder))
+        if edge is not None:
+            await db.delete(edge)
+        return {f"edge:{occupant.holder}"}  # told apart from node ids for the delete event
+    node = occupancy.nodes.get(occupant.owner.id)
+    if node is None:
+        return set()
+    attrs = dict(_attrs(node))
+    if occupant.via == "direct_out":
+        attrs.pop("direct_out", None)
+        node.attributes = attrs
+        return {str(node.id)}
+    if occupant.via == "dsp_source":
+        return await _clear_soft_patch(db, job_id, node)
+    if occupant.via == "endpoint" or (occupant.via == "point" and occupant.slot == "route"):
+        return await _drop_endpoints(db, job_id, node, occupant.key)
+    return await _drop_point_socket(db, job_id, node, occupant)
+
+
+async def _clear_soft_patch(db: AsyncSession, job_id: uuid.UUID, node: GraphDevice) -> set[str]:
+    from app.domains.audio import console_service
+
+    await console_service.assign_socket(db, job_id, public_id(node), "dsp_source", None)
+    return {str(node.id)}
+
+
+async def _drop_endpoints(
+    db: AsyncSession, job_id: uuid.UUID, node: GraphDevice, key: Key
+) -> set[str]:
+    from app.domains.audio import console, console_service
+
+    attrs = dict(_attrs(node))
+    wanted = f"{key[0]}:{key[1]}:{key[2]}"
+    kept = [e for e in attrs.get("out_endpoints") or [] if wanted not in console.endpoint_keys(e)]
+    if kept:
+        attrs["out_endpoints"] = kept
+    else:
+        attrs.pop("out_endpoints", None)
+    # a hop the user made with that out socket lets go of it too
+    attrs["points"] = [
+        _without(p, ("out_port", "out_socket"))
+        if str(p.get("device_id")) == key[0]
+        and p.get("out_port") == key[1]
+        and (_int(p.get("out_socket")) or 1) == key[2]
+        else p
+        for p in attrs.get("points") or []
+    ]
+    node.attributes = attrs
+    await db.flush()
+    list_id = uuid.UUID(str(attrs["channel_list_id"]))
+    row = await audio_native.get_list(db, list_id, job_id)
+    if row is not None:
+        await console_service.sync_output_to_chain(db, node, row, list_id)
+    return {str(node.id)}
+
+
+def _without(point: dict, keys: tuple[str, ...]) -> dict:
+    return {k: v for k, v in point.items() if k not in keys}
+
+
+async def _drop_point_socket(
+    db: AsyncSession, job_id: uuid.UUID, node: GraphDevice, occupant: Occupant
+) -> set[str]:
+    from app.domains.audio import console
+    from app.domains.graph import video_native
+
+    video = node.kind in VIDEO_KINDS
+    attrs = dict(_attrs(node))
+    dsp = attrs.get("dsp_source") if node.kind == CHANNEL else None
+    if (
+        isinstance(dsp, dict)
+        and occupant.direction == "in"
+        and console.socket_key(dsp) == f"{occupant.key[0]}:{occupant.key[1]}:{occupant.key[2]}"
+    ):
+        # the strip reads this very socket: clearing the soft patch also clears the hop
+        return await _clear_soft_patch(db, job_id, node)
+    if video:
+        keys = (
+            ("input_port", "input_socket")
+            if occupant.direction == "in"
+            else ("source_port", "source_socket")
+        )
+    else:
+        keys = (
+            ("in_port", "in_socket") if occupant.direction == "in" else ("out_port", "out_socket")
+        )
+    points = []
+    for point in attrs.get("points") or []:
+        if point.get("point_id") == occupant.holder:
+            point = _without(point, keys)
+            if video:
+                point[keys[0]] = ""  # video points always carry their port keys ("" = unset)
+            if (
+                not video
+                and occupant.direction == "in"
+                and console.parse_socket(point.get("patch_label")) == occupant.key[2]
+            ):
+                point["patch_label"] = ""  # "In 3" would name the socket it no longer uses
+            point["revision"] = (point.get("revision") or 1) + 1
+        points.append(point)
+    if video:
+        await video_native.rebuild(db, node, points)
+    else:
+        await audio_native._store_points(db, node, points)
+    return {str(node.id)}
+
+
+# --- the patch operation ----------------------------------------------------------------------
+
+
+@dataclass
+class End:
+    """One side of a patch: a device's port and (for a multi-socket port) the socket."""
+
+    device_id: str
+    port_id: str
+    socket: int | None = None
+
+
+def check_end(occupancy: Occupancy, end: End, direction: str) -> GraphDevice:
+    """The device of ``end`` after checking the port and socket exist on the right side (422)."""
+    device = occupancy.nodes.get(end.device_id)
+    if not _is_gear(device):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Device not found for this job")
+    port = _port(device, end.port_id)
+    if port is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"{device.name} has no port {end.port_id!r}"
+        )
+    if port.get("direction") not in (direction, "both"):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"{device.name} {port.get('label') or end.port_id} is not an {direction}put",
+        )
+    count = int(port.get("channels") or 1)
+    if end.socket is not None and not 1 <= end.socket <= count:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"{device.name} {port.get('label') or end.port_id} has no socket {end.socket}",
+        )
+    return device
+
+
+def _step(device: GraphDevice, position: int, *, output: bool, parent: str | None = None) -> dict:
+    point = audio_native.new_point(
+        position,
+        device.id,
+        _attrs(device).get("device_type") or device.kind,
+        None,
+        parent,
+        output=output,
+    )
+    if output:
+        point["parallel"] = parent is not None
+    return point
+
+
+def _not_adjacent(node: GraphDevice, src: GraphDevice, dst: GraphDevice) -> HTTPException:
+    return HTTPException(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        f"In {owner_of(node).label}'s chain {src.name} does not feed {dst.name} directly",
+    )
+
+
+def patch_channel_points(
+    node: GraphDevice, points: list[dict], src: GraphDevice, dst: GraphDevice
+) -> tuple[dict | None, dict]:
+    """Make ``src`` feed ``dst`` in a channel's input chain; returns (src point, dst point).
+
+    The chain runs source -> hops -> strip. The channel's own source (its mic, or the receiver of
+    a linked wireless channel) is not a point: patching from it lands on the first hop. A device
+    missing from the chain is inserted next to the one it is patched with (both missing: appended
+    in order). Two hops that are both there but not next to each other are refused rather than
+    silently reordered.
+    """
+    attrs = _attrs(node)
+    sources = {str(attrs.get("source_device_id") or ""), str(attrs.get("receiver_id") or "")}
+    index = {str(p.get("device_id")): i for i, p in reversed(list(enumerate(points)))}
+    from_source = str(src.id) in sources - {""}
+    si = -1 if from_source else index.get(str(src.id))
+    di = index.get(str(dst.id))
+    if si is not None and di is not None:
+        if di != si + 1:
+            raise _not_adjacent(node, src, dst)
+    elif di is None and si is not None:
+        di = si + 1
+        points.insert(di, _step(dst, di, output=False))
+    elif di is not None:  # the source device is new: it goes right before its destination
+        points.insert(di, _step(src, di, output=False))
+        si, di = di, di + 1
+    elif from_source:
+        si, di = -1, 0
+        points.insert(0, _step(dst, 0, output=False))
+    else:
+        points.append(_step(src, len(points), output=False))
+        points.append(_step(dst, len(points), output=False))
+        si, di = len(points) - 2, len(points) - 1
+    for position, point in enumerate(points):
+        point["position"] = position
+    return (points[si] if si >= 0 else None), points[di]
+
+
+def patch_bus_points(
+    node: GraphDevice, points: list[dict], src: GraphDevice, dst: GraphDevice
+) -> tuple[dict | None, dict]:
+    """Make ``src`` feed ``dst`` in a bus's output chain (console -> branches).
+
+    The source must already be in the chain (it starts at the console). The destination is the
+    source's child on that device, added as a new branch when there is none.
+    """
+    parent = next((p for p in points if str(p.get("device_id")) == str(src.id)), None)
+    if parent is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"{src.name} is not in {owner_of(node).label}'s chain: patch from a device it reaches",
+        )
+    root = points[0] if points else None
+    child = next(
+        (
+            p
+            for p in points
+            if str(p.get("device_id")) == str(dst.id)
+            and (p.get("parent_id") or (root or {}).get("point_id")) == parent["point_id"]
+        ),
+        None,
+    )
+    if child is None:
+        child = _step(dst, len(points), output=True, parent=parent["point_id"])
+        points.append(child)
+    return (None if parent is root else parent), child
+
+
+async def patch(
+    db: AsyncSession,
+    job_id: uuid.UUID,
+    src: End,
+    dst: End,
+    *,
+    signal: str = "audio",
+    owner: tuple[str, uuid.UUID] | None = None,
+    move: bool = False,
+    connector: str | None = None,
+    patch_label: str | None = None,
+) -> tuple[GraphDevice | None, ConnectionEdge | None, set[str]]:
+    """Patch ``src`` (an output socket) to ``dst`` (an input socket): the one write path.
+
+    With an ``owner`` (``("channel" | "output", id)``) the patch is written into that chain's
+    points, the source of truth; the sync then draws the edge and the soft patch follows.
+    Without one it is a plain cable (amp -> speaker, a multicore), stored as a hand-made edge.
+    Either way the sockets are checked against the job's occupancy (409, or freed with ``move``).
+    Returns the owner node, the new cable, and the ids of the other nodes the move changed.
+    Nothing is committed.
+    """
+    occupancy = await load(db, job_id)
+    src_dev = check_end(occupancy, src, "out")
+    dst_dev = check_end(occupancy, dst, "in")
+    before = {pair_id(a, b) for a, b in occupancy.clashes()}
+    if owner is None:
+        edge = ConnectionEdge(
+            job_id=job_id,
+            signal=signal,
+            src_device_id=src_dev.id,
+            src_port=src.port_id,
+            dst_device_id=dst_dev.id,
+            dst_port=dst.port_id,
+            channels=1,
+            attributes={
+                **({"src_socket": src.socket} if src.socket else {}),
+                **({"dst_socket": dst.socket} if dst.socket else {}),
+            },
+            cable_label=patch_label or "",
+        )
+        db.add(edge)
+        await db.flush()
+        freed = await guard(db, job_id, before, {str(edge.id)}, move=move)
+        return None, edge, freed
+    kind, owner_id = owner
+    node = await audio_native.find_node(
+        db, CHANNEL if kind == "channel" else OUTPUT, owner_id, job_id
+    )
+    if node is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "Channel not found" if kind == "channel" else "Bus not found"
+        )
+    points = [
+        dict(p)
+        for p in sorted(_attrs(node).get("points") or [], key=lambda p: p.get("position") or 0)
+    ]
+    if kind == "channel":
+        src_point, dst_point = patch_channel_points(node, points, src_dev, dst_dev)
+    else:
+        src_point, dst_point = patch_bus_points(node, points, src_dev, dst_dev)
+    if src_point is not None:
+        src_point.update(out_port=src.port_id, out_socket=src.socket or 1)
+    dst_point.update(in_port=dst.port_id, in_socket=dst.socket or 1)
+    if connector is not None:
+        dst_point["connector"] = connector
+    if patch_label is not None:
+        dst_point["patch_label"] = patch_label
+    elif kind == "channel" and console_label_stale(dst_point, dst.socket or 1):
+        dst_point["patch_label"] = f"In {dst.socket or 1}"
+    for point in (src_point, dst_point):
+        if point is not None:
+            point["revision"] = (point.get("revision") or 1) + 1
+    await audio_native._store_points(db, node, points)
+    if kind == "channel" and dst_point is points[-1]:
+        # the last hop feeds the strip: it is the soft patch. The sync keeps the hop of the
+        # *current* dsp_source device last, so without this it would move the new hop back
+        # in front of the old one.
+        node.attributes = {
+            **_attrs(node),
+            "dsp_source": {
+                "device_id": dst.device_id,
+                "port_id": dst.port_id,
+                "socket": dst.socket or 1,
+            },
+        }
+        await db.flush()
+    freed = await guard(db, job_id, before, {str(node.id)}, move=move)
+    return node, None, freed - {str(node.id)}
+
+
+def console_label_stale(point: dict, socket: int) -> bool:
+    """An empty label, or one naming another socket (``In 4`` for In 3), is rewritten."""
+    from app.domains.audio import console
+
+    label = point.get("patch_label") or ""
+    return not label or console.parse_socket(label) not in (None, socket)
+
+
+async def unpatch(db: AsyncSession, job_id: uuid.UUID, key: Key) -> set[str]:
+    """Free a socket: every occupant on it lets go. Returns what changed (see ``guard``)."""
+    changed: set[str] = set()
+    for _ in range(4):
+        occupancy = await load(db, job_id)
+        occupants = occupancy.at(key)
+        if not occupants:
+            return changed
+        changed |= await free(db, job_id, occupancy, occupants[0])
+        await db.flush()
+    return changed
+
+
+def socket_rows(occupancy: Occupancy, device: GraphDevice) -> list[dict]:
+    """Every socket of a device's audio/video ports with who uses it (the picker's data)."""
+    rows = []
+    for port in device.ports or []:
+        if port.get("signal") not in (None, *PATCH_SIGNALS) or port.get("direction") is None:
+            continue
+        for number in range(1, int(port.get("channels") or 1) + 1):
+            key = (str(device.id), str(port["id"]), number)
+            here = occupancy.at(key)
+            owners = {o.owner.id for o in here}
+            rows.append(
+                {
+                    "device_id": str(device.id),
+                    "port_id": port["id"],
+                    "label": port.get("label") or port["id"],
+                    "connector": port.get("connector"),
+                    "direction": port.get("direction"),
+                    "signal": port.get("signal"),
+                    "socket": number,
+                    "sockets": int(port.get("channels") or 1),
+                    "occupants": [occupant_dict(o) for o in here],
+                    # several owners on one socket without a clash: a split source
+                    "shared": len(owners) > 1,
+                }
+            )
+    return rows
+
+
+async def publish(db: AsyncSession, job_id: uuid.UUID, changed: set[str]) -> None:
+    """Tell open workspaces about the nodes a patch changed and the cables it deleted.
+
+    Channels and buses also get their legacy event (``channel.upsert`` / ``list.upsert``), as a
+    chain edit does, so the channel list and the soft patch grid update live. Run after commit.
+    """
+    from app.domains.audio.ws import publish_job_event
+    from app.domains.graph import mirror
+
+    nodes = []
+    for item in sorted(changed):
+        if item.startswith("edge:"):
+            await publish_job_event(job_id, "graph.edge.delete", {"id": item[5:]})
+            continue
+        node = await db.get(GraphDevice, uuid.UUID(item))
+        if node is not None:
+            nodes.append(node)
+    await audio_native.publish_nodes(db, job_id, [n.id for n in nodes])
+    for node in nodes:
+        if node.kind in (CHANNEL, OUTPUT):
+            await mirror._publish_owner(db, job_id, node)

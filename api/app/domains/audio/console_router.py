@@ -18,7 +18,7 @@ from app.core.db import get_db
 from app.domains.audio import console, console_service, dsnake, schemas, service
 from app.domains.audio.ws import publish_job_event
 from app.domains.auth.deps import get_current_user
-from app.domains.graph import audio_native
+from app.domains.graph import audio_native, patching
 from app.domains.graph.mirror import MirrorToGraphRoute
 from app.domains.stockwire.client import StockwireClient
 from app.domains.stockwire.config import load_integration_config
@@ -609,10 +609,11 @@ async def set_soft_patch(
     job_id: UUID,
     channel_id: UUID,
     payload: SocketRef | None = None,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Map a physical input socket to this DSP strip (body null clears it)."""
-    return await _assign(db, job_id, channel_id, "dsp_source", payload)
+    return await _assign(db, job_id, channel_id, "dsp_source", payload, move)
 
 
 @router.put("/{job_id}/channels/{channel_id}/direct-out")
@@ -620,22 +621,36 @@ async def set_direct_out(
     job_id: UUID,
     channel_id: UUID,
     payload: SocketRef | None = None,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Route this DSP strip straight to a physical output socket; takes no bus slot."""
-    return await _assign(db, job_id, channel_id, "direct_out", payload)
+    return await _assign(db, job_id, channel_id, "direct_out", payload, move)
 
 
 async def _assign(
-    db: AsyncSession, job_id: UUID, channel_id: UUID, field: str, payload: SocketRef | None
+    db: AsyncSession,
+    job_id: UUID,
+    channel_id: UUID,
+    field: str,
+    payload: SocketRef | None,
+    move: bool = False,
 ) -> dict:
     if await service.get_job(db, job_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    freed: set[str] = set()
     node = await console_service.assign_socket(
-        db, job_id, channel_id, field, payload.model_dump() if payload else None
+        db,
+        job_id,
+        channel_id,
+        field,
+        payload.model_dump() if payload else None,
+        move=move,
+        freed=freed,
     )
     await db.commit()
     await _publish_channels(db, job_id, [node])
+    await patching.publish(db, job_id, freed - {str(node.id)})
     channel = await service.get_channel(db, channel_id, job_id)
     result = _channel_dict(channel) | {field: getattr(channel, field)}
     if payload is not None and not getattr(channel, field):
@@ -1016,6 +1031,7 @@ async def bulk_soft_patch(
     job_id: UUID,
     list_id: UUID,
     payload: BulkSoftPatch,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Set or clear many sockets (inputs, direct outs, bus outputs) at once; all or nothing."""
@@ -1029,11 +1045,13 @@ async def bulk_soft_patch(
                 "Each assignment needs a bus_id (out_socket) or a channel_id",
             )
         items.append((target, a.ref.model_dump() if a.ref else None))
+    freed: set[str] = set()
     nodes = await console_service.assign_many(
-        db, job_id, items, payload.field, (list_id, row), payload.append
+        db, job_id, items, payload.field, (list_id, row), payload.append, move=move, freed=freed
     )
     await db.commit()
     await _publish_channels(db, job_id, nodes)
+    await patching.publish(db, job_id, freed - {str(n.id) for n in nodes})
     return {"updated": len(nodes)}
 
 
@@ -1042,6 +1060,7 @@ async def auto_soft_patch(
     job_id: UUID,
     list_id: UUID,
     payload: AutoPatch,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Patch channels (inputs, direct outs) or buses, in order, onto consecutive sockets.
@@ -1112,6 +1131,7 @@ async def auto_soft_patch(
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     if not payload.dry_run:
         key = "bus_id" if buses_mode else "channel_id"
+        freed: set[str] = set()
         nodes = await console_service.assign_many(
             db,
             job_id,
@@ -1125,9 +1145,12 @@ async def auto_soft_patch(
             payload.field,
             (list_id, row),
             payload.append,
+            move=move,
+            freed=freed,
         )
         await db.commit()
         await _publish_channels(db, job_id, nodes)
+        await patching.publish(db, job_id, freed - {str(n.id) for n in nodes})
     return {"plan": plan, "applied": not payload.dry_run}
 
 
@@ -1156,6 +1179,7 @@ async def set_bus_socket(
     job_id: UUID,
     output_id: UUID,
     payload: BusPatch | SocketRef | None = None,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Set where a bus leaves from. A bus may have several endpoints (a stereo bus: L and R per
@@ -1175,10 +1199,21 @@ async def set_bus_socket(
             for e in payload.endpoints
         ]
         append = payload.append
+    freed: set[str] = set()
     node = await console_service.assign_output_endpoints(
-        db, job_id, output_id, bus.channel_list_id, row, endpoints, append=append
+        db,
+        job_id,
+        output_id,
+        bus.channel_list_id,
+        row,
+        endpoints,
+        append=append,
+        move=move,
+        freed=freed,
     )
-    return await _bus_result(db, job_id, output_id, node)
+    result = await _bus_result(db, job_id, output_id, node)
+    await patching.publish(db, job_id, freed - {str(node.id)})
+    return result
 
 
 @router.delete("/{job_id}/outputs/{output_id}/soft-patch/{endpoint_id}")

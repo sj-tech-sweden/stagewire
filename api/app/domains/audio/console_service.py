@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.audio import console
-from app.domains.graph import audio_native, devices_native
+from app.domains.graph import audio_native, devices_native, patching
 from app.domains.graph.ids import public_id
 from app.domains.graph.models import ConnectionEdge, GraphDevice
 
@@ -353,15 +353,24 @@ async def assign_socket(
     channel_id: uuid.UUID,
     field: str,
     ref: dict | None,
+    *,
+    move: bool = False,
+    freed: set[str] | None = None,
 ) -> GraphDevice:
     """Set (or clear, with ``ref=None``) a channel's ``dsp_source`` or ``direct_out``.
 
     ``dsp_source`` maps a physical input socket to the DSP strip; an input socket may feed several
-    strips (one source split into FOH and monitor channels). ``direct_out`` routes the strip to a
-    physical output socket without taking a bus slot (it is stored on the channel, never as an
-    output node, so the bus-pool budget does not see it); an output socket serves one thing only.
-    Each leg of a stereo pair is patched on its own.
+    strips (one source split into FOH and monitor channels), as long as they all hear the same
+    source: a strip whose own mic would land on a stagebox input another strip's different mic
+    already uses is refused, like any other patch (``patching``, issue #263). ``direct_out`` routes
+    the strip to a physical output socket without taking a bus slot (it is stored on the channel,
+    never as an output node, so the bus-pool budget does not see it); an output socket serves one
+    thing only. Each leg of a stereo pair is patched on its own.
+
+    A taken socket is a 409 ``socket_in_use`` (``detail.message`` keeps the toast wording); with
+    ``move`` the other user lets go instead, and what that changed is added to ``freed``.
     """
+    freed = set() if freed is None else freed
     node = await channel_node_of(db, job_id, channel_id)
     attrs = dict(_attrs(node))
     old = attrs.get(field)
@@ -390,45 +399,59 @@ async def assign_socket(
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, f"Socket is not an {want}put: {key}"
             )
-    wanted = set(occupied(ref, node))
     if field == "direct_out":
-        # A physical *output* socket carries one thing. (An *input* socket may feed several strips:
-        # one source split to FOH and monitor channels, each with its own processing. Those are
-        # reported by ``shared_with`` so the caller can warn, not refused.)
-        others = await db.scalars(
-            select(GraphDevice).where(
-                GraphDevice.job_id == job_id, GraphDevice.kind == audio_native.CHANNEL
-            )
-        )
-        for other in others:
-            if other.id == node.id or not _attrs(other).get(field):
-                continue
-            if set(occupied(_attrs(other)[field], other)) & wanted:
-                raise HTTPException(
-                    CONFLICT,
-                    f"That socket is already used by {other.name} "
-                    f"(Ch {_attrs(other).get('channel_number')})",
-                )
-    if field == "direct_out":
-        # ... and not a bus output either: a direct out and a bus cannot share an output socket
-        outputs = await db.scalars(
-            select(GraphDevice).where(
-                GraphDevice.job_id == job_id, GraphDevice.kind == audio_native.OUTPUT
-            )
-        )
-        for bus in outputs:
-            used = {
-                k for e in _attrs(bus).get("out_endpoints") or [] for k in console.endpoint_keys(e)
-            }
-            if used & wanted:
-                raise HTTPException(CONFLICT, f"That socket is already used by bus {bus.name}")
+        # A physical *output* socket carries one thing: one direct out or one bus endpoint. (An
+        # *input* socket may feed several strips; see above.)
+        freed |= await claim_outputs(db, job_id, node, [ref], move)
+    before = await patching.snapshot(db, job_id) if field == "dsp_source" else set()
     attrs[field] = ref
     node.attributes = attrs
     await db.flush()
     if field == "dsp_source":
         # direct outs have no place in the (input-side) patch chain; only the source mirrors
         await sync_to_chain(db, node, old, ref)
+        freed |= await patching.guard(db, job_id, before, {str(node.id)}, move=move)
     return node
+
+
+async def claim_outputs(
+    db: AsyncSession, job_id: uuid.UUID, node: GraphDevice, refs: list[dict], move: bool
+) -> set[str]:
+    """Make sure no *other* direct out or bus endpoint drives these output sockets.
+
+    The route slot of ``patching``'s occupancy: what the console sends to an output socket. Taken
+    -> 409 ``socket_in_use`` (the old wording kept in ``message``), or with ``move`` the other
+    direct out / endpoint is removed. Returns the ids of the nodes that changed.
+    """
+    occupancy = await patching.load(db, job_id)
+    keys = {(str(r["device_id"]), str(r["port_id"]), int(r.get("socket") or 1)) for r in refs if r}
+    blocking: list[patching.Occupant] = []
+    for occupant in occupancy.occupants:
+        if (
+            occupant.key in keys
+            and occupant.slot == "route"
+            and occupant.direction == "out"
+            and occupant.owner.id != str(node.id)
+            and all(b.owner.id != occupant.owner.id for b in blocking)
+        ):
+            blocking.append(occupant)
+    if not blocking:
+        return set()
+    if not move:
+        other = occupancy.nodes[blocking[0].owner.id]
+        if other.kind == audio_native.CHANNEL:
+            message = (
+                f"That socket is already used by {other.name} "
+                f"(Ch {_attrs(other).get('channel_number')})"
+            )
+        else:
+            message = f"That socket is already used by bus {other.name}"
+        raise patching.in_use(occupancy, blocking, message)
+    changed: set[str] = set()
+    for occupant in blocking:
+        changed |= await patching.free(db, job_id, occupancy, occupant)
+    await db.flush()
+    return changed
 
 
 async def sync_to_chain(
@@ -515,6 +538,9 @@ async def assign_many(
     field: str = "dsp_source",
     list_ctx: tuple[uuid.UUID, Any] | None = None,
     append: bool = False,
+    *,
+    move: bool = False,
+    freed: set[str] | None = None,
 ) -> list[GraphDevice]:
     """Apply several socket assignments as one unit: all of them, or none.
 
@@ -536,12 +562,23 @@ async def assign_many(
                         *list_ctx,  # type: ignore[misc]
                         [[ref]] if ref else [],
                         append=append,
+                        move=move,
+                        freed=freed,
                     )
                 )
             else:
-                nodes.append(await assign_socket(db, job_id, channel_id, field, ref))
+                nodes.append(
+                    await assign_socket(db, job_id, channel_id, field, ref, move=move, freed=freed)
+                )
         except HTTPException as exc:
             await db.rollback()
+            if isinstance(exc.detail, dict):
+                # a structured 409 (socket_in_use) stays structured: only its message is extended
+                detail = {
+                    **exc.detail,
+                    "message": f"{exc.detail.get('message')} (channel {channel_id})",
+                }
+                raise HTTPException(exc.status_code, detail) from exc
             raise HTTPException(exc.status_code, f"{exc.detail} (channel {channel_id})") from exc
     return nodes
 
@@ -660,6 +697,8 @@ async def assign_output_endpoints(
     endpoints: list[list[dict] | dict] | None,
     *,
     append: bool = False,
+    move: bool = False,
+    freed: set[str] | None = None,
 ) -> GraphDevice:
     """Set the physical endpoints a bus leaves from; ``None`` / ``[]`` clears them.
 
@@ -736,26 +775,10 @@ async def assign_output_endpoints(
                 raise HTTPException(CONFLICT, "A socket can be used once per bus")
             mine.add(key)
         new.append({"id": str(uuid.uuid4()), "refs": refs, **({"side": side} if side else {})})
-    for other in await db.scalars(
-        select(GraphDevice).where(
-            GraphDevice.job_id == job_id,
-            GraphDevice.kind.in_((audio_native.OUTPUT, audio_native.CHANNEL)),
-        )
-    ):
-        if other.id == node.id:
-            continue
-        if other.kind == audio_native.OUTPUT:
-            theirs = {
-                k
-                for e in _attrs(other).get("out_endpoints") or []
-                for k in console.endpoint_keys(e)
-            }
-        else:
-            key = console.socket_key(_attrs(other).get("direct_out"))
-            theirs = {key} if key else set()
-        clash = theirs & {k for e in new for k in console.endpoint_keys(e)}
-        if clash:
-            raise HTTPException(CONFLICT, f"That socket is already used by {other.name}")
+    # exclusive against every other bus endpoint and direct out (``claim_outputs``)
+    changed = await claim_outputs(db, job_id, node, [r for e in new for r in e["refs"]], move)
+    if freed is not None:
+        freed |= changed
     result = [*existing, *new]
     if result:
         attrs["out_endpoints"] = result
