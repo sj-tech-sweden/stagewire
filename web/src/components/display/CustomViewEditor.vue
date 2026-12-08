@@ -1,7 +1,9 @@
 <template>
+  <!-- Full screen at every size: Quasar caps a normal dialog at 560px on wider screens, which
+       made the labels and the preview unreadable. -->
   <q-dialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.md"
+    maximized
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
     <q-card
@@ -270,8 +272,9 @@ async function save() {
 
 <style scoped>
 .view-editor {
-  width: min(1100px, 96vw);
-  max-height: 92vh;
+  width: 100%;
+  height: 100%;
+  max-width: none;
 }
 .view-editor-body {
   overflow: auto;

@@ -30,6 +30,10 @@ test('a custom view is built in the editor, previewed, and shown on a screen in 
   await page.goto(`/jobs/${job.id}/displays`);
   await page.getByTestId('new-preset').click();
   await expect(page.getByTestId('view-editor')).toBeVisible();
+  // the editor uses the screen, not a 560px dialog, so labels and the preview are readable
+  // offsetWidth, not the bounding box: the dialog is scaled while it animates in
+  const editorWidth = await page.getByTestId('view-editor').evaluate((el) => (el as HTMLElement).offsetWidth);
+  expect(editorWidth).toBeGreaterThan(1200);
   await page.getByTestId('view-name').fill('Notes only');
   await page.getByTestId('view-add-type').click();
   await page.getByRole('option', { name: /Custom fields|Egna fält/ }).click();
