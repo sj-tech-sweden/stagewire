@@ -44,8 +44,30 @@ const SPEAKER_TYPES = new Set([
   'monitor',
 ]);
 
-export function deriveCables(lists, elements, videoLists = []) {
+export function deriveCables(lists, elements, videoLists = [], dsnakeLinks = []) {
   const cables = [];
+  // dSnake, DMX, power and other device-to-device runs are cables with no channel behind them. The key carries the graph
+  // edge id, so a saved route (cable_plan.routes) or a hidden flag stays with the link.
+  for (const link of dsnakeLinks || []) {
+    if (!link.fromDeviceId || !link.toDeviceId || link.fromDeviceId === link.toDeviceId) continue;
+    const isSource = link.kind === 'source';
+    // a mic element linked to the channel already draws this cable (the `src:` cable derived below)
+    if (isSource && sourceElementsFor(link.channelId, elements).length) continue;
+    cables.push({
+      key: `${isSource ? 'devsrc' : link.kind === 'run' ? 'run' : 'dsnake'}:${link.id}`,
+      kind: isSource ? 'source' : link.kind === 'run' ? 'run' : 'dsnake',
+      // the signal the cable carries, so the plan can colour it and a layer toggle can hide it
+      signal: link.signal || 'audio',
+      label: link.label || 'dSnake',
+      channelId: isSource ? link.channelId : null,
+      fromElementId: null,
+      fromPointId: null,
+      fromDeviceId: link.fromDeviceId,
+      toDeviceId: link.toDeviceId,
+      toPointId: null,
+      connector: link.kind === 'dsnake' ? 'dSnake' : '',
+    });
+  }
   for (const list of lists || []) {
     for (const ch of list.channels || []) {
       const label = `Ch ${ch.channel_number}${ch.source_label ? ` ${ch.source_label}` : ''}`;
@@ -439,6 +461,7 @@ export function buildCableRows({
   elements,
   plan,
   videoLists = [],
+  dsnakeLinks = [],
   audience = [],
   stageOffset = [0, 0],
 }) {
@@ -461,7 +484,7 @@ export function buildCableRows({
     }
   }
   const elementName = new Map((elements || []).map((e) => [e.id, e.label || e.element_type]));
-  const rows = deriveCables(lists, elements, videoLists).map((cable, i) => {
+  const rows = deriveCables(lists, elements, videoLists, dsnakeLinks).map((cable, i) => {
     const route = p.routes?.[cable.key] || { mode: 'auto', waypoints: [], hidden: false };
     const from = cable.fromElementId
       ? centerOfElement.get(cable.fromElementId)

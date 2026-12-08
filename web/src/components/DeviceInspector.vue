@@ -115,6 +115,21 @@
           @back="sendToBack"
         />
       </template>
+      <!-- Gear drawn on the plan takes the look of the "Add gear" preset it matches; this picks a
+           different one (a microphone, say) or goes back to the automatic match. -->
+      <q-select
+        v-if="device.kind !== 'plot_element' && device.canvas_x_cm != null"
+        :model-value="device.attributes?.gear_type || ''"
+        dense
+        outlined
+        emit-value
+        map-options
+        class="q-mb-sm"
+        :options="gearLookOptions"
+        :label="t('workspace.gearLook')"
+        data-testid="gear-look"
+        @update:model-value="(v) => save({ attributes: { gear_type: v || '' } })"
+      />
       <div
         v-if="device.kind === 'plot_element'"
         class="q-mb-sm"
@@ -381,7 +396,7 @@
           outlined
           clearable
           :label="t('workspace.plotWidth')"
-          :placeholder="String(DEVICE_BOX_CM.w)"
+          :placeholder="String(defaultBoxCm(device).w)"
           data-testid="inspector-width"
           @update:model-value="(v) => save({ attributes: { width_cm: v } })"
         />
@@ -391,7 +406,7 @@
           outlined
           clearable
           :label="t('workspace.plotHeight')"
-          :placeholder="String(DEVICE_BOX_CM.h)"
+          :placeholder="String(defaultBoxCm(device).h)"
           data-testid="inspector-height"
           @update:model-value="(v) => save({ attributes: { height_cm: v } })"
         />
@@ -1036,7 +1051,7 @@ import StockwireAssetSummary from '@/components/StockwireAssetSummary.vue';
 import SignalFlowDiagram from '@/components/SignalFlowDiagram.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
-import { isSpeakerType, objectColor } from '@/utils/plotObjects';
+import { GEAR_ELEMENTS, gearPresetForDevice, isSpeakerType, objectColor } from '@/utils/plotObjects';
 import { isSpeakerLike } from '@/utils/speakerClassify';
 import {
   PRESET_CATEGORIES,
@@ -1046,7 +1061,7 @@ import {
   resolveStagePlotItem,
 } from '@/utils/stagePlotPresets';
 import {
-  DEVICE_BOX_CM,
+  defaultBoxCm,
   DOMAIN_SIGNAL,
   POWER_INLETS,
   needsBookingRequest,
@@ -1102,6 +1117,22 @@ const gearOptions = computed(() =>
     .filter((d) => !isVirtual(d) && !isPlotElement(d))
     .map((d) => ({ value: legacyId(d), label: d.name })),
 );
+// The look choices for gear on the plan: automatic (what gearPresetForDevice guesses) plus every
+// "Add gear" preset, grouped by audio / video / lighting in the label like the dropdown.
+const gearLookOptions = computed(() => {
+  const auto = gearPresetForDevice({
+    ...props.device,
+    attributes: { ...props.device?.attributes, gear_type: '' },
+  });
+  return [
+    { value: '', label: `${t('workspace.gearLookAuto')}${auto ? ` (${gearLabel(auto)})` : ''}` },
+    ...GEAR_ELEMENTS.map((g) => ({
+      value: g.type,
+      label: `${t(`workspace.gearGroup.${g.group}`)} · ${gearLabel(g)}`,
+    })),
+  ];
+});
+const gearLabel = (g) => (g.labelKey ? t(g.labelKey, g.label || g.type) : g.label);
 // --- stageplot preset instance -----------------------------------------------------------------
 // A placed item stores preset_id plus overrides; the catalogue stays untouched. A legacy item with
 // no preset_id shows the auto-guessed one but is not rewritten until the user actually picks it.

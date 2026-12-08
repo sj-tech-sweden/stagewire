@@ -940,7 +940,7 @@
               :pressure-image="plotFrame.pressureImage.value"
               :pressure="plotFrame.pressure.value"
               :shapes="viewShapes"
-              :cables="plotFrame.show.cables.value ? cableRows : []"
+              :cables="plotFrame.show.cables.value ? visibleCableRows : []"
               :cableways="plotFrame.cablePlan.value.cableways"
               :draw-points="drawPoints"
               :drawing="drawingWay"
@@ -1307,7 +1307,7 @@ import { formatDateTime } from '@/utils/datetime';
 import { isRevisionConflict } from '@/utils/graph';
 import OutletInspector from '@/components/OutletInspector.vue';
 import CableRoutingPanel from '@/components/CableRoutingPanel.vue';
-import { buildCableRowsFromGraph } from '@/utils/graphLegacy';
+import { buildCableRowsFromGraph, channelEndpoint, isCableEdge } from '@/utils/graphLegacy';
 import JobDetailsDialog from '@/components/JobDetailsDialog.vue';
 import StockwireAvailabilityPanel from '@/components/StockwireAvailabilityPanel.vue';
 import { useStockwireStore } from '@/stores/stockwire';
@@ -1520,13 +1520,23 @@ const channelToMixer = computed(() => {
   return map;
 });
 const canvasEdges = computed(() => {
+  // Edges a routed cable stands for (chain hops, sources, every device-to-device run) are never
+  // drawn as straight lines: they show as cables under Show cables, and with it off nothing is
+  // drawn for them. What is left are edges to a virtual node (a channel, a universe), which keep
+  // their line and layer toggle.
   const map = channelToMixer.value;
+  const nodesById = new Map(graph.devices.map((d) => [d.id, d]));
   const out = [];
   for (const e of graph.edges) {
     if (e.signal === 'link') continue;
+    if (isCableEdge(e, nodesById)) continue;
     if (layers[SIGNAL_LAYER[e.signal]] === false) continue;
     const src = map.get(e.src_device_id) ?? e.src_device_id;
-    const dst = map.get(e.dst_device_id) ?? e.dst_device_id;
+    // a source feeding a soft-patched strip is drawn to the stagebox it is patched to, not the mixer
+    const dstChannel = nodesById.get(e.dst_device_id);
+    const dst = map.has(e.dst_device_id)
+      ? channelEndpoint(dstChannel, e.src_device_id, map.get(e.dst_device_id), nodesById)
+      : e.dst_device_id;
     if (src === dst) continue; // a resolved self-loop (channel->channel of one mixer) is not drawn
     out.push({ ...e, src_device_id: src, dst_device_id: dst });
   }
@@ -2108,6 +2118,11 @@ const cableRows = computed(() => {
     stageOffset: [frame.stageX, frame.stageY],
   });
 });
+// Device-to-device runs follow the layer toggles of the signal they carry (hide Power and the power
+// cables go); patch cables have no signal of their own and stay.
+const visibleCableRows = computed(() =>
+  cableRows.value.filter((row) => !row.signal || layers[SIGNAL_LAYER[row.signal]] !== false),
+);
 const startDrawWay = () => {
   cancelAudience();
   rerouteKey.value = null;
