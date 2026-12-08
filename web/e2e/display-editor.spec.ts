@@ -95,3 +95,43 @@ test('a Link that only runs the mic plan shows as connected, and its running ord
   link.close();
   await screen.close();
 });
+
+test('a mic plan card shows the current and next song with the chosen custom fields', async ({ page, browser, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const job = await post(request, headers, '/jobs', { title: `Mic plan card ${Date.now()}` });
+  const list = await post(request, headers, `/jobs/${job.id}/channel-lists`, { name: 'FOH' });
+  const utility = await post(request, headers, '/sync/utilities', { name: 'Card Link' });
+  await request.patch(`${API_BASE}/api/v1/sync/utilities/${utility.id}/settings`, { headers, data: { domains: ['audio', 'ontime'], ontime_base_url: 'http://ontime:4001' } });
+  await request.put(`${API_BASE}/api/v1/jobs/${job.id}/mic-plan/${list.id}/config`, { headers, data: { utility_id: utility.id, solist_field: 'Solist', write_field: 'Ljud', roles: [], ignored: [] } });
+  const view = await post(request, headers, `/display/presets`, { job_id: job.id, name: 'Songs now and next', grid: { widgets: [{ type: 'mic_plan', span: 4, scope: 'current_next', fields: ['Vem'] }] } });
+
+  const deviceToken = 'card-' + Date.now() + '-token-abcdef';
+  const { pairing_code } = await (await request.post(`${API_BASE}/api/v1/display/pairing`, { data: { device_token: deviceToken } })).json();
+  await post(request, headers, '/display/claim', { pairing_code, job_id: job.id, name: 'Card screen', preset_id: view.id });
+  const screen = await browser.newContext();
+  const screenPage = await screen.newPage();
+  await screenPage.addInitScript((t) => localStorage.setItem('sw_display_token', t), deviceToken);
+  await screenPage.goto('/display');
+  await expect(screenPage.getByTestId('display-grid')).toBeVisible({ timeout: 20000 });
+
+  const link = new WebSocket(`${API_BASE.replace('http', 'ws')}/api/v1/ws/sync-utilities?token=${utility.token}`);
+  await new Promise((resolve) => { link.onopen = resolve; });
+  link.send(JSON.stringify({ type: 'ontime.playback', payload: {
+    job_id: job.id, list_id: list.id, playback: 'play', event_id: 'e2', event_title: 'Second', current_ms: 60000, duration_ms: 120000,
+    schedule: [
+      { id: 'e1', title: 'First', cue: '1', custom: { Vem: 'Lisa' } },
+      { id: 'e2', title: 'Second', cue: '2', custom: { Vem: 'Linn' } },
+      { id: 'e3', title: 'Third', cue: '3', custom: { Vem: 'Cissi' } },
+    ],
+    custom_labels: { Vem: 'Who' },
+  } }));
+  const rows = screenPage.getByTestId('display-mp-row');
+  await expect(rows).toHaveCount(2, { timeout: 10000 });
+  await expect(rows.first()).toHaveClass(/is-current/);
+  await expect(rows.first()).toContainText('Linn');
+  await expect(rows.nth(1)).toContainText('Third');
+  await expect(screenPage.getByTestId('display-mic-plan')).toContainText('Who');
+  link.close();
+  await screen.close();
+});

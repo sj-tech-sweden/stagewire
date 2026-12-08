@@ -3373,6 +3373,9 @@ export default {
   },
   display: {
     editor: {
+      scope: "Låtar att visa",
+      scopeAll: "Alla låtar",
+      scopeCurrentNext: "Nuvarande och nästa",
       hint: "Använd pilarna för att ändra ordningen. Förhandsvisningen är vad skärmarna visar.",
       widgets: "Visas i vyn, uppifrån och ner",
       width: "Bredd",
@@ -3408,6 +3411,8 @@ export default {
     outputNoText: "Ingen sladdtext på utgången.",
     noFreeShow: "Ingen FreeShow-utgång rapporterad än.",
     noRundown: "Inget körschema än. Det visas när Ontime rapporterar ett pågående block.",
+    noMics: "Inga mikrofoner planerade för den här låten.",
+    noSongs: "Inga låtar än. De visas när Ontime rapporterar sin körordning.",
     noCustom: "Inga egna fält för det här blocket.",
     linkOnline: "Link ansluten",
     linkOffline: "Link frånkopplad",
@@ -3433,6 +3438,7 @@ export default {
     banner: { dismiss: "Stäng" },
     widgets: {
       mic_board: "Mikrofon- och artistlista",
+      mic_plan: "Mikplan per låt",
       ontime_clock: "Ontime-klocka",
       ontime_rundown: "Körschema",
       custom_fields: "Egna fält",

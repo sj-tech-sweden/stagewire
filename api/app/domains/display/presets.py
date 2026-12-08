@@ -22,6 +22,8 @@ WIDGET_SOURCES: dict[str, str] = {
     "link_health": "link",
     "line_check": "link",
     "changeover": "link",
+    # The mic plan by song: the planned mics are planning data; the running song is live.
+    "mic_plan": "planning",
 }
 
 MAX_SPAN = 4
@@ -87,6 +89,13 @@ def validate_grid(grid: Any) -> dict[str, Any]:
         item: dict[str, Any] = {"type": kind, "span": span}
         if kind == "custom_fields":
             # The custom fields to show, in the order given. Empty means every field of the event.
+            item["fields"] = _field_keys(widget.get("fields"))
+        if kind == "mic_plan":
+            # "all" lists every song; "current_next" only the song running and the one after it.
+            scope = widget.get("scope") or "all"
+            if scope not in ("all", "current_next"):
+                raise ValueError("a mic plan scope is 'all' or 'current_next'")
+            item["scope"] = scope
             item["fields"] = _field_keys(widget.get("fields"))
         clean.append(item)
     return {"widgets": clean}

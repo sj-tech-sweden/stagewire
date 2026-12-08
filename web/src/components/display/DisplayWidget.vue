@@ -31,6 +31,44 @@
       </div>
     </template>
 
+    <template v-else-if="type === 'mic_plan'">
+      <div
+        v-if="planRows.length"
+        class="display-mp"
+        data-testid="display-mic-plan"
+      >
+        <div
+          v-for="row in planRows"
+          :key="row.event_id"
+          class="display-mp-row"
+          :class="{ 'is-current': row.current }"
+          data-testid="display-mp-row"
+        >
+          <div class="display-mp-head">
+            <span class="display-board-number">{{ row.cue }}</span>
+            <span class="display-run-title">{{ row.title }}</span>
+          </div>
+          <div class="display-mp-mics">
+            {{ row.mics || t('display.live.noMics') }}
+          </div>
+          <div
+            v-for="field in row.fields"
+            :key="field.key"
+            class="display-custom-row"
+          >
+            <span class="display-board-performer">{{ field.label }}</span>
+            <span class="display-custom-value">{{ field.value || '—' }}</span>
+          </div>
+        </div>
+      </div>
+      <div
+        v-else
+        class="display-widget-empty"
+      >
+        {{ t('display.live.noSongs') }}
+      </div>
+    </template>
+
     <template v-else-if="type === 'changeover'">
       <div
         v-if="live?.next"
@@ -323,10 +361,40 @@ const props = defineProps({
   live: { type: Object, default: null },
   // Custom field names to show, in this order. Empty shows every field of the running event.
   fields: { type: Array, default: () => [] },
+  scope: { type: String, default: 'all' },
 });
 const { t } = useI18n();
 
 const now = ref(Date.now());
+
+// The mic plan by song. The songs come from the running order Link sends; each song's planned mics
+// come from the mic plan's written blocks; the card shows the custom fields the view chose.
+// "current_next" keeps the running song and the one after; with nothing running it keeps the first two.
+const planRows = computed(() => {
+  const events = props.live?.schedule?.events || [];
+  const labels = props.live?.schedule?.labels || {};
+  const runningId = props.live?.ontime?.event_id || null;
+  const index = events.findIndex((e) => e.id === runningId);
+  const visible =
+    props.scope === 'current_next'
+      ? events.slice(index >= 0 ? index : 0, (index >= 0 ? index : 0) + 2)
+      : events;
+  const uses = {};
+  for (const list of props.planning) Object.assign(uses, list.uses || {});
+  return visible.map((event) => {
+    const pairs = uses[event.id] || [];
+    return {
+      event_id: event.id,
+      cue: event.cue,
+      title: event.title,
+      current: event.id === runningId,
+      mics: pairs.map((p) => `${p.person} · ${p.mic}`).join('  ·  '),
+      fields: props.fields
+        .filter((key) => event.custom && event.custom[key])
+        .map((key) => ({ key, label: labels[key] || key, value: event.custom[key] })),
+    };
+  });
+});
 
 const customFields = computed(() => {
   const all = props.live?.fields || [];
@@ -497,6 +565,25 @@ const clockText = computed(() => {
 .display-mixer-muted {
   opacity: 0.5;
   text-decoration: line-through;
+}
+.display-mp-row {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 6px 4px;
+}
+.display-mp-row.is-current {
+  background: #1f4d3a;
+}
+.display-mp-head {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 8px;
+  font-weight: 600;
+  font-size: clamp(15px, 2vw, 24px);
+}
+.display-mp-mics {
+  font-size: clamp(14px, 1.8vw, 20px);
+  opacity: 0.85;
+  padding: 2px 0 2px 56px;
 }
 .display-changeover-swap {
   color: #ffd27a;

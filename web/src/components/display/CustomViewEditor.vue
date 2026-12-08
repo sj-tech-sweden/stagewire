@@ -84,7 +84,19 @@
               />
             </div>
             <q-select
-              v-if="widget.type === 'custom_fields'"
+              v-if="widget.type === 'mic_plan'"
+              v-model="widget.scope"
+              class="q-mt-xs"
+              dense
+              outlined
+              emit-value
+              map-options
+              :options="scopeOptions"
+              :label="t('display.editor.scope')"
+              data-testid="view-widget-scope"
+            />
+            <q-select
+              v-if="widget.type === 'custom_fields' || widget.type === 'mic_plan'"
               v-model="widget.fields"
               class="q-mt-xs"
               dense
@@ -143,6 +155,7 @@
                 :planning="preview.planning || []"
                 :live="liveForType(widget.type, preview.live || {})"
                 :fields="widget.fields || []"
+                :scope="widget.scope || 'all'"
               />
             </div>
           </div>
@@ -201,10 +214,21 @@ const spanOptions = [1, 2, 3, 4].map((value) => ({ label: `${value} / 4`, value 
 const addOptions = computed(() =>
   props.widgetTypes.map((type) => ({ label: t(`display.widgets.${type}`), value: type })),
 );
-const fieldOptions = computed(() => preview.live?.custom?.keys || []);
+// Every custom field the show uses: the running event's keys, plus those on the whole running order.
+const fieldOptions = computed(() => {
+  const keys = new Set(preview.live?.custom?.keys || []);
+  for (const event of preview.live?.schedule?.events || []) {
+    for (const key of Object.keys(event.custom || {})) keys.add(key);
+  }
+  return [...keys];
+});
+const scopeOptions = [
+  { label: t('display.editor.scopeAll'), value: 'all' },
+  { label: t('display.editor.scopeCurrentNext'), value: 'current_next' },
+];
 
 function widgetOf(type) {
-  return { type, span: type === 'mic_board' ? 2 : 1, fields: [] };
+  return { type, span: type === 'mic_board' || type === 'mic_plan' ? 2 : 1, fields: [], scope: 'all' };
 }
 
 watch(
@@ -216,6 +240,7 @@ watch(
       type: w.type,
       span: w.span || 1,
       fields: [...(w.fields || [])],
+      scope: w.scope || 'all',
     }));
     addType.value = null;
     await loadPreview();
@@ -250,7 +275,10 @@ function payloadGrid() {
   return {
     widgets: widgets.value.map((w) => {
       const item = { type: w.type, span: w.span };
-      if (w.type === 'custom_fields') item.fields = w.fields.map((f) => String(f).trim()).filter(Boolean);
+      if (w.type === 'custom_fields' || w.type === 'mic_plan') {
+        item.fields = w.fields.map((f) => String(f).trim()).filter(Boolean);
+      }
+      if (w.type === 'mic_plan') item.scope = w.scope;
       return item;
     }),
   };

@@ -3369,6 +3369,9 @@ export default {
   },
   display: {
     editor: {
+      scope: "Songs to show",
+      scopeAll: "All songs",
+      scopeCurrentNext: "Current and next",
       hint: "Drag nothing: use the arrows to reorder. The preview is what the screens show.",
       widgets: "Shown on the view, top to bottom",
       width: "Width",
@@ -3404,6 +3407,8 @@ export default {
     outputNoText: "No slide text on the output.",
     noFreeShow: "No FreeShow output reported yet.",
     noRundown: "No run of show yet. It appears once Ontime reports a running block.",
+    noMics: "No mics planned for this song.",
+    noSongs: "No songs yet. They appear once Ontime reports its running order.",
     noCustom: "No custom fields for this block.",
     linkOnline: "Link online",
     linkOffline: "Link offline",
@@ -3429,6 +3434,7 @@ export default {
     banner: { dismiss: "Dismiss" },
     widgets: {
       mic_board: "Mic & performer board",
+      mic_plan: "Mic plan by song",
       ontime_clock: "Ontime clock",
       ontime_rundown: "Run of show",
       custom_fields: "Custom fields",

@@ -297,15 +297,38 @@ async def delete_preset(db: AsyncSession, job_id: uuid.UUID, preset_id: uuid.UUI
     return True
 
 
+async def plan_uses(
+    db: AsyncSession, job_id: uuid.UUID
+) -> dict[str, dict[str, list[dict[str, str]]]]:
+    """list id -> song event id -> planned person and mic pairs, from the written blocks."""
+    from app.domains.micplan.models import MicPlan
+    from app.domains.micplan.ontime_block import parse_block
+
+    rows = await db.scalars(select(MicPlan).where(MicPlan.job_id == job_id))
+    out: dict[str, dict[str, list[dict[str, str]]]] = {}
+    for row in rows.all():
+        per_song: dict[str, list[dict[str, str]]] = {}
+        for song in (row.snapshot or {}).get("songs") or []:
+            pairs = parse_block(str(song.get("ljud") or ""))
+            if pairs:
+                per_song[str(song.get("event_id") or "")] = [
+                    {"person": person, "mic": mic} for person, mic in pairs
+                ]
+        out[str(row.list_id)] = per_song
+    return out
+
+
 async def planning_snapshot(db: AsyncSession, job_id: uuid.UUID) -> list[dict[str, Any]]:
     """The mic and performer board: each channel list with its channels' planned mics and people."""
     board = []
+    uses = await plan_uses(db, job_id)
     for channel_list in await audio_service.list_channel_lists(db, job_id):
         read = ChannelListRead.model_validate(channel_list).model_dump(mode="json")
         board.append(
             {
                 "id": read["id"],
                 "name": read["name"],
+                "uses": uses.get(read["id"], {}),
                 "channels": [
                     {
                         "channel_number": ch["channel_number"],

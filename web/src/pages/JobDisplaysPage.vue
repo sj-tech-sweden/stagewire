@@ -405,6 +405,7 @@ const widgetKinds = [
   'ontime_clock',
   'ontime_rundown',
   'custom_fields',
+  'mic_plan',
   'shure_health',
   'mixer_status',
   'freeshow_context',

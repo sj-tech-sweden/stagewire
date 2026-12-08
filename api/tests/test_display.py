@@ -784,6 +784,8 @@ async def test_the_running_order_from_link_fills_the_run_of_show_without_a_plan_
         items = rundown["payload"]["data"]["items"]
         assert [i["title"] for i in items] == ["Second", "Third"]
         assert items[0]["current"] is True
+        schedule = await _section(screen, "schedule")
+        assert [e["id"] for e in schedule["payload"]["data"]["events"]] == ["e1", "e2", "e3"]
         custom = await _section(screen, "custom")
         assert custom["payload"]["data"]["keys"] == ["Typ", "Vem"]
         assert custom["payload"]["data"]["labels"] == {"Typ": "Type", "Vem": "Who"}
@@ -791,3 +793,62 @@ async def test_the_running_order_from_link_fills_the_run_of_show_without_a_plan_
 
         await link.finish()
         await screen.finish()
+
+
+def test_a_mic_plan_card_keeps_its_scope_and_fields():
+    from app.domains.display import presets
+
+    grid = presets.validate_grid(
+        {
+            "widgets": [
+                {
+                    "type": "mic_plan",
+                    "span": 4,
+                    "scope": "current_next",
+                    "fields": ["Vem", "Vem", " Typ "],
+                },
+                {"type": "mic_plan", "span": 2},
+            ]
+        }
+    )
+    assert grid["widgets"][0] == {
+        "type": "mic_plan",
+        "span": 4,
+        "scope": "current_next",
+        "fields": ["Vem", "Typ"],
+    }
+    assert grid["widgets"][1]["scope"] == "all" and grid["widgets"][1]["fields"] == []
+    with pytest.raises(ValueError):
+        presets.validate_grid({"widgets": [{"type": "mic_plan", "scope": "everything"}]})
+
+
+async def test_the_planned_mics_of_each_song_reach_the_planning_data(auth_headers):
+    from sqlalchemy import update
+
+    from app.domains.micplan.models import MicPlan
+
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        list_id, _utility = await _plan_for_utility(api, job_id)
+        from app.domains.micplan.ontime_block import format_block
+
+        songs = [
+            {
+                "event_id": "e1",
+                "title": "First",
+                "cue": "1",
+                "ljud": format_block([("Anna", "Mic 3")]),
+                "changes": "",
+            },
+            {"event_id": "e2", "title": "Second", "cue": "2", "ljud": "", "changes": ""},
+        ]
+        async with db_mod.SessionLocal() as db:
+            await db.execute(
+                update(MicPlan)
+                .where(MicPlan.list_id == uuid.UUID(list_id))
+                .values(snapshot={"songs": songs})
+            )
+            await db.commit()
+        preview = (await api.get(f"{BASE}/display/preview", params={"job_id": job_id})).json()
+        planned = [lst for lst in preview["planning"] if lst["id"] == list_id][0]
+        assert planned["uses"] == {"e1": [{"person": "Anna", "mic": "Mic 3"}]}

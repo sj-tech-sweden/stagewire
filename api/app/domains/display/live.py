@@ -23,7 +23,17 @@ from app.domains.micplan.models import MicPlan
 # Long enough that a briefly silent Link does not blank a screen, short enough that a show that
 # ended does not keep showing its last clock.
 TTL_SECONDS = 60
-SECTIONS = ("ontime", "shure", "changeover", "mixer", "freeshow", "rundown", "custom", "link")
+SECTIONS = (
+    "ontime",
+    "shure",
+    "changeover",
+    "mixer",
+    "freeshow",
+    "rundown",
+    "custom",
+    "link",
+    "schedule",
+)
 # How many rundown entries a screen shows: the one running and the ones after it.
 RUNDOWN_ITEMS = 6
 PLAYBACK_STATES = ("play", "pause", "armed", "stop", "roll")
@@ -120,6 +130,9 @@ async def ingest_ontime(db: AsyncSession, utility_id: uuid.UUID, payload: dict[s
         await push(db, job_id, "rundown", rundown_section(as_songs, event_id))
         customs = {e["id"]: e["custom"] for e in schedule}
         labels = _labels(payload.get("custom_labels"))
+        # Every song with its custom fields, for the mic plan card (the custom section is only the
+        # running one).
+        await push(db, job_id, "schedule", {"events": schedule, "labels": labels})
     else:
         await push(db, job_id, "rundown", rundown_section(songs, event_id))
         customs = snapshot_data.get("customs") or {}

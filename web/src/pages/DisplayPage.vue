@@ -91,6 +91,7 @@
           :planning="planning"
           :live="liveFor(widget.type)"
           :fields="widget.fields || []"
+          :scope="widget.scope || 'all'"
         />
       </div>
     </div>
