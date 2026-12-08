@@ -114,7 +114,9 @@ HEARTBEAT_SECONDS = 30
 # for the screens' cue context. Sent when it changes.
 # 18: `ontime.playback` carries the running order (`schedule`) and the custom field labels, so the
 # screens' run of show and custom fields do not depend on the mic plan having read the rundown.
-LINK_PROTOCOL = 18
+# 19: Ontime is followed for any watched plan. Before, a Link whose assigned list did not match the
+# watched plan sent no timer or running order, so the screens' clock and run of show went stale.
+LINK_PROTOCOL = 19
 
 # How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
 FREESHOW_LIVE_SECONDS = 2
@@ -974,8 +976,11 @@ class SyncEngine:
 
     async def _live_tick(self, state: dict) -> None:
         plan = self._live_plan()
+        # Any watched plan means Ontime is followed: the timer and running order go to the screens
+        # (issue #199) even when the assigned list does not match a plan, which used to stop them.
         following = bool(
             managed_channels(plan)
+            or any(managed_channels(p) for p in self.live_plans.values())
             or self.live_touched
             or self.preset_applied
             or self._presets_active()  # presets need the running song even with names off

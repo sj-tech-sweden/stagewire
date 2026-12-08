@@ -5,6 +5,8 @@ timer (``playback`` / ``current`` / ``duration``, in ms). Anything missing or ma
 "stopped" or ``None``, so a surprising reply costs the clock and never the live names.
 """
 
+import json
+
 import httpx
 
 from stagewire_link.ontime_client import OntimeClient
@@ -99,3 +101,55 @@ async def test_a_failed_label_read_keeps_the_running_order():
     schedule = await client.schedule()
     assert [e["title"] for e in schedule["events"]] == ["Only"]
     assert schedule["custom_labels"] == {}
+
+
+async def test_a_watched_plan_is_followed_even_when_the_assigned_list_does_not_match():
+    """Regression: the timer stopped when the assigned list did not match the watched plan.
+
+    The live tick used to decide whether to follow Ontime from the assigned list's plan alone, so a
+    mismatch stopped ontime.playback while the mute and signal reports (which use every watched
+    plan) went on. The timer must follow any watched plan.
+    """
+    from stagewire_link.config import Config
+    from stagewire_link.engine import SyncEngine
+
+    class FakeOntime:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def poll(self):
+            return {"event_id": "e1", "event_title": "Opening", "playback": "play",
+                    "current_ms": 90000, "duration_ms": 120000}
+
+        async def schedule(self):
+            return {"events": [], "custom_labels": {}}
+
+    class FakeWS:
+        def __init__(self):
+            self.sent = []
+
+        async def send(self, text):
+            self.sent.append(json.loads(text))
+
+    config = Config(stagewire_ws_url="ws://x", utility_token="t", ontime_base_url="http://ontime:4001")
+    engine = SyncEngine(config)
+    ws = FakeWS()
+    engine._ws = ws
+    engine._ontime_client = lambda: FakeOntime()
+    engine.live_plans = {
+        "L1": {
+            "enabled": True,
+            "names": True,
+            "job_id": "job-1",
+            "list_id": "L1",
+            "songs": {"e1": [{"channel_number": 1, "name": "Drums", "person": "x"}]},
+        }
+    }
+    engine.assignment_list_id = None  # the assigned list does not match the watched plan
+    await engine._live_tick({"client": None, "url": ""})
+    playback = [m for m in ws.sent if m.get("type") == "ontime.playback"]
+    assert playback and playback[0]["payload"]["list_id"] == "L1"
+    assert playback[0]["payload"]["current_ms"] == 90000

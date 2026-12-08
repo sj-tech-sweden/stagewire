@@ -72,7 +72,9 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     screens' cue context.
 # 18: `ontime.playback` carries the running order (`schedule`) and the custom field labels
 #     (`custom_labels`), so the screens' run of show and custom fields work without a plan read.
-LATEST_LINK_PROTOCOL = 18
+# 19: a Link follows Ontime for any watched plan, so the timer and running order keep flowing
+#     when the assigned list does not match. An older Link stops sending them in that case.
+LATEST_LINK_PROTOCOL = 19
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7
