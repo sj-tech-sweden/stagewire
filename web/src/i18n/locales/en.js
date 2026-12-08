@@ -3150,10 +3150,7 @@ export default {
     downloadTitle: "Download Stagewire Link",
     downloadHint:
       "Install Link on the venue laptop to connect it to Stagewire. It pushes patch, names, colours and more from your console.",
-    downloadWindows: "Windows (.exe)",
-    downloadMacosIntel: "macOS Intel (.zip)",
-    downloadMacosArm: "macOS Apple Silicon (.zip)",
-    downloadLinux: "Linux (.tar.gz)",
+    downloadButton: "Download from GitHub releases",
     unsignedNotice:
       "The binaries are unsigned. macOS: right-click → Open. Windows: More info → Run anyway. Linux: extract and run.",
     cap: {

@@ -32,68 +32,16 @@
         <div class="text-caption text-grey-7 q-mb-md">
           {{ t('syncUtilities.downloadHint') }}
         </div>
-        <div class="row q-gutter-sm">
-          <div class="col-12 col-sm-4 col-md-3">
-            <a
-              :href="downloadWindowsUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-grey-7 no-underline hover:text-primary flex items-center q-gutter-xs"
-              data-testid="sync-download-windows"
-            >
-              <q-icon
-                name="windows"
-                size="1.5em"
-              />
-              <div class="text-subtitle1">{{ t('syncUtilities.downloadWindows') }}</div>
-            </a>
-          </div>
-          <div class="col-12 col-sm-4 col-md-3">
-            <a
-              :href="downloadMacosIntelUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-grey-7 no-underline hover:text-primary flex items-center q-gutter-xs"
-              data-testid="sync-download-macos-intel"
-            >
-              <q-icon
-                name="apple"
-                size="1.5em"
-              />
-              <div class="text-subtitle1">{{ t('syncUtilities.downloadMacosIntel') }}</div>
-            </a>
-          </div>
-          <div class="col-12 col-sm-4 col-md-3">
-            <a
-              :href="downloadMacosArmUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-grey-7 no-underline hover:text-primary flex items-center q-gutter-xs"
-              data-testid="sync-download-macos-arm"
-            >
-              <q-icon
-                name="apple"
-                size="1.5em"
-              />
-              <div class="text-subtitle1">{{ t('syncUtilities.downloadMacosArm') }}</div>
-            </a>
-          </div>
-          <div class="col-12 col-sm-4 col-md-3">
-            <a
-              :href="downloadLinuxUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-grey-7 no-underline hover:text-primary flex items-center q-gutter-xs"
-              data-testid="sync-download-linux"
-            >
-              <q-icon
-                name="memory_stick"
-                size="1.5em"
-              />
-              <div class="text-subtitle1">{{ t('syncUtilities.downloadLinux') }}</div>
-            </a>
-          </div>
-        </div>
+        <q-btn
+          :href="downloadUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          color="primary"
+          icon="download"
+          no-caps
+          :label="t('syncUtilities.downloadButton')"
+          data-testid="sync-download"
+        />
         <div class="text-caption text-grey-7 q-mt-sm">
           {{ t('syncUtilities.unsignedNotice') }}
         </div>
@@ -835,12 +783,10 @@ const utilityWsUrl = computed(() => {
   return `${base}/ws/sync-utilities`;
 });
 
-// GitHub "latest" release always points at the most recent published release, so
-// these links stay current without a new release tag.
-const downloadWindowsUrl = 'https://github.com/sj-tech-sweden/stagewire/releases/download/latest/stagewire-link-windows-x64.exe';
-const downloadMacosIntelUrl = 'https://github.com/sj-tech-sweden/stagewire/releases/download/latest/stagewire-link-macos-x86_64.zip';
-const downloadMacosArmUrl = 'https://github.com/sj-tech-sweden/stagewire/releases/download/latest/stagewire-link-macos-arm64.zip';
-const downloadLinuxUrl = 'https://github.com/sj-tech-sweden/stagewire/releases/download/latest/stagewire-link-linux-x64.tar.gz';
+// One page for every OS: GitHub's "latest" release page lists the Windows, macOS (Intel and Apple
+// Silicon) and Linux builds. Per-file ".../releases/download/latest/<file>" links 404, because
+// "latest" there is read as a tag name, and no release is tagged "latest".
+const downloadUrl = 'https://github.com/sj-tech-sweden/stagewire/releases/latest';
 
 // One chip per thing Link can (or cannot) sync on the connected mixer, from the capabilities Link
 // reported in sync.hello (`capabilities.console`). Empty for a Link older than protocol 8, which

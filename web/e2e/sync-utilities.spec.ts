@@ -32,6 +32,13 @@ test('register a utility, see live presence, and push a channel list', async ({
 
   await page.goto('/sync-utilities');
 
+  // One common download link for every OS (issue #253): the releases/latest page, not per-file
+  // URLs that 404.
+  await expect(page.getByTestId('sync-download')).toHaveAttribute(
+    'href',
+    'https://github.com/sj-tech-sweden/stagewire/releases/latest',
+  );
+
   // Register through the UI; the raw token is shown once in the banner.
   const utilityName = `E2E laptop ${Date.now()}`;
   await page.getByTestId('sync-register').click();
