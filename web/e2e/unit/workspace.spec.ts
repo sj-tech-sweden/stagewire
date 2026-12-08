@@ -73,6 +73,11 @@ import {
   nextChannelNumber,
   centerOf,
   devicesShownAsElements,
+  deviceHintsFor,
+  plotDevicesFor,
+  cableAnchorsFor,
+  linkedDeviceIdOf,
+  drawnIdOf,
   domainForCategory,
   deviceTypeFromCategory,
   isVirtual,
@@ -246,6 +251,33 @@ test('a device with a plot element is hidden from the canvas, other links are no
     { signal: 'audio', dst_device_id: 'desk', attributes: {} },
   ]);
   expect([...shown]).toEqual(['stagebox']);
+});
+
+// The editor and the crew map draw the same nodes from the same helpers (issue #262: the crew map
+// dropped every plot element and drew element-linked devices as bare boxes).
+test('the plot draws placed elements and gear, but not virtual nodes or devices shown as elements', () => {
+  const devices = [
+    { id: 'bench', kind: 'plot_element', canvas_x_cm: -200, canvas_y_cm: 900, attributes: { preset_id: 'generic_item' } },
+    { id: 'el-dxr', kind: 'plot_element', canvas_x_cm: 50, canvas_y_cm: 60, attributes: {} },
+    { id: 'dxr', kind: 'speaker', name: 'DXR10', canvas_x_cm: 400, canvas_y_cm: 400 },
+    { id: 'desk', kind: 'mixer', name: 'GLD-80', canvas_x_cm: 1200, canvas_y_cm: 1500 },
+    { id: 'loose', kind: 'mic', canvas_x_cm: null, canvas_y_cm: null },
+    { id: 'ch1', kind: 'channel', canvas_x_cm: 0, canvas_y_cm: 0 },
+  ];
+  const edges = [
+    { signal: 'link', src_device_id: 'el-dxr', dst_device_id: 'dxr', attributes: { role: 'device' } },
+    { signal: 'audio', src_device_id: 'dxr', dst_device_id: 'desk', attributes: {} },
+  ];
+  expect(plotDevicesFor(devices, edges).map((d) => d.id)).toEqual(['bench', 'el-dxr', 'desk']);
+  expect(deviceHintsFor(devices, edges)).toEqual({ 'el-dxr': 'speaker DXR10' });
+  // the cable to the DXR ends at its element, under the device's id
+  expect(cableAnchorsFor(devices, edges)).toEqual([{ ...devices[1], id: 'dxr' }]);
+  expect(linkedDeviceIdOf('el-dxr', edges)).toBe('dxr');
+  expect(linkedDeviceIdOf('bench', edges)).toBeNull();
+  // the crew map highlights the element a selected device is drawn through, else the device itself
+  expect(drawnIdOf('dxr', edges)).toBe('el-dxr');
+  expect(drawnIdOf('desk', edges)).toBe('desk');
+  expect(drawnIdOf(null, edges)).toBeNull();
 });
 
 test('a plot element links to a channel, video input, power node or device by what it is dropped on', () => {

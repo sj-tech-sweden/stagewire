@@ -68,6 +68,7 @@ export default {
     positionX: "Position X (cm)",
     positionY: "Position Y (cm)",
     toolRulers: "Rulers",
+    toolFit: "Fit everything in view",
     toolMeasure: "Measure",
     toolMeasureHint: "Measure: tap two items or spots",
     toolDistances: "Distances",

@@ -68,6 +68,7 @@ export default {
     positionX: "Position X (cm)",
     positionY: "Position Y (cm)",
     toolRulers: "Linjaler",
+    toolFit: "Visa allt",
     toolMeasure: "Mät",
     toolMeasureHint: "Mät: tryck på två objekt eller punkter",
     toolDistances: "Avstånd",
