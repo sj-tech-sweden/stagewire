@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.19.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.18.0...stagewire-v1.19.0) (2026-12-08)
+
+
+### Features
+
+* **web:** routed cables for every device run, gear looks and soft-patch fixes ([8f20b40](https://github.com/sj-tech-sweden/stagewire/commit/8f20b40dc50c9e78dd14b1d62f90cc414760c0ca))
+* **web:** routed cables for every device run, gear looks and soft-patch fixes on the stage plot ([d227175](https://github.com/sj-tech-sweden/stagewire/commit/d227175d36701f53b64b07ab98d64c63f3163afd))
+
+
+### Other
+
+* **web:** update e2e for the gear preset default sizes ([6e29f87](https://github.com/sj-tech-sweden/stagewire/commit/6e29f8764c6bcabd6afcffffd988ad14fe4907ff))
+
 ## [1.18.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.17.0...stagewire-v1.18.0) (2026-12-08)
 
 
