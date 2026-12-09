@@ -2128,12 +2128,17 @@ const setSource = (node, pick) =>
 const flowOpen = ref(false);
 const flowSteps = ref([]);
 
-// A video output starts one branch per step without a parent; an input is one line of devices.
+// In signal order (#263, section 8): an input is the source of one line of devices ending at the
+// switcher; an output starts at the switcher, one branch per step without a parent, and every
+// branch ends at the output row, which is named after its destination ("Front LED wall"); the
+// graph draws leaf -> output node the same way.
 function openFlow(node, kind) {
   chainNode.value = node;
   chainKind.value = kind;
-  flowSteps.value = flowTree(node.name, videoChainForm(node, graph.edges, graph.devices), graph.devices, {
-    separateRoots: kind === 'video_output',
+  const output = kind === 'video_output';
+  flowSteps.value = flowTree(output ? null : node.name, videoChainForm(node, graph.edges, graph.devices), graph.devices, {
+    separateRoots: output,
+    sinkLabel: output ? node.name : null,
   });
   flowOpen.value = true;
 }

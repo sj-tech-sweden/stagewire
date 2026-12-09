@@ -1621,9 +1621,42 @@ test('every hop in the signal flow names its exact sockets on both ends (#263)',
   ], devices);
   expect(plain.children[0].out_port).toBe('XLR3 out 4');
   expect(plain.children[0].children[0].in_port).toBe('XLR 9 (old text)');
-  // video steps use source_/input_ names
-  const [video] = flowTree('', [{ device_id: 'snake', source_port: 'out-xlr3', source_socket: 3, input_port: 'in-xlr3', input_socket: 1 }], devices);
-  expect([video.in_port, video.out_port]).toEqual(['XLR3 in 1', 'XLR3 out 3']);
+  // video steps carry the cable into them: `source_*` is the parent's output, `input_*` the step's
+  // own input, so the parent box shows the out and the child box the in (section 8)
+  const [video] = flowTree('', [
+    { device_id: 'snake', source_port: '', input_port: 'in-xlr3', input_socket: 1 },
+    { device_id: 'box', source_port: 'out-xlr3', source_socket: 3, input_port: 'in-xlr3', input_socket: 2 },
+  ], devices);
+  expect([video.label, video.in_port, video.out_port]).toEqual(['Snake', 'XLR3 in 1', 'XLR3 out 3']);
+  expect([video.children[0].label, video.children[0].in_port, video.children[0].out_port]).toEqual(['AR2412', 'XLR3 in 2', '']);
+});
+
+test('a video output flow starts at the switcher and ends at its destination (section 8)', async () => {
+  const { flowTree } = await import('../../src/utils/workspace');
+  const devices = [
+    { id: 'atem', name: 'ATEM', ports: [{ id: 'out-sdi', direction: 'out', connector: 'sdi', channels: 4 }] },
+    { id: 'conv', name: 'Converter', ports: [{ id: 'in-sdi', direction: 'in', connector: 'sdi' }] },
+    { id: 'rec', name: 'HyperDeck', ports: [{ id: 'in-sdi', direction: 'in', connector: 'sdi' }] },
+  ];
+  // ATEM -> Converter and ATEM -> HyperDeck: two branches, each ending at the output row
+  const roots = flowTree(null, [
+    { device_id: 'atem', source_port: '', input_port: '', parent_index: null },
+    { device_id: 'conv', source_port: 'out-sdi', source_socket: 2, input_port: 'in-sdi', parent_index: 0 },
+    { device_id: 'rec', source_port: 'out-sdi', source_socket: 3, input_port: 'in-sdi', parent_index: 0 },
+  ], devices, { separateRoots: true, sinkLabel: 'Front LED wall' });
+  expect(roots.map((r) => r.label)).toEqual(['ATEM']);
+  expect(roots[0].out_port).toBe('SDI out 2, SDI out 3');
+  expect(roots[0].children.map((c) => [c.label, c.children[0]?.label, c.children[0]?.kind])).toEqual([
+    ['Converter', 'Front LED wall', 'destination'],
+    ['HyperDeck', 'Front LED wall', 'destination'],
+  ]);
+});
+
+test('the auto patch preview reads in signal order (section 8)', async () => {
+  const w = await import('../../src/utils/workspace');
+  expect(w.planRowText({ channel_number: 5, socket: 12 }, 'Ch', { input: true })).toBe('In 12 → Ch 5');
+  expect(w.planRowText({ channel_number: 5, socket: 12 }, 'Ch')).toBe('Ch 5 → Out 12');
+  expect(w.planRowText({ channel_number: 2, name: 'IEM', sockets: [3, 4] }, 'Mix', { outWord: 'Ut' })).toBe('Mix 2 IEM → Ut 3–4');
 });
 
 test('the signal flow keeps the soft-patched stagebox even when the chain hop edge is missing', async () => {
@@ -1693,8 +1726,7 @@ test('a tap claims a run of free adjacent sockets, or says it does not fit', asy
   expect(w.busRunAt(rows, 2, 2)).toBeNull(); // 3 is taken
   expect(w.busRunAt(rows, 4, 2)).toBeNull(); // runs off the port
   expect(w.busRunAt(rows, 3, 1, 'other')?.length).toBe(1); // a bus's own socket counts as free
-  expect(w.planRowText({ channel_number: 2, name: 'IEM', sockets: [3, 4], socket: 3 }, 'Mix')).toBe('Mix 2 IEM → 3–4');
-  expect(w.planRowText({ channel_number: 5, socket: 12 }, 'Ch')).toBe('Ch 5 → 12');
+  expect(w.planRowText({ channel_number: 2, name: 'IEM', sockets: [3, 4], socket: 3 }, 'Mix')).toBe('Mix 2 IEM → Out 3–4');
 });
 
 test('auto patch bodies carry append for buses and allow_shared for inputs only', async () => {
@@ -2040,7 +2072,7 @@ test('crew sheets: input rows carry the patched socket, universes sort by addres
   };
   const rows = crewInputRows(entry);
   expect(rows.map((r) => r.number)).toEqual([1, 2]);
-  expect(rows[0]).toMatchObject({ name: 'Kick', patch: 'Rio · 5', source: 'Beta 91' });
+  expect(rows[0]).toMatchObject({ name: 'Kick', patch: 'Rio · In 5', source: 'Beta 91' });
   expect(rows[1].phantom).toBe(true);
   expect(crewBusRows(entry)[0].outputs[0]).toContain('(L)');
   expect(crewSocketRows(entry).map((r) => r.who)).toEqual(['1 Kick', 'IEM L']);

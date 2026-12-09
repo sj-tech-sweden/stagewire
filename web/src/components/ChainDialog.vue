@@ -425,14 +425,16 @@ function refText(ref) {
   const many = (Number(row?.sockets) || 1) > 1;
   return `${row?.label || ref.port_id}${many ? ` ${ref.socket || 1}` : ''}`;
 }
-// The folded line, in signal order (section 8 of the #263 plan). Audio: the signal arrives at the
-// step's device, then leaves it ("In 7 → Out 2"). Video: it leaves the parent device, then arrives
-// at the step's ("Out 2 → In 7").
+// The folded line, in signal order (section 8 of the #263 plan): inside a device In -> Out, on a
+// cable Out -> In. Audio: the signal arrives at the step's device, then leaves it ("In 7 → Out 2").
+// Video: the row is the cable into the step, so the Out is named with the device it leaves
+// ("ATEM Out 2 → In 7"); without the name it would read as Out -> In inside one device.
 function socketSummary(step, i) {
   const out = outRef(step, i);
   const into = inRef(step);
   const inText = into ? `${t('patching.inShort')} ${refText(into)}` : '';
-  const outText = out ? `${t('patching.outShort')} ${refText(out)}` : '';
+  const outWho = video.value && out ? `${deviceName(out.device_id)} ` : '';
+  const outText = out ? `${outWho}${t('patching.outShort')} ${refText(out)}` : '';
   const parts = (video.value ? [outText, inText] : [inText, outText]).filter(Boolean);
   return parts.length ? parts.join(' → ') : t('patching.noSockets');
 }

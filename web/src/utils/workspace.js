@@ -1925,23 +1925,44 @@ export function fillFormFromSpecs(form, product, specs) {
   return form;
 }
 
-// A chain as a tree for the flow diagram: the source (channel, input or output) first, then the
-// devices. `steps` are chain-dialog steps (chainForm / videoChainForm). A step takes its signal
-// from `parent_index`; without one it follows the previous step, except in a video output where
-// a step without a parent starts its own branch (`separateRoots`).
-export function flowTree(sourceLabel, steps, devices, { separateRoots = false } = {}) {
+// The signal-flow tree of a plain chain (an audio bus, a video input or output) for the flow
+// diagram, in signal order (#263, section 8): inside a device the signal goes In -> Out, a cable
+// goes Out -> In. `steps` are chain-dialog steps (chainForm / videoChainForm). A step takes its
+// signal from `parent_index`; without one it follows the previous step, except in a video output
+// where a step without a parent starts its own branch (`separateRoots`).
+// - Audio steps carry their own sockets: `in_*` where the signal arrives at the step's device and
+//   `out_*` where it leaves it.
+// - Video steps carry the *cable* into them: `source_*` is the output of the parent device the cable
+//   leaves, `input_*` the input of the step's device it arrives at. The parent node therefore shows
+//   the outputs its children leave by.
+// `sourceLabel` adds a root before the chain (a bus, a video input); `sinkLabel` adds an end node
+// after every branch instead (a video output: switcher -> ... -> the output's destination).
+export function flowTree(sourceLabel, steps, devices, { separateRoots = false, sinkLabel = null } = {}) {
+  const deviceOf = (step) => devices.find((d) => d.id === step?.device_id);
+  const parentOf = (step, i) => {
+    const parent = step.parent_index;
+    return parent == null && !separateRoots && i > 0 ? i - 1 : parent;
+  };
+  const isVideo = (step) => 'source_port' in step || 'input_port' in step;
+  // the outputs each node is left by: an audio step's own `out_*`, plus every video child's `source_*`
+  const outs = steps.map((step) =>
+    isVideo(step) ? [] : [stepPortLabel(deviceOf(step), step.out_port, step.out_socket)],
+  );
+  steps.forEach((step, i) => {
+    const parent = parentOf(step, i);
+    if (!isVideo(step) || parent == null || !steps[parent]) return;
+    outs[parent].push(stepPortLabel(deviceOf(steps[parent]), step.source_port, step.source_socket));
+  });
   const nodes = steps.map((step, i) => {
-    const device = devices.find((d) => d.id === step.device_id);
+    const device = deviceOf(step);
     return {
       id: `step-${i}`,
       // the device node behind the box, so the flow can open it for editing
       device_id: step.device_id || null,
       label: device?.name || '?',
       kind: 'device',
-      // the exact sockets chosen on the step (#263); audio steps name them in_/out_, video steps
-      // input_/source_
       in_port: stepPortLabel(device, step.in_port || step.input_port, step.in_socket ?? step.input_socket),
-      out_port: stepPortLabel(device, step.out_port || step.source_port, step.out_socket ?? step.source_socket),
+      out_port: [...new Set(outs[i].filter(Boolean))].join(', '),
       connector: step.connector || '',
       patch_label: step.patch_label || '',
       children: [],
@@ -1949,10 +1970,25 @@ export function flowTree(sourceLabel, steps, devices, { separateRoots = false } 
   });
   const roots = [];
   steps.forEach((step, i) => {
-    let parent = step.parent_index;
-    if (parent == null && !separateRoots && i > 0) parent = i - 1;
+    const parent = parentOf(step, i);
     (parent == null ? roots : nodes[parent].children).push(nodes[i]);
   });
+  if (sinkLabel) {
+    // every branch ends at the destination, as the graph draws it (leaf -> output node)
+    nodes
+      .filter((node) => !node.children.length)
+      .forEach((node, i) => {
+        node.children.push({
+          id: `sink-${i}`,
+          label: sinkLabel,
+          kind: 'destination',
+          in_port: '',
+          out_port: '',
+          connector: '',
+          children: [],
+        });
+      });
+  }
   if (!sourceLabel) return roots;
   return [{ id: 'source', label: sourceLabel, kind: 'source', in_port: '', out_port: '', connector: '', children: roots }];
 }
@@ -2775,9 +2811,15 @@ export function busRunAt(socketRows, socket, width, ownerId = null) {
   return run;
 }
 
-// A plan row from the auto patch preview: "Mix 2 → 3–4" (a stereo bus) or "Ch 5 → 12".
-export const planRowText = (row, prefix) =>
-  `${prefix} ${row.channel_number ?? ''}${row.name ? ` ${row.name}` : ''} → ${socketRunText(row.sockets?.length ? row.sockets : [row.socket])}`.replace(/\s+/g, ' ');
+// A plan row from the auto patch preview, in signal order (#263, section 8): an input socket feeds
+// the strip ("In 12 → Ch 5"), a strip or bus feeds an output socket ("Ch 5 → Out 12", a stereo bus
+// "Mix 2 → Out 3–4"). `input` is true for the dsp_source field; `inWord` / `outWord` are translated.
+export function planRowText(row, prefix, { input = false, inWord = 'In', outWord = 'Out' } = {}) {
+  const who = `${prefix} ${row.channel_number ?? ''}${row.name ? ` ${row.name}` : ''}`;
+  const sockets = socketRunText(row.sockets?.length ? row.sockets : [row.socket]);
+  const text = input ? `${inWord} ${sockets} → ${who}` : `${who} → ${outWord} ${sockets}`;
+  return text.replace(/\s+/g, ' ').trim();
+}
 
 // --- split sources --------------------------------------------------------------------------------
 // One input socket may feed several channels (FOH and monitors from the same source, each with its

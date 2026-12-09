@@ -278,6 +278,7 @@ export default {
     notPlugged: "Not plugged in",
     closeFlow: "Close",
     flowSource: "Source",
+    flowDestination: "Destination",
     showFlow: "Signal flow",
     linkMic: "Microphone / device",
     stageVenue: "Stage & venue",

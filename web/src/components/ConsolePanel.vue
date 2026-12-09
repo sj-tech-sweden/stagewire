@@ -2401,7 +2401,7 @@
                   :key="row.channel_id || row.bus_id"
                 >
                   <q-item-section data-testid="console-auto-plan-row">
-                    {{ planRowText(row, auto.field === "out_socket" ? t("console.mixShort") : "Ch") }}
+                    {{ planRowText(row, auto.field === "out_socket" ? t("console.mixShort") : "Ch", planWords(auto.field === "dsp_source")) }}
                   </q-item-section>
                 </q-item>
               </q-list>
@@ -3950,6 +3950,8 @@ const portKey = (p) => `${p.device_id}:${p.port_id}`;
 const modeField = computed(() => fieldOfMode(patchMode.value));
 const isOutMode = computed(() => patchMode.value !== "in");
 const targetPrefix = computed(() => (patchMode.value === "bus" ? t("console.mixShort") : "Ch"));
+// the In / Out words of a plan row: an input socket feeds the strip, a strip or bus feeds an output
+const planWords = (input) => ({ input, inWord: "In", outWord: t("console.outWord") });
 const portGroups = computed(() => groupPortsByDevice(soft.value?.ports, isOutMode.value ? "out" : "in"));
 const allPorts = computed(() => portGroups.value.flatMap((g) => g.ports));
 const selPort = computed(() => allPorts.value.find((p) => portKey(p) === selPortKey.value) || null);
@@ -4356,7 +4358,7 @@ async function patchSelectedFrom(sk) {
   const body = (dry) => autoPatchBody(modeField.value, ids, port, { start: sk.socket, skip: true, dry, append: addEndpoint.value, shared: false });
   try {
     const { data } = await api.post(`${lb.value}/soft-patch/auto`, body(true));
-    const shown = data.plan.slice(0, 6).map((r) => planRowText(r, targetPrefix.value)).join(", ");
+    const shown = data.plan.slice(0, 6).map((r) => planRowText(r, targetPrefix.value, planWords(modeField.value === "dsp_source"))).join(", ");
     const more = data.plan.length > 6 ? ` … +${data.plan.length - 6}` : "";
     $q.dialog({
       title: t("console.patchSelectedTitle", { n: data.plan.length, x: sk.socket }),

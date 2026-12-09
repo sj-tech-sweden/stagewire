@@ -6,10 +6,12 @@ import { endpointLabel, endpointSides } from './workspace';
 
 const text = (v) => String(v ?? '').trim();
 
-// "Rio · 5" for a socket ref, using the soft patch's own device names; '' when unpatched.
-function socketText(ref, deviceNames) {
+// "Rio · In 5" for a socket ref, using the soft patch's own device names; '' when unpatched. The
+// word says which end of the strip it is (#263, section 8): the input socket feeding it, or the
+// output socket its direct out leaves by.
+function socketText(ref, deviceNames, word) {
   if (!ref) return '';
-  return `${deviceNames.get(ref.device_id) || '?'} · ${ref.socket}`;
+  return `${deviceNames.get(ref.device_id) || '?'} · ${word} ${ref.socket}`;
 }
 
 function deviceNamesOf(entry) {
@@ -17,7 +19,7 @@ function deviceNamesOf(entry) {
 }
 
 // The input list: one row per channel in channel order, with the socket it is patched to.
-export function crewInputRows(entry) {
+export function crewInputRows(entry, { inWord = 'In', outWord = 'Out' } = {}) {
   const names = deviceNamesOf(entry);
   const strips = new Map((entry?.soft_patch?.channels || []).map((c) => [c.id, c]));
   return [...(entry?.list?.channels || [])]
@@ -33,8 +35,8 @@ export function crewInputRows(entry) {
         phantom: !!c.phantom_power,
         stereo: !!c.is_stereo_linked,
         notes: text(c.notes),
-        patch: socketText(soft.dsp_source ?? c.dsp_source, names),
-        directOut: socketText(soft.direct_out ?? c.direct_out, names),
+        patch: socketText(soft.dsp_source ?? c.dsp_source, names, inWord),
+        directOut: socketText(soft.direct_out ?? c.direct_out, names, outWord),
       };
     });
 }
@@ -57,7 +59,8 @@ export function crewBusRows(entry, { out = 'Out' } = {}) {
     }));
 }
 
-// Every patched socket, sorted by device then port then socket: "Rio · Out 5 → Kick".
+// Every patched socket, sorted by device then port then socket, with who uses it: a lookup table
+// ("Rio · Out 5" | "Kick"), not a path, so it draws no arrow.
 export function crewSocketRows(entry) {
   const channels = new Map((entry?.list?.channels || []).map((c) => [c.id, c]));
   const buses = new Map((entry?.list?.outputs || []).map((o) => [o.id, o]));

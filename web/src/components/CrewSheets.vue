@@ -410,7 +410,7 @@ const listMicPlan = computed(
 const listSwitch = computed(
   () => props.micSwitch.find((p) => p.list_id === entry.value?.list?.id) || null,
 );
-const inputRows = computed(() => crewInputRows(entry.value));
+const inputRows = computed(() => crewInputRows(entry.value, { outWord: t('console.outWord') }));
 const busRows = computed(() => crewBusRows(entry.value, { out: t('console.outWord') }));
 const socketRows = computed(() => crewSocketRows(entry.value));
 const consoleInfo = computed(() => crewConsole(entry.value));

@@ -496,7 +496,7 @@ test('auto patch previews a plan onto a Dante card and then applies it', async (
   await dialog.getByTestId('console-auto-preview').click();
   // The plan maps channels to starting sockets; assert on that locale-neutral mapping rather than
   // the translated sentence (the runner's browser locale decides the language).
-  await expect(dialog.getByTestId('console-auto-plan')).toContainText('Ch 1 → 17');
+  await expect(dialog.getByTestId('console-auto-plan')).toContainText('In 17 → Ch 1');
   // a preview changes nothing
   let ch = await (await request.get(`${API_BASE}/api/v1${base}/channels`, { headers })).json();
   expect(ch.every((c: { dsp_source: unknown }) => !c.dsp_source)).toBe(true);

@@ -278,6 +278,7 @@ export default {
     notPlugged: "Inte inkopplad",
     closeFlow: "Stäng",
     flowSource: "Källa",
+    flowDestination: "Destination",
     showFlow: "Signalflöde",
     linkMic: "Mikrofon / enhet",
     stageVenue: "Scen & lokal",

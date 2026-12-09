@@ -266,7 +266,7 @@ Update this after every section: tick the box, add a line to the handover notes,
 - [x] 5. Shared socket picker (`patching.js`, `SocketPicker.vue`, `usePatch.js`)
 - [x] 6. Surfaces (inspector, chain editor, soft patch grid)
 - [x] 7. Views read back the same sockets
-- [ ] 8. Signal order and labels audit (source → destination everywhere, In/Out on the right end)
+- [x] 8. Signal order and labels audit (source → destination everywhere, In/Out on the right end)
 - [ ] Docs (`docs/patching.md`)
 - [ ] Tests (backend, unit, Playwright) green; lint/format/build clean
 - [ ] PR marked ready for review
@@ -478,10 +478,55 @@ Update this after every section: tick the box, add a line to the handover notes,
 
     Backend 937 + 2 passed. Unit 266 passed. E2E: patching, console, workspace, share view, reports (133)
     and shure receivers passed.
-- **Next: section 8 (signal order and labels audit).** Collect the findings in these notes before fixing
-  them. Already done along the way: the chain dialog's socket summary (section 6) and `hop_label`
-  (section 7) read in signal order. Then the docs (`docs/patching.md`), a last full run, and mark PR #265
-  ready.
+- **Section 8 rule (from the user, 2026-12-09):** inside a device the signal goes from an **In to an
+  Out**; a cable between devices goes from an **Out to an In**. Audio inputs start at the microphone and
+  end at the mixer; audio outputs start at the mixer and end at the speaker. Video goes camera / computer
+  → switcher, then switcher → screen / projector / recorder.
+- **Section 8 findings (audit, 2026-12-09), before fixing:**
+  1. **Chain dialog, video rows:** the folded line reads "Out 2 → In 7", but the Out is on the
+     previous device. It looks like Out → In inside one device. Fix: name the device the cable leaves
+     ("ATEM Out 2 → In 7").
+  2. **Video flow (`flowTree`):** a video step's `source_port` / `source_socket` belong to the parent
+     device, yet they were drawn as the step's own out (and section 7 even resolved them against the
+     step's ports). Fix: the parent node shows the outputs its children leave by.
+  3. **Video output flow reversed:** the graph draws switcher → … → output node (the destination), but
+     the flow put the output name first, so it read "Program → ATEM → LED wall". Fix: the output is the
+     end of each branch.
+  4. **Flow diagram labels (`DmxFlowDiagram`):** a node printed "in XLR3 in 7 · out XLR3 out 2" (the
+     word twice), and the cable label repeated only the destination's In. Fix: print the port label
+     once (In before Out) and keep the cable label to its connector / patch label; the Out and In sit at
+     the cable's two ends.
+  5. **Auto patch preview (`planRowText`):** inputs read "Ch 5 → 12", the wrong way round and without
+     In / Out. Fix: "In 12 → Ch 5" for inputs, "Ch 5 → Out 12" / "Mix 2 → Out 3–4" for direct outs and
+     buses.
+  6. **Crew sheet input list:** the socket reads "Rio · 5" and the direct out "→ Rio · 3", with no In /
+     Out. Fix: "Rio · In 5" and "→ Rio · Out 3". The socket list's comment ("Rio · Out 5 → Kick")
+     described an arrow it doesn't draw; fixed to match.
+  7. **PDF patch sheet "Stagebox / console" column:** always stagebox first, also on Out rows where the
+     signal goes console → stagebox. Left as is: the column header names the order, and swapping per row
+     would contradict it.
+
+  Checked and already right: the inspector patch section (Out above, arrow, In below) and its
+  connection list; the patch drawer and share view (`from fromPort → to toPort`); the channel flow
+  (mic → hops → strip); the bus flow (bus → outputs → speakers); the console sheet signal path and
+  `hop_label`; the stage patch; the video input chain (input → … → switcher); power and network lists.
+- **Done: section 8 (fixes for findings 1–6).**
+  - **1:** `ChainDialog.socketSummary` names the device a video cable leaves ("ATEM Out 2 → In 7").
+  - **2 + 3:** `flowTree` puts a video step's `source_*` on the parent's box. A video output's flow
+    (`VideoEditor.openFlow`, `sinkLabel`) starts at the switcher and ends every branch at the output
+    row (kind `destination`, i18n `workspace.flowDestination`).
+  - **4:** `DmxFlowDiagram` prints a port label once (`withWord`), In before Out. The cable label is
+    its connector and patch label only.
+  - **5:** `planRowText(row, prefix, { input, inWord, outWord })`: "In 12 → Ch 5", "Ch 5 → Out 12",
+    "Mix 2 → Out 3–4". ConsolePanel passes `planWords(...)`.
+  - **6:** `crewInputRows(entry, { inWord, outWord })`: "Rio · In 5", "→ Rio · Out 3".
+  - **Not changed:** finding 7 (the PDF column header names the order).
+  - **Tests:** unit specs for the video flow (parent out, branches end at the destination), the plan
+    row and the crew row (268 passed). `console.spec.ts` now expects "In 17 → Ch 1". E2E: patching,
+    console, console dialogs, workspace, share view, shure receivers, all video specs (154) and mic
+    plan (51) passed.
+- **Next: docs (`docs/patching.md`, linked from `docs/digital-stagebox-softpatch-plan.md`), including
+  the direction rule; then a last full run, and mark PR #265 ready.**
 - **Decisions (from the user, 2026-12-08):**
   - chain points stay the source of truth;
   - split source stays allowed;

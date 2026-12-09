@@ -161,18 +161,26 @@ function truncate(value, max = 18) {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
 
+// "in XLR3 in 7" says it twice: a port label that already names its direction ("XLR3 in 7") is
+// printed as is, a bare one ("SDI 2", typed text) gets the word in front.
+function withWord(word, label) {
+  return new RegExp(`\\b${word}\\b`, 'i').test(label) ? label : `${word} ${label}`;
+}
+
 function subLabel(node) {
   const bits = [];
   if (node.kind === 'fixture') bits.push(t('dmxChain.kindFixture'));
   else if (node.kind === 'bus') bits.push(t('console.flowBusSource'));
   else if (node.kind === 'source') bits.push(t('workspace.flowSource'));
   else if (node.kind === 'channel') bits.push(t('workspace.channel'));
+  else if (node.kind === 'destination') bits.push(t('workspace.flowDestination'));
   else bits.push(t('dmxChain.kindDevice'));
-  // a soft-patched device shows the real socket it feeds the mixer strip from: "XLR3 in 5"
+  // In before Out: inside a device the signal arrives, then leaves (#263, section 8). A soft-patched
+  // device shows the real socket it feeds the mixer strip from: "XLR3 in 5".
   if (node.soft_patch) {
     bits.push(`${node.soft_patch.connector ? `${node.soft_patch.connector} ` : ''}in ${node.soft_patch.socket}`);
-  } else if (node.in_port) bits.push(`in ${node.in_port}`);
-  if (node.out_port) bits.push(`out ${node.out_port}`);
+  } else if (node.in_port) bits.push(withWord('in', node.in_port));
+  if (node.out_port) bits.push(withWord('out', node.out_port));
   if (node.connector && !node.soft_patch) bits.push(node.connector);
   if (node.patch_label && !node.soft_patch) bits.push(node.patch_label);
   return bits.join(' · ') || '—';
@@ -225,7 +233,9 @@ const layout = computed(() => {
         y1: nodeY(rec.ry),
         x2: nodeX(childRec.depth),
         y2: nodeY(childRec.ry),
-        label: [c.patch_label, c.connector, c.in_port].filter(Boolean).join(' · '),
+        // the cable itself: its connector and patch label. Its Out and In are printed on the boxes
+        // at its two ends (the parent's out, the child's in), so the line reads Out -> In.
+        label: [c.patch_label, c.connector].filter(Boolean).join(' · '),
       });
     }
   }
