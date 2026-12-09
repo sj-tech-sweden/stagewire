@@ -516,13 +516,13 @@
                 dense
                 icon="remove"
                 aria-label="zoom out"
-                @click="zoom = Math.max(0.05, zoom / 1.2)"
+                @click="zoom = zoomOutStep(zoom)"
               />
               <q-btn
                 dense
                 icon="add"
                 aria-label="zoom in"
-                @click="zoom = Math.min(2, zoom * 1.2)"
+                @click="zoom = zoomInStep(zoom)"
               />
               <q-btn
                 dense
@@ -1328,7 +1328,14 @@ import { elementsFromGraph, legacyId } from '@/utils/graphLegacy';
 import { usePlotFrame } from '@/composables/usePlotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES, objectType } from '@/utils/plotObjects';
 import { useStagePlotStore } from '@/stores/stageplot';
-import { applyOutletEvent, fitWidthZoom, stageCentre, stagePosition } from '@/utils/plotFrame';
+import {
+  applyOutletEvent,
+  fitWidthZoom,
+  stageCentre,
+  stagePosition,
+  zoomInStep,
+  zoomOutStep,
+} from '@/utils/plotFrame';
 import { computed, onBeforeUnmount, onMounted, ref, watch, reactive } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';

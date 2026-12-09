@@ -192,6 +192,16 @@ export function fitZoom(frame, hostWidth, hostHeight, margin = 16) {
 export const fitWidthZoom = (frame, hostWidth, margin = 16) =>
   Math.min(2, Math.max(0.05, Math.round(((hostWidth - margin) / Math.max(1, frame.width)) * 1000) / 1000));
 
+// How far the editors' zoom buttons go (px per cm). The fits above stop at 2 so a tiny plot does not
+// open as a few giant boxes, but zooming in by hand must go well past the fit: at 2 a typical stage
+// was barely larger than its fitted view, which left the hand tool nothing to pan (#268). At 10, one
+// centimetre is 10 px. The crew view's pinch / wheel limit is the same (plotBounds.VIEW_MAX_ZOOM).
+export const EDITOR_MIN_ZOOM = 0.05;
+export const EDITOR_MAX_ZOOM = 10;
+const ZOOM_STEP = 1.2;
+export const zoomInStep = (zoom) => Math.min(EDITOR_MAX_ZOOM, zoom * ZOOM_STEP);
+export const zoomOutStep = (zoom) => Math.max(EDITOR_MIN_ZOOM, zoom / ZOOM_STEP);
+
 // Where a screen position (relative to the canvas) lands in stage-relative cm, snapped to a grid.
 export function stagePosition(px, py, zoom, frame, pan = { x: 0, y: 0 }, grid = 10) {
   const snap = (v) => Math.round(v / grid) * grid;

@@ -764,7 +764,7 @@ import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { notifySpecsFill } from '@/utils/stockwireSpecs';
 import { duplicateDevicePayload, isVirtual } from '@/utils/workspace';
-import { applyOutletEvent, frameFromVenue, stageCentre } from '@/utils/plotFrame';
+import { applyOutletEvent, frameFromVenue, stageCentre, zoomInStep, zoomOutStep } from '@/utils/plotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '@/utils/plotObjects';
 import { buildCableRowsFromGraph, isCableEdge } from '@/utils/graphLegacy';
 import { emptyCablePlan } from '@/utils/cables';
@@ -1367,10 +1367,10 @@ async function venueAddPreset(p) {
 }
 
 function zoomIn() {
-  zoom.value = Math.min(2, zoom.value * 1.2);
+  zoom.value = zoomInStep(zoom.value);
 }
 function zoomOut() {
-  zoom.value = Math.max(0.05, zoom.value / 1.2);
+  zoom.value = zoomOutStep(zoom.value);
 }
 function fitCanvas() {
   if (!frame.value) return;
