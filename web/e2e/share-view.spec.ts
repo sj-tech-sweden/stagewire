@@ -900,3 +900,129 @@ test('the crew map follows the stage frame when the venue is resized while it is
   expect(patched.status(), await patched.text()).toBeLessThan(300);
   await expect.poll(async () => Number(await canvas.getAttribute('data-zoom'))).toBeLessThan(before * 0.8);
 });
+
+// Issue #262: the crew map is a fitted, pannable viewport. Gear left of / above the venue and gear
+// past its far corner are both on screen after the initial fit, and pan / zoom / fit work.
+test('the crew map fits gear at negative coordinates and far corners, and pans, zooms and refits', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  // phone-sized from here on (the login helper looks for the account button, hidden on a phone)
+  await page.setViewportSize({ width: 390, height: 844 });
+  const jobId = (await post(request, headers, '/jobs', { title: `Share bounds ${Date.now()}` })).id;
+  const patched = await request.patch(`${API_BASE}/api/v1/jobs/${jobId}`, {
+    headers,
+    data: { venue_width_cm: 2000, venue_height_cm: 1500, stage_x_cm: 500, stage_y_cm: 100 },
+  });
+  expect(patched.status(), await patched.text()).toBeLessThan(300);
+  // stage-relative: (-900, -300) is venue (-400, -200); (1800, 1700) is venue (2300, 1800)
+  const spots = { 'Tech Closet': [-900, -300], 'Far Rack': [1800, 1700] } as const;
+  for (const [name, [x, y]] of Object.entries(spots)) {
+    await post(request, headers, `/jobs/${jobId}/graph/devices`, {
+      domain: 'audio',
+      name,
+      kind: 'mixer',
+      canvas_x_cm: x,
+      canvas_y_cm: y,
+    });
+  }
+  const { token } = await (await request.post(`${API_BASE}/api/v1/jobs/${jobId}/share`, { headers })).json();
+  await page.goto(`/jobs/${jobId}/view?token=${token}`);
+  await page.getByTestId('share-tab-map').click();
+  const canvas = page.getByTestId('workspace-canvas');
+  await expect(canvas).toHaveAttribute('data-canvas-devices', '2');
+
+  const view = async () => {
+    const zoom = Number(await canvas.getAttribute('data-zoom'));
+    const [ox, oy] = (await canvas.getAttribute('data-offset'))!.split(',').map(Number);
+    return { zoom, ox, oy };
+  };
+  // a point just inside a device's top-left corner, in canvas px (stage offset 500, 100 in the venue)
+  const spot = (v: { zoom: number; ox: number; oy: number }, [x, y]: readonly [number, number]) => ({
+    x: v.ox + (500 + x) * v.zoom + 3,
+    y: v.oy + (100 + y) * v.zoom + 3,
+  });
+  await expect.poll(async () => (await view()).zoom).toBeGreaterThan(0);
+  const fitted = await view();
+  const box = (await canvas.boundingBox())!;
+  for (const at of Object.values(spots)) {
+    const p = spot(fitted, at);
+    expect(p.x).toBeGreaterThan(0);
+    expect(p.y).toBeGreaterThan(0);
+    expect(p.x).toBeLessThan(box.width);
+    expect(p.y).toBeLessThan(box.height);
+  }
+  // both corners are tappable straight away: the far one opens its inspector
+  await canvas.click({ position: spot(fitted, spots['Far Rack']) });
+  await expect(page.getByTestId('share-map-detail').getByTestId('inspector-name')).toHaveValue('Far Rack');
+
+  // drag pans the view (mouse here; Konva handles one-finger touch drags the same way). Measured
+  // again: the tap above may have scrolled the page to show the inspector.
+  await canvas.scrollIntoViewIfNeeded();
+  const here = (await canvas.boundingBox())!;
+  await page.mouse.move(here.x + here.width / 2, here.y + here.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(here.x + here.width / 2 - 60, here.y + here.height / 2 - 40, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await view()).ox).not.toBe(fitted.ox);
+
+  // ctrl + wheel (a trackpad pinch) zooms about the pointer
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -120);
+  await page.keyboard.up('Control');
+  await expect.poll(async () => (await view()).zoom).toBeGreaterThan(fitted.zoom);
+
+  // the fit button brings back the fitted view
+  await page.getByTestId('tool-fit').click();
+  await expect.poll(async () => (await view()).zoom).toBeCloseTo(fitted.zoom, 3);
+  const refit = await view();
+  expect(Math.abs(refit.ox - fitted.ox)).toBeLessThanOrEqual(1);
+  expect(Math.abs(refit.oy - fitted.oy)).toBeLessThanOrEqual(1);
+});
+
+// Issue #262: preset plot elements render on the crew map, a device drawn through its element is
+// not drawn again as a bare box (a tap on the element opens it), and cables are the routed ones.
+test('the crew map draws preset elements and routed cables like the editor', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const jobId = (await post(request, headers, '/jobs', { title: `Share presets ${Date.now()}` })).id;
+  const job = `/jobs/${jobId}`;
+  const box = await post(request, headers, `${job}/devices`, { name: 'Stagebox', device_type: 'analog_stagebox' });
+  const desk = await post(request, headers, `${job}/devices`, { name: 'Desk', device_type: 'mixer' });
+  const list = await post(request, headers, `${job}/channel-lists`, { name: 'FOH' });
+  const ch = await post(request, headers, `${job}/channel-lists/${list.id}/channels`, { channel_number: 1, source_label: 'Vox' });
+  for (const [position, dev, type] of [[0, box, 'analog_stagebox'], [1, desk, 'mixer']] as const) {
+    await post(request, headers, `${job}/channels/${ch.id}/patch-points`, {
+      position,
+      point_type: type,
+      device_id: dev.id,
+      connector: position === 0 ? 'XLR' : 'Dante',
+    });
+  }
+  const el = (data: object) => post(request, headers, `${job}/plot-elements`, { width_cm: 40, height_cm: 40, ...data });
+  await el({ element_type: 'stagebox', position_x: 100, position_y: 100, linked_device_id: box.id });
+  await el({ element_type: 'mixer', position_x: 800, position_y: 500, linked_device_id: desk.id });
+  // a built-in preset with no linked device (was invisible in the crew view)
+  await el({ element_type: 'other', preset_id: 'drum_kit', label: 'Drums', position_x: 400, position_y: 200, width_cm: 120, height_cm: 100 });
+  // a cableway along the back of the stage, so the run is routed over it
+  const plan = { cableways: [{ id: 'w1', points: [[100, 50], [800, 50]] }], routes: {}, settings: {} };
+  const patched = await request.patch(`${API_BASE}/api/v1${job}`, { headers, data: { cable_plan: plan } });
+  expect(patched.status(), await patched.text()).toBeLessThan(300);
+
+  const { token } = await (await request.post(`${API_BASE}/api/v1${job}/share`, { headers })).json();
+  await page.goto(`${job}/view?token=${token}`);
+  await page.getByTestId('share-tab-map').click();
+  const canvas = page.getByTestId('workspace-canvas');
+  // the three elements, and not the two devices they stand for as bare boxes of their own
+  await expect(canvas).toHaveAttribute('data-canvas-devices', '3');
+  await expect.poll(async () => Number(await canvas.getAttribute('data-preset-icons'))).toBeGreaterThanOrEqual(3);
+  // routed cables are drawn; straight signal lines are not
+  await expect.poll(async () => Number(await canvas.getAttribute('data-cables'))).toBeGreaterThanOrEqual(1);
+  await expect(canvas).toHaveAttribute('data-links', '0');
+
+  // tapping the stagebox element opens the stagebox (no venue: the stage sits at the origin)
+  const zoom = Number(await canvas.getAttribute('data-zoom'));
+  const [ox, oy] = (await canvas.getAttribute('data-offset'))!.split(',').map(Number);
+  await canvas.click({ position: { x: ox + 120 * zoom, y: oy + 120 * zoom } });
+  await expect(page.getByTestId('share-map-detail').getByTestId('inspector-name')).toHaveValue('Stagebox');
+});

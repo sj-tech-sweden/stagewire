@@ -2,9 +2,12 @@
   <div
     ref="host"
     class="canvas-host"
-    :class="{ 'hand-cursor': panning }"
-    :data-zoom="zoom"
+    :class="{ 'hand-cursor': panning, 'viewport-mode': viewport }"
+    :data-zoom="curZoom"
     :data-pan="`${Math.round(pan.x)},${Math.round(pan.y)}`"
+    :data-offset="`${Math.round(offset.x)},${Math.round(offset.y)}`"
+    :data-cables="cableLines.length"
+    :data-links="lines.length"
     :data-canvas-devices="devices.length"
     :data-outlets="outlets.length"
     :data-has-coverage="coverageImage ? 'true' : 'false'"
@@ -13,10 +16,17 @@
     :data-stack-ids="orderedDevices.map((d) => d.id).join(',')"
     data-testid="workspace-canvas"
     @pointerdown="blurFieldOnCanvasPress"
+    @wheel="onWheel"
+    @touchstart="onHostTouchStart"
+    @touchmove="onHostTouchMove"
+    @touchend="onHostTouchEnd"
+    @touchcancel="onHostTouchEnd"
   >
+    <!-- dragDistance: in viewport mode the whole stage is draggable, so a few px of finger jitter
+         must still count as a tap that selects gear, not as a pan. -->
     <v-stage
       ref="stageRef"
-      :config="{ width: size.width, height: size.height, x: pan.x + pad.l * zoom, y: pan.y + pad.t * zoom, draggable: panning || backgroundPan }"
+      :config="{ width: size.width, height: size.height, x: offset.x, y: offset.y, draggable: panning || backgroundPan, dragDistance: viewport ? 4 : 0 }"
       @click="onStageClick"
       @tap="onStageClick"
       @dragend="onStagePanEnd"
@@ -27,7 +37,7 @@
       @touchend="onTouchEnd"
     >
       <v-layer>
-        <v-rect :config="{ x: -pad.l * zoom - pan.x, y: -pad.t * zoom - pan.y, width: size.width, height: size.height, fill: bg, listening: false }" />
+        <v-rect :config="{ x: -offset.x, y: -offset.y, width: size.width, height: size.height, fill: bg, listening: false }" />
         <template v-if="frame">
           <v-rect :config="venueConfig" />
           <v-line
@@ -89,7 +99,7 @@
           <v-circle
             v-for="(wp, i) in rerouteWaypoints"
             :key="'wp' + i"
-            :config="{ x: (wp[0] + origin.x) * zoom, y: (wp[1] + origin.y) * zoom, radius: 5, fill: '#ffb300', listening: false }"
+            :config="{ x: (wp[0] + origin.x) * curZoom, y: (wp[1] + origin.y) * curZoom, radius: 5, fill: '#ffb300', listening: false }"
           />
           <v-line
             v-if="audienceDraftLine"
@@ -109,6 +119,8 @@
             <v-text :config="{ text: outlet.label, fontSize: 10, x: 14, y: -5, fill: '#ddd', listening: false }" />
           </v-group>
         </template>
+        <!-- straight centre-to-centre signal lines; the crew view turns them off (showLinks) and
+             shows only the routed cables, which follow cableways and avoid the audience -->
         <v-line
           v-for="line in lines"
           :key="line.id"
@@ -129,8 +141,8 @@
           :key="device.id"
           :config="{
             id: device.id,
-            x: (device.canvas_x_cm + origin.x) * zoom,
-            y: (device.canvas_y_cm + origin.y) * zoom,
+            x: (device.canvas_x_cm + origin.x) * curZoom,
+            y: (device.canvas_y_cm + origin.y) * curZoom,
             rotation: device.canvas_rotation || 0,
             draggable: !props.readonly && !connectMode && !panning && !measureMode,
           }"
@@ -249,6 +261,19 @@
       data-testid="canvas-tools"
     >
       <q-btn
+        v-if="viewport"
+        dense
+        round
+        size="sm"
+        icon="fit_screen"
+        :color="autoFit ? 'primary' : 'grey-8'"
+        :aria-label="t('workspace.toolFit')"
+        data-testid="tool-fit"
+        @click="fitToContent"
+      >
+        <q-tooltip>{{ t('workspace.toolFit') }}</q-tooltip>
+      </q-btn>
+      <q-btn
         dense
         round
         size="sm"
@@ -293,6 +318,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { stairTreads } from '@/utils/plotFrame';
+import { clampOffset, contentBoundsCm, fitView, padFromBounds, zoomAround } from '@/utils/plotBounds';
 import { levelAt, pressureAt } from '@/utils/acoustics';
 import { gearPresetForDevice, objectColor } from '@/utils/plotObjects';
 import { resolveStagePlotItem } from '@/utils/stagePlotPresets';
@@ -360,6 +386,12 @@ const props = defineProps({
   // Editors (the base rig) keep empty room around everything, so a cableway or an item can be put
   // outside the venue, and let the background be dragged to pan there.
   freeSpace: { type: Boolean, default: false },
+  // A self-contained map window (the crew view): fitted to everything drawn, panned by mouse or
+  // finger drag, zoomed by wheel, trackpad pinch or two-finger pinch, with a fit button. The `zoom`
+  // prop is then only the starting value; the canvas owns its zoom.
+  viewport: { type: Boolean, default: false },
+  // Draw the straight signal lines between connected gear (`edges`). Routed cables are separate.
+  showLinks: { type: Boolean, default: true },
 });
 const emit = defineEmits(['select', 'move', 'connect', 'pan', 'resize', 'move-outlet', 'select-outlet', 'draw-point', 'audience-point', 'reroute-point']);
 
@@ -374,6 +406,8 @@ const hostWidth = ref(800);
 // The map is drawn at full size and the page scrolls, so there are no scrollbars on the map. Only
 // when it is zoomed in beyond the standard fit (the venue as wide as the page) does the map get a
 // viewport of its own and move by panning with the hand tool.
+// With `viewport` (the crew view) the canvas instead owns its view: a fixed-size window that is
+// fitted to everything drawn, panned by mouse or finger drag and zoomed by wheel, trackpad or pinch.
 // The rectangle (stage-relative cm) a device covers. Declared before `pad` and the watchers below
 // on purpose: they evaluate it during setup, and a `const` used before its line is a ReferenceError
 // (it broke every canvas that mounted with gear already loaded, e.g. the crew view).
@@ -382,61 +416,45 @@ const rectOf = (device) =>
     ? deviceRectCm(device, 1, { w: 60, h: 60 })
     : deviceRectCm(device, props.deviceScale, defaultBoxCm(device));
 
+// In viewport mode the zoom is the canvas's own (fit, wheel, pinch); otherwise the page's prop.
+// Every px conversion below reads `curZoom.value`, never `props.zoom`, so both modes draw alike.
+const viewZoom = ref(props.zoom);
+const curZoom = computed(() => (props.viewport ? viewZoom.value : props.zoom));
+
 // Things can sit outside the venue (a tech closet at (-50, 60), gear beyond the far wall). The
 // board grows to enclose them: `pad` is the extra room (cm) on each side. The Konva stage is
 // shifted by the left/top pad, so every shape keeps its plain venue coordinates (a negative x just
 // lands left of the venue) and nothing else has to know about the extra room. 40 cm of margin is
-// kept past the outermost thing so it is not flush against the edge of the canvas.
+// kept past the outermost thing so it is not flush against the edge of the canvas. What counts as
+// "drawn" (gear, polygons, stairs, audience, outlets, cableways, routed cables) is decided in one
+// place, utils/plotBounds.js, shared with the viewport's fit.
 const OUTSIDE_MARGIN_CM = 40;
 // With `freeSpace`, this much empty board is always kept beyond the outermost thing on every side
 const FREE_SPACE_CM = 200;
-const pad = computed(() => {
-  const f = props.frame;
-  const none = { l: 0, t: 0, r: 0, b: 0 };
-  if (!f) return none;
-  let minX = 0;
-  let minY = 0;
-  let maxX = f.width;
-  let maxY = f.height;
-  const grow = (x0, y0, x1, y1) => {
-    minX = Math.min(minX, x0);
-    minY = Math.min(minY, y0);
-    maxX = Math.max(maxX, x1);
-    maxY = Math.max(maxY, y1);
-  };
-  const ox = f.stageX || 0;
-  const oy = f.stageY || 0;
-  grow(ox, oy, ox + f.stageW, oy + f.stageH);
-  for (const d of props.devices) {
-    if (d.canvas_x_cm == null || d.canvas_y_cm == null) continue;
-    const r = rectOf(d);
-    grow(r.x + ox, r.y + oy, r.x + r.w + ox, r.y + r.h + oy);
-  }
-  for (const o of props.outlets) grow(o.x_cm + ox, o.y_cm + oy, o.x_cm + ox, o.y_cm + oy);
-  for (const st of f.stairs || []) grow(st.x + ox, st.y + oy, st.x + st.w + ox, st.y + st.h + oy);
-  for (const [x, y] of f.audience || []) grow(x, y, x, y);
-  // cableways and the one being drawn (stage-relative points), so a run outside the venue stays in view
-  for (const way of props.cableways) for (const [x, y] of way.points || []) grow(x + ox, y + oy, x + ox, y + oy);
-  for (const [x, y] of props.drawPoints) grow(x + ox, y + oy, x + ox, y + oy);
-  const m = (inside, edge) => (inside === edge ? 0 : Math.ceil(Math.abs(inside - edge) + OUTSIDE_MARGIN_CM));
-  const free = props.freeSpace ? FREE_SPACE_CM : 0;
-  return {
-    l: (minX < 0 ? m(minX, 0) : 0) + free,
-    t: (minY < 0 ? m(minY, 0) : 0) + free,
-    r: (maxX > f.width ? m(maxX, f.width) : 0) + free,
-    b: (maxY > f.height ? m(maxY, f.height) : 0) + free,
-  };
-});
+const bounds = computed(() =>
+  contentBoundsCm({
+    frame: props.frame,
+    devices: props.devices,
+    rectOf,
+    outlets: props.showOutlets ? props.outlets : [],
+    cableways: props.cableways,
+    cables: props.cables,
+    drawPoints: props.drawPoints,
+  }),
+);
+const pad = computed(() =>
+  padFromBounds(bounds.value, props.frame, OUTSIDE_MARGIN_CM, props.freeSpace ? FREE_SPACE_CM : 0),
+);
 const mapSize = computed(() => ({
-  width: props.frame ? (props.frame.width + pad.value.l + pad.value.r) * props.zoom : hostWidth.value,
-  height: props.frame ? (props.frame.height + pad.value.t + pad.value.b) * props.zoom : 0,
+  width: props.frame ? (props.frame.width + pad.value.l + pad.value.r) * curZoom.value : hostWidth.value,
+  height: props.frame ? (props.frame.height + pad.value.t + pad.value.b) * curZoom.value : 0,
 }));
 // Zoomed in = the venue itself is wider than the host. Room added only for things outside the
 // venue (see `pad`) does not count: that makes the board scroll instead of clipping it.
 const zoomedIn = computed(
   () =>
     Boolean(props.frame) &&
-    (props.freeSpace ? mapSize.value.width : props.frame.width * props.zoom) > hostWidth.value + 1,
+    (props.freeSpace ? mapSize.value.width : props.frame.width * curZoom.value) > hostWidth.value + 1,
 );
 // Konva draws on a <canvas>, which does not take focus, so a press on it leaves a text field
 // elsewhere focused. Space then types into that field instead of holding the hand, so drop the
@@ -445,12 +463,24 @@ function blurFieldOnCanvasPress() {
   const el = document.activeElement;
   if (el && el !== document.body && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) el.blur();
 }
-const panning = computed(() => (props.hand || props.readonly) && zoomedIn.value);
+const panning = computed(() => props.viewport || ((props.hand || props.readonly) && zoomedIn.value));
 // In an editor the background can always be dragged to pan; gear stays draggable because it is a
 // draggable node of its own (unlike `panning`, which turns gear dragging off for the hand tool).
 const backgroundPan = computed(() => props.freeSpace && zoomedIn.value);
 const viewportHeight = computed(() => Math.max(300, Math.round(window.innerHeight * 0.7)));
+// The viewport-mode window: as wide as the host, and as tall as the plot needs at a width fit,
+// between a usable minimum and 70% of the screen (so the page around it can still be scrolled).
+const VIEW_MARGIN_PX = 16;
+const viewSize = computed(() => {
+  const minHeight = $q.screen.lt.sm ? 320 : 420;
+  const b = bounds.value;
+  if (!b) return { width: hostWidth.value, height: minHeight };
+  const widthFit = (hostWidth.value - 2 * VIEW_MARGIN_PX) / Math.max(1, b.maxX - b.minX);
+  const wanted = Math.ceil((b.maxY - b.minY) * widthFit + 2 * VIEW_MARGIN_PX);
+  return { width: hostWidth.value, height: Math.max(minHeight, Math.min(wanted, viewportHeight.value)) };
+});
 const size = computed(() => {
+  if (props.viewport) return viewSize.value;
   const minHeight = $q.screen.lt.sm ? 380 : 520;
   if (!props.frame) return { width: hostWidth.value, height: minHeight };
   if (zoomedIn.value) {
@@ -459,10 +489,26 @@ const size = computed(() => {
   return { width: Math.max(hostWidth.value, mapSize.value.width), height: Math.max(minHeight, mapSize.value.height) };
 });
 
-// Pan offset of the map inside its viewport, kept so the map always covers the viewport.
+// Pan offset of the map inside its viewport, kept so the map always covers the viewport. In
+// viewport mode `pan` is instead the screen position (px) of the venue's (0, 0), i.e. the whole
+// stage offset: the pad is not added, so a pad that changes (gear moved past the wall live) never
+// makes the crew's view jump.
 const pan = reactive({ x: 0, y: 0 });
+// Where the Konva stage puts the venue's (0, 0) on screen. Shapes, rulers and the background all
+// derive from this one value.
+const offset = computed(() =>
+  props.viewport
+    ? { x: pan.x, y: pan.y }
+    : { x: pan.x + pad.value.l * curZoom.value, y: pan.y + pad.value.t * curZoom.value },
+);
 function clampPan() {
-  if (!zoomedIn.value) {
+  if (props.viewport) {
+    if (bounds.value) {
+      const c = clampOffset(pan, bounds.value, curZoom.value, size.value.width, size.value.height);
+      pan.x = c.x;
+      pan.y = c.y;
+    }
+  } else if (!zoomedIn.value) {
     pan.x = 0;
     pan.y = 0;
   } else {
@@ -470,28 +516,134 @@ function clampPan() {
     pan.y = Math.min(0, Math.max(size.value.height - mapSize.value.height, pan.y));
   }
   // reported with the left/top pad added, so pages can turn a screen position into stage cm
-  emit('pan', { x: pan.x + pad.value.l * props.zoom, y: pan.y + pad.value.t * props.zoom });
+  emit('pan', { ...offset.value });
 }
 function onStagePanEnd(event) {
   if (event.target !== stageRef.value?.getStage()) return;
-  // the stage sits at pan + pad (see `pad`), so take the pad back off to get the pan
-  pan.x = event.target.x() - pad.value.l * props.zoom;
-  pan.y = event.target.y() - pad.value.t * props.zoom;
+  // the stage sits at the offset (pan + pad, see `pad`), so take the pad back off to get the pan
+  if (props.viewport) {
+    pan.x = event.target.x();
+    pan.y = event.target.y();
+    autoFit.value = false;
+  } else {
+    pan.x = event.target.x() - pad.value.l * curZoom.value;
+    pan.y = event.target.y() - pad.value.t * curZoom.value;
+  }
   clampPan();
-  event.target.position({ x: pan.x + pad.value.l * props.zoom, y: pan.y + pad.value.t * props.zoom });
+  event.target.position({ ...offset.value });
 }
-watch([() => props.zoom, hostWidth, () => props.frame?.width, () => props.frame?.height, mapSize], clampPan);
+watch([curZoom, hostWidth, () => props.frame?.width, () => props.frame?.height, mapSize], () => {
+  if (!props.viewport) clampPan();
+});
 // An editor opens with the venue's corner at the top-left of the view (not the empty free room).
 watch(
   () => Boolean(props.frame),
   (has) => {
     if (!has || !props.freeSpace) return;
-    pan.x = -pad.value.l * props.zoom;
-    pan.y = -pad.value.t * props.zoom;
+    pan.x = -pad.value.l * curZoom.value;
+    pan.y = -pad.value.t * curZoom.value;
     clampPan();
   },
   { immediate: true },
 );
+
+// --- Viewport mode (crew view): fit, wheel/trackpad, drag and pinch --------------------------------
+// The view follows the content (fit) until the user pans or zooms it themselves; from then on a
+// live change (gear moved, venue resized) leaves their view alone. The fit button refits and turns
+// following back on.
+const autoFit = ref(true);
+// The two-finger pinch in progress (see onHostTouchStart), or null. Declared here, before the fit
+// watcher, because that watcher runs immediately during setup and reads it.
+let pinch = null;
+function fitToContent() {
+  autoFit.value = true;
+  if (!bounds.value) return;
+  const view = fitView(bounds.value, size.value.width, size.value.height, VIEW_MARGIN_PX);
+  viewZoom.value = view.zoom;
+  pan.x = view.offset.x;
+  pan.y = view.offset.y;
+  emit('pan', { ...offset.value });
+}
+// A live change mid-gesture does not refit (that would yank the map from under the finger; the
+// gesture's end turns following off anyway). A view the user has moved is only re-clamped, so gear
+// deleted or moved live can never leave it looking at empty space.
+watch(
+  [bounds, hostWidth, () => size.value.height],
+  () => {
+    if (!props.viewport) return;
+    if (pinch || stageRef.value?.getStage()?.isDragging()) return;
+    if (autoFit.value) fitToContent();
+    else clampPan();
+  },
+  { immediate: true },
+);
+function applyView(view) {
+  autoFit.value = false;
+  viewZoom.value = view.zoom;
+  pan.x = view.offset.x;
+  pan.y = view.offset.y;
+  clampPan();
+}
+// The host-relative px position of a client (page) point.
+function hostPoint(clientX, clientY) {
+  const r = host.value.getBoundingClientRect();
+  return { x: clientX - r.left, y: clientY - r.top };
+}
+// Wheel: a pinch on a trackpad arrives as a wheel event with ctrlKey set, and a mouse wheel as line
+// steps or whole-pixel vertical steps; both zoom about the pointer. A two-finger trackpad scroll
+// sends pixel deltas, usually with a sideways part or fractions, and pans like a drag would. A mouse
+// whose wheel reports whole pixels with no sideways part reads as a zoom, which is what a wheel on a
+// map is expected to do.
+function onWheel(event) {
+  if (!props.viewport) return;
+  event.preventDefault();
+  const view = { zoom: curZoom.value, offset: { x: pan.x, y: pan.y } };
+  const pinchGesture = event.ctrlKey || event.metaKey;
+  const mouseWheel =
+    event.deltaMode !== 0 || (event.deltaX === 0 && Number.isInteger(event.deltaY) && Math.abs(event.deltaY) >= 50);
+  if (pinchGesture || mouseWheel) {
+    // deltaMode 1 = lines, 2 = pages: turned into roughly the pixels they stand for
+    const step = event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? size.value.height : 1);
+    applyView(zoomAround(view, Math.exp(-step * (pinchGesture ? 0.01 : 0.0015)), hostPoint(event.clientX, event.clientY)));
+  } else {
+    applyView({ zoom: view.zoom, offset: { x: view.offset.x - event.deltaX, y: view.offset.y - event.deltaY } });
+  }
+}
+// Pinch: two fingers scale about their midpoint and move the view with it. Konva drags the stage
+// with the first finger, so that drag is stopped as soon as a second one lands; lifting back to one
+// finger does not restart it until the next touch, which avoids a jump to the remaining finger.
+const touchInfo = (touches) => {
+  const [a, b] = [touches[0], touches[1]];
+  return {
+    dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+    mid: hostPoint((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2),
+  };
+};
+function onHostTouchStart(event) {
+  if (!props.viewport || event.touches.length !== 2) return;
+  stageRef.value?.getStage()?.stopDrag();
+  pinch = touchInfo(event.touches);
+}
+function onHostTouchMove(event) {
+  if (!props.viewport || event.touches.length !== 2 || !pinch) return;
+  event.preventDefault();
+  const stage = stageRef.value?.getStage();
+  if (stage?.isDragging()) stage.stopDrag();
+  const now = touchInfo(event.touches);
+  const scaled = zoomAround(
+    { zoom: curZoom.value, offset: { x: pan.x, y: pan.y } },
+    now.dist / Math.max(1, pinch.dist),
+    pinch.mid,
+  );
+  applyView({
+    zoom: scaled.zoom,
+    offset: { x: scaled.offset.x + now.mid.x - pinch.mid.x, y: scaled.offset.y + now.mid.y - pinch.mid.y },
+  });
+  pinch = now;
+}
+function onHostTouchEnd(event) {
+  if (event.touches.length < 2) pinch = null;
+}
 
 let observer = null;
 
@@ -593,7 +745,7 @@ const iconConfig = (device, item) => {
 // small zoom; it rotates with the item's group, so the facing angle reads directly on the plot.
 const frontConfig = (device, item) => {
   if (!item?.directional) return null;
-  const b = boxFor(device, props.zoom, props.deviceScale);
+  const b = boxFor(device, curZoom.value, props.deviceScale);
   const x = b.w / 2;
   return {
     points: [x - 7, 6, x, 1, x + 7, 6],
@@ -609,18 +761,18 @@ const origin = computed(() => ({ x: props.frame?.stageX || 0, y: props.frame?.st
 const venueConfig = computed(() => ({
   x: 0,
   y: 0,
-  width: props.frame.width * props.zoom,
-  height: props.frame.height * props.zoom,
+  width: props.frame.width * curZoom.value,
+  height: props.frame.height * curZoom.value,
   fill: $q.dark.isActive ? '#0b1013' : '#ECEFF1',
   stroke: '#455a64',
   strokeWidth: 2,
   listening: false,
 }));
 const stageConfig = computed(() => ({
-  x: props.frame.stageX * props.zoom,
-  y: props.frame.stageY * props.zoom,
-  width: props.frame.stageW * props.zoom,
-  height: props.frame.stageH * props.zoom,
+  x: props.frame.stageX * curZoom.value,
+  y: props.frame.stageY * curZoom.value,
+  width: props.frame.stageW * curZoom.value,
+  height: props.frame.stageH * curZoom.value,
   fill: $q.dark.isActive ? '#0f161a' : '#FAFAFA',
   stroke: '#37474f',
   strokeWidth: 2,
@@ -631,10 +783,10 @@ const stageConfig = computed(() => ({
 const treadRects = computed(() =>
   (props.frame?.stairs || []).flatMap((stair) =>
     stairTreads(stair).map((tr, i) => ({
-      x: (tr.x + origin.value.x) * props.zoom,
-      y: (tr.y + origin.value.y) * props.zoom,
-      width: tr.w * props.zoom,
-      height: tr.h * props.zoom,
+      x: (tr.x + origin.value.x) * curZoom.value,
+      y: (tr.y + origin.value.y) * curZoom.value,
+      width: tr.w * curZoom.value,
+      height: tr.h * curZoom.value,
       fill: $q.dark.isActive
         ? `rgba(144, 164, 174, ${0.18 + (i / stair.steps) * 0.3})`
         : `rgba(96, 125, 139, ${0.15 + (i / stair.steps) * 0.3})`,
@@ -647,9 +799,9 @@ const treadRects = computed(() =>
 const treadLabels = computed(() =>
   (props.frame?.stairs || []).map((stair) => ({
     id: stair.id,
-    x: (stair.x + origin.value.x) * props.zoom + 3,
-    y: (stair.y + origin.value.y) * props.zoom + 3,
-    width: Math.max(10, stair.w * props.zoom - 6),
+    x: (stair.x + origin.value.x) * curZoom.value + 3,
+    y: (stair.y + origin.value.y) * curZoom.value + 3,
+    width: Math.max(10, stair.w * curZoom.value - 6),
     text: t('workspace.stairLabel', { n: stair.steps, h: props.frame.deckHeight }),
     fontSize: 11,
     fill: $q.dark.isActive ? '#cfd8dc' : '#263238',
@@ -661,7 +813,7 @@ const footprintLine = computed(() => {
   const poly = props.frame?.footprintPolygon;
   if (props.frame?.footprintShape !== 'custom_polygon' || !poly || poly.length < 3) return null;
   return {
-    points: poly.flatMap(([x, y]) => [x * props.zoom, y * props.zoom]),
+    points: poly.flatMap(([x, y]) => [x * curZoom.value, y * curZoom.value]),
     closed: true,
     fill: 'rgba(69, 90, 100, 0.06)',
     stroke: '#455a64',
@@ -675,7 +827,7 @@ const stageLine = computed(() => {
   const poly = props.frame?.stagePolygon;
   if (props.frame?.stageShape !== 'custom_polygon' || !poly || poly.length < 3) return null;
   return {
-    points: poly.flatMap(([x, y]) => [(x + origin.value.x) * props.zoom, (y + origin.value.y) * props.zoom]),
+    points: poly.flatMap(([x, y]) => [(x + origin.value.x) * curZoom.value, (y + origin.value.y) * curZoom.value]),
     closed: true,
     fill: $q.dark.isActive ? 'rgba(15, 22, 26, 0.6)' : 'rgba(255, 255, 255, 0.6)',
     stroke: '#37474f',
@@ -687,8 +839,8 @@ const coverageConfig = computed(() => ({
   image: props.coverageImage,
   x: 0,
   y: 0,
-  width: props.frame.width * props.zoom,
-  height: props.frame.height * props.zoom,
+  width: props.frame.width * curZoom.value,
+  height: props.frame.height * curZoom.value,
   listening: false,
 }));
 // The mode grid is sampled over venue width x height from the same origin as the level grid, so
@@ -699,7 +851,7 @@ const shapeLines = computed(() =>
   props.shapes.map((shape) => ({
     id: shape.id,
     config: {
-      points: shape.points.flatMap(([x, y]) => [(x + origin.value.x) * props.zoom, (y + origin.value.y) * props.zoom]),
+      points: shape.points.flatMap(([x, y]) => [(x + origin.value.x) * curZoom.value, (y + origin.value.y) * curZoom.value]),
       closed: shape.closed,
       fill: shape.fill,
       stroke: shape.stroke,
@@ -710,7 +862,7 @@ const shapeLines = computed(() =>
   })),
 );
 const toPx = (points) =>
-  points.flatMap(([x, y]) => [(x + origin.value.x) * props.zoom, (y + origin.value.y) * props.zoom]);
+  points.flatMap(([x, y]) => [(x + origin.value.x) * curZoom.value, (y + origin.value.y) * curZoom.value]);
 const wayLines = computed(() =>
   props.cableways.map((way) => ({
     id: way.id,
@@ -779,7 +931,7 @@ function onDeviceClick(device) {
   emit('select', device.id);
 }
 
-const px = (cm) => ({ x: (cm[0] + origin.value.x) * props.zoom, y: (cm[1] + origin.value.y) * props.zoom });
+const px = (cm) => ({ x: (cm[0] + origin.value.x) * curZoom.value, y: (cm[1] + origin.value.y) * curZoom.value });
 const guideLabel = (at, text, color) => ({
   x: at.x + 4,
   y: at.y + 2,
@@ -847,10 +999,7 @@ const gapMarks = computed(() => {
 const RULER_PX = 14;
 // The rulers are pinned to the visible top and left edge of the view (the stage is shifted by pan and
 // pad, so that edge sits at -(pan + pad) in the shapes' own coordinates) and re-label as you pan.
-const viewOrigin = computed(() => ({
-  x: -(pan.x + pad.value.l * props.zoom),
-  y: -(pan.y + pad.value.t * props.zoom),
-}));
+const viewOrigin = computed(() => ({ x: -offset.value.x, y: -offset.value.y }));
 const rulerBands = computed(() => {
   const dark = $q.dark.isActive;
   const fill = dark ? 'rgba(12, 17, 20, 0.82)' : 'rgba(245, 245, 245, 0.88)';
@@ -864,29 +1013,29 @@ const rulerTicks = computed(() => {
   const lines = [];
   const labels = [];
   if (!props.frame) return { lines, labels };
-  const step = tickStep(props.zoom);
+  const step = tickStep(curZoom.value);
   const ink = $q.dark.isActive ? '#90a4ae' : '#546e7a';
   const text = (v) => (step >= 100 ? `${v / 100}m` : `${v}`);
   const { x: x0, y: y0 } = viewOrigin.value;
   const mark = (id, points, color = ink) =>
     lines.push({ id, config: { points, stroke: color, strokeWidth: 1, listening: false } });
   // ticks at multiples of `step` in venue cm across the visible part of each ruler
-  const leftCm = x0 / props.zoom;
-  for (let v = Math.ceil(leftCm / step) * step; v <= leftCm + size.value.width / props.zoom; v += step) {
-    const x = v * props.zoom;
+  const leftCm = x0 / curZoom.value;
+  for (let v = Math.ceil(leftCm / step) * step; v <= leftCm + size.value.width / curZoom.value; v += step) {
+    const x = v * curZoom.value;
     mark(`tx${v}`, [x, y0, x, y0 + RULER_PX - 3]);
     labels.push({ id: `lx${v}`, config: { x: x + 2, y: y0 + 1, text: text(v), fontSize: 9, fill: ink, listening: false } });
   }
-  const topCm = y0 / props.zoom;
-  for (let v = Math.ceil(topCm / step) * step; v <= topCm + size.value.height / props.zoom; v += step) {
-    const y = v * props.zoom;
+  const topCm = y0 / curZoom.value;
+  for (let v = Math.ceil(topCm / step) * step; v <= topCm + size.value.height / curZoom.value; v += step) {
+    const y = v * curZoom.value;
     // the first label of the left ruler would sit under the top ruler
     if (y - y0 < RULER_PX) continue;
     mark(`ty${v}`, [x0, y, x0 + RULER_PX - 3, y]);
     labels.push({ id: `ly${v}`, config: { x: x0 + 1, y: y + 1, text: text(v), fontSize: 9, fill: ink, listening: false } });
   }
-  const sx = props.frame.stageX * props.zoom;
-  const sy = props.frame.stageY * props.zoom;
+  const sx = props.frame.stageX * curZoom.value;
+  const sy = props.frame.stageY * curZoom.value;
   mark('sx', [sx, y0, sx, y0 + RULER_PX], '#35A853');
   mark('sy', [x0, sy, x0 + RULER_PX, sy], '#35A853');
   return { lines, labels };
@@ -897,7 +1046,7 @@ function onStageClick(event) {
     // any empty spot is measurable too (an edge of the stage, a wall); gear picks go via onDeviceClick
     if (event.target !== stageRef.value?.getStage()) return;
     const pos = stageRef.value.getStage().getRelativePointerPosition();
-    pickMeasure({ x: pos.x / props.zoom - origin.value.x, y: pos.y / props.zoom - origin.value.y, w: 0, h: 0 });
+    pickMeasure({ x: pos.x / curZoom.value - origin.value.x, y: pos.y / curZoom.value - origin.value.y, w: 0, h: 0 });
     return;
   }
   const drawingAny = props.drawing || props.audienceDrawing || props.rerouting;
@@ -905,17 +1054,17 @@ function onStageClick(event) {
   const pos = stageRef.value.getStage().getRelativePointerPosition();
   if (props.audienceDrawing) {
     // the audience area is in venue coordinates: no stage offset
-    emit('audience-point', [Math.round(pos.x / props.zoom), Math.round(pos.y / props.zoom)]);
+    emit('audience-point', [Math.round(pos.x / curZoom.value), Math.round(pos.y / curZoom.value)]);
     return;
   }
-  const cm = [Math.round(pos.x / props.zoom - origin.value.x), Math.round(pos.y / props.zoom - origin.value.y)];
+  const cm = [Math.round(pos.x / curZoom.value - origin.value.x), Math.round(pos.y / curZoom.value - origin.value.y)];
   emit(props.rerouting ? 'reroute-point' : 'draw-point', cm);
 }
 
 const audienceDraftLine = computed(() =>
   props.audienceDrawing && props.audienceDraft.length
     ? {
-        points: props.audienceDraft.flatMap(([x, y]) => [x * props.zoom, y * props.zoom]),
+        points: props.audienceDraft.flatMap(([x, y]) => [x * curZoom.value, y * curZoom.value]),
         stroke: '#e53935',
         strokeWidth: 3,
         dash: [6, 4],
@@ -928,7 +1077,7 @@ const audienceLine = computed(() => {
   const polygon = props.frame?.audience || [];
   if (!props.showAudience || polygon.length < 3) return null;
   return {
-    points: polygon.flatMap(([x, y]) => [x * props.zoom, y * props.zoom]),
+    points: polygon.flatMap(([x, y]) => [x * curZoom.value, y * curZoom.value]),
     closed: true,
     fill: 'rgba(229, 57, 53, 0.12)',
     stroke: '#e53935',
@@ -941,14 +1090,14 @@ const outletMarks = computed(() =>
   props.showOutlets
     ? props.outlets.map((o) => ({
         id: o.id,
-        x: (origin.value.x + o.x_cm) * props.zoom,
-        y: (origin.value.y + o.y_cm) * props.zoom,
+        x: (origin.value.x + o.x_cm) * curZoom.value,
+        y: (origin.value.y + o.y_cm) * curZoom.value,
         label: o.name || o.connector || '',
       }))
     : [],
 );
 
-const box = (device) => boxFor(device, props.zoom, props.deviceScale);
+const box = (device) => boxFor(device, curZoom.value, props.deviceScale);
 // The outlet icon inside the marker's round plate: scaled so its own circle fills the marker.
 const outletIconConfig = (radius) => {
   const side = radius * 2.1;
@@ -986,8 +1135,8 @@ const uprightConfig = (device) => {
   };
 };
 const center = (device) => {
-  const [x, y] = centerOf(device, props.zoom, props.deviceScale);
-  return [x + origin.value.x * props.zoom, y + origin.value.y * props.zoom];
+  const [x, y] = centerOf(device, curZoom.value, props.deviceScale);
+  return [x + origin.value.x * curZoom.value, y + origin.value.y * curZoom.value];
 };
 // Cable ends resolve against the drawn devices and the element anchors; anchors come last so an
 // element's position wins where a device is only drawn through its element.
@@ -995,7 +1144,7 @@ const placed = computed(
   () => new Map([...props.devices, ...props.anchors].map((d) => [d.id, d])),
 );
 const lines = computed(() =>
-  props.edges
+  (props.showLinks ? props.edges : [])
     .filter((e) => placed.value.has(e.src_device_id) && placed.value.has(e.dst_device_id))
     .map((e) => {
       const a = placed.value.get(e.src_device_id);
@@ -1030,8 +1179,8 @@ function onMove() {
     probe.value = null;
     return;
   }
-  const xCm = pos.x / props.zoom;
-  const yCm = pos.y / props.zoom;
+  const xCm = pos.x / curZoom.value;
+  const yCm = pos.y / curZoom.value;
   const level = hasLevel ? levelAt(props.coverage, xCm, yCm) : null;
   const mode = hasModes ? pressureAt(props.pressure, xCm, yCm) : null;
   if (!level && !mode) {
@@ -1079,16 +1228,16 @@ function endLink() {
 function onOutletDrop(outlet, event) {
   emit('move-outlet', {
     id: outlet.id,
-    x: Math.round(event.target.x() / props.zoom - origin.value.x),
-    y: Math.round(event.target.y() / props.zoom - origin.value.y),
+    x: Math.round(event.target.x() / curZoom.value - origin.value.x),
+    y: Math.round(event.target.y() / curZoom.value - origin.value.y),
   });
 }
 
 function onDrop(device, event) {
   emit('move', {
     id: device.id,
-    x: Math.round(event.target.x() / props.zoom - origin.value.x),
-    y: Math.round(event.target.y() / props.zoom - origin.value.y),
+    x: Math.round(event.target.x() / curZoom.value - origin.value.x),
+    y: Math.round(event.target.y() / curZoom.value - origin.value.y),
   });
 }
 
@@ -1134,6 +1283,13 @@ onBeforeUnmount(() => observer?.disconnect());
   z-index: 2;
   display: flex;
   gap: 4px;
+}
+/* the viewport-mode window is panned inside the canvas, never scrolled */
+.canvas-host.viewport-mode {
+  overflow: hidden;
+  /* the map handles drags and pinches itself; without this the browser may start scrolling or
+     pinch-zooming the page before Konva's drag (dragDistance 4) takes over a one-finger pan */
+  touch-action: none;
 }
 .hand-cursor :deep(canvas) {
   cursor: grab;

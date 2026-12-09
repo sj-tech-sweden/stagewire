@@ -320,6 +320,67 @@ export function devicesShownAsElements(edges) {
   );
 }
 
+// What the stage plot draws, shared by the editor and the crew view so they cannot drift apart:
+// every placed node that is not virtual (channels, buses, lists) and is not a device drawn through
+// its plot element. Plot elements (presets, benches, risers) are included. The editor narrows this
+// further by its layer toggles.
+export function plotDevicesFor(devices, edges) {
+  const shown = devicesShownAsElements(edges);
+  return devices.filter(
+    (d) => !isVirtual(d) && !shown.has(d.id) && d.canvas_x_cm != null && d.canvas_y_cm != null,
+  );
+}
+
+// Element node id -> "kind name" of the device it is linked to: the most specific clue for
+// auto-guessing a legacy item's icon. Link edges are deliberately not drawn on the canvas, so these
+// hints are passed to it separately.
+export function deviceHintsFor(devices, edges) {
+  const byId = new Map(devices.map((d) => [d.id, d]));
+  const hints = {};
+  for (const e of edges) {
+    if (e.signal !== 'link' || e.attributes?.role !== 'device') continue;
+    const d = byId.get(e.dst_device_id);
+    if (d) hints[e.src_device_id] = `${d.kind || ''} ${d.name || ''}`.trim();
+  }
+  return hints;
+}
+
+// A device drawn on the plot as an element (its link edge) has no box of its own, so a cable to it
+// is anchored at the element's position: the element is returned under the device's id. These are
+// used only to place cable ends, never drawn as devices.
+export function cableAnchorsFor(devices, edges) {
+  const byId = new Map(devices.map((d) => [d.id, d]));
+  const anchors = [];
+  for (const e of edges) {
+    if (e.signal !== 'link' || e.attributes?.role !== 'device') continue;
+    const element = byId.get(e.src_device_id);
+    const device = byId.get(e.dst_device_id);
+    if (!element || !device || element.canvas_x_cm == null || element.canvas_y_cm == null) continue;
+    anchors.push({ ...element, id: device.id });
+  }
+  return anchors;
+}
+
+// The device a plot element stands for (its `link` edge with role "device"), or null. A tap on an
+// element in the read-only crew map opens that device.
+export function linkedDeviceIdOf(elementId, edges) {
+  const e = edges.find(
+    (edge) => edge.signal === 'link' && edge.attributes?.role === 'device' && edge.src_device_id === elementId,
+  );
+  return e ? e.dst_device_id : null;
+}
+
+// The reverse of linkedDeviceIdOf: the id of the plot element a device is drawn through, or the
+// device's own id when it has none. The crew map selects the device (so its inspector opens) but
+// draws only the element, so the highlight has to be put on the element's id.
+export function drawnIdOf(deviceId, edges) {
+  if (!deviceId) return deviceId;
+  const e = edges.find(
+    (edge) => edge.signal === 'link' && edge.attributes?.role === 'device' && edge.dst_device_id === deviceId,
+  );
+  return e ? e.src_device_id : deviceId;
+}
+
 // The size (cm) a device is drawn at when it has none of its own: a plot element is 60 x 60; other
 // gear takes the size of the "Add gear" preset it matches, else the plain DEVICE_BOX_CM. A size
 // stored on the device (width_cm / height_cm, from Stockwire's specs or set by hand) always wins:
