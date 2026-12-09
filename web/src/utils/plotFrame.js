@@ -191,6 +191,9 @@ export function fitZoom(frame, hostWidth, hostHeight, margin = 16) {
 // the canvas where the rulers and the inspector cover it (#274). WorkspaceCanvas adds this to the map
 // and fitWidthZoom reserves it, so a fitted map is exactly as wide as its column.
 export const FIT_MARGIN_PX = 32;
+// The always-empty board (cm) the free-space editors (venue base rig) keep beyond the outermost thing
+// on every side so gear can be dropped outside the walls. Their fit has to include it.
+export const FREE_SPACE_CM = 200;
 
 // Zoom that makes the frame as wide as the host. A tall venue then scrolls vertically instead of
 // shrinking the gear until it cannot be read.

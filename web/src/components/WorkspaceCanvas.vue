@@ -317,7 +317,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
-import { FIT_MARGIN_PX, stairTreads } from '@/utils/plotFrame';
+import { FIT_MARGIN_PX, FREE_SPACE_CM, stairTreads } from '@/utils/plotFrame';
 import { clampOffset, contentBoundsCm, fitView, padFromBounds, zoomAround } from '@/utils/plotBounds';
 import { levelAt, pressureAt } from '@/utils/acoustics';
 import { gearPresetForDevice, objectColor } from '@/utils/plotObjects';
@@ -430,7 +430,6 @@ const curZoom = computed(() => (props.viewport ? viewZoom.value : props.zoom));
 // place, utils/plotBounds.js, shared with the viewport's fit.
 const OUTSIDE_MARGIN_CM = 40;
 // With `freeSpace`, this much empty board is always kept beyond the outermost thing on every side
-const FREE_SPACE_CM = 200;
 const bounds = computed(() =>
   contentBoundsCm({
     frame: props.frame,
