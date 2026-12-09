@@ -14,6 +14,8 @@
     :data-has-modes="pressureImage ? 'true' : 'false'"
     :data-preset-icons="orderedDevices.filter((d) => itemOf(d)).length"
     :data-stack-ids="orderedDevices.map((d) => d.id).join(',')"
+    :data-level="viewLevel || 'all'"
+    :data-ghosted="orderedDevices.filter((d) => ghosted(d)).length"
     data-testid="workspace-canvas"
     @pointerdown="blurFieldOnCanvasPress"
     @wheel="onWheel"
@@ -82,6 +84,13 @@
             v-if="audienceLine"
             :config="audienceLine"
           />
+          <!-- Level view (#269): the chosen level's floor outlined, and where it lies under a
+               solid floor (the ground under an installed deck) shaded: nothing stands there. -->
+          <v-line
+            v-for="cfg in levelShapes"
+            :key="cfg.key"
+            :config="cfg"
+          />
           <v-line
             v-for="way in wayLines"
             :key="way.id"
@@ -144,7 +153,10 @@
             x: (device.canvas_x_cm + origin.x) * curZoom,
             y: (device.canvas_y_cm + origin.y) * curZoom,
             rotation: device.canvas_rotation || 0,
-            draggable: !props.readonly && !connectMode && !panning && !measureMode,
+            // an item on another level than the one viewed is ghosted: seen, tappable (to open it
+            // in the inspector), not draggable
+            opacity: ghosted(device) ? 0.25 : 1,
+            draggable: !props.readonly && !connectMode && !panning && !measureMode && !ghosted(device),
           }"
           @click="onDeviceClick(device)"
           @tap="onDeviceClick(device)"
@@ -260,6 +272,43 @@
       class="canvas-tools"
       data-testid="canvas-tools"
     >
+      <q-btn-dropdown
+        v-if="levels.length > 1"
+        dense
+        rounded
+        no-caps
+        size="sm"
+        icon="layers"
+        :color="viewLevel ? 'primary' : 'grey-8'"
+        :label="viewLevel ? levelName(viewLevel) : t('workspace.levelAll')"
+        data-testid="tool-level"
+      >
+        <q-list dense>
+          <q-item
+            v-close-popup
+            clickable
+            :active="!viewLevel"
+            data-testid="tool-level-all"
+            @click="setViewLevel(null)"
+          >
+            <q-item-section>{{ t('workspace.levelAll') }}</q-item-section>
+          </q-item>
+          <q-item
+            v-for="l in levels"
+            :key="l.id"
+            v-close-popup
+            clickable
+            :active="viewLevel === l.id"
+            :data-testid="`tool-level-${l.id}`"
+            @click="setViewLevel(l.id)"
+          >
+            <q-item-section>{{ l.name }}</q-item-section>
+            <q-item-section side>
+              {{ (l.z / 100).toFixed(1) }} m
+            </q-item-section>
+          </q-item>
+        </q-list>
+      </q-btn-dropdown>
       <q-btn
         v-if="viewport"
         dense
@@ -318,6 +367,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { stairTreads } from '@/utils/plotFrame';
+import { centroid, contains, heightOn, itemLevel, levelAfterMove, levelChoices } from '@/utils/surfaces';
 import { clampOffset, contentBoundsCm, fitView, padFromBounds, zoomAround } from '@/utils/plotBounds';
 import { levelAt, pressureAt } from '@/utils/acoustics';
 import { gearPresetForDevice, objectColor } from '@/utils/plotObjects';
@@ -330,6 +380,7 @@ import {
   isSidewaysTurn,
   uprightTurn,
   centerOf,
+  venueSpotOf,
   isPlotElement,
   needsBookingRequest,
 } from '@/utils/workspace';
@@ -392,6 +443,10 @@ const props = defineProps({
   viewport: { type: Boolean, default: false },
   // Draw the straight signal lines between connected gear (`edges`). Routed cables are separate.
   showLinks: { type: Boolean, default: true },
+  // The venue's roofs and floors (the job's or venue's `effective_surfaces`, venue cm; #269). With
+  // more than one level the tools get a level picker: the picked level's items stay as they are,
+  // the rest are ghosted. A drop that leaves an item off its explicit level puts it back on auto.
+  surfaces: { type: Array, default: () => [] },
 });
 const emit = defineEmits(['select', 'move', 'connect', 'pan', 'resize', 'move-outlet', 'select-outlet', 'draw-point', 'audience-point', 'reroute-point']);
 
@@ -696,6 +751,49 @@ const strokeFor = (device) => (needsBookingRequest(device) ? '#FFC107' : 'rgba(2
 
 // Visual z-order only: a user can put a laptop "on" a desk by raising it. Items keep their own
 // positions; a stable sort by stack_order means old plots (all 0) keep their original order.
+// --- levels (#269) ----------------------------------------------------------------------------------
+const levels = computed(() => levelChoices(props.surfaces));
+const viewLevelRaw = ref(null);
+// a level that is gone (its surface removed by a co-editor) falls back to All
+const viewLevel = computed(() =>
+  levels.value.some((l) => l.id === viewLevelRaw.value) ? viewLevelRaw.value : null,
+);
+const setViewLevel = (id) => (viewLevelRaw.value = id);
+const levelName = (id) => levels.value.find((l) => l.id === id)?.name || id;
+const levelOf = (device) =>
+  itemLevel(props.surfaces, ...venueSpotOf(device, props.frame, props.deviceScale), device.canvas_level);
+const ghosted = (device) =>
+  !!viewLevel.value && device.canvas_x_cm != null && levelOf(device) !== viewLevel.value;
+const levelShapes = computed(() => {
+  const id = viewLevel.value;
+  if (!id) return [];
+  const z = curZoom.value;
+  const pts = (poly) => poly.flatMap(([x, y]) => [x * z, y * z]);
+  const floor = props.surfaces.find((x) => x.id === id);
+  const out = [];
+  if (floor && id !== 'ground') {
+    out.push({ key: 'level', points: pts(floor.polygon), closed: true, stroke: '#42A5F5', strokeWidth: 2, fill: 'rgba(66, 165, 245, 0.08)', listening: false });
+  }
+  // a solid floor over this level (checked at its middle) shuts that part of it
+  for (const solid of props.surfaces) {
+    if (solid.kind !== 'floor' || !solid.solid_below || solid.id === id) continue;
+    const [cx, cy] = centroid(solid.polygon);
+    const under = props.surfaces.find((x) => x.id === id && contains(x.polygon, cx, cy));
+    if (!under || heightOn(under, cx, cy) >= heightOn(solid, cx, cy)) continue;
+    out.push({
+      key: `blocked-${solid.id}`,
+      points: pts(solid.polygon),
+      closed: true,
+      fill: 'rgba(0, 0, 0, 0.45)',
+      stroke: '#B0BEC5',
+      strokeWidth: 1,
+      dash: [4, 4],
+      listening: false,
+    });
+  }
+  return out;
+});
+
 const orderedDevices = computed(() =>
   [...props.devices].sort(
     (a, b) => (Number(a.attributes?.stack_order) || 0) - (Number(b.attributes?.stack_order) || 0),
@@ -1233,12 +1331,18 @@ function onOutletDrop(outlet, event) {
   });
 }
 
+// `level` is set only when the drop takes the item off its explicit level (null = back to auto),
+// so a drag never leaves balcony gear floating or puts ground gear under the deck.
 function onDrop(device, event) {
-  emit('move', {
-    id: device.id,
-    x: Math.round(event.target.x() / curZoom.value - origin.value.x),
-    y: Math.round(event.target.y() / curZoom.value - origin.value.y),
-  });
+  const x = Math.round(event.target.x() / curZoom.value - origin.value.x);
+  const y = Math.round(event.target.y() / curZoom.value - origin.value.y);
+  const moved = { ...device, canvas_x_cm: x, canvas_y_cm: y };
+  const level = levelAfterMove(
+    props.surfaces,
+    ...venueSpotOf(moved, props.frame, props.deviceScale),
+    device.canvas_level,
+  );
+  emit('move', { id: device.id, x, y, ...(level === undefined ? {} : { level }) });
 }
 
 onMounted(() => {

@@ -505,6 +505,7 @@
           :active-cable-key="rerouteKey"
           :audience-draft="audienceDraft"
           :audience-drawing="audienceDrawing"
+          :surfaces="venue?.effective_surfaces || []"
           @select="onSelect"
           @move="onMove"
           @move-outlet="moveOutlet"
@@ -563,6 +564,7 @@
             v-else
             :venue-id="venueId"
             :device="graph.selectedDevice"
+            :levels="inspectorLevels"
             @remove="deleteSelected"
             @duplicate="duplicateSelected"
             @select="(id) => (graph.selectedDeviceId = id)"
@@ -763,7 +765,8 @@ import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { notifySpecsFill } from '@/utils/stockwireSpecs';
-import { duplicateDevicePayload, isVirtual } from '@/utils/workspace';
+import { duplicateDevicePayload, isVirtual, venueSpotOf } from '@/utils/workspace';
+import { namedLevelsAt } from '@/utils/surfaces';
 import { applyOutletEvent, frameFromVenue, stageCentre, zoomInStep, zoomOutStep } from '@/utils/plotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '@/utils/plotObjects';
 import { buildCableRowsFromGraph, isCableEdge } from '@/utils/graphLegacy';
@@ -1080,6 +1083,12 @@ const saveCableSettings = (patch) => {
 };
 
 const frame = computed(() => (venue.value ? frameFromVenue(venue.value) : null));
+// the floors the selected item can stand on at its spot, for the inspector's level picker (#269)
+const inspectorLevels = computed(() => {
+  const d = graph.selectedDevice;
+  if (!d || d.canvas_x_cm == null || !frame.value) return [];
+  return namedLevelsAt(venue.value?.effective_surfaces || [], ...venueSpotOf(d, frame.value, deviceScale.value));
+});
 
 // --- Speaker level map & room modes ------------------------------------------------------------
 // The same layer and dialog as a job's workspace, computed on the server from the base rig's
@@ -1464,8 +1473,15 @@ function onSelect(id) {
   graph.selectedDeviceId = id;
   if (id) selectedOutletId.value = null;
 }
-function onMove({ id, x, y }) {
-  return guarded(() => graph.updateDevice(venueId.value, id, { canvas_x_cm: x, canvas_y_cm: y }));
+// `level` comes only when the drop took the item off its floor (WorkspaceCanvas.onDrop)
+function onMove({ id, x, y, level }) {
+  return guarded(() =>
+    graph.updateDevice(venueId.value, id, {
+      canvas_x_cm: x,
+      canvas_y_cm: y,
+      ...(level === undefined ? {} : { canvas_level: level }),
+    }),
+  );
 }
 function onConnect({ srcId, dstId }) {
   if (srcId === dstId) return;

@@ -316,3 +316,50 @@ def test_a_non_convex_outline_is_tested_piece_by_piece():
     with pytest.raises(ValueError, match="overlap"):
         sf.check_surfaces([ell, arm])
     assert sf.contains(ell.polygon, 500, 1500) and not sf.contains(ell.polygon, 1500, 1500)
+
+
+@pytest.mark.asyncio
+async def test_an_item_keeps_its_level_and_a_job_gets_it_from_the_venue(auth_headers):
+    """``canvas_level`` is the floor a plot item stands on: set by PATCH, cleared (auto) with null,
+    and copied with the canvas position when the venue's rig is cloned onto a job."""
+    h = auth_headers
+    async with _client() as client:
+        vid = (await client.post(f"{BASE}/venues", json={"name": "Hall"}, headers=h)).json()["id"]
+        created = await client.post(
+            f"{BASE}/venues/{vid}/graph/devices",
+            json={
+                "domain": "audio",
+                "kind": "speaker",
+                "name": "Delay",
+                "canvas_x_cm": 100,
+                "canvas_y_cm": 2500,
+                "expected_revision": 1,
+            },
+            headers=h,
+        )
+        assert created.status_code == 201, created.text
+        device = created.json()
+        assert device["canvas_level"] is None  # auto until set
+        url = f"{BASE}/venues/{vid}/graph/devices/{device['id']}"
+        res = await client.patch(
+            url,
+            json={"canvas_level": "balcony", "expected_revision": device["revision"]},
+            headers=h,
+        )
+        assert res.status_code == 200 and res.json()["canvas_level"] == "balcony", res.text
+
+        job = (await client.post(f"{BASE}/jobs", json={"title": "Show"}, headers=h)).json()
+        assigned = await client.put(
+            f"{BASE}/jobs/{job['id']}/venue", json={"venue_id": vid}, headers=h
+        )
+        assert assigned.status_code == 200, assigned.text
+        graph = (await client.get(f"{BASE}/jobs/{job['id']}/graph", headers=h)).json()
+        [cloned] = [d for d in graph["devices"] if d["name"] == "Delay"]
+        assert cloned["canvas_level"] == "balcony"
+
+        res = await client.patch(
+            url,
+            json={"canvas_level": None, "expected_revision": res.json()["revision"]},
+            headers=h,
+        )
+        assert res.status_code == 200 and res.json()["canvas_level"] is None

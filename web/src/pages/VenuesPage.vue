@@ -205,7 +205,77 @@
             @update:model-value="(open) => !open && (cornersOpen = null)"
             @save="onCornersSaved"
           />
+          <!-- Plan (top-down: footprint, stage, outlines) or section (a cut showing heights). -->
+          <q-btn-toggle
+            v-model="view"
+            dense
+            no-caps
+            unelevated
+            toggle-color="primary"
+            :options="[
+              { label: t('venues.surfaces.planView'), value: 'plan', icon: 'map' },
+              { label: t('venues.surfaces.sectionView'), value: 'section', icon: 'vertical_split' },
+            ]"
+            data-testid="venue-view"
+          />
+          <!-- CAD-style drawing aids for whatever is being drawn (footprint, stage, a roof/floor):
+               a wall length (the next corner lands that far away, turned towards the pointer), an
+               optional angle, and Add corner to place it from the numbers alone (phones). -->
+          <div
+            v-if="anyDrawing"
+            class="row items-center q-col-gutter-sm"
+            data-testid="draw-aids"
+          >
+            <q-input
+              v-model.number="drawLength"
+              type="number"
+              min="0"
+              dense
+              clearable
+              class="col-6 col-sm-2"
+              :label="t('venues.draw.length')"
+              suffix="cm"
+              data-testid="draw-length"
+            />
+            <q-input
+              v-model.number="drawAngle"
+              type="number"
+              dense
+              clearable
+              class="col-6 col-sm-2"
+              :label="t('venues.draw.angle')"
+              suffix="°"
+              data-testid="draw-angle"
+            />
+            <div class="col-auto">
+              <q-btn
+                dense
+                no-caps
+                outline
+                icon="add_location_alt"
+                :label="t('venues.draw.addCorner')"
+                :disable="!(drawLength > 0) || drawAngle == null || drawAngle === ''"
+                data-testid="draw-add-corner"
+                @click="geometryCanvas?.addTypedCorner()"
+              />
+            </div>
+            <div class="col-12 col-sm text-caption text-grey-6">
+              {{ t('venues.draw.hint') }}
+            </div>
+          </div>
+          <SurfaceSectionCanvas
+            v-if="view === 'section'"
+            v-model:cut="cut"
+            :surfaces="effectiveList"
+            :width="extent.w"
+            :depth="extent.h"
+            :selected-id="selectedSurface"
+            @select="(id) => (selectedSurface = id)"
+            @surface-change="onSurfaceChange"
+          />
           <VenueGeometryCanvas
+            v-else
+            ref="geometryCanvas"
             :venue-width="form.venue_width_cm"
             :venue-height="form.venue_height_cm"
             :stage-x="form.stage_x_cm"
@@ -220,7 +290,15 @@
             :deck-height="Number(form.stage_deck_height_cm) || 0"
             :draw-footprint="drawFootprint"
             :draw-stage="drawStage"
+            :surfaces="effectiveList"
+            :surface-id="selectedSurface"
+            :draw-surface="!!drawingSurface"
+            :cut="selectedSurface ? cut : null"
+            :draw-length="Number(drawLength) || 0"
+            :draw-angle="drawAngle === '' || drawAngle == null ? null : Number(drawAngle)"
             @change="onGeometryChange"
+            @surface-change="onSurfaceChange"
+            @select-surface="onSelectSurface"
           />
 
           <div class="text-subtitle2">
@@ -314,7 +392,7 @@
             type="number"
             min="0"
             :label="t('venues.ceilingHeight')"
-            :hint="t('venues.ceilingHeightHint')"
+            :hint="form.surfaces.length ? t('venues.surfaces.ceilingStillUsed') : t('venues.ceilingHeightHint')"
             dense
             data-test="ceiling-height"
           />
@@ -406,6 +484,23 @@
               {{ stairsSummary }}
             </span>
           </div>
+
+          <VenueSurfacesPanel
+            v-model="form.surfaces"
+            v-model:selected="selectedSurface"
+            :drawing-id="drawingSurface"
+            :source="surfaceSource"
+            @update:drawing-id="onDrawSurface"
+            @edit-corners="(id) => (surfaceCornersId = id)"
+          />
+          <PolygonPointsDialog
+            :model-value="surfaceCornersId !== null"
+            :title="t('venues.surfaces.cornersOf', { name: cornersSurface?.name || '' })"
+            :hint="t('venues.surfaces.cornersHint')"
+            :polygon="cornersSurface?.polygon || []"
+            @update:model-value="(open) => !open && (surfaceCornersId = null)"
+            @save="onSurfaceCornersSaved"
+          />
 
           <div>
             <q-file
@@ -569,11 +664,15 @@ import { getApiBaseUrl } from '@/utils/runtime-config';
 import { frameFromVenue, polygonBounds, stageAreas } from '@/utils/plotFrame';
 import { useVenuesStore } from '@/stores/venues';
 import VenueGeometryCanvas from '@/components/VenueGeometryCanvas.vue';
+import SurfaceSectionCanvas from '@/components/SurfaceSectionCanvas.vue';
+import VenueSurfacesPanel from '@/components/VenueSurfacesPanel.vue';
+import { effectiveSurfaces, forSave, setPolygon, sourceOf, storedFromDerived } from '@/utils/surfaces';
 import CalcInput from '@/components/CalcInput.vue';
 import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { formatDateTime } from '@/utils/datetime';
+import { apiErrorText } from '@/utils/errors';
 
 const { t } = useI18n({ useScope: 'global' });
 const $q = useQuasar();
@@ -623,9 +722,74 @@ const EMPTY = {
   stage_deck_height_cm: 0,
   ceiling_height_cm: 0,
   stage_stairs: [],
+  surfaces: [],
   background_image_url: '',
 };
 const form = reactive({ ...EMPTY });
+
+// --- roofs and floors (#269) ---------------------------------------------------------------------
+// `form.surfaces` is what gets saved: empty = derived from the fields above (as the API does), so a
+// venue nobody draws keeps reading as before. The effective list (stored or derived, plus the
+// stairs) is recomputed from the form, so the outlines follow the footprint/deck while editing.
+const view = ref('plan');
+// drawing aids (see the draw-aids row); kept between outlines, as a CAD tool keeps its last length
+const geometryCanvas = ref(null);
+const drawLength = ref(null);
+const drawAngle = ref(null);
+const anyDrawing = computed(() => drawFootprint.value || drawStage.value || !!drawingSurface.value);
+const selectedSurface = ref(null);
+const drawingSurface = ref(null);
+const cut = ref({ axis: 'y', pos: 0 });
+const surfaceSource = computed(() => sourceOf(form));
+const effectiveList = computed(() => effectiveSurfaces(surfaceSource.value));
+const extent = computed(() => {
+  const pts = effectiveList.value.flatMap((x) => x.polygon);
+  return {
+    w: Math.max(100, ...pts.map((p) => p[0])),
+    h: Math.max(100, ...pts.map((p) => p[1])),
+  };
+});
+// Typed-in corners (PolygonPointsDialog): measured coordinates instead of dragging. The plane is
+// kept, so a sloped roof keeps its pitch and the new corners take its heights. Fewer than 3 corners
+// is not an outline; the dialog's empty save is ignored rather than deleting the surface.
+const surfaceCornersId = ref(null);
+const cornersSurface = computed(() => form.surfaces.find((x) => x.id === surfaceCornersId.value) || null);
+function onSurfaceCornersSaved(points) {
+  const surface = cornersSurface.value;
+  if (!surface || points.length < 3) return;
+  onSurfaceChange(setPolygon(surface, points));
+  if (drawingSurface.value === surface.id) drawingSurface.value = null;
+}
+// An outline tapped on the plan. While the venue's surfaces are still derived, editing one means
+// storing them first (same ids, so nothing on the plot moves), then selecting it.
+function onSelectSurface(id) {
+  if (!id || id.startsWith('stair:')) return;
+  if (!form.surfaces.length) form.surfaces = storedFromDerived(surfaceSource.value);
+  if (form.surfaces.some((x) => x.id === id)) selectedSurface.value = id;
+}
+function onSurfaceChange(next) {
+  form.surfaces = form.surfaces.map((x) => (x.id === next.id ? next : x));
+}
+// Drawing a surface's outline happens on the plan, and excludes the footprint/stage draw modes.
+function onDrawSurface(id) {
+  drawingSurface.value = id;
+  if (id) {
+    view.value = 'plan';
+    stopOtherDrawing(null);
+  }
+}
+function resetSurfaceEditor() {
+  // a draw left on in the last venue opened must not carry over (nor its kept-aside outline)
+  drawFootprint.value = false;
+  drawStage.value = false;
+  beforeDraw.footprint = null;
+  beforeDraw.stage = null;
+  view.value = 'plan';
+  selectedSurface.value = null;
+  drawingSurface.value = null;
+  surfaceCornersId.value = null;
+  cut.value = { axis: 'y', pos: Math.round((Number(form.venue_width_cm) || 1000) / 2) };
+}
 
 const stairDirOptions = ['front', 'back', 'left', 'right'].map((value) => ({
   value,
@@ -711,7 +875,9 @@ function openCreate() {
   editingId.value = null;
   editingVenue.value = null;
   propagateConflicts.value = [];
-  Object.assign(form, EMPTY);
+  // fresh arrays: EMPTY's own must never be the ones the dialog edits in place
+  Object.assign(form, EMPTY, { stage_stairs: [], surfaces: [] });
+  resetSurfaceEditor();
   dialog.value = true;
 }
 
@@ -736,8 +902,14 @@ function openEdit(v) {
     ceiling_height_cm: v.ceiling_height_cm || 0,
     // deep copy: the dialog edits rows in place and must not touch the stored venue until saved
     stage_stairs: (v.stage_stairs || []).map((st) => ({ ...st })),
+    surfaces: (v.surfaces || []).map((x) => ({
+      ...x,
+      polygon: x.polygon.map((pt) => [...pt]),
+      heights_cm: [...x.heights_cm],
+    })),
     background_image_url: v.background_image_url || '',
   });
+  resetSurfaceEditor();
   dialog.value = true;
 }
 
@@ -796,16 +968,56 @@ function onStageShapeChange(val) {
 // Entering draw mode flips the matching shape to custom_polygon (and seeds a default
 // rectangle the first time) so the freshly drawn outline is actually rendered. The two
 // draw modes are mutually exclusive.
+//
+// Drawing starts from an empty outline: the first click is the first corner (seeding a rectangle
+// meant the first click extended a shape nobody drew). What was there is kept aside and put back
+// if drawing stops with fewer than 3 corners. An existing outline is edited without Draw, by
+// dragging its corners and the "+" on its edges.
+const beforeDraw = { footprint: null, stage: null };
+function startDraw(kind) {
+  const shape = `${kind}_shape`;
+  const polygon = `${kind}_polygon`;
+  beforeDraw[kind] = { [shape]: form[shape], [polygon]: form[polygon] };
+  form[shape] = 'custom_polygon';
+  form[polygon] = [];
+}
+function endDraw(kind) {
+  const saved = beforeDraw[kind];
+  beforeDraw[kind] = null;
+  if (saved && form[`${kind}_polygon`].length < 3) Object.assign(form, saved);
+}
+function stopOtherDrawing(kind) {
+  if (kind !== 'footprint' && drawFootprint.value) {
+    drawFootprint.value = false;
+    endDraw('footprint');
+  }
+  if (kind !== 'stage' && drawStage.value) {
+    drawStage.value = false;
+    endDraw('stage');
+  }
+}
 function onDrawFootprint() {
-  drawFootprint.value = !drawFootprint.value;
-  if (drawFootprint.value) drawStage.value = false;
-  if (form.footprint_shape !== 'custom_polygon') onFootprintShapeChange('custom_polygon');
+  if (drawFootprint.value) {
+    drawFootprint.value = false;
+    endDraw('footprint');
+    return;
+  }
+  stopOtherDrawing('footprint');
+  drawingSurface.value = null;
+  startDraw('footprint');
+  drawFootprint.value = true;
 }
 
 function onDrawStage() {
-  drawStage.value = !drawStage.value;
-  if (drawStage.value) drawFootprint.value = false;
-  if (form.stage_shape !== 'custom_polygon') onStageShapeChange('custom_polygon');
+  if (drawStage.value) {
+    drawStage.value = false;
+    endDraw('stage');
+    return;
+  }
+  stopOtherDrawing('stage');
+  drawingSurface.value = null;
+  startDraw('stage');
+  drawStage.value = true;
 }
 
 // Clears any drawn polygons and returns both shapes to their rectangular presets.
@@ -843,10 +1055,19 @@ function payload() {
     stage_shape: form.stage_shape || 'proscenium',
     footprint_polygon: form.footprint_shape === 'custom_polygon' ? form.footprint_polygon || [] : [],
     stage_polygon: form.stage_shape === 'custom_polygon' ? form.stage_polygon || [] : [],
+    surfaces: forSave(form.surfaces),
   };
 }
 
 async function save() {
+  // a footprint / stage still being drawn ends here (put back if it has fewer than 3 corners)
+  stopOtherDrawing(null);
+  // an outline still being drawn is not a surface yet (the API would refuse the whole list)
+  if (form.surfaces.some((x) => x.polygon.length < 3)) {
+    $q.notify({ type: 'warning', message: t('venues.surfaces.unfinished') });
+    return;
+  }
+  drawingSurface.value = null;
   saving.value = true;
   try {
     if (editingId.value) {
@@ -858,7 +1079,8 @@ async function save() {
     }
     dialog.value = false;
   } catch (err) {
-    $q.notify({ type: 'negative', message: err?.response?.data?.detail || t('app.actions.saveFailed') });
+    // a 422 is a list of { msg }; apiErrorText reads it (an overlap names the two surfaces)
+    $q.notify({ type: 'negative', message: apiErrorText(err, t('app.actions.saveFailed')) });
   } finally {
     saving.value = false;
   }

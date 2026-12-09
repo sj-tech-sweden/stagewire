@@ -107,6 +107,19 @@
           testid-prefix="gear"
           @set="(v) => save({ canvas_rotation: v })"
         />
+        <q-select
+          v-if="levels.length > 1 || device.canvas_level"
+          :model-value="device.canvas_level || null"
+          :options="levelOptions"
+          emit-value
+          map-options
+          dense
+          :label="t('workspace.level')"
+          :hint="t('workspace.levelHint')"
+          :disable="readonly"
+          data-testid="device-level"
+          @update:model-value="(v) => save({ canvas_level: v })"
+        />
         <StackOrderControl
           :order="itemStackOrder"
           testid-prefix="gear"
@@ -196,6 +209,19 @@
         <RotationControl
           :rotation="Number(device.canvas_rotation) || 0"
           @set="(v) => save({ canvas_rotation: v })"
+        />
+        <q-select
+          v-if="levels.length > 1 || device.canvas_level"
+          :model-value="device.canvas_level || null"
+          :options="levelOptions"
+          emit-value
+          map-options
+          dense
+          :label="t('workspace.level')"
+          :hint="t('workspace.levelHint')"
+          :disable="readonly"
+          data-testid="device-level"
+          @update:model-value="(v) => save({ canvas_level: v })"
         />
         <q-select
           v-if="hasPlotLinks"
@@ -1201,7 +1227,15 @@ const props = defineProps({
   shareToken: { type: String, default: '' },
   canBindAssets: { type: Boolean, default: false },
   graphData: { type: Object, default: null },
+  // The floors the item can stand on at its spot ([{ id, name }], lowest first; utils/surfaces
+  // levelsAt), from the page that knows the venue's surfaces. With more than one (under a balcony)
+  // the item's level can be picked; "Auto" is the lowest, so the deck on stage, the ground elsewhere.
+  levels: { type: Array, default: () => [] },
 });
+const levelOptions = computed(() => [
+  { value: null, label: t('workspace.levelAuto') },
+  ...props.levels.map((l) => ({ value: l.id, label: l.name })),
+]);
 const emit = defineEmits(['request-booking', 'remove', 'duplicate', 'select', 'asset-bound', 'close', 'convert-speaker']);
 // only placeable objects are copied; channels, lists and buses are rows of a list, not map objects
 const canDuplicate = computed(() => !isVirtual(props.device));
@@ -1543,10 +1577,14 @@ watch(
 );
 // "For" follows the other device: the channel that device feeds (its mic), or the only channel or
 // bus running through the two, is the obvious owner; a choice that no longer applies falls back to
-// a plain cable.
+// a plain cable. Clearing the other side (as a finished patch does) is not a new choice: "For" is
+// kept. Re-deriving it then raced the graph update of the patch itself: until the channel's new
+// route arrived, it did not yet run through this device, so "For" fell back to a plain cable and
+// the socket just patched for that channel read as taken.
 watch(
   () => patchForm.other?.device_id,
-  () => {
+  (otherId) => {
+    if (!otherId) return;
     const owners = ownerOptions.value.filter((o) => o.id);
     const obvious = obviousOwner(owners);
     if (obvious) patchForm.owner = obvious;
