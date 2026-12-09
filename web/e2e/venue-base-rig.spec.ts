@@ -393,6 +393,43 @@ test('the base rig canvas has a hand tool and free room around the venue', async
   await expect(hand).not.toHaveClass(/bg-primary/);
 });
 
+test('the base rig map is fitted to its column on load, with the free border (#274)', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
+    headers,
+    data: { name: `E2E Fit ${Date.now()}`, venue_width_cm: 3000, venue_height_cm: 1500 },
+  });
+  const venue = await venueRes.json();
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  const canvas = page.getByTestId('workspace-canvas');
+  await expect(canvas).toBeVisible();
+  // the whole map (3000 cm of venue + 200 cm of free border on each side) fits the column, so
+  // nothing is cut off or has to scroll under the inspector beside it
+  const fits = async () => {
+    const box = (await canvas.boundingBox())!;
+    const zoom = Number(await canvas.getAttribute('data-zoom'));
+    return { zoom, mapWidth: 3400 * zoom, width: box.width };
+  };
+  await expect.poll(async () => {
+    const { mapWidth, width } = await fits();
+    return mapWidth <= width + 1 && mapWidth > width - 20;
+  }).toBe(true);
+  const wide = (await fits()).zoom;
+
+  // a narrower window gives a narrower column: the next load fits that one
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await page.reload();
+  await expect(canvas).toBeVisible();
+  await expect.poll(async () => (await fits()).zoom).toBeLessThan(wide);
+  const { mapWidth, width } = await fits();
+  expect(mapWidth).toBeLessThanOrEqual(width + 1);
+});
+
 test('outlets placed or moved elsewhere appear on the venue map live', async ({ page, request }) => {
   await login(page);
   const headers = await authedHeaders(page);
