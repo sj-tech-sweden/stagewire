@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.20.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.19.0...stagewire-v1.20.0) (2026-12-09)
+
+
+### Features
+
+* unified patching with exact sockets ([#263](https://github.com/sj-tech-sweden/stagewire/issues/263)) ([#265](https://github.com/sj-tech-sweden/stagewire/issues/265)) ([2a489ac](https://github.com/sj-tech-sweden/stagewire/commit/2a489ac2c600dad57a365c4e5446ce6e13a5e1eb))
+* venue base rig patches like a job ([#267](https://github.com/sj-tech-sweden/stagewire/issues/267)) ([#270](https://github.com/sj-tech-sweden/stagewire/issues/270)) ([0c69b94](https://github.com/sj-tech-sweden/stagewire/commit/0c69b9401ce556c227b47b66434caac612c5127a))
+
+
+### Bug Fixes
+
+* **security:** CodeQL alerts (ReDoS, workflow permissions) ([86ce4a4](https://github.com/sj-tech-sweden/stagewire/commit/86ce4a46635eef46c04b53f3a23b32a33da244f2))
+* **security:** linear name split, read-only CI token, explain the discovery bind ([d06bf16](https://github.com/sj-tech-sweden/stagewire/commit/d06bf167bb658ca3faa6faeae23d05f55c47f786))
+* **web:** crew stage map fits all content, pans/zooms on touch, routes cables, shows presets ([a2bea8f](https://github.com/sj-tech-sweden/stagewire/commit/a2bea8fad1f11dbdc58591c5beedad761a776123))
+* **web:** crew stage map fits all content, pans/zooms on touch, routes cables, shows presets ([8670035](https://github.com/sj-tech-sweden/stagewire/commit/8670035c35556769f8aea383a5a6b0c946da78ff)), closes [#262](https://github.com/sj-tech-sweden/stagewire/issues/262)
+* **web:** let the stage plot zoom in well past its fitted view ([#268](https://github.com/sj-tech-sweden/stagewire/issues/268)) ([#271](https://github.com/sj-tech-sweden/stagewire/issues/271)) ([9e236c8](https://github.com/sj-tech-sweden/stagewire/commit/9e236c8be59dd5436475f59fa39ed0cbf6ea757b))
+* **web:** make Space and the hand tool pan reliably on the stage plot ([7218e23](https://github.com/sj-tech-sweden/stagewire/commit/7218e2346647ccad3a7b8e7ecfccbefa65c9c22f))
+* **web:** make Space and the hand tool pan reliably on the stage plot ([36e6b11](https://github.com/sj-tech-sweden/stagewire/commit/36e6b119d9943d5939bfba7f81f6340ab680e902))
+
 ## [1.19.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.18.0...stagewire-v1.19.0) (2026-12-08)
 
 
