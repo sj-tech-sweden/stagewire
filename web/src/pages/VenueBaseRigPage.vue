@@ -506,6 +506,7 @@
           :audience-draft="audienceDraft"
           :audience-drawing="audienceDrawing"
           :surfaces="venue?.effective_surfaces || []"
+          @resize="onCanvasResize"
           @select="onSelect"
           @move="onMove"
           @move-outlet="moveOutlet"
@@ -758,7 +759,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
@@ -767,7 +768,15 @@ import { apiErrorText } from '@/utils/errors';
 import { notifySpecsFill } from '@/utils/stockwireSpecs';
 import { duplicateDevicePayload, isVirtual, venueSpotOf } from '@/utils/workspace';
 import { namedLevelsAt } from '@/utils/surfaces';
-import { applyOutletEvent, frameFromVenue, stageCentre, zoomInStep, zoomOutStep } from '@/utils/plotFrame';
+import {
+  applyOutletEvent,
+  FREE_SPACE_CM,
+  fitWidthZoom,
+  frameFromVenue,
+  stageCentre,
+  zoomInStep,
+  zoomOutStep,
+} from '@/utils/plotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '@/utils/plotObjects';
 import { buildCableRowsFromGraph, isCableEdge } from '@/utils/graphLegacy';
 import { emptyCablePlan } from '@/utils/cables';
@@ -1231,6 +1240,7 @@ const listDevices = computed(() => graph.devices);
 const objectLabel = (object) =>
   object.labelKey ? t(object.labelKey, object.label || object.type) : object.label;
 
+let fittedOnce = false;
 async function load() {
   const [venueRes, outletRes, powerRes] = await Promise.all([
     api.get(`/venues/${venueId.value}`),
@@ -1256,6 +1266,12 @@ async function load() {
   venueSocket.connect();
   // @saved (a ceiling just set) and a fresh load both need the mode overlay recomputed.
   await loadPressure();
+  // fit once, on the first load; later reloads keep the zoom the user has
+  if (!fittedOnce) {
+    fittedOnce = true;
+    await nextTick();
+    fitCanvas();
+  }
 }
 
 // An outlet dragged on the map is saved on the venue (stage-relative cm, like the job workspace).
@@ -1381,9 +1397,22 @@ function zoomIn() {
 function zoomOut() {
   zoom.value = zoomOutStep(zoom.value);
 }
+// Fit the whole map (the venue plus the empty free-space border this editor keeps on every side) to
+// the column the map really has. The inspector sits beside it, so the column is narrower than the
+// page; fitting a fixed width left the walls cropped. While the zoom is still the one this chose, a
+// new width (the window resized) refits it; a zoom the user picked is left alone.
+let fittedZoom = null;
 function fitCanvas() {
   if (!frame.value) return;
-  zoom.value = Math.min(2, Math.max(0.05, 700 / Math.max(1, frame.value.width)));
+  const width = document.querySelector('[data-testid="workspace-canvas"]')?.clientWidth || 800;
+  zoom.value = fitWidthZoom({ width: frame.value.width + 2 * FREE_SPACE_CM }, width, 4);
+  fittedZoom = zoom.value;
+}
+watch(zoom, (value) => {
+  if (value !== fittedZoom) fittedZoom = null;
+});
+function onCanvasResize() {
+  if (fittedZoom !== null && frame.value) fitCanvas();
 }
 
 // Assign a base-rig device the power rating (watts) it draws, into the device's attributes so it

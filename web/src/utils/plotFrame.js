@@ -187,9 +187,17 @@ export function fitZoom(frame, hostWidth, hostHeight, margin = 16) {
   return Math.min(2, Math.max(0.05, Math.round(zoom * 1000) / 1000));
 }
 
+// Air kept around the venue's walls on every side (px), so a wall is never flush against the edge of
+// the canvas where the rulers and the inspector cover it (#274). WorkspaceCanvas adds this to the map
+// and fitWidthZoom reserves it, so a fitted map is exactly as wide as its column.
+export const FIT_MARGIN_PX = 32;
+// The always-empty board (cm) the free-space editors (venue base rig) keep beyond the outermost thing
+// on every side so gear can be dropped outside the walls. Their fit has to include it.
+export const FREE_SPACE_CM = 200;
+
 // Zoom that makes the frame as wide as the host. A tall venue then scrolls vertically instead of
 // shrinking the gear until it cannot be read.
-export const fitWidthZoom = (frame, hostWidth, margin = 16) =>
+export const fitWidthZoom = (frame, hostWidth, margin = 2 * FIT_MARGIN_PX) =>
   Math.min(2, Math.max(0.05, Math.round(((hostWidth - margin) / Math.max(1, frame.width)) * 1000) / 1000));
 
 // How far the editors' zoom buttons go (px per cm). The fits above stop at 2 so a tiny plot does not
