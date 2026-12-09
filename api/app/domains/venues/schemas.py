@@ -2,10 +2,18 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 from app.domains.audio.polygon import check_polygon
 from app.domains.audio.schemas import StageStair
+from app.domains.audio.surfaces import (
+    MAX_SURFACES,
+    EffectiveSurface,
+    Surface,
+    check_surfaces,
+    effective_surfaces,
+    venue_source,
+)
 from app.domains.graph.schemas import Domain, Port, Signal
 
 FootprintShape = Literal["rectangular", "arena_circular", "amphitheater", "custom_polygon"]
@@ -34,6 +42,9 @@ class VenueBase(BaseModel):
     target_spl_db: float = Field(95.0, ge=0, le=160)
     listening_height_cm: float = Field(170.0, ge=0, le=1000)
     stage_stairs: list[StageStair] = Field(default_factory=list, max_length=20)
+    # Roofs and floors (audio/surfaces.py). Empty = derived from the flat fields; see
+    # ``effective_surfaces`` on the read model for what the venue is actually made of.
+    surfaces: list[Surface] = Field(default_factory=list, max_length=MAX_SURFACES)
     # Cable raceways and routing settings for the venue's Standard Base Rig, mirroring a job's
     # cable_plan (a `cableways` array plus routing `settings`). Jobs start from these cableways and
     # add their own runs, so the venue owns the fixed infrastructure (trays, conduits).
@@ -51,7 +62,10 @@ class VenueBase(BaseModel):
 
 
 class VenueCreate(VenueBase):
-    pass
+    @field_validator("surfaces")
+    @classmethod
+    def _check_surfaces(cls, value):
+        return check_surfaces(value)
 
 
 class VenueUpdate(BaseModel):
@@ -74,6 +88,9 @@ class VenueUpdate(BaseModel):
     target_spl_db: float | None = Field(None, ge=0, le=160)
     listening_height_cm: float | None = Field(None, ge=0, le=1000)
     stage_stairs: list[StageStair] | None = Field(None, max_length=20)
+    # Roofs and floors (audio/surfaces.py). Empty = derived from the flat fields; see
+    # ``effective_surfaces`` on the read model for what the venue is actually made of.
+    surfaces: list[Surface] | None = Field(None, max_length=MAX_SURFACES)
     # Cable raceways + routing settings for the venue's Standard Base Rig. Mirrors the job's
     # `cable_plan`. An explicit `null` resets to the empty plan ({}) rather than writing NULL,
     # because the column is NOT NULL.
@@ -83,6 +100,12 @@ class VenueUpdate(BaseModel):
     @classmethod
     def _check_audience_polygon(cls, value):
         return check_polygon(value)
+
+    @field_validator("surfaces")
+    @classmethod
+    def _check_surfaces(cls, value):
+        # an explicit null clears them (back to derived), like an empty list
+        return check_surfaces(value) if value is not None else []
 
     @field_validator("cable_plan")
     @classmethod
@@ -103,6 +126,19 @@ class VenueRead(VenueBase):
     propagated_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+    # What the venue is made of: the stored surfaces, or (while none are stored) the ones derived
+    # from the footprint, ceiling and deck fields, plus a sloped floor per stair. Read-only.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def effective_surfaces(self) -> list[EffectiveSurface]:
+        return effective_surfaces(venue_source(self))
+
+
+class SurfaceMaterialRead(BaseModel):
+    key: str
+    absorption: float
+    kinds: list[str]
 
 
 class JobVenueAssign(BaseModel):
