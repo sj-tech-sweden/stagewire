@@ -10,6 +10,7 @@ from app.domains.audio import acoustics_service
 from app.domains.audio import schemas as audio_schemas
 from app.domains.audio import service as audio_service
 from app.domains.audio.models import ProductionJob
+from app.domains.audio.surfaces import MATERIALS
 from app.domains.audio.ws import publish_job_event, publish_venue_event
 from app.domains.auth.deps import get_current_user
 from app.domains.connectors.service import refresh_power_connectors
@@ -41,6 +42,16 @@ async def _get_venue_or_404(db: AsyncSession, venue_id: UUID):
     if venue is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Venue not found")
     return venue
+
+
+@router.get("/surface-materials", response_model=list[schemas.SurfaceMaterialRead])
+async def list_surface_materials() -> list[schemas.SurfaceMaterialRead]:
+    """The absorption presets a roof or floor can be made of (audio/surfaces.MATERIALS): the key
+    the web translates, the coefficient it sets, and the surface kinds it is offered for."""
+    return [
+        schemas.SurfaceMaterialRead(key=m.key, absorption=m.absorption, kinds=list(m.kinds))
+        for m in MATERIALS
+    ]
 
 
 @router.get("/venues", response_model=list[schemas.VenueRead])

@@ -55,6 +55,8 @@ class ProductionJob(Base):
     venue_stage_deck_height_cm: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     # Snapshot of the venue's ceiling height (0 = unknown); see Venue.ceiling_height_cm.
     venue_ceiling_height_cm: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    # Snapshot of the venue's roofs and floors (see Venue.surfaces); empty = derived.
+    venue_surfaces: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     # Inputs of the speaker level map (audio/acoustics.py): the level every seat should reach and
     # the height of the listener's ears. Stored here (not per browser) so the PDF report and
     # co-editors use the same ones; a job copies its venue's when the venue is assigned.

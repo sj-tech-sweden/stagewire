@@ -2,9 +2,17 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 from app.domains.audio.polygon import check_polygon
+from app.domains.audio.surfaces import (
+    MAX_SURFACES,
+    EffectiveSurface,
+    Surface,
+    check_surfaces,
+    effective_surfaces,
+    job_source,
+)
 
 FootprintShape = Literal["rectangular", "arena_circular", "amphitheater", "custom_polygon"]
 StageShape = Literal["proscenium", "thrust", "arena_center", "runway", "custom_polygon"]
@@ -53,6 +61,9 @@ class ProductionJobBase(BaseModel):
     target_spl_db: float = Field(95.0, ge=0, le=160)
     listening_height_cm: float = Field(170.0, ge=0, le=1000)
     venue_stage_stairs: list[StageStair] = Field(default_factory=list, max_length=20)
+    # Roofs and floors (audio/surfaces.py). Empty = derived from the flat fields; see
+    # ``effective_surfaces`` on the read model for what the venue is actually made of.
+    venue_surfaces: list[Surface] = Field(default_factory=list, max_length=MAX_SURFACES)
     cable_plan: dict = Field(default_factory=dict)
     netbox_enabled: bool = False
 
@@ -63,7 +74,10 @@ class ProductionJobBase(BaseModel):
 
 
 class ProductionJobCreate(ProductionJobBase):
-    pass
+    @field_validator("venue_surfaces")
+    @classmethod
+    def _check_surfaces(cls, value):
+        return check_surfaces(value)
 
 
 class ProductionJobUpdate(BaseModel):
@@ -91,7 +105,15 @@ class ProductionJobUpdate(BaseModel):
     target_spl_db: float | None = Field(None, ge=0, le=160)
     listening_height_cm: float | None = Field(None, ge=0, le=1000)
     venue_stage_stairs: list[StageStair] | None = Field(None, max_length=20)
+    # Roofs and floors (audio/surfaces.py). Empty = derived from the flat fields; see
+    # ``effective_surfaces`` on the read model for what the venue is actually made of.
+    venue_surfaces: list[Surface] | None = Field(None, max_length=MAX_SURFACES)
     netbox_enabled: bool | None = None
+
+    @field_validator("venue_surfaces")
+    @classmethod
+    def _check_surfaces(cls, value):
+        return check_surfaces(value)
 
     @field_validator("audience_polygon", "venue_footprint_polygon", "venue_stage_polygon")
     @classmethod
@@ -105,6 +127,13 @@ class ProductionJobRead(ProductionJobBase):
     id: UUID
     venue_id: UUID | None = None
     created_at: datetime
+
+    # What the job's venue is made of: the stored surfaces, or (while none are stored) the ones
+    # derived from the footprint, ceiling and deck fields, plus a sloped floor per stair. Read-only.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def effective_surfaces(self) -> list[EffectiveSurface]:
+        return effective_surfaces(job_source(self))
 
 
 class AudioChannelPatchBase(BaseModel):

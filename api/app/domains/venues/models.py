@@ -40,6 +40,9 @@ class Venue(Base):
     # Floor-to-ceiling height of the room. 0 = not filled in. The room-modes calculation and the
     # 3D speaker coverage both need it; jobs get a snapshot (ProductionJob.venue_ceiling_height_cm).
     ceiling_height_cm: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    # Roofs and floors as planar polygons with a height per corner (audio/surfaces.py, #269).
+    # Empty = not drawn yet: they are derived from the footprint, ceiling and deck fields above.
+    surfaces: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     # Inputs of the speaker level map (audio/acoustics.py): the level every seat should reach and
     # the height of the listener's ears. Stored here (not per browser) so the PDF report and
     # co-editors use the same ones; a job copies its venue's when the venue is assigned.

@@ -35,6 +35,7 @@ SNAPSHOT_POLYGON_MAP = {
     "footprint_polygon": "venue_footprint_polygon",
     "stage_polygon": "venue_stage_polygon",
     "stage_stairs": "venue_stage_stairs",
+    "surfaces": "venue_surfaces",
 }
 
 
