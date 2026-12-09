@@ -267,9 +267,9 @@ Update this after every section: tick the box, add a line to the handover notes,
 - [x] 6. Surfaces (inspector, chain editor, soft patch grid)
 - [x] 7. Views read back the same sockets
 - [x] 8. Signal order and labels audit (source → destination everywhere, In/Out on the right end)
-- [ ] Docs (`docs/patching.md`)
-- [ ] Tests (backend, unit, Playwright) green; lint/format/build clean
-- [ ] PR marked ready for review
+- [x] Docs (`docs/patching.md`)
+- [x] Tests (backend, unit, Playwright) green; lint/format/build clean
+- [x] PR marked ready for review
 
 ## Handover notes
 - **Done: section 1 (socket fields on chain points).**
@@ -536,8 +536,18 @@ Update this after every section: tick the box, add a line to the handover notes,
     row and the crew row (268 passed). `console.spec.ts` now expects "In 17 → Ch 1". E2E: patching,
     console, console dialogs, workspace, share view, shure receivers, all video specs (154) and mic
     plan (51) passed.
-- **Next: docs (`docs/patching.md`, linked from `docs/digital-stagebox-softpatch-plan.md`), including
-  the direction rule; then a last full run, and mark PR #265 ready.**
+- **Done: docs and final run (2026-12-09).**
+  - `docs/patching.md`: the model, socket rules, API and 409 / move contract, surfaces, read-back,
+    conflict reporting, and the signal direction rule. Linked from
+    `docs/digital-stagebox-softpatch-plan.md`.
+  - The user confirmed the signal flow diagram keeps the console strip after the stagebox.
+  - Final run: backend 939 passed; ruff and ESLint clean; Quasar build OK; Playwright 617 passed
+    locally.
+  - Local-only failures:
+    - `gear-kinds`, `wwb` and `outlet-preset` passed on a rerun (flaky).
+    - `reports.spec.ts:69` (a fully mocked patchpoint picker) times out locally only. It passed in
+      CI on this branch, and nothing here touches the reports page.
+  - PR #265 marked ready for review.
 - **Decisions (from the user, 2026-12-08):**
   - chain points stay the source of truth;
   - split source stays allowed;
