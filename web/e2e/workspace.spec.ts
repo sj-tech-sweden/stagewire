@@ -1462,6 +1462,41 @@ test('venue power groups and outlets feed the power tree, and gear is plugged in
   await expect(page.locator('.q-menu .q-item', { hasText: 'SL 2' })).toBeVisible();
 });
 
+test('a small stage zooms in far past its fitted view, and the hand tool pans it (#268)', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const jobId = (
+    await post(request, headers, '/jobs', {
+      title: `E2E Zoom ${Date.now()}`,
+      venue_width_cm: 1000,
+      venue_height_cm: 800,
+      stage_width_cm: 600,
+      stage_height_cm: 400,
+    })
+  ).id as string;
+  await page.goto(`/jobs/${jobId}/workspace`);
+  const canvas = page.getByTestId('workspace-canvas');
+  await expect(canvas).toBeVisible();
+  await page.getByTestId('canvas-fit').click();
+  const fitted = Number(await canvas.getAttribute('data-zoom'));
+  // the zoom used to stop at 2 px/cm, under twice this fit: there was little to pan
+  for (let i = 0; i < 12; i += 1) await page.getByLabel('zoom in').click();
+  await expect.poll(async () => Number(await canvas.getAttribute('data-zoom'))).toBeGreaterThan(fitted * 5);
+  expect(Number(await canvas.getAttribute('data-zoom'))).toBeGreaterThan(2);
+
+  const box = (await canvas.boundingBox())!;
+  await page.getByTestId('hand-tool').click();
+  await page.mouse.move(box.x + 600, box.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 400, box.y + 200, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await canvas.getAttribute('data-pan'))!.split(',').map(Number)).toEqual([-200, -100]);
+});
+
 test('venue power panel builds a tree of panels, circuits, generators and temporary kit', async ({
   page,
   request,

@@ -74,7 +74,9 @@ export function padFromBounds(bounds, frame, marginCm = 40, freeCm = 0) {
 }
 
 export const VIEW_MIN_ZOOM = 0.02;
-export const VIEW_MAX_ZOOM = 4;
+// The same ceiling as the editors' zoom buttons (plotFrame.EDITOR_MAX_ZOOM): far enough past the
+// fitted view (which stops at 2) that a small plot can still be zoomed into and panned (#268).
+export const VIEW_MAX_ZOOM = 10;
 const clampZoom = (z, min = VIEW_MIN_ZOOM, max = VIEW_MAX_ZOOM) => Math.min(max, Math.max(min, z));
 
 // The zoom and offset that show the whole of `bounds` centred in a host of hostW x hostH px, with

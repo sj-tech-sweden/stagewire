@@ -1,5 +1,15 @@
 import { test, expect } from '@playwright/test';
-import { DEFAULT_STAGE, fitWidthZoom, fitZoom, frameFromJob, stageCentre, stagePosition } from '../../src/utils/plotFrame';
+import {
+  DEFAULT_STAGE,
+  EDITOR_MAX_ZOOM,
+  fitWidthZoom,
+  fitZoom,
+  frameFromJob,
+  stageCentre,
+  stagePosition,
+  zoomInStep,
+  zoomOutStep,
+} from '../../src/utils/plotFrame';
 
 test('the frame comes from the job and falls back to a default stage without a venue', () => {
   const frame = frameFromJob({ stage_width_cm: 800, stage_height_cm: 500, stage_x_cm: 200, stage_y_cm: 100 });
@@ -35,4 +45,18 @@ test('fit to width keeps a tall venue readable by scrolling instead of shrinking
   const tall = frameFromJob({ venue_width_cm: 3000, venue_height_cm: 20000 });
   expect(fitWidthZoom(tall, 1016)).toBeCloseTo(0.333, 2);
   expect(fitZoom(tall, 1016, 520)).toBeLessThan(0.05 + 0.001);
+});
+
+test('the zoom buttons go well past the fitted view, which stops at 2 (#268)', () => {
+  // a 10 m stage fitted to a 1200 px column is about 1.2 px/cm; the old cap of 2 stopped the zoom
+  // under twice that, so there was nothing to pan
+  const fitted = fitWidthZoom(frameFromJob({ venue_width_cm: 1000, venue_height_cm: 800 }), 1216);
+  let zoom = fitted;
+  for (let i = 0; i < 40; i += 1) zoom = zoomInStep(zoom);
+  expect(zoom).toBe(EDITOR_MAX_ZOOM);
+  expect(EDITOR_MAX_ZOOM / fitted).toBeGreaterThan(8);
+  // the fit itself still stops at 2: a tiny plot does not open as a few giant boxes
+  expect(fitWidthZoom(frameFromJob({ venue_width_cm: 10, venue_height_cm: 10 }), 1000)).toBe(2);
+  for (let i = 0; i < 80; i += 1) zoom = zoomOutStep(zoom);
+  expect(zoom).toBe(0.05);
 });

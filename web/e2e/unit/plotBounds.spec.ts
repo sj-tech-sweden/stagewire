@@ -92,7 +92,8 @@ test('zoomAround keeps the point under the anchor fixed and respects the limits'
   expect(next.zoom).toBeCloseTo(0.75);
   expect(cmUnder(next).x).toBeCloseTo(cmUnder(view).x);
   expect(cmUnder(next).y).toBeCloseTo(cmUnder(view).y);
-  expect(zoomAround(view, 1000, anchor).zoom).toBe(4);
+  // well past the fitted view (which stops at 2), so a small plot can be zoomed into (#268)
+  expect(zoomAround(view, 1000, anchor).zoom).toBe(10);
   expect(zoomAround(view, 0.0001, anchor).zoom).toBe(0.02);
 });
 
