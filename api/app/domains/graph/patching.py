@@ -934,6 +934,20 @@ async def publish(db: AsyncSession, job_id: uuid.UUID, changed: set[str]) -> Non
 # --- existing data (section 4) ----------------------------------------------------------------
 
 
+def hop_in(point: dict | None) -> str:
+    """Where the signal arrives at a hop: its ``patch_label`` ("In 5", "In 5 (kick)") when set,
+    else the exact ``in_socket`` ("In 5"), else nothing."""
+    if not point:
+        return ""
+    label = (point.get("patch_label") or "").strip()
+    return label or (f"In {point['in_socket']}" if point.get("in_socket") else "")
+
+
+def hop_out(point: dict | None) -> str:
+    """Where the signal leaves a hop: its exact ``out_socket`` ("Out 2"), else nothing."""
+    return f"Out {point['out_socket']}" if point and point.get("out_socket") else ""
+
+
 def hop_label(point: dict) -> str:
     """How a report prints one hop's sockets, in signal order: ``"In 7 → Out 2"``.
 
@@ -943,10 +957,8 @@ def hop_label(point: dict) -> str:
     neither a label nor sockets prints nothing, so older chains read exactly as before.
     """
     label = (point.get("patch_label") or "").strip()
-    parts = [label or (f"In {point['in_socket']}" if point.get("in_socket") else "")]
-    out = point.get("out_socket")
-    if out and f"Out {out}" not in label:
-        parts.append(f"Out {out}")
+    out = hop_out(point)
+    parts = [hop_in(point), out if out not in label else ""]
     return " → ".join(p for p in parts if p)
 
 

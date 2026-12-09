@@ -504,7 +504,7 @@ Update this after every section: tick the box, add a line to the handover notes,
      described an arrow it doesn't draw; fixed to match.
   7. **PDF patch sheet "Stagebox / console" column:** always stagebox first, also on Out rows where the
      signal goes console → stagebox. First left as is; the user asked for it to be fixed too
-     (2026-12-09), header included.
+     (2026-12-09), header included, with the soft patch kept as a separate step.
 
   Checked and already right: the inspector patch section (Out above, arrow, In below) and its
   connection list; the patch drawer and share view (`from fromPort → to toPort`); the channel flow
@@ -520,11 +520,18 @@ Update this after every section: tick the box, add a line to the handover notes,
   - **5:** `planRowText(row, prefix, { input, inWord, outWord })`: "In 12 → Ch 5", "Ch 5 → Out 12",
     "Mix 2 → Out 3–4". ConsolePanel passes `planWords(...)`.
   - **6:** `crewInputRows(entry, { inWord, outWord })`: "Rio · In 5", "→ Rio · Out 3".
-  - **7:** the PDF patch sheet column is now "From → to" ("Från → till") and each row reads in signal
-    order: inputs "AR2412 → GLD In 5", outputs "GLD Out 3 → AR2412"; the console's own sheet prints
-    only its end (`graph_context.patch_sheets.signal_path`). Headers come from the code
-    (`registry._PATCH_SHEET_COLUMNS[_SV]`), so saved templates pick it up. Two PDF text checks now
-    ignore line wraps (the narrow column wraps mid-word). Tests: `test_graph_reports.py`.
+  - **7:** the PDF patch sheet column is now "From → to" ("Från → till"). Each row is the **cable into
+    that hop**, Out → In: an input starts at its microphone ("SM58 → AR2412 In 4"), a later hop at the
+    previous hop's Out ("AR2412 Out 2 → AB168 In 9"); an output starts at the bus ("Mix 1 → AR2412
+    Out 3"), then "AR2412 Out 3 → Amp In A".
+    - **The soft patch is a separate step (user, 2026-12-09).** The soft-patched socket is where an
+      input's path ends and counts as the console, even when the stagebox then reaches the desk over
+      dSnake, Dante or another protocol; hops after it in an older chain are not printed. Outputs
+      start at their soft-patched output socket the same way.
+    - Code: `graph_context.patch_sheets` (`input_path`, `output_path`, `up_to_soft_patch`) and
+      `patching.hop_in` / `hop_out`. Headers come from `registry._PATCH_SHEET_COLUMNS[_SV]`, so saved
+      templates pick them up. PDF text checks compare without whitespace (the column wraps mid-word).
+      Tests: `test_graph_reports.py`, `test_patching.py`, `test_reports.py`.
   - **Tests:** unit specs for the video flow (parent out, branches end at the destination), the plan
     row and the crew row (268 passed). `console.spec.ts` now expects "In 17 → Ch 1". E2E: patching,
     console, console dialogs, workspace, share view, shure receivers, all video specs (154) and mic

@@ -397,6 +397,10 @@ async def test_reports_print_the_same_hop_sockets_as_the_chain(auth_headers):
     # signal order on each hop: where it comes in, then where it leaves
     assert row("AR2412")["patch_label"] == "In 5 → Out 2"
     assert row("AB168")["patch_label"] == "In 9"
+    # "From → to" is the cable into each hop: from the mic, then from AR2412's Out 2. The path ends
+    # at the soft-patched socket (AB168 In 9): the soft patch to the strip is a separate step
+    assert row("AR2412")["patch_assignment"] == "Mic Vox → AR2412 In 5"
+    assert row("AB168")["patch_assignment"] == "AR2412 Out 2 → AB168 In 9"
     path = next(r for r in dsp if r["source_label"] == "Vox")["signal_path"]
     assert "AR2412 In 5 → Out 2" in path
     assert "AB168 In 9" in path
@@ -404,6 +408,10 @@ async def test_reports_print_the_same_hop_sockets_as_the_chain(auth_headers):
 
 
 def test_hop_label_keeps_old_labels_and_adds_the_exact_sockets():
+    assert patching.hop_in({"in_socket": 4}) == "In 4"
+    assert patching.hop_in({"patch_label": "In 4 (kick)", "in_socket": 4}) == "In 4 (kick)"
+    assert patching.hop_out({"out_socket": 2}) == "Out 2"
+    assert patching.hop_in(None) == patching.hop_out(None) == ""
     assert patching.hop_label({}) == ""
     assert patching.hop_label({"patch_label": "In 5 (kick)"}) == "In 5 (kick)"
     assert patching.hop_label({"in_socket": 3}) == "In 3"
