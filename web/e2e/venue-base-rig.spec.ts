@@ -36,10 +36,8 @@ test('venue base rig can be edited on the canvas and persists', async ({ page, r
 
   // Seed one device through the "Add gear" dropdown. The rig canvas is a Konva surface (a device
   // can't be picked by clicking its label), so select it from the "All gear" DOM table, then rename
-  // it in the inspector card on the Stage (canvas) tab. Edits commit immediately through the
-  // incremental graph route (no separate "Save" step). The card's name input is matched by its current
-  // value because Quasar q-inputs expose that as the input's value attribute but not as a form-field
-  // accessible name.
+  // it in the inspector on the Stage (canvas) tab. Edits commit through the incremental graph route
+  // (no separate "Save" step).
   await page.getByRole('button', { name: 'Add gear' }).click();
   await page.getByTestId('add-gear-speaker_main').click();
   await page.getByRole('tab', { name: 'All gear' }).click();
@@ -50,9 +48,11 @@ test('venue base rig can be edited on the canvas and persists', async ({ page, r
   // Click a non-name cell (the name cell stops propagation so it keeps edit focus) to select the row.
   await mainRow.locator('td').nth(1).click();
   await page.getByRole('tab', { name: 'Stage' }).click();
-  const nameInput = page.locator('input[value="Main speaker"]');
-  await expect(nameInput).toBeVisible();
+  // the venue rig uses the job's inspector (#267): its name field saves on change (Enter / blur)
+  const nameInput = page.getByTestId('inspector-name');
+  await expect(nameInput).toHaveValue('Main speaker');
   await nameInput.fill('House L/R');
+  await nameInput.press('Enter');
   // Edits commit immediately through the incremental graph route (no separate "Save" step), so the
   // rig is already stored venue-owned. The PATCH is fire-and-forget from the input handler, so poll
   // the API until the rename has actually landed rather than reading it race-prone right after fill().
@@ -510,4 +510,116 @@ test('Update from Stockwire is offered on the base rig and reports the result', 
   await page.getByTestId('venue-stockwire-specs').click();
   await expect(page.getByText(/updated 3 devices from stockwire|uppdaterade 3 enheter från stockwire/i)).toBeVisible();
   expect(posted).toBe(1);
+});
+
+test('the venue base rig has the console tab and soft patches through it (#267)', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venue = await (
+    await request.post(`${API_BASE}/api/v1/venues`, {
+      headers,
+      data: { name: `E2E Venue Console ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+    })
+  ).json();
+  const g = `${API_BASE}/api/v1/venues/${venue.id}/graph`;
+  const list = await (await request.post(`${g}/lists`, { headers, data: { name: 'House' } })).json();
+  await request.post(`${g}/lists/${list.id}/channels/batch`, {
+    headers,
+    data: [
+      { channel_number: 1, source_label: 'Lectern' },
+      { channel_number: 2, source_label: 'Choir' },
+    ],
+  });
+  const box = await request.post(`${g}/devices`, {
+    headers,
+    data: {
+      name: 'AR2412',
+      domain: 'audio',
+      kind: 'analog_stagebox',
+      attributes: { device_type: 'analog_stagebox' },
+      ports: [
+        { id: 'in-xlr3', direction: 'in', connector: 'xlr3', channels: 24 },
+        { id: 'out-xlr3', direction: 'out', connector: 'xlr3', channels: 12 },
+      ],
+    },
+  });
+  expect(box.status()).toBe(201);
+
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByRole('tab', { name: 'Channel lists' }).click();
+  // the same console a job's list has, minus the show-only tabs (Link, mic plan, receivers)
+  await expect(page.getByTestId('console-panel')).toBeVisible();
+  await expect(page.getByTestId('console-tab-sync')).toHaveCount(0);
+  await expect(page.getByTestId('console-tab-micplan')).toHaveCount(0);
+
+  await page.getByTestId('console-tab-patch').click();
+  await page.getByTestId('console-port').filter({ hasText: 'in-xlr3' }).first().click();
+  await page.getByTestId('console-patch-channel').click();
+  await page.getByRole('option', { name: /Ch 2/ }).click();
+  await page.getByTestId('console-socket-5').click();
+  // stored on the venue's channel, through the venue's own console routes
+  await expect
+    .poll(async () => {
+      const lists = await (
+        await request.get(`${API_BASE}/api/v1/venues/${venue.id}/channel-lists`, { headers })
+      ).json();
+      return lists[0].channels.map((c: { dsp_source: { socket: number } | null }) => c.dsp_source?.socket ?? null);
+    })
+    .toEqual([null, 5]);
+});
+
+test('the venue inspector is the job one: it patches a cable into an exact socket (#267)', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venue = await (
+    await request.post(`${API_BASE}/api/v1/venues`, {
+      headers,
+      data: { name: `E2E Venue inspector ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+    })
+  ).json();
+  const g = `${API_BASE}/api/v1/venues/${venue.id}/graph`;
+  const device = async (name: string, kind: string, ports: object[]) =>
+    (
+      await request.post(`${g}/devices`, {
+        headers,
+        data: { name, domain: 'audio', kind, attributes: { device_type: kind }, ports, canvas_x_cm: 100, canvas_y_cm: 100 },
+      })
+    ).json();
+  const box = await device('AR2412', 'analog_stagebox', [
+    { id: 'in-xlr3', direction: 'in', connector: 'xlr3', channels: 24 },
+  ]);
+  await device('Mic Vox', 'mic', [{ id: 'out-xlr3', direction: 'out', connector: 'xlr3', channels: 1 }]);
+
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByRole('tab', { name: 'All gear' }).click();
+  await page
+    .getByTestId('workspace-table')
+    .locator('tr')
+    .filter({ has: page.locator('input[value="AR2412"]') })
+    .locator('td')
+    .nth(1)
+    .click();
+  await page.getByRole('tab', { name: 'Stage' }).click();
+  const section = page.getByTestId('inspector-patch-section');
+  await expect(section).toBeVisible();
+  await section.getByTestId('patch-direction').getByText(/^(Into this device|In i den här enheten)$/).click();
+  await section.getByTestId('patch-other-side').getByTestId('socket-picker-device').click();
+  await page.locator('.q-menu .q-item', { hasText: 'Mic Vox' }).click();
+  await section.getByTestId('patch-this-side').getByTestId('socket-picker-socket-3').click();
+  await section.getByTestId('patch-owner').click();
+  await page.locator('.q-menu .q-item', { hasText: /plain cable|vanlig kabel/ }).click();
+  await section.getByTestId('patch-submit').click();
+
+  // the cable is on the venue's graph, on socket 3 of the box, and listed in the inspector
+  await expect
+    .poll(async () => {
+      const rows = await (
+        await request.get(`${g}/sockets`, { headers, params: { device_id: box.id } })
+      ).json();
+      const row = rows.find((r: { port_id: string; socket: number }) => r.port_id === 'in-xlr3' && r.socket === 3);
+      return row?.occupants?.length || 0;
+    })
+    .toBe(1);
+  await expect(page.getByTestId('inspector-connection').filter({ hasText: 'Mic Vox' })).toBeVisible();
 });

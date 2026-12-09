@@ -1,7 +1,7 @@
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
-import { isCancelled, retryWithMove } from '@/utils/patching';
+import { graphBase, isCancelled, retryWithMove } from '@/utils/patching';
 
 // Patching from any surface (issue #263): the inspector, the chain editor and the soft patch grid
 // all write through here, so a taken socket is asked about the same way everywhere ("AR2412 · XLR
@@ -35,16 +35,17 @@ export function usePatch() {
   const withMove = (run) => retryWithMove(run, confirmMove);
 
   // POST /graph/patch: src (an output socket) -> dst (an input socket), with an optional owner
-  // ({ kind: 'channel' | 'output', id }); without one it is a plain cable.
-  async function patch(jobId, body) {
-    const res = await withMove((move) => api.post(`/jobs/${jobId}/graph/patch`, { ...body, move }));
+  // ({ kind: 'channel' | 'output', id }); without one it is a plain cable. `scope` 'venue' patches a
+  // venue's base rig (the same routes under /venues/:id/graph, issue #267).
+  async function patch(jobId, body, { scope = 'job' } = {}) {
+    const res = await withMove((move) => api.post(`${graphBase(jobId, scope)}/patch`, { ...body, move }));
     return isCancelled(res) ? res : res.data;
   }
 
   // Free one socket: whatever holds it lets go, or (with `ref.owner_id`, the chain a connection
   // belongs to) only that owner, so one strip of a split input is removed without the others.
-  async function unpatch(jobId, ref) {
-    const { data } = await api.delete(`/jobs/${jobId}/graph/patch`, {
+  async function unpatch(jobId, ref, { scope = 'job' } = {}) {
+    const { data } = await api.delete(`${graphBase(jobId, scope)}/patch`, {
       params: {
         device_id: ref.device_id,
         port_id: ref.port_id,
@@ -55,9 +56,10 @@ export function usePatch() {
     return data;
   }
 
-  // Every socket of the job's gear (or of one device) and who uses it: the picker's rows.
-  async function loadSockets(jobId, deviceId = null) {
-    const { data } = await api.get(`/jobs/${jobId}/graph/sockets`, {
+  // Every socket of the job's (or venue rig's) gear, or of one device, and who uses it: the
+  // picker's rows.
+  async function loadSockets(jobId, deviceId = null, { scope = 'job' } = {}) {
+    const { data } = await api.get(`${graphBase(jobId, scope)}/sockets`, {
       params: deviceId ? { device_id: deviceId } : {},
     });
     return data;

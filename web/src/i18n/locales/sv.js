@@ -2380,7 +2380,6 @@ export default {
       video: "Video",
       rigging: "Rigging",
       power: "Ström",
-      name: "Namn",
       deviceType: "Typ",
       noStockwire: "Lokalen har ingen Stockwire-koppling; utrustning kan inte beställas härifrån.",
     },
@@ -2419,6 +2418,9 @@ export default {
     propagateNewer: "Jobb skapade sedan senaste uppdatering",
     propagateConfirm:
       "Skicka lokalens storlek, scenposition och grundscensättning till de valda jobben?",
+    propagateConflicts:
+      "De här jobben hade redan patchat ett uttag som lokalen använder, så de behöll sin egen patch och lokalens lades till utan det uttaget:",
+    propagateConflict: "{job}: {device} {socket}, lokalens {venue}, behålls för {owner}",
     propagated: "Uppdaterade {count} jobb",
     lastPropagated: "Senast kopierad till jobb: {date}",
     neverPropagated: "Ännu inte kopierad till några jobb",

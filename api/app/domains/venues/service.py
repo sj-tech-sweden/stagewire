@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.audio.models import ProductionJob
 from app.domains.graph.models import GraphDevice
-from app.domains.venues.base_rig import clone_base_rig_to_job
+from app.domains.venues.base_rig import after_clone, clone_base_rig_to_job
 from app.domains.venues.models import Venue
 
 SNAPSHOT_FIELDS = (
@@ -93,7 +93,8 @@ async def assign_venue(db: AsyncSession, job: ProductionJob, venue: Venue | None
         # A job that already has a graph was either assigned before or edited by hand, so we leave
         # it untouched. Otherwise the venue's Standard Base Rig seeds the job's graph.
         if not await _job_has_graph(db, job.id):
-            await clone_base_rig_to_job(db, venue.id, job.id)
+            copied = await clone_base_rig_to_job(db, venue.id, job.id)
+            await after_clone(db, job.id, copied)
     await db.commit()
     await db.refresh(job)
     return job
@@ -106,7 +107,9 @@ async def _job_has_graph(db: AsyncSession, job_id: UUID) -> bool:
     return existing is not None
 
 
-async def propagate_venue(db: AsyncSession, venue: Venue, scope: str) -> list[ProductionJob]:
+async def propagate_venue(
+    db: AsyncSession, venue: Venue, scope: str
+) -> tuple[list[ProductionJob], list[dict]]:
     """Copy the venue's current dimensions into the jobs that use it.
 
     scope="all" updates every job assigned to the venue. scope="newer" only updates
@@ -119,13 +122,19 @@ async def propagate_venue(db: AsyncSession, venue: Venue, scope: str) -> list[Pr
         query = query.where(ProductionJob.created_at > cutoff)
     result = await db.execute(query)
     jobs = list(result.scalars().all())
+    conflicts: list[dict] = []
     for job in jobs:
         _apply_venue_snapshot(job, venue)
         # Push the Standard Base Rig additively: an empty job gets the full rig, while a job that
         # already has gear keeps its layout and only gains new venue items (never overwritten).
-        await clone_base_rig_to_job(db, venue.id, job.id)
+        copied = await clone_base_rig_to_job(db, venue.id, job.id)
+        await after_clone(db, job.id, copied)
+        # the job kept its own patch on these sockets; the caller reports them (#267)
+        conflicts += [
+            {**c, "job_id": str(job.id), "job_title": job.title} for c in copied.conflicts
+        ]
     venue.propagated_at = datetime.now()
     await db.commit()
     for job in jobs:
         await db.refresh(job)
-    return jobs
+    return jobs, conflicts

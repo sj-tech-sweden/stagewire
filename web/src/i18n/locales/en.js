@@ -2392,6 +2392,9 @@ export default {
     propagateNewer: "Jobs created since last update",
     propagateConfirm:
       "Push this venue's size, stage position and Standard Base Rig into the selected jobs?",
+    propagateConflicts:
+      "These jobs had already patched a socket the venue uses, so they kept their own patch and the venue's was added without that socket:",
+    propagateConflict: "{job}: {device} {socket}, the venue's {venue}, kept for {owner}",
     propagated: "Updated {count} job(s)",
     lastPropagated: "Last pushed to jobs: {date}",
     neverPropagated: "Not yet pushed to any jobs",
@@ -2419,7 +2422,6 @@ export default {
       video: "Video",
       rigging: "Rigging",
       power: "Power",
-      name: "Name",
       deviceType: "Type",
       noStockwire: "The venue has no Stockwire link; gear cannot be requested from here.",
     },

@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -31,13 +32,15 @@ from app.domains.audio.models import (
     StockwireRequirementLink,
 )
 from app.domains.audio.speaker_specs import resolve_speaker_specs
-from app.domains.audio.ws import publish_job_event
 from app.domains.auth.deps import get_current_user
-from app.domains.graph import audio_native, patching, plot_native
+
+# ``publish_job_event`` sends to the room of a job id, or of a venue scope (#267)
+from app.domains.graph import audio_native, patching, plot_native, scope
 from app.domains.graph import readers as graph_readers
 from app.domains.graph.backfill import backfill_job
 from app.domains.graph.mirror import MirrorToGraphRoute
 from app.domains.graph.models import GraphDevice
+from app.domains.graph.scope import publish as publish_job_event
 from app.domains.graph.video_readers import (
     device_has_video_input_points,
     load_video_lists,
@@ -139,8 +142,7 @@ async def create_channel_list(
 async def list_channel_lists(
     job_id: UUID, db: AsyncSession = Depends(get_db)
 ) -> list[schemas.ChannelListRead]:
-    if await service.get_job(db, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    await scope.require(db, job_id)
     lists = await service.list_channel_lists(db, job_id)
     return [schemas.ChannelListRead.model_validate(lst) for lst in lists]
 
@@ -155,10 +157,9 @@ async def update_channel_list(
     payload: schemas.ChannelListUpdate,
     db: AsyncSession = Depends(get_db),
 ) -> schemas.ChannelListRead:
-    if await service.get_job(db, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
-    channel_list = await service.get_channel_list(db, list_id)
-    if channel_list is None or channel_list.job_id != job_id:
+    await scope.require(db, job_id)
+    channel_list = await service.get_channel_list(db, list_id, job_id)
+    if channel_list is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
     data = payload.model_dump(exclude_unset=True)
     channel_list = await service.update_channel_list(db, channel_list, data)
@@ -252,10 +253,9 @@ async def create_channel(
     payload: schemas.AudioChannelPatchCreate,
     db: AsyncSession = Depends(get_db),
 ) -> schemas.AudioChannelPatchRead:
-    if await service.get_job(db, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
-    channel_list = await service.get_channel_list(db, list_id)
-    if channel_list is None or channel_list.job_id != job_id:
+    await scope.require(db, job_id)
+    channel_list = await service.get_channel_list(db, list_id, job_id)
+    if channel_list is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
     channel = await service.create_channel(db, list_id, payload.model_dump(exclude_unset=True))
     read = schemas.AudioChannelPatchRead.model_validate(channel)
@@ -294,9 +294,8 @@ async def update_channel(
     payload: schemas.AudioChannelPatchUpdate,
     db: AsyncSession = Depends(get_db),
 ) -> schemas.AudioChannelPatchRead:
-    if await service.get_job(db, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
-    channel = await service.get_channel(db, channel_id)
+    await scope.require(db, job_id)
+    channel = await service.get_channel(db, channel_id, job_id)
     if channel is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel not found")
     data = payload.model_dump(exclude={"expected_revision"}, exclude_unset=True)
@@ -313,13 +312,13 @@ async def update_channel(
     await db.commit()
     if mirrored is not None:
         # the secondary changed too: other open workspaces must see it
-        await _publish_by_channel_id(db, audio_native.public_id(mirrored))
+        await _publish_by_channel_id(db, audio_native.public_id(mirrored), job_id)
     channel = await service.get_channel(db, channel.id)
     read = schemas.AudioChannelPatchRead.model_validate(channel)
     await audio_native.publish_nodes(
-        db, channel.job_id, [await _node_id(db, audio_native.CHANNEL, channel.id)]
+        db, job_id, [await _node_id(db, audio_native.CHANNEL, channel.id)]
     )
-    await publish_job_event(channel.job_id, "channel.upsert", read)
+    await publish_job_event(job_id, "channel.upsert", read)
     return read
 
 
@@ -359,12 +358,15 @@ async def _node_id(db: AsyncSession, kind: str, ident: UUID) -> UUID:
     return await audio_native.node_id_of(db, kind, ident)
 
 
-async def _publish_channel(db: AsyncSession, channel) -> None:
+async def _publish_channel(db: AsyncSession, channel, ctx: Any = None) -> None:
+    """Announce a channel. ``ctx`` is the room (a job id or a venue scope); by default the
+    channel's own job (a venue channel has none, so a venue route passes its scope)."""
+    ctx = ctx or channel.job_id
     read = schemas.AudioChannelPatchRead.model_validate(channel)
     await audio_native.publish_nodes(
-        db, channel.job_id, [await _node_id(db, audio_native.CHANNEL, channel.id)]
+        db, ctx, [await _node_id(db, audio_native.CHANNEL, channel.id)]
     )
-    await publish_job_event(channel.job_id, "channel.upsert", read)
+    await publish_job_event(ctx, "channel.upsert", read)
 
 
 async def _linked_device_type(db: AsyncSession, job_id: UUID, device_id: UUID) -> str:
@@ -466,10 +468,10 @@ async def delete_patch_point(
     await _publish_channel(db, channel)
 
 
-async def _publish_by_channel_id(db: AsyncSession, channel_id: UUID) -> None:
+async def _publish_by_channel_id(db: AsyncSession, channel_id: UUID, ctx: Any = None) -> None:
     channel = await service.get_channel(db, channel_id)
     if channel:
-        await _publish_channel(db, channel)
+        await _publish_channel(db, channel, ctx)
 
 
 async def _publish_list(db: AsyncSession, job_id: UUID, list_id: UUID) -> None:
@@ -501,10 +503,9 @@ async def create_output(
     ),
     db: AsyncSession = Depends(get_db),
 ) -> schemas.ChannelListOutputRead:
-    if await service.get_job(db, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
-    channel_list = await service.get_channel_list(db, list_id)
-    if channel_list is None or channel_list.job_id != job_id:
+    await scope.require(db, job_id)
+    channel_list = await service.get_channel_list(db, list_id, job_id)
+    if channel_list is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
     await console_service.guard_bus_budget(
         db, job_id, list_id, new=payload.model_dump(exclude_unset=True), force=force
@@ -530,10 +531,9 @@ async def create_outputs_batch(
 ) -> list[schemas.ChannelListOutputRead]:
     # Bulk-add posts an array of buses (name/mode/role each) in one request, so a batch like
     # "8 × stereo Aux" is created atomically and budget-checked as a single write.
-    if await service.get_job(db, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
-    channel_list = await service.get_channel_list(db, list_id)
-    if channel_list is None or channel_list.job_id != job_id:
+    await scope.require(db, job_id)
+    channel_list = await service.get_channel_list(db, list_id, job_id)
+    if channel_list is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
     items = [item.model_dump(exclude_unset=True) for item in payload]
     await console_service.guard_bus_budget(db, job_id, list_id, new_many=items, force=force)
@@ -554,9 +554,8 @@ async def update_output(
     force: bool = Query(False, description="Save even if the bus pool is overflowed"),
     db: AsyncSession = Depends(get_db),
 ) -> schemas.ChannelListOutputRead:
-    if await service.get_job(db, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
-    output = await service.get_output(db, output_id)
+    await scope.require(db, job_id)
+    output = await service.get_output(db, output_id, job_id)
     if output is None or output.channel_list_id != list_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Output not found")
     data = payload.model_dump(exclude={"expected_revision"}, exclude_unset=True)
@@ -583,9 +582,8 @@ async def delete_output(
     expected_revision: int = Query(ge=1),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    if await service.get_job(db, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
-    output = await service.get_output(db, output_id)
+    await scope.require(db, job_id)
+    output = await service.get_output(db, output_id, job_id)
     if output is None or output.channel_list_id != list_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Output not found")
     removed: list = []

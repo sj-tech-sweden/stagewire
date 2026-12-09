@@ -6,7 +6,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.graph.ids import power_id_of, public_id
-from app.domains.graph.models import ConnectionEdge, GraphDevice
+from app.domains.graph.models import ConnectionEdge, GraphDevice, scope_filter
 
 FAN_OUT = 64
 
@@ -31,6 +31,16 @@ MIRRORED_EDGE_TABLES = {
     "channel_list_outputs",
     "stage_plot_elements.link",
     "device.power",
+}
+# The derived edges of the audio patch (``audio_native.sync_edges``): the only ones a venue's
+# sync draws and prunes (``backfill_venue``). A venue's power and plot edges are kept by their own
+# code (venue power outlets, ``rebuild_feeds``), so its sync must not touch them.
+AUDIO_EDGE_TABLES = {
+    "channel_sources",
+    "channel_receiver_in",
+    "channel_patch_points",
+    "output_patch_points",
+    "channel_list_outputs",
 }
 
 
@@ -69,9 +79,23 @@ def _point_attrs(point, chain_root: GraphDevice, *, bus_connector: bool = False)
 
 
 class Backfill:
-    def __init__(self, db: AsyncSession, job_id: uuid.UUID) -> None:
+    """One sync of a scope's derived edges: a job (``job_id``) or a venue rig (``venue_id``).
+
+    ``tables`` limits which derived edges the run owns (loads, keeps and prunes); ``None`` is all
+    of them (a job). A venue passes ``AUDIO_EDGE_TABLES``.
+    """
+
+    def __init__(
+        self,
+        db: AsyncSession,
+        job_id: uuid.UUID | None,
+        venue_id: uuid.UUID | None = None,
+        tables: set[str] | None = None,
+    ) -> None:
         self.db = db
         self.job_id = job_id
+        self.venue_id = venue_id
+        self.tables = tables
         self.devices: dict[str, GraphDevice] = {}
         self.edge_refs: set[str] = set()
         self.edge_rows: dict[str, ConnectionEdge] = {}
@@ -90,7 +114,9 @@ class Backfill:
 
     async def load_existing(self) -> None:
         for device in (
-            await self.db.scalars(select(GraphDevice).where(GraphDevice.job_id == self.job_id))
+            await self.db.scalars(
+                select(GraphDevice).where(scope_filter(GraphDevice, self.job_id, self.venue_id))
+            )
         ).all():
             if device.legacy_ref:
                 self.devices[device.legacy_ref] = device  # a device's ref is its identity
@@ -107,11 +133,13 @@ class Backfill:
                 self.video_inputs[public_id(device)] = device
         for edge in (
             await self.db.scalars(
-                select(ConnectionEdge).where(ConnectionEdge.job_id == self.job_id)
+                select(ConnectionEdge).where(
+                    scope_filter(ConnectionEdge, self.job_id, self.venue_id)
+                )
             )
         ).all():
             ref = (edge.attributes or {}).get("legacy_ref")
-            if ref:
+            if ref and (self.tables is None or _table(ref) in self.tables):
                 self.edge_refs.add(ref)
                 self.edge_rows[ref] = edge
                 self.loaded_edges.add(ref)
@@ -200,6 +228,7 @@ class Backfill:
             ConnectionEdge(
                 id=uuid.uuid4(),
                 job_id=self.job_id,
+                venue_id=self.venue_id,
                 signal=signal,
                 src_device_id=src.id,
                 src_port=sport,
@@ -251,7 +280,7 @@ class Backfill:
         tx_rows = (
             await self.db.scalars(
                 select(GraphDevice).where(
-                    GraphDevice.job_id == self.job_id,
+                    scope_filter(GraphDevice, self.job_id, self.venue_id),
                     GraphDevice.kind == "wireless_transmitter",
                 )
             )
@@ -394,7 +423,57 @@ async def _backfill_job_locked(db: AsyncSession, job_id: uuid.UUID) -> BackfillR
     return result
 
 
-async def publish_changes(db: AsyncSession, job_id: uuid.UUID, result: BackfillResult) -> None:
+async def backfill_venue(db: AsyncSession, venue_id: uuid.UUID) -> BackfillResult:
+    """Draw a venue rig's audio patch edges from its channels' and buses' points (#267).
+
+    The venue counterpart of ``backfill_job`` for the patch only: chain hops become cables, the
+    soft patch and bus endpoints are reconciled with the hops, as in a job. Power and plot edges
+    are left to the venue's own code (see ``AUDIO_EDGE_TABLES``).
+
+    Syncs of one venue queue like a job's (``backfill_job``): every console write, chain save,
+    patch and move runs one, and two overlapping syncs would both insert the same cable. The
+    in-process lock shares the job table (venue and job ids are distinct UUIDs); the advisory lock
+    covers other workers.
+    """
+    lock = job_lock(venue_id)
+    if getattr(lock, "owner", None) is asyncio.current_task():
+        return await _backfill_venue_locked(db, venue_id)
+    async with lock:
+        if db.bind is not None and db.bind.dialect.name == "postgresql":
+            key = venue_id.int & 0x7FFFFFFFFFFFFFFF
+            await db.execute(text("select pg_advisory_xact_lock(:key)"), {"key": key})
+        return await _backfill_venue_locked(db, venue_id)
+
+
+async def _backfill_venue_locked(db: AsyncSession, venue_id: uuid.UUID) -> BackfillResult:
+    builder = Backfill(db, None, venue_id, AUDIO_EDGE_TABLES)
+    await builder.load_existing()
+    with db.no_autoflush:
+        await builder.audio_lists()
+    with db.no_autoflush:
+        await builder.write_edges()
+        await builder.prune()
+    await db.flush()
+    result = builder.result
+    for row in [*builder.devices.values(), *builder.edge_rows.values()]:
+        is_new = row.id not in builder.loaded_revisions
+        if is_new or row.revision != builder.loaded_revisions[row.id]:
+            target = (
+                result.changed_devices if isinstance(row, GraphDevice) else result.changed_edges
+            )
+            target.append(row.id)
+    await db.commit()
+    await publish_changes(db, None, result, venue_id=venue_id)
+    return result
+
+
+async def publish_changes(
+    db: AsyncSession,
+    job_id: uuid.UUID | None,
+    result: BackfillResult,
+    *,
+    venue_id: uuid.UUID | None = None,
+) -> None:
     """Tell open workspaces what a sync changed (nothing is sent when nothing changed)."""
     if not (
         result.changed_devices
@@ -403,20 +482,27 @@ async def publish_changes(db: AsyncSession, job_id: uuid.UUID, result: BackfillR
         or result.removed_devices
     ):
         return
-    from app.domains.audio.ws import publish_job_event
+    from app.domains.audio.ws import publish_job_event, publish_venue_event
     from app.domains.graph import schemas
+
+    async def send(kind: str, payload: dict) -> None:
+        # the room of the scope that was synced: a venue rig's, else the job's
+        if venue_id is not None:
+            await publish_venue_event(venue_id, kind, payload)
+        else:
+            await publish_job_event(job_id, kind, payload)
 
     for device_id in dict.fromkeys(result.changed_devices):
         device = await db.get(GraphDevice, device_id)
         if device is not None:
             payload = schemas.GraphDeviceRead.model_validate(device).model_dump(mode="json")
-            await publish_job_event(job_id, "graph.device.upsert", payload)
+            await send("graph.device.upsert", payload)
     for edge_id in dict.fromkeys(result.changed_edges):
         edge = await db.get(ConnectionEdge, edge_id)
         if edge is not None:
             payload = schemas.ConnectionEdgeRead.model_validate(edge).model_dump(mode="json")
-            await publish_job_event(job_id, "graph.edge.upsert", payload)
+            await send("graph.edge.upsert", payload)
     for edge_id in result.removed_edges:
-        await publish_job_event(job_id, "graph.edge.delete", {"id": str(edge_id)})
+        await send("graph.edge.delete", {"id": str(edge_id)})
     for device_id in dict.fromkeys(result.removed_devices):
-        await publish_job_event(job_id, "graph.device.delete", {"id": str(device_id)})
+        await send("graph.device.delete", {"id": str(device_id)})

@@ -184,10 +184,11 @@ test('a venue base rig places a preset and exposes the same overrides', async ({
     .nth(1)
     .click();
   await page.getByRole('tab', { name: 'Stage' }).click();
-  await expect(page.getByTestId('device-preset')).toBeVisible();
-  await expect(page.getByTestId('device-color-picker')).toBeVisible();
-  await page.getByTestId('device-scale').fill('2');
-  await page.getByTestId('device-scale').press('Enter');
+  // the venue uses the job's inspector (#267): the same preset block and test ids
+  await expect(page.getByTestId('element-preset')).toBeVisible();
+  await expect(page.getByTestId('element-color-picker')).toBeVisible();
+  await page.getByTestId('element-scale').fill('2');
+  await page.getByTestId('element-scale').press('Enter');
   await expect
     .poll(async () => (await rig()).find((d) => d.attributes?.preset_id === 'drum_kit')?.attributes?.width_cm)
     .toBe(240);

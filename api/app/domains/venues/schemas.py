@@ -113,8 +113,23 @@ class VenuePropagate(BaseModel):
     scope: Literal["all", "newer"]
 
 
+class VenueSocketConflict(BaseModel):
+    """A socket the venue rig wanted that a job had already patched to something else (#267).
+
+    The job keeps its patch; the venue's hop was copied without that socket.
+    """
+
+    job_id: str
+    job_title: str = ""
+    device: str = ""
+    socket: str = ""
+    venue: str = ""  # who wanted it in the venue rig ("Ch 1 Lectern")
+    job: str = ""  # who holds it in the job
+
+
 class VenuePropagateResult(BaseModel):
     updated: int
+    conflicts: list[VenueSocketConflict] = []
 
 
 class VenuePowerGroupBase(BaseModel):

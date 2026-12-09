@@ -138,7 +138,7 @@ async def test_propagate_all_and_newer(auth_headers):
             f"{BASE}/venues/{venue_id}/propagate", json={"scope": "all"}, headers=auth_headers
         )
         assert first.status_code == 200, first.text
-        assert first.json() == {"updated": 1}
+        assert first.json() == {"updated": 1, "conflicts": []}
 
         venue_after_propagate = (
             await client.get(f"{BASE}/venues/{venue_id}", headers=auth_headers)
@@ -165,7 +165,7 @@ async def test_propagate_all_and_newer(auth_headers):
             f"{BASE}/venues/{venue_id}/propagate", json={"scope": "newer"}, headers=auth_headers
         )
         assert newer.status_code == 200, newer.text
-        assert newer.json() == {"updated": 1}
+        assert newer.json() == {"updated": 1, "conflicts": []}
 
         old_after = (await client.get(f"{BASE}/jobs/{old_job['id']}", headers=auth_headers)).json()
         new_after = (await client.get(f"{BASE}/jobs/{new_job['id']}", headers=auth_headers)).json()
@@ -177,7 +177,7 @@ async def test_propagate_all_and_newer(auth_headers):
         everyone = await client.post(
             f"{BASE}/venues/{venue_id}/propagate", json={"scope": "all"}, headers=auth_headers
         )
-        assert everyone.json() == {"updated": 2}
+        assert everyone.json() == {"updated": 2, "conflicts": []}
         old_final = (await client.get(f"{BASE}/jobs/{old_job['id']}", headers=auth_headers)).json()
         assert old_final["venue_width_cm"] == 1200
 

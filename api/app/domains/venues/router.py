@@ -91,12 +91,12 @@ async def propagate_venue(
     db: AsyncSession = Depends(get_db),
 ) -> schemas.VenuePropagateResult:
     venue = await _get_venue_or_404(db, venue_id)
-    jobs = await service.propagate_venue(db, venue, payload.scope)
+    jobs, conflicts = await service.propagate_venue(db, venue, payload.scope)
     for job in jobs:
         await publish_job_event(
             job.id, "job.update", audio_schemas.ProductionJobRead.model_validate(job)
         )
-    return schemas.VenuePropagateResult(updated=len(jobs))
+    return schemas.VenuePropagateResult(updated=len(jobs), conflicts=conflicts)
 
 
 @router.put("/jobs/{job_id}/venue", response_model=audio_schemas.ProductionJobRead)

@@ -20,9 +20,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.audio import console
-from app.domains.graph import audio_native, devices_native, patching
+from app.domains.graph import audio_native, devices_native, patching, scope
 from app.domains.graph.ids import public_id
 from app.domains.graph.models import ConnectionEdge, GraphDevice
+from app.domains.graph.scope import Ctx
 
 CONFLICT = status.HTTP_409_CONFLICT
 LINK_KEYS = ("is_stereo_linked", "stereo_link_role", "stereo_partner_id")
@@ -48,7 +49,7 @@ def buses_of(outputs: list[Any]) -> list[dict]:
     ]
 
 
-async def _list_row(db: AsyncSession, list_id: uuid.UUID, job_id: uuid.UUID):
+async def _list_row(db: AsyncSession, list_id: uuid.UUID, job_id: Ctx):
     row = await audio_native.get_list(db, list_id, job_id)
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
@@ -57,7 +58,7 @@ async def _list_row(db: AsyncSession, list_id: uuid.UUID, job_id: uuid.UUID):
 
 async def guard_bus_budget(
     db: AsyncSession,
-    job_id: uuid.UUID,
+    job_id: Ctx,
     list_id: uuid.UUID,
     *,
     new: dict | None = None,
@@ -129,9 +130,7 @@ async def guard_bus_budget(
     )
 
 
-async def channel_node_of(
-    db: AsyncSession, job_id: uuid.UUID, channel_id: uuid.UUID
-) -> GraphDevice:
+async def channel_node_of(db: AsyncSession, job_id: Ctx, channel_id: uuid.UUID) -> GraphDevice:
     node = await audio_native.find_node(db, audio_native.CHANNEL, channel_id, job_id)
     if node is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel not found")
@@ -201,7 +200,7 @@ async def release_partner(db: AsyncSession, channel_id: uuid.UUID) -> GraphDevic
 
 
 async def mirror_to_secondary(
-    db: AsyncSession, job_id: uuid.UUID, channel_id: uuid.UUID
+    db: AsyncSession, job_id: Ctx, channel_id: uuid.UUID
 ) -> GraphDevice | None:
     """After a primary edit, copy the shared DSP parameters onto its secondary strip."""
     node = await audio_native.find_node(db, audio_native.CHANNEL, channel_id, job_id)
@@ -222,7 +221,7 @@ async def mirror_to_secondary(
 
 async def link_pair(
     db: AsyncSession,
-    job_id: uuid.UUID,
+    job_id: Ctx,
     list_id: uuid.UUID,
     primary_id: uuid.UUID,
     secondary_id: uuid.UUID | None,
@@ -288,9 +287,7 @@ async def link_pair(
     return primary, secondary
 
 
-async def unlink_pair(
-    db: AsyncSession, job_id: uuid.UUID, channel_id: uuid.UUID
-) -> list[GraphDevice]:
+async def unlink_pair(db: AsyncSession, job_id: Ctx, channel_id: uuid.UUID) -> list[GraphDevice]:
     """Split a pair (call with either strip). Both strips become independent mono channels."""
     node = await channel_node_of(db, job_id, channel_id)
     if not is_linked(node):
@@ -313,7 +310,7 @@ async def unlink_pair(
 # --- soft patch -------------------------------------------------------------------------------
 
 
-async def job_hardware(db: AsyncSession, job_id: uuid.UUID) -> list[GraphDevice]:
+async def job_hardware(db: AsyncSession, job_id: Ctx) -> list[GraphDevice]:
     """The job's real gear (any physical device node) that can own audio sockets.
 
     A device is "real gear" by its kind, not by whether it carries a ``device:`` legacy ref: gear
@@ -322,22 +319,22 @@ async def job_hardware(db: AsyncSession, job_id: uuid.UUID) -> list[GraphDevice]
     from the soft-patch target list. Logical nodes (channels, outputs, lists) and plot elements are
     excluded by kind; ``audio_sockets`` also skips them as a belt-and-braces guard.
     """
-    rows = await db.scalars(select(GraphDevice).where(GraphDevice.job_id == job_id))
+    rows = await db.scalars(select(GraphDevice).where(scope.where(GraphDevice, job_id)))
     return [n for n in rows.all() if n.kind not in devices_native.NON_GEAR_KINDS]
 
 
-async def job_channel_nodes(db: AsyncSession, job_id: uuid.UUID) -> list[GraphDevice]:
+async def job_channel_nodes(db: AsyncSession, job_id: Ctx) -> list[GraphDevice]:
     rows = await db.scalars(
         select(GraphDevice).where(
-            GraphDevice.job_id == job_id, GraphDevice.kind == audio_native.CHANNEL
+            scope.where(GraphDevice, job_id), GraphDevice.kind == audio_native.CHANNEL
         )
     )
     return list(rows.all())
 
 
-async def job_edges(db: AsyncSession, job_id: uuid.UUID) -> list[ConnectionEdge]:
+async def job_edges(db: AsyncSession, job_id: Ctx) -> list[ConnectionEdge]:
     """Every connection on the job, used to scope the soft patch to the input domain."""
-    rows = await db.scalars(select(ConnectionEdge).where(ConnectionEdge.job_id == job_id))
+    rows = await db.scalars(select(ConnectionEdge).where(scope.where(ConnectionEdge, job_id)))
     return list(rows.all())
 
 
@@ -349,7 +346,7 @@ def occupied(socket: dict, node: GraphDevice | None = None) -> list[str]:
 
 async def assign_socket(
     db: AsyncSession,
-    job_id: uuid.UUID,
+    job_id: Ctx,
     channel_id: uuid.UUID,
     field: str,
     ref: dict | None,
@@ -415,7 +412,7 @@ async def assign_socket(
 
 
 async def claim_outputs(
-    db: AsyncSession, job_id: uuid.UUID, node: GraphDevice, refs: list[dict], move: bool
+    db: AsyncSession, job_id: Ctx, node: GraphDevice, refs: list[dict], move: bool
 ) -> set[str]:
     """Make sure no *other* direct out or bus endpoint drives these output sockets.
 
@@ -493,7 +490,7 @@ async def sync_to_chain(
                 p.pop("in_port", None)
                 p.pop("in_socket", None)
     if new_ref:
-        hardware = await job_hardware(db, node.job_id)
+        hardware = await job_hardware(db, scope.of_node(node))
         device = next((d for d in hardware if str(d.id) == str(new_ref["device_id"])), None)
         port = next(
             (p for p in (device.ports if device else []) if p.get("id") == new_ref["port_id"]), {}
@@ -533,7 +530,7 @@ async def sync_to_chain(
 
 async def assign_many(
     db: AsyncSession,
-    job_id: uuid.UUID,
+    job_id: Ctx,
     assignments: list[tuple[uuid.UUID, dict | None]],
     field: str = "dsp_source",
     list_ctx: tuple[uuid.UUID, Any] | None = None,
@@ -584,7 +581,7 @@ async def assign_many(
 
 
 async def console_device(
-    db: AsyncSession, job_id: uuid.UUID, list_id: uuid.UUID, row: Any
+    db: AsyncSession, job_id: Ctx, list_id: uuid.UUID, row: Any
 ) -> GraphDevice:
     """The list's console as a real device (the mixer minted for it), created when missing.
 
@@ -593,15 +590,16 @@ async def console_device(
     """
     rows = await db.scalars(
         select(GraphDevice).where(
-            GraphDevice.job_id == job_id, GraphDevice.legacy_ref.like("device:%")
+            scope.where(GraphDevice, job_id), GraphDevice.legacy_ref.like("device:%")
         )
     )
     for node in rows:
         if _attrs(node).get("sound_list_id") == str(list_id):
             return node
+    job, venue = scope.split(job_id)
     created = await devices_native.create_device(
         db,
-        job_id,
+        job,
         {
             "name": row.mixer_product_name or f"{row.name} console",
             "device_type": "mixer",
@@ -609,9 +607,10 @@ async def console_device(
             "stockwire_product_id": row.mixer_product_id,
             "stockwire_product_name": row.mixer_product_name,
         },
+        venue,
     )
     node = await db.get(GraphDevice, created.id) or await devices_native.node_of(
-        db, created.id, job_id
+        db, created.id, job, venue
     )
     return node
 
@@ -657,7 +656,7 @@ async def apply_expansion(db: AsyncSession, node: GraphDevice, installed: list[d
     await db.flush()
 
 
-async def output_node_of(db: AsyncSession, job_id: uuid.UUID, output_id: uuid.UUID) -> GraphDevice:
+async def output_node_of(db: AsyncSession, job_id: Ctx, output_id: uuid.UUID) -> GraphDevice:
     node = await audio_native.find_node(db, audio_native.OUTPUT, output_id, job_id)
     if node is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Bus not found")
@@ -665,7 +664,7 @@ async def output_node_of(db: AsyncSession, job_id: uuid.UUID, output_id: uuid.UU
 
 
 async def shared_with(
-    db: AsyncSession, job_id: uuid.UUID, node: GraphDevice, ref: dict | None
+    db: AsyncSession, job_id: Ctx, node: GraphDevice, ref: dict | None
 ) -> list[dict]:
     """Other strips that take their input from the same socket (a split source), for a warning."""
     key = console.socket_key(ref)
@@ -690,7 +689,7 @@ def _bus_mode(node: GraphDevice) -> str:
 
 async def assign_output_endpoints(
     db: AsyncSession,
-    job_id: uuid.UUID,
+    job_id: Ctx,
     output_id: uuid.UUID,
     list_id: uuid.UUID,
     row: Any,
@@ -792,7 +791,7 @@ async def assign_output_endpoints(
 
 async def remove_output_endpoint(
     db: AsyncSession,
-    job_id: uuid.UUID,
+    job_id: Ctx,
     output_id: uuid.UUID,
     list_id: uuid.UUID,
     row: Any,
@@ -836,8 +835,8 @@ async def sync_output_to_chain(
     points = [dict(p) for p in (_attrs(node).get("points") or []) if not p.get("soft_patch")]
     endpoints = _attrs(node).get("out_endpoints") or []
     if endpoints:
-        hardware = {str(d.id): d for d in await job_hardware(db, node.job_id)}
-        console_node = await console_device(db, node.job_id, list_id, row)
+        hardware = {str(d.id): d for d in await job_hardware(db, scope.of_node(node))}
+        console_node = await console_device(db, scope.of_node(node), list_id, row)
         root = next(
             (p for p in points if str(p.get("device_id")) == str(console_node.id)), None
         ) or (points[0] if points else None)
