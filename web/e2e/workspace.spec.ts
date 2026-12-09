@@ -1286,6 +1286,29 @@ test('the map fits the page width and the page scrolls; zoomed in, the hand tool
   await drag();
   await page.keyboard.up('Space');
   await expect.poll(async () => (await canvas.getAttribute('data-pan'))!.split(',').map(Number)).toEqual([-200, -120]);
+
+  // Regression: a text field left focused used to swallow Space (typing guard), so the hand never
+  // engaged. Pressing the canvas now drops that focus, and Space pans again.
+  await page.evaluate(() => {
+    const input = document.createElement('input');
+    input.id = 'stray-field';
+    // fixed, so focusing it does not scroll the page under the mouse coordinates used below
+    input.style.position = 'fixed';
+    input.style.top = '0';
+    document.body.appendChild(input);
+    input.focus();
+  });
+  await page.mouse.click(zoomed.x + 8, zoomed.y + 8);
+  expect(await page.evaluate(() => document.activeElement?.id)).not.toBe('stray-field');
+  // the pan is clamped at the map edge by now, so drag back the other way
+  await page.keyboard.down('Space');
+  await page.waitForTimeout(150);
+  await page.mouse.move(zoomed.x + 500, zoomed.y + 240);
+  await page.mouse.down();
+  await page.mouse.move(zoomed.x + 600, zoomed.y + 300, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Space');
+  await expect.poll(async () => (await canvas.getAttribute('data-pan'))!.split(',').map(Number)).toEqual([-100, -60]);
 });
 
 test('the sound editor adds channels and outputs in bulk, sets a stand per channel and syncs gear to Stockwire', async ({

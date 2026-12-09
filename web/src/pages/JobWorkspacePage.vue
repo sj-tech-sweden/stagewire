@@ -1432,10 +1432,23 @@ function onKey(event) {
     }
     return;
   }
-  if (event.code !== 'Space' || typing(event) || graph.mode !== 'canvas') return;
+  if (event.code !== 'Space') return;
+  // Releasing Space must always clear the hand, even if focus moved into a field or the mode
+  // changed while it was held; otherwise the pan sticks on (or the next press is eaten).
+  if (event.type === 'keyup') {
+    // still swallow the release of a Space we claimed: on a focused button it would click it
+    if (spaceHeld.value) event.preventDefault();
+    spaceHeld.value = false;
+    return;
+  }
+  if (typing(event) || graph.mode !== 'canvas') return;
   event.preventDefault();
-  spaceHeld.value = event.type === 'keydown';
+  spaceHeld.value = true;
 }
+// A keyup never arrives if the window loses focus while Space is held (alt-tab, devtools).
+const releaseSpace = () => {
+  spaceHeld.value = false;
+};
 const plotFrame = usePlotFrame(jobId);
 const connectMode = ref(false);
 const plugins = ref([]);
@@ -2515,6 +2528,7 @@ function removeDevice(device) {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey, true);
   window.removeEventListener('keyup', onKey, true);
+  window.removeEventListener('blur', releaseSpace);
 });
 
 watch(
@@ -2562,6 +2576,7 @@ onMounted(async () => {
   // capture phase: Quasar buttons stop Space from bubbling when one has focus
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('keyup', onKey, true);
+  window.addEventListener('blur', releaseSpace);
   try {
     const { data } = await api.get(`/jobs/${jobId}`);
     job.value = data;
