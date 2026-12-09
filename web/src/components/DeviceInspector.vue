@@ -1577,10 +1577,14 @@ watch(
 );
 // "For" follows the other device: the channel that device feeds (its mic), or the only channel or
 // bus running through the two, is the obvious owner; a choice that no longer applies falls back to
-// a plain cable.
+// a plain cable. Clearing the other side (as a finished patch does) is not a new choice: "For" is
+// kept. Re-deriving it then raced the graph update of the patch itself: until the channel's new
+// route arrived, it did not yet run through this device, so "For" fell back to a plain cable and
+// the socket just patched for that channel read as taken.
 watch(
   () => patchForm.other?.device_id,
-  () => {
+  (otherId) => {
+    if (!otherId) return;
     const owners = ownerOptions.value.filter((o) => o.id);
     const obvious = obviousOwner(owners);
     if (obvious) patchForm.owner = obvious;

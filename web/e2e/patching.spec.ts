@@ -111,6 +111,37 @@ test('the inspector patches a mic into an exact stagebox input, and the soft pat
   await expect(taken).toHaveAttribute('data-taken', 'true');
 });
 
+// Regression: "For" used to be re-derived when a finished patch cleared the other side. Until the
+// patch's own graph update arrived, the channel did not yet run through the stagebox, so "For" fell
+// back to a plain cable and the socket just patched read as taken (flaky in CI). Holding back the
+// job socket's messages makes that window permanent: "For" must stay the channel regardless.
+test('a finished patch keeps "For" on its channel even before the graph update arrives', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const s = await seed(page, request);
+  await s.channel(1, 'Vox');
+  await inspect(page, s.job.id, 'AR2412');
+  let hold = false;
+  await page.routeWebSocket(/\/ws\/jobs\//, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((message) => {
+      if (!hold) ws.send(message);
+    });
+  });
+  await page.reload();
+  await page.getByTestId('mode-toggle').getByText(/^(all gear|all utrustning)$/i).click();
+  const row = await rowWithInputValue(page.getByTestId('workspace-table'), 'AR2412');
+  await row.locator('td').nth(1).click();
+  await expect(page.getByTestId('inspector-patch-section')).toBeVisible();
+
+  hold = true;
+  await patchMicInto(page, 'Mic Vox', 3);
+  await expect(page.getByText(/^(Patched|Patchat)/)).toBeVisible();
+  await expect(page.getByTestId('patch-owner')).toHaveValue(/Vox/);
+  const socket = page.getByTestId('patch-this-side').getByTestId('socket-picker-socket-3');
+  await expect(socket).toContainText('Ch 1 Vox');
+  await expect(socket).toHaveAttribute('data-taken', 'false');
+});
+
 test('patching onto a taken socket asks to move it, and moving takes it over', async ({ page, request }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   const s = await seed(page, request);
