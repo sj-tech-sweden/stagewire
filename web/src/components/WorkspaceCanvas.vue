@@ -12,6 +12,7 @@
     :data-preset-icons="orderedDevices.filter((d) => itemOf(d)).length"
     :data-stack-ids="orderedDevices.map((d) => d.id).join(',')"
     data-testid="workspace-canvas"
+    @pointerdown="blurFieldOnCanvasPress"
   >
     <v-stage
       ref="stageRef"
@@ -437,6 +438,13 @@ const zoomedIn = computed(
     Boolean(props.frame) &&
     (props.freeSpace ? mapSize.value.width : props.frame.width * props.zoom) > hostWidth.value + 1,
 );
+// Konva draws on a <canvas>, which does not take focus, so a press on it leaves a text field
+// elsewhere focused. Space then types into that field instead of holding the hand, so drop the
+// focus when the canvas is pressed.
+function blurFieldOnCanvasPress() {
+  const el = document.activeElement;
+  if (el && el !== document.body && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) el.blur();
+}
 const panning = computed(() => (props.hand || props.readonly) && zoomedIn.value);
 // In an editor the background can always be dragged to pan; gear stays draggable because it is a
 // draggable node of its own (unlike `panning`, which turns gear dragging off for the hand tool).
