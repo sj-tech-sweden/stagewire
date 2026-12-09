@@ -17,6 +17,7 @@ import {
   socketDevices,
   socketRows,
   socketLabel,
+  graphBase,
   socketText,
 } from '../../src/utils/patching';
 
@@ -250,4 +251,9 @@ test('port usage counts occupied sockets per port, once per port', () => {
   expect(socketUsage({ id: 'amp' }, ROWS)).toEqual([
     { id: 'io', direction: 'both', connector: 'xlr3', capacity: 1, used: 0 },
   ]);
+});
+
+test('a venue rig patches through its own graph routes, a job through its own', () => {
+  expect(graphBase('j1')).toBe('/jobs/j1/graph');
+  expect(graphBase('v1', 'venue')).toBe('/venues/v1/graph');
 });

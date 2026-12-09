@@ -550,271 +550,50 @@
             @close="selectedOutletId = null"
             @changed="reloadOutlets"
           />
-          <q-card-section v-else-if="graph.selectedDevice">
-            <div class="text-subtitle2">
-              {{ t('venues.baseRig.name') }}
-            </div>
-            <q-input
-              dense
-              :model-value="graph.selectedDevice.name"
-              @update:model-value="(v) => graph.updateDevice(venueId, graph.selectedDeviceId, { name: v })"
-            />
-            <div class="text-caption q-mt-sm text-grey-7">
-              {{ graph.selectedDevice.domain }} / {{ graph.selectedDevice.kind || '—' }}
-            </div>
-            <!-- Preset instance overrides. Venue items are plain device nodes, so they need their
-                 own editor: DeviceInspector's preset block is gated on plot_element nodes. -->
-            <template v-if="selectedDeviceAttrs.element_type">
-              <q-select
-                dense
-                outlined
-                emit-value
-                map-options
-                class="q-mt-sm"
-                :label="t('stagePlot.presets.preset')"
-                :model-value="venuePresetId"
-                :options="venuePresetOptions"
-                data-testid="device-preset"
-                @update:model-value="venueSetPreset"
-              />
-              <div class="row items-center q-gutter-xs q-mt-sm">
-                <input
-                  type="color"
-                  :value="venueColor"
-                  :aria-label="t('stagePlot.presets.color')"
-                  data-testid="device-color-picker"
-                  @change="(e) => updateDeviceAttr('color', e.target.value)"
-                >
-                <q-input
-                  dense
-                  type="number"
-                  class="col"
-                  min="0.2"
-                  max="5"
-                  step="0.1"
-                  :label="t('stagePlot.presets.scale')"
-                  :model-value="selectedDeviceAttrs.scale ?? 1"
-                  data-testid="device-scale"
-                  @update:model-value="venueSetScale"
-                />
-              </div>
-            </template>
-            <div class="row q-gutter-xs q-mt-sm">
-              <CalcInput
-                class="col"
-                :label="t('workspace.positionX')"
-                :model-value="graph.selectedDevice.canvas_x_cm"
-                data-testid="device-pos-x"
-                @update:model-value="(v) => moveSelected('canvas_x_cm', v)"
-              />
-              <CalcInput
-                class="col"
-                :label="t('workspace.positionY')"
-                :model-value="graph.selectedDevice.canvas_y_cm"
-                data-testid="device-pos-y"
-                @update:model-value="(v) => moveSelected('canvas_y_cm', v)"
-              />
-            </div>
-            <div class="row q-gutter-xs q-mt-sm">
-              <CalcInput
-                class="col"
-                :label="t('workspace.plotWidth')"
-                :model-value="graph.selectedDevice.attributes?.width_cm"
-                @update:model-value="(v) => updateDeviceSize('width_cm', v)"
-              />
-              <CalcInput
-                class="col"
-                :label="t('workspace.plotHeight')"
-                :model-value="graph.selectedDevice.attributes?.height_cm"
-                @update:model-value="(v) => updateDeviceSize('height_cm', v)"
-              />
-            </div>
-            <RotationControl
-              class="q-mt-sm"
-              :rotation="Number(graph.selectedDevice.canvas_rotation) || 0"
-              testid-prefix="device"
-              @set="(v) => moveSelected('canvas_rotation', v)"
-            />
-            <div class="row items-center q-gutter-xs q-mt-sm">
-              <q-input
-                dense
-                type="number"
-                class="col"
-                :label="t('stagePlot.presets.stackOrder')"
-                :model-value="selectedDeviceAttrs.stack_order ?? 0"
-                data-testid="device-stack-order"
-                @update:model-value="(v) => updateDeviceAttr('stack_order', Number(v) || 0)"
-              />
-              <q-btn
-                dense
-                no-caps
-                icon="flip_to_front"
-                :label="t('stagePlot.presets.bringToFront')"
-                data-testid="device-bring-to-front"
-                @click="venueBringToFront"
-              />
-              <q-btn
-                dense
-                no-caps
-                icon="flip_to_back"
-                :label="t('stagePlot.presets.sendToBack')"
-                data-testid="device-send-to-back"
-                @click="venueSendToBack"
-              />
-            </div>
-            <q-input
-              dense
-              type="number"
-              class="q-mt-sm"
-              :label="t('workspace.powerWatts')"
-              :model-value="graph.selectedDevice.attributes?.power_w"
-              @update:model-value="(v) => updateDeviceAttr('power_w', v === '' ? null : Number(v))"
-            />
-            <q-select
-              dense
-              clearable
-              emit-value
-              map-options
-              class="q-mt-sm"
-              :label="t('workspace.devicePowerConnection')"
-              :options="powerTargets"
-              :model-value="powerTarget"
-              @update:model-value="setPowerTarget"
-            />
-            <!-- NetBox panel: status chip, link-out, conflict banner and the VLAN →
-                 subnet → IP picker, mirroring the job inspector's NetBox block. A venue
-                 base-rig device is edited through graph.updateDevice, so persistence goes
-                 through netboxSave rather than the job inspector's save(). -->
-            <template v-if="netbox.isEnabled">
-              <q-separator class="q-my-sm" />
-              <div class="text-caption text-grey-7 q-mb-xs">
-                {{ t('workspace.network.netboxTitle') }}
-              </div>
-              <div class="row q-gutter-xs items-center q-mb-xs">
-                <q-chip
-                  v-if="selectedDeviceAttrs.netbox_sync_status"
-                  :color="netboxStatusColor"
-                  text-color="white"
-                  dense
-                >
-                  {{ t(`workspace.network.netboxStatus.${selectedDeviceAttrs.netbox_sync_status}`) }}
-                </q-chip>
-                <q-btn
-                  v-if="selectedDeviceAttrs.netbox_url"
-                  dense
-                  flat
-                  no-caps
-                  icon="open_in_new"
-                  color="primary"
-                  :label="t('workspace.network.netboxOpen')"
-                  :href="selectedDeviceAttrs.netbox_url"
-                  target="_blank"
-                  rel="noopener"
-                />
-              </div>
-              <q-banner
-                v-if="selectedDeviceAttrs.netbox_sync_status === 'conflict'"
-                dense
-                rounded
-                class="bg-negative text-white q-mb-sm"
-              >
-                <template #avatar>
-                  <q-icon name="warning" />
-                </template>
-                {{ t('workspace.network.netboxConflict') }}
-              </q-banner>
-              <q-select
-                v-if="!readonly"
-                :model-value="selectedVlanId"
-                dense
-                outlined
-                emit-value
-                map-options
-                clearable
-                :options="netboxVlanOptions"
-                :label="t('workspace.network.netboxVlan')"
-                data-testid="network-netbox-vlan"
-                :loading="netboxVlansLoading"
-                @focus="loadNetboxVlans"
-                @update:model-value="onNetboxVlanChange"
-              />
-              <q-select
-                v-if="!readonly && selectedVlanId"
-                :model-value="selectedPrefixId"
-                dense
-                outlined
-                emit-value
-                map-options
-                clearable
-                :options="netboxPrefixOptions"
-                :label="t('workspace.network.netboxSubnet')"
-                data-testid="network-netbox-subnet"
-                :loading="netboxPrefixesLoading"
-                @update:model-value="onNetboxPrefixChange"
-              />
-              <q-input
-                v-if="!readonly"
-                :model-value="selectedDeviceAttrs.network_prefix || ''"
-                dense
-                outlined
-                placeholder="10.0.0.0/24"
-                :label="t('workspace.network.netboxPrefix')"
-                data-testid="network-netbox-prefix"
-                @change="(v) => netboxSave({ network_prefix: v || null })"
-              />
-              <div
-                v-if="!readonly"
-                class="row q-gutter-xs items-center"
-              >
-                <q-btn
-                  dense
-                  outline
-                  no-caps
-                  icon="search"
-                  :label="t('workspace.network.netboxQuery')"
-                  :loading="netboxQuerying"
-                  @click="queryNetboxIps()"
-                />
-                <q-select
-                  v-if="netbox.availableIps.length"
-                  v-model="netboxSelectedIp"
-                  class="col"
-                  dense
-                  outlined
-                  emit-value
-                  map-options
-                  :options="netboxIpOptions"
-                  :label="t('workspace.network.netboxAvailable')"
-                  data-testid="network-netbox-ip"
-                />
-                <q-btn
-                  dense
-                  flat
-                  no-caps
-                  color="primary"
-                  icon="check"
-                  :label="t('workspace.network.netboxAssign')"
-                  :disable="!netboxSelectedIp"
-                  :loading="netboxAssigning"
-                  @click="assignNetboxIp"
-                />
-              </div>
-            </template>
-            <q-btn
-              class="q-mt-sm"
-              dense
-              flat
-              color="negative"
-              icon="delete"
-              :label="t('venues.baseRig.deleteSelected')"
-              @click="deleteSelected"
-            />
-          </q-card-section>
-          <q-card-section v-else>
+          <!-- The job workspace's inspector on the venue's graph (#267): name, details, notes,
+               preset overrides, position / size / turn / stacking, Patch, connections, trace and
+               NetBox are one implementation. Only the venue's outlet / group picker is the page's. -->
+          <!-- an empty rig says how to start, rather than "select a device" -->
+          <q-card-section v-else-if="!graph.devices.length">
             <div class="text-grey-7">
               {{ t('venues.baseRig.noDevices') }}
             </div>
           </q-card-section>
+          <DeviceInspector
+            v-else
+            :venue-id="venueId"
+            :device="graph.selectedDevice"
+            @remove="deleteSelected"
+            @duplicate="duplicateSelected"
+            @select="(id) => (graph.selectedDeviceId = id)"
+            @close="graph.selectedDeviceId = null"
+          >
+            <template #extra>
+              <q-input
+                dense
+                outlined
+                type="number"
+                class="q-mb-sm"
+                :label="t('workspace.powerWatts')"
+                :model-value="graph.selectedDevice.attributes?.power_w"
+                data-testid="venue-device-power"
+                @update:model-value="(v) => updateDeviceAttr('power_w', v === '' ? null : Number(v))"
+              />
+              <q-select
+                dense
+                outlined
+                clearable
+                emit-value
+                map-options
+                class="q-mb-sm"
+                :label="t('workspace.devicePowerConnection')"
+                :options="powerTargets"
+                :model-value="powerTarget"
+                data-testid="venue-device-power-target"
+                @update:model-value="setPowerTarget"
+              />
+            </template>
+          </DeviceInspector>
         </q-card>
 
         <MultiDomainPatchDrawer
@@ -996,27 +775,22 @@ import { useNetboxStore } from '@/stores/netbox';
 import { useVenueSocket } from '@/composables/useVenueSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
-import CalcInput from '@/components/CalcInput.vue';
 import AcousticsDialog from '@/components/AcousticsDialog.vue';
-import RotationControl from '@/components/RotationControl.vue';
 import StagePlotIcon from '@/components/StagePlotIcon.vue';
 import { stagePlotIcon } from '@/utils/stagePlotIcons';
 import {
   OUTLET_PRESET_ID,
   PRESET_CATEGORIES,
-  STAGE_PLOT_PRESETS,
-  presetById,
   presetColor,
   addablePresetsByCategory,
   presetsByCategory,
-  resolveStagePlotItem,
 } from '@/utils/stagePlotPresets';
-import { objectColor } from '@/utils/plotObjects';
 import ConflictDialog from '@/components/ConflictDialog.vue';
 import OutletInspector from '@/components/OutletInspector.vue';
 import { isRevisionConflict } from '@/utils/graph';
 import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ChannelListEditor from '@/components/ChannelListEditor.vue';
+import DeviceInspector from '@/components/DeviceInspector.vue';
 import MultiDomainPatchDrawer from '@/components/MultiDomainPatchDrawer.vue';
 import RiggingEditor from '@/components/RiggingEditor.vue';
 import FixtureLibraryDialog from '@/components/FixtureLibraryDialog.vue';
@@ -1080,128 +854,6 @@ async function syncNetbox() {
     netboxMessage.value = apiErrorText(err) || t('netbox.syncFailed');
   } finally {
     pushingNetbox.value = false;
-  }
-}
-
-// --- Per-device NetBox panel (venue parity with the job inspector) ----------------------------
-// Mirrors DeviceInspector's NetBox block: status chip, link-out, conflict banner and the
-// VLAN → subnet → IP picker. A venue base-rig device is edited through graph.updateDevice
-// (scope-aware) instead of the job inspector's save(), so the persistence call differs only
-// in which store action commits the attribute patch.
-const readonly = false;
-const selectedDeviceAttrs = computed(() => graph.selectedDevice?.attributes || {});
-const netboxQuerying = ref(false);
-const netboxAssigning = ref(false);
-const netboxSelectedIp = ref(null);
-const selectedVlanId = ref(null);
-const selectedPrefixId = ref(null);
-const netboxVlansLoading = ref(false);
-const netboxPrefixesLoading = ref(false);
-
-// A venue rig is edited by admins, so the panel is always interactive here (no read-only mode).
-const netboxStatusColor = computed(() => {
-  const s = selectedDeviceAttrs.value.netbox_sync_status;
-  return { ok: 'positive', conflict: 'negative', error: 'negative', pending: 'warning' }[s] || 'grey';
-});
-
-const netboxIpOptions = computed(() =>
-  (netbox.availableIps || []).map((ip) => ({ label: ip.address, value: ip.address })),
-);
-const netboxVlanOptions = computed(() =>
-  (netbox.vlans || []).map((v) => ({
-    label: v.vid != null ? `${v.vid} — ${v.name || v.slug}` : (v.name || v.slug),
-    value: v.id,
-  })),
-);
-const netboxPrefixOptions = computed(() =>
-  (netbox.prefixes || []).map((p) => ({
-    label: p.prefix + (p.description ? ` (${p.description})` : ''),
-    value: p.id,
-    prefix: p.prefix,
-  })),
-);
-
-async function netboxSave(attrPatch) {
-  if (!graph.selectedDeviceId) return;
-  await graph.updateDevice(venueId.value, graph.selectedDeviceId, {
-    attributes: { ...(graph.selectedDevice?.attributes || {}), ...attrPatch },
-  });
-}
-
-async function loadNetboxVlans() {
-  if (netbox.vlans.length) return;
-  netboxVlansLoading.value = true;
-  try {
-    await netbox.loadVlans();
-  } catch (err) {
-    $q.notify({ type: 'negative', message: apiErrorText(err) });
-  } finally {
-    netboxVlansLoading.value = false;
-  }
-}
-
-async function onNetboxVlanChange(vlanId) {
-  selectedVlanId.value = vlanId;
-  selectedPrefixId.value = null;
-  netbox.prefixes = [];
-  if (!vlanId) return;
-  netboxPrefixesLoading.value = true;
-  try {
-    await netbox.loadPrefixes(vlanId);
-  } catch (err) {
-    $q.notify({ type: 'negative', message: apiErrorText(err) });
-  } finally {
-    netboxPrefixesLoading.value = false;
-  }
-}
-
-async function onNetboxPrefixChange(prefixId) {
-  selectedPrefixId.value = prefixId;
-  const opt = netboxPrefixOptions.value.find((o) => o.value === prefixId);
-  if (!opt) return;
-  // Persist the chosen subnet as the device's NetBox prefix, then draw available IPs from it.
-  await netboxSave({ network_prefix: opt.prefix });
-  await queryNetboxIps(opt.prefix);
-}
-
-async function queryNetboxIps(prefixOverride) {
-  const prefix = prefixOverride || selectedDeviceAttrs.value.network_prefix;
-  if (!prefix) {
-    $q.notify({ type: 'warning', message: t('workspace.network.netboxNeedsSubnet') });
-    return;
-  }
-  netboxQuerying.value = true;
-  try {
-    await netbox.queryIps(prefix);
-    netboxSelectedIp.value = null;
-  } catch (err) {
-    $q.notify({ type: 'negative', message: apiErrorText(err) });
-  } finally {
-    netboxQuerying.value = false;
-  }
-}
-
-async function assignNetboxIp() {
-  if (!netboxSelectedIp.value || !graph.selectedDevice) return;
-  netboxAssigning.value = true;
-  try {
-    const res = await netbox.assignIp({
-      device_id: graph.selectedDevice.id,
-      prefix: selectedDeviceAttrs.value.network_prefix || undefined,
-      address: netboxSelectedIp.value,
-    });
-    if (res?.ok) {
-      $q.notify({
-        type: 'positive',
-        message: t('workspace.network.netboxAssigned', { ip: res.ip }),
-      });
-    } else {
-      $q.notify({ type: 'warning', message: res?.message || 'NetBox assignment failed' });
-    }
-  } catch (err) {
-    $q.notify({ type: 'negative', message: apiErrorText(err) });
-  } finally {
-    netboxAssigning.value = false;
   }
 }
 
@@ -1306,8 +958,9 @@ const venueSocket = useVenueSocket(venueId.value, (event) => {
     outlets.value = applyOutletEvent(outlets.value, event, true);
     powerOutlets.value = applyOutletEvent(powerOutlets.value, event);
   } else graph.applyRealtimeEvent(event);
-  // other people's writes change what can be undone: keep the undo / redo state current
-  if (/^(graph\.|venue\.|history\.)/.test(event.type || '')) history.scheduleRefresh(800);
+  // other people's writes change what can be undone: keep the undo / redo state current (console
+  // tab writes arrive as list.* / channel.* since the base rig got the console, #267)
+  if (/^(graph\.|venue\.|history\.|list\.|channel\.)/.test(event.type || '')) history.scheduleRefresh(800);
 });
 // Scope the graph store to this venue synchronously, in setup and therefore before child components
 // mount. Child components (e.g. RiggingEditor) fire venue-scoped API calls on mount; without this the
@@ -1722,86 +1375,6 @@ function zoomOut() {
 function fitCanvas() {
   if (!frame.value) return;
   zoom.value = Math.min(2, Math.max(0.05, 700 / Math.max(1, frame.value.width)));
-}
-
-// Per-device dimensions can be overridden precisely (e.g. an unusual box) without losing the
-// catalog colour/type carried in the rest of the attributes object.
-// Typed-in position (stage-relative cm), the same fields a drag writes.
-function moveSelected(key, value) {
-  if (!graph.selectedDeviceId || value === '' || !Number.isFinite(Number(value))) return;
-  guarded(() => graph.updateDevice(venueId.value, graph.selectedDeviceId, { [key]: Math.round(Number(value)) }));
-}
-
-function updateDeviceSize(key, value) {
-  if (!graph.selectedDeviceId) return;
-  guarded(() =>
-    graph.updateDevice(venueId.value, graph.selectedDeviceId, {
-      attributes: { [key]: Number(value) || 0 },
-    }),
-  );
-}
-
-// Per-item preset overrides for the venue's own inline inspector (job items use DeviceInspector).
-const venuePresetId = computed(() => {
-  const explicit = presetById(selectedDeviceAttrs.value.preset_id);
-  if (explicit) return explicit.id;
-  return resolveStagePlotItem(graph.selectedDevice).presetId;
-});
-const venuePresetOptions = PRESET_CATEGORIES.flatMap((c) =>
-  STAGE_PLOT_PRESETS.filter((p) => p.category === c.id).map((p) => ({
-    value: p.id,
-    label: `${t(c.labelKey)} · ${t(p.labelKey)}`,
-  })),
-);
-const venueColor = computed(() => {
-  const raw = selectedDeviceAttrs.value.color || '';
-  if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw;
-  // mirror the canvas colour for legacy items instead of showing a guessed preset's accent
-  const resolved = resolveStagePlotItem(
-    graph.selectedDevice,
-    objectColor(graph.selectedDevice) || '#455A64',
-  ).color;
-  return /^#[0-9a-fA-F]{6}$/.test(resolved) ? resolved : presetColor(presetById(venuePresetId.value));
-});
-function venueSetPreset(id) {
-  const p = presetById(id);
-  if (!p) return;
-  guarded(() =>
-    graph.updateDevice(venueId.value, graph.selectedDeviceId, {
-      attributes: {
-        preset_id: id,
-        color: presetColor(p),
-        directional: p.directional,
-        width_cm: p.w,
-        height_cm: p.h,
-        scale: 1,
-      },
-    }),
-  );
-}
-function venueSetScale(value) {
-  const attrs = selectedDeviceAttrs.value;
-  const p = presetById(venuePresetId.value);
-  const scale = Math.min(5, Math.max(0.2, Number(value) || 1));
-  // Keep the item's own proportions: undo the current scale before applying the new one.
-  const from = Number(attrs.scale) || 1;
-  const baseW = (Number(attrs.width_cm) || p?.w || 60) / from;
-  const baseH = (Number(attrs.height_cm) || p?.h || 60) / from;
-  guarded(() =>
-    graph.updateDevice(venueId.value, graph.selectedDeviceId, {
-      attributes: { scale, width_cm: baseW * scale, height_cm: baseH * scale },
-    }),
-  );
-}
-
-// Visual stacking: raise or lower the selected item so a laptop can be shown "on" a desk. The
-// order lives on the item only; positions stay independent (issue #241).
-const venueStackValues = () => graph.devices.map((d) => Number(d.attributes?.stack_order) || 0);
-function venueBringToFront() {
-  updateDeviceAttr('stack_order', Math.max(0, ...venueStackValues()) + 1);
-}
-function venueSendToBack() {
-  updateDeviceAttr('stack_order', Math.min(0, ...venueStackValues()) - 1);
 }
 
 // Assign a base-rig device the power rating (watts) it draws, into the device's attributes so it

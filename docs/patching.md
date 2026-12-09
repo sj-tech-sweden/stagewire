@@ -83,7 +83,8 @@ reports those instead (section 5).
 
 ## 3. The API
 
-All routes are under `/api/v1/jobs/{job_id}`.
+All routes are under `/api/v1/jobs/{job_id}`; a venue rig has the same ones under
+`/api/v1/venues/{venue_id}` (section 7).
 
 ### `POST /graph/patch`
 
@@ -182,7 +183,7 @@ The surfaces that use them:
   - On a device with a socket list the pickers **replace** the free-text port field, and the label
     is made from the chosen socket ("In 7", a bus hop "Out 3"; typed text is kept,
     `utils/patching.socketLabel`). The free-text field stays only where there is no socket list
-    (a venue rig, a device typed in but not created yet).
+    (a device typed in but not created yet).
   - Picking an In proposes the **matching Out** on the same device (In 7 → Out 7, same connector
     first; `utils/patching.matchingOutput`). It follows later In changes until an Out is picked by
     hand.
@@ -249,7 +250,42 @@ Where this shows:
 
 Check new views against this list.
 
-## 7. Tests
+## 7. The venue base rig (#267)
+
+A venue's Standard Base Rig patches exactly like a job: the same sockets, occupancy, 409 / `move`,
+pickers and realtime.
+
+- **One code path, two scopes.** Everything in `patching.py`, the chain writers in `lists.py`
+  (`write_channel_chain` / `write_output_chain`) and `console_service.py` takes a *context*
+  (`graph/scope.py`, `Ctx`): a job id, or a `VenueScope(venue_id)`. `scope.where` filters rows,
+  `scope.row_scope` stamps new ones, `scope.publish` sends to the job or the venue room. A
+  `VenueScope` is never a valid path param: route handlers keep `job_id: UUID`.
+- **Routes.** `/api/v1/venues/{venue_id}/graph/patch` (POST / DELETE), `/graph/sockets`,
+  `/graph/edges` (with `move`), the chain PUTs, `/graph/connect-stagebox` and `/graph/dsnake`.
+  The console tab is served by `audio/venue_console.py`: every `console_router` handler and the
+  list / bus / channel handlers the tab needs (`TWINNED_AUDIO`), registered again under
+  `/venues/{venue_id}/...` with `job_id=VenueScope(venue_id)`. A handler added to that set must
+  reach its job only through the context-aware helpers (`scope.require`, scoped lookups). After a
+  write, `VenueSyncRoute` redraws the venue's patch cables (`backfill_venue`), like
+  `MirrorToGraphRoute` does for a job. Venue syncs queue on the same per-id lock and advisory
+  lock as a job's, so two writes at once never draw a cable twice.
+- **Old rigs.** Whole-rig saves before #267 put a `device:` ref on venue list nodes, which hides
+  them from the list reader; migration `v1e2n3u4e5r6` clears it (`base_rig.stale_native_refs`).
+- **Web.** `ConsolePanel` and `DsnakeChains` take `venueId` instead of `jobId` and swap their URL
+  root; the Link, mic plan and receivers tabs are hidden on a venue. `usePatch` and the graph
+  store take a `scope` (`utils/patching.graphBase`).
+- **Inheritance into a job** (`venues/base_rig.clone_base_rig_to_job`, on assign and "Update
+  jobs"). The venue's lists become real job lists, matched by name so a second push updates them
+  instead of adding copies, with their exact sockets. Derived cables are not copied: the job's
+  backfill redraws them. When a venue hop wants a socket the job already uses, **the job wins**:
+  the copied hop is kept without that socket, and the push reports the clash
+  (`VenuePropagateResult.conflicts`, shown on the Venues page).
+- **Inspector.** The venue page uses the job's `DeviceInspector` (`venueId` instead of `jobId`),
+  so its Patch section, connections and trace are the job's. Job-only parts (stage-plot links,
+  Shure live status, Stockwire booking and asset binding, speaker conversion) are hidden; the
+  venue's outlet / group power picker goes in the inspector's `extra` slot.
+
+## 8. Tests
 
 - **Backend:**
   - `api/tests/test_patching.py`: the same patch from every surface reads back the same; the rules;
@@ -260,3 +296,5 @@ Check new views against this list.
   `web/e2e/unit/workspace.spec.ts`.
 - **Playwright:** `web/e2e/patching.spec.ts` covers the inspector, the move dialog, the phone
   layout, and the chain editor read back in the flow.
+- **Venue:** `api/tests/test_venue_patching.py` (socket rules, isolation, inheritance and the
+  reported clash, the console routes), and the console tab case in `web/e2e/venue-base-rig.spec.ts`.

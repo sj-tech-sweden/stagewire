@@ -2153,12 +2153,11 @@ function openChain(node, kind) {
   chainInitial.value = videoChainForm(node, graph.edges, graph.devices);
   chainOpen.value = true;
   chainSockets.value = [];
-  if (!props.venueId) {
-    patcher
-      .loadSockets(props.jobId)
-      .then((rows) => (chainSockets.value = rows))
-      .catch(() => (chainSockets.value = []));
-  }
+  // the job's, or the venue rig's (#267), sockets for the step pickers
+  patcher
+    .loadSockets(scopeId.value, null, { scope: props.venueId ? 'venue' : 'job' })
+    .then((rows) => (chainSockets.value = rows))
+    .catch(() => (chainSockets.value = []));
 }
 
 // A taken socket asks "move it here?" and saves again with move (the same dialog as every surface).

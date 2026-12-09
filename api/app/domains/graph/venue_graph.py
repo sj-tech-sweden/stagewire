@@ -5,10 +5,13 @@ incremental list/channel/device operations a job has. Rather than overload the j
 router, these routes are the venue counterpart of ``app.domains.graph.lists`` and the
 WWB endpoints in ``router.py``, keyed by ``venue_id`` instead of ``job_id``.
 
-Deliberate difference from the job routes: venues intentionally skip the job-only mirroring
-machinery (backfill, legacy shadow writes, ``publish_job_event``). A venue rig is edited
-through these endpoints and the whole-graph ``PUT /venues/{venue_id}/graph``; there is no
-separate legacy table to keep in sync and no per-job websocket to notify.
+Deliberate difference from the job routes: venues skip the job-only machinery (the job lock,
+legacy shadow writes, ``publish_job_event``). A venue rig is edited through these endpoints and
+the whole-graph ``PUT /venues/{venue_id}/graph``; there is no legacy table to keep in sync.
+
+Chains are patched exactly as on a job (#267): the same socket rule (409 ``socket_in_use`` /
+``move``, ``patching`` with a ``scope.VenueScope``), the hops drawn as cables by
+``backfill_venue``, and every save published to the venue room (``/ws/venues/{id}``).
 """
 
 import xml.etree.ElementTree as ET
@@ -20,6 +23,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     Response,
     UploadFile,
     status,
@@ -32,15 +36,20 @@ from app.domains.audio import wwb_store
 from app.domains.audio.exports import get_exporter
 from app.domains.audio.wwb import match_wireless_rows, parse_wwb_show_file
 from app.domains.auth.deps import get_current_user
-from app.domains.graph import audio_native, readers, schemas
+from app.domains.graph import audio_native, patching, readers, schemas
+from app.domains.graph.backfill import backfill_venue
 from app.domains.graph.lists import (
     Chain,
     ChainRead,
     ChannelCreate,
     ListCreate,
     OutputCreate,
+    _chain_edges,
+    write_channel_chain,
+    write_output_chain,
 )
 from app.domains.graph.models import GraphDevice
+from app.domains.graph.scope import VenueScope
 
 router = APIRouter(
     prefix="/venues/{venue_id}/graph",
@@ -175,16 +184,20 @@ async def replace_channel_chain(
     venue_id: UUID,
     channel_id: UUID,
     payload: Chain,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
     db: AsyncSession = Depends(get_db),
 ) -> ChainRead:
+    """A venue channel's chain, under the job's socket rule (#267): 409 or ``move``.
+
+    The hops become cables (``backfill_venue``) and open venue pages are told (``graph.*``).
+    """
     node = await _node(db, venue_id, channel_id, audio_native.CHANNEL)
-    points = [
-        audio_native.new_point(position, step.device_id, step.point_type or "other", step)
-        for position, step in enumerate(payload.steps)
-    ]
-    await audio_native.replace_points(db, node, points)
-    await db.commit()
-    return ChainRead(edges=[])
+    return await _saved(
+        db,
+        venue_id,
+        node,
+        await write_channel_chain(db, VenueScope(venue_id), node, payload.steps, move=move),
+    )
 
 
 @router.put("/outputs/{output_id}/chain", response_model=ChainRead)
@@ -192,18 +205,27 @@ async def replace_output_chain(
     venue_id: UUID,
     output_id: UUID,
     payload: Chain,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
     db: AsyncSession = Depends(get_db),
 ) -> ChainRead:
+    """A venue bus's chain (branching, soft patch pairs move with their step), as on a job."""
     node = await _node(db, venue_id, output_id, audio_native.OUTPUT)
-    points = [
-        audio_native.new_point(
-            position, step.device_id, step.point_type or "other", step, output=True
-        )
-        for position, step in enumerate(payload.steps)
-    ]
-    await audio_native.replace_points(db, node, points)
+    return await _saved(
+        db,
+        venue_id,
+        node,
+        await write_output_chain(db, VenueScope(venue_id), node, payload.steps, move=move),
+    )
+
+
+async def _saved(db: AsyncSession, venue_id: UUID, node: GraphDevice, freed: set[str]) -> ChainRead:
+    """Commit a venue chain save, draw its cables and tell open venue pages."""
+    ctx = VenueScope(venue_id)
     await db.commit()
-    return ChainRead(edges=[])
+    await backfill_venue(db, venue_id)
+    await audio_native.publish_nodes(db, ctx, [node.id])
+    await patching.publish(db, ctx, freed - {str(node.id)})
+    return await _chain_edges(db, None, node)
 
 
 @router.get("/lists/{list_id}/export")

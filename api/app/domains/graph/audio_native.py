@@ -41,7 +41,7 @@ from app.domains.audio.wwb import normalize_wireless_attributes
 from app.domains.graph import devices_native, plot_native
 from app.domains.graph.backfill import FAN_OUT, _point_attrs
 from app.domains.graph.ids import public_id
-from app.domains.graph.models import ConnectionEdge, GraphDevice
+from app.domains.graph.models import ConnectionEdge, GraphDevice, scope_filter
 
 LIST, CHANNEL, OUTPUT = "channel_list", "channel", "output"
 KINDS = (LIST, CHANNEL, OUTPUT)
@@ -246,8 +246,30 @@ def _age(node: GraphDevice) -> tuple[float, str]:
     return (node.created_at.timestamp() if node.created_at else 0.0, str(node.id))
 
 
-async def job_nodes(db: AsyncSession, job_id: uuid.UUID) -> list[GraphDevice]:
-    return list((await db.scalars(select(GraphDevice).where(GraphDevice.job_id == job_id))).all())
+async def job_nodes(
+    db: AsyncSession, job_id: uuid.UUID | None, venue_id: uuid.UUID | None = None
+) -> list[GraphDevice]:
+    """Every node of one scope: a job, or (``venue_id``) a venue rig.
+
+    Never ``job_id=None`` alone: that used to read ``job_id IS NULL``, i.e. every venue's nodes.
+    ``job_id`` may also be a ``scope.VenueScope`` (the patching / console context).
+    """
+    from app.domains.graph.scope import VenueScope
+
+    if isinstance(job_id, VenueScope):
+        job_id, venue_id = None, job_id.venue_id
+    query = select(GraphDevice).where(scope_filter(GraphDevice, job_id, venue_id))
+    return list((await db.scalars(query)).all())
+
+
+async def scope_nodes(db: AsyncSession, node: GraphDevice) -> list[GraphDevice]:
+    """Every node in ``node``'s own scope (its job, or its venue rig)."""
+    return await job_nodes(db, node.job_id, None if node.job_id else node.venue_id)
+
+
+def edges_scope(node: GraphDevice):
+    """The edge filter for ``node``'s own scope."""
+    return scope_filter(ConnectionEdge, node.job_id, None if node.job_id else node.venue_id)
 
 
 def _of_kind(nodes: list[GraphDevice], kind: str) -> list[GraphDevice]:
@@ -279,8 +301,13 @@ async def find_node(
     """The native node of ``kind`` whose public id is ``ident`` (a node id or an imported id).
 
     Scoped by ``job_id`` (a job graph) or ``venue_id`` (a venue Standard Base Rig). When neither
-    is given the job_id on the resolved node is not checked (legacy cross-job lookup).
+    is given the job_id on the resolved node is not checked (legacy cross-job lookup). ``job_id``
+    may also be a ``scope.VenueScope`` (the patching / console context), read as its venue.
     """
+    from app.domains.graph.scope import VenueScope
+
+    if isinstance(job_id, VenueScope):
+        job_id, venue_id = None, job_id.venue_id
     node = await db.get(GraphDevice, ident)
     scoped = node is not None and (
         (job_id is None and venue_id is None)
@@ -420,19 +447,22 @@ async def load_lists(db: AsyncSession, job_id: uuid.UUID) -> list[SimpleNamespac
 
 
 async def get_list(
-    db: AsyncSession, list_id: uuid.UUID, job_id: uuid.UUID | None = None
+    db: AsyncSession, list_id: uuid.UUID, job_id: Any = None
 ) -> SimpleNamespace | None:
-    node = await find_node(db, LIST, list_id, job_id)
+    """A channel list read model. ``job_id`` is a job id, a ``scope.VenueScope`` or None (any)."""
+    from app.domains.graph import scope
+
+    node = await find_node(db, LIST, list_id, *(scope.split(job_id) if job_id else (None, None)))
     if node is None:
         return None
-    nodes = await job_nodes(db, node.job_id)
+    nodes = await scope_nodes(db, node)
     return list_row(node, [n for n in nodes if n.kind in (CHANNEL, OUTPUT)], _device_public(nodes))
 
 
 async def _row(db: AsyncSession, kind: str, node: GraphDevice | None):
     if node is None:
         return None
-    devices = _device_public(await job_nodes(db, node.job_id))
+    devices = _device_public(await scope_nodes(db, node))
     return (channel_row if kind == CHANNEL else output_row)(node, devices)
 
 
@@ -484,7 +514,7 @@ async def get_point(
     if found is None:
         return None
     node, point = found
-    return point_row(point, node, _device_public(await job_nodes(db, node.job_id)))
+    return point_row(point, node, _device_public(await scope_nodes(db, node)))
 
 
 async def totals(db: AsyncSession, job_id: uuid.UUID) -> tuple[int, int]:
@@ -669,14 +699,12 @@ async def delete_node_tree(
     if node.kind == LIST:
         nodes += [
             n
-            for n in await job_nodes(db, node.job_id)
+            for n in await scope_nodes(db, node)
             if n.kind in (CHANNEL, OUTPUT) and _list_of(n) == str(node.id)
         ]
     ids = {n.id for n in nodes}
     removed_edges = []
-    for edge in (
-        await db.scalars(select(ConnectionEdge).where(ConnectionEdge.job_id == node.job_id))
-    ).all():
+    for edge in (await db.scalars(select(ConnectionEdge).where(edges_scope(node)))).all():
         if edge.src_device_id in ids or edge.dst_device_id in ids:
             removed_edges.append(str(edge.id))
             await db.delete(edge)
@@ -711,7 +739,10 @@ async def plot_native_performer(db: AsyncSession, node: GraphDevice) -> None:
     """A channel made or renamed with a performer: the performer elements follow its name."""
     name = (node.attributes or {}).get("performer_name")
     if name is not None:
-        await plot_native.performer_from_channel(db, node.job_id, public_id(node), name)
+        # a venue rig's channel has no job: its performers are the venue's (#267)
+        await plot_native.performer_from_channel(
+            db, node.job_id, public_id(node), name, venue_id=node.venue_id
+        )
 
 
 def apply_channel(node: GraphDevice, data: dict) -> None:
@@ -1072,7 +1103,7 @@ async def sync_edges(builder) -> None:
     console-outward direction. A point whose device has no node is skipped (as a missing device
     always was).
     """
-    nodes = await job_nodes(builder.db, builder.job_id)
+    nodes = await job_nodes(builder.db, builder.job_id, builder.venue_id)
     by_id = {n.id: n for n in (*nodes, *builder.devices.values())}
     channels = _of_kind(nodes, CHANNEL)
     before = {n.id: n.attributes for n in channels}
@@ -1145,6 +1176,7 @@ async def sync_edges(builder) -> None:
                 transmitter = GraphDevice(
                     id=uuid.uuid4(),
                     job_id=builder.job_id,
+                    venue_id=builder.venue_id,
                     domain="audio",
                     kind="wireless_transmitter",
                     name=f"{label} (TX)" if label else "Wireless TX",
@@ -1188,7 +1220,7 @@ async def sync_edges(builder) -> None:
             old_edges = (
                 await builder.db.scalars(
                     select(ConnectionEdge).where(
-                        ConnectionEdge.job_id == builder.job_id,
+                        scope_filter(ConnectionEdge, builder.job_id, builder.venue_id),
                         ConnectionEdge.signal == "audio",
                         ConnectionEdge.src_device_id == source.id,
                         ConnectionEdge.dst_device_id == node.id,
@@ -1581,14 +1613,16 @@ async def plot_targets(db: AsyncSession, job_id: uuid.UUID) -> dict[str, Any]:
 # --- events ---------------------------------------------------------------------------------
 
 
-async def publish_nodes(db: AsyncSession, job_id: uuid.UUID, node_ids: list[uuid.UUID]) -> None:
+async def publish_nodes(db: AsyncSession, job_id: Any, node_ids: list[uuid.UUID]) -> None:
     """Tell open workspaces about nodes a legacy-API write created or changed.
 
     The sync that follows every legacy write publishes only what *it* changed; these nodes were
-    written before it, so they are announced here (the edges follow from the sync).
+    written before it, so they are announced here (the edges follow from the sync). ``job_id`` is
+    a job id or a ``scope.VenueScope`` (the venue room).
     """
-    from app.domains.audio.ws import publish_job_event
-    from app.domains.graph import schemas
+    from app.domains.graph import schemas, scope
+
+    publish_job_event = scope.publish
 
     for node_id in dict.fromkeys(node_ids):
         node = await db.get(GraphDevice, node_id)
@@ -1598,9 +1632,9 @@ async def publish_nodes(db: AsyncSession, job_id: uuid.UUID, node_ids: list[uuid
             await publish_job_event(job_id, "graph.device.upsert", payload)
 
 
-async def publish_removed(job_id: uuid.UUID, removed: tuple[list[str], list[str]] | None) -> None:
-    """Tell open workspaces that nodes (and their edges) were deleted."""
-    from app.domains.audio.ws import publish_job_event
+async def publish_removed(job_id: Any, removed: tuple[list[str], list[str]] | None) -> None:
+    """Tell open workspaces that nodes (and their edges) were deleted (job id or venue scope)."""
+    from app.domains.graph.scope import publish as publish_job_event
 
     if removed is None:
         return

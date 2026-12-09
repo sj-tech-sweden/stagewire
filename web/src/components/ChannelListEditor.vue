@@ -121,10 +121,13 @@
         />
       </q-card>
 
+      <!-- A venue's Standard Base Rig gets the same console (#267): its routes are served under
+           /venues/:id/... by the same handlers, so only the URL root differs. -->
       <ConsolePanel
-        v-if="jobId && !venueId"
+        v-if="jobId || venueId"
         ref="consolePanel"
-        :job-id="jobId"
+        :job-id="venueId ? '' : jobId"
+        :venue-id="venueId"
         :list-id="list.id"
         :refresh-key="consoleSignature"
         @changed="graph.fetchGraph(contextId, contextKind)"
@@ -1214,35 +1217,18 @@ function commitColour(row) {
 }
 
 // Ticking "stereo" pairs the channel with its odd/even neighbour (see stereoPairPlan); unticking
-// releases both. The partner is made first so the main row never points at a channel that is not
-// there yet.
-async function setStereo(node, on) {
-  if (!props.venueId && props.jobId) return setStereoLink(node, on);
-  const plan = stereoPairPlan(node, channels.value, on);
-  try {
-    if (plan.partnerCreate) {
-      await graph.createChannels(contextId.value, listId.value, [
-        plan.partnerCreate,
-      ]);
-    } else if (plan.partner && plan.partnerChanges) {
-      await graph.updateDevice(
-        contextId.value,
-        plan.partner.id,
-        plan.partnerChanges,
-      );
-    }
-    await graph.updateDevice(contextId.value, node.id, plan.main);
-  } catch (err) {
-    if (!isRevisionConflict(err)) failed(err);
-  }
+// releases both.
+function setStereo(node, on) {
+  return setStereoLink(node, on);
 }
-// Job lists: the Stereo toggle and the digital console's stereo link are one concept, so the toggle
+// Job and venue lists alike (#267): the Stereo toggle and the digital console's stereo link are one concept, so the toggle
 // goes through the validating link/unlink endpoints (pairing rules, DSP limits, 409 messages).
 // The odd/even partner is created first when missing. A link binds the strip's name, colour, group
 // and +48V: the server makes the secondary follow the primary (its name keeps its side, "Ch 1 L" ->
 // "Ch 1 R"). Patch, socket, input type and mic stay per leg, so nothing of those is copied.
 async function setStereoLink(node, on) {
-  const base = `/jobs/${props.jobId}/channel-lists/${listId.value}/console`;
+  const root = props.venueId ? `/venues/${props.venueId}` : `/jobs/${props.jobId}`;
+  const base = `${root}/channel-lists/${listId.value}/console`;
   try {
     if (!on) {
       await api.post(`${base}/unlink`, { primary_channel_id: node.id });
@@ -1724,13 +1710,13 @@ function openChain(node, kind) {
   loadChainSockets();
 }
 
-// the job's sockets for the step pickers (a venue base rig has no socket list: pickers stay hidden)
+// the sockets of the job's (or venue rig's, #267) gear for the step pickers
 const chainSockets = ref([]);
 async function loadChainSockets() {
   chainSockets.value = [];
-  if (props.venueId || !contextId.value) return;
+  if (!contextId.value) return;
   try {
-    chainSockets.value = await patcher.loadSockets(contextId.value);
+    chainSockets.value = await patcher.loadSockets(contextId.value, null, { scope: contextKind.value });
   } catch {
     chainSockets.value = [];
   }

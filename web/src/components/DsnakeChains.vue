@@ -213,8 +213,15 @@ import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
 import { useGraphStore } from '@/stores/graph';
+import { graphBase } from '@/utils/patching';
 
-const props = defineProps({ jobId: { type: String, required: true } });
+const props = defineProps({
+  jobId: { type: String, default: "" },
+  // a venue's Standard Base Rig (#267): the same chains, read from /venues/:id/graph/dsnake
+  venueId: { type: String, default: "" },
+});
+const scopeId = computed(() => props.venueId || props.jobId);
+const graphRoot = computed(() => graphBase(scopeId.value, props.venueId ? "venue" : "job"));
 // the parent refreshes its own views after a change (e.g. the soft patch's socket numbers)
 const emit = defineEmits(['changed']);
 const { t } = useI18n();
@@ -236,7 +243,7 @@ const over = (chain, side) =>
 
 async function load() {
   try {
-    const { data } = await api.get(`/jobs/${props.jobId}/graph/dsnake`);
+    const { data } = await api.get(`${graphRoot.value}/dsnake`);
     report.value = data;
   } catch {
     // keep the last good report; the chain card is informational and must not break the soft patch
@@ -302,7 +309,7 @@ async function saveCable(hop) {
   delete labelDraft[hop.edge_id];
   if (!Object.keys(changes).length) return;
   try {
-    await graph.updateEdge(props.jobId, hop.edge_id, changes, edge);
+    await graph.updateEdge(scopeId.value, hop.edge_id, changes, edge);
     emit('changed');
   } catch (err) {
     notifyError(err);
@@ -318,7 +325,7 @@ async function disconnect(edgeId, name) {
     persistent: false,
   }).onOk(async () => {
     try {
-      await graph.deleteEdge(props.jobId, edgeId);
+      await graph.deleteEdge(scopeId.value, edgeId);
       emit('changed');
     } catch (err) {
       notifyError(err);
@@ -330,7 +337,7 @@ const refreshing = ref(false);
 async function refreshFromStockwire() {
   refreshing.value = true;
   try {
-    const { data } = await api.post(`/jobs/${props.jobId}/graph/dsnake/refresh-from-stockwire`);
+    const { data } = await api.post(`${graphRoot.value}/dsnake/refresh-from-stockwire`);
     $q.notify({
       type: data.updated.length ? 'positive' : 'info',
       message: data.updated.length

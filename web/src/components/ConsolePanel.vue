@@ -116,6 +116,7 @@
         data-testid="console-tab-fx"
       />
       <q-tab
+        v-if="!venueId"
         name="sync"
         icon="cloud_sync"
         :label="t('console.tabSync')"
@@ -123,6 +124,7 @@
         data-testid="console-tab-sync"
       />
       <q-tab
+        v-if="!venueId"
         name="micplan"
         icon="mic"
         :label="t('console.tabMicPlan')"
@@ -139,9 +141,10 @@
           data-testid="micplan-tab-badge"
         />
       </q-tab>
-      <!-- Shure wireless receivers: live status + per-list CHAN_NAME default.
-           Only jobs have a ConsolePanel, so this is always the Sound view. -->
+      <!-- Shure wireless receivers: live status + per-list CHAN_NAME default. Link sync, the mic plan
+           and the receivers are a job's (a show's) business: a venue rig's console hides them. -->
       <q-tab
+        v-if="!venueId"
         name="receivers"
         icon="settings_input_antenna"
         :label="t('console.tabReceivers')"
@@ -1040,6 +1043,7 @@
           <!-- The resolved dSnake chain(s): each box's slice of the dSnake stream, warnings, cables. -->
           <DsnakeChains
             :job-id="jobId"
+            :venue-id="venueId"
             @changed="load"
           />
           <div class="row items-center q-gutter-sm q-mb-sm">
@@ -2161,7 +2165,10 @@
       </q-tab-panel>
 
       <!-- Shared Link panel: audio pushes this channel list; video uses the same component. -->
-      <q-tab-panel name="sync">
+      <q-tab-panel
+        v-if="!venueId"
+        name="sync"
+      >
         <LinkPanel
           mode="audio"
           :job-id="props.jobId"
@@ -2170,7 +2177,10 @@
       </q-tab-panel>
 
       <!-- Mic plan ------------------------------------------------------------------------>
-      <q-tab-panel name="micplan">
+      <q-tab-panel
+        v-if="!venueId"
+        name="micplan"
+      >
         <MicPlanPanel
           :job-id="props.jobId"
           :list-id="props.listId"
@@ -2178,7 +2188,10 @@
       </q-tab-panel>
 
       <!-- Wireless receivers (issue #198): read-only Link telemetry + list defaults. -->
-      <q-tab-panel name="receivers">
+      <q-tab-panel
+        v-if="!venueId"
+        name="receivers"
+      >
         <ShureReceiversPanel
           :job-id="props.jobId"
           :list-id="props.listId"
@@ -2772,6 +2785,7 @@
     <ChainDialog
       v-model="busChainOpen"
       :job-id="jobId"
+      :venue-id="venueId"
       :title="t('console.busChain', { name: busChainNode?.name || '' })"
       :initial="busChainInitial"
       :direct="[]"
@@ -2890,7 +2904,10 @@ import {
 } from "@/utils/workspace";
 
 const props = defineProps({
-  jobId: { type: String, required: true },
+  jobId: { type: String, default: "" },
+  // A venue's Standard Base Rig (issue #267): the same console, through the same handlers served
+  // under /venues/:id/... (`root`), and the venue's graph routes. Set instead of `jobId`.
+  venueId: { type: String, default: "" },
   listId: { type: String, required: true },
   // Changes whenever the list's outputs or channels change in the graph store (any editor, any
   // tab): the panel then re-reads its summary and maps, so a bus mode changed on the Inputs page
@@ -2909,7 +2926,7 @@ const micplan = useMicPlanStore();
 const micplanAttention = computed(
   () => micplan.plans[props.listId]?.proposal?.reason === "rundown",
 );
-const loadMicPlan = () => micplan.load(props.jobId, props.listId).catch(() => {});
+const loadMicPlan = () => (props.jobId && !props.venueId ? micplan.load(props.jobId, props.listId).catch(() => {}) : null);
 onMounted(loadMicPlan);
 watch(() => props.listId, loadMicPlan);
 
@@ -2996,7 +3013,11 @@ const retrySaves = () => savers.filter((x) => x.state.error).forEach((x) => x.re
 // server's state so the screen never keeps a value that was not accepted
 const isRefusal = (err) => err?.response?.status >= 400 && err?.response?.status < 500;
 
-const lb = computed(() => `/jobs/${props.jobId}/channel-lists/${props.listId}`);
+// the job's (or venue rig's) console API, and the id / kind the graph store and patcher scope to
+const scopeId = computed(() => props.venueId || props.jobId);
+const scopeKind = computed(() => (props.venueId ? "venue" : "job"));
+const root = computed(() => (props.venueId ? `/venues/${props.venueId}` : `/jobs/${props.jobId}`));
+const lb = computed(() => `${root.value}/channel-lists/${props.listId}`);
 const graph = useGraphStore();
 const patcher = usePatch();
 const simple = computed(() => !summary.value || summary.value.simple);
@@ -3105,7 +3126,7 @@ const applied = () => $q.notify({ type: "positive", message: t("console.applied"
 
 async function load() {
   try {
-    const [s, lists] = await Promise.all([api.get(`${lb.value}/console`), api.get(`/jobs/${props.jobId}/channel-lists`)]);
+    const [s, lists] = await Promise.all([api.get(`${lb.value}/console`), api.get(`${root.value}/channel-lists`)]);
     summary.value = s.data;
     listData.value = lists.data.find((l) => l.id === props.listId) || null;
     if (!simple.value) {
@@ -3129,7 +3150,7 @@ async function changed() {
 
 onMounted(async () => {
   try {
-    presets.value = (await api.get(`/jobs/${props.jobId}/console-presets`)).data;
+    presets.value = (await api.get(`${root.value}/console-presets`)).data;
   } catch {
     presets.value = [];
   }
@@ -3301,7 +3322,7 @@ function openBusChain(bus) {
   busChainOpen.value = true;
   busChainSockets.value = [];
   patcher
-    .loadSockets(props.jobId)
+    .loadSockets(scopeId.value, null, { scope: scopeKind.value })
     .then((rows) => (busChainSockets.value = rows))
     .catch(() => (busChainSockets.value = []));
 }
@@ -3337,7 +3358,7 @@ function editFromBusFlow() {
 async function saveBusChain(steps) {
   try {
     const result = await patcher.withMove((move) =>
-      graph.replaceChain(props.jobId, "output", busChainNode.value.id, steps, { move }),
+      graph.replaceChain(scopeId.value, "output", busChainNode.value.id, steps, { move }),
     );
     if (isCancelled(result)) return;
     busChainOpen.value = false;
@@ -3364,7 +3385,7 @@ const mutateTalkbackPresets = (mutate) => {
   talkbackQueue = talkbackQueue.then(async () => {
     const next = mutate([...(listData.value?.talkback_presets || [])]);
     try {
-      await api.patch(`/jobs/${props.jobId}/channel-lists/${props.listId}`, { talkback_presets: next });
+      await api.patch(`${root.value}/channel-lists/${props.listId}`, { talkback_presets: next });
     } catch (err) {
       failed(err);
     }
@@ -3867,7 +3888,7 @@ async function linkOne(tile) {
   const primaryName = `${base} L`;
   if (!a) a = await make(tile.low, primaryName);
   else if (a.source_label !== primaryName) {
-    a = (await api.patch(`/jobs/${props.jobId}/channels/${a.id}`, { source_label: primaryName, expected_revision: a.revision })).data;
+    a = (await api.patch(`${root.value}/channels/${a.id}`, { source_label: primaryName, expected_revision: a.revision })).data;
   }
   if (!b) b = await make(tile.high, `${base} R`);
   await api.post(`${lb.value}/console/link`, { primary_channel_id: a.id, secondary_channel_id: b.id });
@@ -4070,7 +4091,7 @@ async function connectStagebox(id) {
   const sel = linkSelections[id] || {};
   connectingId.value = id;
   try {
-    await graph.connectStagebox(props.jobId, id, {
+    await graph.connectStagebox(scopeId.value, id, {
       stageboxPort: sel.src,
       targetId: sel.target,
       targetPort: sel.dst,
@@ -4177,8 +4198,8 @@ function splitHint(sharedWith) {
 async function assignSocket(ch, ref, { append = false } = {}) {
   const url =
     patchMode.value === "bus"
-      ? `/jobs/${props.jobId}/outputs/${ch.id}/soft-patch`
-      : `/jobs/${props.jobId}/channels/${ch.id}/${patchMode.value === "in" ? "soft-patch" : "direct-out"}`;
+      ? `${root.value}/outputs/${ch.id}/soft-patch`
+        : `${root.value}/channels/${ch.id}/${patchMode.value === "in" ? "soft-patch" : "direct-out"}`;
   // a bus: a bare ref replaces its endpoints (the server claims the following sockets of a stereo
   // bus); with `append` the tap adds one more endpoint
   const side = sideOf();
@@ -4200,7 +4221,7 @@ async function assignSocket(ch, ref, { append = false } = {}) {
 const moveParams = (move) => (move ? { params: { move: true } } : undefined);
 async function removeEndpoint(bus, ep) {
   try {
-    await api.delete(`/jobs/${props.jobId}/outputs/${bus.id}/soft-patch/${ep.id}`);
+    await api.delete(`${root.value}/outputs/${bus.id}/soft-patch/${ep.id}`);
     applied();
     await changed();
   } catch (err) {

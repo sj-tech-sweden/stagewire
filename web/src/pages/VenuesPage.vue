@@ -488,6 +488,33 @@
                 @click="propagate('newer')"
               />
             </div>
+            <!-- sockets a job had already patched to something else: the job kept its patch and the
+                 venue's hop was added without that socket (issue #267) -->
+            <q-banner
+              v-if="propagateConflicts.length"
+              dense
+              rounded
+              class="bg-orange-2 text-grey-10 q-mt-sm"
+              data-testid="venue-propagate-conflicts"
+            >
+              <template #avatar>
+                <q-icon
+                  name="warning"
+                  color="orange-9"
+                />
+              </template>
+              <div class="text-weight-medium">
+                {{ t('venues.propagateConflicts') }}
+              </div>
+              <div
+                v-for="(c, i) in propagateConflicts"
+                :key="i"
+                class="text-body2"
+                data-testid="venue-propagate-conflict"
+              >
+                {{ t('venues.propagateConflict', { job: c.job_title, device: c.device, socket: c.socket, venue: c.venue, owner: c.job }) }}
+              </div>
+            </q-banner>
             <q-banner
               dense
               rounded
@@ -563,6 +590,8 @@ const editingVenue = ref(null);
 const saving = ref(false);
 const uploading = ref(false);
 const propagating = ref(false);
+// what the last "Update jobs" could not copy because the job already used the socket
+const propagateConflicts = ref([]);
 // Venue notes editor is the shared MarkdownEditorDialog, nested inside the venue edit dialog.
 const notesOpen = ref(false);
 // Draw mode is owned by the parent so activating "Draw" can also flip the matching
@@ -681,6 +710,7 @@ function fullImageUrl(value) {
 function openCreate() {
   editingId.value = null;
   editingVenue.value = null;
+  propagateConflicts.value = [];
   Object.assign(form, EMPTY);
   dialog.value = true;
 }
@@ -688,6 +718,7 @@ function openCreate() {
 function openEdit(v) {
   editingId.value = v.id;
   editingVenue.value = v;
+  propagateConflicts.value = [];
   Object.assign(form, {
     name: v.name,
     notes: v.notes || '',
@@ -866,7 +897,11 @@ async function propagate(scope) {
       await venues.updateVenue(editingId.value, payload());
       const result = await venues.propagateVenue(editingId.value, scope);
       editingVenue.value = venues.venues.find((v) => v.id === editingId.value) || editingVenue.value;
-      $q.notify({ type: 'positive', message: t('venues.propagated', { count: result.updated }) });
+      propagateConflicts.value = result.conflicts || [];
+      $q.notify({
+        type: propagateConflicts.value.length ? 'warning' : 'positive',
+        message: t('venues.propagated', { count: result.updated }),
+      });
     } catch (err) {
       $q.notify({ type: 'negative', message: err?.response?.data?.detail || t('common.errorOccurred') });
     } finally {

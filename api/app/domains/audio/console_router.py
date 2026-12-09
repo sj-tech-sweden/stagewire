@@ -16,10 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.domains.audio import console, console_service, dsnake, schemas, service
-from app.domains.audio.ws import publish_job_event
 from app.domains.auth.deps import get_current_user
-from app.domains.graph import audio_native, patching
+from app.domains.graph import audio_native, patching, scope
 from app.domains.graph.mirror import MirrorToGraphRoute
+from app.domains.graph.scope import Ctx
+from app.domains.graph.scope import publish as publish_job_event
 from app.domains.stockwire.client import StockwireClient
 from app.domains.stockwire.config import load_integration_config
 
@@ -57,9 +58,15 @@ class AccessoryPick(BaseModel):
     quantity: int = Field(default=1, ge=1)
 
 
-async def _require_list(db: AsyncSession, job_id: UUID, list_id: UUID):
-    if await service.get_job(db, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+async def _require_scope(db: AsyncSession, job_id: Ctx) -> None:
+    """404 unless the job (or venue) exists. Every route here takes a job id;
+    ``venue_console.router`` serves the same handlers for a venue's base rig by passing a
+    ``VenueScope`` in its place (#267)."""
+    await scope.require(db, job_id)
+
+
+async def _require_list(db: AsyncSession, job_id: Ctx, list_id: UUID):
+    await _require_scope(db, job_id)
     row = await service.get_channel_list(db, list_id, job_id)
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
@@ -101,7 +108,7 @@ def _summary(row: Any) -> dict:
     }
 
 
-async def _publish_channels(db: AsyncSession, job_id: UUID, nodes: list) -> None:
+async def _publish_channels(db: AsyncSession, job_id: Ctx, nodes: list) -> None:
     await audio_native.publish_nodes(db, job_id, [n.id for n in nodes])
     for node in nodes:
         channel = await service.get_channel(db, audio_native.public_id(node), job_id)
@@ -630,14 +637,13 @@ async def set_direct_out(
 
 async def _assign(
     db: AsyncSession,
-    job_id: UUID,
+    job_id: Ctx,
     channel_id: UUID,
     field: str,
     payload: SocketRef | None,
     move: bool = False,
 ) -> dict:
-    if await service.get_job(db, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    await _require_scope(db, job_id)
     freed: set[str] = set()
     node = await console_service.assign_socket(
         db,
@@ -855,7 +861,7 @@ async def set_dcas(
     return _summary(updated)
 
 
-async def _write_taps(db: AsyncSession, job_id: UUID, row: Any, taps: dict[str, dict]) -> list:
+async def _write_taps(db: AsyncSession, job_id: Ctx, row: Any, taps: dict[str, dict]) -> list:
     """Write ``bus_tap_points`` onto channels (``{channel_id: map or None}``); returns the nodes."""
     nodes = []
     for channel_id, points in taps.items():
@@ -1017,7 +1023,7 @@ async def set_fx(
     return _summary(updated)
 
 
-async def _store(db: AsyncSession, job_id: UUID, list_id: UUID, row: Any, data: dict) -> Any:
+async def _store(db: AsyncSession, job_id: Ctx, list_id: UUID, row: Any, data: dict) -> Any:
     updated = await service.update_channel_list(db, row, data)
     await audio_native.publish_nodes(
         db, job_id, [await audio_native.node_id_of(db, audio_native.LIST, list_id)]
@@ -1154,16 +1160,15 @@ async def auto_soft_patch(
     return {"plan": plan, "applied": not payload.dry_run}
 
 
-async def _bus_context(db: AsyncSession, job_id: UUID, output_id: UUID):
-    if await service.get_job(db, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+async def _bus_context(db: AsyncSession, job_id: Ctx, output_id: UUID):
+    await _require_scope(db, job_id)
     bus = await service.get_output(db, output_id, job_id)
     if bus is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Bus not found")
     return bus, await service.get_channel_list(db, bus.channel_list_id, job_id)
 
 
-async def _bus_result(db: AsyncSession, job_id: UUID, output_id: UUID, node) -> dict:
+async def _bus_result(db: AsyncSession, job_id: Ctx, output_id: UUID, node) -> dict:
     await db.commit()
     await _publish_channels(db, job_id, [node])
     fresh = await service.get_output(db, output_id, job_id)

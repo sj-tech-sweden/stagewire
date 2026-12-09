@@ -43,9 +43,10 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.graph import audio_native, devices_native
+from app.domains.graph import audio_native, devices_native, scope
 from app.domains.graph.ids import public_id
 from app.domains.graph.models import ConnectionEdge, GraphDevice
+from app.domains.graph.scope import Ctx
 
 # (device id, port id, socket number); a port without ``channels`` is socket 1
 Key = tuple[str, str, int]
@@ -423,13 +424,14 @@ def pair_id(a: Occupant, b: Occupant) -> tuple:
     return (a.key, a.slot, frozenset((a.owner.id, b.owner.id)))
 
 
-async def load(db: AsyncSession, job_id: uuid.UUID) -> Occupancy:
-    """The job's occupancy as it stands in this session (pending writes included)."""
-    nodes = (await db.scalars(select(GraphDevice).where(GraphDevice.job_id == job_id))).all()
+async def load(db: AsyncSession, job_id: Ctx) -> Occupancy:
+    """The occupancy of a job, or a venue rig (``VenueScope``), as it stands in this session
+    (pending writes included). Every function here takes that context in its ``job_id`` slot."""
+    nodes = (await db.scalars(select(GraphDevice).where(scope.where(GraphDevice, job_id)))).all()
     edges = (
         await db.scalars(
             select(ConnectionEdge).where(
-                ConnectionEdge.job_id == job_id, ConnectionEdge.signal.in_(PATCH_SIGNALS)
+                scope.where(ConnectionEdge, job_id), ConnectionEdge.signal.in_(PATCH_SIGNALS)
             )
         )
     ).all()
@@ -495,14 +497,14 @@ def is_in_use(exc: HTTPException) -> bool:
 # --- checking a write -------------------------------------------------------------------------
 
 
-async def snapshot(db: AsyncSession, job_id: uuid.UUID) -> set[tuple]:
+async def snapshot(db: AsyncSession, job_id: Ctx) -> set[tuple]:
     """The clashes before a write, so the write is blamed only for the ones it adds."""
     return {pair_id(a, b) for a, b in (await load(db, job_id)).clashes()}
 
 
 async def guard(
     db: AsyncSession,
-    job_id: uuid.UUID,
+    job_id: Ctx,
     before: set[tuple],
     touched: set[str],
     *,
@@ -544,7 +546,7 @@ async def guard(
 
 async def free(
     db: AsyncSession,
-    job_id: uuid.UUID,
+    job_id: Ctx,
     occupancy: Occupancy,
     occupant: Occupant,
     *,
@@ -584,7 +586,7 @@ async def free(
     return await _drop_point_socket(db, job_id, node, occupant, moving=moving)
 
 
-async def _clear_soft_patch(db: AsyncSession, job_id: uuid.UUID, node: GraphDevice) -> set[str]:
+async def _clear_soft_patch(db: AsyncSession, job_id: Ctx, node: GraphDevice) -> set[str]:
     """Clear the strip's soft patch as the soft patch grid does (an explicit unpatch)."""
     from app.domains.audio import console_service
 
@@ -592,7 +594,7 @@ async def _clear_soft_patch(db: AsyncSession, job_id: uuid.UUID, node: GraphDevi
     return {str(node.id)}
 
 
-async def _release_soft_patch(db: AsyncSession, job_id: uuid.UUID, node: GraphDevice) -> set[str]:
+async def _release_soft_patch(db: AsyncSession, job_id: Ctx, node: GraphDevice) -> set[str]:
     """Take a strip off its soft-patched input *without* deleting the hop the user made.
 
     This is the move path: another strip takes the socket, and this one only loses it. It must
@@ -639,9 +641,7 @@ async def _release_soft_patch(db: AsyncSession, job_id: uuid.UUID, node: GraphDe
     return {str(node.id)}
 
 
-async def _drop_endpoints(
-    db: AsyncSession, job_id: uuid.UUID, node: GraphDevice, key: Key
-) -> set[str]:
+async def _drop_endpoints(db: AsyncSession, job_id: Ctx, node: GraphDevice, key: Key) -> set[str]:
     from app.domains.audio import console, console_service
 
     attrs = dict(_attrs(node))
@@ -675,7 +675,7 @@ def _without(point: dict, keys: tuple[str, ...]) -> dict:
 
 async def _drop_point_socket(
     db: AsyncSession,
-    job_id: uuid.UUID,
+    job_id: Ctx,
     node: GraphDevice,
     occupant: Occupant,
     *,
@@ -855,7 +855,7 @@ def patch_bus_points(
 
 async def patch(
     db: AsyncSession,
-    job_id: uuid.UUID,
+    job_id: Ctx,
     src: End,
     dst: End,
     *,
@@ -880,7 +880,7 @@ async def patch(
     before = {pair_id(a, b) for a, b in occupancy.clashes()}
     if owner is None:
         edge = ConnectionEdge(
-            job_id=job_id,
+            **scope.row_scope(job_id),
             signal=signal,
             src_device_id=src_dev.id,
             src_port=src.port_id,
@@ -899,7 +899,7 @@ async def patch(
         return None, edge, freed
     kind, owner_id = owner
     node = await audio_native.find_node(
-        db, CHANNEL if kind == "channel" else OUTPUT, owner_id, job_id
+        db, CHANNEL if kind == "channel" else OUTPUT, owner_id, *scope.split(job_id)
     )
     if node is None:
         raise HTTPException(
@@ -951,9 +951,7 @@ def console_label_stale(point: dict, socket: int) -> bool:
     return not label or console.parse_socket(label) not in (None, socket)
 
 
-async def unpatch(
-    db: AsyncSession, job_id: uuid.UUID, key: Key, owner: str | None = None
-) -> set[str]:
+async def unpatch(db: AsyncSession, job_id: Ctx, key: Key, owner: str | None = None) -> set[str]:
     """Free a socket: every occupant on it lets go. Returns what changed (see ``guard``).
 
     With ``owner`` (a graph node id or public id, e.g. the ``chain`` of the connection the user
@@ -1015,24 +1013,25 @@ def socket_rows(occupancy: Occupancy, device: GraphDevice) -> list[dict]:
     return rows
 
 
-async def publish(db: AsyncSession, job_id: uuid.UUID, changed: set[str]) -> None:
+async def publish(db: AsyncSession, job_id: Ctx, changed: set[str]) -> None:
     """Tell open workspaces about the nodes a patch changed and the cables it deleted.
 
     Channels and buses also get their legacy event (``channel.upsert`` / ``list.upsert``), as a
     chain edit does, so the channel list and the soft patch grid update live. Run after commit.
     """
-    from app.domains.audio.ws import publish_job_event
     from app.domains.graph import mirror
 
     nodes = []
     for item in sorted(changed):
         if item.startswith("edge:"):
-            await publish_job_event(job_id, "graph.edge.delete", {"id": item[5:]})
+            await scope.publish(job_id, "graph.edge.delete", {"id": item[5:]})
             continue
         node = await db.get(GraphDevice, uuid.UUID(item))
         if node is not None:
             nodes.append(node)
     await audio_native.publish_nodes(db, job_id, [n.id for n in nodes])
+    if scope.is_venue(job_id):
+        return  # a venue page reads its lists from the graph store: the node events are enough
     for node in nodes:
         if node.kind in (CHANNEL, OUTPUT):
             await mirror._publish_owner(db, job_id, node)

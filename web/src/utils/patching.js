@@ -241,3 +241,7 @@ export function socketUsage(device, sockets) {
     .concat(socketRows(sockets, device?.id, 'out').filter((p) => p.direction === 'out'))
     .map((p) => ({ id: p.port_id, direction: p.direction, connector: p.connector || p.label, capacity: p.count, used: p.used }));
 }
+
+// The graph routes of a job, or of a venue's base rig (`scope` 'venue'): the venue rig has the same
+// socket list and patch routes under /venues/:id/graph (issue #267).
+export const graphBase = (id, scope = 'job') => `/${scope === 'venue' ? 'venues' : 'jobs'}/${id}/graph`;

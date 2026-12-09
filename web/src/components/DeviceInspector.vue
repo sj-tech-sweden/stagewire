@@ -50,7 +50,7 @@
       <!-- A Stockwire "Speakers" device is gear, not a plot element, so the acoustic model
            ignores it until it is converted into a linked speaker element. -->
       <q-btn
-        v-if="canEditDetails && isSpeakerLike(device) && !alreadyConverted"
+        v-if="canEditDetails && !venueId && isSpeakerLike(device) && !alreadyConverted"
         flat
         dense
         no-caps
@@ -101,7 +101,7 @@
       </div>
       <!-- Gear on the plan turns and stacks like the objects do, so it gets the same two controls
            (objects have theirs in the element block below). -->
-      <template v-if="device.kind !== 'plot_element' && device.canvas_x_cm != null">
+      <template v-if="!isElement && device.canvas_x_cm != null">
         <RotationControl
           :rotation="Number(device.canvas_rotation) || 0"
           testid-prefix="gear"
@@ -118,7 +118,7 @@
       <!-- Gear drawn on the plan takes the look of the "Add gear" preset it matches; this picks a
            different one (a microphone, say) or goes back to the automatic match. -->
       <q-select
-        v-if="device.kind !== 'plot_element' && device.canvas_x_cm != null"
+        v-if="!isElement && device.canvas_x_cm != null"
         :model-value="device.attributes?.gear_type || ''"
         dense
         outlined
@@ -131,7 +131,7 @@
         @update:model-value="(v) => save({ attributes: { gear_type: v || '' } })"
       />
       <div
-        v-if="device.kind === 'plot_element'"
+        v-if="isElement"
         class="q-mb-sm"
         data-testid="element-inspector"
       >
@@ -198,6 +198,7 @@
           @set="(v) => save({ canvas_rotation: v })"
         />
         <q-select
+          v-if="hasPlotLinks"
           :model-value="elementLinks.linked_channel_id"
           dense
           outlined
@@ -211,6 +212,7 @@
           @update:model-value="(v) => linkElement({ linked_channel_id: v || null })"
         />
         <q-select
+          v-if="hasPlotLinks"
           :model-value="elementLinks.linked_device_id"
           dense
           outlined
@@ -271,6 +273,7 @@
             />
           </div>
           <q-select
+            v-if="hasPlotLinks"
             :model-value="elementLinks.linked_output_point_id"
             dense
             outlined
@@ -290,6 +293,7 @@
           data-testid="camera-section"
         >
           <q-select
+            v-if="hasPlotLinks"
             :model-value="elementLinks.linked_video_input_id"
             dense
             outlined
@@ -303,7 +307,7 @@
             @update:model-value="(v) => linkElement({ linked_video_input_id: v || null })"
           />
           <q-select
-            v-if="device.attributes?.element_type === 'camera'"
+            v-if="hasPlotLinks && device.attributes?.element_type === 'camera'"
             :model-value="elementLinks.linked_lens_device_id"
             dense
             outlined
@@ -328,7 +332,7 @@
           />
         </div>
         <div
-          v-if="isPowerable"
+          v-if="isPowerable && hasPlotLinks"
           class="q-mt-sm"
         >
           <q-select
@@ -356,7 +360,7 @@
         </div>
       </div>
       <q-select
-        v-if="device.kind !== 'plot_element' && !isVirtual(device) && !isPowerNode(device)"
+        v-if="!isElement && !isVirtual(device) && !isPowerNode(device)"
         :model-value="device.attributes?.power_inlet || 'iec_c13'"
         dense
         outlined
@@ -411,6 +415,12 @@
           @update:model-value="(v) => save({ attributes: { height_cm: v } })"
         />
       </div>
+      <!-- What only the page knows (a venue rig's outlet / group picker): placed here, with the
+           device's own fields, rather than in a second card. -->
+      <slot
+        name="extra"
+        :device="device"
+      />
       <div class="text-caption text-grey-6 q-mb-sm">
         {{ device.domain }} · {{ device.kind || '—' }}
       </div>
@@ -418,7 +428,7 @@
       <!-- Shure wireless receiver (issue #198, phase 6): show the configured unit plus the
            transient shure.status report and the last saved observed snapshot. -->
       <q-card
-        v-if="device.kind === 'wireless_receiver'"
+        v-if="device.kind === 'wireless_receiver' && !venueId"
         flat
         bordered
         class="q-mb-md"
@@ -546,7 +556,7 @@
       </div>
 
       <div
-        v-if="(needsBookingRequest(device) || device.stockwire_request_status) && stockwire.isEnabled"
+        v-if="!venueId && (needsBookingRequest(device) || device.stockwire_request_status) && stockwire.isEnabled"
         class="q-mb-md"
       >
         <q-btn
@@ -1103,6 +1113,7 @@
     v-model="detailsOpen"
     :device="device"
     :job-id="jobId"
+    :venue-id="venueId"
   />
   <BindStockwireDialog
     v-model="bindOpen"
@@ -1117,7 +1128,7 @@
   <MarkdownEditorDialog
     v-model="notesOpen"
     :title="t('workspace.colNotes')"
-    :value="device.notes || ''"
+    :value="device?.notes || ''"
     @save="(text) => save({ notes: text })"
   />
 </template>
@@ -1179,7 +1190,11 @@ import {
 } from '@/utils/workspace';
 
 const props = defineProps({
-  jobId: { type: String, required: true },
+  jobId: { type: String, default: '' },
+  // A venue's Standard Base Rig (#267): the same inspector on the venue's graph. Set instead of
+  // `jobId`; the job-only parts (stage-plot links, Shure live status, Stockwire booking and asset
+  // binding, speaker conversion) are hidden, and the page adds its own bits in the `extra` slot.
+  venueId: { type: String, default: '' },
   device: { type: Object, default: null },
   // Read-only views disable editors; a share token may separately authorize asset binding.
   readonly: { type: Boolean, default: false },
@@ -1199,6 +1214,19 @@ const stockwire = useStockwireStore();
 const shureStatus = useShureStatusStore();
 const shareApi = axios.create({ baseURL: `${getApiBaseUrl()}/api/v1` });
 const graphDevices = computed(() => props.graphData?.devices || graph.devices);
+// The graph the writes go to: the job's, or the venue rig's (the store routes both by `scopeKind`).
+const scopeId = computed(() => props.venueId || props.jobId);
+const scopeKind = computed(() => (props.venueId ? 'venue' : 'job'));
+// A stage-plot object. On a job that is a `plot_element` node; a venue rig stores its placed presets
+// as plain devices carrying `element_type` (VenueBaseRigPage.venueAddPreset), so those count too.
+const isElement = computed(
+  () =>
+    props.device?.kind === 'plot_element' ||
+    (!!props.venueId && !!props.device?.attributes?.element_type),
+);
+// Links to a channel, gear, output, video input or lens are kept by the job's stage plot store, so
+// they exist on a job's plot elements only.
+const hasPlotLinks = computed(() => props.device?.kind === 'plot_element' && !props.venueId);
 const graphEdges = computed(() => props.graphData?.edges || graph.edges);
 // Shure wireless receiver (issue #198, phase 6): live Link telemetry (realtime-only store) and
 // the saved snapshot, both keyed off the graph device row.
@@ -1390,7 +1418,7 @@ const linkedGear = computed(() =>
 );
 async function setLinkedInlet(value) {
   try {
-    await graph.updateDevice(props.jobId, linkedGear.value.id, { attributes: { power_inlet: value } });
+    await graph.updateDevice(scopeId.value, linkedGear.value.id, { attributes: { power_inlet: value } });
   } catch (err) {
     if (!isRevisionConflict(err)) $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
@@ -1400,11 +1428,11 @@ async function setLinkedInlet(value) {
 async function createDeviceForElement() {
   let created = null;
   try {
-    created = await graph.createAudioDevice(props.jobId, { name: props.device.name, device_type: 'other' });
+    created = await graph.createAudioDevice(scopeId.value, { name: props.device.name, device_type: 'other' });
     await stagePlot.updateElement(props.jobId, legacyId(props.device), { linked_device_id: legacyId(created) });
   } catch (err) {
     // a device made but not linked would be left behind (and made again on the next try)
-    if (created) await graph.deleteDevice(props.jobId, created.id).catch(() => {});
+    if (created) await graph.deleteDevice(scopeId.value, created.id).catch(() => {});
     $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
 }
@@ -1416,7 +1444,7 @@ const pluggedNode = computed(() =>
 );
 async function unplug() {
   try {
-    await graph.assignLoad(props.jobId, props.device.id, { power_node_id: null });
+    await graph.assignLoad(scopeId.value, props.device.id, { power_node_id: null });
   } catch (err) {
     $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
@@ -1437,7 +1465,7 @@ async function unbind() {
             },
           )
         ).data
-      : await graph.unbindStockwireAsset(props.jobId, props.device.id);
+      : await graph.unbindStockwireAsset(scopeId.value, props.device.id);
     emit('asset-bound', updated);
   } catch (err) {
     if (props.shareToken || !isRevisionConflict(err)) {
@@ -1483,12 +1511,12 @@ const ownerOptions = computed(() => [
   ...patchOwners(graphDevices.value, [props.device?.id, patchForm.other?.device_id]),
 ]);
 async function loadJobSockets() {
-  if (props.readonly || !props.jobId || !props.device || isVirtual(props.device)) {
+  if (props.readonly || !scopeId.value || !props.device || isVirtual(props.device)) {
     jobSockets.value = [];
     return;
   }
   try {
-    jobSockets.value = await patcher.loadSockets(props.jobId);
+    jobSockets.value = await patcher.loadSockets(scopeId.value, null, { scope: scopeKind.value });
   } catch {
     jobSockets.value = []; // the section just stays hidden; the old connect form still works
   }
@@ -1535,12 +1563,11 @@ async function submitPatch() {
   const owner = patchForm.owner?.id ? { kind: patchForm.owner.kind, id: patchForm.owner.id } : null;
   patching.value = true;
   try {
-    const result = await patcher.patch(props.jobId, {
-      src,
-      dst,
-      signal: signal === 'video' ? 'video' : 'audio',
-      owner,
-    });
+    const result = await patcher.patch(
+      scopeId.value,
+      { src, dst, signal: signal === 'video' ? 'video' : 'audio', owner },
+      { scope: scopeKind.value },
+    );
     if (isCancelled(result)) return;
     $q.notify({ type: 'positive', message: t('patching.patched') });
     patchForm.other = null;
@@ -1706,10 +1733,12 @@ const canEditDetails = computed(
     props.device &&
     !props.readonly &&
     !isPlotElement(props.device) &&
+    !isElement.value &&
     !isPowerNode(props.device) &&
     !isVirtual(props.device),
 );
-const canShowAssetPanel = computed(() => Boolean(props.device && isGear(props.device)));
+// asset binding is a rental (job) thing: a venue's house gear is not booked or bound
+const canShowAssetPanel = computed(() => Boolean(props.device && isGear(props.device) && !props.venueId));
 const canManageAssetLink = computed(
   () => canEditDetails.value || (props.readonly && props.canBindAssets && canShowAssetPanel.value),
 );
@@ -1823,13 +1852,13 @@ async function loadTrace(direction) {
     traces[direction] = { hops, issues: [] };
     return;
   }
-  traces[direction] = await graph.trace(props.jobId, props.device.id, direction);
+  traces[direction] = await graph.trace(scopeId.value, props.device.id, direction);
 }
 
 async function save(changes) {
   if (props.readonly) return;
   try {
-    await graph.updateDevice(props.jobId, props.device.id, changes);
+    await graph.updateDevice(scopeId.value, props.device.id, changes);
   } catch (err) {
     if (!isRevisionConflict(err)) {
       $q.notify({ type: 'negative', message: apiErrorText(err) });
@@ -1858,7 +1887,7 @@ async function connect(force) {
     // it, as every patch surface does, instead of showing a bare "status code 409"
     const result = await patcher.withMove((move) =>
       graph.createEdge(
-        props.jobId,
+        scopeId.value,
         {
           signal: port?.signal || DOMAIN_SIGNAL[src.domain] || 'audio',
           src_device_id: srcDeviceId,
@@ -1887,8 +1916,8 @@ async function connect(force) {
 async function removeConnection(row) {
   if (props.readonly) return;
   try {
-    if (row.derived && row.mine.socket) await patcher.unpatch(props.jobId, row.mine);
-    else await graph.deleteEdge(props.jobId, row.id);
+    if (row.derived && row.mine.socket) await patcher.unpatch(scopeId.value, row.mine, { scope: scopeKind.value });
+    else await graph.deleteEdge(scopeId.value, row.id);
     await loadJobSockets();
   } catch (err) {
     $q.notify({ type: 'negative', message: apiErrorText(err) });

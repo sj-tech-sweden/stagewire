@@ -10,6 +10,7 @@ from app.core.db import init_db
 from app.core.security import add_cors
 from app.domains.audio.console_router import router as console_router
 from app.domains.audio.router import router as audio_router
+from app.domains.audio.venue_console import router as venue_console_router
 from app.domains.audio.ws import router as audio_ws_router
 from app.domains.auth.router import router as auth_router
 from app.domains.connectors.router import router as connectors_router
@@ -75,6 +76,8 @@ def create_app() -> FastAPI:
 
     app.include_router(audio_router, prefix="/api/v1")
     app.include_router(console_router, prefix="/api/v1")
+    # the same console / list handlers for a venue's base rig (#267)
+    app.include_router(venue_console_router, prefix="/api/v1")
     app.include_router(history_router, prefix="/api/v1")
     app.include_router(audio_ws_router, prefix="/api/v1")
     app.include_router(auth_router, prefix="/api/v1")

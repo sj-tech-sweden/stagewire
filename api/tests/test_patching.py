@@ -758,6 +758,10 @@ async def test_drawing_a_cable_with_move_frees_the_cable_on_the_socket(auth_head
 
         first = await client.post(f"{job.api}/graph/edges", json=cable(4), headers=job.h)
         assert first.status_code == 201, first.text
+        # without move: the structured 409 the web asks "move it here?" on, not a hard 422
+        asked = await client.post(f"{job.api}/graph/edges", json=cable(5), headers=job.h)
+        assert asked.status_code == 409, asked.text
+        assert asked.json()["detail"]["code"] == "socket_in_use"
         moved = await client.post(
             f"{job.api}/graph/edges", json=cable(5), headers=job.h, params={"move": True}
         )

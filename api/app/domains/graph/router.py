@@ -38,12 +38,14 @@ from app.domains.graph import (
     readers,
     rigging_native,
     schemas,
+    scope,
     stockwire_specs,
     topology,
     video_native,
 )
 from app.domains.graph.ids import power_id_of
 from app.domains.graph.models import ConnectionEdge, GraphDevice, belongs_to, scope_filter
+from app.domains.graph.scope import VenueScope
 from app.domains.stockwire.client import StockwireClient
 from app.domains.stockwire.config import load_integration_config
 
@@ -97,14 +99,18 @@ def _as_dict(row: GraphDevice | ConnectionEdge) -> dict:
     return data
 
 
-async def _require_job(db: AsyncSession, job_id: UUID) -> None:
-    if await db.get(ProductionJob, job_id) is None:
+async def _require_job(db: AsyncSession, job_id: scope.Ctx) -> None:
+    """404 unless the job exists; a ``VenueScope`` checks the venue instead (#267)."""
+    if isinstance(job_id, VenueScope):
+        await scope.require(db, job_id)
+    elif await db.get(ProductionJob, job_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
 
 
-async def _device(db: AsyncSession, job_id: UUID, device_id: UUID) -> GraphDevice:
+async def _device(db: AsyncSession, job_id: scope.Ctx, device_id: UUID) -> GraphDevice:
+    """A device of the job (or, for a ``VenueScope``, of the venue rig), else 404."""
     device = await db.get(GraphDevice, device_id)
-    if device is None or device.job_id != job_id:
+    if device is None or not belongs_to(device, *scope.split(job_id)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Device not found")
     return device
 
@@ -124,18 +130,18 @@ async def _edge(db: AsyncSession, job_id: UUID, edge_id: UUID) -> ConnectionEdge
     return edge
 
 
-async def _all_edges(db: AsyncSession, job_id: UUID) -> list[ConnectionEdge]:
+async def _all_edges(db: AsyncSession, job_id: scope.Ctx) -> list[ConnectionEdge]:
     return list(
-        (await db.scalars(select(ConnectionEdge).where(ConnectionEdge.job_id == job_id))).all()
+        (await db.scalars(select(ConnectionEdge).where(scope.where(ConnectionEdge, job_id)))).all()
     )
 
 
-async def _all_devices(db: AsyncSession, job_id: UUID) -> list[GraphDevice]:
+async def _all_devices(db: AsyncSession, job_id: scope.Ctx) -> list[GraphDevice]:
     return list(
         (
             await db.scalars(
                 select(GraphDevice)
-                .where(GraphDevice.job_id == job_id)
+                .where(scope.where(GraphDevice, job_id))
                 .order_by(GraphDevice.position, GraphDevice.created_at)
             )
         ).all()
@@ -467,7 +473,7 @@ async def delete_device(
 
 
 async def _dsnake_limits(
-    db: AsyncSession, job_id: UUID, devices: list[GraphDevice]
+    db: AsyncSession, job_id: scope.Ctx, devices: list[GraphDevice]
 ) -> dict[str, tuple[int, int, str]]:
     """Each console's dSnake input/output limit: its own profile's, else the A&H default 40/20.
 
@@ -567,7 +573,7 @@ async def refresh_dsnake_from_stockwire(
     for device_id in updated:
         row = next(d for d in devices if str(d.id) == device_id)
         await db.refresh(row)
-        await publish_job_event(
+        await scope.publish(
             job_id,
             "graph.device.upsert",
             schemas.GraphDeviceRead.model_validate(row).model_dump(mode="json"),
@@ -661,12 +667,9 @@ async def create_edge(
         _as_dict(dst),
         [_as_dict(e) for e in existing],
     )
-    if move and patched:
-        # With ``move`` the socket rule is ``patching.guard``'s job: it frees the holder (deleting
-        # a hand-made cable, clearing a chain hop) after this check. ``validate_edge`` still sees
-        # the holder's edge and would refuse with a hard ``socket_in_use`` before the move could
-        # happen, so its socket/port findings are left to the guard here.
-        issues = [i for i in issues if i.code not in ("socket_in_use", "port_in_use")]
+    issues = await _socket_issues_to_guard(
+        db, job_id, issues, payload, before, patched=patched, move=move
+    )
     if issues and (not force or topology.blocks_forced(issues)):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -754,6 +757,43 @@ async def create_patch(
         edge_id=edge.id if edge is not None else None,
         moved=sorted(i for i in freed if not i.startswith("edge:")),
     )
+
+
+async def _socket_issues_to_guard(
+    db: AsyncSession,
+    ctx: Any,
+    issues: list,
+    payload: schemas.ConnectionEdgeCreate,
+    before: set[tuple],
+    *,
+    patched: bool,
+    move: bool,
+) -> list:
+    """Let the socket rule answer a cable onto a taken socket (job and venue alike).
+
+    ``validate_edge`` sees the edge already on a socket (a hand-made cable, or the cable derived
+    from a chain hop) and calls it a hard ``socket_in_use`` 422, which the web cannot turn into
+    "move it here?". ``patching.guard`` checks the same socket against every holder:
+
+    - with ``move`` it frees the holder after this check, so the socket / port findings go to it;
+    - without, a real conflict becomes the guard's structured 409 here (the cable is tried and
+      taken back). What the guard allows, an exact duplicate of a cable from the same source,
+      keeps the cable check's 422.
+    """
+    if not patched:
+        return issues
+    if move:
+        return [i for i in issues if i.code not in ("socket_in_use", "port_in_use")]
+    if any(i.code == "socket_in_use" for i in issues):
+        trial = ConnectionEdge(**scope.row_scope(ctx), **payload.model_dump())
+        db.add(trial)
+        await db.flush()
+        try:
+            await patching.guard(db, ctx, before, {str(trial.id)})
+        finally:
+            await db.delete(trial)
+            await db.flush()
+    return issues
 
 
 async def _block_on_hard_issues(db: AsyncSession, job_id: UUID, edge: ConnectionEdge) -> None:
@@ -1114,12 +1154,12 @@ async def connect_stagebox(
         {**edge_dict, "src_device_id": str(stagebox.id), "dst_device_id": str(target.id)},
         await _dsnake_limits(db, job_id, devices),
     )
-    edge = ConnectionEdge(job_id=job_id, **edge_dict)
+    edge = ConnectionEdge(**scope.row_scope(job_id), **edge_dict)
     db.add(edge)
     await db.commit()
     await db.refresh(edge)
     payload = schemas.ConnectionEdgeRead.model_validate(edge).model_dump(mode="json")
-    await publish_job_event(job_id, "graph.edge.upsert", payload)
+    await scope.publish(job_id, "graph.edge.upsert", payload)
     return {"edge": payload}
 
 
@@ -1804,11 +1844,15 @@ async def create_edge_venue(
     venue_id: UUID,
     payload: schemas.ConnectionEdgeCreate,
     force: bool = Query(default=False),
+    move: bool = Query(default=False, description="Free an occupied socket instead of a 409"),
     db: AsyncSession = Depends(get_db),
 ) -> ConnectionEdge:
+    ctx = VenueScope(venue_id)
     src = await _venue_device(db, venue_id, payload.src_device_id)
     dst = await _venue_device(db, venue_id, payload.dst_device_id)
     existing = await _venue_all_edges(db, venue_id)
+    patched = payload.signal in patching.PATCH_SIGNALS
+    before = await patching.snapshot(db, ctx) if patched else set()
     if topology.would_create_cycle(
         [_as_dict(e) for e in existing if e.signal == payload.signal],
         str(src.id),
@@ -1821,6 +1865,9 @@ async def create_edge_venue(
         _as_dict(dst),
         [_as_dict(e) for e in existing],
     )
+    issues = await _socket_issues_to_guard(
+        db, ctx, issues, payload, before, patched=patched, move=move
+    )
     if issues and (not force or topology.blocks_forced(issues)):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -1831,6 +1878,11 @@ async def create_edge_venue(
         )
     edge = ConnectionEdge(job_id=None, venue_id=venue_id, **payload.model_dump())
     db.add(edge)
+    freed: set[str] = set()
+    if patched:
+        # the job's socket rule (#263, #267): chain hops and soft patches on the socket count too
+        await db.flush()
+        freed = await patching.guard(db, ctx, before, {str(edge.id)}, move=move)
     await db.commit()
     await db.refresh(edge)
     await publish_venue_event(
@@ -1838,7 +1890,133 @@ async def create_edge_venue(
         "graph.edge.upsert",
         schemas.ConnectionEdgeRead.model_validate(edge).model_dump(mode="json"),
     )
+    if freed:
+        await backfill.backfill_venue(db, venue_id)
+        await patching.publish(db, ctx, freed)
     return edge
+
+
+# --- venue patching (#267): the job's socket list and patch operation, on the venue rig ---------
+
+
+@venue_router.post("/patch", response_model=schemas.PatchResult)
+async def create_patch_venue(
+    venue_id: UUID, payload: schemas.PatchRequest, db: AsyncSession = Depends(get_db)
+) -> schemas.PatchResult:
+    """``POST /jobs/{id}/graph/patch`` for a venue rig: the same 409 / ``move`` contract."""
+    from app.domains.venues import service as venue_service
+
+    if await venue_service.get_venue(db, venue_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Venue not found")
+    owner = (payload.owner.kind, payload.owner.id) if payload.owner else None
+    if owner is not None and payload.signal != "audio":
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Video chains are patched in the video editor; without an owner this is a cable",
+        )
+    ctx = VenueScope(venue_id)
+    node, edge, freed = await patching.patch(
+        db,
+        ctx,
+        patching.End(str(payload.src.device_id), payload.src.port_id, payload.src.socket),
+        patching.End(str(payload.dst.device_id), payload.dst.port_id, payload.dst.socket),
+        signal=payload.signal,
+        owner=owner,
+        move=payload.move,
+        connector=payload.connector,
+        patch_label=payload.patch_label,
+    )
+    if edge is not None:
+        await db.flush()
+        others = [e for e in await _venue_all_edges(db, venue_id) if e.id != edge.id]
+        if topology.would_create_cycle(
+            [_as_dict(e) for e in others if e.signal == edge.signal],
+            str(edge.src_device_id),
+            str(edge.dst_device_id),
+        ):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Connection would form a loop"
+            )
+    await db.commit()
+    await backfill.backfill_venue(db, venue_id)
+    if edge is not None:
+        await db.refresh(edge)
+        await publish_venue_event(
+            venue_id,
+            "graph.edge.upsert",
+            schemas.ConnectionEdgeRead.model_validate(edge).model_dump(mode="json"),
+        )
+    await patching.publish(db, ctx, freed | ({str(node.id)} if node is not None else set()))
+    return schemas.PatchResult(
+        owner=payload.owner,
+        edge_id=edge.id if edge is not None else None,
+        moved=sorted(i for i in freed if not i.startswith("edge:")),
+    )
+
+
+@venue_router.delete("/patch")
+async def delete_patch_venue(
+    venue_id: UUID,
+    device_id: UUID,
+    port_id: str,
+    socket: int | None = Query(default=None, ge=1),
+    owner_id: UUID | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """``DELETE /jobs/{id}/graph/patch`` for a venue rig."""
+    ctx = VenueScope(venue_id)
+    await scope.require(db, ctx)
+    changed = await patching.unpatch(
+        db,
+        ctx,
+        (str(device_id), port_id, socket or 1),
+        str(owner_id) if owner_id is not None else None,
+    )
+    await db.commit()
+    if changed:
+        await backfill.backfill_venue(db, venue_id)
+        await patching.publish(db, ctx, changed)
+    return {"freed": sorted(i for i in changed if not i.startswith("edge:"))}
+
+
+@venue_router.get("/dsnake")
+async def get_dsnake_venue(venue_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """The venue rig's dSnake chains (the console tab's chain view): the job read, venue scope."""
+    return await get_dsnake(VenueScope(venue_id), db)
+
+
+@venue_router.post("/dsnake/refresh-from-stockwire")
+async def refresh_dsnake_from_stockwire_venue(
+    venue_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    client: StockwireClient = Depends(get_stockwire_client),
+) -> dict:
+    """Fill the venue rig's dSnake port roles / cable limits from Stockwire, as on a job."""
+    return await refresh_dsnake_from_stockwire(VenueScope(venue_id), db, client)
+
+
+@venue_router.post("/connect-stagebox", status_code=201)
+async def connect_stagebox_venue(
+    venue_id: UUID, body: ConnectStageboxBody, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """The console tab's "connect stagebox" for a venue rig: the job handler on the venue."""
+    return await connect_stagebox(VenueScope(venue_id), body, db)
+
+
+@venue_router.get("/sockets")
+async def list_sockets_venue(
+    venue_id: UUID, device_id: UUID | None = None, db: AsyncSession = Depends(get_db)
+) -> list[dict]:
+    """Each audio/video socket of the venue rig's gear and who uses it (the job's socket list)."""
+    await scope.require(db, VenueScope(venue_id))
+    occupancy = await patching.load(db, VenueScope(venue_id))
+    rows: list[dict] = []
+    for node in occupancy.nodes.values():
+        if device_id is not None and node.id != device_id:
+            continue
+        if node.kind not in devices_native.NON_GEAR_KINDS:
+            rows.extend(patching.socket_rows(occupancy, node))
+    return rows
 
 
 @venue_router.patch("/edges/{edge_id}", response_model=schemas.ConnectionEdgeRead)
