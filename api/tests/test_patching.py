@@ -573,6 +573,29 @@ def test_old_soft_patches_are_copied_onto_their_hops_once():
     assert patching.sockets_from_soft_patch("output", copied) is None
 
 
+def test_two_bus_endpoints_on_one_box_land_on_the_hops_their_labels_name():
+    """Regression (seen on a real job): a bus on AR2412 Out 11-12 and Out 9-10, whose chain
+    starts at the stagebox, got Out 11 on its "Out 9-10" hop and Out 9 nowhere."""
+    from app.domains.graph import patching
+
+    box = "box-1"
+    bus = {
+        "out_endpoints": [
+            {"id": "a", "refs": [{"device_id": box, "port_id": "out-xlr3", "socket": s}]}
+            for s in (11, 9)
+        ],
+        "points": [
+            {"point_id": "root", "position": 0, "device_id": box, "patch_label": "Out 11-12"},
+            {"point_id": "b", "position": 1, "device_id": box, "patch_label": "Out 9-10"},
+        ],
+    }
+    copied = patching.sockets_from_soft_patch("output", bus)
+    assert [(p["patch_label"], p.get("out_socket")) for p in copied["points"]] == [
+        ("Out 11-12", 11),
+        ("Out 9-10", 9),
+    ]
+
+
 @pytest.mark.asyncio
 async def test_validate_reports_sockets_old_data_uses_twice(auth_headers):
     """Data saved before the rule may hold a clash: it is reported, never silently dropped."""
@@ -616,3 +639,329 @@ async def test_validate_reports_sockets_old_data_uses_twice(auth_headers):
         for issue in conflicts:
             assert issue["device_id"] == job.box["id"]
             assert "Ch 1 Kick" in issue["message"] and "Ch 2 Snare" in issue["message"]
+
+
+# --- review fixes on #263 ----------------------------------------------------------------------
+
+
+def test_stamp_soft_hop_keeps_a_typed_label_without_a_number():
+    """Regression: a free-text label on the soft-patched hop was replaced with "In N" every sync."""
+    from app.domains.audio import console
+
+    ref = {"device_id": "box", "port_id": "in-xlr3", "socket": 5}
+
+    def stamped(label):
+        out = console.stamp_soft_hop(
+            [{"device_id": "box", "position": 0, "patch_label": label}], ref
+        )
+        return out[0] if out else None
+
+    kept = stamped("Kick split")
+    assert (kept["patch_label"], kept["in_port"], kept["in_socket"]) == ("Kick split", "in-xlr3", 5)
+    assert stamped("In 5 (kick)")["patch_label"] == "In 5 (kick)"
+    assert stamped("")["patch_label"] == "In 5"
+    assert stamped("In 4")["patch_label"] == "In 5"  # a label naming another socket is stale
+
+
+def test_hop_label_matches_the_out_socket_as_a_whole_number():
+    """Regression: "Out 1" counted as already said by a label "Out 12"."""
+    assert patching.hop_label({"patch_label": "Out 12", "out_socket": 1}) == "Out 12 → Out 1"
+    assert patching.hop_label({"patch_label": "Out 12", "out_socket": 12}) == "Out 12"
+
+
+@pytest.mark.asyncio
+async def test_patch_point_endpoints_obey_the_socket_rule(auth_headers):
+    """Regression: the patch-point create/update endpoints took sockets without the check."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job = await _job(client, auth_headers)
+        ch1, _ = await job.channel(1, "Kick")
+        ch2, _ = await job.channel(2, "Snare")
+        assert (await job.soft(ch1, job.ref(3))).status_code == 200
+        body = {"device_id": job.box["id"], "in_port": "in-xlr3", "in_socket": 3}
+        url = f"{job.api}/channels/{ch2['id']}/patch-points"
+
+        _in_use(await client.post(url, json=body, headers=job.h), "Ch 1 Kick")
+        assert not (await job.node(ch2["id"]))["attributes"].get("points")
+
+        # a free socket is fine, and moving it onto the taken one through PATCH is refused too
+        made = await client.post(url, json={**body, "in_socket": 4}, headers=job.h)
+        assert made.status_code == 201, made.text
+        point = made.json()
+        upd = await client.patch(
+            f"{url}/{point['id']}",
+            json={"in_socket": 3, "expected_revision": point["revision"]},
+            headers=job.h,
+        )
+        _in_use(upd, "Ch 1 Kick")
+
+        moved = await client.patch(
+            f"{url}/{point['id']}",
+            json={"in_socket": 3, "expected_revision": point["revision"]},
+            headers=job.h,
+            params={"move": True},
+        )
+        assert moved.status_code == 200, moved.text
+        assert (await job.node(ch1["id"]))["attributes"].get("dsp_source") is None
+
+
+@pytest.mark.asyncio
+async def test_a_bus_hop_label_does_not_move_its_in_socket(auth_headers):
+    """Regression: a bus hop's "Out 3" label was written into its in_socket."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job = await _job(client, auth_headers)
+        bus = await job.post(f"channel-lists/{job.lst['id']}/outputs", {"name": "Mon 1"})
+        url = f"{job.api}/channel-lists/{job.lst['id']}/outputs/{bus['id']}/points"
+        made = await client.post(
+            url,
+            json={"device_id": job.box2["id"], "in_port": "in-xlr3", "in_socket": 1},
+            headers=job.h,
+        )
+        assert made.status_code == 201, made.text
+        point = made.json()
+        res = await client.patch(
+            f"{url}/{point['id']}",
+            json={"patch_label": "Out 3", "expected_revision": point["revision"]},
+            headers=job.h,
+        )
+        assert res.status_code == 200, res.text
+        stored = next(
+            p
+            for p in (await job.node(bus["id"]))["attributes"]["points"]
+            if p["point_id"] == point["id"]
+        )
+        assert (stored["patch_label"], stored["in_socket"]) == ("Out 3", 1)
+
+
+@pytest.mark.asyncio
+async def test_drawing_a_cable_with_move_frees_the_cable_on_the_socket(auth_headers):
+    """Regression: POST /graph/edges?move=true failed 422 before the move could happen."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job = await _job(client, auth_headers)
+        amp = await job.post(
+            "devices",
+            {
+                "name": "Amp",
+                "device_type": "amplifier",
+                "ports": [{"id": "in-xlr3", "direction": "in", "connector": "xlr3", "count": 4}],
+            },
+        )
+
+        def cable(out):
+            return {
+                "signal": "audio",
+                "src_device_id": job.box["id"],
+                "src_port": "out-xlr3",
+                "dst_device_id": amp["id"],
+                "dst_port": "in-xlr3",
+                "attributes": {"src_socket": out, "dst_socket": 3},
+            }
+
+        first = await client.post(f"{job.api}/graph/edges", json=cable(4), headers=job.h)
+        assert first.status_code == 201, first.text
+        moved = await client.post(
+            f"{job.api}/graph/edges", json=cable(5), headers=job.h, params={"move": True}
+        )
+        assert moved.status_code == 201, moved.text
+        ids = {e["id"] for e in (await job.graph())["edges"]}
+        assert first.json()["id"] not in ids and moved.json()["id"] in ids
+
+
+@pytest.mark.asyncio
+async def test_unpatch_frees_every_strip_of_a_wide_split_or_only_the_named_one(auth_headers):
+    """Regressions: unpatch stopped after four holders; the inspector freed every split strip."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job = await _job(client, auth_headers)
+        first, _ = await job.channel(1, "Kick")
+        strips = [first] + [(await job.channel(n, f"Kick {n}", mic=False))[0] for n in range(2, 7)]
+        for ch in strips:
+            assert (await job.soft(ch, job.ref(1))).status_code == 200
+        params = {"device_id": job.box["id"], "port_id": "in-xlr3", "socket": 1}
+
+        one = await client.delete(
+            f"{job.api}/graph/patch", params={**params, "owner_id": strips[3]["id"]}, headers=job.h
+        )
+        assert one.status_code == 200, one.text
+        assert one.json()["freed"] == [strips[3]["id"]]
+        left = [ch for ch in strips if (await job.node(ch["id"]))["attributes"].get("dsp_source")]
+        assert len(left) == 5
+
+        # without an owner every holder lets go, however many there are
+        res = await client.delete(f"{job.api}/graph/patch", params=params, headers=job.h)
+        assert res.status_code == 200, res.text
+        for ch in strips:
+            assert (await job.node(ch["id"]))["attributes"].get("dsp_source") is None
+        assert not (await job.sockets(job.box))[("in-xlr3", 1)]["occupants"]
+
+
+@pytest.mark.asyncio
+async def test_a_move_keeps_the_other_channels_hop(auth_headers):
+    """Regression: moving a soft patch deleted the other channel's whole stagebox hop."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job = await _job(client, auth_headers)
+        ch5, _ = await job.channel(5, "Kick")
+        ch7, _ = await job.channel(7, "Snare")
+        hop = await job.post(
+            f"channels/{ch5['id']}/patch-points",
+            {"device_id": job.box["id"], "connector": "xlr3", "notes": "riser L"},
+        )
+        assert (await job.soft(ch5, job.ref(3))).status_code == 200
+
+        moved = await job.soft(ch7, job.ref(3), move=True)
+        assert moved.status_code == 200, moved.text
+        attrs = (await job.node(ch5["id"]))["attributes"]
+        assert attrs.get("dsp_source") is None
+        kept = [p for p in attrs["points"] if p["point_id"] == hop["id"]]
+        assert len(kept) == 1
+        assert (kept[0]["notes"], kept[0].get("in_socket")) == ("riser L", None)
+
+
+@pytest.mark.asyncio
+async def test_socket_occupants_carry_the_graph_node_id(auth_headers):
+    """Regression: the picker compared a public id with a graph node id and showed own sockets as
+    taken; occupants now name both."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job = await _job(client, auth_headers)
+        ch, _ = await job.channel(1, "Kick")
+        assert (await job.soft(ch, job.ref(2))).status_code == 200
+        occupants = (await job.sockets(job.box))[("in-xlr3", 2)]["occupants"]
+        node = await job.node(ch["id"])
+        assert {o["node_id"] for o in occupants} == {node["id"]}
+
+
+@pytest.mark.asyncio
+async def test_a_bus_on_two_sockets_of_one_device_is_one_hop(auth_headers):
+    """A bus leaving one stagebox by two endpoints is one hop (one box in the flow), and a hop the
+    user already has on the device is given the socket instead of getting a duplicate beside it."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job = await _job(client, auth_headers)
+        bus = await job.post(f"channel-lists/{job.lst['id']}/outputs", {"name": "Main"})
+        body = {
+            "endpoints": [
+                {"refs": [job.ref(9, port="out-xlr3")]},
+                {"refs": [job.ref(11, port="out-xlr3")]},
+            ]
+        }
+        res = await client.put(
+            f"{job.api}/outputs/{bus['id']}/soft-patch", json=body, headers=job.h
+        )
+        assert res.status_code == 200, res.text
+        points = (await job.node(bus["id"]))["attributes"]["points"]
+        hops = [p for p in points if p["device_id"] == job.box["id"]]
+        assert len(hops) == 1
+        assert (hops[0]["out_port"], hops[0]["out_socket"]) == ("out-xlr3", 9)
+        assert hops[0]["patch_label"] == "Out 9, Out 11"
+
+        # a hop the user made on AB168 (no socket yet) becomes the output when it is patched there
+        mon = await job.post(f"channel-lists/{job.lst['id']}/outputs", {"name": "Mon"})
+        mine = await job.post(
+            f"channel-lists/{job.lst['id']}/outputs/{mon['id']}/points",
+            {"device_id": job.box2["id"], "notes": "wedge line"},
+        )
+        res = await client.put(
+            f"{job.api}/outputs/{mon['id']}/soft-patch",
+            json=job.ref(4, box=job.box2, port="out-xlr3"),
+            headers=job.h,
+        )
+        assert res.status_code == 200, res.text
+        hops = [
+            p
+            for p in (await job.node(mon["id"]))["attributes"]["points"]
+            if p["device_id"] == job.box2["id"]
+        ]
+        assert [(h["point_id"], h["out_socket"], h["notes"]) for h in hops] == [
+            (mine["id"], 4, "wedge line")
+        ]
+
+
+def test_a_stereo_endpoint_names_its_sockets_left_and_right():
+    """Regression: the soft patch grid showed a stereo pair as "L" and "C" (AR2412 9-10)."""
+    from app.domains.audio import console
+
+    ref = {"device_id": "box", "port_id": "out-xlr3"}
+    stereo = {"refs": [{**ref, "socket": 9}, {**ref, "socket": 10}]}
+    assert console.endpoint_side(stereo, "box:out-xlr3:9") == "L"
+    assert console.endpoint_side(stereo, "box:out-xlr3:10") == "R"
+    lcr = {"refs": [{**ref, "socket": s} for s in (1, 2, 3)]}
+    sides = [console.endpoint_side(lcr, f"box:out-xlr3:{s}") for s in (1, 2, 3)]
+    assert sides == ["L", "C", "R"]
+    assert (
+        console.endpoint_side({"refs": [{**ref, "socket": 4}], "side": "R"}, "box:out-xlr3:4")
+        == "R"
+    )
+    assert console.endpoint_side({"refs": [{**ref, "socket": 4}]}, "box:out-xlr3:4") is None
+
+
+@pytest.mark.asyncio
+async def test_a_stereo_pair_moved_in_the_bus_chain_moves_the_soft_patch(auth_headers):
+    """The chain editor shows a soft-patched stereo step as its pair and sends the endpoint id: a
+    new first socket moves the whole pair, under the same socket rule as every patch."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job = await _job(client, auth_headers)
+        main = await job.post(
+            f"channel-lists/{job.lst['id']}/outputs", {"name": "Main", "mode": "stereo"}
+        )
+        fill = await job.post(
+            f"channel-lists/{job.lst['id']}/outputs", {"name": "Fill", "mode": "stereo"}
+        )
+        for bus, first in ((main, 9), (fill, 13)):
+            res = await client.put(
+                f"{job.api}/outputs/{bus['id']}/soft-patch",
+                json=job.ref(first, port="out-xlr3"),
+                headers=job.h,
+            )
+            assert res.status_code == 200, res.text
+
+        async def save(first, move=False, side=None):
+            attrs = (await job.node(main["id"]))["attributes"]
+            endpoint = attrs["out_endpoints"][0]
+            points = sorted(attrs["points"], key=lambda p: p["position"])
+            index = {p["point_id"]: i for i, p in enumerate(points)}
+            steps = []
+            for p in points:
+                step = {
+                    "device_id": p["device_id"],
+                    "parent_index": index.get(p.get("parent_id")),
+                    **({"out_port": p["out_port"]} if p.get("out_port") else {}),
+                    **({"out_socket": p["out_socket"]} if p.get("out_socket") else {}),
+                }
+                if p.get("out_socket") == endpoint["refs"][0]["socket"]:
+                    step.update(out_socket=first, endpoint_id=endpoint["id"], endpoint_side=side)
+                steps.append(step)
+            return await client.put(
+                f"{job.api}/graph/outputs/{main['id']}/chain",
+                json={"steps": steps},
+                headers=job.h,
+                params={"move": move},
+            )
+
+        res = await save(11)
+        assert res.status_code == 200, res.text
+        refs = (await job.node(main["id"]))["attributes"]["out_endpoints"][0]["refs"]
+        assert [r["socket"] for r in refs] == [11, 12]
+
+        # past the end of the 24-socket port: refused, nothing moved
+        assert (await save(24)).status_code == 422
+        # onto Fill's pair (13-14): the usual 409, then moved with move
+        taken = await save(13)
+        assert taken.status_code == 409, taken.text
+        # (each of Fill's sockets on the pair is listed, both sides of it)
+        assert {s["occupant"]["label"] for s in taken.json()["detail"]["sockets"]} == {"Fill"}
+        assert (await save(13, move=True)).status_code == 200
+        refs = (await job.node(main["id"]))["attributes"]["out_endpoints"][0]["refs"]
+        assert [r["socket"] for r in refs] == [13, 14]
+        assert not (await job.node(fill["id"]))["attributes"].get("out_endpoints")
+
+        # R onto L's own socket would patch 13 twice for this bus: refused
+        assert (await save(13, side="R")).status_code == 422
+
+        # one side on its own: R moves to 20, L stays on 13 (two one-sided endpoints now)
+        res = await save(20, side="R")
+        assert res.status_code == 200, res.text
+        endpoints = (await job.node(main["id"]))["attributes"]["out_endpoints"]
+        assert sorted((e["side"], [r["socket"] for r in e["refs"]]) for e in endpoints) == [
+            ("L", [13]),
+            ("R", [20]),
+        ]
+        points = (await job.node(main["id"]))["attributes"]["points"]
+        # the stagebox keeps one hop (one per device), on the side that was moved
+        assert [p["out_socket"] for p in points if p.get("out_socket")] == [20]

@@ -7,6 +7,7 @@ import {
   patchOwners,
   socketUsage,
   isCancelled,
+  matchingOutput,
   occupantLabel,
   occupantsText,
   ownedBy,
@@ -15,6 +16,7 @@ import {
   sameSocket,
   socketDevices,
   socketRows,
+  socketLabel,
   socketText,
 } from '../../src/utils/patching';
 
@@ -184,6 +186,60 @@ test('connections read in signal order, from -> to, with a socket on each end', 
   expect(rows[1]).toMatchObject({ derived: true, mine: { device_id: 'box', port_id: 'out', socket: 5 } });
   expect(rows[0]).toMatchObject({ derived: false, mine: { device_id: 'box', port_id: 'in', socket: 5 } });
   expect(isDerivedEdge({ attributes: { chain: 'v1' } })).toBe(true);
+  // a chain-drawn row is freed for its own chain only, so a split input's other strips stay
+  const owned = connectionRows(
+    [{ ...edges[1], attributes: { dst_socket: 5, chain: 'ch1', legacy_ref: 'channel_patch_points:q' } }],
+    box,
+    byId,
+    label,
+  );
+  expect(owned[0].mine).toEqual({ device_id: 'box', port_id: 'in', socket: 5, owner_id: 'ch1' });
+});
+
+test('a socket held by an imported node counts as its own by the graph node id too', () => {
+  // the occupant's id is the public (legacy) id; the chain editors pass the graph node id
+  const imported = row({ occupants: [{ ...kick, id: 'legacy-7', node_id: 'node-7' }] });
+  expect(ownedBy(imported, 'node-7')).toBe(true);
+  expect(ownedBy(imported, 'legacy-7')).toBe(true);
+  expect(ownedBy(imported, 'node-8')).toBe(false);
+});
+
+test('picking an input proposes the output with the same number on the same device', () => {
+  const rows = [
+    row({ socket: 7, sockets: 8 }),
+    row({ port_id: 'out-dante', label: 'Dante out', connector: 'dante', direction: 'out', socket: 7, sockets: 8 }),
+    row({ port_id: 'out-xlr3', label: 'XLR out', direction: 'out', socket: 7, sockets: 8 }),
+    row({ port_id: 'out-small', label: 'Aux out', connector: 'trs', direction: 'out', socket: 1, sockets: 2 }),
+  ];
+  // the output with the input's connector wins over another output that also has socket 7
+  expect(matchingOutput(rows, { device_id: 'box', port_id: 'in-xlr3', socket: 7 })).toEqual({
+    device_id: 'box',
+    port_id: 'out-xlr3',
+    socket: 7,
+  });
+  // no output reaches socket 9: nothing is proposed
+  expect(matchingOutput([row({ socket: 9, sockets: 12 }), rows[3]], { device_id: 'box', port_id: 'in-xlr3', socket: 9 })).toBeNull();
+  // a port that works both ways is its own match
+  const io = [row({ port_id: 'io', direction: 'both', socket: 2, sockets: 4 })];
+  expect(matchingOutput(io, { device_id: 'box', port_id: 'io', socket: 2 })).toEqual({ device_id: 'box', port_id: 'io', socket: 2 });
+  expect(matchingOutput(rows, null)).toBeNull();
+});
+
+test('a step label follows its chosen socket but typed text is kept', () => {
+  expect(socketLabel('', 'In', 3)).toBe('In 3');
+  expect(socketLabel('In 1', 'In', 3)).toBe('In 3');
+  expect(socketLabel('Out 2', 'Out', 5)).toBe('Out 5');
+  expect(socketLabel('In 3', 'In', 3)).toBe('In 3');
+  expect(socketLabel('Kick split', 'In', 3)).toBe('Kick split');
+  expect(socketLabel('In 3 (riser)', 'In', 4)).toBe('In 3 (riser)');
+  expect(socketLabel('Out 9, Out 11', 'Out', 9)).toBe('Out 9, Out 11');
+  expect(socketLabel('In 2', 'In', null)).toBe('In 2');
+  // a stereo pair is named as a run, and a generated run follows the pair or a single side
+  expect(socketLabel('', 'Out', 9, 2)).toBe('Out 9-10');
+  expect(socketLabel('Out 9-10', 'Out', 11, 2)).toBe('Out 11-12');
+  expect(socketLabel('Out 9–10', 'Out', 9, 2)).toBe('Out 9–10');
+  expect(socketLabel('Out 9-10', 'Out', 20)).toBe('Out 20');
+  expect(socketLabel('Main L/R', 'Out', 11, 2)).toBe('Main L/R');
 });
 
 test('port usage counts occupied sockets per port, once per port', () => {

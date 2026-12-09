@@ -3316,9 +3316,13 @@ function openBusFlow(bus) {
   busChainNode.value = bus;
   // The bus is the source; every patched output hangs off it, and steps patched forward from an
   // output follow it. busFlowTree drops a console root hop (console and bus are one strip).
+  // The chain is read from the bus's graph node, as the chain editor does: its points carry the
+  // exact sockets (#263). The console's bus row has no points, so chainForm would fall back to the
+  // edges, which carry no sockets, and no cable in the flow could name its ends.
+  const node = graph.devices.find((d) => d.id === bus.id) || bus;
   busFlowSteps.value = busFlowTree(
     bus,
-    chainForm(bus, graph.edges, graph.devices),
+    chainForm(node, graph.edges, graph.devices),
     graph.devices,
     graph.edges,
     isMixerDevice,

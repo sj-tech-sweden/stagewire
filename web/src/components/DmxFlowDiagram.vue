@@ -105,9 +105,20 @@
           :key="`l-${i}`"
         >
           <text
-            v-if="e.label"
+            v-if="e.ends"
             :x="(e.x1 + e.x2) / 2"
             :y="(e.y1 + e.y2) / 2 - 5"
+            class="dmx-flow-edge-label"
+            text-anchor="middle"
+            data-testid="flow-cable-ends"
+          >
+            {{ truncate(e.ends, 16) }}
+          </text>
+          <!-- the connector / patch label under the line when the ends are above it -->
+          <text
+            v-if="e.label"
+            :x="(e.x1 + e.x2) / 2"
+            :y="(e.y1 + e.y2) / 2 + (e.ends ? 13 : -5)"
             class="dmx-flow-edge-label"
             text-anchor="middle"
           >
@@ -122,6 +133,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { cableEnds, cableNote, singleOut } from '@/utils/workspace';
 
 const props = defineProps({
   steps: { type: Array, default: () => [] },
@@ -165,6 +177,12 @@ function truncate(value, max = 18) {
 // printed as is, a bare one ("SDI 2", typed text) gets the word in front.
 function withWord(word, label) {
   return new RegExp(`\\b${word}\\b`, 'i').test(label) ? label : `${word} ${label}`;
+}
+
+function edgeTexts(parent, child) {
+  if (child.transport) return { ends: '', label: '' };
+  const ends = cableEnds(child.from_port ?? singleOut(parent.out_port), child);
+  return { ends, label: cableNote(child, !!ends) };
 }
 
 function subLabel(node) {
@@ -233,9 +251,11 @@ const layout = computed(() => {
         y1: nodeY(rec.ry),
         x2: nodeX(childRec.depth),
         y2: nodeY(childRec.ry),
-        // the cable itself: its connector and patch label. Its Out and In are printed on the boxes
-        // at its two ends (the parent's out, the child's in), so the line reads Out -> In.
-        label: [c.patch_label, c.connector].filter(Boolean).join(' · '),
+        // The cable names both of its ends above the line ("Out 9 → In 2", the parent's output and
+        // the child's input), since a box can have many sockets; its connector and patch label go
+        // under the line. A link that is not a cable (a soft-patched box to the console strip, a bus
+        // to the box it leaves by: the console's own dSnake / Dante) gets neither.
+        ...edgeTexts(rec.node, c),
       });
     }
   }

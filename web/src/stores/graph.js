@@ -225,8 +225,11 @@ export const useGraphStore = defineStore('graph', {
         },
       });
     },
-    async createEdge(jobId, payload, { force = false } = {}) {
-      const { data } = await api.post(`${baseFor(this, jobId)}/edges`, payload, { params: { force } });
+    // `move` (job graphs only) frees a socket another chain or cable holds instead of a 409
+    // socket_in_use (issue #263); callers ask first through usePatch().withMove.
+    async createEdge(jobId, payload, { force = false, move = false } = {}) {
+      const params = move ? { force, move } : { force };
+      const { data } = await api.post(`${baseFor(this, jobId)}/edges`, payload, { params });
       this.applyRealtimeEvent({ type: 'graph.edge.upsert', payload: data });
       return data;
     },

@@ -803,8 +803,11 @@ export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []
       : incomingEdges.map((edge) => ({ edge, device: byId.get(edge.src_device_id) }));
   const soft = softPatchInfo(channel, devices);
   const softIndex = softStepIndex(channel, steps);
-  // The end of the flow is the mixer strip: "Console · Ch 5 Vox", with the last cable's connector
-  // and (for a soft-patched strip) its "In 5" label on the cable into the channel.
+  // The end of the flow is the mixer strip: "Console · Ch 5 Vox". When the last hop is the
+  // soft-patched device, the link from it to the strip is the console's own transport (dSnake,
+  // Dante), not a cable: it gets no label or connector. The "In 5" and the XLR belong to the cable
+  // *into* the stagebox and to its box ("XLR3 in 5"), where they are already shown. Only a strip fed
+  // straight by an analog cable keeps that cable's connector on the last link.
   const stripName = sourceLabel || channel.name;
   // The strip always carries its number so the flow reads the same with or without a console
   // device in the job: "Ch 1 Vox", or "Console · Ch 1 Vox" when the list has its console.
@@ -820,12 +823,14 @@ export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []
     device_id: channel.id,
     label: stripLabel,
     kind: 'channel',
+    // after a soft-patched box the strip is reached over the console's own transport, not a cable
+    transport: !!(soft && softIndex === steps.length - 1 && steps.length),
     in_port: edge
       ? portLabelOf(channel, edge.dst_port, edge.attributes?.dst_socket || null)
       : '',
     out_port: '',
-    connector: steps.at(-1)?.connector || channel.attributes?.input_type || '',
-    patch_label: softIndex === steps.length - 1 && soft ? steps.at(-1)?.patch_label || `In ${soft.socket}` : '',
+    connector: soft && softIndex === steps.length - 1 ? '' : steps.at(-1)?.connector || channel.attributes?.input_type || '',
+    patch_label: '',
     children: [],
   });
   const routes = [];
@@ -865,6 +870,8 @@ export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []
           : {}),
         children: [route],
       };
+      // the cable to the next box leaves by this box's out (both ends are named on the link)
+      route.children[0].from_port = route.out_port;
     }
     routes.push(route);
   } else {
@@ -878,7 +885,7 @@ export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []
         out_port: portLabelOf(device, edge.src_port),
         connector: '',
         children: [
-          endpoint(`channel-${channel.id}-feed-${index}`, edge),
+          { ...endpoint(`channel-${channel.id}-feed-${index}`, edge), from_port: portLabelOf(device, edge.src_port) },
         ],
       })),
     );
@@ -907,7 +914,7 @@ export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []
           : '',
         connector: '',
         patch_label: '',
-        children: [out],
+        children: [{ ...out, from_port: channelSourceEdge ? portLabelOf(receiverDevice, channelSourceEdge.src_port) : '' }],
       };
     }
     if (sourceDevice && sourceDevice.id !== firstHopId) {
@@ -919,7 +926,7 @@ export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []
         in_port: '',
         out_port: sourceOutPort,
         connector: '',
-        children: [out],
+        children: [{ ...out, from_port: sourceOutPort }],
       };
     }
     return out;
@@ -945,6 +952,7 @@ export function channelFlowTree(channel, edges, devices, sourceLabel, steps = []
       children: [
         {
           id: `channel-output-device-${edge.id}`,
+          from_port: portLabelOf(channel, edge.src_port),
           device_id: destination.id,
           label: destination.name,
           kind: 'device',
@@ -1945,8 +1953,11 @@ export function flowTree(sourceLabel, steps, devices, { separateRoots = false, s
   };
   const isVideo = (step) => 'source_port' in step || 'input_port' in step;
   // the outputs each node is left by: an audio step's own `out_*`, plus every video child's `source_*`
+  // (`out_label` overrides it: a bus's soft-patched box names every socket the bus leaves by)
   const outs = steps.map((step) =>
-    isVideo(step) ? [] : [stepPortLabel(deviceOf(step), step.out_port, step.out_socket)],
+    isVideo(step)
+      ? []
+      : [step.out_label || stepPortLabel(deviceOf(step), step.out_port, step.out_socket)],
   );
   steps.forEach((step, i) => {
     const parent = parentOf(step, i);
@@ -1965,12 +1976,22 @@ export function flowTree(sourceLabel, steps, devices, { separateRoots = false, s
       out_port: [...new Set(outs[i].filter(Boolean))].join(', '),
       connector: step.connector || '',
       patch_label: step.patch_label || '',
+      ...(step.transport ? { transport: true } : {}),
       children: [],
     };
   });
   const roots = [];
   steps.forEach((step, i) => {
     const parent = parentOf(step, i);
+    if (parent != null && steps[parent]) {
+      // The output this cable leaves its parent by, so the link names both ends even when the
+      // parent box lists several outputs: a video step's own source_*, an audio parent's own out_*
+      // (or `from_label`, which a bus flow sets for a box that several hops were merged into).
+      const up = steps[parent];
+      nodes[i].from_port = isVideo(step)
+        ? stepPortLabel(deviceOf(up), step.source_port, step.source_socket)
+        : step.from_label || stepPortLabel(deviceOf(up), up.out_port, up.out_socket);
+    }
     (parent == null ? roots : nodes[parent].children).push(nodes[i]);
   });
   if (sinkLabel) {
@@ -1991,6 +2012,36 @@ export function flowTree(sourceLabel, steps, devices, { separateRoots = false, s
   }
   if (!sourceLabel) return roots;
   return [{ id: 'source', label: sourceLabel, kind: 'source', in_port: '', out_port: '', connector: '', children: roots }];
+}
+
+// --- the two ends of a cable in a flow diagram ------------------------------------------------
+// One end, short enough for the gap between two boxes: "Out 9" / "In 2" when the port has a socket
+// number, else the port's own name ("XLR3 out" on a mic). Empty when not known.
+function socketEnd(word, label) {
+  const text = String(label || '').trim();
+  if (!text) return '';
+  const number = text.match(/(\d+)$/);
+  return number ? `${word} ${number[1]}` : text;
+}
+// A box listing several outputs ("Out 9, Out 11") cannot say which one a child's cable uses, so
+// only a single output is a fallback when the child does not name its own (`from_port`).
+export const singleOut = (out) => (out && !String(out).includes(',') ? out : '');
+// "Out 9 → In 2": the output the cable leaves its parent by and the input it enters the child at
+// (a soft-patched child's socket), "?" for an end that is not known, '' when neither is.
+// The text under a cable's arrow: its connector and its patch label, except a label that is only a
+// generated socket name ("In 2", "Out 9-10", "Out 9, Out 11"). The ends above the line already say
+// where the cable goes, and an older generated label left behind after a socket change would
+// contradict them ("Out 9 → In 1" over "In 2"). Typed text ("Kick split") is kept.
+export function cableNote(child, withEnds) {
+  const label = String(child?.patch_label || '').trim();
+  const generated = /^((in|out)\s*\d+([-–]\d+)?)(\s*,\s*(in|out)\s*\d+([-–]\d+)?)*$/i.test(label);
+  return [withEnds && generated ? '' : label, child?.connector].filter(Boolean).join(' · ');
+}
+export function cableEnds(fromPort, child) {
+  const into = child?.soft_patch ? `${child.soft_patch.socket}` : child?.in_port;
+  const ends = [socketEnd('Out', fromPort), socketEnd('In', into)];
+  if (!ends[0] && !ends[1]) return '';
+  return `${ends[0] || '?'} → ${ends[1] || '?'}`;
 }
 
 // Device ids a bus is soft-patched out to (the refs of its out_endpoints). Those hops are owned by
@@ -2034,13 +2085,26 @@ export function busFlowTree(bus, steps, devices, edges, isMixer = () => false) {
   // bus (parent null). Manual steps come last: one patched forward from an output follows that output,
   // and a manual hop stored at position 0 (which soft-patch outputs hang off in the stored chain) is
   // chained after the last output rather than shown as a feed into the bus.
-  const soft = base.filter((s) => softIds.has(String(s.device_id)));
+  // A device the bus leaves by is ONE box, however many endpoints (or stored hops) use it: AR2412
+  // with Out 9-10 and Out 11-12 is one AR2412, not two. The other hops on that device are folded
+  // into the first, and a manual step patched from one of them follows the merged box.
+  const firstOn = new Map();
+  const soft = [];
+  for (const s of base.filter((x) => softIds.has(String(x.device_id)))) {
+    const key = String(s.device_id);
+    if (firstOn.has(key)) continue;
+    firstOn.set(key, s);
+    soft.push(s);
+  }
+  const mergedInto = new Map(
+    base.filter((s) => softIds.has(String(s.device_id))).map((s) => [s, firstOn.get(String(s.device_id))]),
+  );
   const manual = base.filter((s) => !softIds.has(String(s.device_id)));
   const ordered = [...soft, ...manual];
   const newIndex = new Map(ordered.map((s, i) => [s, i]));
+  for (const [s, into] of mergedInto) newIndex.set(s, newIndex.get(into));
   const softIndices = soft.map((s) => newIndex.get(s));
   const lastSoftIndex = softIndices.length ? softIndices[softIndices.length - 1] : null;
-  const softLabel = busPatchLabel(bus);
   // Manual hops with no explicit "Från steg" follow the soft outputs one-to-one: the first follows
   // the first output, the second the second, and so on. Using the single lastSoftIndex for all of
   // them stacked every device onto the last output (e.g. two speakers both under "Out 2"). When
@@ -2049,10 +2113,25 @@ export function busFlowTree(bus, steps, devices, edges, isMixer = () => false) {
   for (const s of ordered) {
     if (softIds.has(String(s.device_id))) {
       s.parent_index = null;
-      if (!s.patch_label && softLabel) s.patch_label = softLabel; // show the sockets, e.g. "Out 3–4"
+      // The sockets the bus leaves by are this box's outputs ("Out 9–10, Out 11–12"), printed on
+      // the box. The link from the bus to it is the console's own transport (a dSnake, Dante), not
+      // a cable, so it carries no label or connector, the same as a channel's soft patch.
+      s.out_label = busDeviceOutLabel(bus, s.device_id) || '';
+      s.patch_label = '';
+      s.connector = '';
+      s.transport = true;
       continue;
     }
     const oldParent = s.parent_index == null ? null : base[s.parent_index];
+    // the hop it really hangs off names the out socket of the cable, even after that hop was
+    // merged into one box with the device's other outputs
+    if (oldParent?.out_port) {
+      s.from_label = stepPortLabel(
+        devices.find((d) => d.id === oldParent.device_id),
+        oldParent.out_port,
+        sideSocket(bus, oldParent, s.bus_connector),
+      );
+    }
     if (oldParent && newIndex.has(oldParent)) {
       s.parent_index = newIndex.get(oldParent);
     } else if (softIndices.length) {
@@ -2080,6 +2159,38 @@ export function busPatchLabel(bus) {
   return [...new Set(labels)].join(' · ');
 }
 
+// The output socket a step's cable really leaves a stereo / LCR hop by. A soft-patched hop stores
+// only its endpoint's first socket (the L of "Out 9-10"), and the step it feeds says which part of
+// the bus it takes (`bus_connector` L / C / R). R of the 9-10 pair is Out 10, not Out 9. Without a
+// side, or off an endpoint, the hop's own socket.
+function sideSocket(bus, hop, side) {
+  const own = Number(hop?.out_socket) || 1;
+  const endpoints = bus?.out_endpoints || bus?.attributes?.out_endpoints || [];
+  const endpoint = endpoints.find((e) =>
+    (e.refs || []).some(
+      (r) => String(r.device_id) === String(hop?.device_id) && r.port_id === hop?.out_port && Number(r.socket) === own,
+    ),
+  );
+  const refs = endpoint?.refs || [];
+  const at = side ? (SIDES[refs.length] || []).indexOf(String(side).toUpperCase()) : -1;
+  return at >= 0 && refs[at] ? Number(refs[at].socket) : own;
+}
+
+// The sockets a bus leaves one device by, each endpoint's run once: "Out 9–10, Out 11–12" or
+// "Out 2 (L)". Empty when no endpoint uses the device.
+export function busDeviceOutLabel(bus, deviceId) {
+  const endpoints = bus?.out_endpoints || bus?.attributes?.out_endpoints || [];
+  const labels = endpoints
+    .map((e) => {
+      const here = (e.refs || []).filter((r) => String(r.device_id) === String(deviceId));
+      const run = socketRunText(here.map((r) => r.socket));
+      const side = e.side ? ` (${String(e.side).toUpperCase()})` : '';
+      return run ? `Out ${run}${side}` : '';
+    })
+    .filter(Boolean);
+  return [...new Set(labels)].join(', ');
+}
+
 // Steps for a bus's Edit-patch dialog. Soft-patched output hops (out_endpoints) are flagged
 // `softPatched` for a badge, but are ordinary editable steps (issue #263: their Out socket is the
 // bus endpoint, editable here or in the Soft patch tab; the server keeps both in step). Other hops
@@ -2093,6 +2204,7 @@ export function busChainEditorSteps(bus, steps, edges, devices = [], isMixer = (
   const rootDevice = hasRootHop && steps.length
     ? devices.find((d) => d.id === steps[0].device_id)
     : null;
+  const claimed = new Set();
   return steps.map((s, i) => {
     // Only hide a console/mixer root hop (console and bus are one strip). A manual hop at position 0
     // (e.g. a speaker) is a real chain step and stays visible.
@@ -2102,13 +2214,45 @@ export function busChainEditorSteps(bus, steps, edges, devices = [], isMixer = (
     const patchLabel = softIds.has(String(s.device_id)) && !s.patch_label
       ? busPatchLabel(bus) || s.patch_label
       : s.patch_label;
+    // A soft-patched step stands for one bus endpoint and shows it whole: its first socket and
+    // width (`out_span`, 2 for a stereo pair, 3 for LCR, 1 for one side). The editor picks the pair
+    // as one choice, and `endpoint_id` makes the save move the soft patch with it (server:
+    // `patching.move_endpoints_to_hops`). A hop with no socket stored (saved before #263, or added
+    // by the user on that device) takes the first endpoint on its device that no other step has.
+    const endpoint = softIds.has(String(s.device_id)) ? endpointForStep(bus, s, claimed) : null;
+    if (endpoint) claimed.add(endpoint);
+    const first = endpoint?.refs?.[0];
     return {
       ...s,
+      ...(first ? { out_port: first.port_id, out_socket: Number(first.socket) || 1 } : {}),
+      ...(endpoint
+        ? {
+            endpoint_id: endpoint.id || null,
+            out_span: endpoint.side ? 1 : (endpoint.refs || []).length || 1,
+            // the endpoint's own sockets, so the editor can show "L 9, R 10" and pick one side
+            endpoint_sockets: (endpoint.refs || []).map((r) => Number(r.socket) || 1),
+          }
+        : {}),
       patch_label: patchLabel,
       hidden: isConsoleRoot,
       softPatched: softIds.has(String(s.device_id)),
     };
   });
+}
+
+// The endpoint a soft-patched bus step stands for: the one holding the step's out socket (any of
+// its sockets, so a hop on the R of a pair still finds the pair), else the first endpoint on the
+// step's device that no earlier step took (`claimed`).
+function endpointForStep(bus, step, claimed) {
+  const endpoints = (bus?.out_endpoints || bus?.attributes?.out_endpoints || []).filter((e) =>
+    (e.refs || []).some((r) => String(r.device_id) === String(step.device_id) && r.port_id),
+  );
+  const holding = step.out_port
+    ? endpoints.find((e) =>
+        (e.refs || []).some((r) => r.port_id === step.out_port && Number(r.socket) === Number(step.out_socket || 1)),
+      )
+    : null;
+  return holding || endpoints.find((e) => !claimed.has(e)) || null;
 }
 
 export const powerInletLabel = (inlet) =>
@@ -2759,6 +2903,12 @@ export function autoPatchBody(field, ids, port, { start = 1, skip = true, dry = 
 // A bus leaves from one or more endpoints; one endpoint is 1 socket (mono), 2 adjacent sockets (stereo
 // L, R) or 3 (LCR). The server claims the following sockets when it is given only the first one.
 export const BUS_WIDTH = { mono: 1, stereo: 2, lcr: 3 };
+// "L 9, R 10" for `span` sockets from `first` (stereo L R, LCR L C R); '' for one socket.
+export function pairSidesText(first, span) {
+  const sides = SIDES[span];
+  if (!sides || span < 2) return '';
+  return sides.map((side, i) => `${side} ${Number(first) + i}`).join(', ');
+}
 export const busWidth = (mode) => BUS_WIDTH[mode] || 1;
 const SIDES = { 1: [''], 2: ['L', 'R'], 3: ['L', 'C', 'R'] };
 

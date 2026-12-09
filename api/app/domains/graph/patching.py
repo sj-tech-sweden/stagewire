@@ -34,6 +34,7 @@ every write path accepts ``move`` to free the occupant instead (``free``).
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -87,6 +88,20 @@ def _port(device: GraphDevice | None, port_id: str | None) -> dict | None:
     if device is None or not port_id:
         return None
     return next((p for p in device.ports or [] if p.get("id") == port_id), None)
+
+
+def port_label(port: dict | None, port_id: str) -> str:
+    """A port's name for people: its label, else "XLR3 in" from connector and direction.
+
+    The same rule as the web's ``portLabelOf``. Ports made from a preset often have no label, and
+    the bare id ("in-xlr3") then read as "In in-xlr3 1" in the chain editor and the 409 text.
+    """
+    port = port or {}
+    if port.get("label"):
+        return str(port["label"])
+    if port.get("connector"):
+        return f"{str(port['connector']).upper()} {port.get('direction') or ''}".strip()
+    return port_id
 
 
 def _is_gear(node: GraphDevice | None) -> bool:
@@ -382,7 +397,7 @@ class Occupancy:
     def socket_text(self, key: Key) -> str:
         device = self.nodes.get(key[0])
         port = _port(device, key[1]) or {}
-        name = port.get("label") or key[1]
+        name = port_label(port, key[1])
         many = (port.get("channels") or 1) > 1
         return f"{getattr(device, 'name', '?')} {name}" + (f" socket {key[2]}" if many else "")
 
@@ -433,6 +448,9 @@ def occupant_dict(occupant: Occupant) -> dict:
     return {
         "kind": occupant.owner.kind,
         "id": occupant.owner.public_id,
+        # the graph node id too: the web's chain editors and inspector know a channel / bus /
+        # video node by it, which differs from ``id`` for an imported node (its legacy id)
+        "node_id": occupant.owner.id,
         "label": occupant.owner.label,
         "slot": occupant.slot,
         "direction": occupant.direction,
@@ -525,9 +543,20 @@ async def guard(
 
 
 async def free(
-    db: AsyncSession, job_id: uuid.UUID, occupancy: Occupancy, occupant: Occupant
+    db: AsyncSession,
+    job_id: uuid.UUID,
+    occupancy: Occupancy,
+    occupant: Occupant,
+    *,
+    moving: bool = True,
 ) -> set[str]:
     """Take ``occupant`` off its socket; returns what it changed (see ``guard``).
+
+    ``moving`` (the default: ``guard`` and ``claim_outputs``) means another owner is taking the
+    socket, so a strip that loses its soft patch keeps the hop the user built
+    (``_release_soft_patch``). An explicit unpatch (``unpatch``) passes ``moving=False``: the
+    user is removing this very patch, so the soft-patched hop goes, as clearing it in the soft
+    patch grid does, and the chain falls back to the hop before it.
 
     - a hand-made cable is deleted;
     - a chain point loses the socket fields on that side (and an ``In N`` label naming it). When
@@ -549,16 +578,64 @@ async def free(
         node.attributes = attrs
         return {str(node.id)}
     if occupant.via == "dsp_source":
-        return await _clear_soft_patch(db, job_id, node)
+        return await (_release_soft_patch if moving else _clear_soft_patch)(db, job_id, node)
     if occupant.via == "endpoint" or (occupant.via == "point" and occupant.slot == "route"):
         return await _drop_endpoints(db, job_id, node, occupant.key)
-    return await _drop_point_socket(db, job_id, node, occupant)
+    return await _drop_point_socket(db, job_id, node, occupant, moving=moving)
 
 
 async def _clear_soft_patch(db: AsyncSession, job_id: uuid.UUID, node: GraphDevice) -> set[str]:
+    """Clear the strip's soft patch as the soft patch grid does (an explicit unpatch)."""
     from app.domains.audio import console_service
 
     await console_service.assign_socket(db, job_id, public_id(node), "dsp_source", None)
+    return {str(node.id)}
+
+
+async def _release_soft_patch(db: AsyncSession, job_id: uuid.UUID, node: GraphDevice) -> set[str]:
+    """Take a strip off its soft-patched input *without* deleting the hop the user made.
+
+    This is the move path: another strip takes the socket, and this one only loses it. It must
+    not go through ``assign_socket(None)``. That path is the user clearing their own soft patch,
+    and its ``sync_to_chain`` drops the last hop when its label names the old socket. Since every
+    soft-patched hop is stamped "In N" (``stamp_soft_hop``), that would delete a hop the user
+    built, with its connector and notes. So here:
+
+    - a hop the soft patch itself appended (flagged ``soft_patch``) is removed, as it stands for
+      nothing else;
+    - any other hop on that socket keeps its place, connector and notes and loses only
+      ``in_port``/``in_socket`` and an "In N" label naming that socket. Otherwise
+      ``reconcile_soft_patch`` would read the patch straight back from it.
+    """
+    from app.domains.audio import console
+
+    attrs = dict(_attrs(node))
+    ref = attrs.pop("dsp_source", None)
+    if not isinstance(ref, dict):
+        node.attributes = attrs
+        return {str(node.id)}
+    socket = _int(ref.get("socket")) or 1
+    points = []
+    for point in attrs.get("points") or []:
+        on_socket = str(point.get("device_id")) == str(ref.get("device_id")) and (
+            point.get("in_port") == ref.get("port_id")
+            if point.get("in_port")
+            else console.parse_socket(point.get("patch_label")) == socket
+        )
+        if on_socket and (_int(point.get("in_socket")) or socket) == socket:
+            if point.get("soft_patch"):
+                continue
+            point = _without(point, ("in_port", "in_socket"))
+            if console.parse_socket(point.get("patch_label")) == socket:
+                point["patch_label"] = ""
+            point["revision"] = (point.get("revision") or 1) + 1
+        points.append(point)
+    attrs["points"] = [
+        {**p, "position": i}
+        for i, p in enumerate(sorted(points, key=lambda p: p.get("position") or 0))
+    ]
+    node.attributes = attrs
+    await db.flush()
     return {str(node.id)}
 
 
@@ -597,7 +674,12 @@ def _without(point: dict, keys: tuple[str, ...]) -> dict:
 
 
 async def _drop_point_socket(
-    db: AsyncSession, job_id: uuid.UUID, node: GraphDevice, occupant: Occupant
+    db: AsyncSession,
+    job_id: uuid.UUID,
+    node: GraphDevice,
+    occupant: Occupant,
+    *,
+    moving: bool = True,
 ) -> set[str]:
     from app.domains.audio import console
     from app.domains.graph import video_native
@@ -610,8 +692,9 @@ async def _drop_point_socket(
         and occupant.direction == "in"
         and console.socket_key(dsp) == f"{occupant.key[0]}:{occupant.key[1]}:{occupant.key[2]}"
     ):
-        # the strip reads this very socket: clearing the soft patch also clears the hop
-        return await _clear_soft_patch(db, job_id, node)
+        # the strip reads this very socket: losing it loses the soft patch too (or the label /
+        # socket on the hop would bring it straight back)
+        return await (_release_soft_patch if moving else _clear_soft_patch)(db, job_id, node)
     if video:
         keys = (
             ("input_port", "input_socket")
@@ -629,11 +712,13 @@ async def _drop_point_socket(
             if video:
                 point[keys[0]] = ""  # video points always carry their port keys ("" = unset)
             if (
-                not video
+                node.kind == CHANNEL
                 and occupant.direction == "in"
                 and console.parse_socket(point.get("patch_label")) == occupant.key[2]
             ):
-                point["patch_label"] = ""  # "In 3" would name the socket it no longer uses
+                # "In 3" would name the socket it no longer uses. Only a channel hop's label names
+                # its input: a bus hop's "Out 3" names the out socket and stays.
+                point["patch_label"] = ""
             point["revision"] = (point.get("revision") or 1) + 1
         points.append(point)
     if video:
@@ -866,17 +951,39 @@ def console_label_stale(point: dict, socket: int) -> bool:
     return not label or console.parse_socket(label) not in (None, socket)
 
 
-async def unpatch(db: AsyncSession, job_id: uuid.UUID, key: Key) -> set[str]:
-    """Free a socket: every occupant on it lets go. Returns what changed (see ``guard``)."""
+async def unpatch(
+    db: AsyncSession, job_id: uuid.UUID, key: Key, owner: str | None = None
+) -> set[str]:
+    """Free a socket: every occupant on it lets go. Returns what changed (see ``guard``).
+
+    With ``owner`` (a graph node id or public id, e.g. the ``chain`` of the connection the user
+    removed) only that owner lets go. On a split input, removing one strip's connection must not
+    clear every other strip that reads the same socket.
+
+    Freeing one occupant can rewrite others (a cleared soft patch re-syncs the chain, and one
+    node may hold the socket twice), so one occupant is freed per pass and the occupancy is
+    reloaded after each. There is no fixed cap: a split input may feed any number of strips. An
+    occupant that is still there after ``free`` ran on it cannot be freed here; it is skipped, so
+    the loop always ends (each pass either removes occupants or marks one as tried).
+    """
     changed: set[str] = set()
-    for _ in range(4):
+    tried: set[tuple] = set()
+    while True:
         occupancy = await load(db, job_id)
-        occupants = occupancy.at(key)
-        if not occupants:
+        pending = [
+            o
+            for o in occupancy.at(key)
+            if (o.owner.id, o.via, o.slot, o.direction, o.holder) not in tried
+            and (owner is None or owner in (o.owner.id, o.owner.public_id))
+        ]
+        if not pending:
             return changed
-        changed |= await free(db, job_id, occupancy, occupants[0])
+        occupant = pending[0]
+        tried.add(
+            (occupant.owner.id, occupant.via, occupant.slot, occupant.direction, occupant.holder)
+        )
+        changed |= await free(db, job_id, occupancy, occupant, moving=False)
         await db.flush()
-    return changed
 
 
 def socket_rows(occupancy: Occupancy, device: GraphDevice) -> list[dict]:
@@ -894,7 +1001,7 @@ def socket_rows(occupancy: Occupancy, device: GraphDevice) -> list[dict]:
                     "device_id": str(device.id),
                     "device_name": device.name,
                     "port_id": port["id"],
-                    "label": port.get("label") or port["id"],
+                    "label": port_label(port, port["id"]),
                     "connector": port.get("connector"),
                     "direction": port.get("direction"),
                     "signal": port.get("signal"),
@@ -958,8 +1065,72 @@ def hop_label(point: dict) -> str:
     """
     label = (point.get("patch_label") or "").strip()
     out = hop_out(point)
-    parts = [hop_in(point), out if out not in label else ""]
+    # whole-number match: "Out 1" is not already said by a label "Out 12"
+    said = bool(out) and re.search(rf"\bout\s*0*{point['out_socket']}\b", label, re.I)
+    parts = [hop_in(point), "" if said else out]
     return " → ".join(p for p in parts if p)
+
+
+def move_endpoints_to_hops(node: GraphDevice, steps: list, points: list[dict]) -> list[dict] | None:
+    """The bus's ``out_endpoints`` after a chain save moved soft-patched steps, or ``None``.
+
+    The chain editor shows a soft-patched bus step as its endpoint: a stereo pair is one choice
+    ("Out 9-10 · L 9, R 10"), and the step sends the endpoint's id (``endpoint_id``).
+
+    - Without ``endpoint_side`` (the default) the whole endpoint moves: when the step's out socket
+      is no longer the endpoint's first socket, the endpoint starts there, on the step's device and
+      port, and keeps its width (a pair stays a pair, a one-sided endpoint stays one socket).
+    - With ``endpoint_side`` ("L" / "C" / "R") only that side moves: a full stereo / LCR endpoint is
+      split into one-sided endpoints (``side``), the moved side keeping the endpoint's id, the
+      others staying where they were. This is the soft patch tab's Left / Right, from the editor.
+
+    Sockets past the end of the port are the caller's 422; whether the new sockets are free is the
+    caller's ``guard``, as for every patch.
+    """
+    endpoints = [dict(e) for e in _attrs(node).get("out_endpoints") or []]
+    replace: dict[str, list[dict]] = {}
+    for step, point in zip(steps, points, strict=False):
+        eid = str(getattr(step, "endpoint_id", None) or "")
+        endpoint = next((e for e in endpoints if str(e.get("id")) == eid), None)
+        if endpoint is None or not point.get("out_port") or not endpoint.get("refs"):
+            continue
+        socket = _int(point.get("out_socket")) or 1
+        here = {
+            "device_id": str(point["device_id"]),
+            "port_id": point["out_port"],
+            "socket": socket,
+        }
+        refs = endpoint["refs"]
+        side = getattr(step, "endpoint_side", None)
+        names = ("L", "R") if len(refs) == 2 else ("L", "C", "R")
+        if side and not endpoint.get("side") and len(refs) > 1 and side in names:
+            at = names.index(side)
+            if _same_ref(refs[at], here):
+                continue
+            replace[eid] = [
+                {
+                    "id": eid if i == at else str(uuid.uuid4()),
+                    "side": name,
+                    "refs": [here if i == at else ref],
+                }
+                for i, (name, ref) in enumerate(zip(names, refs, strict=False))
+            ]
+            continue
+        if _same_ref(refs[0], here):
+            continue
+        moved = {**endpoint, "refs": [{**here, "socket": socket + i} for i in range(len(refs))]}
+        replace[eid] = [moved]
+    if not replace:
+        return None
+    return [r for e in endpoints for r in replace.get(str(e.get("id")), [e])]
+
+
+def _same_ref(ref: dict, other: dict) -> bool:
+    return (str(ref.get("device_id")), ref.get("port_id"), _int(ref.get("socket")) or 1) == (
+        str(other.get("device_id")),
+        other.get("port_id"),
+        _int(other.get("socket")) or 1,
+    )
 
 
 def sockets_from_soft_patch(kind: str, attrs: dict) -> dict | None:
@@ -973,9 +1144,9 @@ def sockets_from_soft_patch(kind: str, attrs: dict) -> dict | None:
 
     - a channel: the strip-side hop (the last point on the ``dsp_source`` device) gets
       ``in_port``/``in_socket``;
-    - a bus: each endpoint's hop (a non-root point on the endpoint's device without an out
-      socket, the one ``sync_output_to_chain`` made first) gets ``out_port``/``out_socket`` of
-      the endpoint's first socket on that device.
+    - a bus: each endpoint's hop (a point on the endpoint's device without an out socket,
+      preferably the one whose label names the endpoint's first socket, as
+      ``sync_output_to_chain`` wrote it) gets ``out_port``/``out_socket`` of that socket.
 
     Direct outs have no chain hop (the chain is input-side), so there is nothing to copy.
     """
@@ -998,24 +1169,34 @@ def sockets_from_soft_patch(kind: str, attrs: dict) -> dict | None:
                 hop.update(in_port=ref["port_id"], in_socket=_int(ref.get("socket")) or 1)
                 changed = True
     elif kind == OUTPUT:
+        from app.domains.audio import console
+
         ordered = sorted(points, key=lambda p: p.get("position") or 0)
-        root = ordered[0]
         for endpoint in attrs.get("out_endpoints") or []:
-            for ref in endpoint.get("refs") or []:
-                hop = next(
-                    (
-                        p
-                        for p in sorted(ordered, key=lambda p: not p.get("soft_patch"))
-                        if p is not root
-                        and str(p.get("device_id")) == str(ref.get("device_id"))
-                        and not p.get("out_port")
-                    ),
-                    None,
+            refs = endpoint.get("refs") or []
+            if not refs:
+                continue
+            ref = refs[0]  # the endpoint's first socket names the hop (stereo: the L socket)
+            socket = _int(ref.get("socket")) or 1
+            free = [
+                p
+                for p in ordered
+                if str(p.get("device_id")) == str(ref.get("device_id")) and not p.get("out_port")
+            ]
+            # The hop this endpoint made is the one whose label names it ("Out 9-10" for the
+            # endpoint on 9): with two endpoints on one device, taking the first free hop gave
+            # Out 11 to the "Out 9-10" hop. Then a hop the soft patch flagged, then any free one.
+            # The root counts too: a chain that starts at the stagebox has its output there.
+            hop = (
+                next(
+                    (p for p in free if console.parse_socket(p.get("patch_label")) == socket), None
                 )
-                if hop is not None:
-                    hop.update(out_port=ref["port_id"], out_socket=_int(ref.get("socket")) or 1)
-                    changed = True
-                break  # the endpoint's first socket names the hop (stereo: the L socket)
+                or next((p for p in free if p.get("soft_patch")), None)
+                or next(iter(free), None)
+            )
+            if hop is not None:
+                hop.update(out_port=ref["port_id"], out_socket=socket)
+                changed = True
     return {**attrs, "points": points} if changed else None
 
 

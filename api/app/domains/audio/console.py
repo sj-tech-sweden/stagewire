@@ -1555,15 +1555,17 @@ def endpoint_keys(endpoint: dict) -> list[str]:
 def endpoint_side(endpoint: dict, key: str) -> str | None:
     """Which part ("L", "R", "C") of the bus the socket ``key`` carries; ``None`` for a mono bus.
 
-    A one-sided endpoint stores its ``side``; a full stereo / LCR endpoint is L, R (, C) in ref
-    order. A single-ref endpoint without a ``side`` is a mono bus's output (no side).
+    A one-sided endpoint stores its ``side``; a full endpoint is L, R (stereo) or L, C, R (LCR)
+    in ref order, as ``BUS_SIDES`` says. Pairing two refs with ("L", "C", "R") named a stereo
+    bus's right socket "C". A single-ref endpoint without a ``side`` is a mono bus's output.
     """
     if endpoint.get("side"):
         return endpoint["side"]
     refs = endpoint.get("refs") or []
     if len(refs) < 2:
         return None
-    for ref, side in zip(refs, ("L", "C", "R"), strict=False):
+    sides = BUS_SIDES["stereo"] if len(refs) == 2 else BUS_SIDES["lcr"]
+    for ref, side in zip(refs, sides, strict=False):
         if socket_key(ref) == key:
             return side
     return None
@@ -1650,7 +1652,9 @@ def stamp_soft_hop(points: list[dict], ref: dict | None) -> list[dict] | None:
     The strip-side hop (the last point on the soft-patched device) gets the exact
     ``in_port``/``in_socket`` of ``ref``, so the graph sync draws the cable into that socket and
     every view reads the same place. Its ``patch_label`` is kept readable ("In 5") but is only
-    rewritten when it names a different number: a label such as "In 5 (kick)" stays as typed.
+    written when it is empty or names a *different* number ("In 4" for socket 5). Free text with
+    no number ("Kick split") or with the right one ("In 5 (kick)") is the user's and stays as typed:
+    the exact socket fields, not the label, are what the soft patch is read from.
     """
     if not ref or not points:
         return None
@@ -1666,7 +1670,9 @@ def stamp_soft_hop(points: list[dict], ref: dict | None) -> list[dict] | None:
         return None
     socket = ref.get("socket") or 1
     want = {"in_port": ref["port_id"], "in_socket": socket}
-    if parse_socket(hop.get("patch_label")) != socket:
+    label = (hop.get("patch_label") or "").strip()
+    number = parse_socket(label)
+    if not label or (number is not None and number != socket):
         want["patch_label"] = f"In {socket}"
     if all(hop.get(k) == v for k, v in want.items()):
         return None

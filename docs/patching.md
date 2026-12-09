@@ -33,9 +33,16 @@ Everything else is derived from the points:
   strip-side hop: the last point on a console-domain device. `console_service.sync_to_chain` writes
   `in_port` / `in_socket` onto that hop when the soft patch changes. `console.derive_from_chain`
   reads it back. `console.stamp_soft_hop` heals older hops on every sync. The hop's
-  `patch_label` ("In 5") is kept for display and older readers.
+  `patch_label` ("In 5") is kept for display and older readers. It is only rewritten when it is
+  empty or names another number; typed text ("Kick split", "In 5 (kick)") is left alone.
 - **Bus endpoints.** `derive_out_endpoints` reads a hop's `out_port` / `out_socket`, so an output
   socket picked on a bus chain step becomes the bus endpoint, and the reverse.
+  `console_service.sync_output_to_chain` keeps **one hop per device**: two endpoints on one
+  stagebox (Out 9-10 and Out 11-12) are one hop labelled "Out 9-10, Out 11-12". A hop the user
+  already has on that device is reused and given the socket, and a root hop that *is* the output
+  (a chain starting at a stagebox, or the console's own outputs with nothing hanging off it) gets
+  its out socket too. The chain editor fills a soft-patched step's Out from the endpoint when the
+  stored hop has none.
 - **`direct_out`** has no chain steps; it is stored on the channel and counted in occupancy.
 
 The strip-side hop is kept last (`console.pin_soft_patch_last`).
@@ -100,15 +107,25 @@ All routes are under `/api/v1/jobs/{job_id}`.
 - The answer is `{owner, edge_id, moved}`. `moved` lists the channels and buses a move took the
   socket from.
 
-### `DELETE /graph/patch?device_id&port_id&socket`
+### `DELETE /graph/patch?device_id&port_id&socket&owner_id`
 
 Frees a socket: a cable is deleted, a hop drops its socket fields (and its "In N" label), a strip's
-own socket clears its soft patch. The answer is `{"freed": [ids]}`.
+own socket clears its soft patch (the soft-patched hop goes, as clearing it in the grid does). Every
+holder lets go, however many strips share a split input. With `owner_id` (a channel / bus / video
+node, the `chain` of the connection being removed) only that owner lets go, which is what the
+inspector's "remove" sends. The answer is `{"freed": [ids]}`.
+
+A **move** frees differently from an unpatch: the strip that loses its soft patch keeps its hop
+(connector, notes, position) and only loses the socket fields and an "In N" label naming it
+(`patching._release_soft_patch`). A hop the soft patch itself appended (`soft_patch: true`) goes.
 
 ### `GET /graph/sockets?device_id=`
 
 Every socket with its occupants: `{device_id, device_name, port_id, label, connector, direction,
 signal, sockets, socket, occupants, shared}`. The pickers load it once and filter on the client.
+`label` is the port's label, else "XLR3 in" from its connector and direction (`patching.port_label`).
+Each occupant carries `id` (the public id) and `node_id` (the graph node id): the web's chain
+editors know a node by `node_id`, which differs from `id` for an imported node.
 
 ### The 409 and `move`
 
@@ -130,7 +147,9 @@ Every write that can take a socket answers a conflict with the same shape:
 
 These writes all go through the same check and all accept `move`:
 
-- `POST /graph/patch`, and `POST /graph/edges` for audio / video sockets;
+- `POST /graph/patch`, and `POST /graph/edges` for audio / video sockets (with `move`, its own
+  `socket_in_use` / `port_in_use` findings are left to the guard, which frees the holder);
+- the channel and bus patch-point create / update endpoints (`.../patch-points`, `.../points`);
 - the soft patch PUT, direct out, bulk, auto patch and bus endpoints;
 - the channel, bus, video input and video output chain PUTs.
 
@@ -160,6 +179,23 @@ The surfaces that use them:
   obvious). Connections list in before out, with the socket on both ends.
 - **Chain editors** (channel, bus, video input / output): In and Out socket pickers per step. The
   strip-side hop is a normal step with a soft-patch badge. Saves round-trip the socket fields.
+  - On a device with a socket list the pickers **replace** the free-text port field, and the label
+    is made from the chosen socket ("In 7", a bus hop "Out 3"; typed text is kept,
+    `utils/patching.socketLabel`). The free-text field stays only where there is no socket list
+    (a venue rig, a device typed in but not created yet).
+  - Picking an In proposes the **matching Out** on the same device (In 7 → Out 7, same connector
+    first; `utils/patching.matchingOutput`). It follows later In changes until an Out is picked by
+    hand.
+  - A step added to a channel chain goes **before the soft-patched hop**, between the mic and it.
+  - A soft-patched **bus** step stands for one endpoint (`endpoint_id`, filled by
+    `busChainEditorSteps`). A stereo / LCR endpoint is picked as **one pair** ("Out 9-10 as a pair:
+    L 9, R 10"): a tap moves the whole run, and the label follows ("Out 11-12"). The step's L / R
+    (/ C) toggle moves one side on its own (`endpoint_side`), splitting the pair into one-sided
+    endpoints, like the soft patch grid's Left / Right. The save moves the bus's `out_endpoints`
+    with the step (`patching.move_endpoints_to_hops`): sockets past the end of the port are a 422,
+    taken ones the usual 409 / `move`.
+- **Device inspector connect form and the canvas connect:** a taken socket asks the same "move it
+  here?" question (`withMove` around `graph.createEdge(..., { move })`).
 - **Soft patch grid:** unchanged UI. Its writes go through `withMove`.
 
 ## 5. Reading it back and reporting conflicts
@@ -197,8 +233,13 @@ Everything reads in the direction the signal travels:
 
 Where this shows:
 
-- the flow diagram (In before Out on each box; the cable line carries its connector and patch
-  label);
+- the flow diagram (In before Out on each box; each cable names **both of its ends** above the
+  line, "Out 9 → In 2", because a box can have many sockets, and its connector and patch label
+  under it. The builders set `from_port` on each child: the output that cable leaves its parent
+  by, kept per hop even when a bus's hops on one device are merged into one box). The link from a soft-patched device to the console strip, and from a bus to the device
+  it is soft-patched out of, is the console's own transport (a dSnake, Dante): it carries no label
+  or connector. A bus leaving one device by several sockets is one box naming them all
+  ("Out 9–10, Out 11–12");
 - the chain editor's folded line (audio "In 7 → Out 2", video "ATEM Out 2 → In 7");
 - the inspector (Out above the arrow, In below);
 - the auto patch preview ("In 12 → Ch 5", "Ch 5 → Out 12", "Mix 2 → Out 3–4");

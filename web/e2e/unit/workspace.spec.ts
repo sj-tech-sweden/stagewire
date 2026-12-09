@@ -750,7 +750,10 @@ test('a bus flow puts the bus first, soft-patch outputs next, and manual devices
     { device_id: 'spk', parent_index: 0 },
   ];
   const main = busFlowTree(mainBus, mainSteps, devices, mainEdges, isMixer);
-  expect(main[0].children.map((n) => n.label)).toEqual(['AR2412', 'AR2412']);
+  // one stagebox the bus leaves by twice is ONE box, naming both sockets; the link from the bus to
+  // it (the dSnake) carries no socket label or connector
+  expect(main[0].children.map((n) => n.label)).toEqual(['AR2412']);
+  expect(main[0].children[0]).toMatchObject({ out_port: 'Out 11, Out 9', patch_label: '', connector: '' });
   expect(main[0].children[0].children.map((n) => n.label)).toEqual(['DXR10']);
 
   // A console/mixer root hop is dropped (console and bus are one strip).
@@ -796,9 +799,21 @@ test('a bus flow spreads parentless devices one per soft-patch output', () => {
   expect(tree).toHaveLength(1);
   expect(tree[0].label).toBe('Choir');
   const outputs = tree[0].children;
-  expect(outputs.map((n) => n.label)).toEqual(['AR84-stage', 'AR84-stage']);
-  // Each output feeds exactly one ZXA1; both devices must not pile onto the last output.
-  expect(outputs.map((n) => n.children.map((c) => c.label))).toEqual([['ZXA1'], ['ZXA1']]);
+  // both outputs are on one stagebox: one box, with Out 1 and Out 2, feeding both ZXA1s
+  expect(outputs.map((n) => n.label)).toEqual(['AR84-stage']);
+  expect(outputs[0].out_port).toBe('Out 1, Out 2');
+  expect(outputs[0].children.map((c) => c.label)).toEqual(['ZXA1', 'ZXA1']);
+
+  // on two different devices each output still gets its own parentless device
+  const twoBoxes = {
+    ...bus,
+    out_endpoints: [{ refs: [{ device_id: 'stage', socket: 1 }] }, { refs: [{ device_id: 'zxa', socket: 2 }] }],
+  };
+  const spread = busFlowTree(twoBoxes, [
+    { device_id: 'stage', parent_index: null },
+    { device_id: 'zxa', parent_index: null },
+  ], devices, edges);
+  expect(spread[0].children.map((n) => n.label)).toEqual(['AR84-stage', 'ZXA1']);
 });
 
 test('a bus chain editor hides only a console feed, locks soft-patch outputs, and keeps manual hops visible', () => {
@@ -858,13 +873,54 @@ test('a bus patched to the console own ports keeps the console in the flow and l
   expect(tree[0]).toMatchObject({ label: 'Out 2', kind: 'bus' });
   // The console output is kept as a child of the bus, not dropped, and shows the patched sockets.
   expect(tree[0].children.map((n) => n.label)).toEqual(['GLD-80']);
-  expect(tree[0].children[0].patch_label).toBe('Out 3–4 · Out 2 (L)');
+  expect(tree[0].children[0]).toMatchObject({ out_port: 'Out 3–4, Out 2 (L)', patch_label: '' });
 
   // The editor keeps it visible, badged as the soft patch (editable, #263), and shows the sockets.
   const editor = busChainEditorSteps(bus, steps, edges, devices, isMixer);
   expect(editor[0]).toMatchObject({ hidden: false, softPatched: true });
   expect(editor[0].patch_label).toBe('Out 3–4 · Out 2 (L)');
   expect(busPatchLabel(bus)).toBe('Out 3–4 · Out 2 (L)');
+});
+
+test('a soft-patched bus step with no stored out socket shows the endpoint socket in the editor', () => {
+  const devices = [{ id: 'box', name: 'AR2412' }];
+  const bus = {
+    id: 'main',
+    name: 'Main',
+    out_endpoints: [{ refs: [{ device_id: 'box', port_id: 'out-xlr3', socket: 9 }, { device_id: 'box', port_id: 'out-xlr3', socket: 10 }] }],
+  };
+  const [step] = busChainEditorSteps(bus, [{ device_id: 'box', parent_index: null, out_port: '', out_socket: null }], [], devices);
+  expect(step).toMatchObject({ softPatched: true, out_port: 'out-xlr3', out_socket: 9 });
+  // the step stands for the whole stereo pair: its first socket, its width and its sockets, and the
+  // endpoint id the save sends so moving the pair moves the soft patch
+  expect(step).toMatchObject({ out_span: 2, endpoint_sockets: [9, 10] });
+  // a hop stored on the R of the pair (10) reads as that pair, not as a pair 10-11
+  const [onR] = busChainEditorSteps(bus, [{ device_id: 'box', parent_index: null, out_port: 'out-xlr3', out_socket: 10 }], [], devices);
+  expect(onR).toMatchObject({ out_socket: 9, out_span: 2 });
+});
+
+test('two soft-patched hops on one box each stand for their own pair, and a one-sided endpoint is one socket', () => {
+  const devices = [{ id: 'box', name: 'AR2412' }];
+  const ref = (socket: number) => ({ device_id: 'box', port_id: 'out-xlr3', socket });
+  const bus = {
+    id: 'k',
+    out_endpoints: [{ id: 'a', refs: [ref(11), ref(12)] }, { id: 'b', refs: [ref(9), ref(10)] }, { id: 'c', side: 'R', refs: [ref(20)] }],
+  };
+  const steps = busChainEditorSteps(
+    bus,
+    [
+      { device_id: 'box', parent_index: null, out_port: 'out-xlr3', out_socket: 11 },
+      { device_id: 'box', parent_index: null, out_port: 'out-xlr3', out_socket: 9 },
+      { device_id: 'box', parent_index: null, out_port: '', out_socket: null },
+    ],
+    [],
+    devices,
+  );
+  expect(steps.map((s) => [s.endpoint_id, s.out_socket, s.out_span])).toEqual([
+    ['a', 11, 2],
+    ['b', 9, 2],
+    ['c', 20, 1],
+  ]);
 });
 
 test('a device signal flow includes each matching channel route without unrelated graph edges', () => {
@@ -1631,6 +1687,86 @@ test('every hop in the signal flow names its exact sockets on both ends (#263)',
   expect([video.children[0].label, video.children[0].in_port, video.children[0].out_port]).toEqual(['AR2412', 'XLR3 in 2', '']);
 });
 
+test('every cable in the signal flow names both of its ends, and a console transport names none', async () => {
+  const { channelFlowTree, flowTree, busFlowTree, cableEnds, singleOut } = await import('../../src/utils/workspace');
+  const devices = [
+    ...softDevices.filter((d) => d.id !== 'snake'),
+    { id: 'snake', name: 'Snake', kind: 'analog_snake', ports: [
+      { id: 'in-xlr3', direction: 'in', connector: 'xlr3', channels: 16 },
+      { id: 'out-xlr3', direction: 'out', connector: 'xlr3', channels: 16 },
+    ] },
+    { id: 'mic', name: 'SM58', kind: 'mic', ports: [{ id: 'out-xlr3', direction: 'out', connector: 'xlr3' }] },
+  ];
+  const channel = { ...softChannel, attributes: { ...softChannel.attributes, source_device_id: 'mic' } };
+  const steps = [
+    { device_id: 'snake', in_port: 'in-xlr3', in_socket: 7, out_port: 'out-xlr3', out_socket: 2 },
+    { device_id: 'box', in_port: 'in-xlr3', in_socket: 5, patch_label: 'In 5' },
+  ];
+  const [mic] = channelFlowTree(channel, [], devices, 'Vox', steps);
+  const snake = mic.children[0];
+  const box = snake.children[0];
+  const strip = box.children[0];
+  // mic -> Snake In 7, Snake Out 2 -> AR2412 In 5 (soft patch), then the dSnake to the strip
+  expect(cableEnds(snake.from_port, snake)).toBe('? → In 7');
+  expect(cableEnds(box.from_port, box)).toBe('Out 2 → In 5');
+  expect(strip.transport).toBe(true);
+
+  // a box with several outputs: each child's cable names the output it really leaves by
+  const branches = flowTree('Mix 1', [
+    { device_id: 'snake', out_port: 'out-xlr3', out_socket: 4 },
+    { device_id: 'box', in_port: 'in-xlr3', in_socket: 9, parent_index: 0 },
+  ], devices);
+  expect(cableEnds(branches[0].children[0].children[0].from_port, branches[0].children[0].children[0])).toBe('Out 4 → In 9');
+
+  // a bus leaving AR2412 by Out 9 and Out 11: one box (no cable from the bus to it), and the
+  // speaker patched from the Out 11 hop says so even though the hops were merged into one box
+  const bus = {
+    id: 'main',
+    name: 'Main',
+    out_endpoints: [
+      { refs: [{ device_id: 'snake', port_id: 'out-xlr3', socket: 9 }] },
+      { refs: [{ device_id: 'snake', port_id: 'out-xlr3', socket: 11 }] },
+    ],
+  };
+  const tree = busFlowTree(bus, [
+    { device_id: 'snake', out_port: 'out-xlr3', out_socket: 9, parent_index: null },
+    { device_id: 'snake', out_port: 'out-xlr3', out_socket: 11, parent_index: null },
+    { device_id: 'box', in_port: 'in-xlr3', in_socket: 3, parent_index: 1 },
+  ], devices, []);
+  const out = tree[0].children[0];
+  expect(out.transport).toBe(true);
+  expect(out.out_port).toBe('Out 9, Out 11');
+  expect(cableEnds(out.children[0].from_port ?? singleOut(out.out_port), out.children[0])).toBe('Out 11 → In 3');
+  // a list of outputs is never guessed as one cable's end
+  expect(singleOut('Out 9, Out 11')).toBe('');
+  expect(cableEnds('', { in_port: '' })).toBe('');
+  expect(cableEnds('XLR3 out', { in_port: 'XLR3 in 2' })).toBe('XLR3 out → In 2');
+});
+
+test('a stereo hop feeds R from its second socket, and a stale socket label is not printed under the ends', async () => {
+  const { busFlowTree, cableEnds, cableNote } = await import('../../src/utils/workspace');
+  const devices = [
+    { id: 'box', name: 'AR2412', ports: [{ id: 'out-xlr3', direction: 'out', connector: 'xlr3', channels: 24 }] },
+    { id: 'spk', name: 'DXR10', ports: [{ id: 'in-xlr3', direction: 'in', connector: 'xlr3', channels: 2 }] },
+  ];
+  const pair = (a: number) => ({ refs: [a, a + 1].map((socket) => ({ device_id: 'box', port_id: 'out-xlr3', socket })) });
+  const bus = { id: 'k', name: 'Kyrksal', mode: 'stereo', out_endpoints: [pair(11), pair(9)] };
+  const steps = (side: string) => [
+    { device_id: 'box', out_port: 'out-xlr3', out_socket: 11, parent_index: null },
+    { device_id: 'box', out_port: 'out-xlr3', out_socket: 9, parent_index: null },
+    { device_id: 'spk', in_port: 'in-xlr3', in_socket: 1, parent_index: 1, bus_connector: side, patch_label: 'In 2', connector: 'xlr3' },
+  ];
+  const spkOf = (side: string) => busFlowTree(bus, steps(side), devices, [])[0].children[0].children[0];
+  expect(cableEnds(spkOf('L').from_port, spkOf('L'))).toBe('Out 9 → In 1');
+  expect(cableEnds(spkOf('R').from_port, spkOf('R'))).toBe('Out 10 → In 1');
+  // under the arrow: the connector, not the old generated "In 2" that contradicts "In 1"
+  expect(cableNote(spkOf('L'), true)).toBe('xlr3');
+  expect(cableNote({ patch_label: 'Kick split', connector: 'xlr3' }, true)).toBe('Kick split · xlr3');
+  expect(cableNote({ patch_label: 'Out 9-10, Out 11-12' }, true)).toBe('');
+  // with no ends to show, the label is all there is, so it stays
+  expect(cableNote({ patch_label: 'In 2', connector: 'xlr3' }, false)).toBe('In 2 · xlr3');
+});
+
 test('a video output flow starts at the switcher and ends at its destination (section 8)', async () => {
   const { flowTree } = await import('../../src/utils/workspace');
   const devices = [
@@ -1695,8 +1831,10 @@ test('the signal flow of a soft-patched channel shows the socket and ends on the
   const strip = box.children[0];
   expect(strip.kind).toBe('channel');
   expect(strip.label).toBe('GLD · Ch 5 Vox');
-  expect(strip.connector).toBe('xlr3');
-  expect(strip.patch_label).toBe('In 5');
+  // the link from the soft-patched box to the strip is the console's own transport (a dSnake):
+  // "In 5" and the XLR belong to the cable into the box and its "XLR3 in 5", not to this link
+  expect(strip.connector).toBe('');
+  expect(strip.patch_label).toBe('');
 });
 
 // --- bus endpoints, split sources, history names, grid picker, review fixes -----------------------------

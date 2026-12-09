@@ -1854,26 +1854,31 @@ async function connect(force) {
     (devicesById.value.get(srcDeviceId)?.ports || []).find((p) => p.id === srcPortId) ||
     (src.ports || []).find((p) => p.id === srcPortId);
   try {
-    await graph.createEdge(
-      props.jobId,
-      {
-        signal: port?.signal || DOMAIN_SIGNAL[src.domain] || 'audio',
-        src_device_id: srcDeviceId,
-        src_port: srcPortId,
-        dst_device_id: dstDeviceId,
-        dst_port: dstPortId,
-        channels: form.channels || 1,
-        attributes: dstSplit.socket ? { dst_socket: dstSplit.socket } : {},
-      },
-      { force },
+    // a socket another chain or cable holds is a structured 409 (socket_in_use, #263): ask to move
+    // it, as every patch surface does, instead of showing a bare "status code 409"
+    const result = await patcher.withMove((move) =>
+      graph.createEdge(
+        props.jobId,
+        {
+          signal: port?.signal || DOMAIN_SIGNAL[src.domain] || 'audio',
+          src_device_id: srcDeviceId,
+          src_port: srcPortId,
+          dst_device_id: dstDeviceId,
+          dst_port: dstPortId,
+          channels: form.channels || 1,
+          attributes: dstSplit.socket ? { dst_socket: dstSplit.socket } : {},
+        },
+        { force, move },
+      ),
     );
+    if (isCancelled(result)) return;
     rejected.value = [];
     // reset the form so the new edge shows in the connection list below rather than lingering
     Object.assign(form, { srcPort: null, dstId: null, dstPort: null, channels: 1 });
   } catch (err) {
     const detail = err.response?.data?.detail;
     if (detail?.code === 'invalid_connection') rejected.value = detail.issues;
-    else $q.notify({ type: 'negative', message: typeof detail === 'string' ? detail : err.message });
+    else $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
 }
 

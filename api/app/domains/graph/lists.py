@@ -4,6 +4,7 @@ The graph API is the way to author these. While the legacy tables still exist th
 as a shadow (so unmoved readers keep working) and the graph is synced straight after.
 """
 
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -134,6 +135,14 @@ class ChainStep(StepSockets):
     parent_index: int | None = None
     bus_connector: str | None = None
     parallel: bool = False
+    # Output chains only: the bus endpoint (soft patch) this step stands for. When the step's
+    # out socket no longer is that endpoint's first socket, the save moves the endpoint there,
+    # with its width (a stereo pair moves as a pair). See ``patching.move_endpoints_to_hops``.
+    endpoint_id: str | None = None
+    # ...and which side of a stereo / LCR endpoint the step's out socket is for: None moves the
+    # whole endpoint (the default), "L" / "C" / "R" moves only that side, splitting the endpoint
+    # into one-sided endpoints as the soft patch tab's Left / Right does
+    endpoint_side: Literal["L", "C", "R"] | None = None
 
 
 class Chain(BaseModel):
@@ -431,6 +440,34 @@ async def replace_output_chain(
             )
     points = await _chain_points(db, job_id, payload.steps, output=True)
     before = await patching.snapshot(db, job_id)
+    # a soft-patched step whose pair was moved in the editor moves the bus's soft patch with it
+    # (checked by the guard below like any other socket: 409, or freed with move)
+    moved = patching.move_endpoints_to_hops(node, payload.steps, points)
+    if moved is not None:
+        from app.domains.audio import console, console_service
+
+        hardware = await console_service.job_hardware(db, job_id)
+        valid = {s["key"] for s in console.audio_sockets(hardware) if s["direction"] != "in"}
+        # The guard only sees other owners, so a move onto the bus's own sockets is checked here:
+        # 9-10 moved to 10-11 next to the bus's 11-12, or R moved onto L, would patch one socket
+        # twice for the same bus.
+        seen: set[str] = set()
+        for endpoint in moved:
+            for ref in endpoint["refs"]:
+                key = console.socket_key(ref)
+                if key not in valid:
+                    raise HTTPException(
+                        status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        f"No output socket {ref['socket']} for this bus there: "
+                        "the pair runs past the end of the port",
+                    )
+                if key in seen:
+                    raise HTTPException(
+                        status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        f"Output socket {ref['socket']} is already one of this bus's outputs",
+                    )
+                seen.add(key)
+        node.attributes = {**(node.attributes or {}), "out_endpoints": moved}
     await audio_native.replace_points(db, node, points)
     freed = await patching.guard(db, job_id, before, {str(node.id)}, move=move)
     await db.commit()

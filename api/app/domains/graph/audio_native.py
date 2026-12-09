@@ -869,7 +869,11 @@ async def update_point(
             changes[key] = str(value) if value else None
         elif key in ("position", "point_type", *POINT_KEYS, "parallel", "bus_connector"):
             changes[key] = value
-    _label_moves_socket(found[1], changes, cleared)
+    if kind == CHANNEL:
+        # only a channel hop's label names its *input* ("In 7"); a bus hop's label names the out
+        # socket it leaves by ("Out 3", written by ``sync_output_to_chain``), so it must not move
+        # the in socket
+        _label_moves_socket(found[1], changes, cleared)
     points = [
         {
             **{k: v for k, v in p.items() if k not in cleared},
@@ -885,7 +889,7 @@ async def update_point(
 
 
 def _label_moves_socket(point: dict, changes: dict, cleared: set[str]) -> None:
-    """A new ``patch_label`` with a different number moves the point's chosen input socket.
+    """A new ``patch_label`` with a different number moves a channel point's chosen input socket.
 
     Surfaces that do not send sockets yet (a label typed in the patch drawer, an older client)
     still say "In 7" by editing the label. Without this, the stored ``in_socket`` would win and the

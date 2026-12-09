@@ -164,13 +164,35 @@ test('the chain editor picks exact sockets on every hop, and a save keeps them',
   await expect(steps).toHaveCount(2);
   await expect(steps.nth(1).getByTestId('chain-soft-patch-badge')).toContainText('In 3');
 
-  // AB168: arrives on In 7, leaves by Out 2 (summary in signal order)
-  await steps.nth(0).getByTestId('chain-sockets').click();
+  // the socket section opens by itself while nothing is chosen; open it when it is folded
+  const openSockets = async (step: Locator) => {
+    if (!(await step.getByTestId('chain-in-socket').isVisible())) await step.getByTestId('chain-sockets').click();
+  };
+  // nothing in the dialog scrolls sideways, and the step's device is a readable field
+  const body = page.locator('.dialog-body');
+  expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  // (the test id sits on the select's search input; the chosen device is the field's shown text)
+  await expect(steps.nth(1).locator('.q-field').first()).toContainText('AR2412');
+  // with a socket list the pickers replace the free-text port field
+  await expect(steps.nth(0).getByTestId('chain-patch_label')).toHaveCount(0);
+
+  // AB168: picking In 7 proposes Out 7 (same number), which can still be changed by hand to Out 2
+  await openSockets(steps.nth(0));
   await steps.nth(0).getByTestId('chain-in-socket').getByTestId('socket-picker-socket-7').click();
+  await expect(steps.nth(0).getByTestId('chain-sockets')).toContainText(/in .*7 → .*out .*7/i);
   await steps.nth(0).getByTestId('chain-out-socket').getByTestId('socket-picker-socket-2').click();
-  await expect(steps.nth(0).getByTestId('chain-sockets')).toContainText(/In .*7 → Out .*2/);
+  await expect(steps.nth(0).getByTestId('chain-sockets')).toContainText(/in .*7 → .*out .*2/i);
+  // a hand-picked Out is not overwritten by a later In change
+  await steps.nth(0).getByTestId('chain-in-socket').getByTestId('socket-picker-socket-7').click();
+  await expect(steps.nth(0).getByTestId('chain-sockets')).toContainText(/out .*2/i);
+  // an Out can be taken off again ("No output"), and a later In change does not propose one back
+  await steps.nth(0).getByTestId('chain-out-socket').getByTestId('socket-picker-clear').click();
+  await expect(steps.nth(0).getByTestId('chain-sockets').locator('.q-item__label--caption')).not.toContainText(/out/i);
+  await steps.nth(0).getByTestId('chain-in-socket').getByTestId('socket-picker-socket-7').click();
+  await expect(steps.nth(0).getByTestId('chain-sockets').locator('.q-item__label--caption')).not.toContainText(/out/i);
+  await steps.nth(0).getByTestId('chain-out-socket').getByTestId('socket-picker-socket-2').click();
   // AR2412 (the last hop) has no Out: it feeds the strip; its In moves from 3 to 4
-  await steps.nth(1).getByTestId('chain-sockets').click();
+  await openSockets(steps.nth(1));
   await expect(steps.nth(1).getByTestId('chain-out-socket')).toHaveCount(0);
   await steps.nth(1).getByTestId('chain-in-socket').getByTestId('socket-picker-socket-4').click();
   await page.getByTestId('chain-save').click();
@@ -181,6 +203,8 @@ test('the chain editor picks exact sockets on every hop, and a save keeps them',
     [s.box2.id, 7, 2],
     [s.box.id, 4, null],
   ]);
+  // the labels follow the chosen sockets
+  expect(points.map((p: Record<string, unknown>) => p.patch_label)).toEqual(['In 7', 'In 4']);
   // the signal flow reads the same sockets back on each hop (section 7)
   await page.reload();
   await page.getByTestId('show-flow').first().click();
@@ -188,4 +212,62 @@ test('the chain editor picks exact sockets on every hop, and a save keeps them',
   await expect(flow).toContainText(/XLR3 in 7/i);
   await expect(flow).toContainText(/XLR3 out 2/i);
   await expect(flow).toContainText(/XLR3 in 4/i);
+  // each cable names both of its ends: AB168 Out 2 -> AR2412 In 4
+  await expect(flow.getByTestId('flow-cable-ends').filter({ hasText: 'Out 2 → In 4' })).toHaveCount(1);
+});
+
+test('a step device can be cleared and a new local device typed in its place', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const s = await seed(page, request);
+  const { ch } = await s.channel(1, 'Vox');
+  await call(request, s.h, 'PUT', `${s.api}/graph/channels/${ch.id}/chain`, {
+    steps: [{ device_id: s.box2.id }, { device_id: s.box.id, in_port: 'in-xlr3', in_socket: 3 }],
+  });
+  await page.goto(`/jobs/${s.job.id}/workspace?view=lists`);
+  await page.getByTestId('show-flow').first().click();
+  await page.getByTestId('flow-edit-chain').click();
+  const first = page.getByTestId('chain-step').nth(0);
+  const deviceField = first.locator('.q-field').first();
+  await expect(deviceField).toContainText('AB168');
+
+  // the clear button empties the step; Save waits until it has a device again
+  await deviceField.hover();
+  await deviceField.getByRole('button', { name: /clear/i }).click();
+  await expect(deviceField).not.toContainText('AB168');
+  await expect(page.getByTestId('chain-save')).toBeDisabled();
+
+  // typing a name that is not a device offers to create it, a plain Stagewire device
+  await first.getByTestId('chain-device').fill('Snake 16');
+  await page.getByTestId('chain-device-create').click();
+  await expect(deviceField).toContainText('Snake 16');
+  await page.getByTestId('chain-save').click();
+
+  await expect
+    .poll(async () => {
+      const graph = await call(request, s.h, 'GET', `${s.api}/graph`);
+      const snake = graph.devices.find((d: { name: string }) => d.name === 'Snake 16');
+      const node = graph.devices.find((d: { id: string }) => d.id === ch.id);
+      const points = [...(node?.attributes?.points || [])].sort((a, b) => a.position - b.position);
+      return snake ? points.map((p: { device_id: string }) => p.device_id === snake.id) : null;
+    })
+    .toEqual([true, false]);
+});
+
+test('a step added to a mic chain goes between the mic and the soft-patched hop', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const s = await seed(page, request);
+  const { ch } = await s.channel(1, 'Vox');
+  await call(request, s.h, 'PUT', `${s.api}/graph/channels/${ch.id}/chain`, {
+    steps: [{ device_id: s.box.id, in_port: 'in-xlr3', in_socket: 3 }],
+  });
+  await page.goto(`/jobs/${s.job.id}/workspace?view=lists`);
+  await page.getByTestId('show-flow').first().click();
+  await page.getByTestId('flow-edit-chain').click();
+  const steps = page.getByTestId('chain-step');
+  await expect(steps).toHaveCount(1);
+  await page.getByTestId('chain-add-step').click();
+  await expect(steps).toHaveCount(2);
+  // the new, empty step is first; the soft-patched AR2412 stays last, next to the strip
+  await expect(steps.nth(1).getByTestId('chain-soft-patch-badge')).toContainText('In 3');
+  await expect(steps.nth(0).getByTestId('chain-soft-patch-badge')).toHaveCount(0);
 });

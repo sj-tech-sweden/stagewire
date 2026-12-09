@@ -52,6 +52,36 @@ export function socketRows(rows, deviceId, direction) {
   return [...ports.values()];
 }
 
+// The output that "matches" a chosen input on the same device: the same socket number on an output
+// port that has it. A stagebox, splitter or patch panel passes In 7 to Out 7, so the chain editor
+// proposes that output when an input is picked (the user can still change it). Ports with the same
+// connector as the input win (XLR in 7 -> XLR out 7, not a Dante out); a port that works both ways
+// is its own match. Returns { device_id, port_id, socket } or null when no output has that number.
+export function matchingOutput(rows, inRef) {
+  if (!inRef?.device_id || !inRef.port_id) return null;
+  const socket = Number(inRef.socket) || 1;
+  const inPort = socketRows(rows, inRef.device_id, 'in').find((p) => p.port_id === inRef.port_id);
+  if (inPort?.direction === 'both') return { device_id: inRef.device_id, port_id: inRef.port_id, socket };
+  const outs = socketRows(rows, inRef.device_id, 'out').filter((p) => p.count >= socket);
+  if (!outs.length) return null;
+  const connector = String(inPort?.connector || '').toLowerCase();
+  const best = outs.find((p) => connector && String(p.connector || '').toLowerCase() === connector) || outs[0];
+  return { device_id: inRef.device_id, port_id: best.port_id, socket };
+}
+
+// The patch label a step gets from its chosen socket ("In 7", a bus hop "Out 3"), or the label it
+// has when that one is the user's own text. A label is only replaced when it is empty or is itself
+// such a generated label naming another number, so "Kick split" or "In 7 (riser)" stay as typed.
+// `span` > 1 is a stereo / LCR pair: "Out 9-10".
+export function socketLabel(current, word, socket, span = 1) {
+  const label = String(current || '').trim();
+  if (!socket) return label;
+  const want = span > 1 ? `${word} ${socket}-${Number(socket) + span - 1}` : `${word} ${socket}`;
+  const generated = /^(in|out)\s*\d+(\s*[-–]\s*\d+)?$/i.test(label);
+  if (!label || (generated && label.replace(/\s*[-–]\s*/, '-').toLowerCase() !== want.toLowerCase())) return want;
+  return label;
+}
+
 // Who holds a socket, for a grid cell or a dialog: "Ch 5 Kick", "Mon 1", "AR2412 → Amp".
 export function occupantLabel(occupant) {
   return String(occupant?.label || '').trim() || '?';
@@ -74,8 +104,11 @@ export const sameSocket = (a, b) =>
   !!a && !!b && a.device_id === b.device_id && a.port_id === b.port_id && (a.socket || 1) === (b.socket || 1);
 
 // Is the occupant the thing being patched itself (its own soft patch, its own chain)? Those are not
-// shown as "taken" to it: re-picking your own socket is not a conflict.
-export const ownedBy = (row, ownerId) => !!ownerId && (row?.occupants || []).some((o) => o.id === ownerId);
+// shown as "taken" to it: re-picking your own socket is not a conflict. Callers pass either the graph
+// node id (chain editors, inspector) or the API's public id; for an imported node those differ, so
+// both of the occupant's ids are compared.
+export const ownedBy = (row, ownerId) =>
+  !!ownerId && (row?.occupants || []).some((o) => o.id === ownerId || o.node_id === ownerId);
 
 // Sockets matching a search: the number ("12") or part of a holder's name ("kick").
 export function filterSockets(sockets, query) {
@@ -185,10 +218,14 @@ export function connectionRows(edges, device, devicesById, portLabel) {
       patchLabel: e.attributes?.patch_label || '',
       connector: e.attributes?.connector || '',
       derived: isDerivedEdge(e),
-      // this device's own end, which is what "remove" frees for a chain-drawn connection
-      mine: into
-        ? { device_id: id, port_id: e.dst_port, socket: dstSocket }
-        : { device_id: id, port_id: e.src_port, socket: srcSocket },
+      // this device's own end, which is what "remove" frees for a chain-drawn connection; scoped
+      // to the chain it belongs to, so a split input's other strips keep the socket
+      mine: {
+        device_id: id,
+        port_id: into ? e.dst_port : e.src_port,
+        socket: into ? dstSocket : srcSocket,
+        owner_id: e.attributes?.chain || null,
+      },
     });
   }
   const order = { in: 0, out: 1 };

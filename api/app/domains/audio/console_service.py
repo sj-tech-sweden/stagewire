@@ -826,11 +826,12 @@ async def sync_output_to_chain(
     """Bus endpoints -> output chain: one parallel branch per endpoint device.
 
     The chain starts at the console. The hops this made (flagged ``soft_patch``) are rebuilt from
-    the endpoints: for each device an endpoint uses, a hop labelled ``Out N`` (``Out 3-4`` for a
-    stereo pair) hanging off the console hop as a parallel branch, so a bus that leaves from two
-    places draws two branches. Hops the user made themselves are left alone. A bus with no console
-    hop yet gets one (the list's console device, created when missing) unless the only device is the
-    console itself.
+    the endpoints: for each device the endpoints use, *one* hop labelled ``Out N`` (``Out 3-4`` for
+    a stereo pair, ``Out 9-10, Out 11-12`` for two endpoints on one device) hanging off the console
+    hop as a parallel branch, so a bus that leaves from two places draws two branches. A hop the
+    user already has on that device is reused (given the exact out socket when it has none of the
+    endpoint's) rather than duplicated. A bus with no console hop yet gets one (the list's console
+    device, created when missing) unless the only device is the console itself.
     """
     points = [dict(p) for p in (_attrs(node).get("points") or []) if not p.get("soft_patch")]
     endpoints = _attrs(node).get("out_endpoints") or []
@@ -857,40 +858,78 @@ async def sync_output_to_chain(
             }
             points.insert(0, root)
         position = max((p.get("position") or 0 for p in points), default=0)
+        # One hop per device, however many endpoints use it (a stereo main on AR2412 Out 9-10 and
+        # a fill on Out 11-12 is one AR2412 in the chain and the flow, not two). The refs are
+        # gathered per device in endpoint order, so the hop's exact out socket is the first one.
+        by_device: dict[str, list[list[dict]]] = {}
         for endpoint in endpoints:
-            by_device: dict[str, list[dict]] = {}
+            per_endpoint: dict[str, list[dict]] = {}
             for ref in endpoint.get("refs") or []:
-                by_device.setdefault(str(ref["device_id"]), []).append(ref)
-            for device_id, refs in by_device.items():
-                if device_id == str(root.get("device_id")):
-                    continue  # the console's own sockets: the root hop already is the console
-                device = hardware.get(device_id)
-                port = next(
-                    (
-                        p
-                        for p in (device.ports if device else [])
-                        if p.get("id") == refs[0]["port_id"]
-                    ),
-                    {},
-                )
-                position += 1
-                points.append(
-                    {
-                        "point_id": str(uuid.uuid4()),
-                        "position": position,
-                        "point_type": getattr(device, "kind", None) or "other",
-                        "connector": port.get("connector") or "",
-                        "patch_label": _label_for([int(r["socket"]) for r in refs]),
-                        "notes": "",
-                        "device_id": device_id,
-                        # where the bus leaves this device: the endpoint's first socket (#263)
-                        "out_port": refs[0]["port_id"],
-                        "out_socket": int(refs[0].get("socket") or 1),
-                        "revision": 1,
-                        "soft_patch": True,
-                        "parallel": True,
-                        "parent_id": root["point_id"],
-                        "bus_connector": None,
-                    }
+                per_endpoint.setdefault(str(ref["device_id"]), []).append(ref)
+            for device_id, refs in per_endpoint.items():
+                by_device.setdefault(device_id, []).append(refs)
+        root_groups: list[list[dict]] | None = None
+        for device_id, groups in by_device.items():
+            if device_id == str(root.get("device_id")):
+                root_groups = groups  # handled below, once the root's children are known
+                continue
+            first = groups[0][0]
+            exact = {"out_port": first["port_id"], "out_socket": int(first.get("socket") or 1)}
+            own = {(r["port_id"], int(r.get("socket") or 1)) for refs in groups for r in refs}
+            # "Out 9-10, Out 11-12": each endpoint's run, so a pair still reads as a pair
+            label = ", ".join(_label_for([int(r["socket"]) for r in refs]) for refs in groups)
+            # A hop the user made (or saved through the chain editor, which drops the soft_patch
+            # flag) on this device *is* the output: it gets the socket instead of a second hop
+            # being appended beside it. Its own socket stays when it is one of the endpoint's.
+            hop = next(
+                (p for p in points if p is not root and str(p.get("device_id")) == device_id),
+                None,
+            )
+            if hop is not None:
+                if (hop.get("out_port"), int(hop.get("out_socket") or 1)) not in own:
+                    hop.update(**exact, revision=(hop.get("revision") or 1) + 1)
+                if not hop.get("patch_label"):
+                    hop["patch_label"] = label
+                continue
+            device = hardware.get(device_id)
+            port = next(
+                (p for p in (device.ports if device else []) if p.get("id") == first["port_id"]),
+                {},
+            )
+            position += 1
+            points.append(
+                {
+                    "point_id": str(uuid.uuid4()),
+                    "position": position,
+                    "point_type": getattr(device, "kind", None) or "other",
+                    "connector": port.get("connector") or "",
+                    "patch_label": label,
+                    "notes": "",
+                    "device_id": device_id,
+                    # where the bus leaves this device: the first endpoint's first socket (#263)
+                    **exact,
+                    "revision": 1,
+                    "soft_patch": True,
+                    "parallel": True,
+                    "parent_id": root["point_id"],
+                    "bus_connector": None,
+                }
+            )
+        if root_groups:
+            # The bus leaves by the root hop's own sockets (the console's outputs, or a chain that
+            # starts at a stagebox). The root then is the output and gets the exact socket, or
+            # the chain editor shows the soft-patched step with none chosen. Not when the root is
+            # the console and other hops hang off it: its out socket would become the source
+            # socket of those cables (the dSnake to a stagebox), which it is not.
+            first = root_groups[0][0]
+            own = {(r["port_id"], int(r.get("socket") or 1)) for refs in root_groups for r in refs}
+            feeds_others = any(p.get("parent_id") == root["point_id"] for p in points)
+            is_console = str(root.get("device_id")) == str(console_node.id)
+            current = (root.get("out_port"), int(root.get("out_socket") or 1))
+            if not (is_console and feeds_others) and current not in own:
+                root.update(
+                    out_port=first["port_id"],
+                    out_socket=int(first.get("socket") or 1),
+                    revision=(root.get("revision") or 1) + 1,
                 )
     await audio_native._store_points(db, node, points)

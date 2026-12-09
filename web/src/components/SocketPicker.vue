@@ -72,6 +72,21 @@
       >
         {{ direction === 'out' ? t('patching.noOutputs') : t('patching.noInputs') }}
       </div>
+      <!-- a chosen socket can always be taken off again (a speaker whose output is not used); a
+           button, not a second tap on the socket, so it is plain on a phone -->
+      <q-btn
+        v-if="modelValue"
+        flat
+        dense
+        no-caps
+        size="sm"
+        icon="close"
+        color="grey-5"
+        class="q-mt-xs"
+        :label="direction === 'out' ? t('patching.noOutput') : t('patching.noInput')"
+        data-testid="socket-picker-clear"
+        @click="emit('update:modelValue', null)"
+      />
 
       <template v-if="port">
         <div
@@ -174,6 +189,9 @@ const props = defineProps({
   // the channel / bus / cable being patched: its own sockets are not shown as taken
   ownerId: { type: String, default: null },
   label: { type: String, default: '' },
+  // sockets picked as one (a stereo pair 2, LCR 3): a tap on 11 picks 11-12, and the whole run is
+  // shown selected. The value stays the first socket; a run never starts past the end of the port.
+  span: { type: Number, default: 1 },
 });
 const emit = defineEmits(['update:modelValue']);
 
@@ -216,7 +234,12 @@ watch([portId, search], () => {
 });
 
 const portOptionLabel = (p) => (p ? `${p.label} (${p.used}/${p.count})` : '');
-const isSelected = (s) => sameSocket(s, props.modelValue);
+const isSelected = (s) => {
+  const v = props.modelValue;
+  if (props.span <= 1 || !v) return sameSocket(s, v);
+  const first = Number(v.socket) || 1;
+  return s.device_id === v.device_id && s.port_id === v.port_id && s.socket >= first && s.socket < first + props.span;
+};
 // the thing being patched holding the socket itself is not "taken" for it
 const isTaken = (s) => s.taken && !ownedBy(s, props.ownerId);
 
@@ -239,6 +262,12 @@ function pickPort(id) {
 }
 // A taken socket can be picked too: the write then asks whether to move its holder here.
 function pickSocket(s) {
+  if (props.span > 1 && port.value) {
+    const start = Math.max(1, Math.min(s.socket, port.value.count - props.span + 1));
+    const row = port.value.sockets.find((x) => x.socket === start) || s;
+    emit('update:modelValue', refOf(row));
+    return;
+  }
   emit('update:modelValue', refOf(s));
 }
 </script>

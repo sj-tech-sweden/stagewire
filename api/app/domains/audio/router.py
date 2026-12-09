@@ -33,7 +33,7 @@ from app.domains.audio.models import (
 from app.domains.audio.speaker_specs import resolve_speaker_specs
 from app.domains.audio.ws import publish_job_event
 from app.domains.auth.deps import get_current_user
-from app.domains.graph import audio_native, plot_native
+from app.domains.graph import audio_native, patching, plot_native
 from app.domains.graph import readers as graph_readers
 from app.domains.graph.backfill import backfill_job
 from app.domains.graph.mirror import MirrorToGraphRoute
@@ -383,6 +383,7 @@ async def create_patch_point(
     job_id: UUID,
     channel_id: UUID,
     payload: schemas.ChannelPatchPointCreate,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
     db: AsyncSession = Depends(get_db),
 ) -> schemas.ChannelPatchPointRead:
     if await service.get_job(db, job_id) is None:
@@ -396,8 +397,9 @@ async def create_patch_point(
         )
     data = payload.model_dump(exclude_unset=True)
     data["point_type"] = await _linked_device_type(db, job_id, payload.device_id)
-    point = await service.create_patch_point(db, channel_id, data)
+    point, freed = await service.create_patch_point(db, channel_id, data, move=move)
     await _publish_channel(db, channel)
+    await patching.publish(db, job_id, freed)
     return schemas.ChannelPatchPointRead.model_validate(point)
 
 
@@ -410,6 +412,7 @@ async def update_patch_point(
     channel_id: UUID,
     point_id: UUID,
     payload: schemas.ChannelPatchPointUpdate,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
     db: AsyncSession = Depends(get_db),
 ) -> schemas.ChannelPatchPointRead:
     if await service.get_job(db, job_id) is None:
@@ -424,16 +427,17 @@ async def update_patch_point(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "A patch point must be linked to a device"
             )
         data["point_type"] = await _linked_device_type(db, job_id, data["device_id"])
-    point = await run_versioned_write(
+    point, freed = await run_versioned_write(
         db,
         point,
         payload.expected_revision,
         schemas.ChannelPatchPointRead,
-        lambda: service.update_patch_point(db, point, data),
+        lambda: service.update_patch_point(db, point, data, move=move),
         lambda: service.get_patch_point(db, channel_id, point_id),
     )
     channel = await service.get_channel(db, channel_id)
     await _publish_channel(db, channel)
+    await patching.publish(db, job_id, freed)
     return schemas.ChannelPatchPointRead.model_validate(point)
 
 
@@ -611,6 +615,7 @@ async def create_output_point(
     list_id: UUID,
     output_id: UUID,
     payload: schemas.OutputPatchPointCreate,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
     db: AsyncSession = Depends(get_db),
 ) -> schemas.OutputPatchPointRead:
     if await service.get_job(db, job_id) is None:
@@ -624,8 +629,9 @@ async def create_output_point(
         )
     data = payload.model_dump(exclude_unset=True)
     data["point_type"] = await _linked_device_type(db, job_id, payload.device_id)
-    point = await service.create_output_point(db, output_id, data)
+    point, freed = await service.create_output_point(db, output_id, data, move=move)
     await _publish_list(db, job_id, list_id)
+    await patching.publish(db, job_id, freed)
     return schemas.OutputPatchPointRead.model_validate(point)
 
 
@@ -639,6 +645,7 @@ async def update_output_point(
     output_id: UUID,
     point_id: UUID,
     payload: schemas.OutputPatchPointUpdate,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
     db: AsyncSession = Depends(get_db),
 ) -> schemas.OutputPatchPointRead:
     if await service.get_job(db, job_id) is None:
@@ -654,15 +661,16 @@ async def update_output_point(
                 "Every output point must be linked to a device",
             )
         data["point_type"] = await _linked_device_type(db, job_id, data["device_id"])
-    point = await run_versioned_write(
+    point, freed = await run_versioned_write(
         db,
         point,
         payload.expected_revision,
         schemas.OutputPatchPointRead,
-        lambda: service.update_output_point(db, point, data),
+        lambda: service.update_output_point(db, point, data, move=move),
         lambda: service.get_output_point(db, output_id, point_id),
     )
     await _publish_list(db, job_id, list_id)
+    await patching.publish(db, job_id, freed)
     return schemas.OutputPatchPointRead.model_validate(point)
 
 

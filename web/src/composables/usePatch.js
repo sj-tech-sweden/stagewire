@@ -41,10 +41,16 @@ export function usePatch() {
     return isCancelled(res) ? res : res.data;
   }
 
-  // Free one socket: whatever holds it lets go.
+  // Free one socket: whatever holds it lets go, or (with `ref.owner_id`, the chain a connection
+  // belongs to) only that owner, so one strip of a split input is removed without the others.
   async function unpatch(jobId, ref) {
     const { data } = await api.delete(`/jobs/${jobId}/graph/patch`, {
-      params: { device_id: ref.device_id, port_id: ref.port_id, socket: ref.socket || undefined },
+      params: {
+        device_id: ref.device_id,
+        port_id: ref.port_id,
+        socket: ref.socket || undefined,
+        owner_id: ref.owner_id || undefined,
+      },
     });
     return data;
   }

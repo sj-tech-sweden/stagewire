@@ -661,6 +661,12 @@ async def create_edge(
         _as_dict(dst),
         [_as_dict(e) for e in existing],
     )
+    if move and patched:
+        # With ``move`` the socket rule is ``patching.guard``'s job: it frees the holder (deleting
+        # a hand-made cable, clearing a chain hop) after this check. ``validate_edge`` still sees
+        # the holder's edge and would refuse with a hard ``socket_in_use`` before the move could
+        # happen, so its socket/port findings are left to the guard here.
+        issues = [i for i in issues if i.code not in ("socket_in_use", "port_in_use")]
     if issues and (not force or topology.blocks_forced(issues)):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -786,12 +792,24 @@ async def delete_patch(
     device_id: UUID,
     port_id: str,
     socket: int | None = Query(default=None, ge=1),
+    owner_id: UUID | None = Query(
+        default=None, description="Only this channel / bus / video node lets go (a split input)"
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Free one socket: whatever holds it (a chain hop, a soft patch, a cable) lets go."""
+    """Free one socket: whatever holds it (a chain hop, a soft patch, a cable) lets go.
+
+    With ``owner_id`` only that owner's hold is freed, so removing one strip's connection from a
+    split input leaves the other strips patched.
+    """
     if await db.get(ProductionJob, job_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
-    changed = await patching.unpatch(db, job_id, (str(device_id), port_id, socket or 1))
+    changed = await patching.unpatch(
+        db,
+        job_id,
+        (str(device_id), port_id, socket or 1),
+        str(owner_id) if owner_id is not None else None,
+    )
     await db.commit()
     if changed:
         await backfill.backfill_job(db, job_id)
