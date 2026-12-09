@@ -80,6 +80,7 @@ async def replace_base_rig(
                 canvas_x_cm=device.canvas_x_cm,
                 canvas_y_cm=device.canvas_y_cm,
                 canvas_rotation=device.canvas_rotation,
+                canvas_level=device.canvas_level,
                 case_parent_id=device.case_parent_id,
                 stockwire_product_id=device.stockwire_product_id,
                 stockwire_product_name=device.stockwire_product_name,
@@ -312,6 +313,7 @@ async def clone_base_rig_to_job(db: AsyncSession, venue_id: UUID, job_id: UUID) 
                 canvas_x_cm=device.canvas_x_cm,
                 canvas_y_cm=device.canvas_y_cm,
                 canvas_rotation=device.canvas_rotation,
+                canvas_level=device.canvas_level,
                 case_parent_id=(
                     id_map[device.case_parent_id]
                     if device.case_parent_id in id_map

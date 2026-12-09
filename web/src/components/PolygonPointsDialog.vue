@@ -91,7 +91,7 @@
 // accurate enough: you type the measured coordinates. Each row also shows the length of the edge
 // that runs from that corner to the next, so the shape can be checked against a tape measure.
 // Saving with no corners clears the polygon; one or two corners cannot be saved (needs 3+).
-import { ref } from 'vue';
+import { nextTick, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import CalcInput from '@/components/CalcInput.vue';
 import { polygonArea } from '@/utils/plotFrame';
@@ -127,7 +127,11 @@ function lengthTo(i) {
   const b = rows.value[(i + 1) % rows.value.length];
   return formatLength(Math.hypot((Number(b.x) || 0) - (Number(a.x) || 0), (Number(b.y) || 0) - (Number(a.y) || 0)));
 }
-function save() {
+// A field still focused may hold a typed value CalcInput has not committed yet (it commits as focus
+// leaves); blur it first so the corners saved are the ones on screen, whatever triggered the save.
+async function save() {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  await nextTick();
   emit('save', points());
   emit('update:modelValue', false);
 }

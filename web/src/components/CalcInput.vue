@@ -13,6 +13,7 @@
     autocomplete="off"
     @update:model-value="onType"
     @blur="commit"
+    @change="commit"
     @keydown.enter.prevent="commit"
   >
     <template #append>
@@ -77,6 +78,10 @@ const hint = computed(() => {
   return v === null ? undefined : `= ${v}`;
 });
 
+// Runs on blur, on the native `change` and on Enter. QInput emits `blur` from a timer, after a
+// click on a Save button has already been handled, so a value typed last and then saved straight
+// away was lost; the native change event fires as focus leaves, before that click, and commits it.
+// Running twice is harmless (the second sees nothing new).
 function commit() {
   const s = text.value.trim();
   if (s === committed.trim()) return;

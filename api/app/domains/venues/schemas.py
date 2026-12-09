@@ -285,6 +285,7 @@ class VenueBaseRigDeviceWrite(BaseModel):
     canvas_x_cm: float | None = None
     canvas_y_cm: float | None = None
     canvas_rotation: float = 0.0
+    canvas_level: str | None = Field(default=None, max_length=64)
     case_parent_id: UUID | None = None
     stockwire_product_id: str | None = None
     stockwire_product_name: str | None = None
