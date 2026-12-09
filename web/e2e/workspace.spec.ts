@@ -62,10 +62,16 @@ async function canvasGeometry(page: Page, { fit = true }: { fit?: boolean } = {}
   const canvas = page.getByTestId('workspace-canvas');
   if (fit) await page.getByTestId('canvas-fit').click();
   await canvas.scrollIntoViewIfNeeded();
-  return stable(async () => ({
-    box: (await canvas.boundingBox())!,
-    zoom: Number(await canvas.getAttribute('data-zoom')),
-  }));
+  // The map keeps FIT_MARGIN_PX of air around the venue (#274), so the venue's (0, 0) sits that far
+  // in from the canvas corner: return the box of the venue itself, so cm * zoom lands on screen.
+  const MARGIN = 32;
+  return stable(async () => {
+    const raw = (await canvas.boundingBox())!;
+    return {
+      box: { x: raw.x + MARGIN, y: raw.y + MARGIN, width: raw.width - 2 * MARGIN, height: raw.height - 2 * MARGIN },
+      zoom: Number(await canvas.getAttribute('data-zoom')),
+    };
+  });
 }
 
 // Fit the plot and read the zoom it settled on, so pixel positions can be derived from cm.
@@ -352,10 +358,11 @@ test('catalog items can be dragged onto the canvas and cases are picked from a l
   expect(dropped.attributes.height_cm).toBe(45.5);
   // the catalog wrote them with a decimal comma ("120,00", "45,5", "5,550"): read, not dropped
   expect(dropped.attributes.weight_kg).toBe(5.55);
-  // drop point (400, 300) px at the canvas zoom, relative to the stage and snapped to the 10 cm grid
+  // drop point (400, 300) px at the canvas zoom, relative to the stage (32 px of air around the
+  // venue, #274) and snapped to the 10 cm grid
   const zoom = await fittedZoom(page);
-  expect(Math.abs(dropped.canvas_x_cm - 400 / zoom)).toBeLessThanOrEqual(10);
-  expect(Math.abs(dropped.canvas_y_cm - 300 / zoom)).toBeLessThanOrEqual(10);
+  expect(Math.abs(dropped.canvas_x_cm - (400 - 32) / zoom)).toBeLessThanOrEqual(10);
+  expect(Math.abs(dropped.canvas_y_cm - (300 - 32) / zoom)).toBeLessThanOrEqual(10);
 
   await page.getByText(/add a case with its contents|lägg till en case med innehåll/i).click();
   await page.getByTestId('case-select').click();

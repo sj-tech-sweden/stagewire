@@ -317,7 +317,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
-import { stairTreads } from '@/utils/plotFrame';
+import { FIT_MARGIN_PX, stairTreads } from '@/utils/plotFrame';
 import { clampOffset, contentBoundsCm, fitView, padFromBounds, zoomAround } from '@/utils/plotBounds';
 import { levelAt, pressureAt } from '@/utils/acoustics';
 import { gearPresetForDevice, objectColor } from '@/utils/plotObjects';
@@ -442,9 +442,17 @@ const bounds = computed(() =>
     drawPoints: props.drawPoints,
   }),
 );
-const pad = computed(() =>
-  padFromBounds(bounds.value, props.frame, OUTSIDE_MARGIN_CM, props.freeSpace ? FREE_SPACE_CM : 0),
+// A fixed pixel margin of air around the venue (FIT_MARGIN_PX, as cm at the current zoom) on top of
+// the room for things outside it, so the walls are not flush against the canvas edge and stay clear
+// of the rulers and inspector. The free-space editors already keep a wide empty border.
+const edgeMarginCm = computed(() =>
+  props.frame && !props.viewport && !props.freeSpace ? Math.ceil(FIT_MARGIN_PX / curZoom.value) : 0,
 );
+const pad = computed(() => {
+  const p = padFromBounds(bounds.value, props.frame, OUTSIDE_MARGIN_CM, props.freeSpace ? FREE_SPACE_CM : 0);
+  const m = edgeMarginCm.value;
+  return { l: p.l + m, t: p.t + m, r: p.r + m, b: p.b + m };
+});
 const mapSize = computed(() => ({
   width: props.frame ? (props.frame.width + pad.value.l + pad.value.r) * curZoom.value : hostWidth.value,
   height: props.frame ? (props.frame.height + pad.value.t + pad.value.b) * curZoom.value : 0,
@@ -454,7 +462,9 @@ const mapSize = computed(() => ({
 const zoomedIn = computed(
   () =>
     Boolean(props.frame) &&
-    (props.freeSpace ? mapSize.value.width : props.frame.width * curZoom.value) > hostWidth.value + 1,
+    (props.freeSpace
+      ? mapSize.value.width
+      : props.frame.width * curZoom.value + 2 * FIT_MARGIN_PX) > hostWidth.value + 1,
 );
 // Konva draws on a <canvas>, which does not take focus, so a press on it leaves a text field
 // elsewhere focused. Space then types into that field instead of holding the hand, so drop the
