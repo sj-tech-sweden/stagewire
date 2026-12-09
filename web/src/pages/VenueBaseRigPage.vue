@@ -774,8 +774,6 @@ import { apiErrorText } from '@/utils/errors';
 import { notifySpecsFill } from '@/utils/stockwireSpecs';
 import { duplicateDevicePayload, isVirtual, venueSpotOf } from '@/utils/workspace';
 import { hasRoof, headroomAt, levelChoices, namedLevelsAt } from '@/utils/surfaces';
-import { applyOutletEvent, frameFromVenue, stageCentre, zoomInStep, zoomOutStep } from '@/utils/plotFrame';
-import { namedLevelsAt } from '@/utils/surfaces';
 import {
   applyOutletEvent,
   FREE_SPACE_CM,
