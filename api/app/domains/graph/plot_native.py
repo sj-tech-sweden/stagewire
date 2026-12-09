@@ -169,6 +169,8 @@ def view(node: GraphDevice, points: dict, power: dict, link_edges: dict) -> Simp
         position_x=node.canvas_x_cm or 0.0,
         position_y=node.canvas_y_cm or 0.0,
         rotation=node.canvas_rotation or 0.0,
+        # the floor it stands on (#269); the acoustics lift a speaker onto it
+        canvas_level=node.canvas_level,
         **{key: a.get(key, DEFAULTS.get(key)) for key in ELEMENT_FIELDS},
         **{column: _uuid(a.get(column)) for column in LINKS},
         rigging_point_id=points.get(a.get("rigging_point_id")),

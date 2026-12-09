@@ -491,13 +491,17 @@ async def get_venue_coverage_level(
     cell_cm: float = Query(50, ge=5, le=1000),
     ear_cm: float | None = Query(None, ge=0, le=1000),
     min_spl_db: float | None = Query(None, ge=0, le=160),
+    level: str | None = Query(None, max_length=64),
+    reflections: bool = Query(False),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Speaker level over the venue; ``ear_cm`` / ``min_spl_db`` default to the venue's stored
-    listening height and target level."""
+    listening height and target level. ``level`` / ``reflections`` as for a job's map."""
     scope = acoustics_service.venue_scope(await _get_venue_or_404(db, venue_id))
     emitters = await acoustics_service.venue_emitters(db, venue_id, scope)
-    return await acoustics_service.level_response(scope, emitters, cell_cm, ear_cm, min_spl_db)
+    return await acoustics_service.level_response(
+        scope, emitters, cell_cm, ear_cm, min_spl_db, level, reflections
+    )
 
 
 @router.get("/venues/{venue_id}/room-modes")
@@ -515,10 +519,11 @@ async def get_venue_room_modes(
 @router.get("/venues/{venue_id}/room-modes/pressure")
 async def get_venue_room_mode_pressure(
     venue_id: UUID,
-    mode: str = Query(..., pattern=r"^\d{1,2},\d{1,2},\d{1,2}$"),
+    mode: str = Query(..., pattern=r"^(\d{1,2},\d{1,2},\d{1,2}|n\d{1,3})$"),
     cell_cm: float = Query(50, ge=5, le=1000),
     ear_cm: float | None = Query(None, ge=0, le=1000),
+    level: str | None = Query(None, max_length=64),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     scope = acoustics_service.venue_scope(await _get_venue_or_404(db, venue_id))
-    return await acoustics_service.pressure_response(scope, mode, cell_cm, ear_cm)
+    return await acoustics_service.pressure_response(scope, mode, cell_cm, ear_cm, level)

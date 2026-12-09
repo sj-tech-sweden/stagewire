@@ -17,7 +17,7 @@ from app.domains.graph import devices_native, fixtures_native, plot_native, powe
 from app.domains.graph.mirror import MirrorToGraphRoute
 from app.domains.graph.models import belongs_to
 from app.domains.lighting import service as lighting_service
-from app.domains.rigging import calc, connectors, power_tree, schemas, service
+from app.domains.rigging import calc, connectors, headroom, power_tree, schemas, service
 from app.domains.venues import schemas as venue_schemas
 from app.domains.venues.models import VenuePowerGroup, VenuePowerOutlet
 from app.domains.venues.power_load import summarize_venue_power
@@ -519,11 +519,18 @@ async def rigging_summary(
     venue_id: UUID | None = None,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _scope(db, job_id, venue_id)
+    job, _ = await _scope(db, job_id, venue_id)
+    listed = await service.list_points(db, job_id, venue_id)
     points = [
         {"id": str(p.id), "name": p.name, "weight_capacity_kg": p.weight_capacity_kg}
-        for p in await service.list_points(db, job_id, venue_id)
+        for p in listed
     ]
+    # trim heights against the roof over what hangs on each point (issue #269)
+    limits = await headroom.headroom(db, job, job_id, venue_id)
+    roof_warnings = headroom.warnings_for(
+        [{"id": str(p.id), "name": p.name, "trim_height_cm": p.trim_height_cm} for p in listed],
+        limits,
+    )
     rows = await service.collect_loads(db, job_id, venue_id)
     evaluation = power_tree.evaluate(
         service.to_tree_nodes(
@@ -566,11 +573,15 @@ async def rigging_summary(
                 ),
             }
         )
+    for point in weights:
+        point["headroom_cm"] = limits.get(str(point["id"]))
     return {
         "points": weights,
         "nodes": list(evaluation.nodes.values()),
         "loads": loads,
         "errors": evaluation.errors,
+        # not errors: the plan still works, but a point is trimmed into the roof
+        "warnings": roof_warnings,
         "unassigned_weight": [r.label for r in rows if r.weight_kg and not r.rigging_point_id],
         "unassigned_power": [r.label for r in rows if r.power_w and not r.power_node_id],
     }

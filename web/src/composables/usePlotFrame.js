@@ -4,6 +4,7 @@ import { i18n } from '@/i18n';
 import { apiErrorText } from '@/utils/errors';
 import { api } from '@/boot/api';
 import { frameFromJob } from '@/utils/plotFrame';
+import { hasRoof } from '@/utils/surfaces';
 import { buildLevelCanvas, buildPressureCanvas } from '@/utils/acoustics';
 import { cameraShapes, projectorShapes } from '@/utils/plotViews';
 import { emptyCablePlan } from '@/utils/cables';
@@ -71,6 +72,21 @@ export function usePlotFrame(jobId) {
     set: (value) => saveAcoustic('target_spl_db', value),
   });
   const needCoverage = ref(false);
+  // The level both maps are drawn for (#269): the canvas level picker's choice, null = the lowest
+  // floor at each spot. Reflections off the roofs and floors are a view option of this browser.
+  const level = ref(null);
+  const reflections = ref(saved('sw_ws_reflections', false));
+  watch(reflections, (value) => {
+    try {
+      localStorage.setItem('sw_ws_reflections', JSON.stringify(value));
+    } catch {
+      // storage can be blocked; the toggle still works for this visit
+    }
+  });
+  const mapParams = () => ({
+    ...(level.value ? { level: level.value } : {}),
+    ...(reflections.value ? { reflections: true } : {}),
+  });
 
   // Cable routing: cableways and settings are the job's cable_plan, saved as a whole (a counter
   // makes sure an older save that finishes late cannot bring back an older plan).
@@ -118,7 +134,7 @@ export function usePlotFrame(jobId) {
     try {
       coverage.value = (
         // no ear / target params: the server uses the job's stored ones
-        await api.get(`/jobs/${jobId}/coverage-level`, { params: { cell_cm: 50 } })
+        await api.get(`/jobs/${jobId}/coverage-level`, { params: { cell_cm: 50, ...mapParams() } })
       ).data;
     } catch (err) {
       Notify.create({ type: 'warning', message: `${t('workspace.coverageFailed')}: ${apiErrorText(err)}` });
@@ -126,20 +142,21 @@ export function usePlotFrame(jobId) {
   }
 
   // The mode pressure map is computed on the server over the same venue frame as the level map,
-  // so it can be stretched over the plan. Modes need both a venue size and a ceiling height;
-  // without them the layer simply has nothing to draw (no 422 warning on every load).
+  // so it can be stretched over the plan. Modes need a venue size and a roof (a ceiling height or
+  // a drawn roof); without them the layer simply has nothing to draw (no 422 on every load).
   async function loadPressure() {
-    if (!show.modes.value || !frame.value.hasVenue || !(Number(job.value?.venue_ceiling_height_cm) > 0)) {
+    if (!show.modes.value || !frame.value.hasVenue || !hasRoof(job.value)) {
       pressure.value = null;
       activeMode.value = '';
       return;
     }
     try {
-      let mode = pressureMode.value;
-      if (!mode) {
-        const modes = (await api.get(`/jobs/${jobId}/room-modes`, { params: { max_hz: 200 } })).data;
-        mode = (modes.modes || [])[0]?.index?.join(',') || '';
-      }
+      // The modes list says which ids exist: a pick from before the room was redrawn (a box mode
+      // "1,0,0" on a room now solved numerically) is not one any more, and while a numerical solve
+      // runs there is nothing to draw yet (an acoustics.ready event reloads this).
+      const modes = (await api.get(`/jobs/${jobId}/room-modes`, { params: { max_hz: 200 } })).data;
+      const ids = (modes.modes || []).map((m) => m.id);
+      const mode = ids.includes(pressureMode.value) ? pressureMode.value : ids[0] || '';
       activeMode.value = mode;
       if (!mode) {
         pressure.value = null;
@@ -147,7 +164,9 @@ export function usePlotFrame(jobId) {
       }
       // cell_cm 50 matches the level map; both grids then share one coordinate system.
       pressure.value = (
-        await api.get(`/jobs/${jobId}/room-modes/pressure`, { params: { mode, cell_cm: 50, ear_cm: earCm.value } })
+        await api.get(`/jobs/${jobId}/room-modes/pressure`, {
+          params: { mode, cell_cm: 50, ear_cm: earCm.value, ...(level.value ? { level: level.value } : {}) },
+        })
       ).data;
     } catch (err) {
       pressure.value = null;
@@ -224,6 +243,8 @@ export function usePlotFrame(jobId) {
   watch([show.coverage, needCoverage], loadCoverage);
   watch(show.camera, loadCameraSpecs);
   watch([show.modes, pressureMode], loadPressure);
+  watch(level, () => Promise.all([loadCoverage(), loadPressure()]));
+  watch(reflections, loadCoverage);
   return {
     job,
     frame,
@@ -239,6 +260,8 @@ export function usePlotFrame(jobId) {
     earCm,
     minSpl,
     needCoverage,
+    level,
+    reflections,
     show,
     cameraMode,
     cablePlan,

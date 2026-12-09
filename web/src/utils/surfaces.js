@@ -129,6 +129,17 @@ export function itemLevel(surfaces, x, y, stored) {
   return levels[0]?.id ?? null;
 }
 
+// The room over an item at (x, y) on its level (`stored` as for itemLevel): roof minus floor, in cm.
+// null when no roof is known there. A speaker's mount height and a truss's trim are measured from
+// that floor (api acoustics_service.on_floor / rigging/headroom.py), so this is their upper limit.
+export function headroomAt(surfaces, x, y, stored) {
+  const roof = roofHeightAt(surfaces, x, y);
+  if (roof == null) return null;
+  const level = itemLevel(surfaces, x, y, stored);
+  const floor = levelsAt(surfaces, x, y).find((l) => l.id === level)?.z ?? 0;
+  return roof - floor;
+}
+
 // The level to save after an item was moved to (x, y): keep its explicit level while that floor can
 // still be stood on there, else back to auto (null). Dragging a balcony speaker off the balcony, or
 // ground gear onto the stage, must not leave it on a floor it is no longer above or shut under the
@@ -180,6 +191,14 @@ export function sourceOf(row, job = false) {
     ceiling: Math.max(0, Number(v('ceiling_height_cm')) || 0),
     stairs: v('stage_stairs') || [],
   };
+}
+
+// The room has a roof: one is drawn, or (nothing drawn) the flat ceiling height is set. Room modes
+// need one (api acoustics_service.room_of: "ceiling_height" missing). `job` as for sourceOf, but
+// on by default: the plot pages mostly ask it of a job.
+export function hasRoof(row, job = true) {
+  const src = sourceOf(row, job);
+  return src.stored.length ? src.stored.some((x) => x.kind === 'roof') : src.ceiling > 0;
 }
 
 // The footprint and the stage outline in venue cm, framed the way the plot frames them.

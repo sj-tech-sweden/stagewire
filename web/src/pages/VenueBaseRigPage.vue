@@ -12,11 +12,15 @@
       v-model="acousticsOpen"
       v-model:ear-cm="earCm"
       v-model:min-spl="minSpl"
+      v-model:reflections="reflections"
       scope="venues"
       :scope-id="venueId"
       :ceiling-cm="Number(venue?.ceiling_height_cm) || 0"
       :coverage="coverage"
       :plot-key="acousticsPlotKey"
+      :modes-version="modesVersion"
+      :level="plotLevel"
+      :level-name="levelLabel(plotLevel)"
       @saved="load()"
       @select-mode="selectMode"
     />
@@ -506,6 +510,7 @@
           :audience-draft="audienceDraft"
           :audience-drawing="audienceDrawing"
           :surfaces="venue?.effective_surfaces || []"
+          @view-level="(id) => (plotLevel = id)"
           @select="onSelect"
           @move="onMove"
           @move-outlet="moveOutlet"
@@ -565,6 +570,7 @@
             :venue-id="venueId"
             :device="graph.selectedDevice"
             :levels="inspectorLevels"
+            :headroom-cm="inspectorHeadroom"
             @remove="deleteSelected"
             @duplicate="duplicateSelected"
             @select="(id) => (graph.selectedDeviceId = id)"
@@ -766,7 +772,7 @@ import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { notifySpecsFill } from '@/utils/stockwireSpecs';
 import { duplicateDevicePayload, isVirtual, venueSpotOf } from '@/utils/workspace';
-import { namedLevelsAt } from '@/utils/surfaces';
+import { hasRoof, headroomAt, levelChoices, namedLevelsAt } from '@/utils/surfaces';
 import { applyOutletEvent, frameFromVenue, stageCentre, zoomInStep, zoomOutStep } from '@/utils/plotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '@/utils/plotObjects';
 import { buildCableRowsFromGraph, isCableEdge } from '@/utils/graphLegacy';
@@ -952,7 +958,11 @@ async function confirmVenueWwb() {
 // connect() is invoked further down once the venue graph has loaded.
 const venueSocket = useVenueSocket(venueId.value, (event) => {
   if (event.type === 'history.restore') load(); // an undo / restore changed many rows: reload
-  else if (event.type === 'venue.update') {
+  else if (event.type === 'acoustics.ready') {
+    // a numerical room-mode solve for this room finished (api audio/mode_cache.py)
+    modesVersion.value += 1;
+    loadPressure();
+  } else if (event.type === 'venue.update') {
     // another client changed the venue itself (size, stage, audience, cable plan); also our own save
     const { cable_plan: plan, ...rest } = event.payload || {};
     venue.value = { ...venue.value, ...rest, ...(planSaves > 0 ? {} : { cable_plan: plan }) };
@@ -1089,6 +1099,12 @@ const inspectorLevels = computed(() => {
   if (!d || d.canvas_x_cm == null || !frame.value) return [];
   return namedLevelsAt(venue.value?.effective_surfaces || [], ...venueSpotOf(d, frame.value, deviceScale.value));
 });
+const inspectorHeadroom = computed(() => {
+  const d = graph.selectedDevice;
+  if (!d || d.canvas_x_cm == null || !frame.value) return null;
+  const spot = venueSpotOf(d, frame.value, deviceScale.value);
+  return headroomAt(venue.value?.effective_surfaces || [], ...spot, d.canvas_level);
+});
 
 // --- Speaker level map & room modes ------------------------------------------------------------
 // The same layer and dialog as a job's workspace, computed on the server from the base rig's
@@ -1139,24 +1155,26 @@ async function loadCoverage() {
   }
   try {
     // no ear / target params: the server uses the venue's stored ones
-    coverage.value = (await api.get(`/venues/${venueId.value}/coverage-level`, { params: { cell_cm: 50 } })).data;
+    coverage.value = (
+      await api.get(`/venues/${venueId.value}/coverage-level`, { params: { cell_cm: 50, ...mapParams() } })
+    ).data;
   } catch (err) {
     $q.notify({ type: 'warning', message: `${t('workspace.coverageFailed')}: ${apiErrorText(err)}` });
   }
 }
 async function loadPressure() {
-  // Modes need a venue size and a ceiling; without them there is nothing to paint (no 422 spam).
-  if (!showModes.value || !frame.value?.hasVenue || !(Number(venue.value?.ceiling_height_cm) > 0)) {
+  // Modes need a venue size and a roof; without them there is nothing to paint (no 422 spam).
+  if (!showModes.value || !frame.value?.hasVenue || !hasRoof(venue.value, false)) {
     pressure.value = null;
     activeMode.value = '';
     return;
   }
   try {
-    let mode = pressureMode.value;
-    if (!mode) {
-      const modes = (await api.get(`/venues/${venueId.value}/room-modes`, { params: { max_hz: 200 } })).data;
-      mode = (modes.modes || [])[0]?.index?.join(',') || '';
-    }
+    // only ids the room has now (a box mode picked before the room was redrawn is not one), and
+    // nothing while a numerical solve runs: its acoustics.ready event loads this again
+    const modes = (await api.get(`/venues/${venueId.value}/room-modes`, { params: { max_hz: 200 } })).data;
+    const ids = (modes.modes || []).map((m) => m.id);
+    const mode = ids.includes(pressureMode.value) ? pressureMode.value : ids[0] || '';
     activeMode.value = mode;
     if (!mode) {
       pressure.value = null;
@@ -1164,7 +1182,7 @@ async function loadPressure() {
     }
     pressure.value = (
       await api.get(`/venues/${venueId.value}/room-modes/pressure`, {
-        params: { mode, cell_cm: 50, ear_cm: earCm.value },
+        params: { mode, cell_cm: 50, ear_cm: earCm.value, ...(plotLevel.value ? { level: plotLevel.value } : {}) },
       })
     ).data;
   } catch (err) {
@@ -1179,6 +1197,27 @@ function selectMode(mode) {
 }
 
 watch([showModes, pressureMode], loadPressure);
+// The level both maps are drawn for is the canvas level picker's (#269), null = the lowest floor
+// at each spot; reflections off the roofs and floors are a view option of this browser.
+const plotLevel = ref(null);
+const reflections = ref(localStorage.getItem('sw_ws_reflections') === 'true');
+watch(reflections, (value) => {
+  try {
+    localStorage.setItem('sw_ws_reflections', JSON.stringify(value));
+  } catch {
+    // storage can be blocked; the toggle still works for this visit
+  }
+});
+const mapParams = () => ({
+  ...(plotLevel.value ? { level: plotLevel.value } : {}),
+  ...(reflections.value ? { reflections: true } : {}),
+});
+watch(plotLevel, () => Promise.all([loadCoverage(), loadPressure()]));
+watch(reflections, loadCoverage);
+// a numerical mode solve finished (acoustics.ready): the dialog and the overlay load again
+const modesVersion = ref(0);
+const levelLabel = (id) =>
+  id ? levelChoices(venue.value?.effective_surfaces || []).find((l) => l.id === id)?.name || id : '';
 
 // What the level map depends on besides the two settings: where the speakers stand and aim (our
 // edits and a co-editor's both arrive through the graph store) and the room's size, stage and
@@ -1194,13 +1233,14 @@ watch(
       venue.value?.stage_x_cm,
       venue.value?.stage_y_cm,
       venue.value?.ceiling_height_cm,
+      venue.value?.surfaces,
       venue.value?.audience_polygon,
       venue.value?.target_spl_db,
       venue.value?.listening_height_cm,
     ]),
     graph.devices
       .filter((d) => d.canvas_x_cm != null)
-      .map((d) => [d.id, d.canvas_x_cm, d.canvas_y_cm, d.canvas_rotation, d.revision].join(':'))
+      .map((d) => [d.id, d.canvas_x_cm, d.canvas_y_cm, d.canvas_rotation, d.canvas_level, d.revision].join(':'))
       .join('|'),
   ],
   () => {

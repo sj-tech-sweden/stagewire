@@ -4,6 +4,8 @@ import {
   derivedSurfaces,
   effectiveSurfaces,
   forSave,
+  hasRoof,
+  headroomAt,
   heightOn,
   itemLevel,
   levelAfterMove,
@@ -219,4 +221,24 @@ test('a corner inserted on an edge splits it and stays on the plane', async () =
   const next = insertCorner(rake, 1, 1200, 500); // between (1000,0) and (1000,1000), pulled out
   expect(next.polygon).toEqual([[0, 0], [1000, 0], [1200, 500], [1000, 1000], [0, 1000]]);
   expect(next.heights_cm).toEqual([0, 0, 50, 100, 100]);
+});
+
+// #269 phase 3: the limits the inspector warns about, and whether room modes can be asked for
+test('headroom is the roof minus the floor an item stands on, and hasRoof follows what is drawn', () => {
+  const rect = (x: number, y: number, w: number, h: number) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+  const surfaces = [
+    { id: 'ground', kind: 'floor', polygon: rect(0, 0, 2000, 2000), heights_cm: [0, 0, 0, 0] },
+    { id: 'balcony', kind: 'floor', polygon: rect(0, 1500, 2000, 500), heights_cm: [400, 400, 400, 400] },
+    // a single-slope roof: 600 at y = 0, 1000 at y = 2000
+    { id: 'roof', kind: 'roof', polygon: rect(0, 0, 2000, 2000), heights_cm: [600, 600, 1000, 1000] },
+  ];
+  expect(headroomAt(surfaces, 1000, 0, null)).toBeCloseTo(600);
+  expect(headroomAt(surfaces, 1000, 1750, null)).toBeCloseTo(950); // auto: the ground under it
+  expect(headroomAt(surfaces, 1000, 1750, 'balcony')).toBeCloseTo(550);
+  expect(headroomAt(surfaces.slice(0, 2), 1000, 1000, null)).toBeNull(); // no roof known
+
+  expect(hasRoof({ venue_surfaces: surfaces })).toBe(true);
+  expect(hasRoof({ venue_surfaces: surfaces.slice(0, 2), venue_ceiling_height_cm: 500 })).toBe(false);
+  expect(hasRoof({ venue_surfaces: [], venue_ceiling_height_cm: 500 })).toBe(true);
+  expect(hasRoof({ surfaces: [], ceiling_height_cm: 0 }, false)).toBe(false);
 });

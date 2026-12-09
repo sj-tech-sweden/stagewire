@@ -298,6 +298,20 @@
               @change="(v) => save({ attributes: { [field.key]: clampField(field, v) } })"
             />
           </div>
+          <div
+            v-if="headroomCm != null && Number(device.attributes?.mount_height_cm) > headroomCm"
+            class="text-warning text-caption q-mt-xs"
+            data-testid="speaker-above-roof"
+          >
+            <q-icon
+              name="warning"
+              class="q-mr-xs"
+            />
+            {{ t('acoustics.aboveRoof', {
+              mount: (Number(device.attributes.mount_height_cm) / 100).toFixed(2),
+              roof: (headroomCm / 100).toFixed(2),
+            }) }}
+          </div>
           <q-select
             v-if="hasPlotLinks"
             :model-value="elementLinks.linked_output_point_id"
@@ -1231,6 +1245,9 @@ const props = defineProps({
   // levelsAt), from the page that knows the venue's surfaces. With more than one (under a balcony)
   // the item's level can be picked; "Auto" is the lowest, so the deck on stage, the ground elsewhere.
   levels: { type: Array, default: () => [] },
+  // roof minus floor (cm) over the item at its level (#269), null when no roof is known there:
+  // a speaker mounted higher than this is warned about
+  headroomCm: { type: Number, default: null },
 });
 const levelOptions = computed(() => [
   { value: null, label: t('workspace.levelAuto') },

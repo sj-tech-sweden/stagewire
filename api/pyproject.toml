@@ -24,6 +24,8 @@ dependencies = [
     "reportlab>=5.1.0",
     "pypdf>=6.21.2",
     "pypdfium2>=5.14.0",
+    "numpy>=2.3",
+    "scipy>=1.16",
 ]
 
 [project.optional-dependencies]

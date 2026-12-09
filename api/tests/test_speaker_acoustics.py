@@ -415,9 +415,14 @@ async def test_room_modes_need_a_ceiling_then_list_modes_and_sub_coupling(auth_h
             "length_cm": 1000,
             "width_cm": 600,
             "height_cm": 300,
+            "floor_cm": 0.0,
+            # nothing drawn and a rectangular footprint: still the exact box formula
+            "solver": "box",
             "rectangular": True,
             "missing": [],
         }
+        assert body["status"] == "ready"
+        assert body["modes"][0]["id"] == ",".join(str(n) for n in body["modes"][0]["index"])
         assert body["modes"][0]["index"] == [1, 0, 0]
         assert all(m["hz"] <= 100 for m in body["modes"])
         assert len(body["subs"]) == 1 and body["subs"][0]["score"] is not None
