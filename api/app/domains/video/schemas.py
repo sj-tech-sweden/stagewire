@@ -12,6 +12,9 @@ class VideoPatchPointBase(BaseModel):
     device_id: UUID | None = None
     source_port: str | None = None
     input_port: str | None = None
+    # the socket within source_port / input_port when the port has several (issue #263)
+    source_socket: int | None = None
+    input_socket: int | None = None
 
 
 class VideoPatchPointCreate(VideoPatchPointBase):
@@ -80,6 +83,8 @@ class VideoInputRead(BaseModel):
 class VideoOutputPatchPointBase(BaseModel):
     source_port: str | None = None
     input_port: str | None = None
+    source_socket: int | None = None
+    input_socket: int | None = None
     position: int = 0
     connector: str | None = None
     patch_label: str | None = None

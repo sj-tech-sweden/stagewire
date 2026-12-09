@@ -116,3 +116,15 @@ async def test_report_contexts_read_the_channel_lists_from_the_graph(auth_header
     assert [s["name"] for s in view] == ["Amp", "Desk", "Stagebox", "Wedge"]
     desk_rows = next(s for s in view if s["name"] == "Desk")["rows"]
     assert {r["direction"] for r in desk_rows} == {"In", "Out"}
+
+    # "From → to" is the cable into each hop, in signal order (#263, section 8): an input starts
+    # at its microphone, a later hop at the previous one; an output starts at the bus
+    def assignments(name, direction):
+        rows = next(s for s in view if s["name"] == name)["rows"]
+        return {r["patch_assignment"] for r in rows if r["direction"] == direction}
+
+    assert "SM58 → Stagebox In 3" in assignments("Stagebox", "In")
+    assert "Stagebox → Desk Ch 1" in assignments("Desk", "In")
+    assert assignments("Desk", "Out") == {"Mon 1 → Desk Aux 1"}
+    assert assignments("Amp", "Out") == {"Desk Aux 1 → Amp In A"}
+    assert assignments("Wedge", "Out") == {"Amp → Wedge"}

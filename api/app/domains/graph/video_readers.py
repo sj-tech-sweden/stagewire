@@ -34,6 +34,8 @@ def _point(attrs: dict, device_id: uuid.UUID | None, **owner) -> SimpleNamespace
         notes=attrs.get("notes") or "",
         source_port=attrs.get("source_port") or "",
         input_port=attrs.get("input_port") or "",
+        source_socket=attrs.get("source_socket"),
+        input_socket=attrs.get("input_socket"),
         parent_id=uuid.UUID(parent) if parent else None,
         device_id=device_id,
         **owner,

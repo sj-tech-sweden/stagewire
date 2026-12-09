@@ -274,7 +274,8 @@ async def test_venue_patch_sheet_requires_then_renders_patchpoint(auth_headers):
             page.extract_text() or "" for page in PdfReader(BytesIO(sheet.content)).pages
         )
         assert "Lead vocal" in text
-        assert "Console 1" in text
+        # a narrow PDF column may wrap a word ("Conso" / "le 1"), so compare without line breaks
+        assert "Console 1" in text.replace("\n", "")
 
 
 @pytest.mark.asyncio

@@ -166,7 +166,20 @@ class AudioChannelPatchRead(AudioChannelPatchBase):
     direct_out: dict | None = None
 
 
-class ChannelPatchPointBase(BaseModel):
+class PointSockets(BaseModel):
+    """The exact sockets a patch point is on (issue #263; see ``audio_native.SOCKET_KEYS``).
+
+    ``in_*`` is where the signal enters the point's device, ``out_*`` where it leaves it. On an
+    update an explicit null clears a socket.
+    """
+
+    in_port: str | None = Field(None, max_length=64)
+    in_socket: int | None = Field(None, ge=1)
+    out_port: str | None = Field(None, max_length=64)
+    out_socket: int | None = Field(None, ge=1)
+
+
+class ChannelPatchPointBase(PointSockets):
     position: int = 0
     point_type: str | None = None
     connector: str | None = None
@@ -193,7 +206,7 @@ class ChannelPatchPointRead(ChannelPatchPointBase):
     revision: int
 
 
-class OutputPatchPointBase(BaseModel):
+class OutputPatchPointBase(PointSockets):
     position: int = 0
     point_type: str | None = None
     connector: str | None = None

@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.audio import console
-from app.domains.graph import audio_native, devices_native
+from app.domains.graph import audio_native, devices_native, patching
 from app.domains.graph.ids import public_id
 from app.domains.graph.models import ConnectionEdge, GraphDevice
 
@@ -353,15 +353,24 @@ async def assign_socket(
     channel_id: uuid.UUID,
     field: str,
     ref: dict | None,
+    *,
+    move: bool = False,
+    freed: set[str] | None = None,
 ) -> GraphDevice:
     """Set (or clear, with ``ref=None``) a channel's ``dsp_source`` or ``direct_out``.
 
     ``dsp_source`` maps a physical input socket to the DSP strip; an input socket may feed several
-    strips (one source split into FOH and monitor channels). ``direct_out`` routes the strip to a
-    physical output socket without taking a bus slot (it is stored on the channel, never as an
-    output node, so the bus-pool budget does not see it); an output socket serves one thing only.
-    Each leg of a stereo pair is patched on its own.
+    strips (one source split into FOH and monitor channels), as long as they all hear the same
+    source: a strip whose own mic would land on a stagebox input another strip's different mic
+    already uses is refused, like any other patch (``patching``, issue #263). ``direct_out`` routes
+    the strip to a physical output socket without taking a bus slot (it is stored on the channel,
+    never as an output node, so the bus-pool budget does not see it); an output socket serves one
+    thing only. Each leg of a stereo pair is patched on its own.
+
+    A taken socket is a 409 ``socket_in_use`` (``detail.message`` keeps the toast wording); with
+    ``move`` the other user lets go instead, and what that changed is added to ``freed``.
     """
+    freed = set() if freed is None else freed
     node = await channel_node_of(db, job_id, channel_id)
     attrs = dict(_attrs(node))
     old = attrs.get(field)
@@ -390,45 +399,59 @@ async def assign_socket(
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, f"Socket is not an {want}put: {key}"
             )
-    wanted = set(occupied(ref, node))
     if field == "direct_out":
-        # A physical *output* socket carries one thing. (An *input* socket may feed several strips:
-        # one source split to FOH and monitor channels, each with its own processing. Those are
-        # reported by ``shared_with`` so the caller can warn, not refused.)
-        others = await db.scalars(
-            select(GraphDevice).where(
-                GraphDevice.job_id == job_id, GraphDevice.kind == audio_native.CHANNEL
-            )
-        )
-        for other in others:
-            if other.id == node.id or not _attrs(other).get(field):
-                continue
-            if set(occupied(_attrs(other)[field], other)) & wanted:
-                raise HTTPException(
-                    CONFLICT,
-                    f"That socket is already used by {other.name} "
-                    f"(Ch {_attrs(other).get('channel_number')})",
-                )
-    if field == "direct_out":
-        # ... and not a bus output either: a direct out and a bus cannot share an output socket
-        outputs = await db.scalars(
-            select(GraphDevice).where(
-                GraphDevice.job_id == job_id, GraphDevice.kind == audio_native.OUTPUT
-            )
-        )
-        for bus in outputs:
-            used = {
-                k for e in _attrs(bus).get("out_endpoints") or [] for k in console.endpoint_keys(e)
-            }
-            if used & wanted:
-                raise HTTPException(CONFLICT, f"That socket is already used by bus {bus.name}")
+        # A physical *output* socket carries one thing: one direct out or one bus endpoint. (An
+        # *input* socket may feed several strips; see above.)
+        freed |= await claim_outputs(db, job_id, node, [ref], move)
+    before = await patching.snapshot(db, job_id) if field == "dsp_source" else set()
     attrs[field] = ref
     node.attributes = attrs
     await db.flush()
     if field == "dsp_source":
         # direct outs have no place in the (input-side) patch chain; only the source mirrors
         await sync_to_chain(db, node, old, ref)
+        freed |= await patching.guard(db, job_id, before, {str(node.id)}, move=move)
     return node
+
+
+async def claim_outputs(
+    db: AsyncSession, job_id: uuid.UUID, node: GraphDevice, refs: list[dict], move: bool
+) -> set[str]:
+    """Make sure no *other* direct out or bus endpoint drives these output sockets.
+
+    The route slot of ``patching``'s occupancy: what the console sends to an output socket. Taken
+    -> 409 ``socket_in_use`` (the old wording kept in ``message``), or with ``move`` the other
+    direct out / endpoint is removed. Returns the ids of the nodes that changed.
+    """
+    occupancy = await patching.load(db, job_id)
+    keys = {(str(r["device_id"]), str(r["port_id"]), int(r.get("socket") or 1)) for r in refs if r}
+    blocking: list[patching.Occupant] = []
+    for occupant in occupancy.occupants:
+        if (
+            occupant.key in keys
+            and occupant.slot == "route"
+            and occupant.direction == "out"
+            and occupant.owner.id != str(node.id)
+            and all(b.owner.id != occupant.owner.id for b in blocking)
+        ):
+            blocking.append(occupant)
+    if not blocking:
+        return set()
+    if not move:
+        other = occupancy.nodes[blocking[0].owner.id]
+        if other.kind == audio_native.CHANNEL:
+            message = (
+                f"That socket is already used by {other.name} "
+                f"(Ch {_attrs(other).get('channel_number')})"
+            )
+        else:
+            message = f"That socket is already used by bus {other.name}"
+        raise patching.in_use(occupancy, blocking, message)
+    changed: set[str] = set()
+    for occupant in blocking:
+        changed |= await patching.free(db, job_id, occupancy, occupant)
+    await db.flush()
+    return changed
 
 
 async def sync_to_chain(
@@ -437,11 +460,13 @@ async def sync_to_chain(
     """Soft patch -> chain: make the channel's patch chain say what its ``dsp_source`` says.
 
     Setting a socket puts it on the chain's *last* hop: an existing point for that device is
-    relabelled (``In 5``) and given the port's connector; otherwise a point is appended (flagged
-    ``soft_patch`` so a later clear removes only what this created). Clearing removes the flagged
-    point, and moving to another device removes the old flagged point. The graph sync that follows
-    every write turns the points into edges, and ``reconcile_soft_patch`` then confirms the result
-    (a no-op, because the chain now agrees).
+    given the exact ``in_port``/``in_socket`` (issue #263), relabelled (``In 5``) and given the
+    port's connector; otherwise a point is appended (flagged ``soft_patch`` so a later clear removes
+    only what this created). Clearing removes the flagged point, and moving to another device
+    removes the old flagged point. A hop for the old device that stays (one the user made) loses
+    the old socket: the chain is the source of truth, so a socket left on it would bring the soft
+    patch straight back. The graph sync that follows every write turns the points into edges, and
+    ``reconcile_soft_patch`` then confirms the result (a no-op, because the chain now agrees).
     """
     points = [dict(p) for p in (_attrs(node).get("points") or [])]
     if old_ref and (not new_ref or str(new_ref["device_id"]) != str(old_ref["device_id"])):
@@ -457,6 +482,16 @@ async def sync_to_chain(
             )
 
         points = [p for p in points if not is_old_hop(p)]
+    if old_ref:
+        # a hop still holding the old socket lets go of it (a same-device move re-sets it below)
+        for p in points:
+            if (
+                str(p.get("device_id")) == str(old_ref["device_id"])
+                and p.get("in_port") == old_ref.get("port_id")
+                and (p.get("in_socket") or 1) == (old_ref.get("socket") or 1)
+            ):
+                p.pop("in_port", None)
+                p.pop("in_socket", None)
     if new_ref:
         hardware = await job_hardware(db, node.job_id)
         device = next((d for d in hardware if str(d.id) == str(new_ref["device_id"])), None)
@@ -471,6 +506,8 @@ async def sync_to_chain(
             existing.update(
                 patch_label=label,
                 connector=port.get("connector") or existing.get("connector") or "",
+                in_port=new_ref["port_id"],
+                in_socket=new_ref.get("socket") or 1,
                 revision=(existing.get("revision") or 1) + 1,
             )
             # the stagebox is the last hop into the strip: anything after it would contradict that
@@ -485,6 +522,8 @@ async def sync_to_chain(
                     "patch_label": label,
                     "notes": "",
                     "device_id": str(new_ref["device_id"]),
+                    "in_port": new_ref["port_id"],
+                    "in_socket": new_ref.get("socket") or 1,
                     "revision": 1,
                     "soft_patch": True,
                 }
@@ -499,6 +538,9 @@ async def assign_many(
     field: str = "dsp_source",
     list_ctx: tuple[uuid.UUID, Any] | None = None,
     append: bool = False,
+    *,
+    move: bool = False,
+    freed: set[str] | None = None,
 ) -> list[GraphDevice]:
     """Apply several socket assignments as one unit: all of them, or none.
 
@@ -520,12 +562,23 @@ async def assign_many(
                         *list_ctx,  # type: ignore[misc]
                         [[ref]] if ref else [],
                         append=append,
+                        move=move,
+                        freed=freed,
                     )
                 )
             else:
-                nodes.append(await assign_socket(db, job_id, channel_id, field, ref))
+                nodes.append(
+                    await assign_socket(db, job_id, channel_id, field, ref, move=move, freed=freed)
+                )
         except HTTPException as exc:
             await db.rollback()
+            if isinstance(exc.detail, dict):
+                # a structured 409 (socket_in_use) stays structured: only its message is extended
+                detail = {
+                    **exc.detail,
+                    "message": f"{exc.detail.get('message')} (channel {channel_id})",
+                }
+                raise HTTPException(exc.status_code, detail) from exc
             raise HTTPException(exc.status_code, f"{exc.detail} (channel {channel_id})") from exc
     return nodes
 
@@ -644,6 +697,8 @@ async def assign_output_endpoints(
     endpoints: list[list[dict] | dict] | None,
     *,
     append: bool = False,
+    move: bool = False,
+    freed: set[str] | None = None,
 ) -> GraphDevice:
     """Set the physical endpoints a bus leaves from; ``None`` / ``[]`` clears them.
 
@@ -720,26 +775,10 @@ async def assign_output_endpoints(
                 raise HTTPException(CONFLICT, "A socket can be used once per bus")
             mine.add(key)
         new.append({"id": str(uuid.uuid4()), "refs": refs, **({"side": side} if side else {})})
-    for other in await db.scalars(
-        select(GraphDevice).where(
-            GraphDevice.job_id == job_id,
-            GraphDevice.kind.in_((audio_native.OUTPUT, audio_native.CHANNEL)),
-        )
-    ):
-        if other.id == node.id:
-            continue
-        if other.kind == audio_native.OUTPUT:
-            theirs = {
-                k
-                for e in _attrs(other).get("out_endpoints") or []
-                for k in console.endpoint_keys(e)
-            }
-        else:
-            key = console.socket_key(_attrs(other).get("direct_out"))
-            theirs = {key} if key else set()
-        clash = theirs & {k for e in new for k in console.endpoint_keys(e)}
-        if clash:
-            raise HTTPException(CONFLICT, f"That socket is already used by {other.name}")
+    # exclusive against every other bus endpoint and direct out (``claim_outputs``)
+    changed = await claim_outputs(db, job_id, node, [r for e in new for r in e["refs"]], move)
+    if freed is not None:
+        freed |= changed
     result = [*existing, *new]
     if result:
         attrs["out_endpoints"] = result
@@ -787,11 +826,12 @@ async def sync_output_to_chain(
     """Bus endpoints -> output chain: one parallel branch per endpoint device.
 
     The chain starts at the console. The hops this made (flagged ``soft_patch``) are rebuilt from
-    the endpoints: for each device an endpoint uses, a hop labelled ``Out N`` (``Out 3-4`` for a
-    stereo pair) hanging off the console hop as a parallel branch, so a bus that leaves from two
-    places draws two branches. Hops the user made themselves are left alone. A bus with no console
-    hop yet gets one (the list's console device, created when missing) unless the only device is the
-    console itself.
+    the endpoints: for each device the endpoints use, *one* hop labelled ``Out N`` (``Out 3-4`` for
+    a stereo pair, ``Out 9-10, Out 11-12`` for two endpoints on one device) hanging off the console
+    hop as a parallel branch, so a bus that leaves from two places draws two branches. A hop the
+    user already has on that device is reused (given the exact out socket when it has none of the
+    endpoint's) rather than duplicated. A bus with no console hop yet gets one (the list's console
+    device, created when missing) unless the only device is the console itself.
     """
     points = [dict(p) for p in (_attrs(node).get("points") or []) if not p.get("soft_patch")]
     endpoints = _attrs(node).get("out_endpoints") or []
@@ -818,37 +858,78 @@ async def sync_output_to_chain(
             }
             points.insert(0, root)
         position = max((p.get("position") or 0 for p in points), default=0)
+        # One hop per device, however many endpoints use it (a stereo main on AR2412 Out 9-10 and
+        # a fill on Out 11-12 is one AR2412 in the chain and the flow, not two). The refs are
+        # gathered per device in endpoint order, so the hop's exact out socket is the first one.
+        by_device: dict[str, list[list[dict]]] = {}
         for endpoint in endpoints:
-            by_device: dict[str, list[dict]] = {}
+            per_endpoint: dict[str, list[dict]] = {}
             for ref in endpoint.get("refs") or []:
-                by_device.setdefault(str(ref["device_id"]), []).append(ref)
-            for device_id, refs in by_device.items():
-                if device_id == str(root.get("device_id")):
-                    continue  # the console's own sockets: the root hop already is the console
-                device = hardware.get(device_id)
-                port = next(
-                    (
-                        p
-                        for p in (device.ports if device else [])
-                        if p.get("id") == refs[0]["port_id"]
-                    ),
-                    {},
-                )
-                position += 1
-                points.append(
-                    {
-                        "point_id": str(uuid.uuid4()),
-                        "position": position,
-                        "point_type": getattr(device, "kind", None) or "other",
-                        "connector": port.get("connector") or "",
-                        "patch_label": _label_for([int(r["socket"]) for r in refs]),
-                        "notes": "",
-                        "device_id": device_id,
-                        "revision": 1,
-                        "soft_patch": True,
-                        "parallel": True,
-                        "parent_id": root["point_id"],
-                        "bus_connector": None,
-                    }
+                per_endpoint.setdefault(str(ref["device_id"]), []).append(ref)
+            for device_id, refs in per_endpoint.items():
+                by_device.setdefault(device_id, []).append(refs)
+        root_groups: list[list[dict]] | None = None
+        for device_id, groups in by_device.items():
+            if device_id == str(root.get("device_id")):
+                root_groups = groups  # handled below, once the root's children are known
+                continue
+            first = groups[0][0]
+            exact = {"out_port": first["port_id"], "out_socket": int(first.get("socket") or 1)}
+            own = {(r["port_id"], int(r.get("socket") or 1)) for refs in groups for r in refs}
+            # "Out 9-10, Out 11-12": each endpoint's run, so a pair still reads as a pair
+            label = ", ".join(_label_for([int(r["socket"]) for r in refs]) for refs in groups)
+            # A hop the user made (or saved through the chain editor, which drops the soft_patch
+            # flag) on this device *is* the output: it gets the socket instead of a second hop
+            # being appended beside it. Its own socket stays when it is one of the endpoint's.
+            hop = next(
+                (p for p in points if p is not root and str(p.get("device_id")) == device_id),
+                None,
+            )
+            if hop is not None:
+                if (hop.get("out_port"), int(hop.get("out_socket") or 1)) not in own:
+                    hop.update(**exact, revision=(hop.get("revision") or 1) + 1)
+                if not hop.get("patch_label"):
+                    hop["patch_label"] = label
+                continue
+            device = hardware.get(device_id)
+            port = next(
+                (p for p in (device.ports if device else []) if p.get("id") == first["port_id"]),
+                {},
+            )
+            position += 1
+            points.append(
+                {
+                    "point_id": str(uuid.uuid4()),
+                    "position": position,
+                    "point_type": getattr(device, "kind", None) or "other",
+                    "connector": port.get("connector") or "",
+                    "patch_label": label,
+                    "notes": "",
+                    "device_id": device_id,
+                    # where the bus leaves this device: the first endpoint's first socket (#263)
+                    **exact,
+                    "revision": 1,
+                    "soft_patch": True,
+                    "parallel": True,
+                    "parent_id": root["point_id"],
+                    "bus_connector": None,
+                }
+            )
+        if root_groups:
+            # The bus leaves by the root hop's own sockets (the console's outputs, or a chain that
+            # starts at a stagebox). The root then is the output and gets the exact socket, or
+            # the chain editor shows the soft-patched step with none chosen. Not when the root is
+            # the console and other hops hang off it: its out socket would become the source
+            # socket of those cables (the dSnake to a stagebox), which it is not.
+            first = root_groups[0][0]
+            own = {(r["port_id"], int(r.get("socket") or 1)) for refs in root_groups for r in refs}
+            feeds_others = any(p.get("parent_id") == root["point_id"] for p in points)
+            is_console = str(root.get("device_id")) == str(console_node.id)
+            current = (root.get("out_port"), int(root.get("out_socket") or 1))
+            if not (is_console and feeds_others) and current not in own:
+                root.update(
+                    out_port=first["port_id"],
+                    out_socket=int(first.get("socket") or 1),
+                    revision=(root.get("revision") or 1) + 1,
                 )
     await audio_native._store_points(db, node, points)

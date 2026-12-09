@@ -496,7 +496,7 @@ test('auto patch previews a plan onto a Dante card and then applies it', async (
   await dialog.getByTestId('console-auto-preview').click();
   // The plan maps channels to starting sockets; assert on that locale-neutral mapping rather than
   // the translated sentence (the runner's browser locale decides the language).
-  await expect(dialog.getByTestId('console-auto-plan')).toContainText('Ch 1 → 17');
+  await expect(dialog.getByTestId('console-auto-plan')).toContainText('In 17 → Ch 1');
   // a preview changes nothing
   let ch = await (await request.get(`${API_BASE}/api/v1${base}/channels`, { headers })).json();
   expect(ch.every((c: { dsp_source: unknown }) => !c.dsp_source)).toBe(true);
@@ -656,8 +656,9 @@ test('a soft-patched channel shows its socket in the signal flow, with analog ho
   await expect(flow).toContainText('in 5');
   await expect(flow).toContainText('Ch 1');
   await page.getByTestId('flow-edit-chain').click();
-  // the soft-patched hop is locked last; a snake can be added in front of it
-  await expect(page.getByTestId('chain-locked-badge')).toContainText('In 5');
+  // the soft-patched hop is an ordinary step with a badge (#263); a new step goes in front of it,
+  // between the mic and the stagebox (the server also keeps the soft-patched hop at the strip end)
+  await expect(page.getByTestId('chain-soft-patch-badge')).toContainText('In 5');
   await page.getByTestId('chain-add-step').click();
   const steps = page.getByTestId('chain-step');
   await expect(steps).toHaveCount(2);
@@ -741,6 +742,16 @@ test('a bus flow starts at the console/bus, shows the stagebox after it, and Edi
   await call(request, headers, 'put', `/jobs/${jobId}/outputs/${bus.id}/soft-patch`, {
     device_id: box.id, port_id: 'out-xlr3', socket: 5,
   });
+  // a speaker cabled from that output, written into the bus's chain
+  const spk = await call(request, headers, 'post', `/jobs/${jobId}/graph/devices`, {
+    name: 'DXR10', domain: 'audio', kind: 'speaker',
+    ports: [{ id: 'in-xlr3', direction: 'in', signal: 'audio', connector: 'xlr3', channels: 2 }],
+  });
+  await call(request, headers, 'post', `/jobs/${jobId}/graph/patch`, {
+    src: { device_id: box.id, port_id: 'out-xlr3', socket: 5 },
+    dst: { device_id: spk.id, port_id: 'in-xlr3', socket: 2 },
+    owner: { kind: 'output', id: bus.id },
+  });
 
   await openConsole(page, jobId);
   await page.getByTestId('console-tab-buses').click();
@@ -749,9 +760,14 @@ test('a bus flow starts at the console/bus, shows the stagebox after it, and Edi
   const titles = flow.locator('.dmx-flow-node .dmx-flow-title');
   // The bus itself is the source, with the stagebox output hanging off it — no console node feeding in.
   // Nodes are collected children-first, so don't rely on DOM order; assert the set of titles instead.
-  await expect(titles).toHaveCount(2);
+  await expect(titles).toHaveCount(3);
   await expect(titles.filter({ hasText: 'Speaker' })).toHaveCount(1);
   await expect(titles.filter({ hasText: 'AR2412' })).toHaveCount(1);
+  // the cable to the speaker names both ends, read from the bus's chain (its graph node), and the
+  // bus -> stagebox link (the console's dSnake) names none
+  const ends = flow.getByTestId('flow-cable-ends');
+  await expect(ends).toHaveCount(1);
+  await expect(ends).toHaveText('Out 5 → In 2');
 
   // "Edit patch" used to emit into the void for buses: it must open the chain dialog.
   await page.getByTestId('flow-edit-chain').click();
@@ -851,7 +867,7 @@ test('a bus chain offers every soft-patch output as a parent for manual devices'
   await page.getByTestId('console-bus-show-flow').first().click();
   await page.getByTestId('flow-edit-chain').click();
 
-  // The two locked soft-patch outputs come first; new devices append after them, so the "From step"
+  // The two soft-patch outputs come first; new devices append after them, so the "From step"
   // picker can list both outputs as parents (it only offers earlier steps).
   await page.getByTestId('chain-add-step').click();
   await page.getByTestId('chain-add-step').click();
@@ -861,6 +877,8 @@ test('a bus chain offers every soft-patch output as a parent for manual devices'
   const second = steps.nth(3);
   await first.getByTestId('chain-device').click();
   await page.getByRole('option', { name: 'Speaker A', exact: true }).click();
+  // the step grows a Sockets row once it has a device: let the first menu close before the next
+  await expect(page.locator('.q-menu')).toHaveCount(0);
   await second.getByTestId('chain-device').click();
   await page.getByRole('option', { name: 'Speaker B', exact: true }).click();
 
@@ -869,6 +887,7 @@ test('a bus chain offers every soft-patch output as a parent for manual devices'
   await expect(page.getByRole('option', { name: 'From step 1', exact: true })).toBeVisible();
   await expect(page.getByRole('option', { name: 'From step 2', exact: true })).toBeVisible();
   await page.getByRole('option', { name: 'From step 2', exact: true }).click();
+  await expect(page.locator('.q-menu')).toHaveCount(0);
   await second.getByTestId('chain-from-step').click();
   await page.getByRole('option', { name: 'From step 1', exact: true }).click();
   await page.getByTestId('chain-save').click();
@@ -878,6 +897,83 @@ test('a bus chain offers every soft-patch output as a parent for manual devices'
   const saved = page.getByTestId('chain-step');
   await expect(saved.nth(2).getByTestId('chain-from-step')).toHaveValue('From step 2');
   await expect(saved.nth(3).getByTestId('chain-from-step')).toHaveValue('From step 1');
+});
+
+test('a soft-patched stereo step is picked as one pair in Edit patch, or one side on its own', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, listId } = await seed(request, headers);
+  const box = await call(request, headers, 'post', `/jobs/${jobId}/graph/devices`, {
+    name: 'AR2412',
+    domain: 'audio',
+    kind: 'digital_stagebox',
+    ports: [{ id: 'out-xlr3', direction: 'out', signal: 'audio', connector: 'xlr3', channels: 24 }],
+  });
+  const bus = await call(request, headers, 'post', `/jobs/${jobId}/channel-lists/${listId}/outputs`, {
+    name: 'Kyrksal',
+    mode: 'stereo',
+  });
+  const ref = (socket: number) => ({ device_id: box.id, port_id: 'out-xlr3', socket });
+  await call(request, headers, 'put', `/jobs/${jobId}/outputs/${bus.id}/soft-patch`, {
+    endpoints: [{ refs: [ref(9), ref(10)] }],
+  });
+  const endpoints = async () => {
+    const lists = await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/channel-lists`, { headers })).json();
+    const out = lists[0].outputs.find((o: { id: string }) => o.id === bus.id);
+    return out.out_endpoints
+      .map((e: { side?: string; refs: { socket: number }[] }) => [e.side || '', e.refs.map((r) => r.socket)])
+      .sort();
+  };
+
+  await openConsole(page, jobId);
+  await page.getByTestId('console-tab-buses').click();
+  await page.getByTestId('console-bus-edit-chain').first().click();
+  const step = page.getByTestId('chain-step').first();
+  await step.getByTestId('chain-sockets').locator('.q-item').first().click();
+  // the pair is one choice: both of its sockets are shown picked
+  await expect(step.getByTestId('chain-out-pair')).toContainText('L 9, R 10');
+  const out = step.getByTestId('chain-out-socket');
+  await expect(out.getByTestId('socket-picker-socket-10')).toHaveAttribute('aria-pressed', 'true');
+  // one tap moves the whole pair, and the save moves the soft patch with it
+  await out.getByTestId('socket-picker-socket-11').click();
+  await expect(step.getByTestId('chain-out-pair')).toContainText('L 11, R 12');
+  await page.getByTestId('chain-save').click();
+  await expect.poll(endpoints).toEqual([['', [11, 12]]]);
+
+  // R on its own: L stays on 11, R goes to 20
+  await page.getByTestId('console-bus-edit-chain').first().click();
+  const again = page.getByTestId('chain-step').first();
+  await again.getByTestId('chain-sockets').locator('.q-item').first().click();
+  await again.getByTestId('chain-out-side').getByText('R', { exact: true }).click();
+  await again.getByTestId('chain-out-socket').getByTestId('socket-picker-socket-20').click();
+  await expect(again.getByTestId('chain-out-pair')).toContainText('Out 20');
+  await page.getByTestId('chain-save').click();
+  await expect.poll(endpoints).toEqual([['L', [11]], ['R', [20]]]);
+
+  // a speaker at the end of the branch gets no Out proposed from its In (its link out is rarely used)
+  await call(request, headers, 'post', `/jobs/${jobId}/graph/devices`, {
+    name: 'DXR10',
+    domain: 'audio',
+    kind: 'loudspeaker',
+    ports: [
+      { id: 'in-xlr3', direction: 'in', signal: 'audio', connector: 'xlr3', channels: 1 },
+      { id: 'out-xlr3', direction: 'out', signal: 'audio', connector: 'xlr3', channels: 1 },
+    ],
+  });
+  await page.getByTestId('console-bus-edit-chain').first().click();
+  await page.getByTestId('chain-add-step').click();
+  const spk = page.getByTestId('chain-step').last();
+  await spk.getByTestId('chain-device').click();
+  await page.getByRole('option', { name: 'DXR10', exact: true }).click();
+  await expect(page.locator('.q-menu')).toHaveCount(0);
+  await spk.getByTestId('chain-in-socket').getByTestId('socket-picker-socket-1').click();
+  // the folded summary line names the In only
+  const summary = spk.getByTestId('chain-sockets').locator('.q-item__label--caption');
+  await expect(summary).toContainText(/in/i);
+  await expect(summary).not.toContainText(/out/i);
 });
 
 async function seedStageboxWithOutputs(request: APIRequestContext, headers: Record<string, string>, jobId: string) {

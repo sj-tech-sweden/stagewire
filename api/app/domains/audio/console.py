@@ -1102,6 +1102,11 @@ def derive_from_chain(
     Returns ``(ref, status)``; status is ``derived`` (the chain's strip-side hop names a socket),
     ``kept`` (it names only the device the soft patch already points at) or ``none``.
 
+    The hop's exact ``in_port``/``in_socket`` (issue #263) decide when set; the number in its
+    free-text ``patch_label`` ("In 5") is read only for hops saved before those fields existed or
+    edited by something that does not send them yet. ``stamp_soft_hop`` then writes the result back
+    onto the hop, so after one sync the exact fields are always there.
+
     An input socket may feed several strips at once (one source split to FOH and monitor channels
     for separate processing), so nothing here refuses a socket another strip already uses; the
     soft-patch endpoints warn about it instead.
@@ -1131,6 +1136,14 @@ def derive_from_chain(
     if not sockets:
         return None, "none"
     valid = {s["key"] for s in sockets}
+    if tail.get("in_port"):
+        ref = {
+            "device_id": str(tail.get("device_id")),
+            "port_id": tail["in_port"],
+            "socket": tail.get("in_socket") or 1,
+        }
+        if socket_key(ref) in valid:
+            return ref, "derived"
     number = parse_socket(tail.get("patch_label"))
     if number:
         connector = str(tail.get("connector") or "").lower()
@@ -1542,15 +1555,17 @@ def endpoint_keys(endpoint: dict) -> list[str]:
 def endpoint_side(endpoint: dict, key: str) -> str | None:
     """Which part ("L", "R", "C") of the bus the socket ``key`` carries; ``None`` for a mono bus.
 
-    A one-sided endpoint stores its ``side``; a full stereo / LCR endpoint is L, R (, C) in ref
-    order. A single-ref endpoint without a ``side`` is a mono bus's output (no side).
+    A one-sided endpoint stores its ``side``; a full endpoint is L, R (stereo) or L, C, R (LCR)
+    in ref order, as ``BUS_SIDES`` says. Pairing two refs with ("L", "C", "R") named a stereo
+    bus's right socket "C". A single-ref endpoint without a ``side`` is a mono bus's output.
     """
     if endpoint.get("side"):
         return endpoint["side"]
     refs = endpoint.get("refs") or []
     if len(refs) < 2:
         return None
-    for ref, side in zip(refs, ("L", "C", "R"), strict=False):
+    sides = BUS_SIDES["stereo"] if len(refs) == 2 else BUS_SIDES["lcr"]
+    for ref, side in zip(refs, sides, strict=False):
         if socket_key(ref) == key:
             return side
     return None
@@ -1582,8 +1597,9 @@ def derive_out_endpoints(
     one socket (mono), a pair (stereo) or three (LCR). Stored endpoints survive while a device they
     use is still on the bus's chain; one whose devices were all removed from the chain is dropped
     (the chain wins). When no endpoint is stored, the first chain hop whose device has output
-    sockets and whose ``patch_label`` names one (``Out 5`` or ``Out 5-6``) yields one. Sockets in
-    ``taken`` (other buses' endpoints, direct outs) are never derived.
+    sockets and names one yields one: its exact ``out_port``/``out_socket`` (issue #263), else the
+    number in its ``patch_label`` (``Out 5`` or ``Out 5-6``). Sockets in ``taken`` (other buses'
+    endpoints, direct outs) are never derived.
     """
     ordered = sorted(points, key=lambda p: p.get("position") or 0)
     on_chain = {str(p.get("device_id")) for p in ordered}
@@ -1597,11 +1613,24 @@ def derive_out_endpoints(
     width = bus_width(mode)
     for point in ordered:
         device = devices.get(str(point.get("device_id")))
-        number = parse_socket(point.get("patch_label"))
-        if device is None or not number:
+        if device is None:
             continue
         sockets = output_sockets_of(device)
         valid = {s["key"] for s in sockets}
+        # an exact out socket on the hop (issue #263) decides; the label is read for older hops
+        if point.get("out_port"):
+            ref = {
+                "device_id": str(point.get("device_id")),
+                "port_id": point["out_port"],
+                "socket": point.get("out_socket") or 1,
+            }
+            refs = expand_refs(ref, width)
+            keys = [socket_key(r) for r in refs]
+            if all(k in valid for k in keys) and not any(k in taken for k in keys):
+                return [{"id": str(point.get("point_id")), "refs": refs}]
+        number = parse_socket(point.get("patch_label"))
+        if not number:
+            continue
         connector = str(point.get("connector") or "").lower()
         ports: dict[str, dict] = {}
         for s in sockets:
@@ -1615,6 +1644,39 @@ def derive_out_endpoints(
             if all(k in valid for k in keys) and not any(k in taken for k in keys):
                 return [{"id": str(point.get("point_id")), "refs": refs}]
     return []
+
+
+def stamp_soft_hop(points: list[dict], ref: dict | None) -> list[dict] | None:
+    """The chain with the soft patch written onto its hop, or ``None`` if it already says so.
+
+    The strip-side hop (the last point on the soft-patched device) gets the exact
+    ``in_port``/``in_socket`` of ``ref``, so the graph sync draws the cable into that socket and
+    every view reads the same place. Its ``patch_label`` is kept readable ("In 5") but is only
+    written when it is empty or names a *different* number ("In 4" for socket 5). Free text with
+    no number ("Kick split") or with the right one ("In 5 (kick)") is the user's and stays as typed:
+    the exact socket fields, not the label, are what the soft patch is read from.
+    """
+    if not ref or not points:
+        return None
+    hop = next(
+        (
+            p
+            for p in sorted(points, key=lambda p: p.get("position") or 0, reverse=True)
+            if str(p.get("device_id")) == str(ref.get("device_id"))
+        ),
+        None,
+    )
+    if hop is None:
+        return None
+    socket = ref.get("socket") or 1
+    want = {"in_port": ref["port_id"], "in_socket": socket}
+    label = (hop.get("patch_label") or "").strip()
+    number = parse_socket(label)
+    if not label or (number is not None and number != socket):
+        want["patch_label"] = f"In {socket}"
+    if all(hop.get(k) == v for k, v in want.items()):
+        return None
+    return [{**p, **want} if p is hop else p for p in points]
 
 
 def pin_soft_patch_last(points: list[dict], soft_device_id: str | None) -> list[dict] | None:

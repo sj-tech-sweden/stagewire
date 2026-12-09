@@ -840,6 +840,9 @@
       :title="chainTitle"
       :initial="chainInitial"
       :lock="chainKind === 'channel' ? softPatchInfo(liveChainNode, graph.devices) : null"
+      socket-mode="audio"
+      :sockets="chainSockets"
+      :owner-id="chainNode?.id || null"
       :direct="chainNode ? directLines(chainNode) : []"
       :devices="gear"
       :branching="chainKind === 'output'"
@@ -941,6 +944,8 @@ import { legacyId } from '@/utils/graphLegacy';
 import { useGraphStore } from "@/stores/graph";
 import { useStockwireStore } from "@/stores/stockwire";
 import ChainDialog from "@/components/ChainDialog.vue";
+import { usePatch } from "@/composables/usePatch";
+import { isCancelled } from "@/utils/patching";
 import ChannelEditDialog from "@/components/ChannelEditDialog.vue";
 import StockwireProductPicker from "@/components/StockwireProductPicker.vue";
 import NotesDisplay from "@/components/NotesDisplay.vue";
@@ -956,7 +961,6 @@ import ConsolePanel from "@/components/ConsolePanel.vue";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
 import {
   chainForm,
-  chainStepsWithLock,
   softPatchInfo,
   busChannelsFor,
   chainDevices,
@@ -988,6 +992,7 @@ const contextKind = computed(() => (props.venueId ? 'venue' : 'job'));
 const { t } = useI18n();
 const $q = useQuasar();
 const graph = useGraphStore();
+const patcher = usePatch();
 const stockwire = useStockwireStore();
 const listId = ref(null);
 const chainOpen = ref(false);
@@ -1709,24 +1714,35 @@ function editFromFlow() {
   openChain(chainNode.value, chainKind.value);
 }
 
+// The chain is read from its own points, sockets included (issue #263). The soft-patched hop is an
+// ordinary step with a badge; the server keeps it at the strip end.
 function openChain(node, kind) {
   chainNode.value = node;
   chainKind.value = kind;
-  const steps = chainForm(node, graph.edges, graph.devices);
-  // a soft-patched channel's chain shows that hop locked at the strip end (see ChainDialog)
-  chainInitial.value =
-    kind === "channel" ? chainStepsWithLock(node, steps, graph.devices) : steps;
+  chainInitial.value = chainForm(node, graph.edges, graph.devices);
   chainOpen.value = true;
+  loadChainSockets();
 }
 
+// the job's sockets for the step pickers (a venue base rig has no socket list: pickers stay hidden)
+const chainSockets = ref([]);
+async function loadChainSockets() {
+  chainSockets.value = [];
+  if (props.venueId || !contextId.value) return;
+  try {
+    chainSockets.value = await patcher.loadSockets(contextId.value);
+  } catch {
+    chainSockets.value = [];
+  }
+}
+
+// A taken socket asks "move it here?" and saves again with move (the same dialog as every surface).
 async function saveChain(steps) {
   try {
-    await graph.replaceChain(
-      contextId.value,
-      chainKind.value,
-      chainNode.value.id,
-      steps,
+    const result = await patcher.withMove((move) =>
+      graph.replaceChain(contextId.value, chainKind.value, chainNode.value.id, steps, { move }),
     );
+    if (isCancelled(result)) return;
     chainOpen.value = false;
   } catch (err) {
     failed(err);

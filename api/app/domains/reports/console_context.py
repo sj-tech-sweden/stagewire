@@ -13,6 +13,7 @@ from typing import Any
 
 from app.domains.audio import console
 from app.domains.graph.ids import public_id
+from app.domains.graph.patching import hop_label
 
 
 def _attrs(node: Any) -> dict:
@@ -100,14 +101,14 @@ def _surface_locations(fader: dict) -> dict[str, str]:
 
 
 def _signal_path(node: Any, by_id: dict[str, Any], number: int, label: str) -> str:
-    """The channel's whole route as text: source -> hops (with their socket labels) -> strip."""
+    """The channel's whole route as text: source -> hops (sockets via ``hop_label``) -> strip."""
     attrs = _attrs(node)
     source = by_id.get(str(attrs.get("source_device_id") or ""))
     parts = [source.name if source is not None else (attrs.get("device") or "")]
     for point in sorted(attrs.get("points") or [], key=lambda p: p.get("position") or 0):
         device = by_id.get(str(point.get("device_id")))
         name = device.name if device is not None else "(missing device)"
-        extra = " ".join(x for x in (point.get("patch_label"), point.get("connector")) if x)
+        extra = " ".join(x for x in (hop_label(point), point.get("connector")) if x)
         parts.append(f"{name} {extra}".strip() if extra else name)
     parts.append(f"Ch {label}")
     return " → ".join(p for p in parts if p)

@@ -1,5 +1,8 @@
 # Digital stageboxes in the soft patch — implementation plan
 
+> **See also:** [patching.md](patching.md) for how a soft patch is stored on the chain, the socket
+> rules shared by every patching surface, and the 409 / move contract (issue #263).
+
 ## 1. Goal
 
 Make the console **soft patch** show only console-relevant sockets — the mixer's own

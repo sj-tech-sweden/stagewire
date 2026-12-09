@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
@@ -133,22 +134,60 @@ async def delete_channel(db: AsyncSession, channel):
     return removed
 
 
-async def create_patch_point(db: AsyncSession, channel_id: UUID, data: dict):
-    point = await audio_native.create_point(db, audio_native.CHANNEL, channel_id, data)
+async def _guarded_point_write(
+    db: AsyncSession, kind: str, owner_id: UUID, write, move: bool
+) -> tuple[Any, set[str]]:
+    """Run a patch-point write under the one socket rule (issue #263) and commit it.
+
+    These endpoints take ``in_port``/``in_socket``/``out_port``/``out_socket`` (and a channel's
+    ``patch_label`` can move ``in_socket``), so they must refuse a taken socket exactly like the
+    chain PUTs do: snapshot the clashes before, write, then ``patching.guard`` before the commit
+    so a refusal (409 ``socket_in_use``) rolls the write back. With ``move`` the holder is freed
+    instead. Returns the written point and the ids of the *other* nodes/cables the move changed,
+    which the caller publishes (``patching.publish``).
+    """
+    from app.domains.graph import patching
+
+    node = await audio_native.find_node(db, kind, owner_id)
+    if node is None or node.job_id is None:
+        point = await write()  # a venue rig has no occupancy to check (and None means not found)
+        await db.commit()
+        return point, set()
+    before = await patching.snapshot(db, node.job_id)
+    point = await write()
+    freed = await patching.guard(db, node.job_id, before, {str(node.id)}, move=move)
     await db.commit()
-    return point
+    return point, freed - {str(node.id)}
+
+
+async def create_patch_point(
+    db: AsyncSession, channel_id: UUID, data: dict, *, move: bool = False
+) -> tuple[Any, set[str]]:
+    return await _guarded_point_write(
+        db,
+        audio_native.CHANNEL,
+        channel_id,
+        lambda: audio_native.create_point(db, audio_native.CHANNEL, channel_id, data),
+        move,
+    )
 
 
 async def get_patch_point(db: AsyncSession, channel_id: UUID, point_id: UUID):
     return await audio_native.get_point(db, audio_native.CHANNEL, channel_id, point_id)
 
 
-async def update_patch_point(db: AsyncSession, point, data: dict):
-    updated = await audio_native.update_point(
-        db, audio_native.CHANNEL, point.channel_id, point.id, data
+async def update_patch_point(
+    db: AsyncSession, point, data: dict, *, move: bool = False
+) -> tuple[Any, set[str]]:
+    return await _guarded_point_write(
+        db,
+        audio_native.CHANNEL,
+        point.channel_id,
+        lambda: audio_native.update_point(
+            db, audio_native.CHANNEL, point.channel_id, point.id, data
+        ),
+        move,
     )
-    await db.commit()
-    return updated
 
 
 async def delete_patch_point(db: AsyncSession, point) -> None:
@@ -178,22 +217,32 @@ async def delete_output(db: AsyncSession, output):
     return removed
 
 
-async def create_output_point(db: AsyncSession, output_id: UUID, data: dict):
-    point = await audio_native.create_point(db, audio_native.OUTPUT, output_id, data)
-    await db.commit()
-    return point
+async def create_output_point(
+    db: AsyncSession, output_id: UUID, data: dict, *, move: bool = False
+) -> tuple[Any, set[str]]:
+    return await _guarded_point_write(
+        db,
+        audio_native.OUTPUT,
+        output_id,
+        lambda: audio_native.create_point(db, audio_native.OUTPUT, output_id, data),
+        move,
+    )
 
 
 async def get_output_point(db: AsyncSession, output_id: UUID, point_id: UUID):
     return await audio_native.get_point(db, audio_native.OUTPUT, output_id, point_id)
 
 
-async def update_output_point(db: AsyncSession, point, data: dict):
-    updated = await audio_native.update_point(
-        db, audio_native.OUTPUT, point.output_id, point.id, data
+async def update_output_point(
+    db: AsyncSession, point, data: dict, *, move: bool = False
+) -> tuple[Any, set[str]]:
+    return await _guarded_point_write(
+        db,
+        audio_native.OUTPUT,
+        point.output_id,
+        lambda: audio_native.update_point(db, audio_native.OUTPUT, point.output_id, point.id, data),
+        move,
     )
-    await db.commit()
-    return updated
 
 
 async def delete_output_point(db: AsyncSession, point) -> None:

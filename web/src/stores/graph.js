@@ -225,8 +225,11 @@ export const useGraphStore = defineStore('graph', {
         },
       });
     },
-    async createEdge(jobId, payload, { force = false } = {}) {
-      const { data } = await api.post(`${baseFor(this, jobId)}/edges`, payload, { params: { force } });
+    // `move` (job graphs only) frees a socket another chain or cable holds instead of a 409
+    // socket_in_use (issue #263); callers ask first through usePatch().withMove.
+    async createEdge(jobId, payload, { force = false, move = false } = {}) {
+      const params = move ? { force, move } : { force };
+      const { data } = await api.post(`${baseFor(this, jobId)}/edges`, payload, { params });
       this.applyRealtimeEvent({ type: 'graph.edge.upsert', payload: data });
       return data;
     },
@@ -349,7 +352,9 @@ export const useGraphStore = defineStore('graph', {
       }
       await this.fetchGraph(this.scopeId, this.scopeKind);
     },
-    async replaceChain(jobId, kind, nodeId, steps) {
+    // `move` (issue #263): free sockets another channel / bus / cable holds instead of the 409
+    // `socket_in_use`; the chain editors retry with it after the user agreed (usePatch.withMove).
+    async replaceChain(jobId, kind, nodeId, steps, { move = false } = {}) {
       const route =
         {
           output: 'outputs',
@@ -358,7 +363,7 @@ export const useGraphStore = defineStore('graph', {
           video_output: 'video-outputs',
         }[kind] || 'channels';
       const url = `${baseFor(this, jobId)}/${route}/${nodeId}/chain`;
-      const { data } = await api.put(url, { steps });
+      const { data } = await api.put(url, { steps }, move ? { params: { move: true } } : undefined);
       // the server synced; refetch so devices created for the chain and edge changes all arrive
       await this.fetchGraph(this.scopeId, this.scopeKind);
       return data;

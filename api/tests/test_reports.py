@@ -749,7 +749,11 @@ async def test_patch_sheet_report_targets_selected_device_patchpoint(auth_header
         assert "SM58" in normalized_text
         assert "Tall boom" in normalized_text
         assert "Stagebox A" in normalized_text
-        assert "Console input 7" in normalized_text
+        # "From → to" is the cable into this hop, from the mic (#263, section 8); the console is not
+        # on the stagebox's sheet any more. A narrow PDF column wraps mid-word, so compare without
+        # whitespace.
+        compact = "".join(text.split())
+        assert "SM58→StageboxAInput1" in compact
         assert "Alex" in normalized_text
         assert "Beltpack 2" in normalized_text
         assert "518.125" in normalized_text

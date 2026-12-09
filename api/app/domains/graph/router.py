@@ -32,6 +32,7 @@ from app.domains.graph import (
     dmx_native,
     fixtures_native,
     mirror,
+    patching,
     plot_native,
     power_native,
     readers,
@@ -629,11 +630,14 @@ async def create_edge(
     job_id: UUID,
     payload: schemas.ConnectionEdgeCreate,
     force: bool = Query(default=False),
+    move: bool = Query(default=False, description="Free an occupied socket instead of a 409"),
     db: AsyncSession = Depends(get_db),
 ) -> ConnectionEdge:
     src = await _device(db, job_id, payload.src_device_id)
     dst = await _device(db, job_id, payload.dst_device_id)
     existing = await _all_edges(db, job_id)
+    patched = payload.signal in patching.PATCH_SIGNALS
+    before = await patching.snapshot(db, job_id) if patched else set()
     link_attrs: dict | None = None
     if payload.signal == "link":
         link_attrs = await mirror.link_edge_to_legacy(db, src, dst, payload.dst_port)
@@ -657,6 +661,12 @@ async def create_edge(
         _as_dict(dst),
         [_as_dict(e) for e in existing],
     )
+    if move and patched:
+        # With ``move`` the socket rule is ``patching.guard``'s job: it frees the holder (deleting
+        # a hand-made cable, clearing a chain hop) after this check. ``validate_edge`` still sees
+        # the holder's edge and would refuse with a hard ``socket_in_use`` before the move could
+        # happen, so its socket/port findings are left to the guard here.
+        issues = [i for i in issues if i.code not in ("socket_in_use", "port_in_use")]
     if issues and (not force or topology.blocks_forced(issues)):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -677,6 +687,12 @@ async def create_edge(
     if link_attrs:
         edge.attributes = {**(edge.attributes or {}), **link_attrs}
     db.add(edge)
+    freed: set[str] = set()
+    if patched:
+        # the same socket rule as every other patch (#263): a chain hop or a soft patch on the
+        # socket counts too, not only other hand-made cables (``validate_edge`` sees only those)
+        await db.flush()
+        freed = await patching.guard(db, job_id, before, {str(edge.id)}, move=move)
     await db.commit()
     await db.refresh(edge)
     await publish_job_event(
@@ -684,7 +700,142 @@ async def create_edge(
         "graph.edge.upsert",
         schemas.ConnectionEdgeRead.model_validate(edge).model_dump(mode="json"),
     )
+    if freed:
+        await backfill.backfill_job(db, job_id)
+        await patching.publish(db, job_id, freed)
     return edge
+
+
+@router.post("/patch", response_model=schemas.PatchResult)
+async def create_patch(
+    job_id: UUID, payload: schemas.PatchRequest, db: AsyncSession = Depends(get_db)
+) -> schemas.PatchResult:
+    """Patch an output socket to an input socket: the one write path for every surface (#263).
+
+    With an ``owner`` the hop is written into that channel's or bus's chain (the sync draws the
+    edge; a hop into the console's domain becomes the strip's soft patch). Without one it is a
+    plain cable. An occupied socket answers 409 ``{code: "socket_in_use", message, sockets}``;
+    the same request with ``move: true`` frees it and patches.
+    """
+    if await db.get(ProductionJob, job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    owner = (payload.owner.kind, payload.owner.id) if payload.owner else None
+    if owner is not None and payload.signal != "audio":
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Video chains are patched in the video editor; without an owner this is a cable",
+        )
+    node, edge, freed = await patching.patch(
+        db,
+        job_id,
+        patching.End(str(payload.src.device_id), payload.src.port_id, payload.src.socket),
+        patching.End(str(payload.dst.device_id), payload.dst.port_id, payload.dst.socket),
+        signal=payload.signal,
+        owner=owner,
+        move=payload.move,
+        connector=payload.connector,
+        patch_label=payload.patch_label,
+    )
+    if edge is not None:
+        await db.flush()
+        await _block_on_hard_issues(db, job_id, edge)
+    await db.commit()
+    await backfill.backfill_job(db, job_id)
+    if edge is not None:
+        await db.refresh(edge)
+        await publish_job_event(
+            job_id,
+            "graph.edge.upsert",
+            schemas.ConnectionEdgeRead.model_validate(edge).model_dump(mode="json"),
+        )
+    await patching.publish(db, job_id, freed | ({str(node.id)} if node is not None else set()))
+    return schemas.PatchResult(
+        owner=payload.owner,
+        edge_id=edge.id if edge is not None else None,
+        moved=sorted(i for i in freed if not i.startswith("edge:")),
+    )
+
+
+async def _block_on_hard_issues(db: AsyncSession, job_id: UUID, edge: ConnectionEdge) -> None:
+    """A plain cable still obeys the cable rules (direction, connector, a loop): 422 as before.
+
+    The socket rule is already checked by ``patching``; ``validate_edge``'s own socket check
+    would also refuse the duplicates a ``move`` just freed, so it is left out here.
+    """
+    src = await _device(db, job_id, edge.src_device_id)
+    dst = await _device(db, job_id, edge.dst_device_id)
+    others = [e for e in await _all_edges(db, job_id) if e.id != edge.id]
+    if topology.would_create_cycle(
+        [_as_dict(e) for e in others if e.signal == edge.signal], str(src.id), str(dst.id)
+    ):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Connection would form a loop")
+    issues = [
+        i
+        for i in topology.validate_edge(
+            _as_dict(edge), _as_dict(src), _as_dict(dst), [_as_dict(e) for e in others]
+        )
+        if i.code not in ("socket_in_use", "port_in_use")
+    ]
+    if issues:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": "invalid_connection",
+                "issues": [schemas.IssueRead(**vars(i)).model_dump() for i in issues],
+            },
+        )
+
+
+@router.delete("/patch")
+async def delete_patch(
+    job_id: UUID,
+    device_id: UUID,
+    port_id: str,
+    socket: int | None = Query(default=None, ge=1),
+    owner_id: UUID | None = Query(
+        default=None, description="Only this channel / bus / video node lets go (a split input)"
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Free one socket: whatever holds it (a chain hop, a soft patch, a cable) lets go.
+
+    With ``owner_id`` only that owner's hold is freed, so removing one strip's connection from a
+    split input leaves the other strips patched.
+    """
+    if await db.get(ProductionJob, job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    changed = await patching.unpatch(
+        db,
+        job_id,
+        (str(device_id), port_id, socket or 1),
+        str(owner_id) if owner_id is not None else None,
+    )
+    await db.commit()
+    if changed:
+        await backfill.backfill_job(db, job_id)
+        await patching.publish(db, job_id, changed)
+    return {"freed": sorted(i for i in changed if not i.startswith("edge:"))}
+
+
+@router.get("/sockets")
+async def list_sockets(
+    job_id: UUID,
+    device_id: UUID | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    """Each audio/video socket of the job's gear (or of one device) and who uses it.
+
+    The occupants are the same the patch check uses, so a picker built on this never offers a
+    socket the write would then refuse without saying who holds it.
+    """
+    occupancy = await patching.load(db, job_id)
+    rows: list[dict] = []
+    for node in occupancy.nodes.values():
+        if device_id is not None and node.id != device_id:
+            continue
+        if node.kind not in devices_native.NON_GEAR_KINDS:
+            rows.extend(patching.socket_rows(occupancy, node))
+    return rows
 
 
 class NetworkJoinBody(BaseModel):
@@ -1088,7 +1239,7 @@ async def validate_graph(
     edges = await _all_edges(db, job_id)
     devices = {str(d.id): _as_dict(d) for d in await _all_devices(db, job_id)}
     rows = [_as_dict(e) for e in edges]
-    return [
+    issues = [
         schemas.IssueRead(**vars(issue))
         for row in rows
         for issue in topology.validate_edge(
@@ -1098,6 +1249,10 @@ async def validate_graph(
             rows,
         )
     ]
+    # sockets used twice by chains, soft patches or cables (#263): data saved before the one
+    # socket rule, reported here rather than dropped
+    occupancy = await patching.load(db, job_id)
+    return issues + [schemas.IssueRead(**i) for i in patching.conflict_issues(occupancy, edges)]
 
 
 @router.get("/power-load", response_model=schemas.PhaseLoadRead)

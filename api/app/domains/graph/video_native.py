@@ -26,6 +26,24 @@ from app.domains.graph.models import ConnectionEdge, GraphDevice, belongs_to, sc
 
 VIDEO_KINDS = ("video_list", "video_input", "video_destination")
 POINT_KEYS = ("connector", "patch_label", "notes", "source_port", "input_port")
+# The socket within ``source_port`` / ``input_port`` when that port has several (issue #263). Kept
+# apart from POINT_KEYS because they are numbers and absent (not "") when unset.
+SOCKET_KEYS = ("source_socket", "input_socket")
+
+
+def _sockets(source: Any) -> dict:
+    get = source.get if isinstance(source, dict) else (lambda k: getattr(source, k, None))
+    return {key: int(get(key)) for key in SOCKET_KEYS if get(key)}
+
+
+def _socket_attrs(point: dict) -> dict:
+    """The edge's ``src_socket``/``dst_socket`` from a point's chosen sockets."""
+    attrs = {}
+    if point.get("source_socket"):
+        attrs["src_socket"] = point["source_socket"]
+    if point.get("input_socket"):
+        attrs["dst_socket"] = point["input_socket"]
+    return attrs
 
 
 def new_point(
@@ -37,6 +55,7 @@ def new_point(
         "device_id": str(device_id),
         "parent_id": parent_id,
         **{key: getattr(step, key, "") or "" for key in POINT_KEYS},
+        **_sockets(step),
     }
 
 
@@ -46,6 +65,7 @@ def _edge_attrs(point: dict) -> dict:
         "position": point.get("position") or 0,
         "parent_id": point.get("parent_id"),
         **{key: point.get(key) or "" for key in POINT_KEYS},
+        **_sockets(point),
     }
 
 
@@ -108,7 +128,11 @@ async def rebuild(db: AsyncSession, node: GraphDevice, points: list[dict]) -> No
                 ),
                 target,
                 Backfill.named_port(target, "in", "video", point["input_port"], point["connector"]),
-                {"input_number": attributes.get("input_number"), **_edge_attrs(point)},
+                {
+                    "input_number": attributes.get("input_number"),
+                    **_edge_attrs(point),
+                    **_socket_attrs(point),
+                },
             )
             prev = target
     else:
@@ -130,7 +154,11 @@ async def rebuild(db: AsyncSession, node: GraphDevice, points: list[dict]) -> No
                     Backfill.named_port(
                         target, "in", "video", point["input_port"], point["connector"]
                     ),
-                    {"output_id": str(public_id(node)), **_edge_attrs(point)},
+                    {
+                        "output_id": str(public_id(node)),
+                        **_edge_attrs(point),
+                        **_socket_attrs(point),
+                    },
                 )
             if point["point_id"] in leaves:
                 edge(

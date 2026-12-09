@@ -2401,7 +2401,7 @@
                   :key="row.channel_id || row.bus_id"
                 >
                   <q-item-section data-testid="console-auto-plan-row">
-                    {{ planRowText(row, auto.field === "out_socket" ? t("console.mixShort") : "Ch") }}
+                    {{ planRowText(row, auto.field === "out_socket" ? t("console.mixShort") : "Ch", planWords(auto.field === "dsp_source")) }}
                   </q-item-section>
                 </q-item>
               </q-list>
@@ -2779,9 +2779,10 @@
       :branching="true"
       :bus-channels="busChannelsFor(busChainNode?.mode)"
       hint-key="console.busChainHint"
-      locked-hint-key="console.busSoftPatchLockedHint"
       :source-label="busChainNode?.name || ''"
-      :lock-in-place="true"
+      socket-mode="audio"
+      :sockets="busChainSockets"
+      :owner-id="busChainNode?.id || null"
       @open-soft-patch="openBusSoftPatch"
       @save="saveBusChain"
     />
@@ -2824,6 +2825,8 @@ import MarkdownEditorDialog from "@/components/MarkdownEditorDialog.vue";
 import StripPicker from "@/components/StripPicker.vue";
 import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import ChainDialog from "@/components/ChainDialog.vue";
+import { usePatch } from "@/composables/usePatch";
+import { isCancelled } from "@/utils/patching";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
 import DsnakeChains from "@/components/DsnakeChains.vue";
 import { useGraphStore } from "@/stores/graph";
@@ -2995,6 +2998,7 @@ const isRefusal = (err) => err?.response?.status >= 400 && err?.response?.status
 
 const lb = computed(() => `/jobs/${props.jobId}/channel-lists/${props.listId}`);
 const graph = useGraphStore();
+const patcher = usePatch();
 const simple = computed(() => !summary.value || summary.value.simple);
 const budget = computed(() => summary.value?.budget);
 const buses = computed(() => (listData.value?.outputs || []).map((o) => ({ ...o, mode: o.mode || "mono", role: o.role || "aux" })));
@@ -3280,18 +3284,26 @@ const updateBus = (bus, changes) =>
 const busChainOpen = ref(false);
 const busChainNode = ref(null);
 const busChainInitial = ref([]);
+const busChainSockets = ref([]);
 function openBusChain(bus) {
   busChainNode.value = bus;
-  // Lock soft-patched outputs, hide a console root hop; manual hops stay visible/editable. Steps keep
-  // their position so Save writes them back unchanged (see busChainEditorSteps).
+  // Badge the soft-patched outputs, hide a console root hop. Steps keep their position so Save writes
+  // them back unchanged (see busChainEditorSteps). The chain is read from the bus's graph node: its
+  // points carry the exact sockets (issue #263); the console's bus row does not.
+  const node = graph.devices.find((d) => d.id === bus.id) || bus;
   busChainInitial.value = busChainEditorSteps(
     bus,
-    chainForm(bus, graph.edges, graph.devices),
+    chainForm(node, graph.edges, graph.devices),
     graph.edges,
     graph.devices,
     isMixerDevice,
   );
   busChainOpen.value = true;
+  busChainSockets.value = [];
+  patcher
+    .loadSockets(props.jobId)
+    .then((rows) => (busChainSockets.value = rows))
+    .catch(() => (busChainSockets.value = []));
 }
 // A locked soft-patched hop sends the user to the Patch tab, where the socket is actually changed.
 function openBusSoftPatch() {
@@ -3304,9 +3316,13 @@ function openBusFlow(bus) {
   busChainNode.value = bus;
   // The bus is the source; every patched output hangs off it, and steps patched forward from an
   // output follow it. busFlowTree drops a console root hop (console and bus are one strip).
+  // The chain is read from the bus's graph node, as the chain editor does: its points carry the
+  // exact sockets (#263). The console's bus row has no points, so chainForm would fall back to the
+  // edges, which carry no sockets, and no cable in the flow could name its ends.
+  const node = graph.devices.find((d) => d.id === bus.id) || bus;
   busFlowSteps.value = busFlowTree(
     bus,
-    chainForm(bus, graph.edges, graph.devices),
+    chainForm(node, graph.edges, graph.devices),
     graph.devices,
     graph.edges,
     isMixerDevice,
@@ -3320,7 +3336,10 @@ function editFromBusFlow() {
 }
 async function saveBusChain(steps) {
   try {
-    await graph.replaceChain(props.jobId, "output", busChainNode.value.id, steps);
+    const result = await patcher.withMove((move) =>
+      graph.replaceChain(props.jobId, "output", busChainNode.value.id, steps, { move }),
+    );
+    if (isCancelled(result)) return;
     busChainOpen.value = false;
     await changed();
   } catch (err) {
@@ -3935,6 +3954,8 @@ const portKey = (p) => `${p.device_id}:${p.port_id}`;
 const modeField = computed(() => fieldOfMode(patchMode.value));
 const isOutMode = computed(() => patchMode.value !== "in");
 const targetPrefix = computed(() => (patchMode.value === "bus" ? t("console.mixShort") : "Ch"));
+// the In / Out words of a plan row: an input socket feeds the strip, a strip or bus feeds an output
+const planWords = (input) => ({ input, inWord: "In", outWord: t("console.outWord") });
 const portGroups = computed(() => groupPortsByDevice(soft.value?.ports, isOutMode.value ? "out" : "in"));
 const allPorts = computed(() => portGroups.value.flatMap((g) => g.ports));
 const selPort = computed(() => allPorts.value.find((p) => portKey(p) === selPortKey.value) || null);
@@ -4165,15 +4186,18 @@ async function assignSocket(ch, ref, { append = false } = {}) {
     ? { endpoints: [{ refs: [ref], ...(side ? { side } : {}) }], append }
     : ref;
   try {
-    const { data } = await api.put(url, body);
+    // a socket another strip / bus / chain holds asks "move it here?" and retries with move (#263)
+    const res = await patcher.withMove((move) => api.put(url, body, moveParams(move)));
+    if (isCancelled(res)) return;
     applied();
-    splitHint(data?.shared_with);
+    splitHint(res.data?.shared_with);
     await changed();
   } catch (err) {
     failed(err);
     await load();
   }
 }
+const moveParams = (move) => (move ? { params: { move: true } } : undefined);
 async function removeEndpoint(bus, ep) {
   try {
     await api.delete(`/jobs/${props.jobId}/outputs/${bus.id}/soft-patch/${ep.id}`);
@@ -4338,7 +4362,7 @@ async function patchSelectedFrom(sk) {
   const body = (dry) => autoPatchBody(modeField.value, ids, port, { start: sk.socket, skip: true, dry, append: addEndpoint.value, shared: false });
   try {
     const { data } = await api.post(`${lb.value}/soft-patch/auto`, body(true));
-    const shown = data.plan.slice(0, 6).map((r) => planRowText(r, targetPrefix.value)).join(", ");
+    const shown = data.plan.slice(0, 6).map((r) => planRowText(r, targetPrefix.value, planWords(modeField.value === "dsp_source"))).join(", ");
     const more = data.plan.length > 6 ? ` … +${data.plan.length - 6}` : "";
     $q.dialog({
       title: t("console.patchSelectedTitle", { n: data.plan.length, x: sk.socket }),
@@ -4347,7 +4371,8 @@ async function patchSelectedFrom(sk) {
       persistent: true,
     }).onOk(async () => {
       try {
-        const done = await api.post(`${lb.value}/soft-patch/auto`, body(false));
+        const done = await patcher.withMove((move) => api.post(`${lb.value}/soft-patch/auto`, body(false), moveParams(move)));
+        if (isCancelled(done)) return;
         $q.notify({ type: "positive", message: t("console.autoDone", { n: done.data.plan.length }) });
         await changed();
       } catch (err) {
@@ -4436,7 +4461,11 @@ async function runAuto(dry) {
   const ids = [...auto.channels].sort((a, b) => order(a) - order(b));
   const body = autoPatchBody(auto.field, ids, splitPortKey(auto.port), { start: auto.start, skip: auto.skip, dry, append: auto.append, shared: auto.shared });
   try {
-    const { data } = await api.post(`${lb.value}/soft-patch/auto`, body);
+    const res = dry
+      ? await api.post(`${lb.value}/soft-patch/auto`, body)
+      : await patcher.withMove((move) => api.post(`${lb.value}/soft-patch/auto`, body, moveParams(move)));
+    if (isCancelled(res)) return;
+    const { data } = res;
     if (dry) {
       auto.plan = data.plan;
       return;

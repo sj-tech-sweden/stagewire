@@ -228,3 +228,44 @@ class StockwireSpecsFillRead(BaseModel):
     checked: int
     updated: int
     failed_products: int = 0
+
+
+# --- patching (issue #263) --------------------------------------------------------------------
+
+
+class PatchEnd(BaseModel):
+    """One side of a patch: a device's port and, on a multi-socket port, the socket."""
+
+    device_id: UUID
+    port_id: str = Field(min_length=1, max_length=64)
+    socket: int | None = Field(default=None, ge=1)
+
+
+class PatchOwner(BaseModel):
+    """The chain a patch belongs to: a channel's input chain or a bus's output chain."""
+
+    kind: Literal["channel", "output"]
+    id: UUID
+
+
+class PatchRequest(BaseModel):
+    """``POST /graph/patch``: src (an output socket) -> dst (an input socket).
+
+    With an ``owner`` the patch is written into that chain; without one it is a plain cable.
+    ``move`` frees whatever holds either socket instead of answering 409 ``socket_in_use``.
+    """
+
+    src: PatchEnd
+    dst: PatchEnd
+    signal: Literal["audio", "video"] = "audio"
+    owner: PatchOwner | None = None
+    move: bool = False
+    connector: str | None = Field(default=None, max_length=64)
+    patch_label: str | None = Field(default=None, max_length=255)
+
+
+class PatchResult(BaseModel):
+    owner: PatchOwner | None = None
+    edge_id: UUID | None = None
+    # other channels / buses the move took the socket from
+    moved: list[str] = []

@@ -1303,6 +1303,7 @@
 
 <script setup>
 import { apiErrorText } from '@/utils/errors';
+import { usePatch } from '@/composables/usePatch';
 import { formatDateTime } from '@/utils/datetime';
 import { isRevisionConflict } from '@/utils/graph';
 import OutletInspector from '@/components/OutletInspector.vue';
@@ -1548,6 +1549,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape));
 
 const modeKey = `sw_ws_mode_${jobId}`;
 const errorText = (err) => apiErrorText(err);
+// the one patch dialog (#263): a connection drawn onto a taken socket asks to move it
+const patcher = usePatch();
 
 let checkTimer = null;
 function scheduleChecks() {
@@ -1806,8 +1809,11 @@ async function connectDevices({ srcId, dstId }) {
     dst_port: dstPortId,
     channels: 1,
   };
+  // A socket another chain or cable holds answers a structured 409 (socket_in_use, #263): the
+  // same "Move it here?" question as every other patch surface, then a retry with move.
+  const create = (force) => patcher.withMove((move) => graph.createEdge(jobId, payload, { force, move }));
   try {
-    await graph.createEdge(jobId, payload);
+    await create(false);
   } catch (err) {
     const detail = err.response?.data?.detail;
     if (detail?.code === 'invalid_connection') {
@@ -1818,15 +1824,12 @@ async function connectDevices({ srcId, dstId }) {
           {
             label: t('workspace.connectForce'),
             color: 'white',
-            handler: () =>
-              graph
-                .createEdge(jobId, payload, { force: true })
-                .catch((e) => $q.notify({ type: 'negative', message: errorText(e) })),
+            handler: () => create(true).catch((e) => $q.notify({ type: 'negative', message: errorText(e) })),
           },
         ],
       });
     } else {
-      $q.notify({ type: 'negative', message: typeof detail === 'string' ? detail : err.message });
+      $q.notify({ type: 'negative', message: errorText(err) });
     }
   }
 }
