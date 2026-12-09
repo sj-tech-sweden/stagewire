@@ -130,15 +130,30 @@ def patch_sheets(devices: list[Any], edges: list[Any]) -> list[dict]:
     names = {key: d.name for key, d in by_id.items()}
     sheets: dict[str, dict] = {}
 
-    def console_patch(points: list[dict]) -> str:
+    def console_point(points: list[dict]) -> dict | None:
         return next(
-            (
-                p.get("patch_label") or ""
-                for p in points
-                if (device := by_id.get(p["device_id"])) and device.kind == "mixer"
-            ),
-            "",
+            (p for p in points if (device := by_id.get(p["device_id"])) and device.kind == "mixer"),
+            None,
         )
+
+    def signal_path(point: dict, points: list[dict], direction: str) -> str:
+        """The "From → to" column, in signal order (#263, section 8).
+
+        An input runs from the hop's device to the console ("AR2412 → GLD In 5"); an output runs
+        from the console to the hop's device ("GLD Out 3 → AR2412"). On the console's own sheet
+        only the console end is printed.
+        """
+        mixer = console_point(points)
+        console = (
+            " ".join(v for v in (names.get(mixer["device_id"], ""), mixer.get("patch_label")) if v)
+            if mixer
+            else ""
+        )
+        if mixer is not None and mixer["device_id"] == point["device_id"]:
+            return console
+        here = names.get(point["device_id"], "")
+        ends = (here, console) if direction == "In" else (console, here)
+        return " → ".join(v for v in ends if v)
 
     def public_id(graph_id: str) -> str:
         """Sheets are selected by the legacy device id, so keep it when there is one."""
@@ -184,11 +199,7 @@ def patch_sheets(devices: list[Any], edges: list[Any]) -> list[dict]:
                         "wireless_group": channel.wireless_group or "",
                         "wireless_channel": channel.wireless_channel or "",
                         "phantom_power": channel.phantom_power,
-                        "patch_assignment": " / ".join(
-                            v
-                            for v in (names.get(point["device_id"], ""), console_patch(points))
-                            if v
-                        ),
+                        "patch_assignment": signal_path(point, points, "In"),
                         "patch_label": hop_label(point),
                         "connector": point.get("connector") or "",
                         "notes": " · ".join(
@@ -215,11 +226,7 @@ def patch_sheets(devices: list[Any], edges: list[Any]) -> list[dict]:
                         "wireless_channel": "",
                         "phantom_power": False,
                         "bus_connector": point.get("bus_connector") or "",
-                        "patch_assignment": " / ".join(
-                            v
-                            for v in (names.get(point["device_id"], ""), console_patch(points))
-                            if v
-                        ),
+                        "patch_assignment": signal_path(point, points, "Out"),
                         "patch_label": hop_label(point),
                         "connector": point.get("connector") or "",
                         "notes": " · ".join(

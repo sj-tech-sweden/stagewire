@@ -503,8 +503,8 @@ Update this after every section: tick the box, add a line to the handover notes,
      Out. Fix: "Rio · In 5" and "→ Rio · Out 3". The socket list's comment ("Rio · Out 5 → Kick")
      described an arrow it doesn't draw; fixed to match.
   7. **PDF patch sheet "Stagebox / console" column:** always stagebox first, also on Out rows where the
-     signal goes console → stagebox. Left as is: the column header names the order, and swapping per row
-     would contradict it.
+     signal goes console → stagebox. First left as is; the user asked for it to be fixed too
+     (2026-12-09), header included.
 
   Checked and already right: the inspector patch section (Out above, arrow, In below) and its
   connection list; the patch drawer and share view (`from fromPort → to toPort`); the channel flow
@@ -520,7 +520,11 @@ Update this after every section: tick the box, add a line to the handover notes,
   - **5:** `planRowText(row, prefix, { input, inWord, outWord })`: "In 12 → Ch 5", "Ch 5 → Out 12",
     "Mix 2 → Out 3–4". ConsolePanel passes `planWords(...)`.
   - **6:** `crewInputRows(entry, { inWord, outWord })`: "Rio · In 5", "→ Rio · Out 3".
-  - **Not changed:** finding 7 (the PDF column header names the order).
+  - **7:** the PDF patch sheet column is now "From → to" ("Från → till") and each row reads in signal
+    order: inputs "AR2412 → GLD In 5", outputs "GLD Out 3 → AR2412"; the console's own sheet prints
+    only its end (`graph_context.patch_sheets.signal_path`). Headers come from the code
+    (`registry._PATCH_SHEET_COLUMNS[_SV]`), so saved templates pick it up. Two PDF text checks now
+    ignore line wraps (the narrow column wraps mid-word). Tests: `test_graph_reports.py`.
   - **Tests:** unit specs for the video flow (parent out, branches end at the destination), the plan
     row and the crew row (268 passed). `console.spec.ts` now expects "In 17 → Ch 1". E2E: patching,
     console, console dialogs, workspace, share view, shure receivers, all video specs (154) and mic
