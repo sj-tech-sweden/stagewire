@@ -786,6 +786,9 @@ test('a DMX universe is built in the lights editor with a source, a chain and an
   const devices = page.getByTestId('chain-device');
   await devices.nth(0).click();
   await page.locator('.q-menu .q-item', { hasText: 'Wash A' }).click();
+  // the device field is clearable now, so its menu can still be closing when the next one opens:
+  // wait for it, or both menus list "Wash B"
+  await expect(page.locator('.q-menu')).toHaveCount(0);
   await devices.nth(1).click();
   await page.locator('.q-menu .q-item', { hasText: 'Wash B' }).click();
   await page.getByTestId('chain-save').click();
