@@ -950,6 +950,7 @@
               :audience-draft="audiencePoints"
               :audience-drawing="drawingAudience"
               :connect-mode="connectMode"
+              :surfaces="plotSurfaces"
               @reroute-point="addWaypoint"
               @audience-point="(p) => audiencePoints.push(p)"
               @draw-point="(p) => drawPoints.push(p)"
@@ -1048,6 +1049,7 @@
             v-else
             :job-id="jobId"
             :device="graph.selectedDevice"
+            :levels="inspectorLevels"
             @request-booking="requestBooking"
             @remove="removeDevice"
             @duplicate="duplicateDevice"
@@ -1079,6 +1081,7 @@
           v-else
           :job-id="jobId"
           :device="graph.selectedDevice"
+          :levels="inspectorLevels"
           @request-booking="requestBooking"
           @remove="removeDevice"
           @duplicate="duplicateDevice"
@@ -1367,7 +1370,9 @@ import {
   phaseStatus,
   suggestPorts,
   visibleOnLayers,
+  venueSpotOf,
 } from '@/utils/workspace';
+import { namedLevelsAt } from '@/utils/surfaces';
 import ConflictDialog from '@/components/ConflictDialog.vue';
 import DeviceInspector from '@/components/DeviceInspector.vue';
 import MultiDomainPatchDrawer from '@/components/MultiDomainPatchDrawer.vue';
@@ -1420,6 +1425,15 @@ const modeTabs = computed(() => [
 ]);
 const zoom = ref(0.3);
 const deviceScale = ref(1);
+// The job's roofs and floors (#269): the canvas's level picker, and the floors the selected item can
+// stand on at its spot for the inspector's level picker.
+const plotSurfaces = computed(() => plotFrame.job.value?.effective_surfaces || []);
+const inspectorLevels = computed(() => {
+  const d = graph.selectedDevice;
+  const f = plotFrame.frame.value;
+  if (!d || d.canvas_x_cm == null || !f) return [];
+  return namedLevelsAt(plotSurfaces.value, ...venueSpotOf(d, f, deviceScale.value));
+});
 // The hand tool pans a zoomed-in map by dragging; holding Space does the same until released.
 const handTool = ref(false);
 const spaceHeld = ref(false);
@@ -1601,6 +1615,7 @@ const PLOT_JOB_KEYS = [
   'venue_stage_deck_height_cm',
   'venue_stage_stairs',
   'venue_ceiling_height_cm',
+  'venue_surfaces',
   'target_spl_db',
   'listening_height_cm',
 ];
@@ -1735,9 +1750,14 @@ async function switchMode(mode) {
   }
 }
 
-async function move({ id, x, y }) {
+// `level` comes only when the drop took the item off its floor (WorkspaceCanvas.onDrop)
+async function move({ id, x, y, level }) {
   try {
-    await graph.updateDevice(jobId, id, { canvas_x_cm: x, canvas_y_cm: y });
+    await graph.updateDevice(jobId, id, {
+      canvas_x_cm: x,
+      canvas_y_cm: y,
+      ...(level === undefined ? {} : { canvas_level: level }),
+    });
   } catch (err) {
     if (!isRevisionConflict(err)) $q.notify({ type: 'negative', message: errorText(err) });
   }

@@ -90,3 +90,48 @@ These are pure functions, for the later phases:
 - `roof_height_at(surfaces, x, y)`: the lowest roof over the point, or `None` when none is known.
 - `placeable_at(surfaces, x, y, level)`: gear can stand on that level there. It can go under a
   balcony, but not under an installed deck.
+
+## Editing them (phase 2)
+
+The surfaces are edited in the venue dialog (Venues page). A job has no geometry editor of its own; it gets the venue's surfaces through the snapshot.
+
+- **Roofs and floors panel** (`web/src/components/VenueSurfacesPanel.vue`). While nothing is stored, the panel shows the derived surfaces as chips. **Edit roofs and floors** turns them into a stored list. The ids stay `ground`, `deck` and `roof`, so items already on the deck keep their level.
+  - Each row has a name, a height (the height at the middle for a sloped surface, which moves the whole plane), a material, an absorption value when the material is custom, and "Nothing under it" (`solid_below`) for floors.
+  - **Back to automatic** clears the list, and the venue is derived again.
+- **Presets** (`web/src/utils/surfaces.js`):
+  - single slope roof;
+  - gable roof (two pitches meeting at the middle);
+  - raked seating (cuts the ground floor where the rake starts, because floors may not cross);
+  - balcony along the back wall;
+  - installed stage deck.
+
+  Roof presets replace the roofs already there, since roofs may not overlap.
+- **Plan view** (`VenueGeometryCanvas`): every surface is outlined.
+  - **Zoom and pan.** The mouse wheel or a two-finger pinch zooms about the pointer. Dragging empty space pans; a tap still places a corner. The + / − / fit buttons are in the corner, and fit shows the whole venue again.
+  - **Editing an existing outline.** Tap a roof or floor's edge to select it. While the venue is still automatic, this first turns its derived surfaces into stored ones, with the same ids. Its corners drag, a double-click removes one, and the "+" in the middle of each edge drags out a new corner. The same "+" handles appear on a drawn footprint or stage.
+  - **Draw footprint / Draw stage** start from an empty outline, so your first click is the first corner. Click Draw again to finish; with fewer than 3 corners the previous shape comes back.
+  - The selected stored surface gets corner handles. Dragging a corner moves it, and its height follows the surface's plane. A double-click removes the corner.
+  - **Draw a floor / roof** adds corners one click at a time. The dialog won't save an outline with fewer than 3 corners.
+- **Corners by number:** the pin button on a surface row opens the corner dialog the footprint and stage use (venue cm, each edge's length shown). The surface keeps its plane, so the heights follow.
+- **Drawing aids** (footprint, stage and surfaces alike; `VenueGeometryCanvas`, `utils/surfaces.js`):
+  - **Snapping.** A corner drawn or dragged within about 12 px of another outline's corner lands exactly on it; near an edge it lands on the edge. It also lines up with the neighbouring corners' x or y, so walls come out straight. Anything else rounds to 10 cm.
+  - **Length and angle.** While drawing, a dashed preview shows the next wall with its length and angle. With a **wall length** set, the next corner lands exactly that far from the last one, turned towards the pointer (snapping to 15° steps when within 4°). With an **angle** too (0° right, 90° down, clockwise), **Add corner** places it from the numbers alone.
+  - While drawing, the resize and corner handles of the other shapes let clicks through, so a venue's outer corners can be clicked.
+- **Section view** (`SurfaceSectionCanvas`): a cut across the width or along the depth, set by the slider. Every surface is drawn as its profile, at the same scale both ways.
+  - The selected surface has three handles. An end handle tilts the plane along the cut (the other end stays put, and the slope across the cut is kept). The middle handle raises or lowers the whole surface.
+  - Heights are always recomputed from a plane, so an edit can't make a surface non-planar.
+
+The web module re-implements the API's derivation and height queries so the dialog updates live while the fields change. `e2e/unit/surfaces.spec.ts` checks the shared cases against the same numbers as `api/tests/test_surfaces.py`.
+
+## Levels on the plot
+
+Each item on the plot (a graph device) has `canvas_level`: the id of the floor it stands on.
+- `NULL` means auto: the lowest floor that can be stood on at the item's spot. That is the deck on stage and the ground elsewhere.
+- A stored level that isn't at the spot also reads as auto.
+- The spot is the centre of the item's box (`venueSpotOf` in `web/src/utils/workspace.js`).
+- The level is copied with the canvas position when a venue's base rig is cloned onto a job.
+
+How the plot uses it:
+- **Level picker:** shown in the canvas tools of the job workspace and the venue base rig when there is more than one level. It has **All levels** plus each floor (stairs aren't levels). Items on other levels are ghosted: they can be tapped, but not dragged. With a level picked, its floor is outlined, and the parts of it under a solid floor are shaded.
+- **Dropping an item:** if the drop takes an item off its explicit level, it goes back to auto. That covers a balcony speaker dragged past the balcony edge, and ground gear dragged under the deck (which auto puts on the deck). Gear can be placed under a balcony, but never under an installed deck.
+- **Inspector:** a **Level** picker lists the floors that can be stood on at the item's spot, plus Auto. It shows when there is more than one (for example under a balcony).

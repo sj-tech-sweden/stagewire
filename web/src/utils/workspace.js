@@ -447,6 +447,14 @@ export function centerOf(device, zoom, scale = 1) {
   ];
 }
 
+// Where a device stands, in venue cm: the centre of its box (turned with it) plus the stage offset.
+// This is the spot the level questions (utils/surfaces.js: which floor, is it under the deck) are
+// asked about, so an item half over the deck edge counts by its middle.
+export function venueSpotOf(device, frame, scale = 1) {
+  const [x, y] = centerOf(device, 1, scale);
+  return [x + (frame?.stageX || 0), y + (frame?.stageY || 0)];
+}
+
 // Role of the link a plot element makes to the node it is dropped on.
 export function linkRoleFor(target) {
   if (target.kind === 'channel') return 'channel';

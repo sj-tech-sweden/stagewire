@@ -42,6 +42,12 @@ class GraphDevice(Base):
     canvas_x_cm: Mapped[float | None] = mapped_column(Float, nullable=True)
     canvas_y_cm: Mapped[float | None] = mapped_column(Float, nullable=True)
     canvas_rotation: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    # The floor (level) the item stands on: a floor surface's id (audio/surfaces.py, e.g.
+    # "ground", "deck", "balcony"). NULL = auto, the lowest floor that can be stood on at the
+    # item's spot, so the deck on stage and the ground elsewhere; an id no longer at the spot (the
+    # surface was removed or the item moved off it) also reads as auto. Copied with the canvas
+    # position wherever a device is cloned (venues/base_rig.py).
+    canvas_level: Mapped[str | None] = mapped_column(String(64), nullable=True)
     case_parent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("graph_devices.id", ondelete="SET NULL"), nullable=True, index=True
     )
