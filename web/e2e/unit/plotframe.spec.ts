@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import {
   DEFAULT_STAGE,
   EDITOR_MAX_ZOOM,
+  FIT_MARGIN_PX,
   fitWidthZoom,
   fitZoom,
   frameFromJob,
@@ -43,7 +44,9 @@ test('a screen position becomes a stage-relative one and gear is placed in the m
 
 test('fit to width keeps a tall venue readable by scrolling instead of shrinking', () => {
   const tall = frameFromJob({ venue_width_cm: 3000, venue_height_cm: 20000 });
-  expect(fitWidthZoom(tall, 1016)).toBeCloseTo(0.333, 2);
+  // 32 px of air is kept around the venue on each side (#274): (1016 - 64) / 3000
+  expect(fitWidthZoom(tall, 1016)).toBeCloseTo(0.317, 3);
+  expect(fitWidthZoom(tall, 1016) * 3000 + 2 * FIT_MARGIN_PX).toBeLessThanOrEqual(1016);
   expect(fitZoom(tall, 1016, 520)).toBeLessThan(0.05 + 0.001);
 });
 
