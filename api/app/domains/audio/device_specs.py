@@ -278,10 +278,11 @@ def product_physical_specs(product: dict | None) -> dict:
     return {
         "weight_kg": _positive(product.get("weight_kg")),
         "power_watts": power,
-        # The top-down footprint for the stage plot is width x depth. Stockwire's ``height_cm`` is
-        # the vertical height, which a plan view has no use for, so it is not read here.
+        # The top-down footprint for the stage plot is width x depth; Stockwire's ``height_cm`` is
+        # the vertical height, the device's own height in 3D (``size_z_cm``, #269 phase 4).
         "width_cm": _positive(product.get("width_cm")),
         "depth_cm": _positive(product.get("depth_cm")),
+        "height_cm": _positive(product.get("height_cm")),
     }
 
 

@@ -146,7 +146,7 @@ test('scaling a legacy item keeps its own proportions', async ({ page, request }
     .poll(async () => (await elements(request, headers, jobId))[0]?.attributes?.width_cm)
     .toBe(320);
   const [item] = await elements(request, headers, jobId);
-  expect(item.attributes.height_cm).toBe(160);
+  expect(item.attributes.depth_cm).toBe(160);
   expect(item.attributes.scale).toBe(2);
   expect(item.attributes.preset_id ?? '').toBe('');
 });

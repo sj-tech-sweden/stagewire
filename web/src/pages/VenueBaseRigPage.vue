@@ -1389,7 +1389,7 @@ async function venueAddCatalog(item) {
       attributes: {
         element_type: item.type,
         width_cm: item.w,
-        height_cm: item.h,
+        depth_cm: item.h,
       },
     },
   ]);
@@ -1449,7 +1449,7 @@ async function venueAddPreset(p) {
         element_type: p.id,
         preset_id: p.id,
         width_cm: p.w,
-        height_cm: p.h,
+        depth_cm: p.h,
         color: presetColor(p),
         directional: p.directional,
         scale: 1,

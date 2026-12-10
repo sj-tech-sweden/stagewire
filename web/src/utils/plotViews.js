@@ -88,7 +88,8 @@ export function projectorShapes({ elements, deviceOf, box }) {
         throwMin: device.throw_ratio_min,
         throwMax: device.throw_ratio_max,
         screenWidthCm: screenEl.width_cm,
-        screenHeightCm: screenEl.height_cm,
+        // the picture height is the screen's own vertical size, when one is set
+        screenHeightCm: screenEl.size_z_cm,
         aspect: device.image_aspect_ratio || IMAGE_ASPECT,
       });
       status = fitStatus(Math.hypot(sx - px, sy - py) / 100, range);

@@ -435,6 +435,9 @@ class StagePlotElementBase(BaseModel):
     position_y: float = 0.0
     rotation: float = 0.0
     width_cm: float = 60.0
+    # the footprint's front-to-back size; height_cm is its old name, still accepted and reported
+    # (for a screen: its picture height when one is set; graph/placement.py)
+    depth_cm: float = 60.0
     height_cm: float = 60.0
     label: str = ""
     image_url: str = ""
@@ -536,7 +539,12 @@ class AudioDeviceBase(BaseModel):
     sound_list_id: UUID | None = None
     video_list_id: UUID | None = None
     width_cm: float | None = Field(None, gt=0)
+    # the box's front-to-back size on the plot; height_cm is its old name (same value)
+    depth_cm: float | None = Field(None, gt=0)
     height_cm: float | None = Field(None, gt=0)
+    # its own vertical size: the graph node's size_z_cm column (graph/placement.py), e.g. a
+    # Stockwire product's height
+    size_z_cm: float | None = Field(None, gt=0, le=100000)
     sensor_width_mm: float | None = Field(None, gt=0)
     focal_min_mm: float | None = Field(None, gt=0)
     focal_max_mm: float | None = Field(None, gt=0)
@@ -544,6 +552,12 @@ class AudioDeviceBase(BaseModel):
     throw_ratio_min: float | None = Field(None, gt=0)
     throw_ratio_max: float | None = Field(None, gt=0)
     image_aspect_ratio: float | None = Field(None, gt=0)
+    # a projector's lens shift range (% of the image, either way) and keystone range (degrees,
+    # either way); 0 = it has none (graph/devices_native.py SPEC_FIELDS)
+    lens_shift_v_max_pct: float | None = Field(None, ge=0, le=200)
+    lens_shift_h_max_pct: float | None = Field(None, ge=0, le=200)
+    keystone_v_max_deg: float | None = Field(None, ge=0, le=89)
+    keystone_h_max_deg: float | None = Field(None, ge=0, le=89)
     weight_kg: float | None = Field(None, gt=0)
     power_watts: float | None = Field(None, gt=0)
     fixture_type: str | None = None

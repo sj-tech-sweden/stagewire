@@ -120,5 +120,5 @@ test('converting keeps where the device already is on the plan, its turn and its
   expect(element.canvas_y_cm).toBe(150);
   expect(element.canvas_rotation).toBe(90);
   expect(element.attributes.width_cm).toBe(55);
-  expect(element.attributes.height_cm).toBe(66);
+  expect(element.attributes.depth_cm).toBe(66);
 });

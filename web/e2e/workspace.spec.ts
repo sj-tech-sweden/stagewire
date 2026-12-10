@@ -352,10 +352,12 @@ test('catalog items can be dragged onto the canvas and cases are picked from a l
     (d: { name: string }) => d.name === 'Dragged Spot',
   );
   expect(dropped).toMatchObject({ domain: 'lighting', stockwire_product_id: '7' });
-  // the map draws it at the product's real footprint: Stockwire's width x depth (its height is the
-  // vertical size, which a plan view ignores)
+  // the map draws it at the product's real footprint: Stockwire's width x depth, and its height is
+  // the device's own vertical size (#269 phase 4)
   expect(dropped.attributes.width_cm).toBe(120);
-  expect(dropped.attributes.height_cm).toBe(45.5);
+  expect(dropped.attributes.depth_cm).toBe(45.5);
+  expect(dropped.size_z_cm).toBe(80);
+  expect(dropped.attributes).not.toHaveProperty('height_cm');
   // the catalog wrote them with a decimal comma ("120,00", "45,5", "5,550"): read, not dropped
   expect(dropped.attributes.weight_kg).toBe(5.55);
   // drop point (400, 300) px at the canvas zoom, relative to the stage (32 px of air around the
@@ -2067,6 +2069,47 @@ test('a camera takes its sensor width from a standard size or from the diagonal 
   await expect.poll(async () => (await legacy())?.sensor_width_mm).toBeCloseTo(9.59, 2);
 });
 
+test('a camera or projector preset fills the device dialog optics', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const jobId = (await post(request, headers, '/jobs', { title: `E2E Optics preset ${Date.now()}` })).id as string;
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('mode-toggle').getByText(/^(devices|enheter)$/i).click();
+
+  await page.getByTestId('new-device').click();
+  await page.getByTestId('device-name').fill('PTZ 1');
+  await page.getByTestId('device-type').click();
+  await page.locator('.q-menu .q-item', { hasText: /^Camera$/ }).click();
+  await page.getByTestId('device-camera-preset').click();
+  await page.locator('.q-menu .q-item', { hasText: '20x zoom (1/2.8' }).click();
+  await expect(page.getByLabel(/sensor width/i)).toHaveValue('5.6');
+  await page.getByTestId('device-save').click();
+  const legacy = async () => (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/devices`, { headers })).json()) as any[];
+  await expect.poll(async () => (await legacy()).find((d) => d.name === 'PTZ 1')?.focal_max_mm).toBeGreaterThan(80);
+
+  await page.getByTestId('new-device').click();
+  await page.getByTestId('device-name').fill('Beamer');
+  await page.getByTestId('device-type').click();
+  await page.locator('.q-menu .q-item', { hasText: /^Projector$/ }).click();
+  await page.getByTestId('device-projector-preset').click();
+  await page.locator('.q-menu .q-item', { hasText: 'Standard zoom' }).click();
+  // the image shape reads as 16:9, and another can be typed the way it is said
+  const shape = page.getByRole('combobox', { name: /Image shape/ });
+  await expect(shape).toHaveValue('16:9');
+  await shape.fill('1.85');
+  await shape.press('Enter');
+  await expect(page.getByTestId('device-keystone_v_max_deg')).toHaveValue('30');
+  await page.getByTestId('device-save').click();
+  const graph = async () => (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/graph`, { headers })).json()).devices as any[];
+  await expect
+    .poll(async () => {
+      const a = (await graph()).find((d) => d.name === 'Beamer')?.attributes || {};
+      return [a.throw_ratio_min, a.throw_ratio_max, a.image_aspect_ratio, a.lens_shift_v_max_pct, a.lens_shift_h_max_pct, a.keystone_v_max_deg];
+    })
+    .toEqual([1.2, 1.9, 1.85, 15, 0, 30]);
+});
+
 test('bulk-added channels can be patched into a device straight away', async ({ page, request }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await login(page);
@@ -2148,6 +2191,7 @@ test('the device dialog edits the box the gear is drawn with on the stage plot',
     name: 'Wedge',
     device_type: 'monitor',
     width_cm: 60,
+    // the depth's old name, still accepted (stored as depth_cm)
     height_cm: 45,
   });
   const nodeOf = async () =>
@@ -2161,7 +2205,7 @@ test('the device dialog edits the box the gear is drawn with on the stage plot',
   await expect(page.getByTestId('device-plot-depth')).toHaveValue('45');
   await page.getByTestId('device-plot-depth').fill('55');
   await page.getByTestId('device-save').click();
-  await expect.poll(async () => (await nodeOf()).attributes.height_cm).toBe(55);
+  await expect.poll(async () => (await nodeOf()).attributes.depth_cm).toBe(55);
   expect((await nodeOf()).attributes.width_cm).toBe(60);
   // the inspector shows the same box
   await page.getByTestId('mode-toggle').getByText(/^(all gear|all utrustning)$/i).click();

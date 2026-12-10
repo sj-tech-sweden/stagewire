@@ -204,9 +204,10 @@ export function usePlotFrame(jobId) {
     await Promise.all([loadCoverage(), loadCameraSpecs(), loadPressure()]);
   }
 
-  // Camera specs (sensor, focal range) are looked up per plot element on the server.
-  async function loadCameraSpecs() {
-    if (!show.camera.value) return;
+  // Camera specs (sensor, focal range) are looked up per plot element on the server. Loaded for
+  // the plan's camera layer, or on request (`force`) for the 3D view's camera frustums.
+  async function loadCameraSpecs(force = false) {
+    if (!show.camera.value && force !== true) return;
     try {
       cameraSpecs.value = (await api.get(`/jobs/${jobId}/camera-specs`)).data || {};
     } catch (err) {
@@ -241,7 +242,7 @@ export function usePlotFrame(jobId) {
     }
   });
   watch([show.coverage, needCoverage], loadCoverage);
-  watch(show.camera, loadCameraSpecs);
+  watch(show.camera, () => loadCameraSpecs());
   watch([show.modes, pressureMode], loadPressure);
   watch(level, () => Promise.all([loadCoverage(), loadPressure()]));
   watch(reflections, loadCoverage);
@@ -270,6 +271,7 @@ export function usePlotFrame(jobId) {
     loadCoverage,
     loadPressure,
     loadCameraSpecs,
+    cameraSpecs,
     viewShapes,
   };
 }

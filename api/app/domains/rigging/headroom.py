@@ -60,7 +60,7 @@ async def headroom(
         if pid is None or node.canvas_x_cm is None or node.canvas_y_cm is None:
             continue
         x = node.canvas_x_cm + src.stage_x_cm + float(attrs.get("width_cm") or 0) / 2
-        y = node.canvas_y_cm + src.stage_y_cm + float(attrs.get("height_cm") or 0) / 2
+        y = node.canvas_y_cm + src.stage_y_cm + float(attrs.get("depth_cm") or 0) / 2
         roof = sf.roof_height_at(surfaces, x, y)
         if roof is None:
             continue

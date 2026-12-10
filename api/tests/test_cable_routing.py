@@ -17,7 +17,7 @@ def _element(**kwargs):
         "position_x": 0,
         "position_y": 0,
         "width_cm": 0,
-        "height_cm": 0,
+        "depth_cm": 0,
         "rotation": 0,
         "linked_channel_id": None,
         "linked_device_id": None,
@@ -29,7 +29,7 @@ def _element(**kwargs):
 
 
 def test_elements_rotate_about_their_top_left_corner():
-    turned = _element(position_x=0, position_y=0, width_cm=100, height_cm=50, rotation=90)
+    turned = _element(position_x=0, position_y=0, width_cm=100, depth_cm=50, rotation=90)
     x, y = element_centre(turned)
     assert round(x, 6) == -25
     assert round(y, 6) == 50

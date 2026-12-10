@@ -262,6 +262,14 @@
           data-testid="element-device"
           @update:model-value="(v) => linkElement({ linked_device_id: v || null })"
         />
+        <OpticsFields
+          v-if="hasPlotLinks && opticsKind"
+          :kind="opticsKind"
+          :linked-device="linkedDevice"
+          :camera-spec="cameraSpecs[legacyId(device)] || null"
+          :readonly="readonly"
+          @save-linked="saveLinked"
+        />
         <div
           v-if="isSpeaker"
           class="q-mt-sm"
@@ -444,14 +452,14 @@
           @update:model-value="(v) => save({ attributes: { width_cm: v } })"
         />
         <CalcInput
-          :model-value="device.attributes?.height_cm"
+          :model-value="device.attributes?.depth_cm"
           class="col-6"
           outlined
           clearable
           :label="t('workspace.plotHeight')"
           :placeholder="String(defaultBoxCm(device).h)"
           data-testid="inspector-height"
-          @update:model-value="(v) => save({ attributes: { height_cm: v } })"
+          @update:model-value="(v) => save({ attributes: { depth_cm: v } })"
         />
       </div>
       <!-- What only the page knows (a venue rig's outlet / group picker): placed here, with the
@@ -1204,6 +1212,7 @@ import { usePatch } from '@/composables/usePatch';
 import { connectionRows, isCancelled, obviousOwner, patchOwners } from '@/utils/patching';
 import RotationControl from '@/components/RotationControl.vue';
 import PlacementFields from '@/components/PlacementFields.vue';
+import OpticsFields from '@/components/OpticsFields.vue';
 import StackOrderControl from '@/components/StackOrderControl.vue';
 import CalcInput from '@/components/CalcInput.vue';
 import DeviceEditDialog from '@/components/DeviceEditDialog.vue';
@@ -1248,6 +1257,8 @@ const props = defineProps({
   // roof minus floor (cm) over the item at its level (#269), null when no roof is known there:
   // a speaker mounted higher than this is warned about
   headroomCm: { type: Number, default: null },
+  // the job's /camera-specs answer by element id, for a camera's optics hint (#269 phase 4)
+  cameraSpecs: { type: Object, default: () => ({}) },
 });
 const levelOptions = computed(() => [
   { value: null, label: t('workspace.levelAuto') },
@@ -1377,7 +1388,7 @@ function setPreset(id) {
       color: presetColor(p),
       directional: p.directional,
       width_cm: p.w,
-      height_cm: p.h,
+      depth_cm: p.h,
       scale: 1,
     },
   });
@@ -1392,8 +1403,8 @@ function setScale(value) {
   // Undo the current scale first so manual width/height edits are preserved too.
   const from = Number(attrs.scale) || 1;
   const baseW = (Number(attrs.width_cm) || p?.w || 60) / from;
-  const baseH = (Number(attrs.height_cm) || p?.h || 60) / from;
-  save({ attributes: { scale, width_cm: baseW * scale, height_cm: baseH * scale } });
+  const baseH = (Number(attrs.depth_cm) || p?.h || 60) / from;
+  save({ attributes: { scale, width_cm: baseW * scale, depth_cm: baseH * scale } });
 }
 
 const setStackOrder = (value) => save({ attributes: { stack_order: value } });
@@ -1408,6 +1419,24 @@ function sendToBack() {
 // Elements that can draw power (an active speaker, a screen, a rack ...) take their power inlet
 // from the device they are linked to; people, tables and risers do not.
 const isSpeaker = computed(() => isSpeakerType(props.device?.attributes?.element_type));
+// A camera or projector on the plot: its optics live on the device it is linked to.
+const opticsKind = computed(() => {
+  const type = props.device?.attributes?.element_type;
+  if (type === 'camera' || type === 'ptz_camera') return 'camera';
+  return type === 'projector' ? 'projector' : null;
+});
+const linkedDevice = computed(() => {
+  const id = elementLinks.value.linked_device_id;
+  return id ? graphDevices.value.find((d) => legacyId(d) === id) || null : null;
+});
+async function saveLinked(changes) {
+  if (props.readonly || !linkedDevice.value) return;
+  try {
+    await graph.updateDevice(scopeId.value, linkedDevice.value.id, changes);
+  } catch (err) {
+    if (!isRevisionConflict(err)) $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
 // A speaker device only needs one plot element. Converting it twice would draw two boxes and
 // double-count the emitter in the level map, so hide the action once it is linked.
 const alreadyConverted = computed(() => {

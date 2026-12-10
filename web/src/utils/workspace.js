@@ -119,15 +119,15 @@ export function deviceFromProduct(product, { parentId = null } = {}) {
   if (watts) attributes.power_w = watts;
   const kilos = positiveDecimal(product.weight_kg);
   if (kilos) attributes.weight_kg = kilos;
-  // The plot is a plan view, so the product's footprint is its width and depth (Stockwire's own
-  // height is the vertical size and means nothing here). A device's box uses width_cm and
-  // height_cm, so the depth becomes height_cm. Stockwire sends the numbers as strings, with a point
-  // ("45.50") or a decimal comma ("45,5"), and 0 / null for unknown, which must not become a
-  // zero-sized box (see utils/decimal.js).
+  // The product's footprint on the plan is its width and depth (width_cm / depth_cm attributes),
+  // and Stockwire's height is the device's own vertical size (the size_z_cm column, #269 phase 4).
+  // Stockwire sends the numbers as strings, with a point ("45.50") or a decimal comma ("45,5"),
+  // and 0 / null for unknown, which must not become a zero-sized box (see utils/decimal.js).
   const widthCm = positiveDecimal(product.width_cm ?? product.specs?.width_cm);
   const depthCm = positiveDecimal(product.depth_cm ?? product.specs?.depth_cm);
   if (widthCm) attributes.width_cm = widthCm;
-  if (depthCm) attributes.height_cm = depthCm;
+  if (depthCm) attributes.depth_cm = depthCm;
+  const heightCm = positiveDecimal(product.height_cm ?? product.specs?.height_cm);
   const domain = domainForCategory(product.category);
   const inlet = String(product.specs?.power_inlet || '').trim().toLowerCase();
   if (inlet) attributes.power_inlet = inlet;
@@ -160,6 +160,7 @@ export function deviceFromProduct(product, { parentId = null } = {}) {
     stockwire_product_name: product.name || null,
     stockwire_device_id: product.device_id != null ? String(product.device_id) : null,
     stockwire_booked: product.booked ?? null,
+    ...(heightCm ? { size_z_cm: heightCm } : {}),
   };
 }
 
@@ -272,7 +273,7 @@ export const VIRTUAL_KINDS = new Set([
 export const isVirtual = (device) => VIRTUAL_KINDS.has(device.kind);
 
 // Gear is drawn as a box in cm on the plot (a plot element has its own width and height); the
-// size can be set per device (attributes width_cm/height_cm) and scaled for the whole canvas.
+// size can be set per device (attributes width_cm/depth_cm) and scaled for the whole canvas.
 export const DEVICE_BOX_CM = { w: 60, h: 30 };
 const MIN_BOX_PX = { w: 28, h: 16 };
 
@@ -391,7 +392,7 @@ export function drawnIdOf(deviceId, edges) {
 
 // The size (cm) a device is drawn at when it has none of its own: a plot element is 60 x 60; other
 // gear takes the size of the "Add gear" preset it matches, else the plain DEVICE_BOX_CM. A size
-// stored on the device (width_cm / height_cm, from Stockwire's specs or set by hand) always wins:
+// stored on the device (width_cm / depth_cm, from Stockwire's specs or set by hand) always wins:
 // callers only use this where that attribute is empty.
 export function defaultBoxCm(device) {
   if (isPlotElement(device)) return { w: 60, h: 60 };
@@ -405,7 +406,7 @@ export function boxFor(device, zoom, scale = 1) {
   const factor = isPlotElement(device) ? 1 : scale;
   return {
     w: Math.max(MIN_BOX_PX.w, (attrs.width_cm || fallback.w) * factor * zoom),
-    h: Math.max(MIN_BOX_PX.h, (attrs.height_cm || fallback.h) * factor * zoom),
+    h: Math.max(MIN_BOX_PX.h, (attrs.depth_cm || fallback.h) * factor * zoom),
   };
 }
 
@@ -424,7 +425,7 @@ export function convertedElementPlacement(device, gear, centre) {
     position_y: placed ? device.canvas_y_cm : centre.y,
     rotation: placed ? device.canvas_rotation || 0 : (gear.rotation ?? 0),
     width_cm: Number(attrs.width_cm) > 0 ? Number(attrs.width_cm) : fallback.w,
-    height_cm: Number(attrs.height_cm) > 0 ? Number(attrs.height_cm) : fallback.h,
+    depth_cm: Number(attrs.depth_cm) > 0 ? Number(attrs.depth_cm) : fallback.h,
     ...(attrs.stack_order ? { stack_order: Number(attrs.stack_order) } : {}),
   };
 }
@@ -1616,9 +1617,9 @@ export const mixerGraphPorts = (groups, existingPorts) =>
   groups?.length ? portsFromGroups(groups, existingPorts, 'mixer') : [];
 
 export const NUMBER_FIELDS = [
-  // the box on the stage plot: width, and depth as the plot's vertical extent
+  // the box on the stage plot: width and front-to-back depth
   'width_cm',
-  'height_cm',
+  'depth_cm',
   'weight_kg',
   'power_w',
   'input_override',
@@ -1631,6 +1632,10 @@ export const NUMBER_FIELDS = [
   'throw_ratio_min',
   'throw_ratio_max',
   'image_aspect_ratio',
+  'lens_shift_v_max_pct',
+  'lens_shift_h_max_pct',
+  'keystone_v_max_deg',
+  'keystone_h_max_deg',
 ];
 // How a device takes mains: most gear has an IEC C13 inlet (a detachable cable is needed) or a
 // cable attached with a Schuko plug; microphones, passive speakers and the like take none. An empty
@@ -1716,6 +1721,8 @@ export function deviceForm(node) {
     stockwire_product_name: node?.stockwire_product_name ?? null,
   };
   for (const key of [...NUMBER_FIELDS, ...TEXT_FIELDS]) form[key] = attrs[key] ?? null;
+  // the own vertical size is a column (placement), not an attribute
+  form.size_z_cm = node?.size_z_cm ?? null;
   return form;
 }
 
@@ -1745,6 +1752,7 @@ export function devicePatch(node, form) {
     ports: shure
       ? shureReceiverPorts(shure.channel_count)
       : portsFromGroups(form.ports, node.ports, form.device_type),
+    size_z_cm: form.size_z_cm === '' || form.size_z_cm == null ? null : Number(form.size_z_cm),
     ...(form.stockwire_product_id !== (node.stockwire_product_id ?? null)
       ? { stockwire_product_id: form.stockwire_product_id, stockwire_product_name: form.stockwire_product_name }
       : {}),
@@ -1779,6 +1787,7 @@ export function deviceCreateBody(form) {
   // A channel/video list that minted this device (e.g. an auto-created mixer) travels with it so
   // the backend can link the gear back to the list and the frontend can find it again.
   if (form.sound_list_id) body.sound_list_id = form.sound_list_id;
+  if (Number(form.size_z_cm) > 0) body.size_z_cm = Number(form.size_z_cm);
   if (form.video_list_id) body.video_list_id = form.video_list_id;
   // The FreeShow binding travels in `attributes` (mirroring devicePatch). The legacy audio-devices
   // endpoint ignores unknown keys, but the same shape is what the graph create/batch routes accept,
@@ -1985,10 +1994,11 @@ export function fillFormFromSpecs(form, product, specs) {
   if (specs.power_inlet) form.power_inlet = specs.power_inlet;
   if (specs.weight_kg) form.weight_kg = specs.weight_kg;
   if (specs.power_watts) form.power_w = specs.power_watts;
-  // The plot is a plan view: a product's width and depth become the device's box, so it is drawn at
-  // its real size. Stockwire's depth is the plot's vertical extent (height_cm on a device).
+  // A product's width and depth become the device's box, so it is drawn at its real size, and its
+  // height is the device's own vertical size (size_z_cm, used in 3D).
   if (specs.width_cm) form.width_cm = specs.width_cm;
-  if (specs.depth_cm) form.height_cm = specs.depth_cm;
+  if (specs.depth_cm) form.depth_cm = specs.depth_cm;
+  if (specs.height_cm) form.size_z_cm = specs.height_cm;
   // Passive source gear (microphones, mic stands, DIs, instruments) takes no power by default.
   // An explicit product spec (e.g. a powered speaker) still wins over this default.
   if (

@@ -20,6 +20,8 @@
     <Viewer3DDialog
       v-if="viewer3dOpen"
       v-model="viewer3dOpen"
+      :views="viewer3dViews"
+      :save-device="saveFrom3d"
       :surfaces="plotSurfaces"
       :devices="graph.devices"
       :frame="plotFrame.frame.value"
@@ -1073,6 +1075,7 @@
             :device="graph.selectedDevice"
             :levels="inspectorLevels"
             :headroom-cm="inspectorHeadroom"
+            :camera-specs="plotFrame.cameraSpecs.value"
             @request-booking="requestBooking"
             @remove="removeDevice"
             @duplicate="duplicateDevice"
@@ -1106,6 +1109,7 @@
           :device="graph.selectedDevice"
           :levels="inspectorLevels"
           :headroom-cm="inspectorHeadroom"
+          :camera-specs="plotFrame.cameraSpecs.value"
           @request-booking="requestBooking"
           @remove="removeDevice"
           @duplicate="duplicateDevice"
@@ -1352,6 +1356,7 @@ import {
   addablePresetsByCategory,
 } from '@/utils/stagePlotPresets';
 import { elementsFromGraph, legacyId } from '@/utils/graphLegacy';
+import { opticalViews } from '@/utils/opticalViews';
 import { usePlotFrame } from '@/composables/usePlotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES, objectType } from '@/utils/plotObjects';
 import { useStagePlotStore } from '@/stores/stageplot';
@@ -1455,6 +1460,48 @@ const plotSurfaces = computed(() => plotFrame.job.value?.effective_surfaces || [
 // The read-only 3D view (#269, phase 4a): its own chunk, so three.js is only fetched when opened.
 const Viewer3DDialog = defineAsyncComponent(() => import('@/components/Viewer3DDialog.vue'));
 const viewer3dOpen = ref(false);
+// Cameras and projectors for the 3D view's frustums (utils/opticalViews.js). A camera's specs come
+// from the server (camera + lens + their Stockwire products), so they are loaded when the view
+// opens and again when anything they are made of changes: an optics attribute, a lens or device
+// link, or a co-editor's edit of the same (the graph store applies those events live).
+const viewer3dViews = computed(() =>
+  viewer3dOpen.value ? opticalViews(graph.devices, graph.edges, plotFrame.cameraSpecs.value) : [],
+);
+const OPTICS_KEYS = ['sensor_width_mm', 'focal_min_mm', 'focal_max_mm', 'max_distance_m', 'focal_mm'];
+// a selected camera element needs them too, for its optics hint in the inspector
+const needOptics = computed(() => {
+  if (viewer3dOpen.value) return true;
+  const selected = graph.devices.find((d) => d.id === graph.selectedDeviceId);
+  return ['camera', 'ptz_camera'].includes(selected?.attributes?.element_type);
+});
+const opticsKey = computed(() =>
+  needOptics.value
+    ? JSON.stringify([
+        graph.devices.map((d) => [d.id, d.stockwire_product_id, ...OPTICS_KEYS.map((k) => d.attributes?.[k] ?? null)]),
+        // a camera's device and lens are link edges, not attributes: linking one changes its specs
+        graph.edges.filter((e) => e.signal === 'link').map((e) => [e.src_device_id, e.attributes?.role, e.attributes?.legacy_target]),
+      ])
+    : '',
+);
+let opticsReload = null;
+// Opening the 3D view always reloads: the specs may have been loaded long before, for the plan.
+watch(viewer3dOpen, (open) => open && plotFrame.loadCameraSpecs(true));
+watch([needOptics, opticsKey], ([need], [wasNeeded]) => {
+  // (just opened the 3D view: the watch above has loaded already)
+  if (!need || (!wasNeeded && viewer3dOpen.value)) return;
+  clearTimeout(opticsReload);
+  opticsReload = setTimeout(() => plotFrame.loadCameraSpecs(true), 300);
+});
+onBeforeUnmount(() => clearTimeout(opticsReload));
+// The 3D view's aim panel saves like any placement edit: through the graph store, so it is
+// versioned and published to co-editors.
+async function saveFrom3d(id, changes) {
+  try {
+    await graph.updateDevice(jobId, id, changes);
+  } catch (err) {
+    if (!isRevisionConflict(err)) $q.notify({ type: 'negative', message: errorText(err) });
+  }
+}
 // bumped by an acoustics.ready event: the acoustics dialog loads its modes again
 const modesVersion = ref(0);
 const levelLabel = (id) => (id ? levelChoices(plotSurfaces.value).find((l) => l.id === id)?.name || id : '');
@@ -2296,7 +2343,7 @@ async function addGearElement(gear) {
       position_y: centre.y,
       rotation: gear.rotation ?? 0,
       width_cm: gear.w,
-      height_cm: gear.h,
+      depth_cm: gear.h,
       linked_device_id: device ? legacyId(device) : null,
       stack_order: nextStackOrder(),
       ...(gear.coverageAngle ? { coverage_angle_h: gear.coverageAngle, coverage_distance_m: gear.coverageDistance } : {}),
@@ -2352,7 +2399,7 @@ async function addObject(object) {
       position_x: centre.x,
       position_y: centre.y,
       width_cm: object.w,
-      height_cm: object.h,
+      depth_cm: object.h,
       stack_order: nextStackOrder(),
     });
     graph.selectedDeviceId = stagePlot.nodeOf(created.id)?.id || null;
@@ -2382,7 +2429,7 @@ async function addPreset(p) {
       position_y: centre.y,
       rotation: p.rotation,
       width_cm: p.w,
-      height_cm: p.h,
+      depth_cm: p.h,
       color: presetColor(p),
       directional: p.directional,
       scale: 1,

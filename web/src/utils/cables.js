@@ -423,7 +423,7 @@ function autoRoute(from, to, cableways, audience = [], trayFactor = CABLEWAY_TRA
 export function elementCentre(el) {
   const theta = ((el.rotation || 0) * Math.PI) / 180;
   const hw = (el.width_cm || 0) / 2;
-  const hh = (el.height_cm || 0) / 2;
+  const hh = (el.depth_cm || 0) / 2;
   return [
     el.position_x + hw * Math.cos(theta) - hh * Math.sin(theta),
     el.position_y + hw * Math.sin(theta) + hh * Math.cos(theta),

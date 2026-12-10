@@ -772,8 +772,8 @@ def test_validate_edge_accepts_bidirectional_both_port():
 
 @pytest.mark.asyncio
 async def test_a_device_made_with_a_plot_footprint_keeps_it_as_attributes(auth_headers):
-    """The stage plot draws gear with attributes width_cm / height_cm (height = depth on the plot);
-    a device created from a Stockwire product carries them from the start."""
+    """The stage plot draws gear with attributes width_cm / depth_cm (the footprint); a device
+    created from a Stockwire product carries them from the start, and its height as size_z_cm."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         h = auth_headers
         job_id = await _job(client, h)
@@ -785,7 +785,17 @@ async def test_a_device_made_with_a_plot_footprint_keeps_it_as_attributes(auth_h
         )
         assert made.status_code == 201, made.text
         node = made.json()
-        assert node["attributes"]["width_cm"] == 60 and node["attributes"]["height_cm"] == 45
+        # height_cm is the depth's old name: stored as depth_cm (graph/placement.py)
+        assert node["attributes"]["width_cm"] == 60 and node["attributes"]["depth_cm"] == 45
+        assert "height_cm" not in node["attributes"]
+        modern = await client.post(
+            f"{g}/audio-devices",
+            json={"name": "Wedge", "device_type": "monitor", "depth_cm": 50, "size_z_cm": 30},
+            headers=h,
+        )
+        assert modern.status_code == 201, modern.text
+        assert modern.json()["attributes"]["depth_cm"] == 50
+        assert modern.json()["size_z_cm"] == 30
         # a device without one has none stored, so the plot falls back to its default box
         plain = await client.post(
             f"{g}/audio-devices", json={"name": "DI", "device_type": "di"}, headers=h

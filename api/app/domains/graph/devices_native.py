@@ -52,10 +52,10 @@ NON_GEAR_KINDS = frozenset(
     }
 )
 SPEC_FIELDS = (
-    # the box the device is drawn with on the stage plot (cm); ``height_cm`` is the plot's vertical
-    # extent, i.e. the gear's depth. Unset means the default box.
+    # the box the device is drawn with on the stage plot (cm): width and front-to-back depth.
+    # Unset means the default box. (``height_cm``, the depth's old name, is mapped below.)
     "width_cm",
-    "height_cm",
+    "depth_cm",
     "sensor_width_mm",
     "focal_min_mm",
     "focal_max_mm",
@@ -63,6 +63,13 @@ SPEC_FIELDS = (
     "throw_ratio_min",
     "throw_ratio_max",
     "image_aspect_ratio",
+    # what a projector's lens can do (#269 phase 4): lens shift as a % of the image height / width
+    # either way, and the digital keystone it can correct, in degrees either way. The shift in use
+    # is set per plot item (its attributes lens_shift_v_pct / lens_shift_h_pct), not here.
+    "lens_shift_v_max_pct",
+    "lens_shift_h_max_pct",
+    "keystone_v_max_deg",
+    "keystone_h_max_deg",
 )
 # column name -> attribute of the node (graph key)
 COLUMN_ATTR = {
@@ -76,10 +83,14 @@ COLUMN_ATTR = {
     "default_gel": "default_gel",
     "power_inlet": "power_inlet",
     **{key: key for key in SPEC_FIELDS},
+    # the old name of the box depth: read and written as depth_cm (graph/placement.py)
+    "height_cm": "depth_cm",
 }
 # a null in an edit clears only these (elsewhere a null means "not sent", as the row's did)
 CLEARABLE = {
+    "size_z_cm",
     "width_cm",
+    "depth_cm",
     "height_cm",
     "weight_kg",
     "power_watts",
@@ -94,6 +105,10 @@ CLEARABLE = {
     "throw_ratio_min",
     "throw_ratio_max",
     "image_aspect_ratio",
+    "lens_shift_v_max_pct",
+    "lens_shift_h_max_pct",
+    "keystone_v_max_deg",
+    "keystone_h_max_deg",
     "sound_list_id",
     "video_list_id",
     "stockwire_product_id",
@@ -257,6 +272,7 @@ def device_row(node: GraphDevice, points: dict, power: dict) -> SimpleNamespace:
         power_connector=a.get("power_connector") or "",
         rigging_point_id=points.get(a.get("rigging_point_id")),
         created_at=node.created_at,
+        size_z_cm=node.size_z_cm,
         **{column: a.get(attr) for column, attr in COLUMN_ATTR.items() if column != "power_inlet"},
     )
 
@@ -360,6 +376,9 @@ async def _graph_ids(
 
 async def apply(db: AsyncSession, node: GraphDevice, data: dict) -> None:
     """Write column-named data (what the old create and update took) onto the node."""
+    if "depth_cm" in data:
+        # both names sent: the new one is meant (they map to the same attribute)
+        data = {k: v for k, v in data.items() if k != "height_cm"}
     attributes = dict(node.attributes or {})
     graph_ids = await _graph_ids(db, node.job_id, data, node.venue_id)
     groups = None
@@ -375,7 +394,7 @@ async def apply(db: AsyncSession, node: GraphDevice, data: dict) -> None:
         elif key == "device_type":
             attributes["device_type"] = value
             node.kind = value
-        elif key in ("stockwire_product_id", "stockwire_product_name"):
+        elif key in ("stockwire_product_id", "stockwire_product_name", "size_z_cm"):
             setattr(node, key, value)
         elif key == "ports":
             groups = [dict(g) for g in (value or [])]

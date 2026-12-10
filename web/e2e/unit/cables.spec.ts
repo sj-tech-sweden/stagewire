@@ -33,7 +33,7 @@ const elements = [
     position_x: 100,
     position_y: 100,
     width_cm: 42,
-    height_cm: 72,
+    depth_cm: 72,
     linked_output_point_id: 'p3',
   },
   {
@@ -43,7 +43,7 @@ const elements = [
     position_x: 400,
     position_y: 100,
     width_cm: 46,
-    height_cm: 36,
+    depth_cm: 36,
     linked_output_point_id: 'p1',
   },
   {
@@ -53,7 +53,7 @@ const elements = [
     position_x: 500,
     position_y: 300,
     width_cm: 60,
-    height_cm: 60,
+    depth_cm: 60,
   },
   {
     id: 'rack',
@@ -62,7 +62,7 @@ const elements = [
     position_x: 0,
     position_y: 200,
     width_cm: 40,
-    height_cm: 40,
+    depth_cm: 40,
     linked_device_id: 'amp',
   },
   {
@@ -72,7 +72,7 @@ const elements = [
     position_x: 0,
     position_y: 400,
     width_cm: 80,
-    height_cm: 40,
+    depth_cm: 40,
     linked_device_id: 'mixer',
   },
 ];
@@ -152,8 +152,8 @@ test('two cableways that meet give one connected route', () => {
     ],
     routes: {},
   };
-  const amp = { id: 'rack', element_type: 'custom', position_x: 0, position_y: 0, width_cm: 0, height_cm: 0, rotation: 0, linked_device_id: 'amp' };
-  const spk = { id: 'spk', element_type: 'speaker_main', linked_output_point_id: 'p3', position_x: 100, position_y: 300, width_cm: 0, height_cm: 0, rotation: 0 };
+  const amp = { id: 'rack', element_type: 'custom', position_x: 0, position_y: 0, width_cm: 0, depth_cm: 0, rotation: 0, linked_device_id: 'amp' };
+  const spk = { id: 'spk', element_type: 'speaker_main', linked_output_point_id: 'p3', position_x: 100, position_y: 300, width_cm: 0, depth_cm: 0, rotation: 0 };
   const routed = buildCableRows({ lists, devices, elements: [amp, spk], plan }).find((r) => r.key === 'spk:spk');
   expect(routed?.placed).toBe(true);
   expect(routed?.mode).toBe('auto');
@@ -185,7 +185,7 @@ test('a camera cable runs from the camera to its switcher, then down the chain',
     position_x: 0,
     position_y: 0,
     width_cm: 40,
-    height_cm: 30,
+    depth_cm: 30,
     rotation: 0,
     linked_video_input_id: 'cam1',
   };
@@ -201,8 +201,8 @@ test('a camera cable runs from the camera to its switcher, then down the chain',
 
 function routeBetween(from: [number, number], to: [number, number], cableways: unknown[]) {
   const elements = [
-    { id: 'rack', element_type: 'custom', position_x: from[0], position_y: from[1], width_cm: 0, height_cm: 0, rotation: 0, linked_device_id: 'amp' },
-    { id: 'spk', element_type: 'speaker_main', linked_output_point_id: 'p3', position_x: to[0], position_y: to[1], width_cm: 0, height_cm: 0, rotation: 0 },
+    { id: 'rack', element_type: 'custom', position_x: from[0], position_y: from[1], width_cm: 0, depth_cm: 0, rotation: 0, linked_device_id: 'amp' },
+    { id: 'spk', element_type: 'speaker_main', linked_output_point_id: 'p3', position_x: to[0], position_y: to[1], width_cm: 0, depth_cm: 0, rotation: 0 },
   ];
   const plan = { cableways, routes: {}, settings: {} };
   return buildCableRows({ lists, devices, elements, plan }).find((r) => r.key === 'spk:spk');
@@ -232,8 +232,8 @@ test('a cableway is used when it saves real distance', () => {
 
 function routeWithAudience(from: [number, number], to: [number, number], audience: number[][]) {
   const elements = [
-    { id: 'rack', element_type: 'custom', position_x: from[0], position_y: from[1], width_cm: 0, height_cm: 0, rotation: 0, linked_device_id: 'amp' },
-    { id: 'spk', element_type: 'speaker_main', linked_output_point_id: 'p3', position_x: to[0], position_y: to[1], width_cm: 0, height_cm: 0, rotation: 0 },
+    { id: 'rack', element_type: 'custom', position_x: from[0], position_y: from[1], width_cm: 0, depth_cm: 0, rotation: 0, linked_device_id: 'amp' },
+    { id: 'spk', element_type: 'speaker_main', linked_output_point_id: 'p3', position_x: to[0], position_y: to[1], width_cm: 0, depth_cm: 0, rotation: 0 },
   ];
   return buildCableRows({ lists, devices, elements, plan: null, audience, stageOffset: [0, 0] }).find(
     (r) => r.key === 'spk:spk',
@@ -285,8 +285,8 @@ test('cables are counted per type and length class', () => {
 test('the cableway preference decides when a tray is used', () => {
   const tray = [{ id: 'tray', points: [[0, 0], [1000, 0]] }];
   const elements = [
-    { id: 'rack', element_type: 'custom', position_x: 0, position_y: 300, width_cm: 0, height_cm: 0, rotation: 0, linked_device_id: 'amp' },
-    { id: 'spk', element_type: 'speaker_main', linked_output_point_id: 'p3', position_x: 1000, position_y: 300, width_cm: 0, height_cm: 0, rotation: 0 },
+    { id: 'rack', element_type: 'custom', position_x: 0, position_y: 300, width_cm: 0, depth_cm: 0, rotation: 0, linked_device_id: 'amp' },
+    { id: 'spk', element_type: 'speaker_main', linked_output_point_id: 'p3', position_x: 1000, position_y: 300, width_cm: 0, depth_cm: 0, rotation: 0 },
   ];
   const plan = (factor: number) => ({ cableways: tray, routes: {}, settings: { cableway_factor: factor } });
   const strong = buildCableRows({ lists, devices, elements, plan: plan(0.2) }).find((r) => r.key === 'spk:spk');

@@ -171,7 +171,9 @@ async def _stage_plot_context(db: AsyncSession, context: JobOrVenue | UUID) -> d
             "x_cm": round(element.position_x, 1),
             "y_cm": round(element.position_y, 1),
             "width_cm": round(element.width_cm, 1),
-            "height_cm": round(element.height_cm, 1),
+            "depth_cm": round(element.depth_cm, 1),
+            # the old column key, so a saved layout that picked it still fills in
+            "height_cm": round(element.depth_cm, 1),
         }
         for element in plot_elements
     ]
@@ -430,7 +432,7 @@ _STAGE_COLUMNS = (
     ReportField(key="x_cm", label="X (cm)"),
     ReportField(key="y_cm", label="Y (cm)"),
     ReportField(key="width_cm", label="Width (cm)"),
-    ReportField(key="height_cm", label="Height (cm)"),
+    ReportField(key="depth_cm", label="Depth (cm)"),
 )
 
 _CHANNEL_COLUMNS_SV = (
@@ -451,7 +453,7 @@ _STAGE_COLUMNS_SV = (
     ReportField(key="x_cm", label="X (cm)"),
     ReportField(key="y_cm", label="Y (cm)"),
     ReportField(key="width_cm", label="Bredd (cm)"),
-    ReportField(key="height_cm", label="Höjd (cm)"),
+    ReportField(key="depth_cm", label="Djup (cm)"),
 )
 
 _PATCH_SHEET_COLUMNS = (

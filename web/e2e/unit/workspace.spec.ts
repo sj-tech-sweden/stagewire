@@ -231,7 +231,7 @@ test('plot elements are drawn at their real size and rotate about their top-left
     canvas_x_cm: 100,
     canvas_y_cm: 50,
     canvas_rotation: 90,
-    attributes: { width_cm: 200, height_cm: 100 },
+    attributes: { width_cm: 200, depth_cm: 100 },
   };
   expect(boxFor(element, 0.5)).toEqual({ w: 100, h: 50 });
   // gear is 60 x 30 cm unless sized (or unless it matches an "Add gear" preset, which has its own
@@ -239,7 +239,7 @@ test('plot elements are drawn at their real size and rotate about their top-left
   expect(boxFor({ kind: 'other' }, 1)).toEqual({ w: 60, h: 30 });
   expect(boxFor({ kind: 'mixer' }, 1)).toEqual({ w: 90, h: 45 });
   expect(boxFor({ kind: 'other' }, 0.1)).toEqual({ w: 28, h: 16 });
-  expect(boxFor({ kind: 'mixer', attributes: { width_cm: 100, height_cm: 40 } }, 1, 0.5)).toEqual({ w: 50, h: 20 });
+  expect(boxFor({ kind: 'mixer', attributes: { width_cm: 100, depth_cm: 40 } }, 1, 0.5)).toEqual({ w: 50, h: 20 });
   const [x, y] = centerOf(element, 1);
   expect(Math.round(x)).toBe(50);
   expect(Math.round(y)).toBe(150);
@@ -2159,28 +2159,40 @@ test('the console signature changes with everything the panel shows, and only wi
   expect(changed(list, channels, outputs, [...devices, { id: 'p', name: 'Plot', legacy_ref: null, ports: [] }])).toBe(false);
 });
 
-test('a Stockwire product gives the device its plot box: width, and depth as the plot height', () => {
-  const form: Record<string, unknown> = { name: '', ports: [], width_cm: null, height_cm: null, device_type: 'monitor' };
-  fillFormFromSpecs(form, { id: 9, name: 'Wedge' }, { width_cm: 60, depth_cm: 45 });
-  expect(form).toMatchObject({ width_cm: 60, height_cm: 45 });
+test('a Stockwire product gives the device its plot box (width, depth) and its own height', () => {
+  const form: Record<string, unknown> = { name: '', ports: [], width_cm: null, depth_cm: null, device_type: 'monitor' };
+  fillFormFromSpecs(form, { id: 9, name: 'Wedge' }, { width_cm: 60, depth_cm: 45, height_cm: 38 });
+  expect(form).toMatchObject({ width_cm: 60, depth_cm: 45, size_z_cm: 38 });
   // the box is what the canvas draws, scaled by zoom
-  expect(boxFor({ attributes: { width_cm: form.width_cm, height_cm: form.height_cm } } as never, 2)).toEqual({ w: 120, h: 90 });
+  expect(boxFor({ attributes: { width_cm: form.width_cm, depth_cm: form.depth_cm } } as never, 2)).toEqual({ w: 120, h: 90 });
   // a product without dimensions leaves whatever the form had (here: the default box)
-  const keep: Record<string, unknown> = { name: '', ports: [], width_cm: 80, height_cm: null, device_type: 'monitor' };
+  const keep: Record<string, unknown> = { name: '', ports: [], width_cm: 80, depth_cm: null, device_type: 'monitor' };
   fillFormFromSpecs(keep, { id: 9, name: 'Wedge' }, {});
-  expect(keep).toMatchObject({ width_cm: 80, height_cm: null });
+  expect(keep).toMatchObject({ width_cm: 80, depth_cm: null });
 });
 
 test('the plot box travels in the create body and the edit patch', () => {
   const form = deviceForm(null);
-  Object.assign(form, { name: 'Wedge', device_type: 'monitor', width_cm: 60, height_cm: 45 });
+  Object.assign(form, { name: 'Wedge', device_type: 'monitor', width_cm: 60, depth_cm: 45 });
   const body = deviceCreateBody(form) as Record<string, unknown>;
-  expect(body).toMatchObject({ width_cm: 60, height_cm: 45 });
+  expect(body).toMatchObject({ width_cm: 60, depth_cm: 45 });
   const node = { id: 'n1', ports: [], attributes: {} } as never;
-  expect(devicePatch(node, form).attributes).toMatchObject({ width_cm: 60, height_cm: 45 });
+  expect(devicePatch(node, form).attributes).toMatchObject({ width_cm: 60, depth_cm: 45 });
   // cleared fields go back to the default box
-  Object.assign(form, { width_cm: '', height_cm: null });
-  expect(devicePatch(node, form).attributes).toMatchObject({ width_cm: null, height_cm: null });
+  Object.assign(form, { width_cm: '', depth_cm: null });
+  expect(devicePatch(node, form).attributes).toMatchObject({ width_cm: null, depth_cm: null });
+  // the own height is a column, not an attribute: top level in both bodies
+  Object.assign(form, { size_z_cm: 38 });
+  expect(deviceCreateBody(form)).toMatchObject({ size_z_cm: 38 });
+  expect(devicePatch(node, form)).toMatchObject({ size_z_cm: 38 });
+  expect(devicePatch(node, form).attributes).not.toHaveProperty('size_z_cm');
+});
+
+test('a Stockwire product dragged onto the plan carries its height as the own height', () => {
+  const made = deviceFromProduct({ id: 5, name: 'Sub', category: 'Speaker', width_cm: '60', depth_cm: '70', height_cm: '55,5' });
+  expect(made.attributes).toMatchObject({ width_cm: 60, depth_cm: 70 });
+  expect(made).toMatchObject({ size_z_cm: 55.5 });
+  expect(deviceFromProduct({ id: 6, name: 'DI', category: 'DI' })).not.toHaveProperty('size_z_cm');
 });
 
 
@@ -2317,14 +2329,14 @@ test('converting a placed device into a speaker element keeps its position, turn
     canvas_x_cm: 120,
     canvas_y_cm: 80,
     canvas_rotation: 90,
-    attributes: { width_cm: 55, height_cm: 66, stack_order: 3 },
+    attributes: { width_cm: 55, depth_cm: 66, stack_order: 3 },
   };
   expect(convertedElementPlacement(placed, gear, centre)).toEqual({
     position_x: 120,
     position_y: 80,
     rotation: 90,
     width_cm: 55,
-    height_cm: 66,
+    depth_cm: 66,
     stack_order: 3,
   });
 
@@ -2335,7 +2347,7 @@ test('converting a placed device into a speaker element keeps its position, turn
     position_y: 0,
     rotation: 0,
     width_cm: 60,
-    height_cm: 30,
+    depth_cm: 30,
   });
 
   // only a device that is not on the plan yet gets the stage centre and the type's own defaults
@@ -2345,7 +2357,7 @@ test('converting a placed device into a speaker element keeps its position, turn
     position_y: 300,
     rotation: 180,
     width_cm: 42,
-    height_cm: 72,
+    depth_cm: 72,
   });
 });
 

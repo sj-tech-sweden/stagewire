@@ -13,7 +13,7 @@ from app.main import app
 BASE = "/api/v1"
 
 PRODUCTS = {
-    # width x depth become the plan footprint; Stockwire's height is vertical and ignored
+    # width x depth become the plan footprint; Stockwire's height is the own vertical size
     "1": {
         "width_cm": "120,5",
         "depth_cm": "45.5",
@@ -49,9 +49,13 @@ async def _add(client, headers, base, name, product_id=None, attributes=None):
     return res.json()["id"]
 
 
-async def _attributes(client, headers, base, device_id):
+async def _device(client, headers, base, device_id):
     graph = (await client.get(base, headers=headers)).json()
-    return next(d for d in graph["devices"] if d["id"] == device_id)["attributes"]
+    return next(d for d in graph["devices"] if d["id"] == device_id)
+
+
+async def _attributes(client, headers, base, device_id):
+    return (await _device(client, headers, base, device_id))["attributes"]
 
 
 async def _run(client, headers, base, publish_target, monkeypatch):
@@ -89,26 +93,39 @@ async def test_job_backfill_fills_only_empty_fields(auth_headers, monkeypatch):
             base,
             "Full",
             "2",
+            # an older client's height_cm: stored as the depth (graph/placement.py)
             {"width_cm": 1, "height_cm": 2, "weight_kg": 3, "power_w": 4},
+        )
+        # a height typed by hand is kept
+        tall = await _add(client, auth_headers, base, "Tall", "1")
+        node = await _device(client, auth_headers, base, tall)
+        await client.patch(
+            f"{base}/devices/{tall}",
+            json={"size_z_cm": 33, "expected_revision": node["revision"]},
+            headers=auth_headers,
         )
         plain = await _add(client, auth_headers, base, "No product")
         res, seen, fake = await _run(client, auth_headers, base, JOB_PUBLISH, monkeypatch)
         assert res.status_code == 200, res.text
-        assert res.json() == {"checked": 3, "updated": 2, "failed_products": 0}
+        assert res.json() == {"checked": 4, "updated": 3, "failed_products": 0}
         # each product is fetched once even though two devices use it
         assert sorted(fake.fetched) == ["1", "2"]
 
         got = await _attributes(client, auth_headers, base, empty)
-        assert (got["width_cm"], got["height_cm"]) == (120.5, 45.5)
+        assert (got["width_cm"], got["depth_cm"]) == (120.5, 45.5)
+        # Stockwire's height fills the empty own height (#269 phase 4)
+        assert (await _device(client, auth_headers, base, empty))["size_z_cm"] == 200
+        assert (await _device(client, auth_headers, base, tall))["size_z_cm"] == 33
         assert (got["weight_kg"], got["power_w"]) == (5.55, 300)
         got = await _attributes(client, auth_headers, base, typed)
         assert (got["width_cm"], got["weight_kg"]) == (99, 7)
-        assert (got["height_cm"], got["power_w"]) == (45.5, 300)
+        assert (got["depth_cm"], got["power_w"]) == (45.5, 300)
         got = await _attributes(client, auth_headers, base, full)
-        assert (got["width_cm"], got["height_cm"], got["weight_kg"], got["power_w"]) == (1, 2, 3, 4)
+        assert (got["width_cm"], got["depth_cm"], got["weight_kg"], got["power_w"]) == (1, 2, 3, 4)
+        assert "height_cm" not in got
         assert "width_cm" not in await _attributes(client, auth_headers, base, plain)
 
-        assert sorted(p["id"] for _, p in seen) == sorted([empty, typed])
+        assert sorted(p["id"] for _, p in seen) == sorted([empty, typed, tall])
         assert {t for t, _ in seen} == {"graph.device.upsert"}
 
         # a second run has nothing left to fill

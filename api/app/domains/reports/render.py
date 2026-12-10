@@ -457,7 +457,8 @@ def _stage_plot_drawing(
                 device.throw_ratio_min,
                 device.throw_ratio_max,
                 float(screen.width_cm or 0),
-                float(screen.height_cm or 0),
+                # the picture height (size_z_cm, set by hand); unset = limited by the width
+                float(screen.size_z_cm or 0),
                 aspect,
             )
             screen_centre = element_centre(screen)
@@ -514,11 +515,12 @@ def _stage_plot_drawing(
 
     for element in context.get("elements", []):
         width_cm = max(float(element.width_cm or 0), 0)
-        height_cm = max(float(element.height_cm or 0), 0)
+        height_cm = max(float(element.depth_cm or 0), 0)  # the footprint's front-to-back size
         x_cm = offset_x + float(element.position_x or 0)
         y_cm = offset_y + float(element.position_y or 0)
         angle = radians(float(element.rotation or 0))
-        # A screen is drawn as a thin strip through its centre line: its height is vertical.
+        # A screen is drawn as a thin strip through its centre line (its picture height is its
+        # vertical size_z_cm, not drawn on a plan).
         strip_top = (height_cm - SCREEN_THICKNESS_CM) / 2 if element.element_type == "screen" else 0
         strip_height = (
             min(SCREEN_THICKNESS_CM, height_cm) if element.element_type == "screen" else height_cm
