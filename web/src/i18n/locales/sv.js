@@ -2430,8 +2430,8 @@ export default {
       missing: "Lämna ett värde tomt (0) för att använda produktens värde eller ett typiskt standardvärde.",
     },
     disclaimer:
-      "En planeringsuppskattning: nivå på öronhöjd utifrån varje högtalares känslighet, effekt, spridning och placering (om du vill med de första reflexerna i tak och golv), samt rummets stående vågor, exakta för en enkel låda och numeriskt beräknade för alla andra former. Den ersätter inte en mätning eller en simulering i särskild programvara.",
-    reflections: "Reflexer i tak och golv",
+      "En planeringsuppskattning: nivå på öronhöjd utifrån varje högtalares känslighet, effekt, spridning och placering (om du vill med de första reflexerna i tak, golv och väggar), samt rummets stående vågor, exakta för en enkel låda och numeriskt beräknade för alla andra former. Den ersätter inte en mätning eller en simulering i särskild programvara.",
+    reflections: "Reflexer i tak, golv och väggar",
     onLevel: "Lyssnar på {name}",
     onLowest: "Lyssnar på det lägsta golvet överallt",
     computing: "Beräknar rummets moder för den här formen. Det kan ta upp till en minut; de visas här när de är klara.",
@@ -2516,6 +2516,14 @@ export default {
       addCorner: "Lägg till hörn",
       hint: "Hörn fäster mot väggar och hörn i närheten och linjeras med hörnet före. Med en längd angiven hamnar nästa hörn exakt så långt bort, vridet mot där du pekar; ange en vinkel (0° höger, 90° nedåt, medurs) och tryck Lägg till hörn för att placera det med siffrorna.",
     },
+    walls: {
+      title: "Väggar",
+      hasWalls: "Har väggar",
+      hint: "Väggarna står på planytans kontur, från golvet upp till taket. Materialet styr hur mycket de reflekterar i nivåkartan.",
+      openAir: "Utomhus: inga väggar, så inget reflekteras från sidorna.",
+      number: "Sida {n} av konturen",
+      side: { top: "Övre vägg", right: "Höger vägg", bottom: "Nedre vägg", left: "Vänster vägg" },
+    },
     surfaces: {
       title: "Tak och golv",
       keepFloor: "Behåll minst ett golv: allt står på något.",
@@ -2549,6 +2557,8 @@ export default {
       remove: "Ta bort",
       stairsNote: "Scenens {n} trappa/trappor ritas som sluttningar från golvet upp till scengolvet.",
       materials: {
+        brick: "Tegel",
+        curtain: "Tjock ridå",
         concrete: "Betong",
         stone_tile: "Sten eller klinker",
         wood_floor: "Trägolv",

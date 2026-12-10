@@ -27,6 +27,7 @@ SNAPSHOT_SHAPE_MAP = {
     # under the same name).
     "stage_deck_height_cm": "venue_stage_deck_height_cm",
     "ceiling_height_cm": "venue_ceiling_height_cm",
+    "has_walls": "venue_has_walls",
 }
 
 # Custom-polygon outlines (footprint in venue cm, stage in stage-relative cm) copied
@@ -36,6 +37,7 @@ SNAPSHOT_POLYGON_MAP = {
     "stage_polygon": "venue_stage_polygon",
     "stage_stairs": "venue_stage_stairs",
     "surfaces": "venue_surfaces",
+    "wall_sides": "venue_wall_sides",
 }
 
 

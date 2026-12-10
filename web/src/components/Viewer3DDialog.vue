@@ -249,6 +249,8 @@ const props = defineProps({
   frame: { type: Object, default: null },
   deviceScale: { type: Number, default: 1 },
   views: { type: Array, default: () => [] },
+  // the venue's stored "has walls" (false = open air): where the walls toggle starts
+  hasWalls: { type: Boolean, default: true },
   // (deviceId, changes) => Promise: saves an aim edit; null = read only
   saveDevice: { type: Function, default: null },
 });
@@ -260,7 +262,7 @@ const webgl = ref('');
 const showRoofs = ref(true);
 // Walls are a guess from the outline (an open-air site has none), so hiding them also takes them
 // out of the hit test: a projector then throws past where a wall would be.
-const showWalls = ref(true);
+const showWalls = ref(props.hasWalls);
 const through = ref(null); // the id of the view being looked through, or null = orbit
 const aiming = ref(null); // the id of the view in the aim panel
 const hiddenLines = ref(new Set());

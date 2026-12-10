@@ -6,9 +6,11 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validat
 
 from app.domains.audio.polygon import check_polygon
 from app.domains.audio.surfaces import (
+    MAX_CORNERS,
     MAX_SURFACES,
     EffectiveSurface,
     Surface,
+    WallSide,
     check_surfaces,
     effective_surfaces,
     job_source,
@@ -64,6 +66,9 @@ class ProductionJobBase(BaseModel):
     # Roofs and floors (audio/surfaces.py). Empty = derived from the flat fields; see
     # ``effective_surfaces`` on the read model for what the venue is actually made of.
     venue_surfaces: list[Surface] = Field(default_factory=list, max_length=MAX_SURFACES)
+    # Snapshot of the venue's walls (audio/surfaces.py: false = open air; a material per side)
+    venue_has_walls: bool = True
+    venue_wall_sides: list[WallSide] = Field(default_factory=list, max_length=MAX_CORNERS)
     cable_plan: dict = Field(default_factory=dict)
     netbox_enabled: bool = False
 
@@ -108,6 +113,8 @@ class ProductionJobUpdate(BaseModel):
     # Roofs and floors (audio/surfaces.py). Empty = derived from the flat fields; see
     # ``effective_surfaces`` on the read model for what the venue is actually made of.
     venue_surfaces: list[Surface] | None = Field(None, max_length=MAX_SURFACES)
+    venue_has_walls: bool | None = None
+    venue_wall_sides: list[WallSide] | None = Field(None, max_length=MAX_CORNERS)
     netbox_enabled: bool | None = None
 
     @field_validator("venue_surfaces")

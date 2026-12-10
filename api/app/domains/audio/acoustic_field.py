@@ -23,8 +23,18 @@ of 1 reflects nothing) and its aim is mirrored too, so the cabinet's directivity
 direction it actually sends the sound into the surface. A reflected path counts only where it is
 real: the listener and the speaker are on the same side of the surface, and the line from the image
 to the listener crosses the plane inside the surface's outline. Reflections add incoherently, like
-the speakers themselves. Not modelled: walls (none are drawn yet), higher orders, and anything
-blocking a path (a balcony between a speaker and a listener under it).
+the speakers themselves.
+
+Walls (``walls``, from ``surfaces.effective_walls``) reflect the same way, each side of the outline
+mirroring the speaker in its vertical plane with that side's absorption. A wall stands on the
+outline from the lowest floor up to the roof over it (the way the 3D view draws it), so its path
+counts only where the reflection point lies on that edge and between those heights: a gable wall
+reflects higher in the middle than at the eaves. With no roof over a spot the wall is as tall as
+the highest roof (``WALL_FALLBACK_CM`` with no roof at all, as the 3D view does).
+
+Not modelled: higher orders (wall to wall, floor to wall), and anything blocking a path (a balcony
+between a speaker and a listener under it, a corner of an L-shaped room between a speaker and a
+wall it cannot see).
 """
 
 from __future__ import annotations
@@ -37,7 +47,12 @@ import numpy as np
 
 from app.domains.audio import acoustics
 from app.domains.audio.acoustics import Emitter
-from app.domains.audio.surfaces import Surface, plane_of
+from app.domains.audio.surfaces import Surface, Wall, plane_of
+
+# how tall a wall is where no roof is known anywhere (web utils/scene3d.js WALL_FALLBACK_CM)
+WALL_FALLBACK_CM = 300.0
+# a wall's floor and roof are read this far inside it, off the outline the surfaces share
+WALL_INSIDE_CM = 5.0
 
 
 def inside(polygon: list[list[float]], x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -103,6 +118,45 @@ def floor_field(
         if s.id == level:
             return row
     return np.full(shape, np.nan)
+
+
+def _surface_heights(
+    surfaces: list[Surface], kind: str, x: np.ndarray, y: np.ndarray
+) -> np.ndarray | None:
+    """Each ``kind`` surface's height at each point (NaN where it is not over it), stacked; None
+    when there is none of that kind."""
+    rows = []
+    for s in surfaces:
+        if s.kind != kind:
+            continue
+        a, b, c = _plane(s)
+        rows.append(np.where(inside(s.polygon, x, y), a * x + b * y + c, np.nan))
+    return np.stack(rows) if rows else None
+
+
+def wall_span(
+    surfaces: list[Surface], x: np.ndarray, y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Bottom and top (cm) of a wall at points just inside it: the lowest floor there (0 with none)
+    and the lowest roof there (the highest roof anywhere where none is over it, else
+    ``WALL_FALLBACK_CM``). The same rule as the web's ``wallQuads``."""
+    shape = np.broadcast(x, y).shape
+    floors = _surface_heights(surfaces, "floor", x, y)
+    roofs = _surface_heights(surfaces, "roof", x, y)
+    bottom = (
+        np.zeros(shape) if floors is None else np.nan_to_num(_quiet(np.nanmin, floors), nan=0.0)
+    )
+    highest = (
+        max(h for s in surfaces if s.kind == "roof" for h in s.heights_cm)
+        if roofs is not None
+        else WALL_FALLBACK_CM
+    )
+    top = (
+        np.full(shape, highest)
+        if roofs is None
+        else np.nan_to_num(_quiet(np.nanmin, roofs), nan=highest)
+    )
+    return bottom, top
 
 
 def _levels(emitter: Emitter, x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
@@ -189,6 +243,59 @@ def reflected_levels(
     return np.where(valid, _levels(image, x, y, z), -np.inf)
 
 
+def wall_image(emitter: Emitter, wall: Wall) -> Emitter | None:
+    """The speaker mirrored in the wall's vertical plane, its level lowered by the absorption; None
+    when the wall reflects nothing, or the speaker is on the wall or outside it."""
+    if wall.absorption >= 1:
+        return None
+    inward = wall.nx * (emitter.x - wall.x1) + wall.ny * (emitter.y - wall.y1)
+    if inward <= 1e-6:
+        return None
+    # a vertical plane keeps heights and tilt; the facing is mirrored and the roll turns over
+    along = emitter.front_x * wall.nx + emitter.front_y * wall.ny
+    return replace(
+        emitter,
+        x=emitter.x - 2 * inward * wall.nx,
+        y=emitter.y - 2 * inward * wall.ny,
+        front_x=emitter.front_x - 2 * along * wall.nx,
+        front_y=emitter.front_y - 2 * along * wall.ny,
+        roll_rad=-emitter.roll_rad,
+        level_1m_db=emitter.level_1m_db + 10 * math.log10(1 - wall.absorption),
+    )
+
+
+def wall_reflected_levels(
+    emitter: Emitter,
+    wall: Wall,
+    surfaces: list[Surface],
+    x: np.ndarray,
+    y: np.ndarray,
+    z: np.ndarray,
+) -> np.ndarray:
+    """The level the reflection off ``wall`` adds at each point; -inf where there is none: the
+    listener is outside the wall, or the reflection point is off the edge or above / below the
+    wall there."""
+    shape = np.broadcast(x, y, z).shape
+    image = wall_image(emitter, wall)
+    if image is None:
+        return np.full(shape, -np.inf)
+    side_listener = wall.nx * (x - wall.x1) + wall.ny * (y - wall.y1)
+    side_image = wall.nx * (image.x - wall.x1) + wall.ny * (image.y - wall.y1)
+    with np.errstate(all="ignore"):
+        t = side_image / (side_image - side_listener)
+        hit_x = image.x + t * (x - image.x)
+        hit_y = image.y + t * (y - image.y)
+        hit_z = image.z + t * (z - image.z)
+    ex, ey = wall.x2 - wall.x1, wall.y2 - wall.y1
+    along = ((hit_x - wall.x1) * ex + (hit_y - wall.y1) * ey) / (ex * ex + ey * ey)
+    bottom, top = wall_span(
+        surfaces, hit_x + wall.nx * WALL_INSIDE_CM, hit_y + wall.ny * WALL_INSIDE_CM
+    )
+    valid = (side_listener > 0) & (along >= 0) & (along <= 1)
+    valid &= (hit_z >= bottom) & (hit_z <= top)
+    return np.where(valid, _levels(image, x, y, z), -np.inf)
+
+
 def _power_sum(levels: list[np.ndarray], shape: tuple[int, ...]) -> np.ndarray:
     total = np.zeros(shape)
     for level in levels:
@@ -208,10 +315,12 @@ def level_grid(
     audience_polygon: list[list[float]] | None = None,
     level: str | None = None,
     reflections: bool = False,
+    walls: list[Wall] | tuple[Wall, ...] = (),
 ) -> dict:
-    """``acoustics.level_grid`` over the venue's floors: the same response, plus ``level`` and
-    ``reflections``. Cells with no listening point on the level are ``None`` and are not part of
-    the statistics; the rest is as ``acoustics.level_grid`` documents."""
+    """``acoustics.level_grid`` over the venue's floors: the same response, plus ``level``,
+    ``reflections`` and ``walls`` (how many walls reflected: 0 without reflections or walls).
+    Cells with no listening point on the level are ``None`` and are not part of the statistics;
+    the rest is as ``acoustics.level_grid`` documents."""
     cols = math.ceil(venue_width_cm / cell_cm) if venue_width_cm > 0 else 0
     rows = math.ceil(venue_height_cm / cell_cm) if venue_height_cm > 0 else 0
     xs = (np.arange(cols) + 0.5) * cell_cm
@@ -225,6 +334,7 @@ def level_grid(
         parts.append(_levels(emitter, x, y, z))
         if reflections:
             parts.extend(reflected_levels(emitter, s, x, y, z) for s in surfaces)
+            parts.extend(wall_reflected_levels(emitter, w, surfaces, x, y, z) for w in walls)
     total = _power_sum(parts, x.shape) if emitters else np.full(x.shape, np.nan)
     total = np.where(on_level, total, np.nan)
 
@@ -246,6 +356,7 @@ def level_grid(
         "levels": levels,
         "level": level,
         "reflections": reflections,
+        "walls": len(walls) if reflections else 0,
         "speaker_count": len(emitters),
         "assumed_count": sum(1 for e in emitters if e.assumed),
         "audience_only": polygon is not None,

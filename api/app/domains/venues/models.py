@@ -1,7 +1,18 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    Uuid,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -43,6 +54,13 @@ class Venue(Base):
     # Roofs and floors as planar polygons with a height per corner (audio/surfaces.py, #269).
     # Empty = not drawn yet: they are derived from the footprint, ceiling and deck fields above.
     surfaces: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    # The walls stand on the footprint's outline (audio/surfaces.py wall_outline). has_walls false =
+    # open air (they reflect nothing); wall_sides = one {material, absorption} per outline edge, in
+    # outline order (missing = the default material). Used by the level map's reflections.
+    has_walls: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true(), nullable=False
+    )
+    wall_sides: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     # Inputs of the speaker level map (audio/acoustics.py): the level every seat should reach and
     # the height of the listener's ears. Stored here (not per browser) so the PDF report and
     # co-editors use the same ones; a job copies its venue's when the venue is assigned.
