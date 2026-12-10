@@ -1372,6 +1372,8 @@ export default {
     venueHint: "Search existing venues, or type a name and create a new one",
   },
   channels: {
+    // which output of a shared source (a stereo DI: L / R) the channel is wired from
+    sourceOutput: "Output",
     editJob: "Edit job",
     patchSheets: "Patch sheets",
     patchSheetsSelect: "Patch point",

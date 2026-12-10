@@ -520,6 +520,62 @@ export const channelsOf = (devices, listId) =>
     .filter((d) => d.kind === 'channel' && d.attributes?.list_id === listId)
     .sort((a, b) => (a.attributes.channel_number || 0) - (b.attributes.channel_number || 0));
 
+// The outputs of a channel's source device a channel can be wired from: audio outs with an XLR
+// connector, in port order. Mirrors api graph/audio_native.source_outputs (the server draws the
+// source cable from the one sourcePorts gives).
+export const sourceOutputs = (device) =>
+  (device?.ports || []).filter(
+    (p) =>
+      p.direction === 'out' &&
+      String(p.connector || '').toLowerCase().includes('xlr') &&
+      (p.signal == null || p.signal === 'audio'),
+  );
+
+// How many channels of one list a device can feed: one per output (a stereo DI feeds two), and at
+// least one, so a source without XLR outputs can still be linked to a single channel.
+export const sourceCapacity = (device) => Math.max(1, sourceOutputs(device).length);
+
+// Which output of its source each channel of ONE list leaves from (channel id -> port id). Mirrors
+// api graph/audio_native.assign_source_ports: a channel's own `source_port` wins when the device has
+// that output, the rest take the next output nobody in the group has, in channel-number order (so a
+// stereo pair gets out 1 / out 2), and when they run out the first output again (a split). Channels
+// fed by a wireless receiver slot are left out, as their cable starts at the receiver.
+export function sourcePorts(channels, devices) {
+  const byId = new Map(devices.map((d) => [d.id, d]));
+  const groups = new Map();
+  for (const ch of channels) {
+    const a = ch.attributes || {};
+    if (byId.get(a.receiver_id)?.kind === 'wireless_receiver' && a.receiver_channel) continue;
+    if (!a.source_device_id || !byId.has(a.source_device_id) || a.source_device_id === ch.id) continue;
+    if (!groups.has(a.source_device_id)) groups.set(a.source_device_id, []);
+    groups.get(a.source_device_id).push(ch);
+  }
+  const assigned = {};
+  for (const [sourceId, members] of groups) {
+    const outs = sourceOutputs(byId.get(sourceId)).map((p) => p.id);
+    if (!outs.length) continue;
+    members.sort(
+      (x, y) =>
+        (Number(x.attributes.channel_number) || 0) - (Number(y.attributes.channel_number) || 0) ||
+        String(x.id).localeCompare(String(y.id)),
+    );
+    const taken = new Set();
+    for (const ch of members) {
+      if (outs.includes(ch.attributes.source_port)) {
+        assigned[ch.id] = ch.attributes.source_port;
+        taken.add(ch.attributes.source_port);
+      }
+    }
+    for (const ch of members) {
+      if (assigned[ch.id]) continue;
+      const free = outs.find((o) => !taken.has(o)) ?? outs[0];
+      assigned[ch.id] = free;
+      taken.add(free);
+    }
+  }
+  return assigned;
+}
+
 export const outputsOf = (devices, listId) =>
   devices
     .filter((d) => d.kind === 'output' && d.attributes?.list_id === listId)

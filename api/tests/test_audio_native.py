@@ -172,6 +172,69 @@ async def test_channel_source_and_patch_points_form_one_upstream_path(auth_heade
 
 
 @pytest.mark.asyncio
+async def test_two_channels_share_a_stereo_linebox_one_output_each(auth_headers):
+    """A stereo DI is one device for two channels: L and R leave from its own outputs, in channel
+    order unless a channel picks its output, and another list on the same device (a split) still
+    starts from the first output."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        h = auth_headers
+        job_id, api, post, lst, ch, box, desk = await _setup(client, h)
+        ch2 = await post(
+            f"channel-lists/{lst['id']}/channels", {"channel_number": 2, "source_label": "Kb R"}
+        )
+        mon = await post("channel-lists", {"name": "MON"})
+        mon1 = await post(
+            f"channel-lists/{mon['id']}/channels", {"channel_number": 1, "source_label": "Kb"}
+        )
+        xlr = {"direction": "out", "signal": "audio", "connector": "xlr3"}
+        linebox = (
+            await client.post(
+                f"{api}/graph/devices",
+                json={
+                    "domain": "audio",
+                    "kind": "di",
+                    "name": "Stereo DI",
+                    "ports": [{"id": "out-l", **xlr}, {"id": "out-r", **xlr}],
+                },
+                headers=h,
+            )
+        ).json()
+
+        async def link(channel_id, **attrs):
+            node = next(
+                d for d in (await _graph(client, h, api))["devices"] if d["id"] == channel_id
+            )
+            res = await client.patch(
+                f"{api}/graph/devices/{channel_id}",
+                json={
+                    "attributes": {"source_device_id": linebox["id"], **attrs},
+                    "expected_revision": node["revision"],
+                },
+                headers=h,
+            )
+            assert res.status_code == 200, res.text
+
+        async def outputs():
+            edges = (await _graph(client, h, api))["edges"]
+            return {
+                e["attributes"]["channel_id"]: e["src_port"]
+                for e in edges
+                if e["attributes"].get("channel_source") and e["src_device_id"] == linebox["id"]
+            }
+
+        for channel_id in (ch["id"], ch2["id"], mon1["id"]):
+            await link(channel_id)
+        assert await outputs() == {ch["id"]: "out-l", ch2["id"]: "out-r", mon1["id"]: "out-l"}
+
+        # channel 1 picks R: channel 2 takes the output left over
+        await link(ch["id"], source_port="out-r")
+        assert await outputs() == {ch["id"]: "out-r", ch2["id"]: "out-l", mon1["id"]: "out-l"}
+        # an output the device does not have is ignored
+        await link(ch["id"], source_port="gone")
+        assert (await outputs())[ch["id"]] == "out-l"
+
+
+@pytest.mark.asyncio
 async def test_a_channel_is_a_two_way_node_and_a_non_forced_edge_can_end_on_it(auth_headers):
     """A channel is the true endpoint of the signal chain: it exposes both an `in` port (where a
     source such as a mic or a digital stagebox terminates) and the existing `out` port (toward the

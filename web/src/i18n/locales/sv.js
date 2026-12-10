@@ -1371,6 +1371,8 @@ export default {
     create: "Skapa",
   },
   channels: {
+    // which output of a shared source (a stereo DI: L / R) the channel is wired from
+    sourceOutput: "Utgång",
     editJob: "Redigera jobb",
     patchSheets: "Patchblad",
     patchSheetsSelect: "Patchpunkt",

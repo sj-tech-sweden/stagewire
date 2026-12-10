@@ -359,6 +359,19 @@
                         :label="t('workspace.editSource')"
                         @click="editDevice(sourceDevice(ch))"
                       />
+                      <q-select
+                        v-if="sourcePortOptions(ch).length > 1"
+                        :model-value="sourcePortMap[ch.id]"
+                        :options="sourcePortOptions(ch)"
+                        emit-value
+                        map-options
+                        dense
+                        options-dense
+                        outlined
+                        :label="t('channels.sourceOutput')"
+                        data-testid="source-output"
+                        @update:model-value="(p) => setSourcePort(ch, p)"
+                      />
                       <StockwireProductPicker
                         :model-value="standOf(ch)"
                         gear-type="stand"
@@ -555,6 +568,19 @@
                   :label="t('workspace.editSource')"
                   data-testid="open-source-device"
                   @click="editDevice(sourceDevice(slot.row))"
+                />
+                <q-select
+                  v-if="sourcePortOptions(slot.row).length > 1"
+                  :model-value="sourcePortMap[slot.row.id]"
+                  :options="sourcePortOptions(slot.row)"
+                  emit-value
+                  map-options
+                  dense
+                  options-dense
+                  borderless
+                  :label="t('channels.sourceOutput')"
+                  data-testid="source-output"
+                  @update:model-value="(p) => setSourcePort(slot.row, p)"
                 />
               </q-td>
             </template>
@@ -939,6 +965,9 @@ import {
   fillFormFromSpecs,
   mixerGraphPorts,
   mixerImportPlan,
+  sourceCapacity,
+  sourceOutputs,
+  sourcePorts,
 } from "@/utils/workspace";
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -1482,8 +1511,13 @@ const setStand = (node, product) =>
 const gearItems = computed(() =>
   graph.devices
     .filter((d) => !isVirtual(d) && !isPlotElement(d))
-    // only devices not already used as a source in this list, so the picker offers the unassigned ones
-    .filter((d) => !channels.value.some((c) => c.attributes.source_device_id === d.id))
+    // only devices with an output no channel of this list has yet: a mic once, a stereo DI or
+    // linebox twice (L and R), so the picker offers what is still free
+    .filter(
+      (d) =>
+        channels.value.filter((c) => c.attributes.source_device_id === d.id).length <
+        sourceCapacity(d),
+    )
     .map((d) => ({
       id: d.id,
       name: d.name,
@@ -1500,6 +1534,18 @@ const gearItems = computed(() =>
 // channel's own product is cleared then; an unlinked own product stays on the channel as before.
 const sourceDevice = (node) =>
   graph.devices.find((d) => d.id === node.attributes.source_device_id) || null;
+// The output each channel leaves its source from (the server draws the cable from the same one),
+// and the picker to change it, shown only for a source with more than one output.
+const sourcePortMap = computed(() => sourcePorts(channels.value, graph.devices));
+const sourcePortOptions = (node) =>
+  sourceOutputs(sourceDevice(node)).map((p) => ({ value: p.id, label: p.label || p.id }));
+async function setSourcePort(node, port) {
+  try {
+    await graph.updateDevice(contextId.value, node.id, { attributes: { source_port: port } });
+  } catch (err) {
+    if (!isRevisionConflict(err)) failed(err);
+  }
+}
 const sourceOf = (node) => {
   const linked = sourceDevice(node);
   const name =
@@ -1518,7 +1564,7 @@ async function setSource(node, pick) {
   try {
     if (!pick) {
       await graph.updateDevice(contextId.value, node.id, {
-        attributes: { device: "", source_device_id: null },
+        attributes: { device: "", source_device_id: null, source_port: null },
         stockwire_product_id: null,
         stockwire_product_name: null,
       });
@@ -1542,6 +1588,8 @@ async function setSource(node, pick) {
         attributes: {
           device: device?.name || pick.name,
           source_device_id: device?.id || null,
+          // the output picked for the previous source means nothing on this one
+          source_port: null,
         },
         stockwire_product_id: !device && pick.id ? String(pick.id) : null,
         stockwire_product_name: !device && pick.id ? pick.name : null,

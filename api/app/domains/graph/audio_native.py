@@ -1111,6 +1111,7 @@ async def sync_edges(builder) -> None:
     reconcile_soft_patch(channels, by_id)
     reconcile_out_endpoints(_of_kind(nodes, OUTPUT), channels, by_id)
     reconcile_stereo_links(channels, _of_kind(nodes, LIST))
+    source_ports = assign_source_ports(channels, by_id)
     # Channel nodes are not in the sync's device set, so a change made here (a mirrored +48V, a
     # derived socket, a link) would never reach open workspaces: report those nodes as changed.
     for node in channels:
@@ -1233,15 +1234,11 @@ async def sync_edges(builder) -> None:
                     builder.result.removed_edges.append(edge.id)
                     builder.result.removed += 1
 
+            # the output this channel has of a shared source (assign_source_ports), else the first
+            outs = source_outputs(source)
             out_port = next(
-                (
-                    port
-                    for port in (source.ports or [])
-                    if port.get("direction") == "out"
-                    and "xlr" in (port.get("connector") or "").lower()
-                    and port.get("signal") in (None, "audio")
-                ),
-                None,
+                (p for p in outs if p["id"] == source_ports.get(node.id)),
+                outs[0] if outs else None,
             )
             if receiver_out:
                 out_port = next(
@@ -1351,6 +1348,72 @@ async def sync_edges(builder) -> None:
                     **_point_attrs(point, bus, bus_connector=True),
                 },
             )
+
+
+def source_outputs(device: GraphDevice) -> list[dict]:
+    """The outputs of a channel's source device a channel can be wired from, in port order: audio
+    outs with an XLR connector (the rule the source edge always used to pick its one port). The web
+    mirrors it in ``sourceOutputs`` (web/src/utils/workspace.js) for the picker and its limit."""
+    return [
+        port
+        for port in (device.ports or [])
+        if port.get("direction") == "out"
+        and "xlr" in (port.get("connector") or "").lower()
+        and port.get("signal") in (None, "audio")
+    ]
+
+
+def assign_source_ports(
+    channels: list[GraphDevice], by_id: dict[uuid.UUID, GraphDevice]
+) -> dict[uuid.UUID, str]:
+    """Which output of its source device each channel is wired from.
+
+    Several channels of one list may share a source (a stereo DI or linebox: L and R are two
+    channels of the same device), and each must then leave from its own output. A channel's
+    ``source_port`` attribute (set with the output picker in the channel list) wins when it names
+    one of the device's outputs; the others take the next output no channel of the group has, in
+    channel-number order, so a stereo pair (L = lower number) gets out 1 / out 2 by itself. When the
+    outputs run out the rest fall back to the first output, as before (a split).
+
+    The groups are per list on purpose: the FOH and monitor lists fed from the same mic through a
+    split both use its one output. Channels fed by a wireless receiver slot are left out (their
+    cable starts at the receiver's own ``out{slot}``). The web mirrors this in ``sourcePorts``.
+    """
+    groups: dict[tuple[str, uuid.UUID], list[GraphDevice]] = {}
+    for node in channels:
+        attrs = node.attributes or {}
+        receiver = by_id.get(_uuid(attrs.get("receiver_id")))
+        if (
+            receiver is not None
+            and receiver.kind == "wireless_receiver"
+            and attrs.get("receiver_channel")
+        ):
+            continue
+        source_id = _uuid(attrs.get("source_device_id"))
+        if source_id is None or source_id not in by_id or source_id == node.id:
+            continue
+        groups.setdefault((str(attrs.get("list_id")), source_id), []).append(node)
+    assigned: dict[uuid.UUID, str] = {}
+    for (_, source_id), members in groups.items():
+        outs = [p["id"] for p in source_outputs(by_id[source_id])]
+        if not outs:
+            continue
+        members.sort(
+            key=lambda n: (int((n.attributes or {}).get("channel_number") or 0), str(n.id))
+        )
+        taken: set[str] = set()
+        for node in members:
+            chosen = (node.attributes or {}).get("source_port")
+            if chosen in outs:
+                assigned[node.id] = chosen
+                taken.add(chosen)
+        for node in members:
+            if node.id in assigned:
+                continue
+            free = next((port for port in outs if port not in taken), outs[0])
+            assigned[node.id] = free
+            taken.add(free)
+    return assigned
 
 
 def reconcile_stereo_links(channels: list[GraphDevice], lists: list[GraphDevice]) -> None:

@@ -2368,6 +2368,68 @@ test('replacing or clearing a source removes the device it created, but not one 
   void second;
 });
 
+test('a stereo linebox feeds two channels, one output each, and drops out of the picker when both are used', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const jobId = (await post(request, headers, '/jobs', { title: `E2E Stereo DI ${Date.now()}` })).id as string;
+  const g = `/jobs/${jobId}/graph`;
+  const list = await post(request, headers, `${g}/lists`, { name: 'FOH' });
+  for (const label of ['Kb L', 'Kb R', 'Vox']) await post(request, headers, `${g}/lists/${list.id}/channels`, { source_label: label });
+  const xlr = { direction: 'out', signal: 'audio', connector: 'xlr3' };
+  const name = `Linebox ${Date.now()}`;
+  const linebox = await post(request, headers, `${g}/devices`, {
+    domain: 'audio',
+    kind: 'di',
+    name,
+    ports: [{ id: 'out-l', label: 'L', ...xlr }, { id: 'out-r', label: 'R', ...xlr }],
+  });
+  const outputs = async () => {
+    const graph = (await (await request.get(`${API_BASE}/api/v1${g}`, { headers })).json()) as any;
+    const channel = (id: string) => (graph.devices as any[]).find((d) => d.id === id)?.attributes.channel_number;
+    return Object.fromEntries(
+      (graph.edges as any[])
+        .filter((e) => e.attributes.channel_source && e.src_device_id === linebox.id)
+        .map((e) => [channel(e.attributes.channel_id), e.src_port]),
+    );
+  };
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('mode-toggle').getByText(/^(sound|ljud)$/i).click();
+
+  const open = async (row: number) => {
+    // the previous menu fades out first, so its items are not clicked by mistake
+    await expect(page.locator('.q-menu')).toHaveCount(0);
+    const picker = page.getByTestId('source-picker').nth(row);
+    await picker.waitFor({ state: 'visible' });
+    await picker.click();
+    await page.keyboard.type(name);
+  };
+  const jobItem = page.locator('.q-menu .q-item:not(.text-primary)', { hasText: name });
+  for (const row of [0, 1]) {
+    await open(row);
+    await jobItem.first().click();
+    await expect(page.getByTestId('source-output')).toHaveCount(row + 1);
+  }
+  // L and R by channel order, on the server and in the pickers
+  await expect.poll(outputs).toEqual({ 1: 'out-l', 2: 'out-r' });
+  // (QSelect puts the test id on its inner input, which carries the shown label as its value)
+  const shown = page.getByTestId('source-output');
+  await expect(shown.nth(0)).toHaveValue('L');
+  await expect(shown.nth(1)).toHaveValue('R');
+
+  // both outputs are used: the third channel is not offered it
+  await open(2);
+  await expect(page.locator('.q-menu')).toBeVisible();
+  await expect(jobItem).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // swapping: channel 1 takes R, channel 2 moves to the output left over
+  await page.getByTestId('source-output').nth(0).click();
+  await page.locator('.q-menu .q-item', { hasText: /^R$/ }).click();
+  await expect.poll(outputs).toEqual({ 1: 'out-r', 2: 'out-l' });
+  await expect(shown.nth(1)).toHaveValue('L');
+});
+
 test('on a phone every channel is a card with its kind, source, stand, connector, wireless fields and notes', async ({ page, request }) => {
   await login(page);
   await page.setViewportSize({ width: 390, height: 800 });
