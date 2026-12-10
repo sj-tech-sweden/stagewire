@@ -1,5 +1,43 @@
 # Changelog
 
+## [1.21.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.20.0...stagewire-v1.21.0) (2026-12-10)
+
+
+### Features
+
+* 3D placement and a 3D view ([#269](https://github.com/sj-tech-sweden/stagewire/issues/269), phase 4) ([793e43c](https://github.com/sj-tech-sweden/stagewire/commit/793e43cb73c74e6c152fd20de2f99704e1d39e1e))
+* 3D placement and a 3D view ([#269](https://github.com/sj-tech-sweden/stagewire/issues/269), phase 4) ([3ac20f6](https://github.com/sj-tech-sweden/stagewire/commit/3ac20f65333882f7ad8538f5786aa18f61cf1fc7))
+* acoustics over roofs and floors ([#269](https://github.com/sj-tech-sweden/stagewire/issues/269), phase 3) ([c9121d0](https://github.com/sj-tech-sweden/stagewire/commit/c9121d0e7ba5b9ae83e6bdc908fad652eb6336ce))
+* acoustics over roofs and floors ([#269](https://github.com/sj-tech-sweden/stagewire/issues/269), phase 3) ([dc2e1b7](https://github.com/sj-tech-sweden/stagewire/commit/dc2e1b76827805844fb50b8c01215987cf6ae30e))
+* **api:** roofs and floors as planar surfaces ([#269](https://github.com/sj-tech-sweden/stagewire/issues/269), phase 1) ([ddc2c68](https://github.com/sj-tech-sweden/stagewire/commit/ddc2c6869eca66a34e61cf22abdc5a016e305409))
+* **api:** roofs and floors as planar surfaces ([#269](https://github.com/sj-tech-sweden/stagewire/issues/269), phase 1) ([65b42ad](https://github.com/sj-tech-sweden/stagewire/commit/65b42ad2efd437c4c2317413ed5d89321a356e8e))
+* footprint depth, Stockwire heights, walls, camera/projector views, aiming and keystone in 3D ([#269](https://github.com/sj-tech-sweden/stagewire/issues/269)) ([714f094](https://github.com/sj-tech-sweden/stagewire/commit/714f09496bb032c6c64309f623637291ec39b88e))
+* footprint depth, Stockwire heights, walls, camera/projector views, aiming and keystone in 3D ([#269](https://github.com/sj-tech-sweden/stagewire/issues/269)) ([6ad49cc](https://github.com/sj-tech-sweden/stagewire/commit/6ad49cc34539aa63dbd8c96f296afd49ba41ea8c))
+* two channels can share a source device, one output each (stereo DI / linebox) ([41b154c](https://github.com/sj-tech-sweden/stagewire/commit/41b154cebf9931425b50609d48806569cba0e040))
+* two channels can share a source device, one output each (stereo DI / linebox) ([3e801bc](https://github.com/sj-tech-sweden/stagewire/commit/3e801bc81b4f138f3b11f50685e43aec346e27ba))
+* walls reflect in the level map, with a material per side and an open-air switch ([#269](https://github.com/sj-tech-sweden/stagewire/issues/269)) ([4ce8386](https://github.com/sj-tech-sweden/stagewire/commit/4ce8386a2a091f61fc3272a7e96c9134a92f7eac))
+* walls reflect in the level map, with a material per side and an open-air switch ([#269](https://github.com/sj-tech-sweden/stagewire/issues/269)) ([6b9c949](https://github.com/sj-tech-sweden/stagewire/commit/6b9c9490402a4e274bc3759859ac317b89a7a451))
+* **web:** roofs and floors editor, levels on the plot ([#269](https://github.com/sj-tech-sweden/stagewire/issues/269), phase 2) ([dd85799](https://github.com/sj-tech-sweden/stagewire/commit/dd857991fed5f128f40aa209ecc3f621764952cd))
+* **web:** roofs and floors editor, levels on the plot ([#269](https://github.com/sj-tech-sweden/stagewire/issues/269), phase 2) ([dd51b0f](https://github.com/sj-tech-sweden/stagewire/commit/dd51b0fba2670c2742c7c2dde8799f93c1dce9a4))
+
+
+### Bug Fixes
+
+* review findings across roofs, floors, acoustics and 3D placement ([#269](https://github.com/sj-tech-sweden/stagewire/issues/269)) ([662b22a](https://github.com/sj-tech-sweden/stagewire/commit/662b22ae0999971bdc6159671652fd32b75121cd))
+* **web:** drop the duplicate imports left by the merge in the base rig page ([57067a1](https://github.com/sj-tech-sweden/stagewire/commit/57067a1ae0ed3e1d1e65e57d0535d964d9fbf0a3))
+* **web:** fit the base rig map to its real column, including the free border ([#274](https://github.com/sj-tech-sweden/stagewire/issues/274)) ([dba3e32](https://github.com/sj-tech-sweden/stagewire/commit/dba3e32274b9b65884d86c9be464efb0b221cc92))
+* **web:** keep "For" on its channel after a patch in the inspector ([c2a2f49](https://github.com/sj-tech-sweden/stagewire/commit/c2a2f49e3d0fe7c88c61362fad61d93b833d1770))
+* **web:** keep air around the venue walls in fit mode ([#274](https://github.com/sj-tech-sweden/stagewire/issues/274)) ([b63e03a](https://github.com/sj-tech-sweden/stagewire/commit/b63e03aeba0253463aef3fe46a9f3ad4bf77dc69))
+* **web:** keep air around the venue walls in fit mode ([#274](https://github.com/sj-tech-sweden/stagewire/issues/274)) ([81c32a5](https://github.com/sj-tech-sweden/stagewire/commit/81c32a5101b470d3acf4be5fa79ce961f52866d1))
+
+
+### Other
+
+* **deps:** update dependency konva to v10.14.0 ([db2401d](https://github.com/sj-tech-sweden/stagewire/commit/db2401dd913b415703b34cd326005eac1598aa3b))
+* **deps:** update dependency konva to v10.14.0 ([64d882b](https://github.com/sj-tech-sweden/stagewire/commit/64d882ba0c1d0960fc5a257fac812739e4a1f6ae))
+* **deps:** update dependency vue-i18n to v11.4.28 ([fecb29a](https://github.com/sj-tech-sweden/stagewire/commit/fecb29a3dbae0bf059595e43cd2eb9fff09d435a))
+* **deps:** update dependency vue-i18n to v11.4.28 ([62888c3](https://github.com/sj-tech-sweden/stagewire/commit/62888c33711b83f0584ff19c30a72bbc825f2226))
+
 ## [1.20.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.19.0...stagewire-v1.20.0) (2026-12-09)
 
 
