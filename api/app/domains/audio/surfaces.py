@@ -10,7 +10,14 @@ slope (a raked floor, a pitched roof) but not twist. Two kinds for now:
   balcony has ``solid_below`` false, so the floor under it stays usable.
 - ``roof``: the underside of the roof or ceiling, which limits rigging and closes the room.
 
-Walls come in a later phase (``kind = "wall"``), as do the editor and the acoustics using this.
+Walls are not drawn surfaces: they stand on the footprint's outline (``wall_outline``, the same
+outline the derived ground floor and the web's 3D view use), from the floor up to the roof over
+each point. What can be stored is whether the venue has walls at all (``has_walls``: false for an
+open-air site) and a material per side (``wall_sides``, one entry per outline edge in outline
+order; a missing entry is ``DEFAULT_MATERIAL["wall"]``). Editing the outline keeps the entries by
+position, so a side whose edge moved keeps its material; one added at the end gets the default.
+The level map's reflections use them (``effective_walls``, ``acoustic_field``); the room modes
+already treat the outline as a rigid wall whatever its material (absorption does not move modes).
 
 Where the surfaces come from (``effective_surfaces``)
 -----------------------------------------------------
@@ -47,7 +54,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -85,23 +92,50 @@ class Material:
 # Absorption presets: typical mid-band (about 500 Hz - 1 kHz) coefficients from published tables,
 # planning grade like the rest of the acoustics. Picking one sets the coefficient; a coefficient
 # that differs from its material's turns the material into "custom" (``Surface`` normalises it).
-# ``kinds`` says where the editor offers it; walls join in a later phase.
+# ``kinds`` says where the editor offers it (floor, roof, wall).
 MATERIALS: tuple[Material, ...] = (
-    Material("concrete", 0.02, ("floor", "roof")),
+    Material("concrete", 0.02, ("floor", "roof", "wall")),
+    Material("brick", 0.03, ("wall",)),
     Material("stone_tile", 0.02, ("floor",)),
     Material("wood_floor", 0.07, ("floor",)),
     Material("carpet", 0.30, ("floor",)),
     Material("audience", 0.80, ("floor",)),
-    Material("plaster", 0.05, ("roof",)),
-    Material("plasterboard", 0.08, ("roof",)),
-    Material("wood_panel", 0.10, ("roof",)),
-    Material("metal", 0.05, ("roof",)),
-    Material("glass", 0.04, ("roof",)),
-    Material("acoustic_panel", 0.80, ("roof",)),
+    Material("plaster", 0.05, ("roof", "wall")),
+    Material("plasterboard", 0.08, ("roof", "wall")),
+    Material("wood_panel", 0.10, ("roof", "wall")),
+    Material("metal", 0.05, ("roof", "wall")),
+    Material("glass", 0.04, ("roof", "wall")),
+    # heavy stage drapes hung in folds
+    Material("curtain", 0.50, ("wall",)),
+    Material("acoustic_panel", 0.80, ("roof", "wall")),
 )
 MATERIAL_BY_KEY = {m.key: m for m in MATERIALS}
-# what a derived surface is made of until someone says otherwise
-DEFAULT_MATERIAL = {"floor": "wood_floor", "roof": "plasterboard", DECK_ID: "wood_floor"}
+# what a derived surface (or an unset wall side) is made of until someone says otherwise
+DEFAULT_MATERIAL = {
+    "floor": "wood_floor",
+    "roof": "plasterboard",
+    "wall": "plaster",
+    DECK_ID: "wood_floor",
+}
+
+
+def _material_and_absorption(
+    label: str, material: str, absorption: float | None
+) -> tuple[str, float]:
+    """One coefficient per surface or wall side: a preset fills it, a different number makes it
+    custom, and a custom one must give its own."""
+    preset = MATERIAL_BY_KEY.get(material)
+    if material != CUSTOM and preset is None:
+        raise ValueError(f"{label}: unknown material {material!r}")
+    if preset is not None:
+        if absorption is None:
+            return material, preset.absorption
+        if not math.isclose(absorption, preset.absorption, abs_tol=1e-9):
+            return CUSTOM, absorption
+        return material, absorption
+    if absorption is None:
+        raise ValueError(f"{label}: a custom material needs an absorption coefficient")
+    return material, absorption
 
 
 class Surface(BaseModel):
@@ -133,22 +167,45 @@ class Surface(BaseModel):
             raise ValueError(f"{self.label}: the outline has no area")
         if plane_error(points, self.heights_cm) > PLANE_TOLERANCE_CM:
             raise ValueError(f"{self.label}: the corner heights do not lie on one plane")
-        # one coefficient per surface; a preset fills it, a different number makes it custom
-        preset = MATERIAL_BY_KEY.get(self.material)
-        if self.material != CUSTOM and preset is None:
-            raise ValueError(f"{self.label}: unknown material {self.material!r}")
-        if preset is not None:
-            if self.absorption is None:
-                self.absorption = preset.absorption
-            elif not math.isclose(self.absorption, preset.absorption, abs_tol=1e-9):
-                self.material = CUSTOM
-        elif self.absorption is None:
-            raise ValueError(f"{self.label}: a custom material needs an absorption coefficient")
+        self.material, self.absorption = _material_and_absorption(
+            self.label, self.material, self.absorption
+        )
         return self
 
     @property
     def label(self) -> str:
         return self.name or f"{self.kind} {self.id}"
+
+
+class WallSide(BaseModel):
+    """The material of one side of the venue's outline (``wall_sides[i]`` is the edge from corner
+    ``i`` to corner ``i + 1``). Same presets and rule as a surface's."""
+
+    material: str = Field(DEFAULT_MATERIAL["wall"], max_length=64)
+    absorption: float | None = Field(None, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def _material(self) -> WallSide:
+        self.material, self.absorption = _material_and_absorption(
+            "wall", self.material, self.absorption
+        )
+        return self
+
+
+@dataclass(frozen=True)
+class Wall:
+    """One side of the outline as the acoustics use it: the edge (venue cm), the unit normal that
+    points into the room, and what it is made of."""
+
+    index: int
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    nx: float
+    ny: float
+    material: str
+    absorption: float
 
 
 class EffectiveSurface(Surface):
@@ -459,6 +516,8 @@ class Source:
     deck_height_cm: float
     ceiling_height_cm: float
     stairs: list
+    has_walls: bool = True
+    wall_sides: list = field(default_factory=list)
 
 
 def venue_source(venue: Any) -> Source:
@@ -477,6 +536,9 @@ def venue_source(venue: Any) -> Source:
         deck_height_cm=venue.stage_deck_height_cm or 0.0,
         ceiling_height_cm=venue.ceiling_height_cm or 0.0,
         stairs=list(venue.stage_stairs or []),
+        # read with defaults: a row (or a test stand-in) from before walls had them has walls
+        has_walls=getattr(venue, "has_walls", True) is not False,
+        wall_sides=list(getattr(venue, "wall_sides", None) or []),
     )
 
 
@@ -497,6 +559,8 @@ def job_source(job: Any) -> Source:
         deck_height_cm=job.venue_stage_deck_height_cm or 0.0,
         ceiling_height_cm=job.venue_ceiling_height_cm or 0.0,
         stairs=list(job.venue_stage_stairs or []),
+        has_walls=getattr(job, "venue_has_walls", True) is not False,
+        wall_sides=list(getattr(job, "venue_wall_sides", None) or []),
     )
 
 
@@ -542,6 +606,50 @@ def _flat(
         derived=True,
         **extra,
     )
+
+
+def wall_outline(src: Source) -> list[list[float]]:
+    """The outline the walls stand on: the footprint, as the derived ground floor uses it."""
+    return _outlines(src)[0]
+
+
+def effective_walls(src: Source) -> list[Wall]:
+    """The venue's walls with their materials; none when it has no walls (open air). Edges shorter
+    than 1 cm (a doubled corner) are skipped but keep their place in ``wall_sides``."""
+    if not src.has_walls:
+        return []
+    outline = _points(wall_outline(src))
+    # the inside is to the left of an edge when the outline runs counter-clockwise (positive area)
+    turn = 1.0 if _signed_area(outline) > 0 else -1.0
+    walls: list[Wall] = []
+    for i, (x1, y1) in enumerate(outline):
+        x2, y2 = outline[(i + 1) % len(outline)]
+        length = math.hypot(x2 - x1, y2 - y1)
+        if length < 1.0:
+            continue
+        raw = src.wall_sides[i] if i < len(src.wall_sides) else None
+        side = raw if isinstance(raw, WallSide) else WallSide(**(raw or {}))
+        walls.append(
+            Wall(
+                index=i,
+                x1=x1,
+                y1=y1,
+                x2=x2,
+                y2=y2,
+                nx=-turn * (y2 - y1) / length,
+                ny=turn * (x2 - x1) / length,
+                material=side.material,
+                absorption=float(side.absorption or 0.0),
+            )
+        )
+    return walls
+
+
+def check_wall_sides(sides: list[WallSide] | None) -> list[WallSide] | None:
+    """At most one side per outline corner."""
+    if sides is not None and len(sides) > MAX_CORNERS:
+        raise ValueError(f"at most {MAX_CORNERS} wall sides")
+    return sides
 
 
 def derived_base(src: Source) -> list[EffectiveSurface]:

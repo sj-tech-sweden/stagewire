@@ -481,3 +481,155 @@ async def test_a_queued_solve_keeps_its_lock_and_waiters_alive(memory_store, mon
     touched = len(store.touched)
     await asyncio.sleep(0.05)
     assert len(store.touched) == touched
+
+
+# --- walls (the outline's sides reflect too) ------------------------------------------------------
+
+
+def _source(**fields):
+    base = {
+        "stored": [],
+        "footprint_shape": "rectangular",
+        "footprint_polygon": [],
+        "venue_width_cm": 2000.0,
+        "venue_height_cm": 1000.0,
+        "stage_shape": "proscenium",
+        "stage_polygon": [],
+        "stage_x_cm": 0.0,
+        "stage_y_cm": 0.0,
+        "stage_width_cm": 0.0,
+        "stage_height_cm": 0.0,
+        "deck_height_cm": 0.0,
+        "ceiling_height_cm": 500.0,
+        "stairs": [],
+    }
+    return sf.Source(**{**base, **fields})
+
+
+def test_the_walls_stand_on_the_outline_and_face_into_the_room():
+    walls = sf.effective_walls(
+        _source(wall_sides=[{"material": "curtain"}, {}, {"material": "custom", "absorption": 0.4}])
+    )
+    assert [(w.index, w.material, w.absorption) for w in walls] == [
+        (0, "curtain", 0.5),
+        (1, "plaster", 0.05),  # an empty entry: the default
+        (2, "custom", 0.4),
+        (3, "plaster", 0.05),  # no entry at all: the default
+    ]
+    # the back wall (y = 0) faces down the plan, the right wall (x = 2000) faces left
+    assert (walls[0].nx, walls[0].ny) == pytest.approx((0, 1))
+    assert (walls[1].nx, walls[1].ny) == pytest.approx((-1, 0))
+    # the inside is the inside whichever way round a drawn outline runs
+    clockwise = [[0, 0], [0, 1000], [2000, 1000], [2000, 0]]
+    drawn = sf.effective_walls(
+        _source(footprint_shape="custom_polygon", footprint_polygon=clockwise)
+    )
+    for w in drawn:
+        mx, my = (w.x1 + w.x2) / 2 + w.nx * 10, (w.y1 + w.y2) / 2 + w.ny * 10
+        assert 0 < mx < 2000 and 0 < my < 1000
+    # an open-air site has none
+    assert sf.effective_walls(_source(has_walls=False)) == []
+    # a side's material follows the surface rule: a preset fills the number, a different number
+    # makes it custom, an unknown material or a custom one with no number is refused
+    assert sf.WallSide(material="brick").absorption == 0.03
+    assert sf.WallSide(material="brick", absorption=0.2).material == "custom"
+    for bad in ({"material": "cheese"}, {"material": "custom"}):
+        with pytest.raises(ValueError):
+            sf.WallSide(**bad)
+
+
+def _wall(absorption=0.05, **edge):
+    # the left wall of a 2000 x 1000 room, edge (0, 1000) -> (0, 0), facing +x
+    base = {"index": 3, "x1": 0.0, "y1": 1000.0, "x2": 0.0, "y2": 0.0, "nx": 1.0, "ny": 0.0}
+    return sf.Wall(**{**base, **edge}, material="custom", absorption=absorption)
+
+
+def test_a_wall_mirrors_the_speaker_and_counts_only_where_it_is():
+    speaker = emitter(position_x=300, position_y=500, rotation=270, tilt_deg=0, mount_height_cm=200)
+    room = [
+        surface("ground", "floor", rect(0, 0, 2000, 1000), 0),
+        surface("roof", "roof", rect(0, 0, 2000, 1000), 500),
+    ]
+    image = acoustic_field.wall_image(speaker, _wall())
+    # 300 cm in front of the wall: the image is 300 cm behind it, same height, facing back in
+    assert (image.x, image.y, image.z) == pytest.approx((-300, speaker.y, speaker.z))
+    assert (image.front_x, image.front_y) == pytest.approx((-speaker.front_x, speaker.front_y))
+    assert image.level_1m_db == pytest.approx(speaker.level_1m_db + 10 * math.log10(0.95))
+    x, y, z = np.array([600.0]), np.array([500.0]), np.array([170.0])
+    bounce = acoustic_field.wall_reflected_levels(speaker, _wall(), room, x, y, z)[0]
+    direct = acoustic_field._levels(speaker, x, y, z)[0]
+    # aimed at the wall, the listener behind the speaker hears the reflection (its image faces
+    # them) far louder than the direct sound off the back of the cabinet
+    assert bounce > direct + 20
+    # absorption 1 reflects nothing; neither does a wall the speaker is outside of
+    assert acoustic_field.wall_reflected_levels(speaker, _wall(1), room, x, y, z)[0] == -math.inf
+    outside = emitter(position_x=-100, position_y=500, rotation=90, tilt_deg=0)
+    assert acoustic_field.wall_image(outside, _wall()) is None
+    # the reflection point must be on the edge: a 1 m wall far up the side reflects nothing here
+    short = _wall(y1=100.0, y2=0.0)
+    assert acoustic_field.wall_reflected_levels(speaker, short, room, x, y, z)[0] == -math.inf
+
+
+def test_a_wall_is_as_tall_as_the_roof_over_it():
+    # speaker and listener both 400 cm up, so the reflection point is 400 cm up the wall
+    speaker = emitter(position_x=300, position_y=500, rotation=270, tilt_deg=0, mount_height_cm=400)
+    x, y, z = np.array([600.0]), np.array([500.0]), np.array([400.0])
+    ground = surface("ground", "floor", rect(0, 0, 2000, 1000), 0)
+
+    def bounce(roof):
+        return acoustic_field.wall_reflected_levels(speaker, _wall(), [ground, roof], x, y, z)[0]
+
+    assert bounce(surface("roof", "roof", rect(0, 0, 2000, 1000), 500)) > -math.inf
+    assert bounce(surface("roof", "roof", rect(0, 0, 2000, 1000), 300)) == -math.inf
+    # a sloped roof, 300 at the back (y = 0) rising to 600 at the front: over the reflection point
+    # (y = 500) the wall is 450 tall, so 400 up reflects; a roof only rising to 380 there does not
+    pitched = surface("roof", "roof", rect(0, 0, 2000, 1000), [300, 300, 600, 600])
+    assert bounce(pitched) > -math.inf
+    low = surface("roof", "roof", rect(0, 0, 2000, 1000), [300, 300, 380, 380])
+    assert bounce(low) == -math.inf
+    # with no roof drawn at all a wall is WALL_FALLBACK_CM tall (300): 400 up is above it
+    alone = acoustic_field.wall_reflected_levels(speaker, _wall(), [ground], x, y, z)[0]
+    assert alone == -math.inf
+
+
+@pytest.mark.asyncio
+async def test_walls_add_to_the_level_map_unless_the_venue_is_open_air(auth_headers):
+    h = auth_headers
+    async with _client() as client:
+        vid = await _venue(client, h, wall_sides=[{"material": "concrete"}])
+        url = f"{BASE}/venues/{vid}/coverage-level?cell_cm=100&reflections=true"
+        walled = (await client.get(url, headers=h)).json()
+        assert walled["walls"] == 4
+        venue = (await client.get(f"{BASE}/venues/{vid}", headers=h)).json()
+        assert venue["has_walls"] is True
+        assert venue["wall_sides"] == [{"material": "concrete", "absorption": 0.02}]
+
+        res = await client.patch(f"{BASE}/venues/{vid}", json={"has_walls": False}, headers=h)
+        assert res.status_code == 200, res.text
+        open_air = (await client.get(url, headers=h)).json()
+        assert open_air["walls"] == 0
+        louder = [
+            w - o
+            for row_w, row_o in zip(walled["levels"], open_air["levels"], strict=True)
+            for w, o in zip(row_w, row_o, strict=True)
+        ]
+        # walls only add (whole dB, so some cells round to 0)
+        assert min(louder) >= 0 and max(louder) > 0
+        # without reflections the walls do nothing
+        plain = (await client.get(url.replace("true", "false"), headers=h)).json()
+        assert plain["walls"] == 0
+
+        bad = await client.patch(
+            f"{BASE}/venues/{vid}", json={"wall_sides": [{"material": "custom"}]}, headers=h
+        )
+        assert bad.status_code == 422
+
+        # a job assigned to the venue takes a snapshot, as it does of the surfaces
+        job = (await client.post(f"{BASE}/jobs", json={"title": "Walls"}, headers=h)).json()
+        assigned = await client.put(
+            f"{BASE}/jobs/{job['id']}/venue", json={"venue_id": vid}, headers=h
+        )
+        assert assigned.status_code == 200, assigned.text
+        snap = (await client.get(f"{BASE}/jobs/{job['id']}", headers=h)).json()
+        assert snap["venue_has_walls"] is False
+        assert snap["venue_wall_sides"] == [{"material": "concrete", "absorption": 0.02}]

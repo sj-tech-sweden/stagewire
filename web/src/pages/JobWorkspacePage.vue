@@ -20,6 +20,7 @@
     <Viewer3DDialog
       v-if="viewer3dOpen"
       v-model="viewer3dOpen"
+      :has-walls="job?.venue_has_walls !== false"
       :views="viewer3dViews"
       :save-device="saveFrom3d"
       :surfaces="plotSurfaces"
@@ -1699,6 +1700,9 @@ const PLOT_JOB_KEYS = [
   'venue_stage_stairs',
   'venue_ceiling_height_cm',
   'venue_surfaces',
+  // the walls reflect in the level map, so a change to them redraws it too
+  'venue_has_walls',
+  'venue_wall_sides',
   'target_spl_db',
   'listening_height_cm',
 ];

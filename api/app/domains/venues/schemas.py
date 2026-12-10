@@ -7,9 +7,11 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validat
 from app.domains.audio.polygon import check_polygon
 from app.domains.audio.schemas import StageStair
 from app.domains.audio.surfaces import (
+    MAX_CORNERS,
     MAX_SURFACES,
     EffectiveSurface,
     Surface,
+    WallSide,
     check_surfaces,
     effective_surfaces,
     venue_source,
@@ -45,6 +47,10 @@ class VenueBase(BaseModel):
     # Roofs and floors (audio/surfaces.py). Empty = derived from the flat fields; see
     # ``effective_surfaces`` on the read model for what the venue is actually made of.
     surfaces: list[Surface] = Field(default_factory=list, max_length=MAX_SURFACES)
+    # The walls on the footprint's outline (audio/surfaces.py): whether there are any (false = open
+    # air) and a material per side, in outline order.
+    has_walls: bool = True
+    wall_sides: list[WallSide] = Field(default_factory=list, max_length=MAX_CORNERS)
     # Cable raceways and routing settings for the venue's Standard Base Rig, mirroring a job's
     # cable_plan (a `cableways` array plus routing `settings`). Jobs start from these cableways and
     # add their own runs, so the venue owns the fixed infrastructure (trays, conduits).
@@ -91,6 +97,8 @@ class VenueUpdate(BaseModel):
     # Roofs and floors (audio/surfaces.py). Empty = derived from the flat fields; see
     # ``effective_surfaces`` on the read model for what the venue is actually made of.
     surfaces: list[Surface] | None = Field(None, max_length=MAX_SURFACES)
+    has_walls: bool | None = None
+    wall_sides: list[WallSide] | None = Field(None, max_length=MAX_CORNERS)
     # Cable raceways + routing settings for the venue's Standard Base Rig. Mirrors the job's
     # `cable_plan`. An explicit `null` resets to the empty plan ({}) rather than writing NULL,
     # because the column is NOT NULL.
@@ -106,6 +114,12 @@ class VenueUpdate(BaseModel):
     def _check_surfaces(cls, value):
         # an explicit null clears them (back to derived), like an empty list
         return check_surfaces(value) if value is not None else []
+
+    @field_validator("wall_sides")
+    @classmethod
+    def _check_wall_sides(cls, value):
+        # an explicit null resets every side to the default material
+        return value if value is not None else []
 
     @field_validator("cable_plan")
     @classmethod

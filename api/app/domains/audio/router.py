@@ -969,7 +969,7 @@ async def get_coverage_level(
     """Speaker level (dB SPL) at listening height over the venue, and how much of the audience area
     reaches the target level. ``ear_cm`` / ``min_spl_db`` default to the job's stored listening
     height and target level; ``level`` is the floor to listen on (default: the lowest floor at each
-    spot), ``reflections`` adds the first reflections off the roofs and floors. A planning
+    spot), ``reflections`` adds the first reflections off the roofs, floors and walls. A planning
     estimate; see ``audio/acoustics.py`` and ``audio/acoustic_field.py`` for the model."""
     job = await _require_job(db, job_id)
     scope = acoustics_service.job_scope(job)

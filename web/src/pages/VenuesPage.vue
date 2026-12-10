@@ -493,6 +493,11 @@
             @update:drawing-id="onDrawSurface"
             @edit-corners="(id) => (surfaceCornersId = id)"
           />
+          <VenueWallsPanel
+            v-model:has-walls="form.has_walls"
+            v-model:wall-sides="form.wall_sides"
+            :source="surfaceSource"
+          />
           <PolygonPointsDialog
             :model-value="surfaceCornersId !== null"
             :title="t('venues.surfaces.cornersOf', { name: cornersSurface?.name || '' })"
@@ -666,7 +671,16 @@ import { useVenuesStore } from '@/stores/venues';
 import VenueGeometryCanvas from '@/components/VenueGeometryCanvas.vue';
 import SurfaceSectionCanvas from '@/components/SurfaceSectionCanvas.vue';
 import VenueSurfacesPanel from '@/components/VenueSurfacesPanel.vue';
-import { effectiveSurfaces, forSave, setPolygon, sourceOf, storedFromDerived } from '@/utils/surfaces';
+import VenueWallsPanel from '@/components/VenueWallsPanel.vue';
+import {
+  DEFAULT_WALL_MATERIAL,
+  effectiveSurfaces,
+  forSave,
+  setPolygon,
+  sourceOf,
+  storedFromDerived,
+  wallList,
+} from '@/utils/surfaces';
 import CalcInput from '@/components/CalcInput.vue';
 import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
@@ -723,6 +737,8 @@ const EMPTY = {
   ceiling_height_cm: 0,
   stage_stairs: [],
   surfaces: [],
+  has_walls: true,
+  wall_sides: [],
   background_image_url: '',
 };
 const form = reactive({ ...EMPTY });
@@ -876,7 +892,7 @@ function openCreate() {
   editingVenue.value = null;
   propagateConflicts.value = [];
   // fresh arrays: EMPTY's own must never be the ones the dialog edits in place
-  Object.assign(form, EMPTY, { stage_stairs: [], surfaces: [] });
+  Object.assign(form, EMPTY, { stage_stairs: [], surfaces: [], wall_sides: [] });
   resetSurfaceEditor();
   dialog.value = true;
 }
@@ -907,6 +923,8 @@ function openEdit(v) {
       polygon: x.polygon.map((pt) => [...pt]),
       heights_cm: [...x.heights_cm],
     })),
+    has_walls: v.has_walls !== false,
+    wall_sides: (v.wall_sides || []).map((w) => ({ ...w })),
     background_image_url: v.background_image_url || '',
   });
   resetSurfaceEditor();
@@ -1056,6 +1074,12 @@ function payload() {
     footprint_polygon: form.footprint_shape === 'custom_polygon' ? form.footprint_polygon || [] : [],
     stage_polygon: form.stage_shape === 'custom_polygon' ? form.stage_polygon || [] : [],
     surfaces: forSave(form.surfaces),
+    has_walls: form.has_walls !== false,
+    // only the sides the outline has (a removed corner drops its side); a custom side keeps its
+    // number, a preset sends none so the API fills the preset's
+    wall_sides: form.wall_sides
+      .slice(0, wallList(surfaceSource.value).reduce((n, w) => Math.max(n, w.index + 1), 0))
+      .map((w) => (w?.material === 'custom' ? { material: 'custom', absorption: Number(w.absorption) || 0 } : { material: w?.material || DEFAULT_WALL_MATERIAL })),
   };
 }
 

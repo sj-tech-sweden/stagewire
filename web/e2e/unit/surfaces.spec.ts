@@ -242,3 +242,24 @@ test('headroom is the roof minus the floor an item stands on, and hasRoof follow
   expect(hasRoof({ venue_surfaces: [], venue_ceiling_height_cm: 500 })).toBe(true);
   expect(hasRoof({ surfaces: [], ceiling_height_cm: 0 }, false)).toBe(false);
 });
+
+import { sourceOf as wallSource, wallList } from '../../src/utils/surfaces';
+
+test('the walls are the outline sides, numbered as the API stores their materials', () => {
+  const venue = { venue_width_cm: 2000, venue_height_cm: 1000, wall_sides: [{ material: 'curtain', absorption: 0.5 }] };
+  const walls = wallList(wallSource(venue));
+  expect(walls.map((w) => [w.index, w.side, Math.round(w.lengthCm)])).toEqual([
+    [0, 'top', 2000],
+    [1, 'right', 1000],
+    [2, 'bottom', 2000],
+    [3, 'left', 1000],
+  ]);
+  expect(walls[0].stored).toEqual({ material: 'curtain', absorption: 0.5 });
+  expect(walls[1].stored).toBeNull();
+  expect(wallSource(venue).hasWalls).toBe(true);
+  // a job reads its snapshot; open air is a stored false
+  expect(wallSource({ venue_has_walls: false }, true).hasWalls).toBe(false);
+  // a drawn outline the other way round still names the sides by where they stand
+  const clockwise = { footprint_shape: 'custom_polygon', footprint_polygon: [[0, 0], [0, 1000], [2000, 1000], [2000, 0]] };
+  expect(wallList(wallSource(clockwise)).map((w) => w.side)).toEqual(['left', 'bottom', 'right', 'top']);
+});

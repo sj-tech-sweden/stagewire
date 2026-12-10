@@ -190,7 +190,39 @@ export function sourceOf(row, job = false) {
     deck: Math.max(0, Number(v('stage_deck_height_cm')) || 0),
     ceiling: Math.max(0, Number(v('ceiling_height_cm')) || 0),
     stairs: v('stage_stairs') || [],
+    // the walls on the outline (api surfaces.effective_walls): none for an open-air site, and one
+    // {material, absorption} per outline edge in outline order (missing = the default material)
+    hasWalls: (job ? row?.venue_has_walls : row?.has_walls) !== false,
+    wallSides: (job ? row?.venue_wall_sides : row?.wall_sides) || [],
   };
+}
+
+export const DEFAULT_WALL_MATERIAL = 'plaster'; // api surfaces.DEFAULT_MATERIAL["wall"]
+
+// The sides of the outline the walls stand on, as the API's effective_walls numbers them: `index`
+// is the edge from corner index to the next, which is where its entry in wall_sides goes. Each
+// carries its length, which side of the plan it is on (from the normal that points into the room:
+// a wall facing down the plan stands at the top), and its stored side, if any. Edges under 1 cm
+// are skipped but keep their index.
+export function wallList(src) {
+  const outline = outlines(src).footprint;
+  let area = 0;
+  outline.forEach(([x1, y1], i) => {
+    const [x2, y2] = outline[(i + 1) % outline.length];
+    area += x1 * y2 - x2 * y1;
+  });
+  const turn = area > 0 ? 1 : -1;
+  const list = [];
+  outline.forEach(([x1, y1], i) => {
+    const [x2, y2] = outline[(i + 1) % outline.length];
+    const length = Math.hypot(x2 - x1, y2 - y1);
+    if (length < 1) return;
+    const nx = (-turn * (y2 - y1)) / length;
+    const ny = (turn * (x2 - x1)) / length;
+    const side = Math.abs(ny) >= Math.abs(nx) ? (ny > 0 ? 'top' : 'bottom') : nx > 0 ? 'left' : 'right';
+    list.push({ index: i, from: [x1, y1], to: [x2, y2], lengthCm: length, side, stored: src.wallSides?.[i] || null });
+  });
+  return list;
 }
 
 // The room has a roof: one is drawn, or (nothing drawn) the flat ceiling height is set. Room modes

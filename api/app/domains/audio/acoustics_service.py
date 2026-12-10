@@ -40,7 +40,7 @@ from app.domains.audio import (
     service,
     surfaces,
 )
-from app.domains.audio.surfaces import EffectiveSurface
+from app.domains.audio.surfaces import EffectiveSurface, Wall
 
 logger = logging.getLogger("stagewire.acoustics")
 
@@ -75,6 +75,8 @@ class AcousticScope:
     ear_cm: float
     # the effective roofs and floors (stored, else derived from the flat fields)
     surfaces: tuple[EffectiveSurface, ...] = ()
+    # the walls on the outline with their materials; empty for an open-air venue
+    walls: tuple[Wall, ...] = ()
     # surfaces are stored (drawn), not derived: the room is no longer assumed to be a box
     drawn: bool = False
     # who to tell when a background mode solve for this room is done: "job:<id>" / "venue:<id>"
@@ -94,6 +96,7 @@ def job_scope(job: Any) -> AcousticScope:
         target_spl_db=job.target_spl_db,
         ear_cm=job.listening_height_cm,
         surfaces=tuple(surfaces.effective_surfaces(src)),
+        walls=tuple(surfaces.effective_walls(src)),
         drawn=bool(src.stored),
         waiter=f"job:{job.id}",
     )
@@ -112,6 +115,7 @@ def venue_scope(venue: Any) -> AcousticScope:
         target_spl_db=venue.target_spl_db,
         ear_cm=venue.listening_height_cm,
         surfaces=tuple(surfaces.effective_surfaces(src)),
+        walls=tuple(surfaces.effective_walls(src)),
         drawn=bool(src.stored),
         waiter=f"venue:{venue.id}",
     )
@@ -172,8 +176,8 @@ async def level_response(
     reflections: bool = False,
 ) -> dict:
     """The level map on ``level`` (a floor id; None = the lowest floor everywhere), with the first
-    reflections off the roofs and floors when asked. ``ear_cm`` / ``min_spl_db`` default to the
-    scope's stored settings."""
+    reflections off the roofs, floors and walls (none when the venue is open air) when asked.
+    ``ear_cm`` / ``min_spl_db`` default to the scope's stored settings."""
     _check_level(scope, level)
     cell = cell_size(cell_cm, scope.width_cm, scope.height_cm)
     # CPU-bound: keep it off the event loop so other requests and sockets are not stalled
@@ -189,6 +193,7 @@ async def level_response(
         scope.audience,
         level,
         reflections,
+        scope.walls,
     )
 
 

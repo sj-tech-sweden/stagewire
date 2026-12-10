@@ -84,6 +84,46 @@ test('a venue starts from its derived surfaces, takes presets, and saves them', 
   expect(stored.absorption).toBe(0.3); // carpet, filled by the API from the material
 });
 
+test('the walls get a material per side, or none for an open-air site', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const name = `E2E Walls ${Date.now()}`;
+  const venue = await (await request.post(`${API_BASE}/api/v1/venues`, { headers, data: { name, ...VENUE } })).json();
+
+  await openVenue(page, name);
+  const walls = page.getByTestId('venue-wall');
+  // a rectangular footprint: four sides, named by where they stand on the plan
+  await expect(walls).toHaveCount(4);
+  await expect(walls.nth(0)).toHaveAttribute('data-side', 'top');
+  await expect(walls.nth(0)).toContainText('20.0 m');
+  // the back wall is a curtain, the right one a custom absorption
+  await walls.nth(0).getByTestId('venue-wall-material').click();
+  await page.locator('.q-menu .q-item', { hasText: 'Heavy curtain' }).click();
+  await walls.nth(1).getByTestId('venue-wall-material').click();
+  await page.locator('.q-menu .q-item', { hasText: /^Custom$/ }).click();
+  const absorption = walls.nth(1).getByTestId('venue-wall-absorption');
+  await absorption.fill('0.4');
+  await absorption.press('Tab');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('surfaces-panel')).toBeHidden();
+  const saved = async () => (await (await request.get(`${API_BASE}/api/v1/venues/${venue.id}`, { headers })).json());
+  expect((await saved()).wall_sides).toEqual([
+    { material: 'curtain', absorption: 0.5 },
+    { material: 'custom', absorption: 0.4 },
+  ]);
+
+  // open air: no walls, and the 3D view starts with them hidden
+  await openVenue(page, name);
+  await page.getByTestId('venue-has-walls').click();
+  await expect(walls).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('surfaces-panel')).toBeHidden();
+  expect((await saved()).has_walls).toBe(false);
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByTestId('open-3d').click();
+  await expect(page.getByTestId('viewer-3d-walls')).toHaveAttribute('aria-checked', 'false');
+});
+
 test('a set the API refuses says why and stays open', async ({ page, request }) => {
   await login(page);
   const headers = await authedHeaders(page);

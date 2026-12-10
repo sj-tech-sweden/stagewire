@@ -140,7 +140,14 @@ How the plot uses it:
 
 - **Heights.** A speaker stands `mount_height_cm` above the floor of its own level (its `canvas_level`, or the lowest floor at its spot). A listener stands `ear_cm` above the floor of the level the map is drawn for.
 - **Level map per level.** `GET …/coverage-level?level=<floor id>` draws the map on that floor only: cells off it are `null` and left out of the statistics. Without `level`, each cell uses the lowest floor one can stand on there, so the deck on stage and the ground elsewhere. The web follows the canvas level picker.
-- **Reflections.** With `&reflections=true`, the map adds first-order image sources off every roof and floor. Each one is lowered by the surface's absorption and counts only where the reflection point lies inside the surface's outline. Walls, higher orders and blocked paths are not modelled. It's a per-browser toggle in the acoustics dialog. See `api/app/domains/audio/acoustic_field.py`.
+- **Reflections.** With `&reflections=true`, the map adds first-order image sources off every roof and floor. Each one is lowered by the surface's absorption and counts only where the reflection point lies inside the surface's outline. Higher orders and blocked paths are not modelled. It's a per-browser toggle in the acoustics dialog. See `api/app/domains/audio/acoustic_field.py`.
+- **Walls.**
+  - The walls stand on the footprint's outline (the same outline the derived ground floor and the 3D view use), from the lowest floor up to the roof over each point, so a gable wall is taller in the middle. They are not drawn.
+  - A venue stores whether it has walls at all (`has_walls`; false = open air) and one material per side (`wall_sides`, an entry per outline edge in outline order, with the same presets as roofs and floors plus brick and heavy curtain; a missing entry is plaster). A job keeps a snapshot of both (`venue_has_walls`, `venue_wall_sides`), like its surfaces. They are edited in the venue dialog under "Walls", where each side is named by where it stands on the plan.
+  - Editing the outline keeps the entries by position: a side whose edge moved keeps its material, a removed corner drops the last one.
+  - With reflections on, each wall mirrors every speaker in its vertical plane, lowered by its absorption. The reflection counts only where the reflection point is on that edge and between the wall's bottom and top there. The map's `walls` says how many walls took part.
+  - The room modes already treat the outline as a rigid wall, and absorption does not move a mode, so they are unchanged (also for an open-air venue).
+  - The 3D view starts with its walls toggle off for an open-air venue.
 - **Room modes.**
   - A box room uses the exact formula. That means nothing drawn with a rectangular footprint (as before), or one flat floor under one flat roof over the same rectangle.
   - Any other room is solved numerically on a voxel grid of its air (rigid walls). This runs in a child process of the API, one at a time, and is cached in Valkey by its geometry. Absorption is not part of the key, so a new material reuses the result.

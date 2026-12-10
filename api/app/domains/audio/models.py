@@ -15,6 +15,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     false,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -57,6 +58,11 @@ class ProductionJob(Base):
     venue_ceiling_height_cm: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     # Snapshot of the venue's roofs and floors (see Venue.surfaces); empty = derived.
     venue_surfaces: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    # Snapshot of the venue's walls (see Venue.has_walls / Venue.wall_sides).
+    venue_has_walls: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true(), nullable=False
+    )
+    venue_wall_sides: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     # Inputs of the speaker level map (audio/acoustics.py): the level every seat should reach and
     # the height of the listener's ears. Stored here (not per browser) so the PDF report and
     # co-editors use the same ones; a job copies its venue's when the venue is assigned.

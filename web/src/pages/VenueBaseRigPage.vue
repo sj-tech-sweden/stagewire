@@ -11,6 +11,7 @@
     <Viewer3DDialog
       v-if="viewer3dOpen"
       v-model="viewer3dOpen"
+      :has-walls="venue?.has_walls !== false"
       :surfaces="venue?.effective_surfaces || []"
       :devices="graph.devices"
       :frame="frame"
@@ -1272,6 +1273,11 @@ watch(
       venue.value?.stage_y_cm,
       venue.value?.ceiling_height_cm,
       venue.value?.surfaces,
+      // the outline and its walls: walls reflect in the level map (with reflections on)
+      venue.value?.footprint_shape,
+      venue.value?.footprint_polygon,
+      venue.value?.has_walls,
+      venue.value?.wall_sides,
       venue.value?.audience_polygon,
       venue.value?.target_spl_db,
       venue.value?.listening_height_cm,

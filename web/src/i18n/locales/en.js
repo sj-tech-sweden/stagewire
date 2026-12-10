@@ -2427,8 +2427,8 @@ export default {
       missing: "Leave a value empty (0) to use the product's value or a typical default.",
     },
     disclaimer:
-      "A planning estimate: level at ear height from each speaker's sensitivity, power, dispersion and position (optionally with first reflections off the roofs and floors), and the room's standing waves, exact for a plain box and solved numerically for any other shape. It does not replace a measurement or a simulation in dedicated software.",
-    reflections: "Reflections off roofs and floors",
+      "A planning estimate: level at ear height from each speaker's sensitivity, power, dispersion and position (optionally with first reflections off the roofs, floors and walls), and the room's standing waves, exact for a plain box and solved numerically for any other shape. It does not replace a measurement or a simulation in dedicated software.",
+    reflections: "Reflections off roofs, floors and walls",
     onLevel: "Listening on {name}",
     onLowest: "Listening on the lowest floor everywhere",
     computing: "Calculating the room modes for this room's shape. This can take up to a minute; they appear here when ready.",
@@ -2490,6 +2490,14 @@ export default {
       addCorner: "Add corner",
       hint: "Corners snap to nearby walls and corners and line up with the one before. With a length set, the next corner lands exactly that far away, turned towards where you point; add an angle (0° right, 90° down, clockwise) and press Add corner to place it from the numbers.",
     },
+    walls: {
+      title: "Walls",
+      hasWalls: "Has walls",
+      hint: "The walls stand on the footprint's outline, from the floor up to the roof. Their material sets how much they reflect in the level map.",
+      openAir: "Open air: no walls, so nothing reflects off the sides.",
+      number: "Side {n} of the outline",
+      side: { top: "Top wall", right: "Right wall", bottom: "Bottom wall", left: "Left wall" },
+    },
     surfaces: {
       title: "Roofs and floors",
       keepFloor: "Keep at least one floor: everything stands on one.",
@@ -2523,6 +2531,8 @@ export default {
       remove: "Remove",
       stairsNote: "The {n} stage stair(s) are drawn as slopes from the floor up to the deck.",
       materials: {
+        brick: "Brick",
+        curtain: "Heavy curtain",
         concrete: "Concrete",
         stone_tile: "Stone or tile",
         wood_floor: "Wooden floor",
