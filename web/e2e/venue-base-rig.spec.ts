@@ -660,3 +660,26 @@ test('the venue inspector is the job one: it patches a cable into an exact socke
     .toBe(1);
   await expect(page.getByTestId('inspector-connection').filter({ hasText: 'Mic Vox' })).toBeVisible();
 });
+
+test('the base rig still opens where reading saved view options throws', async ({ page, request }) => {
+  // regression: the reflections option was read from localStorage unguarded during setup, so a
+  // browser that blocks storage access could not open the base rig at all
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venue = await (
+    await request.post(`${API_BASE}/api/v1/venues`, {
+      headers,
+      data: { name: `E2E Blocked Storage ${Date.now()}`, venue_width_cm: 800, venue_height_cm: 600 },
+    })
+  ).json();
+  await page.addInitScript(() => {
+    const read = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key: string) {
+      if (key.startsWith('sw_ws_')) throw new DOMException('blocked', 'SecurityError');
+      return read.call(this, key);
+    };
+  });
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await expect(page.getByTestId('workspace-canvas')).toBeVisible();
+  await expect(page.getByTestId('open-acoustics')).toBeVisible();
+});

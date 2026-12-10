@@ -47,8 +47,11 @@ DEFAULT_SIZE_Z_CM = {
     "person": 175.0,
 }
 FALLBACK_SIZE_Z_CM = 50.0
-# The old acoustic default for a main speaker's centre (acoustics.DEFAULT_MOUNT_HEIGHT_CM).
+# The acoustic default centre heights (acoustics.DEFAULT_MOUNT_HEIGHT_CM and
+# DEFAULT_SUB_MOUNT_HEIGHT_CM; tests/test_placement.py keeps them equal). An unset elevation is
+# derived from them so the 3D view, the roof warning and the level map put a speaker at one height.
 LEGACY_MOUNT_DEFAULT_CM = 200.0
+LEGACY_SUB_MOUNT_DEFAULT_CM = 40.0
 SPEAKER_TYPES = frozenset(
     {"speaker", "speaker_main", "speaker_delay", "speaker_side", "speaker_column"}
 )
@@ -69,9 +72,12 @@ def size_z_of(device: Any) -> float:
 
 
 def default_elevation(device: Any) -> float:
-    """Bottom above the floor when none is set: a main speaker on a stand or flown at the old
-    default centre height, everything else on the floor."""
-    if type_of(device) in SPEAKER_TYPES:
+    """Bottom above the floor when none is set: a speaker centred at the acoustics' default
+    height (a sub's is low, near the floor), everything else on the floor."""
+    kind = type_of(device)
+    if kind == "speaker_sub":
+        return max(0.0, LEGACY_SUB_MOUNT_DEFAULT_CM - size_z_of(device) / 2)
+    if kind in SPEAKER_TYPES:
         return max(0.0, LEGACY_MOUNT_DEFAULT_CM - size_z_of(device) / 2)
     return 0.0
 

@@ -102,7 +102,9 @@ def voxel_room(surfaces: list[Surface], max_voxels: int = MAX_VOXELS) -> dict | 
         a, b, c = plane_of([(p[0], p[1]) for p in s.polygon], s.heights_cm)
         roof = np.where(inside(s.polygon, X, Y), np.minimum(roof, a * X + b * Y + c), roof)
     Z = cz[None, None, :]
-    mask = (Z > bottom[..., None]) & (Z < roof[..., None])
+    # A column no roof covers is open air, outside the room: without the isfinite check every
+    # cell under the infinite "roof" there would count as enclosed, up to the top of the grid.
+    mask = (Z > bottom[..., None]) & (Z < roof[..., None]) & np.isfinite(roof)[..., None]
     for s in floors:
         if s.solid_below:
             continue

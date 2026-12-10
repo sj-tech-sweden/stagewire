@@ -34,6 +34,9 @@ SIZE_Z = {
     "speaker_delay": 50.0,
     "speaker_side": 60.0,
     "speaker_column": 150.0,
+    "monitor": 35.0,
+    "riser": 40.0,
+    "person": 175.0,
 }
 FALLBACK = 50.0
 

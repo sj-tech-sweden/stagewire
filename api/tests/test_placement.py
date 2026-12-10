@@ -180,3 +180,63 @@ async def test_a_base_rig_written_with_the_old_attributes_is_lifted_too(auth_hea
         assert put.status_code == 200, put.text
         [node] = (await client.get(f"{BASE}/venues/{vid}/graph", headers=h)).json()["devices"]
         assert node["canvas_pitch"] == 8 and "tilt_deg" not in node["attributes"]
+
+
+@pytest.mark.asyncio
+async def test_a_null_pitch_or_roll_is_refused_not_a_server_error(auth_headers):
+    h = auth_headers
+    async with _client() as client:
+        job_id = await _job(client, h)
+        res = await client.post(
+            f"{BASE}/jobs/{job_id}/graph/devices",
+            json={"domain": "audio", "kind": "speaker", "name": "S", "canvas_x_cm": 0},
+            headers=h,
+        )
+        assert res.status_code == 201, res.text
+        device = res.json()
+        for key in ("canvas_pitch", "canvas_roll"):
+            bad = await client.patch(
+                f"{BASE}/jobs/{job_id}/graph/devices/{device['id']}",
+                json={key: None, "expected_revision": device["revision"]},
+                headers=h,
+            )
+            assert bad.status_code == 422, bad.text
+        # the nullable ones still go back to the type's default on null
+        ok = await client.patch(
+            f"{BASE}/jobs/{job_id}/graph/devices/{device['id']}",
+            json={"canvas_elevation_cm": None, "expected_revision": device["revision"]},
+            headers=h,
+        )
+        assert ok.status_code == 200, ok.text
+
+
+def test_default_heights_match_the_acoustics():
+    """An unset elevation must put a speaker where the level map computes it from."""
+
+    class Node:
+        canvas_elevation_cm = None
+        size_z_cm = None
+
+        def __init__(self, element_type):
+            self.kind = "plot_element"
+            self.attributes = {"element_type": element_type}
+
+    assert placement.LEGACY_MOUNT_DEFAULT_CM == acoustics.DEFAULT_MOUNT_HEIGHT_CM
+    assert placement.LEGACY_SUB_MOUNT_DEFAULT_CM == acoustics.DEFAULT_SUB_MOUNT_HEIGHT_CM
+    for element_type, centre in (("speaker_main", 200), ("speaker_sub", 40)):
+        node = Node(element_type)
+        assert placement.default_elevation(node) + placement.size_z_of(node) / 2 == centre
+
+
+def test_the_migration_converts_with_the_same_sizes():
+    """The migration keeps a frozen copy of the size table; it must match the one it was written
+    against, or a monitor's mount height would migrate with the fallback size."""
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).parents[1] / "migrations/versions/zz_p1l2a3c4e5d6_placement_3d.py"
+    spec = importlib.util.spec_from_file_location("placement_migration", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.SIZE_Z == placement.DEFAULT_SIZE_Z_CM
+    assert module.FALLBACK == placement.FALLBACK_SIZE_Z_CM

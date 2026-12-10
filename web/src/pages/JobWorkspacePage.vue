@@ -10,6 +10,7 @@
       :ceiling-cm="Number(plotFrame.job.value?.venue_ceiling_height_cm) || 0"
       :coverage="plotFrame.coverage.value"
       :plot-key="acousticsPlotKey"
+      :surfaces="plotSurfaces"
       :modes-version="modesVersion"
       :level="plotFrame.level.value"
       :level-name="levelLabel(plotFrame.level.value)"

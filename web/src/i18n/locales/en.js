@@ -2404,6 +2404,7 @@ export default {
     },
     surfaces: {
       title: "Roofs and floors",
+      keepFloor: "Keep at least one floor: everything stands on one.",
       add: "Add",
       presets: {
         single_slope: "Single slope roof",

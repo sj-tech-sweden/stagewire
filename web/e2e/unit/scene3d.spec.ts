@@ -21,6 +21,8 @@ test('placement defaults mirror the API (graph/placement.py)', () => {
   const placed = { ...main, canvas_elevation_cm: 300, size_z_cm: 80 };
   expect(legacyMount(placed)).toBe(340);
   expect(topOf(placed)).toBe(380);
+  // a sub's default centre is the acoustics' 40 cm (bottom 10 cm), not the floor
+  expect(defaultElevation({ kind: 'plot_element', attributes: { element_type: 'speaker_sub' } })).toBe(10);
   expect(sizeZOf({ kind: 'mixer', attributes: {} })).toBe(50);
   expect(elevationOf({ kind: 'mixer', attributes: {} })).toBe(0);
 });

@@ -38,6 +38,11 @@ logger = logging.getLogger("stagewire.acoustics")
 PREFIX = "stagewire:modes:"
 RESULT_TTL_S = 30 * 24 * 3600  # an unchanged room keeps its modes for a month
 LOCK_TTL_S = 15 * 60  # longer than any solve; a crashed worker's lock runs out by itself
+# While a solve is queued or running, its lock and waiters are kept alive this often: a solve can
+# wait behind others on the per-worker semaphore for longer than LOCK_TTL_S, and if the lock ran
+# out meanwhile a second request would queue the same room again and the waiters (gone with their
+# key) would never get acoustics.ready. A crashed worker stops refreshing, so its lock still ends.
+LOCK_REFRESH_S = LOCK_TTL_S / 3
 FAILED_TTL_S = 10 * 60
 SOLVE_TIMEOUT_S = 10 * 60
 
@@ -47,6 +52,7 @@ class Store(Protocol):
     async def set(self, key: str, value: bytes, ttl: int) -> None: ...
     async def lock(self, key: str, ttl: int) -> bool: ...
     async def unlock(self, key: str) -> None: ...
+    async def touch(self, key: str, ttl: int) -> None: ...
     async def add_waiter(self, key: str, waiter: str, ttl: int) -> None: ...
     async def pop_waiters(self, key: str) -> list[str]: ...
 
@@ -71,6 +77,9 @@ class ValkeyStore:
     async def unlock(self, key: str) -> None:
         await self._client.delete(key)
 
+    async def touch(self, key: str, ttl: int) -> None:
+        await self._client.expire(key, ttl)
+
     async def add_waiter(self, key: str, waiter: str, ttl: int) -> None:
         await self._client.sadd(key, waiter)
         await self._client.expire(key, ttl)
@@ -87,6 +96,7 @@ class MemoryStore:
     def __init__(self) -> None:
         self.values: dict[str, bytes] = {}
         self.sets: dict[str, set[str]] = {}
+        self.touched: list[str] = []  # keys whose TTL was refreshed, for the tests
 
     async def get(self, key: str) -> bytes | None:
         return self.values.get(key)
@@ -102,6 +112,9 @@ class MemoryStore:
 
     async def unlock(self, key: str) -> None:
         self.values.pop(key, None)
+
+    async def touch(self, key: str, ttl: int) -> None:
+        self.touched.append(key)
 
     async def add_waiter(self, key: str, waiter: str, ttl: int) -> None:
         self.sets.setdefault(key, set()).add(waiter)
@@ -180,10 +193,18 @@ async def run_solver(room: dict) -> bytes:
     return out
 
 
+async def _keep_alive(key: str) -> None:
+    while True:
+        await asyncio.sleep(LOCK_REFRESH_S)
+        await store.touch(f"{key}:lock", LOCK_TTL_S)
+        await store.touch(f"{key}:waiters", LOCK_TTL_S)
+
+
 async def _solve_and_store(key: str, room: dict) -> None:
     global _semaphore
     if _semaphore is None:
         _semaphore = asyncio.Semaphore(1)
+    alive = asyncio.create_task(_keep_alive(key))
     try:
         async with _semaphore:
             try:
@@ -195,6 +216,7 @@ async def _solve_and_store(key: str, room: dict) -> None:
         for waiter in await store.pop_waiters(f"{key}:waiters"):
             await _publish(waiter, key)
     finally:
+        alive.cancel()
         await store.unlock(f"{key}:lock")
         running.pop(key, None)
 

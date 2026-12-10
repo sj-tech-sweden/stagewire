@@ -2430,6 +2430,7 @@ export default {
     },
     surfaces: {
       title: "Tak och golv",
+      keepFloor: "Behåll minst ett golv: allt står på något.",
       add: "Lägg till",
       presets: {
         single_slope: "Pulpettak",

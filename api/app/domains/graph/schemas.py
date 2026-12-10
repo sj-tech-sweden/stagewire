@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
 
 Domain = Literal["audio", "lighting", "video", "power", "rigging", "other"]
 Signal = Literal["audio", "video", "dmx", "power", "data", "link"]
@@ -117,6 +117,15 @@ class GraphDeviceUpdate(BaseModel):
     stockwire_device_id: str | None = None
     stockwire_booked: bool | None = None
     expected_revision: int = Field(ge=1)
+
+    @field_validator("canvas_pitch", "canvas_roll")
+    @classmethod
+    def _angle_not_null(cls, value: float | None) -> float:
+        # Optional so a PATCH may leave them out, but the columns are NOT NULL (an angle of 0 is
+        # "level"): an explicit null would only fail later as a 500 on flush, so refuse it here.
+        if value is None:
+            raise ValueError("send 0 for level, not null")
+        return value
 
 
 class AssetBind(BaseModel):

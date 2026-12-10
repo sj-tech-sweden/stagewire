@@ -19,7 +19,10 @@ export const DEFAULT_SIZE_Z_CM = {
   person: 175,
 };
 export const FALLBACK_SIZE_Z_CM = 50;
+// the acoustics' default centre heights (api audio/acoustics.py), so an unset elevation puts a
+// speaker where the level map computes it from
 const LEGACY_MOUNT_DEFAULT_CM = 200;
+const LEGACY_SUB_MOUNT_DEFAULT_CM = 40;
 const SPEAKERS = new Set(['speaker', 'speaker_main', 'speaker_delay', 'speaker_side', 'speaker_column']);
 
 export const typeOf = (node) => String(node?.attributes?.element_type || node?.kind || '');
@@ -31,7 +34,9 @@ export function sizeZOf(node) {
 }
 
 export function defaultElevation(node) {
-  return SPEAKERS.has(typeOf(node)) ? Math.max(0, LEGACY_MOUNT_DEFAULT_CM - sizeZOf(node) / 2) : 0;
+  const type = typeOf(node);
+  if (type === 'speaker_sub') return Math.max(0, LEGACY_SUB_MOUNT_DEFAULT_CM - sizeZOf(node) / 2);
+  return SPEAKERS.has(type) ? Math.max(0, LEGACY_MOUNT_DEFAULT_CM - sizeZOf(node) / 2) : 0;
 }
 
 export function elevationOf(node) {

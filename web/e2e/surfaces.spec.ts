@@ -102,6 +102,32 @@ test('a set the API refuses says why and stays open', async ({ page, request }) 
   await expect(page.getByTestId('surfaces-panel')).toBeVisible();
 });
 
+test('the last floor cannot be removed, and the API refuses roofs without a floor', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const name = `E2E Surfaces Floor ${Date.now()}`;
+  const venue = await (await request.post(`${API_BASE}/api/v1/venues`, { headers, data: { name, ...VENUE } })).json();
+  const roofOnly = await request.patch(`${API_BASE}/api/v1/venues/${venue.id}`, {
+    headers,
+    data: {
+      surfaces: [
+        { id: 'r', kind: 'roof', polygon: [[0, 0], [2000, 0], [2000, 3000], [0, 3000]], heights_cm: [700, 700, 700, 700], material: 'concrete' },
+      ],
+    },
+  });
+  expect(roofOnly.status()).toBe(422);
+  expect(await roofOnly.text()).toContain('at least one floor');
+
+  await openVenue(page, name);
+  await page.getByTestId('surfaces-start').click();
+  const ground = page.locator('[data-surface-id="ground"]').getByTestId('surface-remove');
+  // the deck is a floor too, so the ground may still go while it is there ...
+  await expect(ground).toBeEnabled();
+  await page.locator('[data-surface-id="deck"]').getByTestId('surface-remove').click();
+  // ... but not once it is the only one
+  await expect(ground).toBeDisabled();
+});
+
 test('the plot ghosts items on other levels and keeps the level picker per venue', async ({ page, request }) => {
   await login(page);
   const headers = await authedHeaders(page);

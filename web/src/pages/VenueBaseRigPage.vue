@@ -26,6 +26,7 @@
       :ceiling-cm="Number(venue?.ceiling_height_cm) || 0"
       :coverage="coverage"
       :plot-key="acousticsPlotKey"
+      :surfaces="venue?.effective_surfaces || []"
       :modes-version="modesVersion"
       :level="plotLevel"
       :level-name="levelLabel(plotLevel)"
@@ -1225,7 +1226,16 @@ watch([showModes, pressureMode], loadPressure);
 // The level both maps are drawn for is the canvas level picker's (#269), null = the lowest floor
 // at each spot; reflections off the roofs and floors are a view option of this browser.
 const plotLevel = ref(null);
-const reflections = ref(localStorage.getItem('sw_ws_reflections') === 'true');
+// guarded like the write below: where storage access throws (blocked storage, some private modes)
+// an unguarded read here would stop the whole page from mounting
+function savedReflections() {
+  try {
+    return localStorage.getItem('sw_ws_reflections') === 'true';
+  } catch {
+    return false;
+  }
+}
+const reflections = ref(savedReflections());
 watch(reflections, (value) => {
   try {
     localStorage.setItem('sw_ws_reflections', JSON.stringify(value));

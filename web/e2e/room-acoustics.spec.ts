@@ -162,3 +162,29 @@ test('an object reaching above the roof over it is warned about in its inspector
   await expect(page.getByTestId('above-roof')).toContainText('3.20 m');
   await expect(page.getByTestId('above-roof')).toContainText('3.00 m');
 });
+
+test('an open acoustics dialog follows a change of the room shape', async ({ page, request }) => {
+  // regression: the dialog reloaded its modes on a ceiling or sub change only, so after a roof edit
+  // it kept the old room's modes (and picking one answered "Not a mode of this room")
+  test.setTimeout(150_000);
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venue = await call(request, headers, 'POST', '/venues', {
+    name: `E2E Reshape ${Date.now()}`,
+    venue_width_cm: 800,
+    venue_height_cm: 600,
+    ceiling_height_cm: 500,
+    stage_x_cm: 0,
+    stage_y_cm: 0,
+  });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByTestId('open-acoustics').click();
+  // a plain box: its modes come from the formula
+  await expect(page.getByTestId('mode-1-0-0')).toBeVisible();
+
+  // someone else makes it a gable hall while the dialog stays open
+  await call(request, headers, 'PATCH', `/venues/${venue.id}`, { surfaces: SURFACES });
+  await expect(page.getByTestId('mode-1-0-0')).toHaveCount(0);
+  await expect(page.getByTestId('acoustics-computing').or(page.getByTestId('acoustics-numeric'))).toBeVisible();
+});
