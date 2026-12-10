@@ -489,6 +489,9 @@ class StagePlotElementRead(StagePlotElementBase):
 
     id: UUID
     job_id: UUID | None = None
+    # the floor (level) it stands on, None = auto (issue #269). Read only here: it is the graph
+    # node's ``canvas_level``, written through the graph like the rest of the canvas placement.
+    canvas_level: str | None = None
 
 
 class AudioDevicePort(BaseModel):

@@ -21,6 +21,21 @@
       </div>
     </div>
 
+    <!-- trim heights above the roof over what hangs on a point (#269): the plan still works, so
+         these are warnings, not errors -->
+    <div
+      v-if="summary?.warnings?.length"
+      class="text-warning q-mb-md"
+      data-testid="rigging-warnings"
+    >
+      <div
+        v-for="w in summary.warnings"
+        :key="w"
+      >
+        {{ w }}
+      </div>
+    </div>
+
     <div class="row q-col-gutter-md">
       <div class="col-12 col-md-5">
         <div class="row items-center q-mb-sm">
@@ -78,6 +93,10 @@
                 outlined
                 type="number"
                 :label="t('workspace.trimHeight')"
+                :hint="summaryPoint(point.id)?.headroom_cm != null
+                  ? t('rigging.headroom', { m: (summaryPoint(point.id).headroom_cm / 100).toFixed(2) })
+                  : undefined"
+                data-testid="truss-trim"
                 @change="(v) => saveAttr(point, 'trim_height_cm', v === '' ? null : Number(v))"
               />
             </div>

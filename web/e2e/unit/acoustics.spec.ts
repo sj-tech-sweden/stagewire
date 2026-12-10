@@ -51,3 +51,9 @@ test('mode pressure goes from blue at a node to red at an antinode and is clampe
   expect(pressureColor(-2)).toEqual(pressureColor(0));
   expect(pressureColor(7)).toEqual(pressureColor(1));
 });
+
+test('a cell off the level (null) is left transparent in the mode overlay', () => {
+  const px = pressurePixels({ cols: 2, rows: 1, cell_cm: 50, pressure: [[null, 1]] });
+  expect(Array.from(px.slice(0, 4))).toEqual([0, 0, 0, 0]);
+  expect(px[7]).toBe(110);
+});

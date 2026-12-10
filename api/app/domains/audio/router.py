@@ -962,14 +962,19 @@ async def get_coverage_level(
     cell_cm: float = Query(50, ge=5, le=1000),
     ear_cm: float | None = Query(None, ge=0, le=1000),
     min_spl_db: float | None = Query(None, ge=0, le=160),
+    level: str | None = Query(None, max_length=64),
+    reflections: bool = Query(False),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Speaker level (dB SPL) at listening height over the venue, and how much of the audience area
     reaches the target level. ``ear_cm`` / ``min_spl_db`` default to the job's stored listening
-    height and target level. A planning estimate; see ``audio/acoustics.py`` for the model."""
+    height and target level; ``level`` is the floor to listen on (default: the lowest floor at each
+    spot), ``reflections`` adds the first reflections off the roofs and floors. A planning
+    estimate; see ``audio/acoustics.py`` and ``audio/acoustic_field.py`` for the model."""
     job = await _require_job(db, job_id)
+    scope = acoustics_service.job_scope(job)
     return await acoustics_service.level_response(
-        acoustics_service.job_scope(job), await job_emitters(db, job), cell_cm, ear_cm, min_spl_db
+        scope, await job_emitters(db, job), cell_cm, ear_cm, min_spl_db, level, reflections
     )
 
 
@@ -979,7 +984,8 @@ async def get_room_modes(
     max_hz: float = Query(200, ge=20, le=500),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Standing-wave modes of the venue treated as a box (venue width x depth x ceiling), and how
+    """Standing-wave modes of the venue (exact for a box, solved numerically in the background for
+    any other shape: ``status`` is then ``computing`` until an ``acoustics.ready`` event), and how
     well each subwoofer on the plot excites the low ones."""
     job = await _require_job(db, job_id)
     scope = acoustics_service.job_scope(job)
@@ -990,15 +996,17 @@ async def get_room_modes(
 @router.get("/{job_id}/room-modes/pressure")
 async def get_room_mode_pressure(
     job_id: UUID,
-    mode: str = Query(..., pattern=r"^\d{1,2},\d{1,2},\d{1,2}$"),
+    mode: str = Query(..., pattern=r"^(\d{1,2},\d{1,2},\d{1,2}|n\d{1,3})$"),
     cell_cm: float = Query(50, ge=5, le=1000),
     ear_cm: float | None = Query(None, ge=0, le=1000),
+    level: str | None = Query(None, max_length=64),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """The pressure pattern (0..1) of one mode, ``mode`` = ``nx,ny,nz``, over the venue plan."""
+    """The pressure pattern (0..1) of one mode over the venue plan, at listening height on
+    ``level``. ``mode`` is ``nx,ny,nz`` for a box room and ``n<k>`` for a numerically solved one."""
     job = await _require_job(db, job_id)
     return await acoustics_service.pressure_response(
-        acoustics_service.job_scope(job), mode, cell_cm, ear_cm
+        acoustics_service.job_scope(job), mode, cell_cm, ear_cm, level
     )
 
 

@@ -66,6 +66,8 @@ export function pressurePixels(data) {
   const grid = Array.isArray(data.pressure) ? data.pressure : [];
   grid.forEach((line, r) => {
     for (let c = 0; c < data.cols; c += 1) {
+      // null: no listener there on this level (off its floor, or outside the room's air)
+      if (line[c] == null) continue;
       const [red, green, blue] = pressureColor(line[c]);
       const i = (r * data.cols + c) * 4;
       pixels[i] = red;
@@ -116,8 +118,10 @@ export function paintPressure(canvas, data) {
   canvas.width = data.cols * scale;
   canvas.height = data.rows * scale;
   const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
   data.pressure.forEach((line, r) => {
     line.forEach((value, c) => {
+      if (value == null) return; // not on this level: left empty
       const [red, green, blue] = pressureColor(value);
       ctx.fillStyle = `rgb(${red},${green},${blue})`;
       ctx.fillRect(c * scale, r * scale, scale, scale);

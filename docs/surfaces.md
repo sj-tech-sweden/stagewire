@@ -135,3 +135,19 @@ How the plot uses it:
 - **Level picker:** shown in the canvas tools of the job workspace and the venue base rig when there is more than one level. It has **All levels** plus each floor (stairs aren't levels). Items on other levels are ghosted: they can be tapped, but not dragged. With a level picked, its floor is outlined, and the parts of it under a solid floor are shaded.
 - **Dropping an item:** if the drop takes an item off its explicit level, it goes back to auto. That covers a balcony speaker dragged past the balcony edge, and ground gear dragged under the deck (which auto puts on the deck). Gear can be placed under a balcony, but never under an installed deck.
 - **Inspector:** a **Level** picker lists the floors that can be stood on at the item's spot, plus Auto. It shows when there is more than one (for example under a balcony).
+
+## Acoustics (phase 3)
+
+- **Heights.** A speaker stands `mount_height_cm` above the floor of its own level (its `canvas_level`, or the lowest floor at its spot). A listener stands `ear_cm` above the floor of the level the map is drawn for.
+- **Level map per level.** `GET …/coverage-level?level=<floor id>` draws the map on that floor only: cells off it are `null` and left out of the statistics. Without `level`, each cell uses the lowest floor one can stand on there, so the deck on stage and the ground elsewhere. The web follows the canvas level picker.
+- **Reflections.** With `&reflections=true`, the map adds first-order image sources off every roof and floor. Each one is lowered by the surface's absorption and counts only where the reflection point lies inside the surface's outline. Walls, higher orders and blocked paths are not modelled. It's a per-browser toggle in the acoustics dialog. See `api/app/domains/audio/acoustic_field.py`.
+- **Room modes.**
+  - A box room uses the exact formula. That means nothing drawn with a rectangular footprint (as before), or one flat floor under one flat roof over the same rectangle.
+  - Any other room is solved numerically on a voxel grid of its air (rigid walls). This runs in a child process of the API, one at a time, and is cached in Valkey by its geometry. Absorption is not part of the key, so a new material reuses the result.
+  - While it runs, the answer is `status: computing`. Afterwards, every job or venue that asked gets an `acoustics.ready` event and reloads.
+  - Numerical modes have ids `n1`, `n2`, … and no index or kind. The solve finds the 150 lowest; the list says how far up it is complete.
+  - Without Valkey, or when it doesn't answer, the room falls back to the box approximation.
+  - See `api/app/domains/audio/mode_solver.py` and `mode_cache.py`.
+- **Limits against the roof.**
+  - The inspector warns when a speaker's mount height reaches above the roof over it.
+  - The rigging summary adds `warnings` for a point trimmed above the roof over the items hung on it. Trim is measured from the floor there, and each point gets a `headroom_cm`. See `api/app/domains/rigging/headroom.py`.

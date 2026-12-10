@@ -4,11 +4,15 @@
       v-model="acousticsOpen"
       v-model:ear-cm="plotFrame.earCm.value"
       v-model:min-spl="plotFrame.minSpl.value"
+      v-model:reflections="plotFrame.reflections.value"
       scope="jobs"
       :scope-id="jobId"
       :ceiling-cm="Number(plotFrame.job.value?.venue_ceiling_height_cm) || 0"
       :coverage="plotFrame.coverage.value"
       :plot-key="acousticsPlotKey"
+      :modes-version="modesVersion"
+      :level="plotFrame.level.value"
+      :level-name="levelLabel(plotFrame.level.value)"
       @saved="plotFrame.load()"
       @select-mode="plotFrame.selectMode"
     />
@@ -951,6 +955,7 @@
               :audience-drawing="drawingAudience"
               :connect-mode="connectMode"
               :surfaces="plotSurfaces"
+              @view-level="(id) => (plotFrame.level.value = id)"
               @reroute-point="addWaypoint"
               @audience-point="(p) => audiencePoints.push(p)"
               @draw-point="(p) => drawPoints.push(p)"
@@ -1050,6 +1055,7 @@
             :job-id="jobId"
             :device="graph.selectedDevice"
             :levels="inspectorLevels"
+            :headroom-cm="inspectorHeadroom"
             @request-booking="requestBooking"
             @remove="removeDevice"
             @duplicate="duplicateDevice"
@@ -1082,6 +1088,7 @@
           :job-id="jobId"
           :device="graph.selectedDevice"
           :levels="inspectorLevels"
+          :headroom-cm="inspectorHeadroom"
           @request-booking="requestBooking"
           @remove="removeDevice"
           @duplicate="duplicateDevice"
@@ -1372,7 +1379,7 @@ import {
   visibleOnLayers,
   venueSpotOf,
 } from '@/utils/workspace';
-import { namedLevelsAt } from '@/utils/surfaces';
+import { headroomAt, levelChoices, namedLevelsAt } from '@/utils/surfaces';
 import ConflictDialog from '@/components/ConflictDialog.vue';
 import DeviceInspector from '@/components/DeviceInspector.vue';
 import MultiDomainPatchDrawer from '@/components/MultiDomainPatchDrawer.vue';
@@ -1428,11 +1435,20 @@ const deviceScale = ref(1);
 // The job's roofs and floors (#269): the canvas's level picker, and the floors the selected item can
 // stand on at its spot for the inspector's level picker.
 const plotSurfaces = computed(() => plotFrame.job.value?.effective_surfaces || []);
+// bumped by an acoustics.ready event: the acoustics dialog loads its modes again
+const modesVersion = ref(0);
+const levelLabel = (id) => (id ? levelChoices(plotSurfaces.value).find((l) => l.id === id)?.name || id : '');
 const inspectorLevels = computed(() => {
   const d = graph.selectedDevice;
   const f = plotFrame.frame.value;
   if (!d || d.canvas_x_cm == null || !f) return [];
   return namedLevelsAt(plotSurfaces.value, ...venueSpotOf(d, f, deviceScale.value));
+});
+const inspectorHeadroom = computed(() => {
+  const d = graph.selectedDevice;
+  const f = plotFrame.frame.value;
+  if (!d || d.canvas_x_cm == null || !f) return null;
+  return headroomAt(plotSurfaces.value, ...venueSpotOf(d, f, deviceScale.value), d.canvas_level);
 });
 // The hand tool pans a zoomed-in map by dragging; holding Space does the same until released.
 const handTool = ref(false);
@@ -1673,6 +1689,10 @@ const socket = useJobSocket(jobId, (event) => {
     scheduleChecks();
   } else if (event.type === 'history.restore') {
     onHistoryRestore();
+  } else if (event.type === 'acoustics.ready') {
+    // a numerical room-mode solve for this room finished (api audio/mode_cache.py)
+    modesVersion.value += 1;
+    plotFrame.loadPressure();
   } else if (event.type === 'job.update') {
     onJobChanged(event.payload);
   } else if (event.type === 'outlet.upsert' || event.type === 'outlet.delete') {

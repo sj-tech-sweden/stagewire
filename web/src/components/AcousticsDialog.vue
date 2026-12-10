@@ -61,6 +61,23 @@
             @change="(v) => emit('update:minSpl', Number(v) || 0)"
           />
         </div>
+        <div class="row items-center q-mt-xs">
+          <!-- reflections off the roofs and floors (#269, phase 3); a view option, not saved -->
+          <q-toggle
+            :model-value="reflections"
+            dense
+            :label="t('acoustics.reflections')"
+            data-testid="acoustics-reflections"
+            @update:model-value="(v) => emit('update:reflections', v)"
+          />
+          <q-space />
+          <span
+            class="text-caption text-grey-5"
+            data-testid="acoustics-level"
+          >
+            {{ level ? t('acoustics.onLevel', { name: levelName || level }) : t('acoustics.onLowest') }}
+          </span>
+        </div>
         <div
           v-if="coverage?.speaker_count"
           class="q-mt-sm text-body2"
@@ -133,9 +150,38 @@
               </div>
             </div>
           </div>
+          <div
+            v-else-if="modes?.status === 'computing'"
+            class="row items-center q-gutter-sm text-grey-5"
+            data-testid="acoustics-computing"
+          >
+            <q-spinner size="20px" />
+            <span>{{ t('acoustics.computing') }}</span>
+          </div>
+          <div
+            v-else-if="modes?.status === 'failed'"
+            class="text-warning"
+            data-testid="acoustics-failed"
+          >
+            {{ t('acoustics.solveFailed') }}
+          </div>
           <template v-else-if="modes">
             <div class="row items-center q-gutter-sm q-mb-sm">
-              <span class="text-body2">
+              <span
+                v-if="modes.room.solver === 'numeric'"
+                class="text-body2"
+                data-testid="acoustics-numeric"
+              >
+                {{ t('acoustics.roomShape', {
+                  l: (modes.room.length_cm / 100).toFixed(1),
+                  w: (modes.room.width_cm / 100).toFixed(1),
+                  h: (modes.room.height_cm / 100).toFixed(1),
+                }) }}
+              </span>
+              <span
+                v-else
+                class="text-body2"
+              >
                 {{ t('acoustics.roomSize', {
                   l: (modes.room.length_cm / 100).toFixed(1),
                   w: (modes.room.width_cm / 100).toFixed(1),
@@ -176,17 +222,22 @@
                 >
                   <q-item
                     v-for="mode in modes.modes"
-                    :key="mode.index.join(',')"
+                    :key="mode.id"
                     clickable
-                    :active="selected === mode.index.join(',')"
+                    :active="selected === mode.id"
                     active-class="bg-primary text-white"
-                    :data-testid="`mode-${mode.index.join('-')}`"
+                    :data-testid="`mode-${mode.id.replaceAll(',', '-')}`"
                     @click="selectMode(mode)"
                   >
                     <q-item-section>
                       <q-item-label>{{ mode.hz }} Hz</q-item-label>
                       <q-item-label caption>
-                        {{ t(`acoustics.kind.${mode.kind}`) }} · {{ mode.index.join(', ') }}
+                        <template v-if="mode.kind">
+                          {{ t(`acoustics.kind.${mode.kind}`) }} · {{ mode.index.join(', ') }}
+                        </template>
+                        <template v-else>
+                          {{ t('acoustics.kind.numeric', { n: mode.id.slice(1) }) }}
+                        </template>
                       </q-item-label>
                     </q-item-section>
                     <q-item-section
@@ -269,7 +320,8 @@ import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { paintPressure } from '@/utils/acoustics';
 
-// Level-map settings, its result and the room modes of the room treated as a box. Used for a job
+// Level-map settings, its result and the room modes (exact for a box room; solved numerically in
+// the background for any other shape, `status: computing` until an acoustics.ready event). Used for a job
 // (`scope="jobs"`) and for a venue's base rig (`scope="venues"`): both expose the same
 // `/room-modes` endpoints, and differ only in the name of the ceiling field. The level map itself
 // is drawn on the plan canvas; this dialog holds its two inputs (which the parent saves on the job
@@ -286,8 +338,14 @@ const props = defineProps({
   coverage: { type: Object, default: null },
   // changes to the plot (a sub moved) reload the sub coupling
   plotKey: { type: String, default: '' },
+  // bumped by the page on an acoustics.ready event: a numerical solve finished, load the modes
+  modesVersion: { type: Number, default: 0 },
+  // the level the maps are drawn for (the canvas level picker's; null = the lowest floor)
+  level: { type: String, default: null },
+  levelName: { type: String, default: '' },
+  reflections: { type: Boolean, default: false },
 });
-const emit = defineEmits(['update:modelValue', 'update:earCm', 'update:minSpl', 'saved', 'select-mode']);
+const emit = defineEmits(['update:modelValue', 'update:earCm', 'update:minSpl', 'update:reflections', 'saved', 'select-mode']);
 
 const $q = useQuasar();
 const { t } = useI18n();
@@ -303,6 +361,8 @@ async function loadModes() {
   if (!props.modelValue) return;
   try {
     modes.value = (await api.get(`/${props.scope}/${props.scopeId}/room-modes`, { params: { max_hz: maxHz.value } })).data;
+    // a pick from before the room changed shape (a box mode on a now solved room) is gone
+    if (selected.value && !(modes.value.modes || []).some((m) => m.id === selected.value)) selected.value = '';
   } catch (err) {
     $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
@@ -312,7 +372,7 @@ async function drawPressure() {
   if (!selected.value) return;
   try {
     const { data } = await api.get(`/${props.scope}/${props.scopeId}/room-modes/pressure`, {
-      params: { mode: selected.value, cell_cm: 50, ear_cm: props.earCm },
+      params: { mode: selected.value, cell_cm: 50, ear_cm: props.earCm, ...(props.level ? { level: props.level } : {}) },
     });
     await nextTick();
     paintPressure(pressureCanvas.value, data);
@@ -322,7 +382,7 @@ async function drawPressure() {
 }
 
 function selectMode(mode) {
-  selected.value = mode.index.join(',');
+  selected.value = mode.id;
   drawPressure();
   // The same pattern is also offered as an overlay on the venue plan, where the stage and the
   // audience polygon make the nodal planes readable.
@@ -345,6 +405,6 @@ async function saveCeiling() {
 }
 
 watch(() => props.modelValue, loadModes);
-watch(() => [props.ceilingCm, props.plotKey, maxHz.value], loadModes);
-watch(() => props.earCm, drawPressure);
+watch(() => [props.ceilingCm, props.plotKey, props.modesVersion, maxHz.value], loadModes);
+watch(() => [props.earCm, props.level], drawPressure);
 </script>

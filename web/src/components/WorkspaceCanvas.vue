@@ -448,7 +448,7 @@ const props = defineProps({
   // the rest are ghosted. A drop that leaves an item off its explicit level puts it back on auto.
   surfaces: { type: Array, default: () => [] },
 });
-const emit = defineEmits(['select', 'move', 'connect', 'pan', 'resize', 'move-outlet', 'select-outlet', 'draw-point', 'audience-point', 'reroute-point']);
+const emit = defineEmits(['select', 'move', 'connect', 'pan', 'resize', 'move-outlet', 'select-outlet', 'draw-point', 'audience-point', 'reroute-point', 'view-level']);
 
 const $q = useQuasar();
 const { t } = useI18n({ useScope: 'global' });
@@ -768,6 +768,8 @@ const viewLevel = computed(() =>
   levels.value.some((l) => l.id === viewLevelRaw.value) ? viewLevelRaw.value : null,
 );
 const setViewLevel = (id) => (viewLevelRaw.value = id);
+// the page draws the level map and the mode overlay for the same level (#269, phase 3)
+watch(viewLevel, (id) => emit('view-level', id), { immediate: true });
 const levelName = (id) => levels.value.find((l) => l.id === id)?.name || id;
 const levelOf = (device) =>
   itemLevel(props.surfaces, ...venueSpotOf(device, props.frame, props.deviceScale), device.canvas_level);
