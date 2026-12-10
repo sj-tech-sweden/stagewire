@@ -2393,3 +2393,17 @@ test('a duplicate keeps its level and its 3D placement (#269)', () => {
     canvas_roll: 0,
   });
 });
+
+import { sourceCapacity, sourcePorts } from '../../src/utils/workspace';
+
+test('channels sharing a source get one output each, a picked one wins, and lists are separate', () => {
+  const xlr = { direction: 'out', signal: 'audio', connector: 'xlr3' };
+  const di = { id: 'di', ports: [{ id: 'l', ...xlr }, { id: 'r', ...xlr }, { id: 'thru', direction: 'out', connector: 'jack' }] };
+  const ch = (id: string, n: number, extra = {}) => ({ id, attributes: { channel_number: n, source_device_id: 'di', ...extra } });
+  expect(sourceCapacity(di)).toBe(2);
+  expect(sourceCapacity({ ports: [] })).toBe(1);
+  expect(sourcePorts([ch('b', 2), ch('a', 1)], [di])).toEqual({ a: 'l', b: 'r' });
+  expect(sourcePorts([ch('a', 1, { source_port: 'r' }), ch('b', 2)], [di])).toEqual({ a: 'r', b: 'l' });
+  // a third channel on a two-output box falls back to the first output (a split); a stale pick is ignored
+  expect(sourcePorts([ch('a', 1, { source_port: 'gone' }), ch('b', 2), ch('c', 3)], [di])).toEqual({ a: 'l', b: 'r', c: 'l' });
+});
