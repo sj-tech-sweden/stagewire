@@ -122,18 +122,25 @@ test('preset instance fields survive the read and write whitelists', () => {
   });
 });
 
-test('the acoustic inputs of a speaker are read from and written to the node attributes', () => {
+test('the acoustic inputs of a speaker are read from the node and written to its attributes', () => {
+  // height and tilt live in the placement columns (#269 4e): the bottom at 4.2 m of a 60 cm main is
+  // a 4.5 m centre, and the pitch is the tilt
   const speaker = node({
-    attributes: { element_type: 'speaker_main', mount_height_cm: 450, tilt_deg: 12, sensitivity_db: 99 },
+    attributes: { element_type: 'speaker_main', sensitivity_db: 99 },
+    canvas_elevation_cm: 420,
+    canvas_pitch: 12,
+    canvas_roll: 90,
   });
   expect(elementFromNode(speaker)).toMatchObject({
     mount_height_cm: 450,
     tilt_deg: 12,
+    canvas_roll: 90,
     coverage_angle_v: 0, // not filled in
     sensitivity_db: 99,
     rated_power_w: 0,
   });
-  // a stage-plot store edit carrying them must not drop them on the way to the graph
+  // a stage-plot store edit carrying them must not drop them on the way to the graph; the old
+  // tilt / mount names go as attributes and the API moves them into the columns (graph/placement.py)
   const written = { mount_height_cm: 300, tilt_deg: 5, coverage_angle_v: 40, sensitivity_db: 97, rated_power_w: 800 };
   expect(splitElementChanges(written).node).toEqual({ attributes: written });
 });

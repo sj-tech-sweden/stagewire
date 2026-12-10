@@ -116,8 +116,8 @@ test('the acoustic inputs of a speaker can be typed in its inspector and are sav
     .toBe(true);
   await page.mouse.click(area.x + 230 * zoom, area.y + 30 * zoom);
 
-  await page.getByTestId('speaker-tilt').fill('12');
-  await page.getByTestId('speaker-tilt').press('Enter');
+  await page.getByTestId('place-pitch').fill('12');
+  await page.getByTestId('place-pitch').press('Enter');
   await page.getByTestId('speaker-sensitivity').fill('101');
   await page.getByTestId('speaker-sensitivity').press('Enter');
 
@@ -130,8 +130,8 @@ test('the acoustic inputs of a speaker can be typed in its inspector and are sav
     .toEqual([12, 101]);
 
   // out-of-range input is clamped to what the API allows instead of being saved as typed
-  await page.getByTestId('speaker-tilt').fill('120');
-  await page.getByTestId('speaker-tilt').press('Enter');
+  await page.getByTestId('place-pitch').fill('120');
+  await page.getByTestId('place-pitch').press('Enter');
   await expect
     .poll(async () => {
       const res = await request.get(`${API_BASE}/api/v1/jobs/${jobId}/plot-elements`, { headers });

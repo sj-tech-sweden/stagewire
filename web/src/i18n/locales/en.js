@@ -2310,6 +2310,20 @@ export default {
       },
     },
   },
+  placement: {
+    elevation: "Height above floor (cm)",
+    sizeZ: "Own height (cm)",
+    pitch: "Pitch (°)",
+    pitchHint: "+ tips the front down",
+    roll: "Roll (°)",
+    rollHint: "90 = on its side",
+    aboveRoof: "Its top is {top} m above this floor, but the roof is {roof} m up here.",
+    view3d: "3D view",
+    view3dTitle: "3D view",
+    noWebgl: "This browser cannot show 3D (WebGL is not available).",
+    view3dHint: "Drag to orbit, scroll or pinch to zoom, right-drag to pan. Read only: place things on the plan.",
+    roofs: "Roofs",
+  },
   acoustics: {
     title: "Speaker level and room modes",
     open: "Acoustics",
@@ -2360,7 +2374,6 @@ export default {
     noSubs: "No subwoofer on the plot.",
     subScore: "Excites {score}% of the low modes",
     subWeak: "barely excites {hz} Hz",
-    aboveRoof: "Mounted at {mount} m, but the roof is {roof} m above this floor here.",
   },
   venues: {
     ceilingHeight: "Ceiling height (cm)",

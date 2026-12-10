@@ -1,4 +1,5 @@
 import { buildCableRows } from './cables';
+import { legacyMount } from './placement';
 import { defaultBoxCm } from './workspace';
 
 // The plot and the cable list were written against the legacy shapes (channel lists with
@@ -56,8 +57,10 @@ export function elementFromNode(node, links = {}, nodes = new Map()) {
     stack_order: attrs.stack_order ?? 0,
     coverage_angle_h: attrs.coverage_angle_h ?? 0,
     coverage_distance_m: attrs.coverage_distance_m ?? 0,
-    mount_height_cm: attrs.mount_height_cm ?? 0,
-    tilt_deg: attrs.tilt_deg ?? 0,
+    // tilt and mount height are the node's placement columns now (utils/placement.js)
+    mount_height_cm: legacyMount(node),
+    tilt_deg: Number(node.canvas_pitch) || 0,
+    canvas_roll: Number(node.canvas_roll) || 0,
     coverage_angle_v: attrs.coverage_angle_v ?? 0,
     sensitivity_db: attrs.sensitivity_db ?? 0,
     rated_power_w: attrs.rated_power_w ?? 0,

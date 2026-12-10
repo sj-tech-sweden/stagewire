@@ -120,6 +120,12 @@
           data-testid="device-level"
           @update:model-value="(v) => save({ canvas_level: v })"
         />
+        <PlacementFields
+          :device="device"
+          :readonly="readonly"
+          :headroom-cm="headroomCm"
+          @save="save"
+        />
         <StackOrderControl
           :order="itemStackOrder"
           testid-prefix="gear"
@@ -223,6 +229,12 @@
           data-testid="device-level"
           @update:model-value="(v) => save({ canvas_level: v })"
         />
+        <PlacementFields
+          :device="device"
+          :readonly="readonly"
+          :headroom-cm="headroomCm"
+          @save="save"
+        />
         <q-select
           v-if="hasPlotLinks"
           :model-value="elementLinks.linked_channel_id"
@@ -281,7 +293,8 @@
             />
           </div>
           <!-- Inputs of the level map (api audio/acoustics.py); empty means a documented default
-               is assumed and the result is flagged as such. Heights are above the floor. -->
+               is assumed and the result is flagged as such. Height and tilt are the placement
+               fields above (elevation, pitch). -->
           <div class="row q-col-gutter-sm q-mt-xs">
             <q-input
               v-for="field in acousticFields"
@@ -297,20 +310,6 @@
               :data-testid="field.testid"
               @change="(v) => save({ attributes: { [field.key]: clampField(field, v) } })"
             />
-          </div>
-          <div
-            v-if="headroomCm != null && Number(device.attributes?.mount_height_cm) > headroomCm"
-            class="text-warning text-caption q-mt-xs"
-            data-testid="speaker-above-roof"
-          >
-            <q-icon
-              name="warning"
-              class="q-mr-xs"
-            />
-            {{ t('acoustics.aboveRoof', {
-              mount: (Number(device.attributes.mount_height_cm) / 100).toFixed(2),
-              roof: (headroomCm / 100).toFixed(2),
-            }) }}
           </div>
           <q-select
             v-if="hasPlotLinks"
@@ -1204,6 +1203,7 @@ import SocketPicker from '@/components/SocketPicker.vue';
 import { usePatch } from '@/composables/usePatch';
 import { connectionRows, isCancelled, obviousOwner, patchOwners } from '@/utils/patching';
 import RotationControl from '@/components/RotationControl.vue';
+import PlacementFields from '@/components/PlacementFields.vue';
 import StackOrderControl from '@/components/StackOrderControl.vue';
 import CalcInput from '@/components/CalcInput.vue';
 import DeviceEditDialog from '@/components/DeviceEditDialog.vue';
@@ -1415,8 +1415,7 @@ const alreadyConverted = computed(() => {
   return !!id && stagePlot.elements.some((e) => e.linked_device_id === id);
 });
 const acousticFields = [
-  { key: 'mount_height_cm', label: 'stagePlot.mountHeight', testid: 'speaker-mount-height', min: 0, max: 100000 },
-  { key: 'tilt_deg', label: 'stagePlot.tilt', testid: 'speaker-tilt', min: -90, max: 90 },
+  // height and tilt are the placement fields now (PlacementFields: elevation and pitch, #269 4e)
   { key: 'coverage_angle_v', label: 'stagePlot.coverageAngleV', testid: 'speaker-angle-v', min: 0, max: 360 },
   { key: 'sensitivity_db', label: 'stagePlot.sensitivity', testid: 'speaker-sensitivity', min: 0, max: 140 },
   { key: 'rated_power_w', label: 'stagePlot.ratedPower', testid: 'speaker-power', min: 0, max: 1000000 },

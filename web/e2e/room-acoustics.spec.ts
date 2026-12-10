@@ -114,7 +114,7 @@ test('the level map follows the canvas level and can add reflections', async ({ 
   await expect(page.getByTestId('acoustics-level')).toContainText('Listening on Balcony');
 });
 
-test('a speaker mounted higher than the roof over it is warned about in its inspector', async ({ page, request }) => {
+test('an object reaching above the roof over it is warned about in its inspector', async ({ page, request }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await login(page);
   const headers = await authedHeaders(page);
@@ -153,10 +153,12 @@ test('a speaker mounted higher than the roof over it is warned about in its insp
     .toBe(true);
   await page.mouse.click(area.x + 230 * zoom, area.y + 30 * zoom);
 
-  await expect(page.getByTestId('speaker-mount-height')).toHaveValue('250');
-  await expect(page.getByTestId('speaker-above-roof')).toHaveCount(0);
-  await page.getByTestId('speaker-mount-height').fill('350');
-  await page.getByTestId('speaker-mount-height').press('Enter');
-  await expect(page.getByTestId('speaker-above-roof')).toContainText('3.50 m');
-  await expect(page.getByTestId('speaker-above-roof')).toContainText('3.00 m');
+  // the old mount height (2.5 m to the centre of a 60 cm cabinet) is now its bottom at 2.2 m
+  await expect(page.getByTestId('place-elevation')).toHaveValue('220');
+  await expect(page.getByTestId('above-roof')).toHaveCount(0);
+  await page.getByTestId('place-elevation').fill('260');
+  await page.getByTestId('place-elevation').press('Enter');
+  // its top (2.6 + 0.6 m) is above the 3 m roof
+  await expect(page.getByTestId('above-roof')).toContainText('3.20 m');
+  await expect(page.getByTestId('above-roof')).toContainText('3.00 m');
 });

@@ -48,6 +48,13 @@ class GraphDevice(Base):
     # surface was removed or the item moved off it) also reads as auto. Copied with the canvas
     # position wherever a device is cloned (venues/base_rig.py).
     canvas_level: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # The rest of its place in 3D (#269, phase 4e; see graph/placement.py): the bottom's height
+    # above its level's floor (NULL = the type's default), its own vertical size (NULL = the
+    # type's default), and pitch / roll in degrees after the yaw ``canvas_rotation``.
+    canvas_elevation_cm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    size_z_cm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    canvas_pitch: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    canvas_roll: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     case_parent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("graph_devices.id", ondelete="SET NULL"), nullable=True, index=True
     )

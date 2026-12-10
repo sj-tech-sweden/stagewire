@@ -16,6 +16,14 @@
       @saved="plotFrame.load()"
       @select-mode="plotFrame.selectMode"
     />
+    <Viewer3DDialog
+      v-if="viewer3dOpen"
+      v-model="viewer3dOpen"
+      :surfaces="plotSurfaces"
+      :devices="graph.devices"
+      :frame="plotFrame.frame.value"
+      :device-scale="deviceScale"
+    />
     <ReportGenerationDialog
       v-model="reportDialog"
       :job-id="jobId"
@@ -807,6 +815,14 @@
               <q-btn
                 dense
                 no-caps
+                icon="view_in_ar"
+                :label="t('placement.view3d')"
+                data-testid="open-3d"
+                @click="viewer3dOpen = true"
+              />
+              <q-btn
+                dense
+                no-caps
                 icon="videocam"
                 :color="plotFrame.show.camera.value ? 'primary' : undefined"
                 :label="t('workspace.layerCamera')"
@@ -1346,7 +1362,7 @@ import {
   zoomInStep,
   zoomOutStep,
 } from '@/utils/plotFrame';
-import { computed, onBeforeUnmount, onMounted, ref, watch, reactive } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch, reactive } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
@@ -1435,6 +1451,9 @@ const deviceScale = ref(1);
 // The job's roofs and floors (#269): the canvas's level picker, and the floors the selected item can
 // stand on at its spot for the inspector's level picker.
 const plotSurfaces = computed(() => plotFrame.job.value?.effective_surfaces || []);
+// The read-only 3D view (#269, phase 4a): its own chunk, so three.js is only fetched when opened.
+const Viewer3DDialog = defineAsyncComponent(() => import('@/components/Viewer3DDialog.vue'));
+const viewer3dOpen = ref(false);
 // bumped by an acoustics.ready event: the acoustics dialog loads its modes again
 const modesVersion = ref(0);
 const levelLabel = (id) => (id ? levelChoices(plotSurfaces.value).find((l) => l.id === id)?.name || id : '');
@@ -2595,7 +2614,7 @@ watch(acousticsOpen, (open) => {
 const acousticsPlotKey = computed(() =>
   graph.devices
     .filter((d) => d.attributes?.element_type === 'speaker_sub')
-    .map((d) => [d.id, d.canvas_x_cm, d.canvas_y_cm, d.attributes?.mount_height_cm].join(':'))
+    .map((d) => [d.id, d.canvas_x_cm, d.canvas_y_cm, d.canvas_elevation_cm, d.size_z_cm, d.canvas_pitch, d.canvas_roll].join(':'))
     .join('|'),
 );
 

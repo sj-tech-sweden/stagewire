@@ -8,6 +8,14 @@
       @resolve="resolveConflict"
       @discard="graph.clearConflict()"
     />
+    <Viewer3DDialog
+      v-if="viewer3dOpen"
+      v-model="viewer3dOpen"
+      :surfaces="venue?.effective_surfaces || []"
+      :devices="graph.devices"
+      :frame="frame"
+      :device-scale="deviceScale"
+    />
     <AcousticsDialog
       v-model="acousticsOpen"
       v-model:ear-cm="earCm"
@@ -397,6 +405,14 @@
           <q-btn
             dense
             no-caps
+            icon="view_in_ar"
+            :label="t('placement.view3d')"
+            data-testid="open-3d"
+            @click="viewer3dOpen = true"
+          />
+          <q-btn
+            dense
+            no-caps
             icon="cable"
             :color="showCables ? 'primary' : undefined"
             :label="t('workspace.layerCables')"
@@ -764,7 +780,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
@@ -1216,6 +1232,9 @@ watch(plotLevel, () => Promise.all([loadCoverage(), loadPressure()]));
 watch(reflections, loadCoverage);
 // a numerical mode solve finished (acoustics.ready): the dialog and the overlay load again
 const modesVersion = ref(0);
+// the read-only 3D view (#269, phase 4a), its own chunk so three.js loads only when opened
+const Viewer3DDialog = defineAsyncComponent(() => import('@/components/Viewer3DDialog.vue'));
+const viewer3dOpen = ref(false);
 const levelLabel = (id) =>
   id ? levelChoices(venue.value?.effective_surfaces || []).find((l) => l.id === id)?.name || id : '';
 
@@ -1256,7 +1275,7 @@ watch(
 const acousticsPlotKey = computed(() =>
   graph.devices
     .filter((d) => d.attributes?.element_type === 'speaker_sub')
-    .map((d) => [d.id, d.canvas_x_cm, d.canvas_y_cm, d.attributes?.mount_height_cm].join(':'))
+    .map((d) => [d.id, d.canvas_x_cm, d.canvas_y_cm, d.canvas_elevation_cm, d.size_z_cm, d.canvas_pitch, d.canvas_roll].join(':'))
     .join('|'),
 );
 
