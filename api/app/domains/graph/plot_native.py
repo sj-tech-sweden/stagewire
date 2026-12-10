@@ -31,7 +31,7 @@ from types import SimpleNamespace
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.graph import power_native
+from app.domains.graph import placement, power_native
 from app.domains.graph.ids import public_id
 from app.domains.graph.models import ConnectionEdge, GraphDevice, scope_filter
 
@@ -49,7 +49,9 @@ ELEMENT_FIELDS = (
     "stack_order",
     "coverage_angle_h",
     "coverage_distance_m",
-    # acoustic model (audio/acoustics.py); 0 = not filled in, a documented default is assumed
+    # acoustic model (audio/acoustics.py); 0 = not filled in, a documented default is assumed.
+    # mount_height_cm / tilt_deg are written here for the old API shape and moved into the
+    # placement columns on flush (graph/placement.py lift_legacy); reads come from the columns.
     "mount_height_cm",
     "tilt_deg",
     "coverage_angle_v",
@@ -81,8 +83,6 @@ DEFAULTS = {
     "stack_order": 0.0,
     "coverage_angle_h": 0.0,
     "coverage_distance_m": 0.0,
-    "mount_height_cm": 0.0,
-    "tilt_deg": 0.0,
     "coverage_angle_v": 0.0,
     "sensitivity_db": 0.0,
     "rated_power_w": 0.0,
@@ -171,7 +171,17 @@ def view(node: GraphDevice, points: dict, power: dict, link_edges: dict) -> Simp
         rotation=node.canvas_rotation or 0.0,
         # the floor it stands on (#269); the acoustics lift a speaker onto it
         canvas_level=node.canvas_level,
-        **{key: a.get(key, DEFAULTS.get(key)) for key in ELEMENT_FIELDS},
+        canvas_elevation_cm=node.canvas_elevation_cm,
+        size_z_cm=node.size_z_cm,
+        canvas_pitch=node.canvas_pitch or 0.0,
+        canvas_roll=node.canvas_roll or 0.0,
+        **{
+            key: a.get(key, DEFAULTS.get(key))
+            for key in ELEMENT_FIELDS
+            if key not in placement.LEGACY_KEYS
+        },
+        # tilt and mount height live in the placement columns now (graph/placement.py)
+        **placement.legacy_view(node),
         **{column: _uuid(a.get(column)) for column in LINKS},
         rigging_point_id=points.get(a.get("rigging_point_id")),
         power_node_id=power.get(a.get("power_node_id")),

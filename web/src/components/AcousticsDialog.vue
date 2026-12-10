@@ -313,7 +313,7 @@
 </template>
 
 <script setup>
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
@@ -344,6 +344,9 @@ const props = defineProps({
   level: { type: String, default: null },
   levelName: { type: String, default: '' },
   reflections: { type: Boolean, default: false },
+  // the room's effective roofs and floors; a change of their geometry (a co-editor's edit, a venue
+  // propagate) reloads the modes, which belong to one room shape
+  surfaces: { type: Array, default: () => [] },
 });
 const emit = defineEmits(['update:modelValue', 'update:earCm', 'update:minSpl', 'update:reflections', 'saved', 'select-mode']);
 
@@ -405,6 +408,11 @@ async function saveCeiling() {
 }
 
 watch(() => props.modelValue, loadModes);
-watch(() => [props.ceilingCm, props.plotKey, props.modesVersion, maxHz.value], loadModes);
+// Geometry only, like the API's solve cache key (audio/mode_solver.py room_input): a material
+// change alters no mode, so it does not reload the list.
+const roomKey = computed(() =>
+  JSON.stringify(props.surfaces.map((s) => [s.kind, s.polygon, s.heights_cm, Boolean(s.solid_below)])),
+);
+watch(() => [props.ceilingCm, props.plotKey, props.modesVersion, roomKey.value, maxHz.value], loadModes);
 watch(() => [props.earCm, props.level], drawPressure);
 </script>

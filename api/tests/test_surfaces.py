@@ -74,16 +74,29 @@ def test_a_material_sets_the_absorption_and_a_different_number_makes_it_custom()
 # --- the rules between surfaces -------------------------------------------------------------------
 
 
+# a floor under everything, for the tests about roofs (a stored list needs one floor)
+GROUND = surface("ground", "floor", rect(-1000, -1000, 5000, 5000), 0, material="concrete")
+
+
+def test_a_stored_list_needs_a_floor():
+    """Stored surfaces replace the derived ground, so roofs alone would leave nothing to stand on
+    (no levels, a blank level map)."""
+    roof = surface("r", "roof", rect(0, 0, 1000, 1000), 600, material="concrete")
+    with pytest.raises(ValueError, match="at least one floor"):
+        sf.check_surfaces([roof])
+    assert sf.check_surfaces([GROUND, roof])
+
+
 def test_roofs_may_touch_but_not_overlap():
     left = surface("l", "roof", rect(0, 0, 1000, 1000), 600, material="concrete")
     right = surface("r", "roof", rect(1000, 0, 1000, 1000), 800, material="concrete")
-    assert sf.check_surfaces([left, right])  # a shared edge is not an overlap
+    assert sf.check_surfaces([GROUND, left, right])  # a shared edge is not an overlap
     shifted = surface("s", "roof", rect(500, 0, 1000, 1000), 800, material="concrete")
     with pytest.raises(ValueError, match="overlap"):
-        sf.check_surfaces([left, shifted])
+        sf.check_surfaces([GROUND, left, shifted])
     # identical outlines (no edge crosses another, no corner strictly inside) still overlap
     with pytest.raises(ValueError, match="overlap"):
-        sf.check_surfaces([left, left.model_copy(update={"id": "twin"})])
+        sf.check_surfaces([GROUND, left, left.model_copy(update={"id": "twin"})])
 
 
 def test_a_balcony_or_a_deck_may_sit_over_the_ground_but_floors_may_not_cross():
@@ -311,10 +324,10 @@ def test_a_non_convex_outline_is_tested_piece_by_piece():
         material="plaster",
     )
     notch = surface("notch", "roof", rect(1000, 1000, 1000, 1000), 900, material="plaster")
-    assert sf.check_surfaces([ell, notch])
+    assert sf.check_surfaces([GROUND, ell, notch])
     arm = surface("arm", "roof", rect(1500, 500, 1000, 1000), 900, material="plaster")
     with pytest.raises(ValueError, match="overlap"):
-        sf.check_surfaces([ell, arm])
+        sf.check_surfaces([GROUND, ell, arm])
     assert sf.contains(ell.polygon, 500, 1500) and not sf.contains(ell.polygon, 1500, 1500)
 
 

@@ -282,7 +282,8 @@ export const isPlotElement = (device) => device.kind === 'plot_element';
 // and not hidden underneath it. Repeated duplicates of the copy step further each time.
 export const DUPLICATE_OFFSET_CM = 40;
 
-// The create payload for a copy of `device`: same kind, size, rotation, notes, ports and settings,
+// The create payload for a copy of `device`: same kind, size, rotation, level, 3D placement, notes,
+// ports and settings,
 // placed `DUPLICATE_OFFSET_CM` down and right of the original. Nothing that identifies one physical
 // unit is carried over: the booked Stockwire unit, a scanned asset's code/tag/serial/barcode, the
 // old row id and NetBox link would otherwise make two objects claim the same real thing. Cables
@@ -306,6 +307,13 @@ export function duplicateDevicePayload(device, name) {
     canvas_x_cm: placed ? device.canvas_x_cm + DUPLICATE_OFFSET_CM : null,
     canvas_y_cm: placed ? device.canvas_y_cm + DUPLICATE_OFFSET_CM : null,
     canvas_rotation: device.canvas_rotation || 0,
+    // the rest of its place (#269): its floor and its 3D placement columns (a speaker's tilt and
+    // height live here, not in attributes, so leaving them out would level and lower the copy)
+    canvas_level: device.canvas_level ?? null,
+    canvas_elevation_cm: device.canvas_elevation_cm ?? null,
+    size_z_cm: device.size_z_cm ?? null,
+    canvas_pitch: Number(device.canvas_pitch) || 0,
+    canvas_roll: Number(device.canvas_roll) || 0,
     stockwire_product_id: device.stockwire_product_id || null,
     stockwire_product_name: device.stockwire_product_name || null,
   };

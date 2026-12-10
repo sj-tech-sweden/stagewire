@@ -114,7 +114,7 @@ test('the level map follows the canvas level and can add reflections', async ({ 
   await expect(page.getByTestId('acoustics-level')).toContainText('Listening on Balcony');
 });
 
-test('a speaker mounted higher than the roof over it is warned about in its inspector', async ({ page, request }) => {
+test('an object reaching above the roof over it is warned about in its inspector', async ({ page, request }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await login(page);
   const headers = await authedHeaders(page);
@@ -153,10 +153,38 @@ test('a speaker mounted higher than the roof over it is warned about in its insp
     .toBe(true);
   await page.mouse.click(area.x + 230 * zoom, area.y + 30 * zoom);
 
-  await expect(page.getByTestId('speaker-mount-height')).toHaveValue('250');
-  await expect(page.getByTestId('speaker-above-roof')).toHaveCount(0);
-  await page.getByTestId('speaker-mount-height').fill('350');
-  await page.getByTestId('speaker-mount-height').press('Enter');
-  await expect(page.getByTestId('speaker-above-roof')).toContainText('3.50 m');
-  await expect(page.getByTestId('speaker-above-roof')).toContainText('3.00 m');
+  // the old mount height (2.5 m to the centre of a 60 cm cabinet) is now its bottom at 2.2 m
+  await expect(page.getByTestId('place-elevation')).toHaveValue('220');
+  await expect(page.getByTestId('above-roof')).toHaveCount(0);
+  await page.getByTestId('place-elevation').fill('260');
+  await page.getByTestId('place-elevation').press('Enter');
+  // its top (2.6 + 0.6 m) is above the 3 m roof
+  await expect(page.getByTestId('above-roof')).toContainText('3.20 m');
+  await expect(page.getByTestId('above-roof')).toContainText('3.00 m');
+});
+
+test('an open acoustics dialog follows a change of the room shape', async ({ page, request }) => {
+  // regression: the dialog reloaded its modes on a ceiling or sub change only, so after a roof edit
+  // it kept the old room's modes (and picking one answered "Not a mode of this room")
+  test.setTimeout(150_000);
+  await login(page);
+  const headers = await authedHeaders(page);
+  const venue = await call(request, headers, 'POST', '/venues', {
+    name: `E2E Reshape ${Date.now()}`,
+    venue_width_cm: 800,
+    venue_height_cm: 600,
+    ceiling_height_cm: 500,
+    stage_x_cm: 0,
+    stage_y_cm: 0,
+  });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByTestId('open-acoustics').click();
+  // a plain box: its modes come from the formula
+  await expect(page.getByTestId('mode-1-0-0')).toBeVisible();
+
+  // someone else makes it a gable hall while the dialog stays open
+  await call(request, headers, 'PATCH', `/venues/${venue.id}`, { surfaces: SURFACES });
+  await expect(page.getByTestId('mode-1-0-0')).toHaveCount(0);
+  await expect(page.getByTestId('acoustics-computing').or(page.getByTestId('acoustics-numeric'))).toBeVisible();
 });

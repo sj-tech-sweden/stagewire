@@ -88,6 +88,7 @@ import {
   needsBookingRequest,
   phaseStatus,
   visibleOnLayers,
+  duplicateDevicePayload,
 } from '../../src/utils/workspace';
 
 test('categories map to a domain and unknown ones stay "other"', () => {
@@ -2345,5 +2346,38 @@ test('converting a placed device into a speaker element keeps its position, turn
     rotation: 180,
     width_cm: 42,
     height_cm: 72,
+  });
+});
+
+test('a duplicate keeps its level and its 3D placement (#269)', () => {
+  // regression: a speaker's tilt and height moved out of attributes into these columns, and a
+  // copy that only carried attributes came out level and at the default height
+  const speaker = {
+    domain: 'other',
+    kind: 'plot_element',
+    attributes: { element_type: 'speaker_main' },
+    canvas_x_cm: 100,
+    canvas_y_cm: 50,
+    canvas_rotation: 30,
+    canvas_level: 'deck',
+    canvas_elevation_cm: 500,
+    size_z_cm: 80,
+    canvas_pitch: 10,
+    canvas_roll: 90,
+  };
+  expect(duplicateDevicePayload(speaker, 'Main 2')).toMatchObject({
+    canvas_level: 'deck',
+    canvas_elevation_cm: 500,
+    size_z_cm: 80,
+    canvas_pitch: 10,
+    canvas_roll: 90,
+  });
+  // unset stays unset (the type's default applies to the copy too)
+  expect(duplicateDevicePayload({ domain: 'audio', kind: 'mixer', attributes: {} }, 'X')).toMatchObject({
+    canvas_level: null,
+    canvas_elevation_cm: null,
+    size_z_cm: null,
+    canvas_pitch: 0,
+    canvas_roll: 0,
   });
 });

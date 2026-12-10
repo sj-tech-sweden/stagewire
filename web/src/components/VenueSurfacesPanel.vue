@@ -215,9 +215,14 @@
             color="negative"
             icon="delete"
             :aria-label="t('venues.surfaces.remove')"
+            :disable="isLastFloor(s)"
             data-testid="surface-remove"
             @click.stop="remove(s)"
-          />
+          >
+            <q-tooltip v-if="isLastFloor(s)">
+              {{ t('venues.surfaces.keepFloor') }}
+            </q-tooltip>
+          </q-btn>
         </div>
       </q-card>
       <div
@@ -331,6 +336,13 @@ function setMaterial(s, material) {
   }
   const last = absorptionOf(s);
   patch(s, { material, absorption: typeof last === 'number' ? last : 0.1 });
+}
+
+// Stored surfaces replace the derived ground, so the last finished floor cannot go: the API refuses
+// a list without one (audio/surfaces.py check_surfaces), and nothing would have a level.
+function isLastFloor(s) {
+  const done = (x) => x.kind === 'floor' && x.polygon.length >= 3;
+  return done(s) && props.modelValue.filter(done).length === 1;
 }
 
 function remove(s) {

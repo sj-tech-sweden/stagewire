@@ -2313,6 +2313,20 @@ export default {
       },
     },
   },
+  placement: {
+    elevation: "Höjd över golvet (cm)",
+    sizeZ: "Egen höjd (cm)",
+    pitch: "Lutning (°)",
+    pitchHint: "+ lutar framsidan nedåt",
+    roll: "Rullning (°)",
+    rollHint: "90 = på sidan",
+    aboveRoof: "Ovansidan är {top} m över det här golvet, men taket är {roof} m upp här.",
+    view3d: "3D-vy",
+    view3dTitle: "3D-vy",
+    noWebgl: "Den här webbläsaren kan inte visa 3D (WebGL finns inte).",
+    view3dHint: "Dra för att vrida, scrolla eller nyp för att zooma, högerdra för att panorera. Bara visning: placera saker på planen.",
+    roofs: "Tak",
+  },
   acoustics: {
     title: "Högtalarnivå och rumsmoder",
     open: "Akustik",
@@ -2363,7 +2377,6 @@ export default {
     noSubs: "Ingen subbas på planen.",
     subScore: "Exciterar {score}% av de låga moderna",
     subWeak: "exciterar knappt {hz} Hz",
-    aboveRoof: "Monterad på {mount} m, men taket är {roof} m över det här golvet här.",
   },
   venues: {
     ceilingHeight: "Takhöjd (cm)",
@@ -2417,6 +2430,7 @@ export default {
     },
     surfaces: {
       title: "Tak och golv",
+      keepFloor: "Behåll minst ett golv: allt står på något.",
       add: "Lägg till",
       presets: {
         single_slope: "Pulpettak",

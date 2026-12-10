@@ -151,3 +151,31 @@ How the plot uses it:
 - **Limits against the roof.**
   - The inspector warns when a speaker's mount height reaches above the roof over it.
   - The rigging summary adds `warnings` for a point trimmed above the roof over the items hung on it. Trim is measured from the floor there, and each point gets a `headroom_cm`. See `api/app/domains/rigging/headroom.py`.
+
+## Placement in 3D and the 3D view (phase 4)
+
+Every object on the plan (gear and plot elements) now has a full place in 3D. The yaw is the
+existing `canvas_rotation` and the floor is `canvas_level`. Four columns on `graph_devices` add the
+rest (see `api/app/domains/graph/placement.py` and its web twin `web/src/utils/placement.js`):
+
+| column | meaning | empty / default |
+|---|---|---|
+| `canvas_elevation_cm` | the object's **bottom** above the floor of its level | the type's default: a speaker at the old 2 m centre height, everything else on the floor |
+| `size_z_cm` | its own vertical size | per type (main 60 cm, column 150 cm, person 175 cm, ...; 50 cm otherwise) |
+| `canvas_pitch` | degrees, + tips the front down, ±90 | 0 |
+| `canvas_roll` | degrees, + turns the right side down, ±180 (90 = on its side) | 0 |
+
+The angles apply after the yaw, in yaw → pitch → roll order.
+
+- The speakers' old `tilt_deg` / `mount_height_cm` attributes moved into these columns (migration
+  `p1l2a3c4e5d6`, and on every write through a `before_flush` hook, so an older client still
+  works). The plot-element API keeps both names: `tilt_deg` is the pitch, `mount_height_cm` the
+  cabinet's centre (bottom + half its height, 0 when the elevation is unset).
+- Acoustics: roll turns a speaker's dispersion, so a 90 × 40° cabinet on its side covers 40°
+  across and 90° up and down. A speaker on its side, pitched up, makes a monitor.
+- The inspector's placement fields edit all four. The roof warning now applies to any object whose
+  top (elevation + own height) is above the roof over it.
+- The **3D view** (toolbar "3D view" on the workspace plot and the venue base rig) is read only. It
+  shows floors, translucent roofs (can be toggled off), and each object as a box of its real size,
+  turned by yaw / pitch / roll, with an arrow out of its front and a line down to its floor when it
+  is raised. It follows realtime edits. three.js is loaded only when the view is opened.

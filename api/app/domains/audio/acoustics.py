@@ -92,6 +92,9 @@ class Emitter:
     level_1m_db: float
     is_sub: bool
     assumed: bool  # at least one input was missing and a default was used
+    # turned about its own front axis (#269, 4e): a cabinet on its side is +-pi/2, which swaps
+    # which coverage angle applies across and which up and down (see ``off_axis``)
+    roll_rad: float = 0.0
 
 
 def emitter_for(element: dict, stage_x_cm: float, stage_y_cm: float) -> Emitter | None:
@@ -141,6 +144,7 @@ def emitter_for(element: dict, stage_x_cm: float, stage_y_cm: float) -> Emitter 
     sensitivity = value("sensitivity_db", DEFAULT_SENSITIVITY_DB, MAX_SENSITIVITY_DB)
     power = value("rated_power_w", DEFAULT_RATED_POWER_W, MAX_RATED_POWER_W)
     tilt_deg = max(-90.0, min(90.0, number("tilt_deg")))
+    roll_deg = max(-180.0, min(180.0, number("canvas_roll")))
     return Emitter(
         element_id=str(element.get("id") or ""),
         label=str(element.get("label") or element_type),
@@ -155,12 +159,24 @@ def emitter_for(element: dict, stage_x_cm: float, stage_y_cm: float) -> Emitter 
         level_1m_db=sensitivity + 10 * math.log10(power),
         is_sub=is_sub,
         assumed=assumed,
+        roll_rad=math.radians(roll_deg),
     )
 
 
 def _wrap(angle: float) -> float:
     """An angle difference folded into (-pi, pi]."""
     return (angle + math.pi) % (2 * math.pi) - math.pi
+
+
+def off_axis(azimuth, elevation_off, roll_rad: float):
+    """The off-axis angles in the cabinet's own frame: the plan's (across, up-down) pair turned by
+    the roll, so the horizontal coverage angle follows the cabinet's own width. At roll 0 they are
+    unchanged; at +-90 degrees (on its side) across and up-down swap. A small-angle stand-in for a
+    full rotation, like the rest of the directivity model. Works on floats and numpy arrays."""
+    if roll_rad == 0:
+        return azimuth, elevation_off
+    c, s = math.cos(roll_rad), math.sin(roll_rad)
+    return azimuth * c + elevation_off * s, -azimuth * s + elevation_off * c
 
 
 def level_db(emitter: Emitter, x_cm: float, y_cm: float, z_cm: float) -> float:
@@ -175,6 +191,7 @@ def level_db(emitter: Emitter, x_cm: float, y_cm: float, z_cm: float) -> float:
         azimuth = 0.0  # straight above or below: no horizontal offset to speak of
     elevation = math.atan2(dz, horizontal)
     elevation_off = elevation - (-emitter.tilt_rad)  # the axis points down by the tilt
+    azimuth, elevation_off = off_axis(azimuth, elevation_off, emitter.roll_rad)
 
     def edge_loss(offset: float, half: float) -> float:
         if half <= 0 or half >= math.pi - 1e-9:  # unset, or omnidirectional in this plane

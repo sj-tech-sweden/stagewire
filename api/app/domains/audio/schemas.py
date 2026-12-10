@@ -492,6 +492,12 @@ class StagePlotElementRead(StagePlotElementBase):
     # the floor (level) it stands on, None = auto (issue #269). Read only here: it is the graph
     # node's ``canvas_level``, written through the graph like the rest of the canvas placement.
     canvas_level: str | None = None
+    # the rest of its 3D placement (graph/placement.py); tilt_deg / mount_height_cm above are
+    # derived from these for the old shape
+    canvas_elevation_cm: float | None = None
+    size_z_cm: float | None = None
+    canvas_pitch: float = 0.0
+    canvas_roll: float = 0.0
 
 
 class AudioDevicePort(BaseModel):

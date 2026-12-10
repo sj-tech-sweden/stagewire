@@ -363,7 +363,8 @@ async def test_a_stray_attribute_value_does_not_break_the_plot_or_the_level_map(
         assert patched.status_code == 200, patched.text
         # reading the plot and computing the level map must still work
         listed = await client.get(f"{BASE}/jobs/{job_id}/plot-elements", headers=auth_headers)
-        assert listed.status_code == 200 and listed.json()[0]["tilt_deg"] == 120
+        # the tilt moves into the pitch column on write (graph/placement.py), clamped on the way
+        assert listed.status_code == 200 and listed.json()[0]["tilt_deg"] == 90
         level = await client.get(f"{BASE}/jobs/{job_id}/coverage-level", headers=auth_headers)
         assert level.status_code == 200 and level.json()["speaker_count"] == 1
 

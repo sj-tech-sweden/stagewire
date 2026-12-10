@@ -411,6 +411,10 @@ def check_surfaces(surfaces: list[Surface] | None) -> list[Surface] | None:
     ready = [prepare(s) for s in surfaces]
     roofs = [p for p in ready if p.surface.kind == "roof"]
     floors = [p for p in ready if p.surface.kind == "floor"]
+    if not floors:
+        # Stored surfaces replace the derived ground entirely, so a list with roofs only would
+        # leave nothing to stand on: no levels, a blank level map, no room to solve.
+        raise ValueError("Keep at least one floor")
     for i, a in enumerate(roofs):
         for b in roofs[i + 1 :]:
             if overlap_pieces(a, b):

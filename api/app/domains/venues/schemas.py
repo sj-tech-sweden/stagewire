@@ -286,6 +286,12 @@ class VenueBaseRigDeviceWrite(BaseModel):
     canvas_y_cm: float | None = None
     canvas_rotation: float = 0.0
     canvas_level: str | None = Field(default=None, max_length=64)
+    # its place in 3D (graph/placement.py): bottom above its floor and vertical size (None = the
+    # type's default), pitch (+ = front down) and roll (+ = right side down) in degrees
+    canvas_elevation_cm: float | None = Field(default=None, ge=0, le=100000)
+    size_z_cm: float | None = Field(default=None, gt=0, le=100000)
+    canvas_pitch: float = Field(default=0.0, ge=-90, le=90)
+    canvas_roll: float = Field(default=0.0, ge=-180, le=180)
     case_parent_id: UUID | None = None
     stockwire_product_id: str | None = None
     stockwire_product_name: str | None = None

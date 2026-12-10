@@ -253,6 +253,14 @@ def test_the_voxel_room_follows_the_roofs_and_floors():
     # no roof: not a closed room
     assert mode_solver.voxel_room([ground]) is None
 
+    # regression: a roof over only half the floor encloses only that half; the open half used to
+    # count as air up to the top of the grid
+    half = surface("h", "roof", rect(0, 0, 500, 800), 400)
+    assert air_m3([ground, half]) == pytest.approx(160, rel=0.04)
+    grid = mode_solver.voxel_room([ground, half], 20_000)
+    x_of = grid["origin"][0] + (np.nonzero(grid["mask"])[0] + 0.5) * grid["h"]
+    assert x_of.max() < 500
+
 
 @pytest.fixture
 def memory_store(monkeypatch):
@@ -441,3 +449,35 @@ async def test_an_unreachable_cache_falls_back_to_the_box(auth_headers, monkeypa
             f"{BASE}/venues/{vid}/room-modes/pressure?mode={first}", headers=h
         )
         assert pressure.status_code == 200, pressure.text
+
+
+@pytest.mark.asyncio
+async def test_a_queued_solve_keeps_its_lock_and_waiters_alive(memory_store, monkeypatch):
+    """Regression: a solve waiting behind another on the per-worker semaphore could outlive its
+    lock and waiters (15 min), losing its acoustics.ready and letting the room be queued twice.
+    While queued and while solving, both are refreshed."""
+    import asyncio
+
+    store, sent = memory_store
+    monkeypatch.setattr(mode_cache, "LOCK_REFRESH_S", 0.01)
+    gate = asyncio.Event()
+
+    async def slow_solver(room):
+        await gate.wait()
+        return b"result"
+
+    monkeypatch.setattr(mode_cache, "run_solver", slow_solver)
+    room_a, room_b = {"surfaces": [1]}, {"surfaces": [2]}
+    assert (await mode_cache.lookup(room_a, "job:a"))[0] == "computing"
+    assert (await mode_cache.lookup(room_b, "job:b"))[0] == "computing"
+    key_b = mode_cache.key_of(room_b)
+    await asyncio.sleep(0.05)  # B is still queued behind A
+    assert f"{key_b}:lock" in store.touched and f"{key_b}:waiters" in store.touched
+    gate.set()
+    await asyncio.gather(*mode_cache.running.values())
+    assert sorted(w for w, _ in sent) == ["job:a", "job:b"]
+    # done: the lock is gone and nothing refreshes it any more
+    assert f"{key_b}:lock" not in store.values
+    touched = len(store.touched)
+    await asyncio.sleep(0.05)
+    assert len(store.touched) == touched

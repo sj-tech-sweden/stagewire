@@ -117,6 +117,7 @@ def _levels(emitter: Emitter, x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np
         horizontal > 1e-9, (np.arctan2(dy, dx) - facing + math.pi) % (2 * math.pi) - math.pi, 0.0
     )
     elevation_off = np.arctan2(dz, horizontal) + emitter.tilt_rad
+    azimuth, elevation_off = acoustics.off_axis(azimuth, elevation_off, emitter.roll_rad)
 
     def edge_loss(offset: np.ndarray, half: float) -> np.ndarray | float:
         if half <= 0 or half >= math.pi - 1e-9:
@@ -162,6 +163,7 @@ def image_of(emitter: Emitter, surface: Surface) -> Emitter | None:
         front_x=front_x,
         front_y=front_y,
         tilt_rad=-math.asin(max(-1.0, min(1.0, mz))),
+        roll_rad=-emitter.roll_rad,  # a mirror image turns the other way
         level_1m_db=emitter.level_1m_db + 10 * math.log10(1 - alpha),
     )
 
