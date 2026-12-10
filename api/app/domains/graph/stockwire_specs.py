@@ -7,8 +7,9 @@ weight and power (and, with a decimal-comma value, without them even when the im
 Invariants:
 - A value that is already set (anything but None / "" / 0) is never touched, so something a user
   typed always wins over the catalog.
-- The plan footprint is width x depth: the device's ``width_cm`` / ``height_cm`` (Stockwire's own
-  height is vertical and means nothing on the plan view). See ``product_physical_specs``.
+- The plan footprint is width x depth: the device's ``width_cm`` / ``depth_cm`` attributes.
+  Stockwire's own height is the vertical size: the ``size_z_cm`` column (#269 phase 4), filled
+  by the same only-when-empty rule. See ``product_physical_specs``.
 - One product is fetched once however many devices use it; a product that cannot be fetched is
   counted and skipped, never failing the whole run.
 """
@@ -23,7 +24,7 @@ from app.domains.stockwire.client import StockwireClient
 # product spec -> device attribute
 _ATTRIBUTE_FOR_SPEC = {
     "width_cm": "width_cm",
-    "depth_cm": "height_cm",
+    "depth_cm": "depth_cm",
     "weight_kg": "weight_kg",
     "power_watts": "power_w",
 }
@@ -76,6 +77,10 @@ async def fill_missing_specs(devices: Iterable[GraphDevice], sw: StockwireClient
             if value is not None and _is_empty(attributes.get(attribute)):
                 attributes[attribute] = value
                 touched = True
+        height = specs.get("height_cm")
+        if height is not None and _is_empty(device.size_z_cm):
+            device.size_z_cm = height
+            touched = True
         if touched:
             device.attributes = attributes
             result.changed.append(device)

@@ -118,7 +118,11 @@ def test_defaults_and_the_legacy_view():
     assert placement.size_z_of(node) == 60
     # the old default centre height of a main (2 m) as a bottom
     assert placement.default_elevation(node) == 170
-    assert placement.legacy_view(node) == {"tilt_deg": 5.0, "mount_height_cm": 0.0}
+    assert placement.legacy_view(node) == {
+        "tilt_deg": 5.0,
+        "mount_height_cm": 0.0,
+        "height_cm": placement.DEFAULT_DEPTH_CM,
+    }
     node.canvas_elevation_cm = 0.0
     assert placement.legacy_view(node)["mount_height_cm"] == 30
 
@@ -238,5 +242,70 @@ def test_the_migration_converts_with_the_same_sizes():
     spec = importlib.util.spec_from_file_location("placement_migration", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert module.SIZE_Z == placement.DEFAULT_SIZE_Z_CM
+    # every size it converts with is the current one (later types, like screens, came after it)
+    assert all(placement.DEFAULT_SIZE_Z_CM[k] == v for k, v in module.SIZE_Z.items())
+    speakers_then = {*placement.SPEAKER_TYPES, "speaker_sub", "monitor", "riser", "person"}
+    assert speakers_then <= set(module.SIZE_Z)
     assert module.FALLBACK == placement.FALLBACK_SIZE_Z_CM
+
+
+@pytest.mark.asyncio
+async def test_the_footprint_height_is_stored_as_depth_and_a_screens_as_its_picture(auth_headers):
+    """``height_cm`` was the plan footprint's front-to-back size; it is ``depth_cm`` now, still
+    accepted and reported under the old name. A projection screen's ``height_cm`` was its picture
+    height (the plan draws it as a thin strip), so that becomes its own vertical size."""
+    h = auth_headers
+    async with _client() as client:
+        job_id = await _job(client, h)
+        url = f"{BASE}/jobs/{job_id}/plot-elements"
+        old = await client.post(
+            url, json={"element_type": "riser", "width_cm": 200, "height_cm": 100}, headers=h
+        )
+        assert old.status_code == 201, old.text
+        assert old.json()["depth_cm"] == 100 and old.json()["height_cm"] == 100
+        # both names: the new one is meant
+        both = await client.post(
+            url, json={"element_type": "riser", "depth_cm": 80, "height_cm": 999}, headers=h
+        )
+        assert both.json()["depth_cm"] == 80
+        screen = await client.post(
+            url,
+            json={"element_type": "screen", "width_cm": 300, "depth_cm": 20, "height_cm": 169},
+            headers=h,
+        )
+        assert screen.status_code == 201, screen.text
+        # depth_cm sent too, so height_cm was dropped as the old name of it ...
+        assert screen.json()["depth_cm"] == 20
+        legacy_screen = await client.post(
+            url, json={"element_type": "screen", "width_cm": 300, "height_cm": 169}, headers=h
+        )
+        # ... but alone, a screen's height_cm is its picture height
+        body = legacy_screen.json()
+        assert body["size_z_cm"] == 169 and body["height_cm"] == 169
+        assert body["depth_cm"] == placement.DEFAULT_DEPTH_CM
+
+        graph = (await client.get(f"{BASE}/jobs/{job_id}/graph", headers=h)).json()
+        for node in graph["devices"]:
+            assert "height_cm" not in node["attributes"]
+        riser = next(d for d in graph["devices"] if d["attributes"].get("depth_cm") == 100)
+        # an older client writing the graph attribute directly is moved as well
+        patched = await client.patch(
+            f"{BASE}/jobs/{job_id}/graph/devices/{riser['id']}",
+            json={"attributes": {"height_cm": 120}, "expected_revision": riser["revision"]},
+            headers=h,
+        )
+        assert patched.json()["attributes"]["depth_cm"] == 120
+        assert "height_cm" not in patched.json()["attributes"]
+
+
+def test_the_depth_migration_moves_the_old_height():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).parents[1] / "migrations/versions/zz_d1e2p3t4h5c6_footprint_depth.py"
+    spec = importlib.util.spec_from_file_location("depth_migration", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module._is_screen("plot_element", {"element_type": "screen"})
+    # video gear of kind screen is a plain box, not a projection screen element
+    assert not module._is_screen("screen", {})

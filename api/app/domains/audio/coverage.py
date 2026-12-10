@@ -36,7 +36,7 @@ def element_apex_and_front(
     theta = math.radians(float(element.get("rotation") or 0))
     cos_t, sin_t = math.cos(theta), math.sin(theta)
     half_w = float(element.get("width_cm") or 0) / 2
-    half_h = float(element.get("height_cm") or 0) / 2
+    half_h = float(element.get("depth_cm") or 0) / 2
     centre_dx = half_w * cos_t - half_h * sin_t
     centre_dy = half_w * sin_t + half_h * cos_t
     apex_x = float(element.get("position_x") or 0) + centre_dx + stage_x_cm

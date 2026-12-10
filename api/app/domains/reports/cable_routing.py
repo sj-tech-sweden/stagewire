@@ -39,7 +39,7 @@ def element_centre(element: Any) -> Point:
     """Elements rotate about their top-left corner, so the centre moves with the angle."""
     theta = math.radians(float(element.rotation or 0))
     half_w = float(element.width_cm or 0) / 2
-    half_h = float(element.height_cm or 0) / 2
+    half_h = float(element.depth_cm or 0) / 2
     x = float(element.position_x or 0)
     y = float(element.position_y or 0)
     return (
@@ -493,7 +493,7 @@ class _ElementView:
         self.position_y = node.canvas_y_cm or 0
         self.rotation = node.canvas_rotation or 0
         self.width_cm = attrs.get("width_cm") or 0
-        self.height_cm = attrs.get("height_cm") or 0
+        self.depth_cm = attrs.get("depth_cm") or 0
         self.links = links
 
 

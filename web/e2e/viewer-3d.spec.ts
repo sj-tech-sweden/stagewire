@@ -129,3 +129,135 @@ test('the inspector edits elevation, height, pitch and roll of a placed object',
   await page.getByTestId('place-roll').press('Enter');
   await expect(page.getByTestId('place-roll')).toHaveValue('180');
 });
+
+test('cameras and projectors show their views in 3D, say what is missing, and take a preset', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const job = await (
+    await request.post(`${API_BASE}/api/v1/jobs`, {
+      headers,
+      data: { title: `E2E Optics ${Date.now()}`, venue_width_cm: 1000, venue_height_cm: 600, stage_width_cm: 600, stage_height_cm: 300 },
+    })
+  ).json();
+  const api = async (path: string, data: object) => {
+    const res = await request.post(`${API_BASE}/api/v1/jobs/${job.id}${path}`, { headers, data });
+    expect(res.status(), await res.text()).toBeLessThan(300);
+    return res.json();
+  };
+  // devices with no optics at all, like a job's gear before anyone filled them in
+  const projector = await api('/graph/audio-devices', { name: 'Beamer', device_type: 'projector' });
+  const camera = await api('/graph/audio-devices', { name: 'Cam body', device_type: 'camera' });
+  // a 3 m screen with a 1.69 m picture at the front, the projector 4+ m back aiming at it
+  await api('/plot-elements', { element_type: 'screen', label: 'Screen', position_x: 150, position_y: 20, width_cm: 300, depth_cm: 20, height_cm: 169 });
+  await api('/plot-elements', { element_type: 'projector', label: 'Proj', position_x: 270, position_y: 440, width_cm: 80, depth_cm: 60, linked_device_id: projector.id });
+  await api('/plot-elements', { element_type: 'camera', label: 'Cam', position_x: 600, position_y: 450, width_cm: 40, depth_cm: 30, linked_device_id: camera.id });
+
+  await page.goto(`/jobs/${job.id}/workspace`);
+  await page.getByTestId('open-3d').click();
+  const viewer = page.getByTestId('viewer-3d');
+  await expect(viewer).toHaveAttribute('data-objects', '3');
+  expect(Number(await viewer.getAttribute('data-walls'))).toBeGreaterThan(0);
+  // neither can be drawn yet, and each says why
+  const rows = page.getByTestId('view-row');
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByTestId('view-missing')).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'Proj' })).toContainText('Throw ratio, shortest');
+  await page.getByTestId('viewer-3d-close').click();
+
+  // select the projector on the plan and give its device a preset from the inspector
+  const canvas = page.getByTestId('workspace-canvas');
+  await expect(canvas).toHaveAttribute('data-canvas-devices', '3');
+  await page.getByTestId('canvas-fit').click();
+  await canvas.scrollIntoViewIfNeeded();
+  let area = (await canvas.boundingBox())!;
+  let zoom = Number(await canvas.getAttribute('data-zoom'));
+  await expect
+    .poll(async () => {
+      const next = { box: (await canvas.boundingBox())!, zoom: Number(await canvas.getAttribute('data-zoom')) };
+      const settled = next.zoom === zoom && next.box.x === area.x && next.box.y === area.y;
+      area = next.box;
+      zoom = next.zoom;
+      return settled;
+    })
+    .toBe(true);
+  // inside the 80 × 60 cm projector even with the ruler's offset
+  await page.mouse.click(area.x + 320 * zoom, area.y + 480 * zoom);
+  await expect(page.getByTestId('element-device')).toBeVisible();
+  const optics = page.getByTestId('optics-section');
+  await expect(optics).toHaveAttribute('data-kind', 'projector');
+  await expect(optics.getByTestId('optics-hint')).toBeVisible();
+  await optics.getByTestId('optics-preset').click();
+  await page.getByRole('option', { name: /Standard zoom/ }).click();
+  await expect(optics.getByTestId('optics-hint')).toHaveCount(0);
+  await expect(optics.getByTestId('optics-throw_ratio_min')).toHaveValue('1.2');
+
+  // now its throw lands on the screen, which a 1.2–1.9 lens can fill from there
+  await page.getByTestId('open-3d').click();
+  const proj = rows.filter({ hasText: 'Proj' });
+  await expect(proj).toHaveAttribute('data-target', 'object');
+  await expect(proj).toHaveAttribute('data-status', 'fits');
+  expect(Number(await proj.getAttribute('data-distance'))).toBeGreaterThan(3.6);
+  await expect(proj).toContainText('Screen');
+  // at its widest (1.2) and on the floor the image is bigger than the screen and runs onto the
+  // floor and the wall behind: a spill, named
+  await expect(proj).toHaveAttribute('data-spill', 'true');
+  await expect(proj.getByTestId('view-warning')).toContainText(/spills/);
+
+  // aim it from the 3D view: zoom in and lift it so the image sits on the screen
+  await proj.getByTestId('view-aim').click();
+  const aim = page.getByTestId('aim-panel');
+  await expect(aim).toHaveAttribute('data-kind', 'projector');
+  // the Standard zoom preset has 15 % vertical shift and none sideways
+  await expect(aim.getByTestId('aim-shiftV')).toBeVisible();
+  await expect(aim.getByTestId('aim-shiftH')).toHaveCount(0);
+  for (const [field, value] of [['zoom', '1.9'], ['elevation', '60']]) {
+    const input = aim.getByTestId(`aim-${field}-input`);
+    await input.fill(value);
+    await input.press('Enter');
+  }
+  await page.getByTestId('aim-back').click();
+  await expect(proj).toHaveAttribute('data-spill', '');
+  await expect(proj).toHaveAttribute('data-keystone-v', '0.0');
+  await expect(proj.getByTestId('view-keystone')).toContainText(/no keystone/i);
+  await expect(proj).toContainText('throw 1.90:1');
+  // turned 5° sideways it needs horizontal keystone, which costs pixels but is within its 30°
+  await proj.getByTestId('view-aim').click();
+  await aim.getByTestId('aim-yaw-input').fill('-5');
+  await aim.getByTestId('aim-yaw-input').press('Enter');
+  await page.getByTestId('aim-back').click();
+  await expect.poll(async () => Number(await proj.getAttribute('data-keystone-h'))).toBeGreaterThan(4);
+  expect(Number(await proj.getAttribute('data-kept'))).toBeLessThan(100);
+  await expect(proj.getByTestId('view-warning')).toHaveCount(0);
+  // the aim was saved on the plot item, like a plan edit
+  const saved = async () =>
+    ((await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/graph`, { headers })).json()).devices as any[]).find(
+      (d) => d.attributes?.label === 'Proj',
+    );
+  await expect.poll(async () => (await saved())?.canvas_rotation).toBe(355);
+  const node = await saved();
+  expect([node.canvas_elevation_cm, node.attributes.throw_ratio]).toEqual([60, 1.9]);
+
+  // look through it, and back
+  await proj.getByTestId('view-look-through').click();
+  await expect(viewer).toHaveAttribute('data-through', /.+/);
+  await page.getByTestId('viewer-3d-orbit').click();
+  await expect(viewer).toHaveAttribute('data-through', '');
+  // hiding the walls takes them out of the scene's hit test too
+  await page.getByTestId('viewer-3d-walls').click();
+  await expect(proj).toHaveAttribute('data-status', 'fits');
+
+  // on a phone the list goes under the scene, still with its look-through button (reopened at
+  // phone width, after closing the inspector's bottom sheet, as a phone user would)
+  await page.getByTestId('viewer-3d-close').click();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.getByTestId('inspector-close').click();
+  await page.getByTestId('open-3d').click();
+  const list = page.locator('.views-panel');
+  await expect(list).toHaveClass(/views-panel--below/);
+  const [scene, panel] = [(await viewer.boundingBox())!, (await list.boundingBox())!];
+  expect(panel.y).toBeGreaterThanOrEqual(scene.y + scene.height - 1);
+  expect(panel.width).toBeLessThanOrEqual(390);
+  await expect(proj.getByTestId('view-look-through')).toBeVisible();
+});

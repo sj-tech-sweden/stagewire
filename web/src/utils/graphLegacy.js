@@ -46,7 +46,10 @@ export function elementFromNode(node, links = {}, nodes = new Map()) {
     position_y: node.canvas_y_cm ?? 0,
     rotation: node.canvas_rotation || 0,
     width_cm: attrs.width_cm ?? 60,
-    height_cm: attrs.height_cm ?? 60,
+    // the footprint's front-to-back size (was height_cm; api graph/placement.py), and the own
+    // vertical size, which for a projection screen is its picture height
+    depth_cm: attrs.depth_cm ?? 60,
+    size_z_cm: node.size_z_cm ?? null,
     image_url: attrs.image_url || '',
     // Stageplot preset instance fields. Missing on every saved plot before presets existed, so
     // each has a neutral default and the canvas/report fall back to the legacy element_type look.
@@ -281,7 +284,7 @@ export function legacyViewFromGraph(devices, edges) {
       // the size the canvas draws it at (its own, else its gear preset's), or a cable would end at
       // the centre of a different box than the one on screen
       width_cm: node.attributes?.width_cm || defaultBoxCm(node).w,
-      height_cm: node.attributes?.height_cm || defaultBoxCm(node).h,
+      depth_cm: node.attributes?.depth_cm || defaultBoxCm(node).h,
       linked_device_id: legacyId(node),
     });
   }
@@ -329,7 +332,7 @@ export function legacyViewFromGraph(devices, edges) {
 const NODE_ATTRIBUTES = [
   'element_type',
   'width_cm',
-  'height_cm',
+  'depth_cm',
   'image_url',
   // preset instance: which built-in preset, and the per-item overrides (never changes the preset)
   'preset_id',

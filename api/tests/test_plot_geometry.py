@@ -17,7 +17,7 @@ def _el(**kwargs):
         "position_x": 0,
         "position_y": 0,
         "width_cm": 0,
-        "height_cm": 0,
+        "depth_cm": 0,
         "rotation": 0,
     }
     base.update(kwargs)
@@ -44,10 +44,10 @@ def test_the_image_width_on_a_screen_comes_from_the_throw_distance_and_ratio():
 def test_a_screen_behind_the_projector_is_not_its_target():
     projector = _el(id="p", element_type="projector", position_x=500, position_y=600, rotation=0)
     behind = _el(
-        id="s1", element_type="screen", position_x=500, position_y=900, width_cm=200, height_cm=112
+        id="s1", element_type="screen", position_x=500, position_y=900, width_cm=200, depth_cm=112
     )
     ahead = _el(
-        id="s2", element_type="screen", position_x=500, position_y=100, width_cm=200, height_cm=112
+        id="s2", element_type="screen", position_x=500, position_y=100, width_cm=200, depth_cm=112
     )
     assert nearest_screen(projector, [behind], 1.2) is None
     assert nearest_screen(projector, [behind, ahead], 1.2).id == "s2"
@@ -59,7 +59,7 @@ def test_a_screen_behind_the_projector_is_not_its_target():
 def test_a_screen_outside_the_throw_angle_is_not_the_target():
     wall = _el(id="p3", element_type="projector", position_x=1100, position_y=700, rotation=270)
     off = _el(
-        id="s3", element_type="screen", position_x=550, position_y=100, width_cm=200, height_cm=112
+        id="s3", element_type="screen", position_x=550, position_y=100, width_cm=200, depth_cm=112
     )
     assert nearest_screen(wall, [off], 1.5) is None
     # A 0.4 throw is about 102 degrees wide, so the same screen is inside it.

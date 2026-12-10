@@ -74,7 +74,7 @@ test('a placed item resolves its preset and keeps per-item overrides', () => {
       label: 'Keys L',
       color: '#112233',
       width_cm: 240,
-      height_cm: 90,
+      depth_cm: 90,
       scale: 2,
       stack_order: 4,
     },

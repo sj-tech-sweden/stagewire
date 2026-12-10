@@ -169,7 +169,7 @@ test('a device made elsewhere takes the gear preset size unless it has its own',
   expect(gearPresetForDevice({ name: 'Thing', device_type: 'other', attributes: {} })).toBeNull();
   expect(defaultBoxCm({ name: 'Thing', attributes: {} })).toEqual({ w: 60, h: 30 });
   // a stored size wins over the preset
-  const sized = { ...stagebox, attributes: { width_cm: 100, height_cm: 50 } };
+  const sized = { ...stagebox, attributes: { width_cm: 100, depth_cm: 50 } };
   const box = boxFor(sized, 1, 1);
   expect([box.w, box.h]).toEqual([100, 50]);
   expect(boxFor(stagebox, 1, 1)).toEqual({ w: 48, h: 30 });

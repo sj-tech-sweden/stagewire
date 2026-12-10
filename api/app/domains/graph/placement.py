@@ -7,8 +7,9 @@ columns add the rest, for every graph device (gear, plot elements, fixtures alik
 - ``canvas_elevation_cm``: the height of the object's **bottom** above the floor of its level, so
   0 is standing on it. NULL = not set: the type's default (``default_elevation``), which for a main
   speaker is the old default mount height and is flagged as assumed by the acoustics.
-- ``size_z_cm``: the object's own vertical size (the plan's ``width_cm`` / ``height_cm`` are its
-  footprint). NULL = the type's default (``DEFAULT_SIZE_Z_CM``).
+- ``size_z_cm``: the object's own vertical size (the plan's ``width_cm`` / ``depth_cm``
+  attributes are its footprint). NULL = the type's default (``DEFAULT_SIZE_Z_CM``). For a
+  projection screen it is the picture height, which the throw check uses only when it is set.
 - ``canvas_pitch``: degrees, positive tips the front down (a flown main aimed at the audience is
   positive, a wedge monitor aimed up at a performer negative).
 - ``canvas_roll``: degrees about the object's front axis, positive turns its right side down. A
@@ -23,6 +24,13 @@ clients and the plot-element API still send those, so ``lift_legacy`` (run on ev
 them into the columns: pitch = tilt, elevation = mount - size_z / 2. The plot-element read model
 reports them back the same way (``legacy_view``), so the acoustics and older views see what they
 always did.
+
+The footprint's front-to-back size was the attribute ``height_cm``, a name that reads like the
+vertical height. It is ``depth_cm`` now; ``lift_legacy`` moves an incoming ``height_cm`` into it
+(any write: older clients, old snapshots, the plot-element and device APIs' old field). A
+projection screen is the exception: the plan draws it as a thin strip and its ``height_cm`` was the
+picture height, so for a screen it moves into ``size_z_cm``. ``legacy_view`` reports
+``height_cm`` back for older readers.
 """
 
 from __future__ import annotations
@@ -45,6 +53,8 @@ DEFAULT_SIZE_Z_CM = {
     "monitor": 35.0,
     "riser": 40.0,
     "person": 175.0,
+    # a projection screen's picture, for the 3D view only (the throw check needs a stored height)
+    "screen": 200.0,
 }
 FALLBACK_SIZE_Z_CM = 50.0
 # The acoustic default centre heights (acoustics.DEFAULT_MOUNT_HEIGHT_CM and
@@ -55,7 +65,8 @@ LEGACY_SUB_MOUNT_DEFAULT_CM = 40.0
 SPEAKER_TYPES = frozenset(
     {"speaker", "speaker_main", "speaker_delay", "speaker_side", "speaker_column"}
 )
-LEGACY_KEYS = ("tilt_deg", "mount_height_cm")
+LEGACY_KEYS = ("tilt_deg", "mount_height_cm", "height_cm")
+DEFAULT_DEPTH_CM = 60.0  # a plot element's footprint depth when none is stored
 
 
 def type_of(device: Any) -> str:
@@ -90,13 +101,29 @@ def _number(value: Any) -> float | None:
     return parsed if parsed == parsed and abs(parsed) != float("inf") else None
 
 
+def is_screen(device: Any) -> bool:
+    """A projection screen on the plot (not video gear of kind ``screen``, whose box is plain)."""
+    attrs = getattr(device, "attributes", None) or {}
+    return getattr(device, "kind", "") == "plot_element" and attrs.get("element_type") == "screen"
+
+
 def lift_legacy(device: GraphDevice) -> None:
-    """Move ``tilt_deg`` / ``mount_height_cm`` attributes into the placement columns. A mount
-    height of 0 meant "not set" and leaves the elevation as it is."""
+    """Move the old attributes into their new homes: ``height_cm`` into ``depth_cm`` (a screen's
+    into ``size_z_cm``), ``tilt_deg`` / ``mount_height_cm`` into the placement columns. An
+    incoming old name is always a fresh write, so it wins over what is stored. A mount height of 0
+    meant "not set" and leaves the elevation as it is. The size goes first: the mount height is
+    turned into a bottom with it."""
     attrs = device.attributes or {}
     if not any(key in attrs for key in LEGACY_KEYS):
         return
     attrs = dict(attrs)
+    if "height_cm" in attrs:
+        old = _number(attrs.pop("height_cm"))
+        if old is not None and old > 0:
+            if is_screen(device):
+                device.size_z_cm = old
+            else:
+                attrs["depth_cm"] = old
     tilt = _number(attrs.pop("tilt_deg", None))
     mount = _number(attrs.pop("mount_height_cm", None))
     if tilt is not None:
@@ -113,11 +140,20 @@ def _lift_on_flush(session: Session, flush_context: Any, instances: Any) -> None
             lift_legacy(obj)
 
 
+def depth_of(device: Any) -> float:
+    attrs = getattr(device, "attributes", None) or {}
+    stored = _number(attrs.get("depth_cm"))
+    return stored if stored is not None and stored > 0 else DEFAULT_DEPTH_CM
+
+
 def legacy_view(device: Any) -> dict:
-    """``tilt_deg`` and ``mount_height_cm`` (centre, 0 = not set) as the plot-element read model
-    and the acoustics have always read them, from the columns."""
+    """The old names as the plot-element read model, the acoustics and older clients have always
+    read them: ``tilt_deg`` and ``mount_height_cm`` (centre, 0 = not set) from the columns, and
+    ``height_cm`` = the footprint depth (a screen's picture height when one is set)."""
     elevation = getattr(device, "canvas_elevation_cm", None)
+    stored_z = getattr(device, "size_z_cm", None)
     return {
         "tilt_deg": float(getattr(device, "canvas_pitch", 0.0) or 0.0),
         "mount_height_cm": 0.0 if elevation is None else elevation + size_z_of(device) / 2,
+        "height_cm": float(stored_z) if is_screen(device) and stored_z else depth_of(device),
     }

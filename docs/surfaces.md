@@ -179,3 +179,60 @@ The angles apply after the yaw, in yaw → pitch → roll order.
   shows floors, translucent roofs (can be toggled off), and each object as a box of its real size,
   turned by yaw / pitch / roll, with an arrow out of its front and a line down to its floor when it
   is raised. It follows realtime edits. three.js is loaded only when the view is opened.
+
+### Footprint depth and Stockwire heights
+
+- The plan footprint's front-to-back size was the attribute `height_cm`, which read like the
+  vertical height. It is `depth_cm` now (migration `d1e2p3t4h5c6`). An incoming `height_cm` is
+  still accepted everywhere (graph attributes, the plot-element and audio-device APIs) and moved
+  into `depth_cm` on save. The plot-element API reports both names.
+- A projection screen is the exception: the plan draws it as a thin strip, and its `height_cm` was
+  the picture height. That moves to `size_z_cm`, and the projector throw check reads the picture
+  height from there (unset = limited by the screen's width).
+- Stockwire's product height fills a device's `size_z_cm` (own height) by the same rule as width,
+  depth, weight and power: product import sets it, and "Update from Stockwire" fills it only
+  where it is empty. The device dialog shows it next to width and depth.
+
+### Walls, camera views and projector throws in 3D
+
+- **Walls** are derived, never stored: the venue's outline (its custom footprint, else the venue
+  rectangle) is extruded from the lowest floor up to the roof above each 1 m piece, so a gable
+  wall follows a sloped roof (`wallQuads` in `web/src/utils/scene3d.js`). They face inwards and
+  only their front is drawn, so the near walls drop away as you orbit. A "Walls" toggle hides
+  them, and hidden walls are not hit by cameras or projectors (an open-air site has none).
+- **Cameras and projectors** on the plot get their frustum cast at the scene from the middle of the
+  box's front face. The outline is drawn where the picture lands on floors, walls, roofs and
+  other objects. A side list (under the scene on a phone) gives the distance, what the centre lands on,
+  the frame or image size there, and warnings: a camera further than its lens's `max_distance_m`,
+  or a projector on a screen that its throw range cannot fill or fit (`fitStatus`). Each can be
+  **looked through**: the scene from its lens, letterboxed at its own aspect (16:9 for a camera,
+  `image_aspect_ratio` for a projector).
+- A camera's numbers are the job's `/camera-specs` (camera, linked lens and their Stockwire
+  products merged); a projector's are its linked device's `throw_ratio_min` / `_max` /
+  `image_aspect_ratio`. When something is missing, the 3D list and the inspector say what (or that
+  no device is linked) instead of drawing nothing. Venues have no camera specs, so the base rig's
+  3D view has walls but no views.
+- **Aiming in 3D**: "Aim" on a view (or a tap on the camera / projector in the scene) opens a compact
+  panel with yaw, pitch, roll, height above the floor and the lens: a camera's focal length (the
+  element's `focal_mm`), a projector's zoom (the element's `throw_ratio`, within the device's
+  range; unset = the widest) and lens shift (the element's `lens_shift_v_pct` / `lens_shift_h_pct`,
+  % of the image height / width, within the device's range). Sliders preview live and save on
+  release through the graph store, so co-editors see the change like any plan edit.
+- **Spill**: a projector whose image edge lands on more than one thing (the screen and the wall
+  behind it, a wall and the roof) or partly on nothing within 100 m gets a warning naming them.
+- **Lens shift and keystone**: what the lens can do is on the projector device
+  (`lens_shift_v_max_pct`, `lens_shift_h_max_pct`, `keystone_v_max_deg`, `keystone_h_max_deg`;
+  0 = none); how this one is set is on the plot item. Shift slides the image without tilting it.
+  Keystone is not set by hand: when the image lands on one flat face, `web/src/utils/keystone.js`
+  works out the correction needed (the angle between the lens and the face, vertical and
+  horizontal), draws the corrected image (the largest upright rectangle of its shape inside the
+  keystone, in yellow) and says what share of the pixels is left. Needing more than the projector
+  can correct is a warning.
+- The image shape (`image_aspect_ratio`, width ÷ height) is entered as 16:9, 16:10, 4:3, ... or
+  typed as W:H; it is not the throw ratio (throw distance ÷ image width).
+- **Presets** (`web/src/utils/opticsPresets.js`): typical PTZ, broadcast, camcorder, cinema and
+  full-frame cameras, and projector throw classes from ultra short to very long (with typical
+  shift and keystone ranges). They can be
+  loaded in the device dialog and in the inspector's optics section of a plot camera / projector,
+  which writes to the linked device. They are typical values; the product's own specs are better
+  when known.

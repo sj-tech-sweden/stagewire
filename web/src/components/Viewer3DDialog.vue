@@ -10,7 +10,7 @@
       class="column no-wrap"
       data-testid="viewer-3d-dialog"
     >
-      <q-card-section class="row items-center q-py-sm">
+      <q-card-section class="row items-center q-py-sm q-gutter-x-md">
         <div class="text-h6 col">
           {{ t('placement.view3dTitle') }}
         </div>
@@ -18,9 +18,16 @@
           v-model="showRoofs"
           dense
           :label="t('placement.roofs')"
-          class="q-mr-md"
           data-testid="viewer-3d-roofs"
         />
+        <q-toggle
+          v-model="showWalls"
+          dense
+          :label="t('placement.walls')"
+          data-testid="viewer-3d-walls"
+        >
+          <q-tooltip>{{ t('placement.wallsHint') }}</q-tooltip>
+        </q-toggle>
         <q-btn
           v-close-popup
           flat
@@ -32,23 +39,177 @@
         />
       </q-card-section>
       <div class="q-px-md text-caption text-grey-6">
-        {{ t('placement.view3dHint') }}
+        <template v-if="through">
+          {{ t('optics.throughHint', { name: throughView?.name || '' }) }}
+          <q-btn
+            flat
+            dense
+            no-caps
+            color="primary"
+            icon="3d_rotation"
+            :label="t('optics.backToOrbit')"
+            data-testid="viewer-3d-orbit"
+            @click="through = null"
+          />
+        </template>
+        <template v-else>
+          {{ t(saveDevice && results.length ? 'placement.view3dHintAim' : 'placement.view3dHint') }}
+        </template>
       </div>
-      <!-- The data-* attributes say what was built, for tests and for anyone checking a scene
-           without WebGL: how many surfaces and objects, and whether WebGL came up at all. -->
+      <!-- On a phone the side panel (views list, or the aim panel) goes under the scene. -->
       <div
-        ref="host"
-        class="col viewer-host"
-        data-testid="viewer-3d"
-        :data-webgl="webgl"
-        :data-surfaces="counts.surfaces"
-        :data-objects="counts.objects"
+        class="col no-wrap"
+        :class="$q.screen.lt.sm ? 'column' : 'row'"
       >
+        <!-- The data-* attributes say what was built, for tests and for anyone checking a scene
+             without WebGL: how many surfaces, walls and objects, and whether WebGL came up. -->
         <div
-          v-if="webgl === 'false'"
-          class="absolute-center text-grey-5"
+          ref="host"
+          class="col viewer-host"
+          data-testid="viewer-3d"
+          :data-webgl="webgl"
+          :data-surfaces="counts.surfaces"
+          :data-objects="counts.objects"
+          :data-walls="counts.walls"
+          :data-through="through || ''"
+          @pointerdown="onPointerDown"
+          @pointerup="onPointerUp"
         >
-          {{ t('placement.noWebgl') }}
+          <div
+            v-if="webgl === 'false'"
+            class="absolute-center text-grey-5"
+          >
+            {{ t('placement.noWebgl') }}
+          </div>
+        </div>
+        <div
+          v-if="results.length"
+          class="views-panel"
+          :class="$q.screen.lt.sm ? 'views-panel--below' : 'views-panel--side'"
+        >
+          <AimPanel
+            v-if="aimView && aimDevice"
+            :view="aimView"
+            :device="aimDevice"
+            :readonly="!saveDevice"
+            @preview="(c) => mergeDraft(aimView.id, c)"
+            @commit="commitAim"
+            @close="aiming = null"
+          />
+          <q-list
+            v-else
+            dense
+            separator
+            data-testid="viewer-3d-views"
+          >
+            <q-item-label header>
+              {{ t('optics.views') }}
+            </q-item-label>
+            <q-item
+              v-for="r in results"
+              :key="r.id"
+              data-testid="view-row"
+              :data-name="r.name"
+              :data-kind="r.kind"
+              :data-target="r.target || ''"
+              :data-distance="r.distanceM == null ? '' : r.distanceM.toFixed(2)"
+              :data-status="r.status || ''"
+              :data-spill="r.spill ? 'true' : ''"
+              :data-keystone-v="r.keystone ? Math.abs(r.keystone.v).toFixed(1) : ''"
+              :data-keystone-h="r.keystone ? Math.abs(r.keystone.h).toFixed(1) : ''"
+              :data-kept="r.keystone ? r.keystone.keptPct.toFixed(0) : ''"
+            >
+              <q-item-section>
+                <q-item-label class="row items-center no-wrap">
+                  <q-icon
+                    :name="r.kind === 'camera' ? 'videocam' : 'slideshow'"
+                    :color="r.kind === 'camera' ? 'light-blue-4' : 'purple-3'"
+                    class="q-mr-sm"
+                  />
+                  <span class="ellipsis">{{ r.name }}</span>
+                </q-item-label>
+                <!-- what is missing before a view can be drawn, instead of drawing nothing -->
+                <q-item-label
+                  v-if="r.missing.length"
+                  caption
+                  class="text-warning"
+                  data-testid="view-missing"
+                >
+                  {{ r.linked ? t(`optics.missing.${r.kind}`, { fields: r.missing.map((f) => t(`optics.field.${f}`)).join(', ') }) : t(`optics.unlinked.${r.kind}`) }}
+                </q-item-label>
+                <template v-else>
+                  <q-item-label caption>
+                    <template v-if="r.distanceM == null">
+                      {{ t('optics.hitsNothing') }}
+                    </template>
+                    <template v-else>
+                      {{ t('optics.hits', { target: targetLabel(r), m: r.distanceM.toFixed(1) }) }}
+                    </template>
+                  </q-item-label>
+                  <q-item-label
+                    v-if="r.sizeText"
+                    caption
+                  >
+                    {{ r.sizeText }}
+                  </q-item-label>
+                  <q-item-label
+                    v-if="r.keystoneText"
+                    caption
+                    data-testid="view-keystone"
+                  >
+                    {{ r.keystoneText }}
+                  </q-item-label>
+                  <q-item-label
+                    v-for="(w, i) in r.warnings"
+                    :key="i"
+                    caption
+                    class="text-warning"
+                    data-testid="view-warning"
+                  >
+                    <q-icon
+                      name="warning"
+                      size="14px"
+                    />
+                    {{ w }}
+                  </q-item-label>
+                  <!-- labelled actions: an eye alone read as "hide the lines" -->
+                  <div class="row items-center q-gutter-x-xs q-mt-xs">
+                    <q-btn
+                      dense
+                      flat
+                      no-caps
+                      size="sm"
+                      color="primary"
+                      :icon="through === r.id ? 'close' : 'photo_camera_front'"
+                      :label="through === r.id ? t('optics.stopLooking') : t('optics.lookThrough')"
+                      data-testid="view-look-through"
+                      @click="through = through === r.id ? null : r.id"
+                    />
+                    <q-btn
+                      v-if="saveDevice"
+                      dense
+                      flat
+                      no-caps
+                      size="sm"
+                      color="primary"
+                      icon="tune"
+                      :label="t('optics.aim.open')"
+                      data-testid="view-aim"
+                      @click="aiming = r.id"
+                    />
+                    <q-toggle
+                      :model-value="!hiddenLines.has(r.id)"
+                      dense
+                      size="sm"
+                      :label="t('optics.lines')"
+                      data-testid="view-lines"
+                      @update:model-value="(v) => toggleLines(r.id, v)"
+                    />
+                  </div>
+                </template>
+              </q-item-section>
+            </q-item>
+          </q-list>
         </div>
       </div>
     </q-card>
@@ -56,27 +217,40 @@
 </template>
 
 <script setup>
-import { nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 // static: this whole component is a lazy chunk (defineAsyncComponent in the pages), so three.js
 // is still only fetched when the 3D view is first opened
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { objectPose, sceneCentre, surfaceTriangles } from '@/utils/scene3d';
+import { cameraFov, objectPose, projectorFov, sceneCentre, surfaceTriangles, viewRays, wallQuads } from '@/utils/scene3d';
+import { keystoneOf } from '@/utils/keystone';
+import { IMAGE_ASPECT, fillDistanceRangeM, fitStatus } from '@/utils/projection';
 import { isPlotElement } from '@/utils/workspace';
+import AimPanel from '@/components/AimPanel.vue';
 
-// A read-only 3D view of the venue and everything placed in it (#269, phase 4a): floors, roofs,
-// and each object as a box of its real size at its elevation, turned by yaw / pitch / roll, with
-// an arrow out of its front so aim and a cabinet on its side are readable. Placement is still
-// edited on the plan and in the inspector; this is for checking it. Built when opened and torn
-// down when closed (three.js and the WebGL context are not kept alive in the background), and
-// rebuilt when the surfaces or the devices change, so a co-editor's move shows up live.
+// A 3D view of the venue and everything placed in it (#269, phase 4): floors, roofs, walls derived
+// from the venue outline (a toggle; nothing stored), and each object as a box of its real size at
+// its elevation, turned by yaw / pitch / roll, with an arrow out of its front.
+//
+// Cameras and projectors (`views`, from utils/opticalViews.js) also get their frustum cast at the
+// room: the outline of where the picture lands on floors, walls, roofs and other objects (a
+// screen, say), the distance, the frame / image size, and for a projector: whether its zoom can
+// fit the screen it hits, whether the image spills onto more than one surface (or past
+// everything), and the keystone it needs on the surface it lands on, against what it can correct
+// (utils/keystone.js). Any of them can be looked through, and aimed from here (AimPanel): its
+// sliders preview live (a local draft over the devices) and save through `saveDevice` on release,
+// so the edit is the same realtime graph edit as on the plan. Without `saveDevice` it is read
+// only. Built when opened, torn down when closed (no WebGL context kept), rebuilt on changes.
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   surfaces: { type: Array, default: () => [] },
   devices: { type: Array, default: () => [] },
   frame: { type: Object, default: null },
   deviceScale: { type: Number, default: 1 },
+  views: { type: Array, default: () => [] },
+  // (deviceId, changes) => Promise: saves an aim edit; null = read only
+  saveDevice: { type: Function, default: null },
 });
 const emit = defineEmits(['update:modelValue']);
 const { t } = useI18n();
@@ -84,16 +258,95 @@ const { t } = useI18n();
 const host = ref(null);
 const webgl = ref('');
 const showRoofs = ref(true);
-const counts = reactive({ surfaces: 0, objects: 0 });
+// Walls are a guess from the outline (an open-air site has none), so hiding them also takes them
+// out of the hit test: a projector then throws past where a wall would be.
+const showWalls = ref(true);
+const through = ref(null); // the id of the view being looked through, or null = orbit
+const aiming = ref(null); // the id of the view in the aim panel
+const hiddenLines = ref(new Set());
+const counts = reactive({ surfaces: 0, objects: 0, walls: 0 });
+const results = ref([]);
+const throughView = computed(() => results.value.find((r) => r.id === through.value) || null);
+const aimView = computed(() => results.value.find((r) => r.id === aiming.value && r.lens) || null);
+
+// Unsaved slider values by device id: placement columns at the top, attributes nested, as the
+// PATCH body. Merged over the devices for the scene, dropped once the save is back.
+const drafts = reactive({});
+const effective = computed(() =>
+  props.devices.map((d) => {
+    const draft = drafts[d.id];
+    return draft ? { ...d, ...draft, attributes: { ...(d.attributes || {}), ...(draft.attributes || {}) } } : d;
+  }),
+);
+const aimDevice = computed(() => effective.value.find((d) => d.id === aiming.value) || null);
+
+function mergeDraft(id, changes) {
+  const current = drafts[id] || {};
+  drafts[id] = { ...current, ...changes, attributes: { ...(current.attributes || {}), ...(changes.attributes || {}) } };
+}
+async function commitAim(changes) {
+  const id = aiming.value;
+  if (!id || !props.saveDevice) return;
+  mergeDraft(id, changes);
+  try {
+    await props.saveDevice(id, changes);
+  } finally {
+    // the store now has the saved value (or the error was shown); the draft has done its job
+    delete drafts[id];
+  }
+}
+function toggleLines(id, shown) {
+  const next = new Set(hiddenLines.value);
+  if (shown) next.delete(id);
+  else next.add(id);
+  hiddenLines.value = next;
+}
 
 const DOMAIN_COLOUR = { audio: 0x3f873f, video: 0x26a69a, lighting: 0xffc107, power: 0xef5350 };
 const ELEMENT_COLOUR = 0x42a5f5;
+const VIEW_COLOUR = { camera: 0x4fc3f7, projector: 0xce93d8 };
+const KEYSTONE_COLOUR = 0xfff176;
+const MAX_THROW_M = 100; // a ray that hits nothing is drawn this far
+const PER_EDGE = 10; // rays per side of the frame for the outline of where it lands
+const KEYSTONE_NOTICE_DEG = 0.5; // below this a keystone is noise, not a correction
 
 const three = THREE;
-let ctx = null; // { renderer, scene, camera, controls, content, roofs, observer }
+let ctx = null; // { renderer, scene, camera, controls, content, roofs, walls, views, targets, groups, observer }
+
+const num = (v) => (v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+function targetLabel(r) {
+  return r.targetName || t(`optics.surface.${r.target}`);
+}
 
 function render() {
-  if (ctx) ctx.renderer.render(ctx.scene, ctx.camera);
+  if (!ctx) return;
+  const { renderer, scene } = ctx;
+  const el = host.value;
+  const w = el.clientWidth;
+  const h = el.clientHeight;
+  const view = ctx.throughCamera;
+  if (!view) {
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, w, h);
+    renderer.render(scene, ctx.camera);
+    return;
+  }
+  // Looking through: the frame at the view's own aspect, letterboxed in the host, so what is
+  // inside the box is exactly what the camera frames or the projector lights.
+  const fit = Math.min(w / view.userData.aspect, h);
+  const vw = Math.round(fit * view.userData.aspect);
+  const vh = Math.round(fit);
+  const x = Math.round((w - vw) / 2);
+  const y = Math.round((h - vh) / 2);
+  renderer.setScissorTest(false);
+  renderer.setClearColor(0x000000);
+  renderer.clear();
+  renderer.setScissorTest(true);
+  renderer.setViewport(x, y, vw, vh);
+  renderer.setScissor(x, y, vw, vh);
+  renderer.render(scene, view);
 }
 
 function disposeGroup(group) {
@@ -104,57 +357,332 @@ function disposeGroup(group) {
   group.clear();
 }
 
+function meshOf(positions, indices, material) {
+  const { BufferGeometry, Float32BufferAttribute, Mesh } = three;
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return new Mesh(geometry, material);
+}
+
+function lineOf(points, colour, loop = false) {
+  const { BufferGeometry, Float32BufferAttribute, Line, LineLoop, LineBasicMaterial } = three;
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(points.flat(), 3));
+  const Kind = loop ? LineLoop : Line;
+  return new Kind(geometry, new LineBasicMaterial({ color: colour }));
+}
+
+// Rebuilding on every slider tick would do the work many times per frame; once a frame is plenty.
+let frameRequest = null;
+function scheduleBuild() {
+  if (frameRequest != null) return;
+  frameRequest = requestAnimationFrame(() => {
+    frameRequest = null;
+    build();
+  });
+}
+
 function build() {
   if (!ctx) return;
-  const { Line, LineBasicMaterial, Mesh, MeshStandardMaterial, BufferGeometry, Float32BufferAttribute, BoxGeometry, ArrowHelper, Vector3, DoubleSide, Group } = three;
-  disposeGroup(ctx.content);
-  disposeGroup(ctx.roofs);
+  const { Mesh, MeshStandardMaterial, BoxGeometry, ArrowHelper, Vector3, DoubleSide, FrontSide, Group } = three;
+  for (const g of [ctx.content, ctx.roofs, ctx.walls, ctx.views]) disposeGroup(g);
+  ctx.targets = [];
+  ctx.groups = new Map();
   let surfaces = 0;
   for (const s of props.surfaces) {
     if (!s.polygon || s.polygon.length < 3) continue;
     const { positions, indices } = surfaceTriangles(s);
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
     const roof = s.kind === 'roof';
-    const material = new MeshStandardMaterial({
-      color: roof ? 0x90a4ae : s.solid_below ? 0x6d4c41 : 0x5c6b73,
-      transparent: roof,
-      opacity: roof ? 0.3 : 1,
-      side: DoubleSide,
-      depthWrite: !roof,
-    });
-    (roof ? ctx.roofs : ctx.content).add(new Mesh(geometry, material));
+    const mesh = meshOf(
+      positions,
+      indices,
+      new MeshStandardMaterial({
+        color: roof ? 0x90a4ae : s.solid_below ? 0x6d4c41 : 0x5c6b73,
+        transparent: roof,
+        opacity: roof ? 0.3 : 1,
+        side: DoubleSide,
+        depthWrite: !roof,
+      }),
+    );
+    mesh.userData = { surface: s.kind };
+    (roof ? ctx.roofs : ctx.content).add(mesh);
+    ctx.targets.push(mesh);
     surfaces += 1;
   }
+  const quads = wallQuads(props.frame, props.surfaces);
+  if (quads.length) {
+    // One mesh for all of them; front faces point into the room (wallQuads), and only those are
+    // drawn (and hit), so the walls between an outside viewer and the room drop away as it orbits.
+    const positions = quads.flat(2);
+    const indices = quads.flatMap((_, i) => [4 * i, 4 * i + 1, 4 * i + 2, 4 * i, 4 * i + 2, 4 * i + 3]);
+    const mesh = meshOf(positions, indices, new MeshStandardMaterial({ color: 0x78909c, side: FrontSide }));
+    mesh.userData = { surface: 'wall' };
+    ctx.walls.add(mesh);
+    if (showWalls.value) ctx.targets.push(mesh);
+  }
+  counts.walls = quads.length;
   let objects = 0;
-  for (const d of props.devices) {
+  const poses = new Map();
+  const byId = new Map();
+  for (const d of effective.value) {
+    byId.set(d.id, d);
     const pose = objectPose(d, { frame: props.frame, surfaces: props.surfaces, deviceScale: props.deviceScale });
     if (!pose) continue;
+    poses.set(d.id, pose);
     const group = new Group();
     group.position.set(...pose.position);
     group.rotation.set(...pose.rotation, pose.order);
     const colour = isPlotElement(d) ? ELEMENT_COLOUR : DOMAIN_COLOUR[d.domain] ?? 0x9e9e9e;
-    group.add(new Mesh(new BoxGeometry(...pose.size), new MeshStandardMaterial({ color: colour })));
+    const box = new Mesh(new BoxGeometry(...pose.size), new MeshStandardMaterial({ color: colour }));
+    const attrs = d.attributes || {};
+    box.userData = {
+      deviceId: d.id,
+      name: attrs.label || d.name,
+      // a projection screen: the image has to fit it (its picture height is size_z_cm)
+      screen: isPlotElement(d) && attrs.element_type === 'screen',
+      widthCm: Number(attrs.width_cm) || 0,
+      heightCm: Number(d.size_z_cm) || 0,
+    };
+    group.add(box);
+    ctx.targets.push(box);
     // the front: three's -z, the plan's "up" at yaw 0
     const reach = Math.max(0.3, pose.size[2]);
     group.add(new ArrowHelper(new Vector3(0, 0, -1), new Vector3(0, 0, -pose.size[2] / 2), reach, 0xffffff, 0.12, 0.08));
     ctx.content.add(group);
+    ctx.groups.set(d.id, group);
     // A raised object floats with no depth cue from above, so drop a line to the floor under it:
     // where it hangs and how high is then readable from any angle.
     if (pose.bottomCm - pose.floorCm > 1) {
       const [px, , pz] = pose.position;
-      const drop = new BufferGeometry();
-      drop.setAttribute('position', new Float32BufferAttribute([px, pose.floorCm / 100, pz, px, pose.bottomCm / 100, pz], 3));
-      ctx.content.add(new Line(drop, new LineBasicMaterial({ color: colour })));
+      ctx.content.add(lineOf([[px, pose.floorCm / 100, pz], [px, pose.bottomCm / 100, pz]], colour));
     }
     objects += 1;
   }
   ctx.roofs.visible = showRoofs.value;
+  ctx.walls.visible = showWalls.value;
   counts.surfaces = surfaces;
   counts.objects = objects;
+  ctx.scene.updateMatrixWorld(true);
+  results.value = props.views.map((v) => castView(v, poses.get(v.id), byId.get(v.id)));
+  if (through.value && !results.value.some((r) => r.id === through.value && r.fov)) through.value = null;
+  applyThrough();
+}
+
+// The lens as set on this plot item, within what the linked device can do: a camera's focal
+// length (the element's focal_mm when in range, else the server's choice), a projector's zoom
+// (the element's throw_ratio within the device's range; the widest when unset) and lens shift
+// (the element's %, within the device's range; ±100 when the range is unknown, 0 when it has none).
+function lensOf(view, device) {
+  const attrs = device?.attributes || {};
+  if (view.kind === 'camera') {
+    const s = view.spec || {};
+    const focalMin = num(s.focal_min_mm);
+    const focalMax = Math.max(focalMin, num(s.focal_max_mm) ?? focalMin);
+    const chosen = num(attrs.focal_mm);
+    const focal = chosen != null && chosen >= focalMin && chosen <= focalMax ? chosen : num(s.focal_mm) ?? focalMin;
+    return { focalMin, focalMax, focal };
+  }
+  const o = view.optics || {};
+  const throwMin = num(o.throw_ratio_min);
+  const throwMax = Math.max(throwMin, num(o.throw_ratio_max) ?? throwMin);
+  const chosen = num(attrs.throw_ratio);
+  const shiftVMax = num(o.lens_shift_v_max_pct);
+  const shiftHMax = num(o.lens_shift_h_max_pct);
+  const within = (v, max) => clamp(num(v) ?? 0, -(max ?? 100), max ?? 100);
+  return {
+    throwMin,
+    throwMax,
+    throwRatio: chosen != null ? clamp(chosen, throwMin, throwMax) : throwMin,
+    shiftVMax,
+    shiftHMax,
+    shiftV: within(attrs.lens_shift_v_pct, shiftVMax),
+    shiftH: within(attrs.lens_shift_h_pct, shiftHMax),
+    keystoneVMax: num(o.keystone_v_max_deg),
+    keystoneHMax: num(o.keystone_h_max_deg),
+  };
+}
+
+// What a hit is, for the spill check: an object by id, a kind of surface, or nothing.
+const hitKey = (hit) =>
+  !hit ? 'none' : hit.object.userData.deviceId ? `object:${hit.object.userData.deviceId}` : hit.object.userData.surface;
+const hitName = (hit) =>
+  !hit ? t('optics.surface.none') : hit.object.userData.deviceId ? hit.object.userData.name : t(`optics.surface.${hit.object.userData.surface}`);
+
+// Cast one camera / projector at the room: its outline, the corner lines, what the centre of the
+// frame lands on and, for a projector, spill and keystone.
+function castView(view, pose, device) {
+  const result = { id: view.id, kind: view.kind, name: view.name, linked: view.linked, missing: [...view.missing], warnings: [] };
+  if (!pose) return { ...result, missing: result.missing.length ? result.missing : ['placed'] };
+  if (result.missing.length) return result;
+  const lens = lensOf(view, device);
+  const aspect = view.kind === 'camera' ? IMAGE_ASPECT : num(view.optics?.image_aspect_ratio) || IMAGE_ASPECT;
+  const fov = view.kind === 'camera' ? cameraFov({ ...view.spec, focal_mm: lens.focal }) : projectorFov(lens.throwRatio, aspect);
+  if (!fov) return { ...result, missing: view.kind === 'camera' ? ['focal_min_mm'] : ['throw_ratio_min'] };
+  const shift = view.kind === 'projector' ? { x: lens.shiftH / 100, y: lens.shiftV / 100 } : { x: 0, y: 0 };
+  const rays = viewRays(pose, fov, PER_EDGE, shift);
+  const { Raycaster, Vector3, Group } = three;
+  const caster = new Raycaster();
+  caster.far = MAX_THROW_M;
+  const targets = ctx.targets.filter((m) => m.userData.deviceId !== view.id);
+  const origin = new Vector3(...rays.origin);
+  const cast = (direction) => {
+    caster.set(origin, new Vector3(...direction));
+    return caster.intersectObjects(targets, false)[0] || null;
+  };
+  const endOf = (direction, hit) =>
+    hit ? hit.point.toArray() : origin.clone().addScaledVector(new Vector3(...direction), MAX_THROW_M).toArray();
+  const lines = new Group();
+  lines.visible = !hiddenLines.value.has(view.id);
+  ctx.views.add(lines);
+  const colour = VIEW_COLOUR[view.kind];
+  const cornerHits = rays.corners.map(cast);
+  rays.corners.forEach((c, i) => lines.add(lineOf([rays.origin, endOf(c, cornerHits[i])], colour)));
+  const borderHits = rays.border.map(cast);
+  lines.add(lineOf(rays.border.map((d, i) => endOf(d, borderHits[i])), colour, true));
+  const centre = cast(rays.centre);
+  const out = {
+    ...result,
+    fov,
+    aspect,
+    lens,
+    shift,
+    origin: rays.origin,
+    pose,
+    elevationCm: Math.round(pose.bottomCm - pose.floorCm),
+  };
+  if (!centre) {
+    if (view.kind === 'projector') out.warnings.push(t('optics.throwsPast'));
+    return out;
+  }
+  const d = centre.distance;
+  const data = centre.object.userData || {};
+  out.distanceM = d;
+  out.target = data.deviceId ? 'object' : data.surface;
+  out.targetName = data.deviceId ? data.name : '';
+  const m = (x) => x.toFixed(2);
+  if (view.kind === 'camera') {
+    const frameW = 2 * d * Math.tan((fov.h * Math.PI) / 360);
+    out.sizeText = t('optics.frameSize', { w: m(frameW), h: m(frameW / IMAGE_ASPECT), mm: lens.focal });
+    const limit = Number(view.spec?.max_distance_m);
+    if (limit > 0 && d > limit) {
+      out.status = 'beyond';
+      out.warnings.push(t('optics.beyondLens', { m: limit }));
+    }
+    return out;
+  }
+
+  // Spill: the image's edge lands on more than one thing (a wall and the roof, past the screen
+  // onto the wall behind it) or partly on nothing at all.
+  const keys = new Map();
+  for (const hit of [centre, ...borderHits]) if (!keys.has(hitKey(hit))) keys.set(hitKey(hit), hitName(hit));
+  if (keys.size > 1) {
+    out.spill = true;
+    out.warnings.push(t(keys.has('none') ? 'optics.spillPast' : 'optics.spill', { targets: [...keys.values()].join(', ') }));
+  }
+
+  // Keystone, when all four corners are on one flat face: what is needed, what is left.
+  const normals = cornerHits.map((h) => (h?.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : null));
+  const flat =
+    cornerHits.every((h) => h && h.object === cornerHits[0].object) &&
+    normals.every((n) => n && n.dot(normals[0]) > 0.9998) &&
+    cornerHits.every((h) => Math.abs(h.point.clone().sub(cornerHits[0].point).dot(normals[0])) < 0.02);
+  const k = flat
+    ? keystoneOf(
+        rays,
+        cornerHits.map((h) => h.point.toArray()),
+        normals[0].toArray(),
+        aspect,
+      )
+    : null;
+  const widthNow = k ? k.widthM : d / lens.throwRatio;
+  out.sizeText = t('optics.imageSize', { w: m(widthNow), h: m(widthNow / aspect), ratio: lens.throwRatio.toFixed(2) });
+  if (k) {
+    out.keystone = k;
+    const needed = Math.abs(k.v) >= KEYSTONE_NOTICE_DEG || Math.abs(k.h) >= KEYSTONE_NOTICE_DEG;
+    out.keystoneText = needed
+      ? t('optics.keystoneNeeded', { v: Math.abs(k.v).toFixed(1), h: Math.abs(k.h).toFixed(1), kept: k.keptPct.toFixed(0) })
+      : t('optics.keystoneNone');
+    if (needed) lines.add(lineOf(k.rect, KEYSTONE_COLOUR, true));
+    const over = [
+      ['v', lens.keystoneVMax],
+      ['h', lens.keystoneHMax],
+    ].filter(([axis, max]) => max != null && Math.abs(k[axis]) > max + 0.05);
+    for (const [axis, max] of over) {
+      out.warnings.push(t(`optics.keystoneBeyond.${axis}`, { need: Math.abs(k[axis]).toFixed(1), max }));
+    }
+  } else if (!out.spill) {
+    out.keystoneText = t('optics.keystoneCurved');
+  }
+  if (data.screen) {
+    const range = fillDistanceRangeM({
+      throwMin: lens.throwMin,
+      throwMax: lens.throwMax,
+      screenWidthCm: data.widthCm,
+      screenHeightCm: data.heightCm,
+      aspect,
+    });
+    out.status = fitStatus(d, range);
+    if (out.status && out.status !== 'fits') {
+      out.warnings.push(t(`optics.${out.status === 'close' ? 'tooClose' : 'tooFar'}`, { min: m(range.minM), max: m(range.maxM) }));
+    }
+  }
+  return out;
+}
+
+// Switch between orbiting and looking through a camera / projector. While looking through, its own
+// box is hidden (the lens would be inside it) and the orbit controls are off. A projector's lens
+// shift makes its frustum off-axis, so the projection is set from the frame's edges directly.
+function applyThrough() {
+  if (!ctx) return;
+  for (const [id, group] of ctx.groups) group.visible = id !== through.value;
+  const r = results.value.find((x) => x.id === through.value && x.fov);
+  if (!r) {
+    ctx.throughCamera = null;
+    ctx.controls.enabled = true;
+    render();
+    return;
+  }
+  const { PerspectiveCamera } = three;
+  const near = 0.02;
+  const view = new PerspectiveCamera(r.fov.v, r.aspect, near, 1000);
+  view.position.set(...r.origin);
+  view.rotation.set(...r.pose.rotation, r.pose.order);
+  view.updateMatrixWorld(true);
+  const tx = Math.tan((r.fov.h * Math.PI) / 360) * near;
+  const ty = Math.tan((r.fov.v * Math.PI) / 360) * near;
+  const sx = 2 * r.shift.x;
+  const sy = 2 * r.shift.y;
+  view.projectionMatrix.makePerspective(tx * (-1 + sx), tx * (1 + sx), ty * (1 + sy), ty * (-1 + sy), near, 1000);
+  view.projectionMatrixInverse.copy(view.projectionMatrix).invert();
+  view.userData.aspect = r.aspect;
+  ctx.throughCamera = view;
+  ctx.controls.enabled = false;
   render();
+}
+
+// A tap (not a drag) on a camera or projector in the scene opens its aim panel.
+let pressed = null;
+function onPointerDown(e) {
+  pressed = { x: e.clientX, y: e.clientY };
+}
+function onPointerUp(e) {
+  if (!ctx || !pressed || ctx.throughCamera) return;
+  const moved = Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y);
+  pressed = null;
+  if (moved > 5) return;
+  const rect = ctx.renderer.domElement.getBoundingClientRect();
+  const { Raycaster, Vector2 } = three;
+  const caster = new Raycaster();
+  const ndc = new Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  caster.setFromCamera(ndc, ctx.camera);
+  const hit = caster.intersectObjects(
+    ctx.targets.filter((m) => m.userData.deviceId),
+    false,
+  )[0];
+  const id = hit?.object.userData.deviceId;
+  if (id && results.value.some((r) => r.id === id && r.lens)) aiming.value = id;
 }
 
 async function start() {
@@ -190,7 +718,9 @@ async function start() {
   controls.addEventListener('change', render);
   const content = new Group();
   const roofs = new Group();
-  scene.add(content, roofs);
+  const walls = new Group();
+  const views = new Group();
+  scene.add(content, roofs, walls, views);
   const observer = new ResizeObserver(() => {
     if (!ctx) return;
     renderer.setSize(el.clientWidth, el.clientHeight);
@@ -199,28 +729,35 @@ async function start() {
     render();
   });
   observer.observe(el);
-  ctx = { renderer, scene, camera, controls, content, roofs, observer };
+  ctx = { renderer, scene, camera, controls, content, roofs, walls, views, targets: [], groups: new Map(), observer, throughCamera: null };
   build();
 }
 
 function stop() {
+  if (frameRequest != null) cancelAnimationFrame(frameRequest);
+  frameRequest = null;
   if (!ctx) return;
   ctx.observer.disconnect();
   ctx.controls.dispose();
-  disposeGroup(ctx.content);
-  disposeGroup(ctx.roofs);
+  for (const g of [ctx.content, ctx.roofs, ctx.walls, ctx.views]) disposeGroup(g);
   ctx.renderer.dispose();
   ctx.renderer.domElement.remove();
   ctx = null;
+  through.value = null;
+  aiming.value = null;
 }
 
-watch(() => [props.surfaces, props.devices, props.deviceScale], build, { deep: true });
+watch(() => [props.surfaces, effective.value, props.deviceScale, props.views, props.frame], scheduleBuild, { deep: true });
 // the pages unmount the dialog when it closes, which can cut its hide transition short
 onBeforeUnmount(stop);
 watch(showRoofs, (v) => {
   if (ctx) ctx.roofs.visible = v;
   render();
 });
+// walls take part in the hit test only while shown, so toggling them re-casts the views
+watch(showWalls, scheduleBuild);
+watch(hiddenLines, scheduleBuild);
+watch(through, applyThrough);
 </script>
 
 <style scoped>
@@ -228,5 +765,16 @@ watch(showRoofs, (v) => {
   position: relative;
   min-height: 300px;
   overflow: hidden;
+}
+.views-panel {
+  overflow-y: auto;
+}
+.views-panel--side {
+  width: 320px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+.views-panel--below {
+  max-height: 45vh;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 </style>

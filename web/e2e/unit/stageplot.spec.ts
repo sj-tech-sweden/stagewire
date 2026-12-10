@@ -24,7 +24,7 @@ test('a plot element node is shown with its legacy id, geometry and linked legac
     position_y: 20,
     rotation: 90,
     width_cm: 40,
-    height_cm: 60,
+    depth_cm: 60,
     coverage_angle_h: 60,
     linked_channel_id: 'ch1',
     linked_output_point_id: 'op1',

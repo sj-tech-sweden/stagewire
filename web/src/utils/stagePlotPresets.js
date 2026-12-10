@@ -150,7 +150,7 @@ export function resolveStagePlotItem(node, legacyColor = null, deviceHint = '') 
   const guessed = hinted !== 'generic_item' ? hinted : guessPresetId(guessText);
   const p = explicit || presetById(guessed) || presetById('generic_item');
   const w = Number(attrs.width_cm) || p.w;
-  const h = Number(attrs.height_cm) || p.h;
+  const h = Number(attrs.depth_cm) || p.h;
   // An explicit preset keeps its category colour (unless overridden). A legacy item keeps its own
   // colour: objectColor() when known, or the domain fill it had before presets existed. Only a
   // truly colourless item falls back to a category accent.

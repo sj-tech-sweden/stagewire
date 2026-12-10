@@ -196,9 +196,10 @@ async def test_device_specs_endpoint_returns_the_normalised_product(auth_headers
             {"connector": "xlr3", "direction": "out", "count": 8, "signal": None, "name": None}
         ]
         assert body["weight_kg"] == 9 and body["power_watts"] == 120 and body["outputs"] == 8
-        # the plan-view footprint: width and depth, as numbers
+        # the plan-view footprint: width and depth, as numbers; the height is the own vertical
+        # size (size_z_cm on the device, #269 phase 4)
         assert body["width_cm"] == 48.3 and body["depth_cm"] == 40.0
-        assert "height_cm" not in body
+        assert body["height_cm"] == 13.3
 
 
 @pytest.mark.asyncio
@@ -246,7 +247,7 @@ def test_physical_specs_give_the_plot_footprint_and_treat_zero_as_unknown():
     from app.domains.audio.device_specs import product_physical_specs
 
     got = product_physical_specs({"width_cm": "120.00", "depth_cm": "60", "height_cm": "200"})
-    assert got["width_cm"] == 120.0 and got["depth_cm"] == 60.0
+    assert got["width_cm"] == 120.0 and got["depth_cm"] == 60.0 and got["height_cm"] == 200.0
     # Stockwire stores 0 for "not filled in": that must not become a 0 cm box
     empty = product_physical_specs({"width_cm": "0.00", "depth_cm": None})
     assert empty["width_cm"] is None and empty["depth_cm"] is None
@@ -296,6 +297,7 @@ def test_physical_specs_read_decimal_commas():
         "power_watts": 1200.5,
         "width_cm": 120.5,
         "depth_cm": 45.5,
+        "height_cm": None,
     }
     # zero in either spelling is still "unknown"
     assert product_physical_specs({"width_cm": "0,00"})["width_cm"] is None

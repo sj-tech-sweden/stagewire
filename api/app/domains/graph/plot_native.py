@@ -10,8 +10,9 @@ Everything the old row held is on the node:
   ``position_x`` / ``position_y`` / ``rotation``), the label is ``attributes.label`` and the node
   name follows it (``label`` or, empty, the element type);
 - the appearance and specs are attributes under their old column names (``element_type``,
-  ``width_cm``, ``height_cm``, ``image_url``, ``coverage_angle_h``, ``coverage_distance_m``,
-  ``focal_mm``, ``power_connector``);
+  ``width_cm``, ``image_url``, ``coverage_angle_h``, ``coverage_distance_m``, ``focal_mm``,
+  ``power_connector``), except the footprint depth: ``depth_cm`` (it was ``height_cm``, still
+  accepted and reported; graph/placement.py);
 - the six links to channel / device / patch point / output point / video input / lens are the
   *public ids* of their targets (``linked_*_id``). They are plain ids, not foreign keys, so a
   target that is deleted leaves a dangling id until the next sync, which clears it
@@ -38,6 +39,8 @@ from app.domains.graph.models import ConnectionEdge, GraphDevice, scope_filter
 ELEMENT_FIELDS = (
     "element_type",
     "width_cm",
+    "depth_cm",
+    # the old name of depth_cm (a screen's picture height): written as sent and moved on flush
     "height_cm",
     "image_url",
     # built-in stageplot preset instance: which preset plus the per-item overrides. Free-form JSON,
@@ -74,7 +77,7 @@ ROLE_COLUMN = {role: column for column, role in LINKS.items()}
 DEFAULTS = {
     "element_type": "custom",
     "width_cm": 60.0,
-    "height_cm": 60.0,
+    "depth_cm": placement.DEFAULT_DEPTH_CM,
     "image_url": "",
     "preset_id": "",
     "directional": False,
@@ -180,7 +183,8 @@ def view(node: GraphDevice, points: dict, power: dict, link_edges: dict) -> Simp
             for key in ELEMENT_FIELDS
             if key not in placement.LEGACY_KEYS
         },
-        # tilt and mount height live in the placement columns now (graph/placement.py)
+        # tilt and mount height live in the placement columns now, and the old height_cm is
+        # depth_cm (graph/placement.py)
         **placement.legacy_view(node),
         **{column: _uuid(a.get(column)) for column in LINKS},
         rigging_point_id=points.get(a.get("rigging_point_id")),
@@ -258,6 +262,9 @@ def _name(attributes: dict) -> str:
 
 def _apply(node: GraphDevice, data: dict, graph_ids: dict) -> None:
     """Write column-named ``data`` (what the old update took) onto the node."""
+    if "depth_cm" in data:
+        # a client sending both names means the new one; the old one would win on flush
+        data = {k: v for k, v in data.items() if k != "height_cm"}
     attributes = dict(node.attributes or {})
     for key in ELEMENT_FIELDS:
         if key in data:

@@ -461,7 +461,7 @@
             data-testid="device-plot-width"
           />
           <q-input
-            v-model="form.height_cm"
+            v-model="form.depth_cm"
             class="col-6"
             dense
             outlined
@@ -470,6 +470,16 @@
             :label="t('devices.plotDepth')"
             :hint="t('devices.plotSizeHint')"
             data-testid="device-plot-depth"
+          />
+          <q-input
+            v-model="form.size_z_cm"
+            class="col-6"
+            dense
+            outlined
+            type="number"
+            min="1"
+            :label="t('placement.sizeZ')"
+            data-testid="device-size-z"
           />
           <q-select
             v-model="form.power_inlet"
@@ -607,6 +617,20 @@
             />
           </div>
         </div>
+        <!-- typical optics for common kit (utils/opticsPresets.js), so a view can be drawn
+             without looking the numbers up; the product's own specs are better when known -->
+        <q-select
+          v-if="CAMERA_TYPES.includes(form.device_type)"
+          :model-value="null"
+          :options="cameraPresetOptions"
+          :label="t('optics.preset.camera')"
+          emit-value
+          map-options
+          dense
+          outlined
+          data-testid="device-camera-preset"
+          @update:model-value="(id) => Object.assign(form, presetValues(cameraPreset(id), CAMERA_FIELDS))"
+        />
         <div
           v-if="CAMERA_TYPES.includes(form.device_type)"
           class="row q-col-gutter-sm"
@@ -644,6 +668,18 @@
             :label="t('devices.maxDistance')"
           />
         </div>
+        <q-select
+          v-if="form.device_type === 'projector'"
+          :model-value="null"
+          :options="projectorPresetOptions"
+          :label="t('optics.preset.projector')"
+          emit-value
+          map-options
+          dense
+          outlined
+          data-testid="device-projector-preset"
+          @update:model-value="(id) => Object.assign(form, presetValues(projectorPreset(id), PROJECTOR_FIELDS))"
+        />
         <div
           v-if="form.device_type === 'projector'"
           class="row q-col-gutter-sm"
@@ -664,13 +700,32 @@
             type="number"
             :label="t('devices.throwRatioMax')"
           />
-          <q-input
+          <AspectInput
             v-model="form.image_aspect_ratio"
             class="col-4"
             dense
             outlined
-            type="number"
             :label="t('devices.imageAspect')"
+            :hint="t('devices.imageAspectHint')"
+            data-testid="device-image-aspect"
+          />
+        </div>
+        <!-- what the lens can do: the 3D view checks a throw's shift and keystone against these -->
+        <div
+          v-if="form.device_type === 'projector'"
+          class="row q-col-gutter-sm"
+        >
+          <q-input
+            v-for="field in PROJECTOR_RANGE_FIELDS"
+            :key="field"
+            v-model="form[field]"
+            class="col-6 col-sm-3"
+            dense
+            outlined
+            type="number"
+            min="0"
+            :label="t(`optics.field.${field}`)"
+            :data-testid="`device-${field}`"
           />
         </div>
       </q-card-section>
@@ -704,6 +759,19 @@
 
 <script setup>
 import { apiErrorText } from '@/utils/errors';
+import {
+  CAMERA_FIELDS,
+  CAMERA_PRESETS,
+  PROJECTOR_FIELDS,
+  PROJECTOR_PRESETS,
+  cameraPreset,
+  presetValues,
+  projectorPreset,
+} from '@/utils/opticsPresets';
+import AspectInput from '@/components/AspectInput.vue';
+
+// the projector's lens shift / keystone ranges (devices_native SPEC_FIELDS)
+const PROJECTOR_RANGE_FIELDS = ['lens_shift_v_max_pct', 'lens_shift_h_max_pct', 'keystone_v_max_deg', 'keystone_h_max_deg'];
 import { computed, reactive, ref, watch } from 'vue';
 import PortUsage from '@/components/PortUsage.vue';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
@@ -751,6 +819,8 @@ const props = defineProps({
 });
 const emit = defineEmits(['update:modelValue', 'save']);
 const { t } = useI18n();
+const cameraPresetOptions = computed(() => CAMERA_PRESETS.map((p) => ({ value: p.id, label: t(p.labelKey) })));
+const projectorPresetOptions = computed(() => PROJECTOR_PRESETS.map((p) => ({ value: p.id, label: t(p.labelKey) })));
 const $q = useQuasar();
 const stockwire = useStockwireStore();
 const form = reactive(deviceForm(null));

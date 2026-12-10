@@ -17,6 +17,8 @@ export const DEFAULT_SIZE_Z_CM = {
   monitor: 35,
   riser: 40,
   person: 175,
+  // a projection screen's picture, for the 3D box only (the throw check needs a stored height)
+  screen: 200,
 };
 export const FALLBACK_SIZE_Z_CM = 50;
 // the acoustics' default centre heights (api audio/acoustics.py), so an unset elevation puts a

@@ -21,7 +21,7 @@ export function formatLength(cm) {
 export function deviceRectCm(device, scale = 1, fallback = { w: 60, h: 60 }) {
   const attrs = device.attributes || {};
   const w = (attrs.width_cm || fallback.w) * scale;
-  const h = (attrs.height_cm || fallback.h) * scale;
+  const h = (attrs.depth_cm || fallback.h) * scale;
   const x = device.canvas_x_cm || 0;
   const y = device.canvas_y_cm || 0;
   const theta = ((device.canvas_rotation || 0) * Math.PI) / 180;

@@ -123,7 +123,7 @@
               :x="(plotOffsetX + element.position_x) * stagePlotScale"
               :y="(plotOffsetY + element.position_y) * stagePlotScale"
               :width="element.width_cm * stagePlotScale"
-              :height="element.height_cm * stagePlotScale"
+              :height="element.depth_cm * stagePlotScale"
               :fill="['mixer', 'stagebox', 'split'].includes(element.element_type) ? '#e6ddf1' : '#dce9ef'"
               stroke="#1f4b66"
               vector-effect="non-scaling-stroke"
@@ -131,15 +131,15 @@
             <line
               v-else
               :x1="(plotOffsetX + element.position_x) * stagePlotScale"
-              :y1="(plotOffsetY + element.position_y + element.height_cm / 2) * stagePlotScale"
+              :y1="(plotOffsetY + element.position_y + element.depth_cm / 2) * stagePlotScale"
               :x2="(plotOffsetX + element.position_x + element.width_cm) * stagePlotScale"
-              :y2="(plotOffsetY + element.position_y + element.height_cm / 2) * stagePlotScale"
+              :y2="(plotOffsetY + element.position_y + element.depth_cm / 2) * stagePlotScale"
               stroke="#78909c"
               stroke-width="4"
             />
             <text
               :x="(plotOffsetX + element.position_x + element.width_cm / 2) * stagePlotScale"
-              :y="(plotOffsetY + element.position_y + element.height_cm / 2) * stagePlotScale"
+              :y="(plotOffsetY + element.position_y + element.depth_cm / 2) * stagePlotScale"
               text-anchor="middle"
               dominant-baseline="middle"
               font-size="14"
@@ -330,7 +330,7 @@ const coverageViews = computed(() => {
             throwMin: device.throw_ratio_min,
             throwMax: device.throw_ratio_max,
             screenWidthCm: screen.width_cm,
-            screenHeightCm: screen.height_cm,
+            screenHeightCm: screen.size_z_cm,
             aspect,
           }),
         )
