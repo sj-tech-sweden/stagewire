@@ -25,3 +25,35 @@
 - [ ] Rigging drawn on the stage plot itself (truss positions and hung loads).
 - [x] Stockwire fixture products: name, maker, channel modes and weight become a fixture type (spec §3.9).
 - [x] DMX chains per universe: a signal-flow editor on the Lights tab builds each universe's tree of steps (source → fixtures/devices, with branching) on top of the existing API.
+
+# Stability and usability backlog (app review, 2026-12-11)
+
+To do after the show-day fixes (live-sync resync and offline badge, crew view in light mode, safe job creation). Items marked *seen* were reproduced in a running app; the others come from reading the code.
+
+## Stability
+
+- [ ] Actions that fail silently show an error instead (the graph store does not report errors itself):
+  - network patch: connect, join a Dante network, remove a link (`NetworkPatchPanel.vue` `addToNetwork`, `connectDirect`, `removeLink`);
+  - adding catalog items and presets on the venue base rig (`VenueBaseRigPage.vue` `venueAddCatalog`, `venueAddPreset`);
+  - loading the base-rig page: a missing or deleted venue gives a blank page with no message (`VenueBaseRigPage.vue` `load`);
+  - deleting a user in Settings (`SettingsPage.vue` `deleteUser`), which also uses the browser's own `confirm()` instead of a Quasar dialog.
+- [ ] A global error handler (`app.config.errorHandler` and `unhandledrejection`) that shows a message for anything that slips through.
+- [ ] Dialog save/create buttons get a busy state and ignore a second press, as the new-job dialog now does (59 create/save/add buttons have no `:loading`/`:disable`; many "add another" buttons are fine as they are).
+- [ ] Realtime gaps (AGENTS.md rule 11):
+  - venue power groups publish nothing on create, update or delete (Power panel, rigging editor and jobs all read them);
+  - saving a video streaming profile publishes nothing;
+  - deleting a job or a venue publishes nothing, so someone with it open keeps editing until their writes fail with 404.
+
+## Phone usability
+
+- [ ] The venue base-rig page is 808 px wide on a 390 px phone (*seen*): the header pushes Redo off screen and the toolbar rows (Gear search, Standing waves, Duplicate) are cut off instead of wrapping.
+- [ ] On the job stage plot, the ~20 tool buttons wrap into seven rows on a phone (*seen*), leaving the plot about a third of the screen; a "Tools" menu on phones would win most of it back.
+- [ ] The workspace header is titled "Workspace" with the job name as the subtitle; the job name would be the more useful title.
+
+## Minor
+
+- [ ] Translation keys used in the code but missing: `workspace.notes`, `common.close`, `reports.letterheadDeleted` (the UI shows the raw key). Swedish strings missing: `jobs.venueHint`, `stockwire.notConfigured`, `venues.createNew`.
+- [ ] The 404 page logs "QPage needs to be a deep child of QLayout" and its text is hard-coded English.
+- [ ] `POST /jobs` silently ignores `venue_id` (the app links the venue in a second request); accept it or reject unknown fields.
+- [ ] `/env-config.js` returns 404 in dev (only generated in the Docker image): console noise only.
+- [ ] `e2e/jobs.spec.ts` "the event date and time are chosen together in one picker popup" expects `14:30` in the stored UTC time, so it only passes on a machine in UTC (it fails locally in Sweden, passes in CI); compare in local time instead.

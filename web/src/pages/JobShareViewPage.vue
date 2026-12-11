@@ -486,6 +486,7 @@ import CrewSheets from '@/components/CrewSheets.vue';
 import ScanCapture from '@/components/ScanCapture.vue';
 import MultiDomainPatchDrawer from '@/components/MultiDomainPatchDrawer.vue';
 import { useJobSocket } from '@/composables/useJobSocket';
+import { useThemeStore } from '@/stores/theme';
 import { applyLocale } from '@/i18n';
 
 const { t } = useI18n();
@@ -773,7 +774,14 @@ load();
 
 // A debounced reload must not fire after the crew member has left the page: it would send an
 // authenticated request and write to state nobody is looking at.
+// The page is styled dark throughout (bg-grey-10 text-white), so its components must run dark too:
+// in light mode they drew white panels under the white text (stores/theme setForcedDark). Set in
+// setup, before the first paint; released when the page goes.
+const theme = useThemeStore();
+theme.setForcedDark(true);
+
 onBeforeUnmount(() => {
+  theme.setForcedDark(false);
   clearTimeout(sheetsTimer);
   clearTimeout(micTimer);
   clearTimeout(planTimer);

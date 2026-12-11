@@ -121,3 +121,37 @@ test('a channel list renamed elsewhere appears without a refresh', async ({ page
   await expect(page.getByTestId('list-name-input')).toHaveValue('Mono');
 });
 
+
+test('after the connection drops, the workspace shows it and catches up on what it missed', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const job = await call(request, headers, 'post', '/jobs', { title: `Realtime drop ${Date.now()}` });
+  const list = await call(request, headers, 'post', `/jobs/${job.id}/channel-lists`, { name: 'FOH' });
+  // Stand between the page and the API: while "offline", the page's socket is dropped and every
+  // retry is refused, like a lost Wi-Fi or a restarting API.
+  let offline = false;
+  const open: { close: () => Promise<void> }[] = [];
+  await page.routeWebSocket(/\/ws\/jobs\//, (ws) => {
+    if (offline) {
+      void ws.close();
+      return;
+    }
+    ws.connectToServer();
+    open.push(ws);
+  });
+  await openWorkspace(page, job.id);
+  const name = page.getByTestId('list-name-input');
+  await expect(name).toHaveValue('FOH');
+  await expect(page.getByTestId('live-offline')).toHaveCount(0);
+
+  offline = true;
+  await Promise.all(open.splice(0).map((ws) => ws.close()));
+  await expect(page.getByTestId('live-offline')).toBeVisible();
+  // renamed while this browser is away: the event goes to nobody, the server does not replay it
+  await call(request, headers, 'patch', `/jobs/${job.id}/channel-lists/${list.id}`, { name: 'Missed' });
+
+  // back online: the socket retries every 3 s and, once back, the page reloads what it missed
+  offline = false;
+  await expect(name).toHaveValue('Missed', { timeout: 15_000 });
+  await expect(page.getByTestId('live-offline')).toHaveCount(0);
+});

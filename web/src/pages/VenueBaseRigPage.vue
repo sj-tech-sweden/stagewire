@@ -50,6 +50,7 @@
           {{ t('venues.baseRig.title') }}
         </div>
       </div>
+      <LiveStatusChip :state="live.state.value" />
       <HistoryControls
         kind="venue"
         :scope-id="venueId"
@@ -810,6 +811,8 @@ import { useHistoryStore } from '@/stores/history';
 import { useNetboxStore } from '@/stores/netbox';
 import { useVenueSocket } from '@/composables/useVenueSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
+import LiveStatusChip from '@/components/LiveStatusChip.vue';
+import { useLiveStatus } from '@/composables/useLiveStatus';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import AcousticsDialog from '@/components/AcousticsDialog.vue';
 import StagePlotIcon from '@/components/StagePlotIcon.vue';
@@ -983,6 +986,8 @@ async function confirmVenueWwb() {
 // (after `venueId`) because useVenueSocket reads venueId.value during setup and `const` is in the
 // temporal dead zone until this line — calling it earlier would throw and abort the whole component.
 // connect() is invoked further down once the venue graph has loaded.
+// Live-sync status: a badge while the socket is down, and a reload when it is back (useLiveStatus).
+const live = useLiveStatus(() => load());
 const venueSocket = useVenueSocket(venueId.value, (event) => {
   if (event.type === 'history.restore') load(); // an undo / restore changed many rows: reload
   else if (event.type === 'acoustics.ready') {
@@ -1001,7 +1006,7 @@ const venueSocket = useVenueSocket(venueId.value, (event) => {
   // other people's writes change what can be undone: keep the undo / redo state current (console
   // tab writes arrive as list.* / channel.* since the base rig got the console, #267)
   if (/^(graph\.|venue\.|history\.|list\.|channel\.)/.test(event.type || '')) history.scheduleRefresh(800);
-});
+}, live.onStatus);
 // Scope the graph store to this venue synchronously, in setup and therefore before child components
 // mount. Child components (e.g. RiggingEditor) fire venue-scoped API calls on mount; without this the
 // store's default job/null scope would send those requests to /jobs/null/... and fail UUID validation.
