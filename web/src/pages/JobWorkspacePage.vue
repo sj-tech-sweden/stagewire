@@ -103,6 +103,7 @@
         class="job-header__actions row items-center"
         data-testid="job-header-actions"
       >
+        <LiveStatusChip :state="live.state.value" />
         <HistoryControls
           kind="job"
           :scope-id="jobId"
@@ -1384,6 +1385,8 @@ import { useShureReceiverPresetsStore } from '@/stores/shureReceiverPresets';
 import { useShureStatusStore } from '@/stores/shureStatus';
 import { useJobSocket } from '@/composables/useJobSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
+import LiveStatusChip from '@/components/LiveStatusChip.vue';
+import { useLiveStatus } from '@/composables/useLiveStatus';
 import {
   PRODUCT_MIME,
   channelsOf,
@@ -1754,6 +1757,9 @@ onMounted(() => scheduleUnsentCheck(500));
 onBeforeUnmount(() => clearTimeout(unsentTimer));
 
 const DATA_EVENTS = /^(graph\.|job\.|list\.|channel\.|device\.)/;
+// Live-sync status: a badge while the socket is down, and a full reload when it comes back, since
+// what others changed in the meantime was never delivered (useLiveStatus).
+const live = useLiveStatus(onHistoryRestore);
 const socket = useJobSocket(jobId, (event) => {
   if (event.type?.startsWith('graph.')) {
     graph.applyRealtimeEvent(event);
@@ -1813,7 +1819,7 @@ const socket = useJobSocket(jobId, (event) => {
   ) {
     scheduleUnsentCheck();
   }
-});
+}, null, live.onStatus);
 
 // The user's own changes after a conflict are sent again; if that fails they are told why (the
 // dialog has already closed, so the draft is part of the message).

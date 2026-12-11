@@ -160,6 +160,7 @@
             :label="t('jobs.create')"
             color="primary"
             :disable="!form.title"
+            :loading="creating"
             data-testid="job-create"
             @click="create"
           />
@@ -173,6 +174,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { useQuasar } from 'quasar'
+import { apiErrorText } from '@/utils/errors';
 import { useJobsStore } from '@/stores/jobs';
 import { useVenuesStore } from '@/stores/venues';
 import { useStockwireStore } from '@/stores/stockwire';
@@ -181,6 +184,7 @@ import { formatDateTime } from '@/utils/datetime';
 
 const { t } = useI18n({ useScope: "global" })
 const router = useRouter()
+const $q = useQuasar()
 const store = useJobsStore();
 const venues = useVenuesStore();
 const stockwire = useStockwireStore();
@@ -223,7 +227,12 @@ watch(dialog, (open) => {
 
 onMounted(() => store.fetchJobs());
 
+// Creating is guarded against a second press: the button had no busy state, so a double-click (or a
+// retry after a slow response) created the job twice. Errors are shown instead of failing silently.
+const creating = ref(false);
 async function create() {
+  if (creating.value) return;
+  creating.value = true;
   // venue_id is linked after creation (the link also seeds the venue's base rig); the create
   // payload itself only carries the editable job fields.
   const { venue_id, ...rest } = form.value;
@@ -231,14 +240,35 @@ async function create() {
   for (const key of Object.keys(payload)) {
     if (payload[key] === '') payload[key] = null;
   }
-  const job = await store.createJob(payload);
-  if (venue_id) {
-    await venues.assignJobVenue(job.id, venue_id);
+  try {
+    let job;
+    try {
+      job = await store.createJob(payload);
+    } catch (err) {
+      // nothing was created: keep the dialog open so the user can fix it and try again
+      $q.notify({ type: 'negative', message: apiErrorText(err, t('jobs.createFailed')) });
+      return;
+    }
+    if (venue_id) {
+      try {
+        await venues.assignJobVenue(job.id, venue_id);
+      } catch (err) {
+        // The job exists: close the dialog anyway, so pressing Create again cannot make a second
+        // one, and say the venue still has to be linked (from the job's details).
+        $q.notify({
+          type: 'warning',
+          message: t('jobs.venueLinkFailed', { error: apiErrorText(err, '') }),
+          timeout: 8000,
+        });
+      }
+    }
+    dialog.value = false;
+    form.value = { title: '', venue_id: null, event_date: '' };
+    query.value = '';
+    await store.fetchJobs({ search: '' });
+  } finally {
+    creating.value = false;
   }
-  dialog.value = false;
-  form.value = { title: '', venue_id: null, event_date: '' };
-  query.value = '';
-  await store.fetchJobs({ search: '' });
 }
 
 function formatDate(value) {

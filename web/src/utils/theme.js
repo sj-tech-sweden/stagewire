@@ -14,7 +14,10 @@ export const THEME_STORAGE_KEY = 'sw_theme_mode';
 // Maps a mode plus the current OS preference to the boolean Quasar's Dark plugin
 // expects. `auto` defers to `systemPrefersDark`; when the stored value is
 // missing/unknown the app falls back to DEFAULT_THEME_MODE (auto).
-export function resolveDark(mode, systemPrefersDark) {
+// `forcedDark` is a page's temporary override (theme store setForcedDark): the crew view is styled
+// dark throughout, so it runs dark whatever the saved mode or the OS says; it is never persisted.
+export function resolveDark(mode, systemPrefersDark, forcedDark = false) {
+  if (forcedDark) return true;
   if (mode === 'light') return false;
   if (mode === 'dark') return true;
   // Anything other than the explicit 'light'/'dark' (including 'auto' and any

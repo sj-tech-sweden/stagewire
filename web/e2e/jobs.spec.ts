@@ -210,3 +210,60 @@ test('the event date and time are chosen together in one picker popup', async ({
     .toMatch(/14:30/);
 });
 
+
+test('creating a job is safe against a double click and says why it failed', async ({ page, request }) => {
+  await login(page);
+  const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  const headers = { Authorization: `Bearer ${token}` };
+  const count = async (title: string) => {
+    const res = await (await request.get(`${API_BASE}/api/v1/jobs?search=${encodeURIComponent(title)}`, { headers })).json();
+    return (res.items || res).length;
+  };
+  const dialog = page.locator('.q-dialog');
+  const openWith = async (title: string) => {
+    await page.getByRole('button', { name: /new job/i }).click();
+    await dialog.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
+  };
+
+  // regression: a double click used to send two creates and make the job twice
+  const once = `Dbl ${Date.now()}`;
+  await openWith(once);
+  await dialog.getByTestId('job-create').dblclick();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => count(once)).toBe(1);
+  await page.waitForTimeout(500);
+  expect(await count(once)).toBe(1);
+
+  // the create fails: the dialog stays open and says so
+  const failing = `Fail ${Date.now()}`;
+  await page.route('**/api/v1/jobs', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ detail: 'Database is down' }) })
+      : route.fallback(),
+  );
+  await openWith(failing);
+  await dialog.getByTestId('job-create').click();
+  await expect(page.locator('.q-notification', { hasText: 'Database is down' })).toBeVisible();
+  await expect(dialog).toBeVisible();
+  await page.unroute('**/api/v1/jobs');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  // the job is made but its venue cannot be linked: the dialog closes (so Create cannot be pressed
+  // again for a duplicate) and a warning says the venue still has to be linked
+  const venueName = `Hall ${Date.now()}`;
+  await request.post(`${API_BASE}/api/v1/venues`, { headers, data: { name: venueName } });
+  await page.reload();
+  await page.route('**/api/v1/jobs/*/venue', (route) =>
+    route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ detail: 'Venue link broke' }) }),
+  );
+  const linked = `Link ${Date.now()}`;
+  await openWith(linked);
+  await dialog.locator('.q-select input').fill(venueName);
+  await page.locator('.q-menu .q-item', { hasText: venueName }).first().click();
+  await dialog.getByText('New production job').click();
+  await dialog.getByTestId('job-create').click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.q-notification', { hasText: 'Venue link broke' })).toBeVisible();
+  expect(await count(linked)).toBe(1);
+});
