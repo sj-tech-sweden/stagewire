@@ -520,19 +520,34 @@ export const channelsOf = (devices, listId) =>
     .filter((d) => d.kind === 'channel' && d.attributes?.list_id === listId)
     .sort((a, b) => (a.attributes.channel_number || 0) - (b.attributes.channel_number || 0));
 
-// The outputs of a channel's source device a channel can be wired from: audio outs with an XLR
-// connector, in port order. Mirrors api graph/audio_native.source_outputs (the server draws the
-// source cable from the one sourcePorts gives).
-export const sourceOutputs = (device) =>
-  (device?.ports || []).filter(
-    (p) =>
-      p.direction === 'out' &&
-      String(p.connector || '').toLowerCase().includes('xlr') &&
-      (p.signal == null || p.signal === 'audio'),
+// The outputs of a channel's source device a channel can be wired from, one per SOCKET. A connector
+// group is one port with a `channels` count (a DI with two XLR outs is `out-xlr` x 2), so a port
+// with N channels gives N slots `{id: '<port>:<n>', port, socket, label}`; a single-socket port
+// keeps its bare id. Any audio out counts (playback devices, jack outs), XLR ports first. Mirrors
+// api graph/audio_native.source_outputs (the server draws the source cable from the slot
+// sourcePorts gives, with `src_socket` for a multi-socket port).
+export const sourceOutputs = (device) => {
+  const isXlr = (p) => String(p.connector || '').toLowerCase().includes('xlr');
+  const ports = (device?.ports || []).filter(
+    (p) => p.direction === 'out' && (p.signal == null || p.signal === 'audio'),
   );
+  // Array.sort is stable: XLR first, the rest keep port order
+  ports.sort((a, b) => Number(!isXlr(a)) - Number(!isXlr(b)));
+  return ports.flatMap((p) => {
+    const count = Number(p.channels) || 1;
+    const label = p.label || p.id;
+    if (count <= 1) return [{ id: p.id, port: p.id, socket: null, label }];
+    return Array.from({ length: count }, (_, i) => ({
+      id: `${p.id}:${i + 1}`,
+      port: p.id,
+      socket: i + 1,
+      label: `${label} ${i + 1}`,
+    }));
+  });
+};
 
-// How many channels of one list a device can feed: one per output (a stereo DI feeds two), and at
-// least one, so a source without XLR outputs can still be linked to a single channel.
+// How many channels of one list a device can feed: one per output socket (a stereo DI feeds two),
+// and at least one, so a source without audio outputs can still be linked to a single channel.
 export const sourceCapacity = (device) => Math.max(1, sourceOutputs(device).length);
 
 // Which output of its source each channel of ONE list leaves from (channel id -> port id). Mirrors

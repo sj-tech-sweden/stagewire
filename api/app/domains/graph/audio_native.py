@@ -1236,16 +1236,20 @@ async def sync_edges(builder) -> None:
 
             # the output this channel has of a shared source (assign_source_ports), else the first
             outs = source_outputs(source)
-            out_port = next(
+            out_slot = next(
                 (p for p in outs if p["id"] == source_ports.get(node.id)),
                 outs[0] if outs else None,
             )
+            out_port_id = out_slot["port"] if out_slot else None
+            # a multi-output port is shared: the socket says which of its outputs this cable uses
+            out_socket = out_slot["socket"] if out_slot else None
             if receiver_out:
-                out_port = next(
-                    (p for p in (receiver.ports or []) if p.get("id") == receiver_out),
-                    out_port,
+                receiver_port = next(
+                    (p for p in (receiver.ports or []) if p.get("id") == receiver_out), None
                 )
-            if out_port is not None:
+                if receiver_port is not None:
+                    out_port_id, out_socket = receiver_port["id"], None
+            if out_port_id is not None:
                 first = points[0] if points else None
                 first_connector = first[0].get("connector") if first else ""
                 destination = first[1] if first else node
@@ -1257,6 +1261,8 @@ async def sync_edges(builder) -> None:
                     "channel_source": True,
                     **socket_attrs,
                 }
+                if out_socket:
+                    edge_attrs["src_socket"] = out_socket
                 if receiver_out:
                     edge_attrs["channel_receiver"] = True
                     edge_attrs["receiver_channel"] = attrs.get("receiver_channel")
@@ -1264,7 +1270,7 @@ async def sync_edges(builder) -> None:
                     f"channel_sources:{node.id}",
                     "audio",
                     source,
-                    out_port["id"],
+                    out_port_id,
                     destination,
                     dport,
                     attributes=edge_attrs,
@@ -1351,16 +1357,39 @@ async def sync_edges(builder) -> None:
 
 
 def source_outputs(device: GraphDevice) -> list[dict]:
-    """The outputs of a channel's source device a channel can be wired from, in port order: audio
-    outs with an XLR connector (the rule the source edge always used to pick its one port). The web
-    mirrors it in ``sourceOutputs`` (web/src/utils/workspace.js) for the picker and its limit."""
-    return [
+    """The outputs of a channel's source device a channel can be wired from, one entry per socket.
+
+    A connector group is stored as ONE port with a ``channels`` count (a DI with two XLR outs is
+    ``out-xlr`` x 2, a stereo mic likewise), so a port with N channels yields N slots
+    ``{id, port, socket, label}``; ``id`` is ``<port>:<n>`` (a single-socket port keeps its bare
+    port id and has no socket). Counting ports instead of sockets was why such a device could only
+    feed one channel. Every audio out counts, not only XLR (playback devices, jack outs), but XLR
+    ports come first so a device with both keeps the output its source cable always started from.
+    The web mirrors this in ``sourceOutputs`` (web/src/utils/workspace.js)."""
+    ports = [
         port
         for port in (device.ports or [])
-        if port.get("direction") == "out"
-        and "xlr" in (port.get("connector") or "").lower()
-        and port.get("signal") in (None, "audio")
+        if port.get("direction") == "out" and port.get("signal") in (None, "audio")
     ]
+    # stable sort: XLR ports first, the rest in port order
+    ports.sort(key=lambda port: "xlr" not in (port.get("connector") or "").lower())
+    slots: list[dict] = []
+    for port in ports:
+        count = int(port.get("channels") or 1)
+        label = port.get("label") or port["id"]
+        if count <= 1:
+            slots.append({"id": port["id"], "port": port["id"], "socket": None, "label": label})
+            continue
+        slots.extend(
+            {
+                "id": f"{port['id']}:{socket}",
+                "port": port["id"],
+                "socket": socket,
+                "label": f"{label} {socket}",
+            }
+            for socket in range(1, count + 1)
+        )
+    return slots
 
 
 def assign_source_ports(
@@ -1395,6 +1424,7 @@ def assign_source_ports(
         groups.setdefault((str(attrs.get("list_id")), source_id), []).append(node)
     assigned: dict[uuid.UUID, str] = {}
     for (_, source_id), members in groups.items():
+        # slot ids (``<port>:<socket>`` or a bare port id): what ``source_port`` stores
         outs = [p["id"] for p in source_outputs(by_id[source_id])]
         if not outs:
             continue

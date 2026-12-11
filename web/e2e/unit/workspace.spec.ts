@@ -2394,11 +2394,11 @@ test('a duplicate keeps its level and its 3D placement (#269)', () => {
   });
 });
 
-import { sourceCapacity, sourcePorts } from '../../src/utils/workspace';
+import { sourceCapacity, sourceOutputs, sourcePorts } from '../../src/utils/workspace';
 
 test('channels sharing a source get one output each, a picked one wins, and lists are separate', () => {
   const xlr = { direction: 'out', signal: 'audio', connector: 'xlr3' };
-  const di = { id: 'di', ports: [{ id: 'l', ...xlr }, { id: 'r', ...xlr }, { id: 'thru', direction: 'out', connector: 'jack' }] };
+  const di = { id: 'di', ports: [{ id: 'l', ...xlr }, { id: 'r', ...xlr }] };
   const ch = (id: string, n: number, extra = {}) => ({ id, attributes: { channel_number: n, source_device_id: 'di', ...extra } });
   expect(sourceCapacity(di)).toBe(2);
   expect(sourceCapacity({ ports: [] })).toBe(1);
@@ -2406,4 +2406,26 @@ test('channels sharing a source get one output each, a picked one wins, and list
   expect(sourcePorts([ch('a', 1, { source_port: 'r' }), ch('b', 2)], [di])).toEqual({ a: 'r', b: 'l' });
   // a third channel on a two-output box falls back to the first output (a split); a stale pick is ignored
   expect(sourcePorts([ch('a', 1, { source_port: 'gone' }), ch('b', 2), ch('c', 3)], [di])).toEqual({ a: 'l', b: 'r', c: 'l' });
+});
+
+test('one connector group with N channels gives N outputs, and any audio out counts, not only XLR', () => {
+  // a DI "2x XLR out" is ONE port with channels: 2 (regression: it used to count as one output)
+  const di = { id: 'di', ports: [{ id: 'out-xlr', direction: 'out', connector: 'xlr', channels: 2 }] };
+  const ch = (id: string, n: number, extra = {}) => ({ id, attributes: { channel_number: n, source_device_id: 'di', ...extra } });
+  expect(sourceCapacity(di)).toBe(2);
+  expect(sourcePorts([ch('b', 2), ch('a', 1)], [di])).toEqual({ a: 'out-xlr:1', b: 'out-xlr:2' });
+  expect(sourcePorts([ch('a', 1, { source_port: 'out-xlr:2' }), ch('b', 2)], [di])).toEqual({ a: 'out-xlr:2', b: 'out-xlr:1' });
+  // a playback device with 4 jack outs and a 2-ch XLR group: XLR first, then the rest, 6 in all
+  const player = {
+    id: 'di',
+    ports: [
+      { id: 'out-jack', direction: 'out', connector: 'trs', channels: 4 },
+      { id: 'out-xlr', direction: 'out', connector: 'xlr', channels: 2 },
+      { id: 'in-usb', direction: 'in', connector: 'usb' },
+    ],
+  };
+  expect(sourceCapacity(player)).toBe(6);
+  expect(sourceOutputs(player).map((o) => o.id)).toEqual([
+    'out-xlr:1', 'out-xlr:2', 'out-jack:1', 'out-jack:2', 'out-jack:3', 'out-jack:4',
+  ]);
 });
