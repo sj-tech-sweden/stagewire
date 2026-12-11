@@ -1,7 +1,10 @@
 <template>
+  <!-- `no-wrap`: Quasar's `.column` also sets `flex-wrap: wrap`, and a wrapping flex line is as wide
+       as its widest child's content, so on a phone the page grew to the header's one-line width
+       (808 px at 390) and nothing below could wrap. Without wrapping, children take the page width. -->
   <q-page
     padding
-    class="column"
+    class="column no-wrap"
   >
     <!-- a venue that cannot be opened (deleted, a bad link, offline) says so instead of a blank page -->
     <q-banner
@@ -59,8 +62,10 @@
         :aria-label="t('venues.baseRig.back')"
         @click="goBack"
       />
-      <div class="col">
-        <div class="text-h6">
+      <!-- grows like the job header's title block: the actions wrap under it on a phone, and a long
+           name ellipsizes instead of running under the undo buttons -->
+      <div style="flex: 1 1 14rem; min-width: 0">
+        <div class="text-h6 ellipsis">
           {{ venue ? venue.name : '' }}
         </div>
         <div class="text-caption">
@@ -239,25 +244,31 @@
             aria-label="fit"
             @click="fitCanvas"
           />
-          <q-btn
-            dense
-            no-caps
-            icon="aspect_ratio"
-            :label="t('workspace.gearSize')"
+          <div
+            v-show="!$q.screen.lt.sm || moreTools"
+            class="canvas-toolbar__more"
+            data-testid="canvas-tools-more-a"
           >
-            <q-menu>
-              <div class="q-pa-md">
-                <q-slider
-                  v-model="deviceScale"
-                  :min="0.4"
-                  :max="3"
-                  :step="0.1"
-                  style="width: 180px"
-                  label
-                />
-              </div>
-            </q-menu>
-          </q-btn>
+            <q-btn
+              dense
+              no-caps
+              icon="aspect_ratio"
+              :label="t('workspace.gearSize')"
+            >
+              <q-menu>
+                <div class="q-pa-md">
+                  <q-slider
+                    v-model="deviceScale"
+                    :min="0.4"
+                    :max="3"
+                    :step="0.1"
+                    style="width: 180px"
+                    label
+                  />
+                </div>
+              </q-menu>
+            </q-btn>
+          </div>
           <q-separator
             vertical
             class="q-mx-xs"
@@ -359,109 +370,128 @@
             vertical
             class="q-mx-xs"
           />
+          <!-- Phones: the secondary tools (gear size, layers, views, audience) fold behind this toggle so
+               the plot is not pushed below seven rows of buttons; JobWorkspacePage does the same. -->
           <q-btn
-            dense
-            no-caps
-            :color="showOutlets ? 'primary' : undefined"
-            @click="showOutlets = !showOutlets"
-          >
-            <StagePlotIcon
-              :path="OUTLET_ICON"
-              :size="18"
-              class="q-mr-xs"
-            />
-            {{ t('workspace.layerOutlets') }}
-          </q-btn>
-          <q-btn
-            dense
-            no-caps
-            icon="groups"
-            :color="showAudience ? 'primary' : undefined"
-            :label="t('workspace.layerAudience')"
-            @click="showAudience = !showAudience"
-          />
-          <q-btn
-            dense
-            no-caps
-            icon="surround_sound"
-            :color="showCoverage ? 'primary' : undefined"
-            :label="t('workspace.layerSpeakerCoverage')"
-            data-testid="layer-coverage"
-            @click="showCoverage = !showCoverage"
-          />
-          <q-chip
-            v-if="showCoverage && coverage?.speaker_count"
-            dense
-            square
-            data-testid="coverage-stats"
-          >
-            {{ t('acoustics.chip', { avg: coverage.avg_db, pct: coverage.covered_pct, target: minSpl }) }}
-          </q-chip>
-          <q-btn
-            dense
-            no-caps
-            icon="graphic_eq"
-            :color="showModes ? 'primary' : undefined"
-            :label="t('workspace.layerModes')"
-            data-testid="layer-modes"
-            @click="showModes = !showModes"
-          />
-          <q-chip
-            v-if="showModes && activeMode"
-            dense
-            square
-            data-testid="mode-stats"
-          >
-            {{ t('acoustics.modeOverlayChip', { mode: activeMode.replaceAll(',', ', ') }) }}
-          </q-chip>
-          <q-btn
+            v-if="$q.screen.lt.sm"
             dense
             no-caps
             icon="tune"
-            :label="t('acoustics.open')"
-            data-testid="open-acoustics"
-            @click="acousticsOpen = true"
+            :color="moreTools ? 'primary' : undefined"
+            :label="t('workspace.moreTools')"
+            :aria-expanded="moreTools ? 'true' : 'false'"
+            data-testid="more-tools"
+            @click="moreTools = !moreTools"
           />
-          <q-btn
-            dense
-            no-caps
-            icon="view_in_ar"
-            :label="t('placement.view3d')"
-            data-testid="open-3d"
-            @click="viewer3dOpen = true"
-          />
-          <q-btn
-            dense
-            no-caps
-            icon="cable"
-            :color="showCables ? 'primary' : undefined"
-            :label="t('workspace.layerCables')"
-            @click="showCables = !showCables"
-          />
-          <q-btn
-            dense
-            no-caps
-            icon="timeline"
-            :color="drawingWay ? 'primary' : undefined"
-            :label="t('cables.drawWay')"
-            @click="drawingWay ? cancelDrawWay() : startDrawWay()"
-          />
-          <q-btn
-            dense
-            no-caps
-            icon="edit"
-            :color="audienceDrawing ? 'primary' : undefined"
-            :label="t('stagePlot.audienceDraw')"
-            @click="startAudience"
-          />
-          <q-btn
-            dense
-            no-caps
-            icon="pin_drop"
-            :label="t('stagePlot.audienceEditPoints')"
-            data-testid="audience-edit-points"
-            @click="audiencePointsOpen = true"
-          />
+          <div
+            v-show="!$q.screen.lt.sm || moreTools"
+            class="canvas-toolbar__more"
+            data-testid="canvas-tools-more-b"
+          >
+            <q-btn
+              dense
+              no-caps
+              :color="showOutlets ? 'primary' : undefined"
+              @click="showOutlets = !showOutlets"
+            >
+              <StagePlotIcon
+                :path="OUTLET_ICON"
+                :size="18"
+                class="q-mr-xs"
+              />
+              {{ t('workspace.layerOutlets') }}
+            </q-btn>
+            <q-btn
+              dense
+              no-caps
+              icon="groups"
+              :color="showAudience ? 'primary' : undefined"
+              :label="t('workspace.layerAudience')"
+              @click="showAudience = !showAudience"
+            />
+            <q-btn
+              dense
+              no-caps
+              icon="surround_sound"
+              :color="showCoverage ? 'primary' : undefined"
+              :label="t('workspace.layerSpeakerCoverage')"
+              data-testid="layer-coverage"
+              @click="showCoverage = !showCoverage"
+            />
+            <q-chip
+              v-if="showCoverage && coverage?.speaker_count"
+              dense
+              square
+              data-testid="coverage-stats"
+            >
+              {{ t('acoustics.chip', { avg: coverage.avg_db, pct: coverage.covered_pct, target: minSpl }) }}
+            </q-chip>
+            <q-btn
+              dense
+              no-caps
+              icon="graphic_eq"
+              :color="showModes ? 'primary' : undefined"
+              :label="t('workspace.layerModes')"
+              data-testid="layer-modes"
+              @click="showModes = !showModes"
+            />
+            <q-chip
+              v-if="showModes && activeMode"
+              dense
+              square
+              data-testid="mode-stats"
+            >
+              {{ t('acoustics.modeOverlayChip', { mode: activeMode.replaceAll(',', ', ') }) }}
+            </q-chip>
+            <q-btn
+              dense
+              no-caps
+              icon="tune"
+              :label="t('acoustics.open')"
+              data-testid="open-acoustics"
+              @click="acousticsOpen = true"
+            />
+            <q-btn
+              dense
+              no-caps
+              icon="view_in_ar"
+              :label="t('placement.view3d')"
+              data-testid="open-3d"
+              @click="viewer3dOpen = true"
+            />
+            <q-btn
+              dense
+              no-caps
+              icon="cable"
+              :color="showCables ? 'primary' : undefined"
+              :label="t('workspace.layerCables')"
+              @click="showCables = !showCables"
+            />
+            <q-btn
+              dense
+              no-caps
+              icon="timeline"
+              :color="drawingWay ? 'primary' : undefined"
+              :label="t('cables.drawWay')"
+              @click="drawingWay ? cancelDrawWay() : startDrawWay()"
+            />
+            <q-btn
+              dense
+              no-caps
+              icon="edit"
+              :color="audienceDrawing ? 'primary' : undefined"
+              :label="t('stagePlot.audienceDraw')"
+              @click="startAudience"
+            />
+            <q-btn
+              dense
+              no-caps
+              icon="pin_drop"
+              :label="t('stagePlot.audienceEditPoints')"
+              data-testid="audience-edit-points"
+              @click="audiencePointsOpen = true"
+            />
+          </div>
           <template v-if="audienceDrawing">
             <q-btn
               dense
@@ -1741,6 +1771,8 @@ function goBack() {
 // empty background pans too (free-space canvas), so this is the explicit way, e.g. when the
 // background is covered by an item.
 const handTool = ref(false);
+// phones only: shows the plot tools that are folded away to keep the plot large (see the toolbar)
+const moreTools = ref(false);
 const spaceHeld = ref(false);
 const typing = (event) =>
   ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName) || event.target?.isContentEditable;
@@ -1775,3 +1807,10 @@ onBeforeUnmount(() => {
 });
 onMounted(load);
 </script>
+
+<style scoped>
+/* the plot tools folded away on phones; elsewhere they are plain toolbar items */
+.canvas-toolbar__more {
+  display: contents;
+}
+</style>

@@ -91,7 +91,11 @@ test('a change after the last send toasts, marks the Send button, and clears on 
   const api = `${API_BASE}/api/v1`;
 
   const utility = await (
-    await request.post(`${api}/sync/utilities`, { headers, data: { name: `Unsent ${Date.now()}` } })
+    // a random suffix too: copies started in the same millisecond must not pick each other's utility
+    await request.post(`${api}/sync/utilities`, {
+      headers,
+      data: { name: `Unsent ${Date.now()}-${Math.random().toString(36).slice(2, 7)}` },
+    })
   ).json();
   const job = await (
     await request.post(`${api}/jobs`, { headers, data: { title: `Unsent job ${Date.now()}` } })
@@ -112,7 +116,12 @@ test('a change after the last send toasts, marks the Send button, and clears on 
     })
   ).json();
 
+  // The rename below reaches this page only over the job socket, and an event is delivered only to
+  // a socket that is already connected: listen from before the page loads and wait for it (under a
+  // loaded run the socket could still be connecting when the rename went out, so no toast came).
+  const socket = page.waitForEvent('websocket', (ws) => ws.url().includes(`/ws/jobs/${job.id}`));
   await page.goto(`/jobs/${job.id}/workspace?view=lists`);
+  await socket;
   await page.getByTestId('console-tab-profile').waitFor();
   await page.getByTestId('console-tab-sync').click();
   // Same as the spec above: pin the utility so Send cannot target a leftover utility on a

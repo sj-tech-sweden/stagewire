@@ -76,17 +76,23 @@
         @click="router.push('/')"
       />
       <div class="job-header__title">
-        <div class="text-h6">
-          {{ t('workspace.title') }}
+        <!-- The job's name is the title (it used to be the word "Workspace", with the name below);
+             venue and date stay in the line under it. Long names ellipsize instead of widening the
+             header on a phone. -->
+        <div
+          class="text-h6 ellipsis"
+          data-testid="job-header-title"
+        >
+          {{ job?.title || t('workspace.title') }}
         </div>
         <div
           v-if="job"
           class="row items-center q-gutter-xs text-subtitle2 text-grey-7"
           data-testid="job-summary"
         >
-          <span>{{ job.title }}</span>
-          <span v-if="job.venue_name">· {{ job.venue_name }}</span>
-          <span v-if="job.event_date">· {{ formatEventDate(job.event_date) }}</span>
+          <span v-if="job.venue_name">{{ job.venue_name }}</span>
+          <span v-if="job.venue_name && job.event_date">·</span>
+          <span v-if="job.event_date">{{ formatEventDate(job.event_date) }}</span>
           <q-chip
             v-if="stockwireStore.isEnabled"
             dense
@@ -563,86 +569,92 @@
                 vertical
                 class="q-mx-xs"
               />
-              <q-btn
-                dense
-                no-caps
-                icon="aspect_ratio"
-                :label="t('workspace.gearSize')"
+              <div
+                v-show="!$q.screen.lt.sm || moreTools"
+                class="canvas-toolbar__more"
+                data-testid="canvas-tools-more-a"
               >
-                <q-menu>
-                  <div class="q-pa-md">
-                    <q-slider
-                      v-model="deviceScale"
-                      :min="0.4"
-                      :max="3"
-                      :step="0.1"
-                      style="width: 180px"
-                      label
-                      data-testid="gear-size"
-                    />
-                  </div>
-                </q-menu>
-              </q-btn>
-              <q-btn
-                dense
-                no-caps
-                icon="crop_free"
-                :label="t('workspace.stageVenue')"
-                data-testid="edit-stage-venue"
-                @click="stageVenueOpen = true"
-              />
-              <q-btn
-                dense
-                no-caps
-                icon="add_location_alt"
-                :label="t('workspace.addOutletOnMap')"
-                data-testid="add-outlet-map"
-                @click="addOutletOnMap"
-              />
-              <q-btn-dropdown
-                dense
-                no-caps
-                icon="groups"
-                :label="t('stagePlot.audienceDraw')"
-                data-testid="audience-menu"
-              >
-                <q-list>
-                  <q-item
-                    v-close-popup
-                    clickable
-                    data-testid="audience-draw"
-                    @click="startAudience"
-                  >
-                    <q-item-section>{{ t('stagePlot.audienceDraw') }}</q-item-section>
-                  </q-item>
-                  <q-item
-                    v-close-popup
-                    clickable
-                    data-testid="audience-edit-points"
-                    @click="audiencePointsOpen = true"
-                  >
-                    <q-item-section>{{ t('stagePlot.audienceEditPoints') }}</q-item-section>
-                  </q-item>
-                  <q-item
-                    v-if="plotFrame.frame.value.audience.length"
-                    v-close-popup
-                    clickable
-                    data-testid="audience-clear"
-                    @click="saveAudience([])"
-                  >
-                    <q-item-section>{{ t('stagePlot.audienceClear') }}</q-item-section>
-                  </q-item>
-                  <q-item
-                    v-if="plotFrame.frame.value.audience.length && plotFrame.job.value?.venue_id"
-                    v-close-popup
-                    clickable
-                    data-testid="audience-save-venue"
-                    @click="saveAudienceToVenue"
-                  >
-                    <q-item-section>{{ t('stagePlot.audienceSaveVenue') }}</q-item-section>
-                  </q-item>
-                </q-list>
-              </q-btn-dropdown>
+                <q-btn
+                  dense
+                  no-caps
+                  icon="aspect_ratio"
+                  :label="t('workspace.gearSize')"
+                >
+                  <q-menu>
+                    <div class="q-pa-md">
+                      <q-slider
+                        v-model="deviceScale"
+                        :min="0.4"
+                        :max="3"
+                        :step="0.1"
+                        style="width: 180px"
+                        label
+                        data-testid="gear-size"
+                      />
+                    </div>
+                  </q-menu>
+                </q-btn>
+                <q-btn
+                  dense
+                  no-caps
+                  icon="crop_free"
+                  :label="t('workspace.stageVenue')"
+                  data-testid="edit-stage-venue"
+                  @click="stageVenueOpen = true"
+                />
+                <q-btn
+                  dense
+                  no-caps
+                  icon="add_location_alt"
+                  :label="t('workspace.addOutletOnMap')"
+                  data-testid="add-outlet-map"
+                  @click="addOutletOnMap"
+                />
+                <q-btn-dropdown
+                  dense
+                  no-caps
+                  icon="groups"
+                  :label="t('stagePlot.audienceDraw')"
+                  data-testid="audience-menu"
+                >
+                  <q-list>
+                    <q-item
+                      v-close-popup
+                      clickable
+                      data-testid="audience-draw"
+                      @click="startAudience"
+                    >
+                      <q-item-section>{{ t('stagePlot.audienceDraw') }}</q-item-section>
+                    </q-item>
+                    <q-item
+                      v-close-popup
+                      clickable
+                      data-testid="audience-edit-points"
+                      @click="audiencePointsOpen = true"
+                    >
+                      <q-item-section>{{ t('stagePlot.audienceEditPoints') }}</q-item-section>
+                    </q-item>
+                    <q-item
+                      v-if="plotFrame.frame.value.audience.length"
+                      v-close-popup
+                      clickable
+                      data-testid="audience-clear"
+                      @click="saveAudience([])"
+                    >
+                      <q-item-section>{{ t('stagePlot.audienceClear') }}</q-item-section>
+                    </q-item>
+                    <q-item
+                      v-if="plotFrame.frame.value.audience.length && plotFrame.job.value?.venue_id"
+                      v-close-popup
+                      clickable
+                      data-testid="audience-save-venue"
+                      @click="saveAudienceToVenue"
+                    >
+                      <q-item-section>{{ t('stagePlot.audienceSaveVenue') }}</q-item-section>
+                    </q-item>
+                  </q-list>
+                </q-btn-dropdown>
+              </div>
               <q-btn-dropdown
                 dense
                 no-caps
@@ -739,110 +751,131 @@
                   </q-item>
                 </q-list>
               </q-btn-dropdown>
+              <!-- On a phone the ~20 plot tools wrapped into seven rows and left the plot a third of the
+                   screen. There the main tools (connect, zoom, fit, hand, add gear, add object) stay and
+                   the rest (sizes, audience, layers, views) open with this toggle. The hidden groups are
+                   `display: contents`, so on wider screens the toolbar is laid out exactly as before. -->
               <q-btn
-                dense
-                no-caps
-                icon="cable"
-                :color="plotFrame.show.cables.value ? 'primary' : undefined"
-                :label="t('cables.title')"
-                data-testid="layer-cables"
-                @click="plotFrame.show.cables.value = !plotFrame.show.cables.value"
-              />
-              <q-btn
-                dense
-                no-caps
-                :color="plotFrame.show.outlets.value ? 'primary' : undefined"
-                data-testid="layer-outlets"
-                @click="plotFrame.show.outlets.value = !plotFrame.show.outlets.value"
-              >
-                <StagePlotIcon
-                  :path="OUTLET_ICON"
-                  :size="18"
-                  class="q-mr-xs"
-                />
-                {{ t('workspace.layerOutlets') }}
-              </q-btn>
-              <q-btn
-                dense
-                no-caps
-                icon="groups"
-                :color="plotFrame.show.audience.value ? 'primary' : undefined"
-                :label="t('workspace.layerAudience')"
-                data-testid="layer-audience"
-                @click="plotFrame.show.audience.value = !plotFrame.show.audience.value"
-              />
-              <q-btn
-                dense
-                no-caps
-                icon="surround_sound"
-                :color="plotFrame.show.coverage.value ? 'primary' : undefined"
-                :label="t('workspace.layerSpeakerCoverage')"
-                data-testid="layer-coverage"
-                @click="plotFrame.show.coverage.value = !plotFrame.show.coverage.value"
-              />
-              <q-btn
-                dense
-                no-caps
-                icon="graphic_eq"
-                :color="plotFrame.show.modes.value ? 'primary' : undefined"
-                :label="t('workspace.layerModes')"
-                data-testid="layer-modes"
-                @click="plotFrame.show.modes.value = !plotFrame.show.modes.value"
-              />
-              <q-chip
-                v-if="plotFrame.activeMode.value && plotFrame.show.modes.value"
-                dense
-                square
-                data-testid="mode-stats"
-              >
-                {{ t('acoustics.modeOverlayChip', { mode: plotFrame.activeMode.value.replaceAll(',', ', ') }) }}
-              </q-chip>
-              <q-chip
-                v-if="plotFrame.show.coverage.value && plotFrame.coverage.value?.speaker_count"
-                dense
-                square
-                data-testid="coverage-stats"
-              >
-                {{ t('acoustics.chip', {
-                  avg: plotFrame.coverage.value.avg_db,
-                  pct: plotFrame.coverage.value.covered_pct,
-                  target: plotFrame.minSpl.value,
-                }) }}
-              </q-chip>
-              <q-btn
+                v-if="$q.screen.lt.sm"
                 dense
                 no-caps
                 icon="tune"
-                :label="t('acoustics.open')"
-                data-testid="open-acoustics"
-                @click="acousticsOpen = true"
+                :color="moreTools ? 'primary' : undefined"
+                :label="t('workspace.moreTools')"
+                :aria-expanded="moreTools ? 'true' : 'false'"
+                data-testid="more-tools"
+                @click="moreTools = !moreTools"
               />
-              <q-btn
-                dense
-                no-caps
-                icon="view_in_ar"
-                :label="t('placement.view3d')"
-                data-testid="open-3d"
-                @click="viewer3dOpen = true"
-              />
-              <q-btn
-                dense
-                no-caps
-                icon="videocam"
-                :color="plotFrame.show.camera.value ? 'primary' : undefined"
-                :label="t('workspace.layerCamera')"
-                data-testid="layer-camera"
-                @click="plotFrame.show.camera.value = !plotFrame.show.camera.value"
-              />
-              <q-btn
-                dense
-                no-caps
-                icon="cast"
-                :color="plotFrame.show.projector.value ? 'primary' : undefined"
-                :label="t('workspace.layerProjector')"
-                data-testid="layer-projector"
-                @click="plotFrame.show.projector.value = !plotFrame.show.projector.value"
-              />
+              <div
+                v-show="!$q.screen.lt.sm || moreTools"
+                class="canvas-toolbar__more"
+                data-testid="canvas-tools-more-b"
+              >
+                <q-btn
+                  dense
+                  no-caps
+                  icon="cable"
+                  :color="plotFrame.show.cables.value ? 'primary' : undefined"
+                  :label="t('cables.title')"
+                  data-testid="layer-cables"
+                  @click="plotFrame.show.cables.value = !plotFrame.show.cables.value"
+                />
+                <q-btn
+                  dense
+                  no-caps
+                  :color="plotFrame.show.outlets.value ? 'primary' : undefined"
+                  data-testid="layer-outlets"
+                  @click="plotFrame.show.outlets.value = !plotFrame.show.outlets.value"
+                >
+                  <StagePlotIcon
+                    :path="OUTLET_ICON"
+                    :size="18"
+                    class="q-mr-xs"
+                  />
+                  {{ t('workspace.layerOutlets') }}
+                </q-btn>
+                <q-btn
+                  dense
+                  no-caps
+                  icon="groups"
+                  :color="plotFrame.show.audience.value ? 'primary' : undefined"
+                  :label="t('workspace.layerAudience')"
+                  data-testid="layer-audience"
+                  @click="plotFrame.show.audience.value = !plotFrame.show.audience.value"
+                />
+                <q-btn
+                  dense
+                  no-caps
+                  icon="surround_sound"
+                  :color="plotFrame.show.coverage.value ? 'primary' : undefined"
+                  :label="t('workspace.layerSpeakerCoverage')"
+                  data-testid="layer-coverage"
+                  @click="plotFrame.show.coverage.value = !plotFrame.show.coverage.value"
+                />
+                <q-btn
+                  dense
+                  no-caps
+                  icon="graphic_eq"
+                  :color="plotFrame.show.modes.value ? 'primary' : undefined"
+                  :label="t('workspace.layerModes')"
+                  data-testid="layer-modes"
+                  @click="plotFrame.show.modes.value = !plotFrame.show.modes.value"
+                />
+                <q-chip
+                  v-if="plotFrame.activeMode.value && plotFrame.show.modes.value"
+                  dense
+                  square
+                  data-testid="mode-stats"
+                >
+                  {{ t('acoustics.modeOverlayChip', { mode: plotFrame.activeMode.value.replaceAll(',', ', ') }) }}
+                </q-chip>
+                <q-chip
+                  v-if="plotFrame.show.coverage.value && plotFrame.coverage.value?.speaker_count"
+                  dense
+                  square
+                  data-testid="coverage-stats"
+                >
+                  {{ t('acoustics.chip', {
+                    avg: plotFrame.coverage.value.avg_db,
+                    pct: plotFrame.coverage.value.covered_pct,
+                    target: plotFrame.minSpl.value,
+                  }) }}
+                </q-chip>
+                <q-btn
+                  dense
+                  no-caps
+                  icon="tune"
+                  :label="t('acoustics.open')"
+                  data-testid="open-acoustics"
+                  @click="acousticsOpen = true"
+                />
+                <q-btn
+                  dense
+                  no-caps
+                  icon="view_in_ar"
+                  :label="t('placement.view3d')"
+                  data-testid="open-3d"
+                  @click="viewer3dOpen = true"
+                />
+                <q-btn
+                  dense
+                  no-caps
+                  icon="videocam"
+                  :color="plotFrame.show.camera.value ? 'primary' : undefined"
+                  :label="t('workspace.layerCamera')"
+                  data-testid="layer-camera"
+                  @click="plotFrame.show.camera.value = !plotFrame.show.camera.value"
+                />
+                <q-btn
+                  dense
+                  no-caps
+                  icon="cast"
+                  :color="plotFrame.show.projector.value ? 'primary' : undefined"
+                  :label="t('workspace.layerProjector')"
+                  data-testid="layer-projector"
+                  @click="plotFrame.show.projector.value = !plotFrame.show.projector.value"
+                />
+              </div>
             </div>
             <div
               v-if="rerouteRow"
@@ -1525,6 +1558,8 @@ const inspectorHeadroom = computed(() => {
 });
 // The hand tool pans a zoomed-in map by dragging; holding Space does the same until released.
 const handTool = ref(false);
+// phones only: shows the plot tools that are folded away to keep the plot large (see the toolbar)
+const moreTools = ref(false);
 const spaceHeld = ref(false);
 const pan = ref({ x: 0, y: 0 });
 const typing = (event) => ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName) || event.target?.isContentEditable;
@@ -2751,6 +2786,10 @@ onMounted(async () => {
    horizontally. */
 .job-header {
   gap: 8px 12px;
+}
+/* the plot tools folded away on phones; elsewhere they are plain toolbar items */
+.canvas-toolbar__more {
+  display: contents;
 }
 .job-header__title {
   flex: 1 1 18rem;

@@ -253,6 +253,8 @@ test('cameras and projectors show their views in 3D, say what is missing, and ta
   await page.getByTestId('viewer-3d-close').click();
   await page.setViewportSize({ width: 390, height: 800 });
   await page.getByTestId('inspector-close').click();
+  // on a phone the 3D view is one of the plot tools folded behind More tools
+  await page.getByTestId('more-tools').click();
   await page.getByTestId('open-3d').click();
   const list = page.locator('.views-panel');
   await expect(list).toHaveClass(/views-panel--below/);
