@@ -85,6 +85,9 @@ test('a venue starts from its derived surfaces, takes presets, and saves them', 
 });
 
 test('the walls get a material per side, or none for an open-air site', async ({ page, request }) => {
+  // tall enough that the material menu of a lower wall opens on screen: at 720 px its last option
+  // ("Custom") can land below the window, where Playwright cannot scroll a fixed-position menu
+  await page.setViewportSize({ width: 1280, height: 1100 });
   await login(page);
   const headers = await authedHeaders(page);
   const name = `E2E Walls ${Date.now()}`;
@@ -99,6 +102,8 @@ test('the walls get a material per side, or none for an open-air site', async ({
   // the back wall is a curtain, the right one a custom absorption
   await walls.nth(0).getByTestId('venue-wall-material').click();
   await page.locator('.q-menu .q-item', { hasText: 'Heavy curtain' }).click();
+  // the first menu fades out for a moment; wait, or "Custom" matches in both menus (seen in CI)
+  await expect(page.locator('.q-menu')).toHaveCount(0);
   await walls.nth(1).getByTestId('venue-wall-material').click();
   await page.locator('.q-menu .q-item', { hasText: /^Custom$/ }).click();
   const absorption = walls.nth(1).getByTestId('venue-wall-absorption');

@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
-import { ensureAdmin, enableStockwire, setStockwireEnabled, login, API_BASE } from './helpers';
+import { ensureAdmin, enableStockwire, showStockwireDisabled, login, API_BASE } from './helpers';
 
 test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
@@ -1201,7 +1201,8 @@ test('the same channel can sit on two faders and the cells show x2', async ({ pa
 test('source and stand selectors are usable when the Stockwire integration is disabled', async ({ page, request }) => {
   // The catalog picker only shows with the integration on; with it off the selectors must still render
   // and let you pick an existing job device (the unassigned audio devices) or type a new name.
-  await setStockwireEnabled(request, false);
+  // Disabled for this page only: switching the real setting off would hit tests running alongside.
+  await showStockwireDisabled(page);
   await login(page);
   const headers = await authedHeaders(page);
   const { jobId } = await seed(request, headers);

@@ -2077,6 +2077,9 @@ const stageVenueOpen = ref(false);
 // Outlets belong to the venue. A job without a venue gets one (after a confirmation) made from its
 // current stage and venue sizes, so adding an outlet here needs no detour through the venues.
 async function ensureVenue() {
+  // Tapped before the plot frame has loaded the job, `job` is still null and the job would look
+  // venue-less: the user was asked to create a new venue for a job that already has one.
+  if (!plotFrame.job.value) await plotFrame.load();
   const current = plotFrame.job.value;
   if (current?.venue_id) return current.venue_id;
   const name = current?.venue_name || current?.title || t('workspace.newVenue');

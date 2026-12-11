@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext, Locator, Page } from '@playwright/test';
-import { ensureAdmin, login, enableStockwire, setStockwireEnabled, API_BASE } from './helpers';
+import { ensureAdmin, login, enableStockwire, showStockwireDisabled, API_BASE } from './helpers';
 
 test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
@@ -2592,8 +2592,8 @@ test('when the stockwire integration is disabled, every stockwire control is hid
   request,
 }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
-  // Disable before the UI logs in so loadIntegration() picks up the disabled flag on first load.
-  await setStockwireEnabled(request, false);
+  // Disabled for this page only: switching the real setting off would hit tests running alongside.
+  await showStockwireDisabled(page);
   await login(page);
   const headers = await authedHeaders(page);
   const jobId = (await post(request, headers, '/jobs', { title: `E2E Disabled ${Date.now()}` })).id as string;
@@ -2628,15 +2628,27 @@ test('when the stockwire integration is disabled, every stockwire control is hid
   await expect(page.getByTestId('settings-tab-stockwire')).toBeVisible();
 });
 
-test('passive source gear (microphones, mic stands) defaults to No power inlet', async ({ page, request }) => {
+// A product with no power inlet in its spec is passive source gear (a mic, a stand) and defaults to
+// "No power"; a powered product keeps its inlet from the spec. (Two tests until they were merged:
+// the same job and dialog flow, only the product differed.)
+test('a device from Stockwire gets No power when passive and keeps the inlet from the spec when powered', async ({
+  page,
+  request,
+}) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await enableStockwire(request);
   await login(page);
   const headers = await authedHeaders(page);
-  const jobId = (await post(request, headers, '/jobs', { title: `E2E Passive power ${Date.now()}` })).id as string;
-  await page.route('**/api/v1/stockwire/products?*', (route) =>
-    route.fulfill({ json: { items: [{ id: 58, name: 'Mic 58', sku: 'M58', category: 'Microphones' }], total: 1 } }),
-  );
+  const jobId = (await post(request, headers, '/jobs', { title: `E2E Power inlet ${Date.now()}` })).id as string;
+  const products = [
+    { id: 58, name: 'Mic 58', sku: 'M58', category: 'Microphones' },
+    { id: 59, name: 'Active Speaker', sku: 'AS', category: 'Speakers' },
+  ];
+  await page.route('**/api/v1/stockwire/products?*', (route) => {
+    const q = (new URL(route.request().url()).searchParams.get('search') || '').toLowerCase();
+    const items = products.filter((p) => !q || p.name.toLowerCase().includes(q));
+    return route.fulfill({ json: { items, total: items.length } });
+  });
   await page.route('**/api/v1/stockwire/products/58/device-specs', (route) =>
     route.fulfill({
       json: {
@@ -2646,36 +2658,6 @@ test('passive source gear (microphones, mic stands) defaults to No power inlet',
         weight_kg: 0.3,
       },
     }),
-  );
-  await page.goto(`/jobs/${jobId}/workspace`);
-  await page.getByTestId('mode-toggle').getByText(/^devices$|^enheter$/i).click();
-  await page.getByTestId('new-device').click();
-  await page.getByTestId('device-from-stockwire').click();
-  await page.keyboard.type('mic');
-  await page.locator('.q-menu .q-item', { hasText: 'Mic 58' }).click();
-  await expect(page.getByTestId('device-name')).toHaveValue('Mic 58');
-  // No power inlet spec on the product -> passive source gear defaults to No power.
-  await expect(page.getByTestId('power-inlet')).toHaveValue('No power (passive)');
-  await page.getByTestId('device-save').click();
-
-  const legacy = async () =>
-    (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/devices`, { headers })).json()) as {
-      name: string;
-      power_inlet: string;
-    }[];
-  await expect
-    .poll(async () => (await legacy()).find((d) => d.name === 'Mic 58')?.power_inlet, { timeout: 20000 })
-    .toBe('none');
-});
-
-test('powered audio gear keeps its power inlet from the product spec', async ({ page, request }) => {
-  await page.setViewportSize({ width: 1400, height: 900 });
-  await enableStockwire(request);
-  await login(page);
-  const headers = await authedHeaders(page);
-  const jobId = (await post(request, headers, '/jobs', { title: `E2E Powered power ${Date.now()}` })).id as string;
-  await page.route('**/api/v1/stockwire/products?*', (route) =>
-    route.fulfill({ json: { items: [{ id: 59, name: 'Active Speaker', sku: 'AS', category: 'Speakers' }], total: 1 } }),
   );
   await page.route('**/api/v1/stockwire/products/59/device-specs', (route) =>
     route.fulfill({
@@ -2690,22 +2672,31 @@ test('powered audio gear keeps its power inlet from the product spec', async ({ 
   );
   await page.goto(`/jobs/${jobId}/workspace`);
   await page.getByTestId('mode-toggle').getByText(/^devices$|^enheter$/i).click();
-  await page.getByTestId('new-device').click();
-  await page.getByTestId('device-from-stockwire').click();
-  await page.keyboard.type('active');
-  await page.locator('.q-menu .q-item', { hasText: 'Active Speaker' }).click();
-  await expect(page.getByTestId('device-name')).toHaveValue('Active Speaker');
-  await expect(page.getByTestId('power-inlet')).toHaveValue('IEC C13');
-  await page.getByTestId('device-save').click();
 
-  const legacy = async () =>
-    (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/devices`, { headers })).json()) as {
-      name: string;
-      power_inlet: string;
-    }[];
-  await expect
-    .poll(async () => (await legacy()).find((d) => d.name === 'Active Speaker')?.power_inlet, { timeout: 20000 })
-    .toBe('iec_c13');
+  const addFromStockwire = async (typed: string, name: string, inlet: string) => {
+    await page.getByTestId('new-device').click();
+    await page.getByTestId('device-from-stockwire').click();
+    await page.keyboard.type(typed);
+    await page.locator('.q-menu .q-item', { hasText: name }).click();
+    await expect(page.getByTestId('device-name')).toHaveValue(name);
+    await expect(page.getByTestId('power-inlet')).toHaveValue(inlet);
+    await page.getByTestId('device-save').click();
+    await expect(page.getByTestId('device-name')).toHaveCount(0);
+  };
+  // no power inlet in the spec: passive source gear
+  await addFromStockwire('mic', 'Mic 58', 'No power (passive)');
+  // a power inlet in the spec: kept
+  await addFromStockwire('active', 'Active Speaker', 'IEC C13');
+
+  const inletOf = async (name: string) =>
+    (
+      (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/devices`, { headers })).json()) as {
+        name: string;
+        power_inlet: string;
+      }[]
+    ).find((d) => d.name === name)?.power_inlet;
+  await expect.poll(() => inletOf('Mic 58'), { timeout: 20000 }).toBe('none');
+  await expect.poll(() => inletOf('Active Speaker'), { timeout: 20000 }).toBe('iec_c13');
 });
 
 test('setting a mixer auto-creates a placeable mixer device linked to the channel list', async ({ page, request }) => {

@@ -12,13 +12,13 @@ test('video sync assignments, telemetry and approval prompts', async ({ page, re
   const job = await (
     await request.post(`${API_BASE}/api/v1/jobs`, {
       headers,
-      data: { title: `Video sync ${Date.now()}` },
+      data: { title: `Video sync ${Date.now()}-${Math.random().toString(36).slice(2, 7)}` },
     })
   ).json();
   const utility = await (
     await request.post(`${API_BASE}/api/v1/sync/utilities`, {
       headers,
-      data: { name: `Stagewire Link video ${Date.now()}` },
+      data: { name: `Stagewire Link video ${Date.now()}-${Math.random().toString(36).slice(2, 7)}` },
     })
   ).json();
   const batch = await (
@@ -44,7 +44,10 @@ test('video sync assignments, telemetry and approval prompts', async ({ page, re
   // options and hides the one we just created.
   const existing = await (await request.get(`${API_BASE}/api/v1/sync/utilities`, { headers })).json();
   for (const item of existing) {
-    if (String(item.name).startsWith('Stagewire Link video') && item.id !== utility.id) {
+    // only leftovers from earlier runs: one made in the last 10 minutes may belong to a copy of this
+    // test running right now (tests run in parallel)
+    const stale = Date.now() - new Date(item.created_at).getTime() > 10 * 60_000;
+    if (String(item.name).startsWith('Stagewire Link video') && item.id !== utility.id && stale) {
       await request.delete(`${API_BASE}/api/v1/sync/utilities/${item.id}`, { headers });
     }
   }
@@ -52,8 +55,13 @@ test('video sync assignments, telemetry and approval prompts', async ({ page, re
   await page.getByTestId('video-sync-card').waitFor();
 
   // Push video devices to a utility via the UI.
-  await page.getByTestId('video-sync-utility').click();
-  await expect(page.getByRole('option', { name: utility.name })).toBeVisible({ timeout: 15000 });
+  // a click before the utilities have loaded opens no menu (seen under a loaded CI run): reopen
+  // until the new utility is offered
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await page.getByTestId('video-sync-utility').click();
+    await expect(page.getByRole('option', { name: utility.name })).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
   await page.getByRole('option', { name: utility.name }).click();
   await page.getByTestId('video-sync-job').click();
   await page.getByRole('option', { name: job.title }).click();

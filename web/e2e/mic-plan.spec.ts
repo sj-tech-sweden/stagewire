@@ -392,7 +392,9 @@ async function seed(request: APIRequestContext, headers: Record<string, string>)
     channels.push(ch.id);
   }
   const utility = await post(request, headers, '/sync/utilities', {
-    name: `Venue Link ${Date.now()}`,
+    // a random part too: tests run in parallel, and two seeding in the same millisecond got the
+    // same name, so picking "their" Link in the dropdown matched both
+    name: `Venue Link ${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
   });
   const settings = await request.patch(`${API_BASE}/api/v1/sync/utilities/${utility.id}/settings`, {
     headers,
@@ -867,9 +869,15 @@ test('a rundown change under an accepted plan is announced from any tab', async 
     // A second person is on a different tab (Inputs) of the same job.
     const other = await (await browser.newContext()).newPage();
     await login(other);
+    // The news reaches them over the job socket, and an event sent before it has connected is lost
+    // (missed under a loaded CI run). The socket says nothing on connect, so wait for it to be
+    // created plus a moment for the handshake, as realtime.spec.ts does.
+    const socket = other.waitForEvent('websocket', (ws) => ws.url().includes(`/ws/jobs/${jobId}`));
     await other.goto(`/jobs/${jobId}/workspace?view=lists`);
+    await socket;
     await expect(other.getByTestId('console-panel')).toBeVisible();
     await expect(other.getByTestId('micplan-tab-badge')).toHaveCount(0);
+    await other.waitForTimeout(800);
 
     // The show changes in Ontime: a soloist is added to song three.
     link.soloists.s3 = 'Dan, Eva';
@@ -1487,7 +1495,8 @@ async function presetsSetup(
   await page.getByTestId('micplan-tick-2').click();
   await chooseUtility(page, seeded.utility.name);
   await page.getByTestId('micplan-save').click();
-  await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+  // a round trip through the fake Link and back: more than the default 10 s on a loaded CI runner
+  await expect(page.getByTestId('micplan-status')).toContainText('3 songs read', { timeout: 25_000 });
   if (opts.accept) {
     await page.getByTestId('micplan-suggest').click();
     await page.getByTestId('micplan-accept').click();

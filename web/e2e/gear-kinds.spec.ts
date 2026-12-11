@@ -93,7 +93,10 @@ test('an object and a piece of gear can both be turned and brought to the front 
   const box = async () => (await nodes(request, headers, jobId)).find((n) => n.name === 'Box A');
   await page.getByTestId('gear-rotate-right').click();
   await expect.poll(async () => (await box())?.canvas_rotation).toBe(90);
+  // one tap at a time, each waited for: two taps faster than a save round trip lose one (see the
+  // "rapid edits of one field" item in ROADMAP.md); seen as a flake under a loaded CI run
   await page.getByTestId('gear-rotate-left').click();
+  await expect.poll(async () => (await box())?.canvas_rotation).toBe(0);
   await page.getByTestId('gear-rotate-left').click();
   await expect.poll(async () => (await box())?.canvas_rotation).toBe(270);
   await page.getByTestId('gear-bring-to-front').click();

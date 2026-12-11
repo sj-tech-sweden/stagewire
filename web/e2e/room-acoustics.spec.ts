@@ -26,14 +26,20 @@ const rect = (x: number, y: number, w: number, h: number) => [[x, y], [x + w, y]
 // so the solve takes seconds, not a minute. The balcony height differs per run: solved modes are
 // cached by geometry, so a room some earlier run already solved would skip the "computing" state.
 const BALCONY_CM = 220 + Math.floor(Math.random() * 60);
-const SURFACES = [
+// The gable hall, with its ridge at `ridgeCm`. Solved modes are cached by room shape on the server,
+// so a test that must see the solve start uses a ridge of its own (see uniqueRidge): with the shared
+// shape, another test running alongside may already have solved it and "computing" never shows.
+const gable = (ridgeCm = 550) => [
   { id: 'ground', kind: 'floor', name: 'Ground floor', polygon: rect(0, 0, 800, 600), heights_cm: [0, 0, 0, 0], material: 'wood_floor' },
   { id: 'balcony', kind: 'floor', name: 'Balcony', polygon: rect(0, 450, 800, 150), heights_cm: [BALCONY_CM, BALCONY_CM, BALCONY_CM, BALCONY_CM], material: 'carpet' },
-  { id: 'west', kind: 'roof', name: 'West pitch', polygon: rect(0, 0, 400, 600), heights_cm: [400, 550, 550, 400], material: 'metal' },
-  { id: 'east', kind: 'roof', name: 'East pitch', polygon: rect(400, 0, 400, 600), heights_cm: [550, 400, 400, 550], material: 'metal' },
+  { id: 'west', kind: 'roof', name: 'West pitch', polygon: rect(0, 0, 400, 600), heights_cm: [400, ridgeCm, ridgeCm, 400], material: 'metal' },
+  { id: 'east', kind: 'roof', name: 'East pitch', polygon: rect(400, 0, 400, 600), heights_cm: [ridgeCm, 400, 400, ridgeCm], material: 'metal' },
 ];
+const SURFACES = gable();
+// a ridge between 5.01 and 5.99 m that no earlier run or other test is likely to have solved
+const uniqueRidge = () => 501 + Math.floor(Math.random() * 99);
 
-async function gableVenue(page: Page, request: APIRequestContext) {
+async function gableVenue(page: Page, request: APIRequestContext, surfaces = SURFACES) {
   await login(page);
   const headers = await authedHeaders(page);
   const venue = await call(request, headers, 'POST', '/venues', {
@@ -43,7 +49,7 @@ async function gableVenue(page: Page, request: APIRequestContext) {
     stage_x_cm: 0,
     stage_y_cm: 0,
   });
-  await call(request, headers, 'PATCH', `/venues/${venue.id}`, { surfaces: SURFACES });
+  await call(request, headers, 'PATCH', `/venues/${venue.id}`, { surfaces });
   await call(request, headers, 'PUT', `/venues/${venue.id}/graph`, {
     devices: [
       {
@@ -75,7 +81,7 @@ async function gableVenue(page: Page, request: APIRequestContext) {
 
 test('a room that is not a box gets its modes solved in the background and shown when ready', async ({ page, request }) => {
   test.setTimeout(150_000);
-  const { venueId } = await gableVenue(page, request);
+  const { venueId } = await gableVenue(page, request, gable(uniqueRidge()));
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(`/venues/${venueId}/base-rig`);
   await page.getByTestId('open-acoustics').click();
@@ -183,8 +189,12 @@ test('an open acoustics dialog follows a change of the room shape', async ({ pag
   // a plain box: its modes come from the formula
   await expect(page.getByTestId('mode-1-0-0')).toBeVisible();
 
-  // someone else makes it a gable hall while the dialog stays open
-  await call(request, headers, 'PATCH', `/venues/${venue.id}`, { surfaces: SURFACES });
-  await expect(page.getByTestId('mode-1-0-0')).toHaveCount(0);
+  // someone else makes it a gable hall while the dialog stays open. The change reaches the page only
+  // over the venue socket, and an event sent before that socket has connected is lost (no replay),
+  // which happened under a loaded CI run. So repeat the (idempotent) write until the dialog follows.
+  await expect(async () => {
+    await call(request, headers, 'PATCH', `/venues/${venue.id}`, { surfaces: SURFACES });
+    await expect(page.getByTestId('mode-1-0-0')).toHaveCount(0, { timeout: 3000 });
+  }).toPass({ timeout: 20_000 });
   await expect(page.getByTestId('acoustics-computing').or(page.getByTestId('acoustics-numeric'))).toBeVisible();
 });
