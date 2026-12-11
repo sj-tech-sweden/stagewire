@@ -329,6 +329,8 @@ async def test_catalog_search_degrades_to_empty_when_unconfigured(auth_headers):
             headers=auth_headers,
         )
         assert res.status_code == 200 and res.json()["items"] == []
+        # both facets are present (empty), as in a real search: the drawer lists each one's keys
+        assert res.json()["facets"] == {"category": {}, "manufacturer": {}}
         kids = await client.get(f"{BASE}/stockwire/catalog/cases/5/children", headers=auth_headers)
         assert kids.json() == {"items": []}
 

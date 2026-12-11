@@ -68,7 +68,10 @@ export const useCatalogStore = defineStore('catalog', {
         const items = data.items || [];
         this.items = this.page === 0 ? items : [...this.items, ...items];
         this.total = data.total || 0;
-        this.facets = data.facets || { category: {}, manufacturer: {} };
+        // Each facet is filled in when missing: the drawer renders Object.keys() of both, and a
+        // response with `facets: {}` (Stockwire not configured) made that throw, so the drawer
+        // opened without its search box and filters.
+        this.facets = { category: {}, manufacturer: {}, ...(data.facets || {}) };
         this.dateRangeSupported = Boolean(data.availability?.date_range_supported);
         this.hasMore = this.items.length < this.total;
       } catch (err) {

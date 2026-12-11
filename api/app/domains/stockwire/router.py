@@ -265,7 +265,8 @@ async def search_catalog(
         return {
             "items": [],
             "total": 0,
-            "facets": {},
+            # same shape as a real search: the catalog drawer lists the keys of each facet
+            "facets": {"category": {}, "manufacturer": {}},
             "availability": {"date_range_supported": False},
         }
     attributes = dict(pair.split(":", 1) for pair in attr or [] if ":" in pair)
