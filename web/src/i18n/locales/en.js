@@ -10,6 +10,7 @@ export default {
     toVenues: "Go to venues",
   },
   app: {
+    notFound: { title: "Page not found", home: "Go home" },
     calcInvalid: "Not a number or calculation",
     calcHint: "Accepts a calculation, e.g. 1200-350 or (420+60)/2 or 2m+35",
     name: 'Stagewire',
@@ -73,6 +74,7 @@ export default {
     discard: "Discard my changes",
   },
   workspace: {
+    notes: "Notes",
     guideStage: "Stage",
     guideStairs: "Stairs",
     positionX: "Position X (cm)",
@@ -1271,6 +1273,7 @@ export default {
     failed: "The console change failed",
   },
   common: {
+    close: "Close",
     all: "All",
     required: "Required",
     errorOccurred: "An error occurred",
@@ -1363,7 +1366,6 @@ export default {
   },
   jobs: {
     createFailed: "Could not create the job",
-    venueLinkFailed: "The job was created, but its venue could not be linked: {error}. Link it from the job's details.",
     search: "Search jobs by title, venue or Stockwire id",
     showing: "Showing {n} of {total}",
     loadMore: "Show more",
@@ -1566,6 +1568,7 @@ export default {
     },
   },
   reports: {
+    letterheadDeleted: "Letterhead deleted.",
     title: "Report templates",
     subtitle:
       "Edit reusable report layouts, insert live job data, and calibrate PDF letterheads.",

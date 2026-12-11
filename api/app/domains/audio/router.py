@@ -63,7 +63,19 @@ MAX_COVERAGE_CELLS_PER_AXIS = 500
 async def create_job(
     payload: schemas.ProductionJobCreate, db: AsyncSession = Depends(get_db)
 ) -> schemas.ProductionJobRead:
-    job = await service.create_job(db, payload.model_dump())
+    # imported here: the venues domain imports this router's service and schemas
+    from app.domains.venues import service as venue_service
+    from app.domains.venues.models import Venue
+
+    venue = None
+    if payload.venue_id is not None:
+        # checked before anything is written, so an unknown venue creates no job
+        venue = await db.get(Venue, payload.venue_id)
+        if venue is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Venue not found")
+    job = await service.create_job(db, payload.model_dump(exclude={"venue_id"}))
+    if venue is not None:
+        job = await venue_service.assign_venue(db, job, venue)
     return schemas.ProductionJobRead.model_validate(job)
 
 

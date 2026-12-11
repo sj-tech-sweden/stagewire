@@ -233,34 +233,19 @@ const creating = ref(false);
 async function create() {
   if (creating.value) return;
   creating.value = true;
-  // venue_id is linked after creation (the link also seeds the venue's base rig); the create
-  // payload itself only carries the editable job fields.
-  const { venue_id, ...rest } = form.value;
-  const payload = { ...rest };
+  // venue_id goes in the create request: the server links the venue (copies its size and seeds
+  // the job from its base rig) in the same request, so a job is never left half made.
+  const payload = { ...form.value };
   for (const key of Object.keys(payload)) {
     if (payload[key] === '') payload[key] = null;
   }
   try {
-    let job;
     try {
-      job = await store.createJob(payload);
+      await store.createJob(payload);
     } catch (err) {
       // nothing was created: keep the dialog open so the user can fix it and try again
       $q.notify({ type: 'negative', message: apiErrorText(err, t('jobs.createFailed')) });
       return;
-    }
-    if (venue_id) {
-      try {
-        await venues.assignJobVenue(job.id, venue_id);
-      } catch (err) {
-        // The job exists: close the dialog anyway, so pressing Create again cannot make a second
-        // one, and say the venue still has to be linked (from the job's details).
-        $q.notify({
-          type: 'warning',
-          message: t('jobs.venueLinkFailed', { error: apiErrorText(err, '') }),
-          timeout: 8000,
-        });
-      }
     }
     dialog.value = false;
     form.value = { title: '', venue_id: null, event_date: '' };

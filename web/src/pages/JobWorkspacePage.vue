@@ -63,9 +63,12 @@
       @discard="graph.clearConflict()"
     />
 
+    <!-- data-live: the job socket's state (connecting / open / closed). "open" means the server has
+         put this page in the job's room, so a test waits for it before another client writes. -->
     <div
       class="job-header row items-center q-mb-md"
       :class="{ 'job-header--stacked': $q.screen.lt.lg }"
+      :data-live="live.state.value"
       data-testid="job-header"
     >
       <q-btn

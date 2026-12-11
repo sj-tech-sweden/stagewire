@@ -10,6 +10,7 @@ export default {
     toVenues: "Till lokalerna",
   },
   app: {
+    notFound: { title: "Sidan finns inte", home: "Till startsidan" },
     calcInvalid: "Inte ett tal eller en beräkning",
     calcHint: "Du kan skriva en uträkning, t.ex. 1200-350 eller (420+60)/2 eller 2m+35",
     name: 'Stagewire',
@@ -73,6 +74,7 @@ export default {
     discard: "Släng mina ändringar",
   },
   workspace: {
+    notes: "Anteckningar",
     guideStage: "Scen",
     guideStairs: "Trappa",
     positionX: "Position X (cm)",
@@ -1271,6 +1273,7 @@ export default {
     failed: "Ändringen av bordet misslyckades",
   },
   common: {
+    close: "Stäng",
     all: "Alla",
     required: "Obligatoriskt",
     errorOccurred: "Ett fel inträffade",
@@ -1362,8 +1365,8 @@ export default {
     logout: "Logga ut",
   },
   jobs: {
+    venueHint: "Sök bland befintliga lokaler, eller skriv ett namn och skapa en ny",
     createFailed: "Kunde inte skapa jobbet",
-    venueLinkFailed: "Jobbet skapades, men lokalen kunde inte kopplas: {error}. Koppla den från jobbets detaljer.",
     search: "Sök jobb på titel, lokal eller Stockwire-id",
     showing: "Visar {n} av {total}",
     loadMore: "Visa fler",
@@ -1564,6 +1567,7 @@ export default {
     },
   },
   reports: {
+    letterheadDeleted: "Brevhuvudet togs bort.",
     title: "Rapportmallar",
     subtitle:
       "Redigera återanvändbara rapportlayouter, infoga jobbdata och justera PDF-brevhuvuden.",
@@ -1775,6 +1779,7 @@ export default {
     },
   },
   stockwire: {
+    notConfigured: "Stockwire-integrationen är inte konfigurerad",
     searchPlaceholder: "Sök på namn, SKU, varumärke eller tillverkare",
     searching: "Söker…",
     brand: "Varumärke",
@@ -2483,6 +2488,7 @@ export default {
     subWeak: "exciterar knappt {hz} Hz",
   },
   venues: {
+    createNew: "Skapa ny lokal \"{name}\"",
     notFound: "Den här lokalen finns inte längre. Den kan ha tagits bort.",
     backToList: "Tillbaka till lokaler",
     ceilingHeight: "Takhöjd (cm)",

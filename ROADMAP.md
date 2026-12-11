@@ -76,8 +76,8 @@ To do after the show-day fixes (live-sync resync and offline badge, crew view in
 
 ## Minor
 
-- [ ] Translation keys used in the code but missing: `workspace.notes`, `common.close`, `reports.letterheadDeleted` (the UI shows the raw key). Swedish strings missing: `jobs.venueHint`, `stockwire.notConfigured`, `venues.createNew`.
-- [ ] The 404 page logs "QPage needs to be a deep child of QLayout" and its text is hard-coded English.
-- [ ] `POST /jobs` silently ignores `venue_id` (the app links the venue in a second request); accept it or reject unknown fields.
-- [ ] `/env-config.js` returns 404 in dev (only generated in the Docker image): console noise only.
+- [x] Translation keys used in the code but missing: `workspace.notes`, `common.close`, `reports.letterheadDeleted` (the UI shows the raw key). Swedish strings missing: `jobs.venueHint`, `stockwire.notConfigured`, `venues.createNew`. `e2e/unit/i18nKeys.spec.ts` now checks every literal key in both languages.
+- [x] The 404 page logs "QPage needs to be a deep child of QLayout" and its text is hard-coded English.
+- [x] `POST /jobs` silently ignores `venue_id` (the app links the venue in a second request); accept it or reject unknown fields. Accepted: the job is created already linked (and seeded from the base rig) in one request.
+- [x] `/env-config.js` returns 404 in dev (only generated in the Docker image): console noise only.
 - [x] `e2e/jobs.spec.ts` "the event date and time are chosen together in one picker popup" expects `14:30` in the stored UTC time, so it only passes on a machine in UTC (it fails locally in Sweden, passes in CI); compare in local time instead.

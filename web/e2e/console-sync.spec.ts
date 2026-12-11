@@ -116,12 +116,11 @@ test('a change after the last send toasts, marks the Send button, and clears on 
     })
   ).json();
 
-  // The rename below reaches this page only over the job socket, and an event is delivered only to
-  // a socket that is already connected: listen from before the page loads and wait for it (under a
-  // loaded run the socket could still be connecting when the rename went out, so no toast came).
-  const socket = page.waitForEvent('websocket', (ws) => ws.url().includes(`/ws/jobs/${job.id}`));
   await page.goto(`/jobs/${job.id}/workspace?view=lists`);
-  await socket;
+  // The rename below reaches this page only over the job socket, and an event is delivered only to
+  // a socket already in the job's room: wait until the header says the socket is open (under a
+  // loaded run it could still be connecting when the rename went out, so no toast came).
+  await expect(page.getByTestId('job-header')).toHaveAttribute('data-live', 'open');
   await page.getByTestId('console-tab-profile').waitFor();
   await page.getByTestId('console-tab-sync').click();
   // Same as the spec above: pin the utility so Send cannot target a leftover utility on a
