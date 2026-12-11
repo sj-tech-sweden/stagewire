@@ -89,13 +89,13 @@
           no-caps
           :label="t('syncUtilities.cancel')"
         />
-        <q-btn
+        <AsyncBtn
           color="primary"
           no-caps
           :label="t('workspace.save')"
           :disable="!selectedId"
           data-testid="video-device-setup-save"
-          @click="save"
+          :action="save"
         />
       </q-card-actions>
     </q-card>
@@ -103,6 +103,7 @@
 </template>
 
 <script setup>
+import AsyncBtn from '@/components/AsyncBtn.vue';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

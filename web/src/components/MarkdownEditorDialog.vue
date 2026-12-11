@@ -190,11 +190,11 @@
           data-testid="markdown-editor-cancel"
           @click="cancel"
         />
-        <q-btn
+        <AsyncBtn
           color="primary"
           :label="t('app.actions.save')"
           data-testid="markdown-editor-save"
-          @click="save"
+          :action="save"
         />
       </q-card-actions>
     </q-card>
@@ -202,6 +202,7 @@
 </template>
 
 <script setup>
+import AsyncBtn from '@/components/AsyncBtn.vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

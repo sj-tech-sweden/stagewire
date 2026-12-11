@@ -115,6 +115,9 @@ async def delete_job(job_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
     await service.delete_job(db, job)
+    # Everyone with the job open (and the crew view) is told it is gone, instead of editing on until
+    # their writes fail with a 404.
+    await publish_job_event(job_id, "job.delete", {"id": str(job_id)})
 
 
 @router.post(

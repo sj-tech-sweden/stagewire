@@ -1,6 +1,6 @@
 module.exports = function (/* ctx */) {
   return {
-    boot: ['api', 'saml-sso', 'theme', 'icons', 'i18n', 'vue-konva'],
+    boot: ['api', 'saml-sso', 'theme', 'icons', 'i18n', 'errors', 'vue-konva'],
 
     css: ['app.css'],
 

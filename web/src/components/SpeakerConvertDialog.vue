@@ -68,12 +68,12 @@
           no-caps
           :label="t('app.actions.cancel')"
         />
-        <q-btn
+        <AsyncBtn
           color="primary"
           no-caps
           :label="t('acoustics.convert.action')"
           data-testid="convert-confirm"
-          @click="confirm"
+          :action="confirm"
         />
       </q-card-actions>
     </q-card>
@@ -81,6 +81,7 @@
 </template>
 
 <script setup>
+import AsyncBtn from '@/components/AsyncBtn.vue';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { SPEAKER_TARGET_TYPES, suggestSpeakerType } from '@/utils/speakerClassify';

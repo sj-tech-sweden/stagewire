@@ -19,7 +19,7 @@
             color="grey-6"
           />
           <div class="text-h6 q-mt-sm">
-            {{ t('workspace.share.invalidOrExpired') }}
+            {{ jobGone ? t('live.jobDeleted') : t('workspace.share.invalidOrExpired') }}
           </div>
         </div>
 
@@ -600,6 +600,11 @@ function scheduleView(withGraph = false) {
 
 function handleSocketEvent(event) {
   if (!event || !event.type) return;
+  if (event.type === 'job.delete') {
+    jobGone.value = true;
+    error.value = true;
+    return;
+  }
   if (event.type === 'job.update') scheduleView();
   if (event.type === 'history.restore') {
     scheduleView(true);
@@ -643,6 +648,9 @@ function updateSharedDevice(device) {
 
 const loaded = ref(false);
 const error = ref(false);
+// the job was deleted while the crew had it open (job.delete over the socket): the error state then
+// says that, rather than calling a once-good link invalid
+const jobGone = ref(false);
 const canBindAssets = ref(false);
 const job = ref({ title: '' });
 const devices = ref([]);

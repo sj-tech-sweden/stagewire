@@ -174,8 +174,10 @@
 
 <script setup>
 import { computed, ref } from 'vue';
+import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { useGraphStore } from '@/stores/graph';
+import { apiErrorText } from '@/utils/errors';
 import { networkDevices, networkPorts } from '@/utils/workspace';
 
 const props = defineProps({
@@ -183,6 +185,7 @@ const props = defineProps({
 });
 
 const { t } = useI18n();
+const $q = useQuasar();
 const graph = useGraphStore();
 
 // The Dante/network peer mesh: every device with a Dante/network connector, independent of any
@@ -233,13 +236,25 @@ function pickPorts(a, b) {
 }
 
 // Phase D convenience: insert a Dante switch and link both ends through it.
+// The graph store does not report errors itself, so each action says when it failed (it used to
+// do nothing visible at all).
+async function attempt(action) {
+  try {
+    await action();
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err, t('common.unexpectedError')) });
+  }
+}
+
 async function addToNetwork() {
   if (!canConnect.value) return;
-  await graph.joinDanteNetwork(props.jobId, {
-    aDeviceId: transmitterId.value,
-    bDeviceId: receiverId.value,
-    name: switchName.value || null,
-  });
+  await attempt(() =>
+    graph.joinDanteNetwork(props.jobId, {
+      aDeviceId: transmitterId.value,
+      bDeviceId: receiverId.value,
+      name: switchName.value || null,
+    }),
+  );
 }
 
 // Phase E device-to-device direct data link (point-to-point), reusing the generic edge create.
@@ -248,8 +263,11 @@ async function connectDirect() {
   const a = graph.devices.find((d) => d.id === transmitterId.value);
   const b = graph.devices.find((d) => d.id === receiverId.value);
   const [aPort, bPort] = pickPorts(a, b);
-  if (!aPort || !bPort) return;
-  await graph.createEdge(
+  if (!aPort || !bPort) {
+    $q.notify({ type: 'warning', message: t('networkPatch.noFreePort') });
+    return;
+  }
+  await attempt(() => graph.createEdge(
     props.jobId,
     {
       signal: 'data',
@@ -262,10 +280,10 @@ async function connectDirect() {
     // "Connect anyway": tolerate a legacy `audio`-signal network port (pre-normalisation) without
     // weakening the real shape checks (wrong direction, missing port, incompatible connector).
     { force: true },
-  );
+  ));
 }
 
 async function removeLink(id) {
-  await graph.deleteEdge(props.jobId, id);
+  await attempt(() => graph.deleteEdge(props.jobId, id));
 }
 </script>

@@ -147,6 +147,23 @@ async def save_streaming_profile(
     return next(profile for profile in profiles_out if profile.slot == slot)
 
 
+async def delete_streaming_profile(db: AsyncSession, device: GraphDevice, slot: str) -> None:
+    """Remove one streaming profile and its stored stream key.
+
+    Written straight to ``attributes["video"]``, like ``save_streaming_profile``: going through
+    ``save_config`` (as the route used to) dropped the change, because ``DeviceVideoConfigUpdate``
+    has no ``streaming`` field, so the profile came back on the next read with only its key gone."""
+    config = config_of(device)
+    config.streaming = [p for p in config.streaming if p.slot != slot]
+    attributes = dict(device.attributes or {})
+    attributes["video"] = config.model_dump(mode="json")
+    device.attributes = attributes
+    row = await _secret_row(db, device, slot)
+    if row is not None:
+        await db.delete(row)
+    await db.commit()
+
+
 async def streaming_secret(db: AsyncSession, device: GraphDevice, slot: str) -> str:
     """For authorised sync push only; never exposed through a read endpoint."""
     row = await _secret_row(db, device, slot)

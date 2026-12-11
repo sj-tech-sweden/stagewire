@@ -556,12 +556,12 @@
             no-caps
             :label="t('common.cancel')"
           />
-          <q-btn
+          <AsyncBtn
             color="primary"
             no-caps
             :label="t('workspace.save')"
             data-testid="create-power-save"
-            @click="createNode"
+            :action="createNode"
           />
         </q-card-actions>
       </q-card>
@@ -716,12 +716,12 @@
             no-caps
             :label="t('common.cancel')"
           />
-          <q-btn
+          <AsyncBtn
             color="primary"
             no-caps
             :label="t('workspace.save')"
             data-testid="edit-power-save"
-            @click="saveEdit"
+            :action="saveEdit"
           />
         </q-card-actions>
       </q-card>
@@ -771,12 +771,12 @@
             no-caps
             :label="t('common.cancel')"
           />
-          <q-btn
+          <AsyncBtn
             color="primary"
             no-caps
             :label="t('workspace.save')"
             data-testid="ext-save"
-            @click="insertExtension(editing)"
+            :action="() => insertExtension(editing)"
           />
         </q-card-actions>
       </q-card>
@@ -815,12 +815,12 @@
             no-caps
             :label="t('common.cancel')"
           />
-          <q-btn
+          <AsyncBtn
             color="primary"
             no-caps
             :disable="!feedForm.parent_id || !feedForm.feed_connector"
             :label="t('workspace.save')"
-            @click="addFeed"
+            :action="addFeed"
           />
         </q-card-actions>
       </q-card>
@@ -829,6 +829,7 @@
 </template>
 
 <script setup>
+import AsyncBtn from '@/components/AsyncBtn.vue';
 import { apiErrorText } from '@/utils/errors';
 import { isRevisionConflict } from '@/utils/graph';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
@@ -840,6 +841,7 @@ import OutputsField from '@/components/OutputsField.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
 import PowerPanel from '@/components/PowerPanel.vue';
+import { onPowerChanged as onPowerChangedElsewhere } from '@/composables/usePowerRealtime';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { cableFor, loadStatusColor, longFeeds, outputsLabel, powerInletLabel, powerTreeRows } from '@/utils/workspace';
@@ -1029,6 +1031,11 @@ onMounted(async () => {
   await refresh();
 });
 watch(() => [graph.devices.length, graph.edges.length], refresh);
+// another client changed the venue's groups or outlets (the page relays the socket event)
+onPowerChangedElsewhere(async () => {
+  await loadOutlets();
+  await refresh();
+});
 
 // True when the change was saved; a refused change is reported (a revision conflict has its own
 // dialog) and the caller can keep its form open.

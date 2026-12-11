@@ -347,6 +347,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
+import { onPowerChanged } from '@/composables/usePowerRealtime';
 
 // The power the venue offers: a tree of supply nodes (incoming mains, generators, panels,
 // breakouts) holding fused circuits (kind 'group') whose outlets you plug gear into. Each node has
@@ -679,4 +680,6 @@ const removeOutlet = (outlet) =>
   );
 
 onMounted(load);
+// another client changed the venue's groups or outlets (the page relays the socket event)
+onPowerChanged(load);
 </script>

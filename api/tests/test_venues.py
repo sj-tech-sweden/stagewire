@@ -100,7 +100,24 @@ async def test_assign_snapshots_venue_and_unassign_keeps_it(auth_headers):
         assert missing.status_code == 404
 
 
-async def test_deleting_venue_keeps_job_snapshot(auth_headers):
+async def test_deleting_venue_keeps_job_snapshot(auth_headers, monkeypatch):
+    """The job keeps its copy of the venue. Both deletes are published (AGENTS.md rule 11): the
+    venue room gets ``venue.delete`` and each job that used the venue a ``job.update`` without it,
+    so open pages stop editing a venue that is gone; then deleting the job sends ``job.delete``."""
+    seen: list[tuple[str, str, str, dict]] = []
+
+    def _plain(payload):
+        return payload.model_dump(mode="json") if hasattr(payload, "model_dump") else payload
+
+    async def venue_spy(venue_id, event_type, payload):
+        seen.append(("venue", str(venue_id), event_type, _plain(payload)))
+
+    async def job_spy(job_id, event_type, payload):
+        seen.append(("job", str(job_id), event_type, _plain(payload)))
+
+    monkeypatch.setattr("app.domains.venues.router.publish_venue_event", venue_spy)
+    monkeypatch.setattr("app.domains.venues.router.publish_job_event", job_spy)
+    monkeypatch.setattr("app.domains.audio.router.publish_job_event", job_spy)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         venue = (await client.post(f"{BASE}/venues", json=VENUE, headers=auth_headers)).json()
@@ -117,6 +134,15 @@ async def test_deleting_venue_keeps_job_snapshot(auth_headers):
         assert after["venue_id"] is None
         assert after["venue_width_cm"] == 1000
         assert after["stage_width_cm"] == 300
+        assert ("venue", venue["id"], "venue.delete", {"id": venue["id"]}) in seen
+        unlinked = [
+            p for s, rid, e, p in seen if s == "job" and rid == job["id"] and e == "job.update"
+        ]
+        assert unlinked[-1]["venue_id"] is None
+
+        deleted = await client.delete(f"{BASE}/jobs/{job['id']}", headers=auth_headers)
+        assert deleted.status_code == 204
+        assert seen[-1] == ("job", job["id"], "job.delete", {"id": job["id"]})
 
 
 async def test_propagate_all_and_newer(auth_headers):

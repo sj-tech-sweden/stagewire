@@ -5,6 +5,7 @@ test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
 });
 
+// Also covers streaming profiles added or removed by another client appearing live.
 test('video card configures switcher, multiview, streaming and validation', async ({
   page,
   request,
@@ -90,6 +91,14 @@ test('video card configures switcher, multiview, streaming and validation', asyn
   ).json();
   expect(profiles.some((p) => p.has_secret)).toBe(true);
   expect(JSON.stringify(profiles)).not.toContain('secret-key');
+
+  // Another client adds a profile and removes it again: the open streaming tab follows
+  // (graph.device.upsert from the streaming routes).
+  const backup = `${API_BASE}/api/v1/jobs/${job.id}/video/devices/${switcher.id}/streaming/backup`;
+  expect((await request.put(backup, { headers, data: { platform: 'twitch' } })).status()).toBe(200);
+  await expect(page.getByTestId('video-stream-profile')).toHaveCount(2);
+  expect((await request.delete(backup, { headers })).status()).toBe(204);
+  await expect(page.getByTestId('video-stream-profile')).toHaveCount(1);
 
   await page.getByTestId('video-tab-validate').click();
   await page.getByTestId('video-validate-refresh').click();

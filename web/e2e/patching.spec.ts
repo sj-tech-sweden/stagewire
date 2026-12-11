@@ -302,3 +302,30 @@ test('a step added to a mic chain goes between the mic and the soft-patched hop'
   await expect(steps.nth(1).getByTestId('chain-soft-patch-badge')).toContainText('In 3');
   await expect(steps.nth(0).getByTestId('chain-soft-patch-badge')).toHaveCount(0);
 });
+
+// The network patch panel used to do nothing visible when a link failed; it now says why.
+test('a failed network link is reported instead of doing nothing', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const job = await call(request, headers, 'POST', '/jobs', { title: `E2E Net error ${Date.now()}` });
+  const port = (id: string, direction: string) => ({ id, name: id, connector: 'dante', direction });
+  await call(request, headers, 'POST', `/jobs/${job.id}/graph/devices/batch`, [
+    { domain: 'audio', kind: 'stagebox', name: 'Box A', ports: [port('d-out', 'out')] },
+    { domain: 'audio', kind: 'mixer', name: 'Desk B', ports: [port('d-in', 'in')] },
+  ]);
+  await page.route('**/network-join', (route) =>
+    route.fulfill({ status: 500, json: { detail: 'Switch is full' } }),
+  );
+  await page.goto(`/jobs/${job.id}/workspace`);
+  const panel = page.getByTestId('network-patch-panel');
+  for (const [select, name] of [['network-transmitter', 'Box A'], ['network-receiver', 'Desk B']]) {
+    // the options come from the graph, which may still be loading: retry the pick until it sticks
+    await expect(async () => {
+      await panel.getByTestId(select).click();
+      await page.getByRole('option', { name }).click({ timeout: 2000 });
+      await expect(panel.getByTestId(select)).toHaveValue(name);
+    }).toPass();
+  }
+  await panel.getByTestId('network-add-to-network').click();
+  await expect(page.locator('.q-notification', { hasText: 'Switch is full' })).toBeVisible();
+});

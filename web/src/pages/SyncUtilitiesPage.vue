@@ -614,12 +614,12 @@
             flat
             :label="t('syncUtilities.cancel')"
           />
-          <q-btn
+          <AsyncBtn
             color="primary"
             :label="t('syncUtilities.create')"
             :disable="!newUtilityName.trim()"
             data-testid="sync-create"
-            @click="createUtility"
+            :action="createUtility"
           />
         </q-card-actions>
       </q-card>
@@ -646,12 +646,12 @@
             flat
             :label="t('syncUtilities.cancel')"
           />
-          <q-btn
+          <AsyncBtn
             color="primary"
             :label="t('syncUtilities.save')"
             :disable="!renameName.trim()"
             data-testid="sync-save-rename"
-            @click="saveRename"
+            :action="saveRename"
           />
         </q-card-actions>
       </q-card>
@@ -667,6 +667,7 @@
 </template>
 
 <script setup>
+import AsyncBtn from '@/components/AsyncBtn.vue';
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

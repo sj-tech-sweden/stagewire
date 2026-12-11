@@ -2437,14 +2437,14 @@
             data-testid="console-auto-preview"
             @click="runAuto(true)"
           />
-          <q-btn
+          <AsyncBtn
             color="primary"
             no-caps
             icon="check"
             :label="t('console.autoApply')"
             :disable="!auto.channels.length || !auto.port"
             data-testid="console-auto-apply"
-            @click="runAuto(false)"
+            :action="() => runAuto(false)"
           />
         </q-card-actions>
       </q-card>
@@ -2483,14 +2483,14 @@
             no-caps
             :label="t('common.cancel')"
           />
-          <q-btn
+          <AsyncBtn
             color="negative"
             no-caps
             icon="link_off"
             :label="t('console.bulkApply', { n: bulkIds.length })"
             :disable="!bulkIds.length"
             data-testid="console-bulk-apply"
-            @click="runBulkClear"
+            :action="runBulkClear"
           />
         </q-card-actions>
       </q-card>
@@ -2759,12 +2759,12 @@
             no-caps
             :label="t('common.cancel')"
           />
-          <q-btn
+          <AsyncBtn
             color="primary"
             no-caps
             :label="t('console.save')"
             data-testid="console-form-save"
-            @click="saveManual"
+            :action="saveManual"
           />
         </q-card-actions>
       </q-card>
@@ -2822,6 +2822,7 @@
 </template>
 
 <script setup>
+import AsyncBtn from '@/components/AsyncBtn.vue';
 // The digital-console tools of one channel list: profile (preset / Stockwire / manual), bus-pool
 // budget, stereo links, soft patch + direct outs and the fader map. It talks to the audio console
 // API (/jobs/:id/channel-lists/:listId/...), never the generic graph routes, because that API is

@@ -1594,6 +1594,15 @@ test('venue power panel builds a tree of panels, circuits, generators and tempor
   await expect(page.locator('.q-menu .q-item').first()).toContainText(circuitPanel.name);
   await expect(page.locator('.q-menu .q-item').first()).toContainText(circuit.name);
   await page.keyboard.press('Escape');
+
+  // Another client renames the panel: the open panel follows (power_group.upsert over the job socket).
+  const renamed = `Live ${Date.now()}`;
+  const res = await request.patch(`${API_BASE}/api/v1/venues/${venue.id}/power-groups/${panel.id}`, {
+    headers,
+    data: { name: renamed },
+  });
+  expect(res.status()).toBe(200);
+  await expect(page.locator(`input[data-testid="venue-group-name"][value="${renamed}"]`).first()).toBeVisible();
 });
 
 test('an outlet is moved on the map and its position is edited in the venue power panel', async ({ page, request }) => {

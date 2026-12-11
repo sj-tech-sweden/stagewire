@@ -92,7 +92,21 @@ async def update_venue(
 @router.delete("/venues/{venue_id}", status_code=204)
 async def delete_venue(venue_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
     venue = await _get_venue_or_404(db, venue_id)
+    job_ids = list(
+        (
+            await db.execute(select(ProductionJob.id).where(ProductionJob.venue_id == venue_id))
+        ).scalars()
+    )
     await service.delete_venue(db, venue)
+    # Someone with the base rig open is told it is gone (the page says so instead of letting every
+    # later write fail with a 404), and the jobs that used it see it unlinked.
+    await publish_venue_event(venue_id, "venue.delete", {"id": str(venue_id)})
+    for job_id in job_ids:
+        job = await audio_service.get_job(db, job_id)
+        if job is not None:
+            await publish_job_event(
+                job_id, "job.update", audio_schemas.ProductionJobRead.model_validate(job)
+            )
 
 
 @router.post("/venues/{venue_id}/propagate", response_model=schemas.VenuePropagateResult)
@@ -208,7 +222,9 @@ async def create_power_group(
     db.add(group)
     await db.commit()
     await db.refresh(group)
-    return group
+    read = schemas.VenuePowerGroupRead.model_validate(group)
+    await _publish_power(db, venue_id, "power_group.upsert", read)
+    return read
 
 
 @router.patch(
@@ -252,7 +268,9 @@ async def update_power_group(
     group.is_incoming = group.kind == "incoming"
     await db.commit()
     await db.refresh(group)
-    return group
+    read = schemas.VenuePowerGroupRead.model_validate(group)
+    await _publish_power(db, venue_id, "power_group.upsert", read)
+    return read
 
 
 @router.delete("/venues/{venue_id}/power-groups/{group_id}", status_code=204)
@@ -263,30 +281,57 @@ async def delete_power_group(
     group = await db.get(VenuePowerGroup, group_id)
     if group is None or group.venue_id != venue_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Power group not found")
-    for outlet in await db.scalars(
-        select(VenuePowerOutlet).where(VenuePowerOutlet.group_id == group_id)
-    ):
+    outlets = list(
+        await db.scalars(select(VenuePowerOutlet).where(VenuePowerOutlet.group_id == group_id))
+    )
+    for outlet in outlets:
         outlet.group_id = None
     # child panels are detached (they become top-level) rather than deleted with the parent
-    for sub in await db.scalars(
-        select(VenuePowerGroup).where(VenuePowerGroup.parent_id == group_id)
-    ):
+    children = list(
+        await db.scalars(select(VenuePowerGroup).where(VenuePowerGroup.parent_id == group_id))
+    )
+    for sub in children:
         sub.parent_id = None
     # power nodes made from the group (on the graph) forget it
-    for node in await db.scalars(
-        select(GraphDevice).where(
-            GraphDevice.attributes["venue_group_id"].as_string() == str(group_id)
+    nodes = list(
+        await db.scalars(
+            select(GraphDevice).where(
+                GraphDevice.attributes["venue_group_id"].as_string() == str(group_id)
+            )
         )
-    ):
+    )
+    for node in nodes:
         node.attributes = {k: v for k, v in node.attributes.items() if k != "venue_group_id"}
     await db.delete(group)
     await db.commit()
+    # Everything the delete touched is sent too, so an open view does not keep showing an outlet
+    # or a board under a group that is gone, or a power node still tied to it.
+    for outlet in outlets:
+        await _publish_power(
+            db, venue_id, "outlet.upsert", schemas.VenuePowerOutletRead.model_validate(outlet)
+        )
+    for sub in children:
+        await _publish_power(
+            db, venue_id, "power_group.upsert", schemas.VenuePowerGroupRead.model_validate(sub)
+        )
+    if nodes:
+        from app.domains.graph.router import _device_payload  # lazy: keeps imports acyclic
+
+        for node in nodes:
+            if node.job_id is not None:
+                await publish_job_event(node.job_id, "graph.device.upsert", _device_payload(node))
+            elif node.venue_id is not None:
+                await publish_venue_event(
+                    node.venue_id, "graph.device.upsert", _device_payload(node)
+                )
+    await _publish_power(db, venue_id, "power_group.delete", {"id": str(group_id)})
 
 
-async def _publish_outlet(db: AsyncSession, venue_id: UUID, event_type: str, payload) -> None:
-    """Tell everyone looking at this venue's outlets: the base-rig editor (venue room) and every
-    job workspace in the venue (job rooms), since a job's map draws the venue's outlets too.
-    ``outlet.upsert`` carries the outlet row, ``outlet.delete`` just ``{"id"}``."""
+async def _publish_power(db: AsyncSession, venue_id: UUID, event_type: str, payload) -> None:
+    """Tell everyone looking at this venue's power: the base-rig editor (venue room) and every
+    job workspace in the venue (job rooms), since a job's map, Power panel and rigging editor read
+    the venue's outlets and power groups too. ``outlet.upsert`` / ``power_group.upsert`` carry the
+    row; ``outlet.delete`` / ``power_group.delete`` just ``{"id"}``."""
     await publish_venue_event(venue_id, event_type, payload)
     job_ids = (
         await db.execute(select(ProductionJob.id).where(ProductionJob.venue_id == venue_id))
@@ -322,7 +367,7 @@ async def create_power_outlet(
     db.add(outlet)
     await db.commit()
     await db.refresh(outlet)
-    await _publish_outlet(
+    await _publish_power(
         db, venue_id, "outlet.upsert", schemas.VenuePowerOutletRead.model_validate(outlet)
     )
     return outlet
@@ -351,7 +396,7 @@ async def update_power_outlet(
         setattr(outlet, key, value)
     await db.commit()
     await db.refresh(outlet)
-    await _publish_outlet(
+    await _publish_power(
         db, venue_id, "outlet.upsert", schemas.VenuePowerOutletRead.model_validate(outlet)
     )
     return outlet
@@ -367,7 +412,7 @@ async def delete_power_outlet(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Outlet not found")
     await db.delete(outlet)
     await db.commit()
-    await _publish_outlet(db, venue_id, "outlet.delete", {"id": str(outlet_id)})
+    await _publish_power(db, venue_id, "outlet.delete", {"id": str(outlet_id)})
 
 
 @router.get("/venues/{venue_id}/power-load", response_model=schemas.VenuePowerLoadRead)

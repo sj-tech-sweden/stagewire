@@ -3,6 +3,11 @@ export default {
   live: {
     offline: "Offline: ansluter igen",
     offlineHint: "Ändringar från andra kommer inte fram just nu. Stagewire ansluter igen av sig själv och laddar om allt som ändrats under tiden.",
+    goneTitle: "Borttaget",
+    jobDeleted: "Det här jobbet har tagits bort och kan inte längre redigeras.",
+    venueDeleted: "Den här lokalen har tagits bort och kan inte längre redigeras.",
+    toJobs: "Till jobben",
+    toVenues: "Till lokalerna",
   },
   app: {
     calcInvalid: "Inte ett tal eller en beräkning",
@@ -1268,6 +1273,7 @@ export default {
     all: "Alla",
     required: "Obligatoriskt",
     errorOccurred: "Ett fel inträffade",
+    unexpectedError: "Något gick fel. Försök igen, eller ladda om sidan om det fortsätter.",
     deleteFailed: "Radering misslyckades",
     back: "Tillbaka",
     cancel: "Avbryt",
@@ -2476,6 +2482,8 @@ export default {
     subWeak: "exciterar knappt {hz} Hz",
   },
   venues: {
+    notFound: "Den här lokalen finns inte längre. Den kan ha tagits bort.",
+    backToList: "Tillbaka till lokaler",
     ceilingHeight: "Takhöjd (cm)",
     ceilingHeightHint: "Används för rumsmoder och högtalarnivå",
     title: "Lokaler",
@@ -3112,6 +3120,7 @@ export default {
       "Sätter in en Dante-switch och kopplar båda ändarna genom den — det snabbaste sättet att lägga två enheter på ett delat nätverk.",
     connectDirect: "Koppla direkt",
     connectDirectHint: "Ritar en punkt-till-punkt-datalänk mellan de två enheterna.",
+    noFreePort: "De här två enheterna har ingen ledig nätverksport att länka. Frigör en eller lägg till en port först.",
     switchName: "Switchnamn",
     empty: "Inga Dante-/nätverksenheter ännu. Lägg till en enhet med en Dante-, dSnake-, AES50-, AVB-, MADI- eller Ethernet-kontakt.",
     existing: "Nätverkslänkar",

@@ -189,6 +189,16 @@ export function usePlotFrame(jobId) {
     }
   });
 
+  // Only the venue's power groups, for a `power_group.*` event: a full load() would also redo the
+  // coverage and pressure maps for a renamed circuit.
+  async function loadGroups() {
+    try {
+      groups.value = job.value?.venue_id ? (await api.get(`/venues/${job.value.venue_id}/power-groups`)).data : [];
+    } catch {
+      /* keep the groups on screen; the next full load corrects them */
+    }
+  }
+
   async function load() {
     try {
       const [jobRes, outletRes] = await Promise.all([
@@ -268,6 +278,7 @@ export function usePlotFrame(jobId) {
     cablePlan,
     savePlan,
     load,
+    loadGroups,
     loadCoverage,
     loadPressure,
     loadCameraSpecs,

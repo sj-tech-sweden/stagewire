@@ -1204,12 +1204,12 @@
             no-caps
             :label="t('workspace.cancel')"
           />
-          <q-btn
+          <AsyncBtn
             color="primary"
             no-caps
             :label="t('video.createMultiview')"
             data-testid="video-create-multiview"
-            @click="addMultiview"
+            :action="addMultiview"
           />
         </q-card-actions>
       </q-card>
@@ -1328,12 +1328,12 @@
             no-caps
             :label="t('workspace.cancel')"
           />
-          <q-btn
+          <AsyncBtn
             color="primary"
             no-caps
             :label="t('workspace.save')"
             data-testid="video-picker-save"
-            @click="saveWindowPicker"
+            :action="saveWindowPicker"
           />
         </q-card-actions>
       </q-card>
@@ -1379,6 +1379,7 @@
     <SwitcherDialog
       v-model="switcherOpen"
       :list="list"
+      :saving="saving"
       @save="saveSwitcher"
     />
 
@@ -1395,6 +1396,7 @@
 </template>
 
 <script setup>
+import AsyncBtn from '@/components/AsyncBtn.vue';
 import AdaptiveTable from '@/components/AdaptiveTable.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
@@ -1679,12 +1681,29 @@ watch(
   { immediate: true },
 );
 
-async function loadVideoConfig() {
+// Another client changed this device's video settings or streaming profiles: the API sends the
+// device row (graph.device.upsert), whose attributes.video changes. Reload, unless a local edit is
+// waiting to be saved or a save is in flight: our own save goes out (or lands) next and wins, as it
+// would on the server anyway. Our own saves echo back here too, so without that guard the echo of
+// an earlier save reloaded the older value over a newer edit (seen in the MultiView e2e test).
+watch(
+  () => [configDeviceId.value, JSON.stringify(graph.devices.find((d) => d.id === configDeviceId.value)?.attributes?.video ?? null)],
+  ([id, video], before) => {
+    if (!before || id !== before[0] || video === before[1]) return; // first run, or another device picked
+    if (configSaveTimer || configSavesInFlight) return;
+    loadVideoConfig({ live: true });
+  },
+);
+
+async function loadVideoConfig(options = {}) {
   if (!configDeviceId.value || !props.jobId) return;
+  const editsBefore = configEdits;
   try {
     const { data } = await api.get(
       `/jobs/${props.jobId}/video/devices/${configDeviceId.value}/config`
     );
+    // a live reload that an edit overtook would undo that edit: keep the screen, the save follows
+    if (options.live && configEdits !== editsBefore) return;
     videoConfig.value = data;
     await loadProfiles();
   } catch (err) {
@@ -1696,8 +1715,12 @@ async function loadVideoConfig() {
 // (typing a label, dragging a window count) and keep local state on autosave so
 // a response cannot overwrite an edit made while the request was in flight.
 let configSaveTimer = null;
+// Edits started and saves not yet answered; the live reload above stays out of their way.
+let configEdits = 0;
+let configSavesInFlight = 0;
 function scheduleConfigSave() {
   if (!configDeviceId.value || !props.jobId) return;
+  configEdits += 1;
   clearTimeout(configSaveTimer);
   configSaveTimer = setTimeout(() => saveVideoConfig({ silent: true }), 400);
 }
@@ -1706,6 +1729,9 @@ onBeforeUnmount(() => clearTimeout(configSaveTimer));
 async function saveVideoConfig(options = {}) {
   if (!configDeviceId.value || !props.jobId) return;
   clearTimeout(configSaveTimer);
+  configSaveTimer = null;
+  configEdits += 1;
+  configSavesInFlight += 1;
   try {
     const { buses, multiviews, ports, role, system_standard, per_input_scalers, atem_host, atem_model } = videoConfig.value;
     const { data } = await api.patch(
@@ -1718,6 +1744,8 @@ async function saveVideoConfig(options = {}) {
     }
   } catch (err) {
     $q.notify({ type: 'negative', message: apiErrorText(err) });
+  } finally {
+    configSavesInFlight -= 1;
   }
 }
 
@@ -1805,7 +1833,14 @@ async function loadProfiles() {
     const { data } = await api.get(
       `/jobs/${props.jobId}/video/devices/${configDeviceId.value}/streaming`
     );
-    streamProfiles.value = data.map((profile) => ({ ...profile, secret: '' }));
+    // A reload (our own save, or another client's change) keeps what is only on this screen: rows
+    // added but not saved yet, and a secret typed into a row but not saved.
+    const local = new Map(streamProfiles.value.map((p) => [p.slot, p]));
+    const onServer = new Set(data.map((p) => p.slot));
+    streamProfiles.value = [
+      ...data.map((profile) => ({ ...profile, secret: local.get(profile.slot)?.secret || '' })),
+      ...streamProfiles.value.filter((p) => p.unsaved && !onServer.has(p.slot)),
+    ];
   } catch (err) {
     $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
@@ -1821,6 +1856,7 @@ function addProfile() {
     active: false,
     has_secret: false,
     secret: '',
+    unsaved: true,
   });
 }
 
@@ -1832,6 +1868,8 @@ async function saveProfile(profile) {
       `/jobs/${props.jobId}/video/devices/${configDeviceId.value}/streaming/${encodeURIComponent(slot)}`,
       { platform, protocol, primary_url, backup_url, active, secret: secret || null },
     );
+    profile.unsaved = false;
+    profile.secret = '';
     await loadProfiles();
     $q.notify({ type: 'positive', message: t('video.profileSaved') });
   } catch (err) {
@@ -1841,6 +1879,11 @@ async function saveProfile(profile) {
 
 async function deleteProfile(profile) {
   if (!configDeviceId.value || !props.jobId) return;
+  if (profile.unsaved) {
+    // never saved: nothing on the server to delete
+    streamProfiles.value = streamProfiles.value.filter((p) => p !== profile);
+    return;
+  }
   try {
     await api.delete(
       `/jobs/${props.jobId}/video/devices/${configDeviceId.value}/streaming/${encodeURIComponent(profile.slot)}`
@@ -2085,7 +2128,18 @@ async function bulkCreate(kind, items) {
 // Saving through updateDevice publishes a graph.device.upsert so the summary
 // updates live; fillVideoFromSwitcher wires the rows to the switcher device too.
 const switcherOpen = ref(false);
-async function saveSwitcher({ product, inputs, outputs }) {
+// One save at a time: the dialog's Save shows `saving` and a second press is ignored.
+const saving = ref(false);
+async function saveSwitcher(...args) {
+  if (saving.value) return;
+  saving.value = true;
+  try {
+    await saveSwitcherNow(...args);
+  } finally {
+    saving.value = false;
+  }
+}
+async function saveSwitcherNow({ product, inputs, outputs }) {
   const setting = !!product || inputs != null || outputs != null;
   try {
     await graph.updateDevice(scopeId.value, list.value.id, {
