@@ -54,6 +54,42 @@ test('a crew member opens the read-only mobile view with a share token and no lo
   await expect(page.getByTestId('inspector-name')).toHaveCount(0);
 });
 
+test('the crew view stays readable on a phone in light mode', async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const jobId = (await post(request, headers, '/jobs', { title: `Share Light ${Date.now()}` })).id;
+  await post(request, headers, `/jobs/${jobId}/graph/devices`, { domain: 'audio', name: 'Light Mic', kind: 'mic' });
+  const { token } = await (await request.post(`${API_BASE}/api/v1/jobs/${jobId}/share`, { headers })).json();
+
+  // a crew phone set to light, with the app's own mode saved as light too
+  await page.evaluate(() => localStorage.setItem('sw_theme_mode', 'light'));
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/jobs/${jobId}/view?token=${token}`);
+  const name = page.getByTestId('share-device-list').getByText('Light Mic');
+  await expect(name).toBeVisible();
+  // regression: the page is dark but its list followed light mode, drawing white under white text
+  await expect(page.locator('body')).toHaveClass(/body--dark/);
+  const contrast = await name.evaluate((el) => {
+    const lum = (c: string) => {
+      const [r, g, b] = (c.match(/\d+(\.\d+)?/g) || []).map(Number);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    let bgEl: HTMLElement | null = el as HTMLElement;
+    let bg = 'rgba(0, 0, 0, 0)';
+    while (bgEl && /rgba\(0, 0, 0, 0\)|transparent/.test(bg)) {
+      bg = getComputedStyle(bgEl).backgroundColor;
+      bgEl = bgEl.parentElement;
+    }
+    return Math.abs(lum(getComputedStyle(el).color) - lum(bg));
+  });
+  expect(contrast).toBeGreaterThan(100);
+  // a switch of the phone's own setting while the page is open does not undo it
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('body')).toHaveClass(/body--dark/);
+});
+
 test('the mobile view rejects a missing or forged token', async ({ page, request }) => {
   await login(page);
   const headers = await authedHeaders(page);

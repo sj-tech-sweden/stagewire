@@ -81,3 +81,11 @@ test('getSystemPrefersDark follows matchMedia', () => {
     globalThis.window = original;
   }
 });
+
+test('a forced dark page runs dark whatever the mode or the OS says', () => {
+  for (const mode of ['light', 'dark', 'auto']) {
+    for (const os of [true, false]) expect(resolveDark(mode, os, true)).toBe(true);
+  }
+  // not forced: unchanged
+  expect(resolveDark('light', true, false)).toBe(false);
+});

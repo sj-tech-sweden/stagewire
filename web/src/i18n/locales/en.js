@@ -1,4 +1,9 @@
 export default {
+  // the realtime socket is down (components/LiveStatusChip.vue)
+  live: {
+    offline: "Offline: reconnecting",
+    offlineHint: "Changes from others are not arriving right now. Stagewire reconnects by itself and reloads everything that changed meanwhile.",
+  },
   app: {
     calcInvalid: "Not a number or calculation",
     calcHint: "Accepts a calculation, e.g. 1200-350 or (420+60)/2 or 2m+35",
@@ -1350,6 +1355,8 @@ export default {
     logout: "Log out",
   },
   jobs: {
+    createFailed: "Could not create the job",
+    venueLinkFailed: "The job was created, but its venue could not be linked: {error}. Link it from the job's details.",
     search: "Search jobs by title, venue or Stockwire id",
     showing: "Showing {n} of {total}",
     loadMore: "Show more",

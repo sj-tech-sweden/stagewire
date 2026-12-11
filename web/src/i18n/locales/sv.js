@@ -1,4 +1,9 @@
 export default {
+  // the realtime socket is down (components/LiveStatusChip.vue)
+  live: {
+    offline: "Offline: ansluter igen",
+    offlineHint: "Ändringar från andra kommer inte fram just nu. Stagewire ansluter igen av sig själv och laddar om allt som ändrats under tiden.",
+  },
   app: {
     calcInvalid: "Inte ett tal eller en beräkning",
     calcHint: "Du kan skriva en uträkning, t.ex. 1200-350 eller (420+60)/2 eller 2m+35",
@@ -1350,6 +1355,8 @@ export default {
     logout: "Logga ut",
   },
   jobs: {
+    createFailed: "Kunde inte skapa jobbet",
+    venueLinkFailed: "Jobbet skapades, men lokalen kunde inte kopplas: {error}. Koppla den från jobbets detaljer.",
     search: "Sök jobb på titel, lokal eller Stockwire-id",
     showing: "Visar {n} av {total}",
     loadMore: "Visa fler",
