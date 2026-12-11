@@ -999,25 +999,27 @@ async function refresh() {
   }
 }
 
+// Only the newest load is applied (loads overlap once socket events reload too; see PowerPanel).
+let outletsSeq = 0;
 async function loadOutlets() {
+  const seq = ++outletsSeq;
   try {
     // A venue's outlets live on the venue; a job resolves them through its assigned venue.
+    let nextOutlets;
+    let nextNames = null;
     if (props.venueId) {
-      outlets.value = (await api.get(`/venues/${props.venueId}/power-outlets`)).data;
-      groupNames.value = Object.fromEntries(
-        (await api.get(`/venues/${props.venueId}/power-groups`)).data.map((g) => [g.id, g.name]),
-      );
+      nextOutlets = (await api.get(`/venues/${props.venueId}/power-outlets`)).data;
+      nextNames = (await api.get(`/venues/${props.venueId}/power-groups`)).data;
     } else {
-      outlets.value = (await api.get(`/jobs/${props.jobId}/power-outlets`)).data;
+      nextOutlets = (await api.get(`/jobs/${props.jobId}/power-outlets`)).data;
       const job = (await api.get(`/jobs/${props.jobId}`)).data;
-      if (job.venue_id) {
-        groupNames.value = Object.fromEntries(
-          (await api.get(`/venues/${job.venue_id}/power-groups`)).data.map((g) => [g.id, g.name]),
-        );
-      }
+      if (job.venue_id) nextNames = (await api.get(`/venues/${job.venue_id}/power-groups`)).data;
     }
+    if (seq !== outletsSeq) return;
+    outlets.value = nextOutlets;
+    if (nextNames) groupNames.value = Object.fromEntries(nextNames.map((g) => [g.id, g.name]));
   } catch (err) {
-    failed(err);
+    if (seq === outletsSeq) failed(err);
   }
 }
 

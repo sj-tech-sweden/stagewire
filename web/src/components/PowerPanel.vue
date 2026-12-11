@@ -540,7 +540,13 @@ const caption = computed(() =>
 
 const failed = (err) => $q.notify({ type: 'negative', message: apiErrorText(err) });
 
+// Loads overlap: a change made here reloads after its request, and the same change also arrives
+// over the socket (power_group.* / outlet.*), which reloads too. Only the newest load is applied:
+// an older response landing last put a stale list on screen, and the next "Add panel" then named
+// itself from it ("Panel 1" twice, seen in the e2e suite under load).
+let loadSeq = 0;
 async function load() {
+  const seq = ++loadSeq;
   try {
     // Resolve the venue: directly when venueId is given, otherwise from the job.
     if (props.venueId) {
@@ -559,11 +565,12 @@ async function load() {
           : `/venues/${resolvedVenueId.value}/power-load`,
       ),
     ]);
+    if (seq !== loadSeq) return; // a newer load has started; its answer is the current one
     groups.value = groupsRes.data;
     outlets.value = outletsRes.data;
     powerLoad.value = loadRes.data;
   } catch (err) {
-    failed(err);
+    if (seq === loadSeq) failed(err);
   }
 }
 
