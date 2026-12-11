@@ -228,6 +228,7 @@
       :node="editing"
       :effective="editing ? graph.effective[editing.id] : null"
       :job-id="props.jobId"
+      :saving="saving"
       @save="save"
     />
   </div>
@@ -339,7 +340,18 @@ async function quickSave(device, changes) {
   }
 }
 
-async function save(form) {
+// One save at a time: the dialog's Save shows `saving` and a second press is ignored.
+const saving = ref(false);
+async function save(...args) {
+  if (saving.value) return;
+  saving.value = true;
+  try {
+    await saveNow(...args);
+  } finally {
+    saving.value = false;
+  }
+}
+async function saveNow(form) {
   try {
     if (editing.value) {
       await graph.updateDevice(scopeId.value, editing.value.id, devicePatch(editing.value, form));

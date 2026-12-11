@@ -68,3 +68,32 @@ test('SAML ACS fragment tokens establish a session and are cleared from the URL'
   const stored = await page.evaluate(() => localStorage.getItem('sw_access_token'));
   expect(stored).toBe(token);
 });
+
+// Deleting a user asks in an in-app dialog (it was the browser's own confirm()); Cancel keeps the user.
+test('deleting a user asks for confirmation first', async ({ page, request }) => {
+  await login(page);
+  const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  const headers = { Authorization: `Bearer ${token}` };
+  const email = `delete-me-${Date.now()}@stagewire.test`;
+  const created = await request.post(`${API_BASE}/api/v1/auth/users`, {
+    headers,
+    data: { email, password: 'Test1234!' },
+  });
+  expect(created.status()).toBe(201);
+  const exists = async () =>
+    ((await (await request.get(`${API_BASE}/api/v1/auth/users`, { headers })).json()) as any[]).some(
+      (u) => u.email === email,
+    );
+
+  await page.goto('/settings');
+  const row = page.locator('tr', { hasText: email });
+  // cancelling keeps the user
+  await row.getByTestId('user-delete').click();
+  await page.getByRole('dialog').getByRole('button', { name: /cancel|avbryt/i }).click();
+  expect(await exists()).toBe(true);
+  // confirming deletes it
+  await row.getByTestId('user-delete').click();
+  await page.getByTestId('user-delete-confirm').click();
+  await expect(row).toHaveCount(0);
+  expect(await exists()).toBe(false);
+});

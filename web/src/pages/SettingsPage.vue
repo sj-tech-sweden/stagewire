@@ -104,6 +104,7 @@
                   round
                   icon="delete"
                   color="negative"
+                  data-testid="user-delete"
                   @click="deleteUser(u)"
                 />
               </q-card-actions>
@@ -140,6 +141,7 @@
                   dense
                   icon="delete"
                   color="negative"
+                  data-testid="user-delete"
                   @click="deleteUser(props.row)"
                 />
               </q-td>
@@ -554,11 +556,11 @@
                   :label="t('app.actions.cancel')"
                   color="primary"
                 />
-                <q-btn
+                <AsyncBtn
                   flat
                   :label="t('app.actions.save')"
                   color="primary"
-                  @click="saveProvider"
+                  :action="saveProvider"
                 />
               </q-card-actions>
             </q-card>
@@ -927,16 +929,20 @@
 </template>
 
 <script setup>
+import AsyncBtn from '@/components/AsyncBtn.vue'
 import AdaptiveTable from '@/components/AdaptiveTable.vue'
 import { computed, onMounted, ref, watch } from 'vue'
+import { useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
 import { api } from '@/boot/api'
+import { apiErrorText } from '@/utils/errors'
 import { useAuthStore } from '@/stores/auth'
 import { useStockwireStore } from '@/stores/stockwire'
 import { useNetboxStore } from '@/stores/netbox'
 import { SUPPORTED_LOCALES } from '../i18n'
 
 const { t } = useI18n({ useScope: "global" })
+const $q = useQuasar()
 const authStore = useAuthStore()
 const isAdmin = computed(() => authStore.user?.role === 'admin')
 
@@ -1304,10 +1310,24 @@ async function saveUser() {
   }
 }
 
-async function deleteUser(row) {
-  if (!confirm(t('settings.users.deleteConfirm', { email: row.email }))) return
-  await api.delete(`/auth/users/${row.id}`)
-  await loadUsers()
+// A Quasar dialog like the rest of the app (it was the browser's own confirm(), which looks foreign
+// and is blocked in some embedded browsers), and a failure says why instead of nothing happening.
+function deleteUser(row) {
+  $q.dialog({
+    title: t('common.delete'),
+    message: t('settings.users.deleteConfirm', { email: row.email }),
+    cancel: true,
+    persistent: true,
+    ok: { label: t('common.delete'), color: 'negative', 'data-testid': 'user-delete-confirm' },
+  }).onOk(async () => {
+    try {
+      await api.delete(`/auth/users/${row.id}`)
+      $q.notify({ type: 'positive', message: t('settings.users.deleted') })
+    } catch (err) {
+      $q.notify({ type: 'negative', message: apiErrorText(err, t('common.deleteFailed')) })
+    }
+    await loadUsers()
+  })
 }
 
 /* ---------------- SSO ---------------- */

@@ -93,10 +93,14 @@ test('an object and a piece of gear can both be turned and brought to the front 
   const box = async () => (await nodes(request, headers, jobId)).find((n) => n.name === 'Box A');
   await page.getByTestId('gear-rotate-right').click();
   await expect.poll(async () => (await box())?.canvas_rotation).toBe(90);
-  // one tap at a time, each waited for: two taps faster than a save round trip lose one (see the
-  // "rapid edits of one field" item in ROADMAP.md); seen as a flake under a loaded CI run
+  // two quick taps while the first save is still on its way (a slow phone link): both must count.
+  // Regression: each tap turned from the last *saved* angle and the second save conflicted with our
+  // own first one, so a tap was lost (0, not 270). The saves are slowed so the taps always overlap.
+  await page.route('**/api/v1/jobs/*/graph/**', async (route) => {
+    if (route.request().method() !== 'GET') await new Promise((done) => setTimeout(done, 600));
+    await route.continue().catch(() => {});
+  });
   await page.getByTestId('gear-rotate-left').click();
-  await expect.poll(async () => (await box())?.canvas_rotation).toBe(0);
   await page.getByTestId('gear-rotate-left').click();
   await expect.poll(async () => (await box())?.canvas_rotation).toBe(270);
   await page.getByTestId('gear-bring-to-front').click();

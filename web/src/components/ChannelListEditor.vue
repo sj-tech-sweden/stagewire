@@ -853,6 +853,7 @@
       :list="list"
       :channel-count="channels.length"
       :job-id="venueId ? '' : jobId"
+      :saving="saving"
       @save="saveMixer"
     />
     <ChainFlowDialog
@@ -923,11 +924,11 @@
             flat
             :label="t('workspace.cancel')"
           />
-          <q-btn
+          <AsyncBtn
             color="primary"
             unelevated
             :label="t('workspace.save')"
-            @click="saveBusTapPoints"
+            :action="saveBusTapPoints"
           />
         </q-card-actions>
       </q-card>
@@ -956,6 +957,7 @@
 </template>
 
 <script setup>
+import AsyncBtn from '@/components/AsyncBtn.vue';
 import { apiErrorText } from "@/utils/errors";
 import { isRevisionConflict } from "@/utils/graph";
 import {
@@ -1344,7 +1346,18 @@ const mixerOpen = ref(false);
 // We also keep a real, placeable mixer device in sync with that selection: setting a mixer mints one
 // (linked back to the list via `sound_list_id`) so it shows up in the gear list and can be dragged
 // onto the stage plot; clearing the mixer removes it again unless something is already patched to it.
-async function saveMixer({ product, inputs, buses }) {
+// One save at a time: the dialog's Save shows `saving` and a second press is ignored.
+const saving = ref(false);
+async function saveMixer(...args) {
+  if (saving.value) return;
+  saving.value = true;
+  try {
+    await saveMixerNow(...args);
+  } finally {
+    saving.value = false;
+  }
+}
+async function saveMixerNow({ product, inputs, buses }) {
   const wantInputs = Number(inputs) || 0;
   const wantBuses = Number(buses) || 0;
   try {

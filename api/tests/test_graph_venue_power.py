@@ -281,9 +281,13 @@ async def test_power_groups_form_a_nested_tree_with_an_incoming_supply(auth_head
 
 
 @pytest.mark.asyncio
-async def test_outlet_changes_are_published_to_the_venue_and_its_jobs(auth_headers, monkeypatch):
-    """Placing, moving and removing an outlet reaches the base-rig editor (venue room) and every job
-    workspace in the venue (job rooms), so a second client follows live (AGENTS.md section 11)."""
+async def test_outlet_and_power_group_changes_are_published_to_the_venue_and_its_jobs(
+    auth_headers, monkeypatch
+):
+    """Placing, moving and removing an outlet, and making, renaming and deleting a power group,
+    reach the base-rig editor (venue room) and every job workspace in the venue (job rooms), so a
+    second client follows live (AGENTS.md section 11). Deleting a group also sends what it touched:
+    the outlet it fed (now without a group) and the board under it (now top-level)."""
     seen: list[tuple[str, str, str, dict]] = []
 
     def _plain(payload):
@@ -308,7 +312,47 @@ async def test_outlet_changes_are_published_to_the_venue_and_its_jobs(auth_heade
         )
         assert moved.status_code == 200, moved.text
         assert (await client.delete(f"{url}/{outlet['id']}", headers=h)).status_code == 204
+        outlet_events = list(seen)
 
+        groups = f"{BASE}/venues/{venue_id}/power-groups"
+        board = (await client.post(groups, json={"name": "DB1", "kind": "panel"}, headers=h)).json()
+        circuit = (
+            await client.post(
+                groups, json={"name": "C1", "kind": "group", "parent_id": board["id"]}, headers=h
+            )
+        ).json()
+        sub = (
+            await client.post(
+                groups, json={"name": "Sub", "kind": "panel", "parent_id": board["id"]}, headers=h
+            )
+        ).json()
+        fed = (
+            await client.post(
+                url,
+                json={"name": "SR 1", "connector": "schuko", "group_id": circuit["id"]},
+                headers=h,
+            )
+        ).json()
+        renamed = await client.patch(f"{groups}/{board['id']}", json={"name": "DB-A"}, headers=h)
+        assert renamed.status_code == 200, renamed.text
+        # deleting the circuit detaches the outlet; deleting the board detaches the sub-board
+        assert (await client.delete(f"{groups}/{circuit['id']}", headers=h)).status_code == 204
+        assert (await client.delete(f"{groups}/{board['id']}", headers=h)).status_code == 204
+        group_events = seen[len(outlet_events) :]
+
+    for scope in ("venue", "job"):
+        mine = [(e, p) for s, _, e, p in group_events if s == scope]
+        upserts = [p for e, p in mine if e == "power_group.upsert"]
+        assert [p["name"] for p in upserts] == ["DB1", "C1", "Sub", "DB-A", "Sub"]
+        assert upserts[-1]["id"] == sub["id"] and upserts[-1]["parent_id"] is None
+        detached = [p for e, p in mine if e == "outlet.upsert" and p["id"] == fed["id"]]
+        assert detached[-1]["group_id"] is None
+        assert [p for e, p in mine if e == "power_group.delete"] == [
+            {"id": circuit["id"]},
+            {"id": board["id"]},
+        ]
+
+    seen = outlet_events
     for scope in ("venue", "job"):
         events = [e for s, _, e, _ in seen if s == scope and e.startswith("outlet.")]
         assert events == ["outlet.upsert", "outlet.upsert", "outlet.delete"]

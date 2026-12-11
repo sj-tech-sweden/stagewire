@@ -3,6 +3,11 @@ export default {
   live: {
     offline: "Offline: reconnecting",
     offlineHint: "Changes from others are not arriving right now. Stagewire reconnects by itself and reloads everything that changed meanwhile.",
+    goneTitle: "Deleted",
+    jobDeleted: "This job has been deleted, so it can no longer be edited.",
+    venueDeleted: "This venue has been deleted, so it can no longer be edited.",
+    toJobs: "Go to jobs",
+    toVenues: "Go to venues",
   },
   app: {
     calcInvalid: "Not a number or calculation",
@@ -1268,6 +1273,7 @@ export default {
     all: "All",
     required: "Required",
     errorOccurred: "An error occurred",
+    unexpectedError: "Something went wrong. Try again, or reload the page if it keeps happening.",
     deleteFailed: "Delete failed",
     back: "Back",
     cancel: "Cancel",
@@ -2473,6 +2479,8 @@ export default {
     subWeak: "barely excites {hz} Hz",
   },
   venues: {
+    notFound: "This venue does not exist any more. It may have been deleted.",
+    backToList: "Back to venues",
     ceilingHeight: "Ceiling height (cm)",
     ceilingHeightHint: "Used for room modes and speaker level",
     title: "Venues",
@@ -3106,6 +3114,7 @@ export default {
       "Inserts a Dante switch and links both ends through it — the one-click way to put two devices on a shared network.",
     connectDirect: "Connect directly",
     connectDirectHint: "Draws a point-to-point data link between the two devices.",
+    noFreePort: "These two devices have no free network port to link. Free one up or add a port first.",
     switchName: "Switch name",
     empty: "No Dante / network devices yet. Add a device with a Dante, dSnake, AES50, AVB, MADI or Ethernet connector.",
     existing: "Network links",

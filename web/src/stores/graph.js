@@ -20,6 +20,25 @@ function baseFor(store, id) {
   return store.scopeKind === 'venue' ? store.graphBase : base(id);
 }
 
+// Writes to one device or edge go out one at a time, in order. Without this, two quick edits of the
+// same field (two taps on rotate, say) were both sent against the same `expected_revision`: the
+// second got a 409, and since the server now held *our own* first value, the merge saw both sides
+// change the field and treated it as a clash with another editor (the edit was dropped or the
+// conflict dialog opened). Queued, the second write starts after the first has landed and takes
+// that row (its new revision) as its base, so only a real co-editor's change can conflict.
+// Keyed by entity id (UUIDs, unique across jobs and venues). A failed write does not block the next.
+const writeQueues = new Map();
+function queueWrite(key, run) {
+  const before = writeQueues.get(key);
+  const mine = (before ? before.catch(() => {}) : Promise.resolve()).then(() => run(Boolean(before)));
+  writeQueues.set(key, mine);
+  const done = () => {
+    if (writeQueues.get(key) === mine) writeQueues.delete(key);
+  };
+  mine.then(done, done);
+  return mine;
+}
+
 export const useGraphStore = defineStore('graph', {
   state: () => ({
     jobId: null,
@@ -142,27 +161,21 @@ export const useGraphStore = defineStore('graph', {
     },
     // Retries once with a field-level merge when the server row moved on; any
     // field both sides changed is surfaced in `conflict` for the user to settle.
+    // A write that waited behind another one (see queueWrite) bases itself on the row as it is now,
+    // not on a `baseRow` captured before the earlier write landed.
     async updateDevice(jobId, id, changes, baseRow) {
-      const start = baseRow || this.devices.find((d) => d.id === id);
-      return this.versionedPatch(
-        `${baseFor(this, jobId)}/devices/${id}`,
-        'device',
-        { jobId, id },
-        changes,
-        start,
-        'graph.device.upsert',
-      );
+      const url = `${baseFor(this, jobId)}/devices/${id}`;
+      return queueWrite(id, (waited) => {
+        const start = (!waited && baseRow) || this.devices.find((d) => d.id === id);
+        return this.versionedPatch(url, 'device', { jobId, id }, changes, start, 'graph.device.upsert');
+      });
     },
     async updateEdge(jobId, id, changes, baseRow) {
-      const start = baseRow || this.edges.find((e) => e.id === id);
-      return this.versionedPatch(
-        `${baseFor(this, jobId)}/edges/${id}`,
-        'edge',
-        { jobId, id },
-        changes,
-        start,
-        'graph.edge.upsert',
-      );
+      const url = `${baseFor(this, jobId)}/edges/${id}`;
+      return queueWrite(id, (waited) => {
+        const start = (!waited && baseRow) || this.edges.find((e) => e.id === id);
+        return this.versionedPatch(url, 'edge', { jobId, id }, changes, start, 'graph.edge.upsert');
+      });
     },
     async versionedPatch(url, entityType, ids, changes, start, eventType, attempt = 0) {
       try {

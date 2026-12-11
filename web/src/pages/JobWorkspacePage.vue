@@ -1420,6 +1420,8 @@ import RiggingEditor from '@/components/RiggingEditor.vue';
 import ShareJobDialog from '@/components/ShareJobDialog.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import WorkspaceTable from '@/components/WorkspaceTable.vue';
+import { powerChanged } from '@/composables/usePowerRealtime';
+import { useGoneNotice } from '@/composables/useGoneNotice';
 
 const LAYERS = [
   { key: 'audio', label: 'workspace.layerAudio' },
@@ -1760,7 +1762,13 @@ const DATA_EVENTS = /^(graph\.|job\.|list\.|channel\.|device\.)/;
 // Live-sync status: a badge while the socket is down, and a full reload when it comes back, since
 // what others changed in the meantime was never delivered (useLiveStatus).
 const live = useLiveStatus(onHistoryRestore);
+const notifyGone = useGoneNotice();
 const socket = useJobSocket(jobId, (event) => {
+  if (event.type === 'job.delete') {
+    // deleted elsewhere: say so and lead back to the job list, instead of letting edits 404
+    notifyGone('live.jobDeleted', '/', 'live.toJobs');
+    return;
+  }
   if (event.type?.startsWith('graph.')) {
     graph.applyRealtimeEvent(event);
     scheduleChecks();
@@ -1775,6 +1783,11 @@ const socket = useJobSocket(jobId, (event) => {
   } else if (event.type === 'outlet.upsert' || event.type === 'outlet.delete') {
     // the venue's outlets changed (placed, moved, removed) in another client or the base-rig editor
     plotFrame.outlets.value = applyOutletEvent(plotFrame.outlets.value, event, true);
+    powerChanged();
+  } else if (event.type === 'power_group.upsert' || event.type === 'power_group.delete') {
+    // the venue's boards and circuits changed: the map's group list and every power view reload
+    plotFrame.loadGroups();
+    powerChanged();
   } else if (event.type === 'micplan.upsert') {
     // A co-editor (or Link) changed a mic plan. The event carries ids only; the store re-reads
     // the plan through the authenticated GET if this client has that list open.

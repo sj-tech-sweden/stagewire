@@ -610,14 +610,14 @@
           :label="t('micplan.close')"
           @click="emit('update:modelValue', false)"
         />
-        <q-btn
+        <AsyncBtn
           color="primary"
           no-caps
           icon="save"
           :label="t('presets.editor.save')"
           :disable="busy || !changedCount"
           data-testid="preset-editor-save"
-          @click="save"
+          :action="save"
         />
       </q-card-actions>
     </q-card>
@@ -625,6 +625,7 @@
 </template>
 
 <script setup>
+import AsyncBtn from '@/components/AsyncBtn.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

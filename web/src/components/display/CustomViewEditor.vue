@@ -169,13 +169,13 @@
           no-caps
           :label="t('common.cancel')"
         />
-        <q-btn
+        <AsyncBtn
           color="primary"
           no-caps
           :disable="!name.trim() || !widgets.length"
           :label="t('common.save')"
           data-testid="view-save"
-          @click="save"
+          :action="save"
         />
       </q-card-actions>
     </q-card>
@@ -183,6 +183,7 @@
 </template>
 
 <script setup>
+import AsyncBtn from '@/components/AsyncBtn.vue';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

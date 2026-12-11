@@ -132,6 +132,7 @@
           @click="emit('update:modelValue', false)"
         />
         <q-btn
+          :loading="saving"
           flat
           color="primary"
           :label="t('app.actions.save')"
@@ -157,6 +158,8 @@ import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 // which stores it on the list and adds empty inputs/outputs up to the mixer's size.
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
+  // the parent is saving: the Save button shows it and ignores another press (no double save)
+  saving: { type: Boolean, default: false },
   // the channel_list node being edited
   list: { type: Object, default: null },
   channelCount: { type: Number, default: 0 },

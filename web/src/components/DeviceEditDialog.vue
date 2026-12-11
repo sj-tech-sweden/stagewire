@@ -4,13 +4,14 @@
     :node="device"
     :effective="device ? graph.effective[device.id] : null"
     :job-id="venueId ? null : jobId"
+    :saving="saving"
     @update:model-value="(v) => emit('update:modelValue', v)"
     @save="save"
   />
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useQuasar } from 'quasar';
 import { useGraphStore } from '@/stores/graph';
 import DeviceDialog from '@/components/DeviceDialog.vue';
@@ -33,7 +34,18 @@ const graph = useGraphStore();
 // Venues reuse the job graph editing, so scope writes to whichever context owns the device.
 const contextId = computed(() => props.venueId || props.jobId);
 
-async function save(form) {
+// One save at a time: the dialog's Save shows `saving` and a second press is ignored.
+const saving = ref(false);
+async function save(...args) {
+  if (saving.value) return;
+  saving.value = true;
+  try {
+    await saveNow(...args);
+  } finally {
+    saving.value = false;
+  }
+}
+async function saveNow(form) {
   if (!props.device) return;
   try {
     await graph.updateDevice(contextId.value, props.device.id, devicePatch(props.device, form));

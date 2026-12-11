@@ -737,6 +737,7 @@
           :label="t('common.cancel')"
         />
         <q-btn
+          :loading="saving"
           color="primary"
           no-caps
           :disable="!form.name.trim()"
@@ -811,6 +812,8 @@ import {
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
+  // the parent is saving: the Save button shows it and ignores another press (no double save)
+  saving: { type: Boolean, default: false },
   node: { type: Object, default: null },
   // the server's computed values for this device (weight/power and where they come from)
   effective: { type: Object, default: null },

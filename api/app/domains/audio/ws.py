@@ -76,6 +76,11 @@ manager = ConnectionManager()
 venue_manager = ConnectionManager()
 
 
+# Event types are documented where they are sent. Lifecycle and venue power, for orientation:
+# ``job.delete`` / ``venue.delete`` ({"id"}) when the open job or venue is deleted (the page leads
+# back to its list); ``power_group.upsert`` (row) / ``power_group.delete`` ({"id"}) next to
+# ``outlet.upsert`` / ``outlet.delete``, sent to the venue room and every job in the venue
+# (venues/router.py ``_publish_power``).
 async def publish_job_event(job_id, event_type: str, payload) -> None:
     """Broadcast a realtime event to all clients viewing the given job.
 

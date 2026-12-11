@@ -396,6 +396,7 @@ test('the base rig map is fitted to its column on load, with the free border (#2
   expect(mapWidth).toBeLessThanOrEqual(width + 1);
 });
 
+// Also covers the venue being deleted elsewhere, and opening a venue that no longer exists.
 test('outlets placed or moved elsewhere appear on the venue map live', async ({ page, request }) => {
   await login(page);
   const headers = await authedHeaders(page);
@@ -424,6 +425,14 @@ test('outlets placed or moved elsewhere appear on the venue map live', async ({ 
   const removed = await request.delete(`${url}/${outlet.id}`, { headers });
   expect(removed.status()).toBe(204);
   await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-outlets', '0');
+
+  // Another client deletes the venue (venue.delete): a dialog says so and leads to the venue list,
+  // and opening the base rig again shows a not-found notice instead of an empty editor.
+  expect((await request.delete(`${API_BASE}/api/v1/venues/${venue.id}`, { headers })).status()).toBe(204);
+  await page.getByTestId('gone-leave').click();
+  await expect(page).toHaveURL(/\/venues$/);
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await expect(page.getByTestId('venue-load-error')).toBeVisible();
 });
 
 test('a selected object can be duplicated on the venue map', async ({ page, request }) => {

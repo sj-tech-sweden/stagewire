@@ -14,6 +14,22 @@ from app.domains.video import schemas, service
 router = APIRouter(tags=["video"], dependencies=[Depends(get_current_user)])
 
 
+async def _publish_device(db: AsyncSession, job_id: UUID, device_id: UUID) -> None:
+    """Send the device's row to everyone in the job after a video config or streaming write.
+
+    These settings live in the device's ``attributes["video"]``, so the regular
+    ``graph.device.upsert`` keeps every open workspace current (AGENTS.md rule 11); the video editor
+    reloads its config and streaming profiles when it sees that part of the device change. The
+    secret itself is never in the payload (it is stored in its own row). Lazy import, like
+    ``shure.service.device_payload``, keeps the graph/video imports acyclic."""
+    from app.domains.audio.ws import publish_job_event
+    from app.domains.graph.router import _device_payload
+
+    device = await _device_or_404(db, job_id, device_id)
+    await db.refresh(device)
+    await publish_job_event(job_id, "graph.device.upsert", _device_payload(device))
+
+
 async def _job_or_404(db: AsyncSession, job_id: UUID) -> None:
     if await audio_service.get_job(db, job_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
@@ -70,7 +86,9 @@ async def update_video_device_config(
     await _job_or_404(db, job_id)
     from app.domains.video import integration
 
-    return await integration.save_config(db, await _device_or_404(db, job_id, device_id), payload)
+    saved = await integration.save_config(db, await _device_or_404(db, job_id, device_id), payload)
+    await _publish_device(db, job_id, device_id)
+    return saved
 
 
 @router.post(
@@ -92,11 +110,13 @@ async def apply_rental_video_specs(
     config = capabilities.from_rental(payload)
     if config is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No video spec available for this product")
-    return await integration.save_config(
+    saved = await integration.save_config(
         db,
         device,
         schemas.DeviceVideoConfigUpdate.model_validate(config.model_dump(exclude={"spec_source"})),
     )
+    await _publish_device(db, job_id, device_id)
+    return saved
 
 
 @router.get(
@@ -126,9 +146,11 @@ async def put_streaming_profile(
     await _job_or_404(db, job_id)
     from app.domains.video import integration
 
-    return await integration.save_streaming_profile(
+    saved = await integration.save_streaming_profile(
         db, await _device_or_404(db, job_id, device_id), slot, payload
     )
+    await _publish_device(db, job_id, device_id)
+    return saved
 
 
 @router.delete(
@@ -142,17 +164,8 @@ async def delete_streaming_profile(
     from app.domains.video import integration
 
     device = await _device_or_404(db, job_id, device_id)
-    config = integration.config_of(device)
-    config.streaming = [p for p in config.streaming if p.slot != slot]
-    await integration.save_config(
-        db,
-        device,
-        schemas.DeviceVideoConfigUpdate.model_validate(config.model_dump(exclude={"spec_source"})),
-    )
-    row = await integration._secret_row(db, device, slot)
-    if row is not None:
-        await db.delete(row)
-        await db.commit()
+    await integration.delete_streaming_profile(db, device, slot)
+    await _publish_device(db, job_id, device_id)
 
 
 @router.get("/jobs/{job_id}/video/validate", response_model=schemas.FormatValidation)

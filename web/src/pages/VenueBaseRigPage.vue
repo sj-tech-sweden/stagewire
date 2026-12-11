@@ -3,6 +3,23 @@
     padding
     class="column"
   >
+    <!-- a venue that cannot be opened (deleted, a bad link, offline) says so instead of a blank page -->
+    <q-banner
+      v-if="loadError && !venue"
+      rounded
+      class="bg-negative text-white q-mb-md"
+      data-testid="venue-load-error"
+    >
+      {{ loadError }}
+      <template #action>
+        <q-btn
+          flat
+          no-caps
+          :label="t('venues.backToList')"
+          to="/venues"
+        />
+      </template>
+    </q-banner>
     <ConflictDialog
       :conflict="graph.conflict"
       @resolve="resolveConflict"
@@ -839,6 +856,8 @@ import VideoEditor from '@/components/VideoEditor.vue';
 import DeviceEditor from '@/components/DeviceEditor.vue';
 import WorkspaceTable from '@/components/WorkspaceTable.vue';
 import CableRoutingPanel from '@/components/CableRoutingPanel.vue';
+import { powerChanged } from '@/composables/usePowerRealtime';
+import { useGoneNotice } from '@/composables/useGoneNotice';
 const $q = useQuasar();
 const route = useRoute();
 const router = useRouter();
@@ -988,7 +1007,13 @@ async function confirmVenueWwb() {
 // connect() is invoked further down once the venue graph has loaded.
 // Live-sync status: a badge while the socket is down, and a reload when it is back (useLiveStatus).
 const live = useLiveStatus(() => load());
+const notifyGone = useGoneNotice();
 const venueSocket = useVenueSocket(venueId.value, (event) => {
+  if (event.type === 'venue.delete') {
+    // deleted elsewhere: say so and lead back to the venue list, instead of letting edits 404
+    notifyGone('live.venueDeleted', '/venues', 'live.toVenues');
+    return;
+  }
   if (event.type === 'history.restore') load(); // an undo / restore changed many rows: reload
   else if (event.type === 'acoustics.ready') {
     // a numerical room-mode solve for this room finished (api audio/mode_cache.py)
@@ -1002,6 +1027,11 @@ const venueSocket = useVenueSocket(venueId.value, (event) => {
     // another client placed, moved or removed an outlet (also our own move, echoed back)
     outlets.value = applyOutletEvent(outlets.value, event, true);
     powerOutlets.value = applyOutletEvent(powerOutlets.value, event);
+    powerChanged();
+  } else if (event.type === 'power_group.upsert' || event.type === 'power_group.delete') {
+    // another client changed the venue's boards and circuits
+    reloadOutlets();
+    powerChanged();
   } else graph.applyRealtimeEvent(event);
   // other people's writes change what can be undone: keep the undo / redo state current (console
   // tab writes arrive as list.* / channel.* since the base rig got the console, #267)
@@ -1321,12 +1351,27 @@ const objectLabel = (object) =>
   object.labelKey ? t(object.labelKey, object.label || object.type) : object.label;
 
 let fittedOnce = false;
+// Why the venue could not be opened, for the banner; empty once it has loaded.
+const loadError = ref('');
+
 async function load() {
-  const [venueRes, outletRes, powerRes] = await Promise.all([
-    api.get(`/venues/${venueId.value}`),
-    api.get(`/venues/${venueId.value}/power-outlets`),
-    api.get(`/venues/${venueId.value}/power-groups`),
-  ]);
+  let venueRes, outletRes, powerRes;
+  try {
+    [venueRes, outletRes, powerRes] = await Promise.all([
+      api.get(`/venues/${venueId.value}`),
+      api.get(`/venues/${venueId.value}/power-outlets`),
+      api.get(`/venues/${venueId.value}/power-groups`),
+    ]);
+  } catch (err) {
+    // The first load failing used to leave a blank page. Then the banner explains it; a later reload
+    // (a reconnect, an undo) keeps what is on screen and says so in a toast.
+    const message =
+      err?.response?.status === 404 ? t('venues.notFound') : apiErrorText(err, t('common.unexpectedError'));
+    if (venue.value) $q.notify({ type: 'negative', message });
+    else loadError.value = message;
+    return;
+  }
+  loadError.value = '';
   venue.value = venueRes.data;
   outlets.value = (outletRes.data || []).filter((o) => o.x_cm != null && o.y_cm != null);
   powerOutlets.value = outletRes.data || [];
@@ -1388,9 +1433,21 @@ async function reloadOutlets() {
 // Add a real piece of equipment from the shared catalog rather than a generic box. The catalog
 // carries the domain, an icon/colour and true dimensions, so the rig shows correctly-sized,
 // colour-coded gear just like the job workspace plot.
+// Adding to the venue map: the graph store does not report errors, so say when an add failed (it
+// used to do nothing visible).
+async function venueCreate(devices) {
+  try {
+    await graph.createDevices(venueId.value, devices);
+    return true;
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err, t('common.unexpectedError')) });
+    return false;
+  }
+}
+
 async function venueAddCatalog(item) {
   const centre = frame.value ? stageCentre(frame.value) : { x: 0, y: 0 };
-  await graph.createDevices(venueId.value, [
+  const added = await venueCreate([
     {
       domain: item.group || 'other',
       kind: item.type,
@@ -1404,7 +1461,7 @@ async function venueAddCatalog(item) {
       },
     },
   ]);
-  connectMode.value = false;
+  if (added) connectMode.value = false;
 }
 
 // A venue base rig stores its items as plain devices (no plot_element node), so a preset instance
@@ -1448,7 +1505,7 @@ async function addVenueOutlet() {
 async function venueAddPreset(p) {
   if (p.id === OUTLET_PRESET_ID) return addVenueOutlet();
   const centre = frame.value ? stageCentre(frame.value, Math.max(p.w, p.h)) : { x: 0, y: 0 };
-  await graph.createDevices(venueId.value, [
+  const added = await venueCreate([
     {
       domain: 'other',
       kind: p.id,
@@ -1468,7 +1525,7 @@ async function venueAddPreset(p) {
       },
     },
   ]);
-  connectMode.value = false;
+  if (added) connectMode.value = false;
 }
 
 function zoomIn() {

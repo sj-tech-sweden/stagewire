@@ -26,16 +26,6 @@
 - [x] Stockwire fixture products: name, maker, channel modes and weight become a fixture type (spec §3.9).
 - [x] DMX chains per universe: a signal-flow editor on the Lights tab builds each universe's tree of steps (source → fixtures/devices, with branching) on top of the existing API.
 
-## Rapid edits of one field lose all but the first (found 2026-12-11)
-
-Two quick taps on rotate-left (or any two saves of the same field faster than a round trip) send
-both PATCHes with the same `expected_revision`. The second gets a 409; `threeWayMerge` then sees the
-server's value (from our own first save) differ from the base and from our new value, and treats it
-as a clash with another editor: the second tap is dropped or the conflict dialog opens. Fix in
-`stores/graph.js`: queue writes per entity, and base a queued write on the row the previous write
-returned. `RotationControl` should also turn from its last tap, not the saved angle. The gear-kinds
-e2e test waits for each save for now; slow the saves with a route to reproduce.
-
 # Test suite: merge candidates (2026-12-11)
 
 Found by comparing the code of every e2e test (4-token shingles; flagged when one test's code is
@@ -64,17 +54,19 @@ To do after the show-day fixes (live-sync resync and offline badge, crew view in
 
 ## Stability
 
-- [ ] Actions that fail silently show an error instead (the graph store does not report errors itself):
+- [x] Actions that fail silently show an error instead (the graph store does not report errors itself):
   - network patch: connect, join a Dante network, remove a link (`NetworkPatchPanel.vue` `addToNetwork`, `connectDirect`, `removeLink`);
   - adding catalog items and presets on the venue base rig (`VenueBaseRigPage.vue` `venueAddCatalog`, `venueAddPreset`);
   - loading the base-rig page: a missing or deleted venue gives a blank page with no message (`VenueBaseRigPage.vue` `load`);
   - deleting a user in Settings (`SettingsPage.vue` `deleteUser`), which also uses the browser's own `confirm()` instead of a Quasar dialog.
-- [ ] A global error handler (`app.config.errorHandler` and `unhandledrejection`) that shows a message for anything that slips through.
-- [ ] Dialog save/create buttons get a busy state and ignore a second press, as the new-job dialog now does (59 create/save/add buttons have no `:loading`/`:disable`; many "add another" buttons are fine as they are).
-- [ ] Realtime gaps (AGENTS.md rule 11):
+- [x] A global error handler (`app.config.errorHandler` and `unhandledrejection`) that shows a message for anything that slips through.
+- [x] Dialog save/create buttons get a busy state and ignore a second press, as the new-job dialog now does (59 create/save/add buttons have no `:loading`/`:disable`; many "add another" buttons are fine as they are).
+- [x] Realtime gaps (AGENTS.md rule 11):
   - venue power groups publish nothing on create, update or delete (Power panel, rigging editor and jobs all read them);
   - saving a video streaming profile publishes nothing;
   - deleting a job or a venue publishes nothing, so someone with it open keeps editing until their writes fail with 404.
+- [x] Rapid edits of one field lose all but the first: two quick taps on rotate-left sent both PATCHes with the same `expected_revision`, and the second was taken for another editor's change. The graph store now queues writes per entity (`queueWrite` in `stores/graph.js`).
+- [x] Deleting a video streaming profile left the profile in place (only its key was removed); fixed with the realtime work.
 
 ## Phone usability
 

@@ -17,13 +17,13 @@ async function authedHeaders(page: Page) {
 async function call(
   request: APIRequestContext,
   headers: Record<string, string>,
-  method: 'post' | 'put' | 'patch',
+  method: 'post' | 'put' | 'patch' | 'delete',
   path: string,
   data?: object,
 ) {
   const res = await request[method](`${API_BASE}/api/v1${path}`, { headers, data });
   expect(res.status(), `${path}: ${await res.text()}`).toBeLessThan(300);
-  return res.json();
+  return res.status() === 204 ? null : res.json();
 }
 
 async function seed(request: APIRequestContext, headers: Record<string, string>) {
@@ -91,7 +91,8 @@ test('faders, DCAs and the soft patch changed elsewhere appear without a refresh
   await expect(page.getByTestId('console-patch-overview')).toContainText('AR2412');
 });
 
-test('the job header and the undo state follow another browser', async ({ page, request }) => {
+// Also covers the job being deleted elsewhere (job.delete): a dialog says so and leads to the job list.
+test('the job header, the undo state and a delete follow another browser', async ({ page, request }) => {
   await login(page);
   const headers = await authedHeaders(page);
   const job = await call(request, headers, 'post', '/jobs', { title: `Before ${Date.now()}` });
@@ -105,6 +106,10 @@ test('the job header and the undo state follow another browser', async ({ page, 
   // the job's title is in the workspace header (a plain span, not a heading)
   await expect(page.locator('span', { hasText: title }).first()).toBeVisible();
   await expect(page.getByTestId('history-undo')).toBeEnabled();
+
+  await call(request, headers, 'delete', `/jobs/${job.id}`);
+  await page.getByTestId('gone-leave').click();
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test('a channel list renamed elsewhere appears without a refresh', async ({ page, request }) => {

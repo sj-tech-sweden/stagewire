@@ -255,8 +255,16 @@ test('on a phone the list becomes cards and the catalog is full screen', async (
   // On a phone the catalog button lives in the header's "more" menu (labelled entries).
   await page.getByTestId('header-more-menu').click();
   await page.getByTestId('more-open-catalog').click();
-  const box = await page.getByTestId('catalog-search').boundingBox();
-  expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+  // the catalog opens with an animation: measure it once it is on screen (measured straight after
+  // the click, the box could still be missing, which failed in CI)
+  const search = page.getByTestId('catalog-search');
+  await expect(search).toBeVisible();
+  await expect
+    .poll(async () => {
+      const box = await search.boundingBox();
+      return !!box && box.x >= 0 && box.x + box.width <= 390;
+    })
+    .toBe(true);
 });
 
 async function seedPair(page: Page, request: APIRequestContext) {
@@ -1594,6 +1602,15 @@ test('venue power panel builds a tree of panels, circuits, generators and tempor
   await expect(page.locator('.q-menu .q-item').first()).toContainText(circuitPanel.name);
   await expect(page.locator('.q-menu .q-item').first()).toContainText(circuit.name);
   await page.keyboard.press('Escape');
+
+  // Another client renames the panel: the open panel follows (power_group.upsert over the job socket).
+  const renamed = `Live ${Date.now()}`;
+  const res = await request.patch(`${API_BASE}/api/v1/venues/${venue.id}/power-groups/${panel.id}`, {
+    headers,
+    data: { name: renamed },
+  });
+  expect(res.status()).toBe(200);
+  await expect(page.locator(`input[data-testid="venue-group-name"][value="${renamed}"]`).first()).toBeVisible();
 });
 
 test('an outlet is moved on the map and its position is edited in the venue power panel', async ({ page, request }) => {

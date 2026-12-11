@@ -63,7 +63,15 @@ def test_format_parsing_and_mismatch() -> None:
     assert not formats.is_converter("ATEM", "switcher")
 
 
-async def test_config_streaming_secret_and_discovery(auth_headers: dict) -> None:
+async def test_config_streaming_secret_and_discovery(auth_headers: dict, monkeypatch) -> None:
+    # Config and streaming writes are published as the device row (graph.device.upsert), so a second
+    # client's video editor follows (AGENTS.md rule 11); the stream key never goes out in it.
+    published: list[tuple[str, str, dict]] = []
+
+    async def spy(job_id, event_type, payload):
+        published.append((str(job_id), event_type, payload))
+
+    monkeypatch.setattr("app.domains.audio.ws.publish_job_event", spy)
     transport = ASGITransport(app=app)
     async with AsyncClient(
         transport=transport, base_url="http://test", headers=auth_headers
@@ -107,6 +115,26 @@ async def test_config_streaming_secret_and_discovery(auth_headers: dict) -> None
         listed = await client.get(f"{BASE}/jobs/{job_id}/video/devices/{device_id}/streaming")
         assert listed.status_code == 200
         assert all("secret" not in item and item["has_secret"] for item in listed.json())
+        # Raw secret is stored encrypted, never in the device JSON.
+        async with db_mod.SessionLocal() as db:
+            rows = (await db.scalars(select(VideoStreamSecret))).all()
+            assert rows and rows[-1].secret_enc != "super-secret-key"
+            assert integration.decrypt_secret(rows[-1].secret_enc) == "super-secret-key"
+        removed = await client.delete(
+            f"{BASE}/jobs/{job_id}/video/devices/{device_id}/streaming/primary"
+        )
+        assert removed.status_code == 204
+        # regression: the delete went through save_config, which has no `streaming` field, so the
+        # profile stayed (only its key was removed)
+        after = await client.get(f"{BASE}/jobs/{job_id}/video/devices/{device_id}/streaming")
+        assert after.json() == []
+        device_events = [p for j, e, p in published if j == job_id and e == "graph.device.upsert"]
+        # the config save, the profile save and the profile delete
+        assert len(device_events) == 3
+        assert all(p["id"] == device_id for p in device_events)
+        assert device_events[1]["attributes"]["video"]["streaming"][0]["slot"] == "primary"
+        assert device_events[2]["attributes"]["video"]["streaming"] == []
+        assert "super-secret-key" not in str(device_events)
 
         discovered = await client.post(
             f"{BASE}/jobs/{job_id}/video/discovery",
@@ -133,11 +161,7 @@ async def test_config_streaming_secret_and_discovery(auth_headers: dict) -> None
 
         await client.delete(f"{BASE}/jobs/{job_id}")
 
-    # Raw secret is stored encrypted, never in the device JSON.
     async with db_mod.SessionLocal() as db:
-        rows = (await db.scalars(select(VideoStreamSecret))).all()
-        assert rows and rows[-1].secret_enc != "super-secret-key"
-        assert integration.decrypt_secret(rows[-1].secret_enc) == "super-secret-key"
         await db.execute(delete(VideoStreamSecret))
         await db.commit()
 

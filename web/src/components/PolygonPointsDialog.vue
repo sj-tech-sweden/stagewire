@@ -73,13 +73,13 @@
           :label="t('app.actions.cancel')"
           @click="emit('update:modelValue', false)"
         />
-        <q-btn
+        <AsyncBtn
           color="primary"
           no-caps
           :label="t('app.actions.save')"
           :disable="rows.length !== 0 && rows.length < 3"
           data-testid="polygon-save"
-          @click="save"
+          :action="save"
         />
       </q-card-actions>
     </q-card>
@@ -87,6 +87,7 @@
 </template>
 
 <script setup>
+import AsyncBtn from '@/components/AsyncBtn.vue';
 // Edits a polygon (the audience area) as a list of [x, y] corners in cm, for when dragging is not
 // accurate enough: you type the measured coordinates. Each row also shows the length of the edge
 // that runs from that corner to the next, so the shape can be checked against a tape measure.

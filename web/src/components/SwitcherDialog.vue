@@ -65,6 +65,7 @@
           @click="emit('update:modelValue', false)"
         />
         <q-btn
+          :loading="saving"
           flat
           color="primary"
           :label="t('app.actions.save')"
@@ -90,6 +91,8 @@ import { useStockwireStore } from '@/stores/stockwire';
 // empty inputs/outputs up to the switcher's size and patches them to it (see lists.fill-from-switcher).
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
+  // the parent is saving: the Save button shows it and ignores another press (no double save)
+  saving: { type: Boolean, default: false },
   // the video_list node being edited
   list: { type: Object, default: null },
 });
