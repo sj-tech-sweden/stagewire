@@ -35,64 +35,35 @@ async function openVideoList(page: Page, request: APIRequestContext) {
   return { jobId: job.id as string, listId: list.id as string };
 }
 
-test('bulk add creates many video inputs at once', async ({ page, request }) => {
+// Bulk add on both tabs of one list (two tests until they were merged: same job, same dialog).
+// Names follow the "Prefix N" convention.
+test('bulk add creates many video inputs and outputs at once', async ({ page, request }) => {
   const { jobId, listId } = await openVideoList(page, request);
+  const rows = async (kind: string) =>
+    (await graphNodes(page, request, jobId)).filter((d) => d.kind === kind && d.attributes.list_id === listId);
 
   // The list starts empty.
-  expect(
-    (await graphNodes(page, request, jobId)).filter((d) => d.kind === 'video_input' && d.attributes.list_id === listId)
-      .length,
-  ).toBe(0);
+  expect(await rows('video_input')).toHaveLength(0);
 
   await page.getByTestId('bulk-inputs').click();
   await expect(page.getByTestId('video-bulk-create')).toBeVisible();
   await page.getByTestId('video-bulk-count').fill('6');
   await page.getByTestId('video-bulk-prefix').fill('Cam');
   await page.getByTestId('video-bulk-create').click();
-
-  await expect
-    .poll(async () => {
-      return (await graphNodes(page, request, jobId)).filter(
-        (d) => d.kind === 'video_input' && d.attributes.list_id === listId,
-      ).length;
-    })
-    .toBe(6);
-
-  // Names follow the "Prefix N" convention and numbers continue from the start.
-  const inputs = (await graphNodes(page, request, jobId)).filter(
-    (d) => d.kind === 'video_input' && d.attributes.list_id === listId,
-  );
+  await expect.poll(async () => (await rows('video_input')).length).toBe(6);
+  const inputs = await rows('video_input');
   expect(inputs.some((d) => d.attributes.source_label === 'Cam 1')).toBe(true);
   expect(inputs.some((d) => d.attributes.source_label === 'Cam 6')).toBe(true);
-});
-
-test('bulk add creates many video outputs at once', async ({ page, request }) => {
-  const { jobId, listId } = await openVideoList(page, request);
 
   // Outputs are on their own tab; switch to it before the rows are in the DOM.
+  await expect(page.getByTestId('video-bulk-create')).toBeHidden();
   await page.getByTestId('video-tab-outputs').click();
   await page.getByTestId('bulk-outputs').click();
   await expect(page.getByTestId('video-bulk-create')).toBeVisible();
   await page.getByTestId('video-bulk-count').fill('4');
   await page.getByTestId('video-bulk-prefix').fill('PGM');
   await page.getByTestId('video-bulk-create').click();
-
-  await expect
-    .poll(async () => {
-      return (await graphNodes(page, request, jobId)).filter(
-        (d) => d.kind === 'video_destination' && d.attributes.list_id === listId,
-      ).length;
-    })
-    .toBe(4);
-});
-
-test('the set-switcher button opens the switcher dialog', async ({ page, request }) => {
-  await openVideoList(page, request);
-  await page.getByTestId('set-switcher').click();
-  await expect(page.getByTestId('switcher-dialog')).toBeVisible();
-  await expect(page.getByTestId('switcher-picker')).toBeVisible();
-  await expect(page.getByTestId('switcher-inputs')).toBeVisible();
-  await expect(page.getByTestId('switcher-outputs')).toBeVisible();
+  await expect.poll(async () => (await rows('video_destination')).length).toBe(4);
 });
 
 test('setting a manual switcher fills the list to its size', async ({ page, request }) => {
@@ -104,7 +75,10 @@ test('setting a manual switcher fills the list to its size', async ({ page, requ
       .length,
   ).toBe(0);
 
+  // the set-switcher button opens the switcher dialog (a test of its own until it was folded in here)
   await page.getByTestId('set-switcher').click();
+  await expect(page.getByTestId('switcher-dialog')).toBeVisible();
+  await expect(page.getByTestId('switcher-picker')).toBeVisible();
   await page.getByTestId('switcher-inputs').fill('3');
   await page.getByTestId('switcher-outputs').fill('2');
   await page.getByTestId('switcher-save').click();

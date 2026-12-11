@@ -218,7 +218,9 @@ test('venue channel list reuses the editor and imports a Wireless Workbench file
   expect(channel?.attributes?.wireless_frequency_mhz).toBe(559.825);
 });
 
-test('audience corners can be typed in as coordinates and persist', async ({ page, request }) => {
+// The audience points editor: a corner typed as a number, and one typed as a calculation (folded in
+// from its own test: same venue, same editor).
+test('audience corners can be typed in as coordinates or calculations and persist', async ({ page, request }) => {
   await login(page);
   const headers = await authedHeaders(page);
   const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
@@ -241,6 +243,10 @@ test('audience corners can be typed in as coordinates and persist', async ({ pag
   await expect(rows).toHaveCount(4);
   await rows.nth(3).locator('input').nth(0).fill('100');
   await rows.nth(3).locator('input').nth(1).fill('400');
+  // the first corner as a calculation, measured from the stage edge: 1200 - 350 + 2 m = 1050
+  await rows.nth(0).locator('input').nth(0).fill('1200-350+2m');
+  await rows.nth(0).locator('input').nth(1).fill('-50');
+  await rows.nth(0).locator('input').nth(1).blur();
   await page.getByTestId('polygon-save').click();
 
   await expect
@@ -248,21 +254,7 @@ test('audience corners can be typed in as coordinates and persist', async ({ pag
       const res = await request.get(`${API_BASE}/api/v1/venues/${venue.id}`, { headers });
       return (await res.json()).audience_polygon;
     })
-    .toEqual([[100, 100], [500, 100], [500, 400], [100, 400]]);
-});
-
-test('the canvas has rulers, a measure tool and distance guides', async ({ page, request }) => {
-  await login(page);
-  const headers = await authedHeaders(page);
-  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
-    headers,
-    data: { name: `E2E Measure ${Date.now()}`, venue_width_cm: 1000, venue_height_cm: 800 },
-  });
-  const venue = await venueRes.json();
-  await page.goto(`/venues/${venue.id}/base-rig`);
-  await expect(page.getByTestId('tool-rulers')).toBeVisible();
-  await expect(page.getByTestId('tool-measure')).toBeVisible();
-  await expect(page.getByTestId('tool-distances')).toBeVisible();
+    .toEqual([[1050, -50], [500, 100], [500, 400], [100, 400]]);
 });
 
 test('measuring helpers: shortest link, neighbour gaps, ticks and stair treads', async ({ page }) => {
@@ -294,37 +286,6 @@ test('measuring helpers: shortest link, neighbour gaps, ticks and stair treads',
   expect(out.tick).toEqual([500, 50]);
   expect(out.fmt).toEqual(['85 cm', '1.25 m']);
   expect(out.treadYs).toEqual([0, 30, 60]);
-});
-
-test('coordinate fields accept calculations', async ({ page, request }) => {
-  await login(page);
-  const headers = await authedHeaders(page);
-  const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
-    headers,
-    data: {
-      name: `E2E Calc ${Date.now()}`,
-      venue_width_cm: 1000,
-      venue_height_cm: 800,
-      audience_polygon: [[100, 100], [500, 100], [500, 400]],
-    },
-  });
-  const venue = await venueRes.json();
-
-  await page.goto(`/venues/${venue.id}/base-rig`);
-  await page.getByTestId('audience-edit-points').click();
-  const first = page.getByTestId('polygon-point-row').first();
-  // measured from the stage edge: 1200 - 350 + 2 m = 1050
-  await first.locator('input').nth(0).fill('1200-350+2m');
-  await first.locator('input').nth(1).fill('-50');
-  await first.locator('input').nth(1).blur();
-  await page.getByTestId('polygon-save').click();
-
-  await expect
-    .poll(async () => {
-      const res = await request.get(`${API_BASE}/api/v1/venues/${venue.id}`, { headers });
-      return (await res.json()).audience_polygon[0];
-    })
-    .toEqual([1050, -50]);
 });
 
 test('calculator and outline-distance helpers', async ({ page }) => {
@@ -375,7 +336,9 @@ test('the base rig tolerates gear arriving before the venue has loaded', async (
   expect(errors.filter((m) => m.includes("reading 'audience'"))).toEqual([]);
 });
 
-test('the base rig canvas has a hand tool and free room around the venue', async ({ page, request }) => {
+// The base rig canvas tools (the rulers/measure/distances check was a test of its own on the same
+// empty venue until it was folded in here).
+test('the base rig canvas has rulers, a measure tool, distance guides and a hand tool', async ({ page, request }) => {
   await login(page);
   const headers = await authedHeaders(page);
   const venueRes = await request.post(`${API_BASE}/api/v1/venues`, {
@@ -384,6 +347,9 @@ test('the base rig canvas has a hand tool and free room around the venue', async
   });
   const venue = await venueRes.json();
   await page.goto(`/venues/${venue.id}/base-rig`);
+  await expect(page.getByTestId('tool-rulers')).toBeVisible();
+  await expect(page.getByTestId('tool-measure')).toBeVisible();
+  await expect(page.getByTestId('tool-distances')).toBeVisible();
   const hand = page.getByTestId('hand-tool');
   await expect(hand).toBeVisible();
   await hand.click();
@@ -512,10 +478,14 @@ test('an outlet picked on the venue map opens its inspector and edits it', async
 
   // The editor keeps 200 cm of free room left of and above the venue (the map is not zoomed in, so
   // it is not panned): the marker sits at (200 + x) cm and (200 + y) cm times the zoom.
-  const zoom = Number(await canvas.getAttribute('data-zoom'));
-  await canvas.click({ position: { x: (200 + 100) * zoom, y: (200 + 100) * zoom } });
+  // The map fits itself to its column after loading, so the zoom can still change: click where the
+  // marker is at the current zoom, and again if the zoom moved under the click (a flake otherwise).
   const inspector = page.getByTestId('outlet-inspector');
-  await expect(inspector).toBeVisible();
+  await expect(async () => {
+    const zoom = Number(await canvas.getAttribute('data-zoom'));
+    await canvas.click({ position: { x: (200 + 100) * zoom, y: (200 + 100) * zoom } });
+    await expect(inspector).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
   await expect(page.getByTestId('outlet-name')).toHaveValue('SL 1');
   // there is no job here, so the job-only "use in this job's power tree" action is not offered
   await expect(page.getByTestId('outlet-use')).toHaveCount(0);
