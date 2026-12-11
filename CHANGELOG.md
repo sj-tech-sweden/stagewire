@@ -1,5 +1,36 @@
 # Changelog
 
+## [1.21.1](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.21.0...stagewire-v1.21.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* a device with several outputs on one connector group can feed several channels ([8ac7d58](https://github.com/sj-tech-sweden/stagewire/commit/8ac7d58672db0d91e8d060442466e63f5006772e))
+* a device with several outputs on one connector group can feed several channels ([c773cb0](https://github.com/sj-tech-sweden/stagewire/commit/c773cb0238e26254c6664f543e8acb40b9d388bb))
+* catalog drawer no longer crashes when search returns no facets ([a0b4a97](https://github.com/sj-tech-sweden/stagewire/commit/a0b4a9764643904335d1bfb5c1982f41caae5dd1))
+* catch up after a lost connection, readable crew view in light mode, safe job creation ([bf3f5f7](https://github.com/sj-tech-sweden/stagewire/commit/bf3f5f7d40dfa718a3b16de753963ff42e5ec587))
+* catch up after a lost connection, readable crew view in light mode, safe job creation ([29fc73d](https://github.com/sj-tech-sweden/stagewire/commit/29fc73d1d630302e51dbb2ba4a51d7555320f394))
+* minor backlog: translations, 404 page, POST /jobs venue_id, env-config ([a5c18b6](https://github.com/sj-tech-sweden/stagewire/commit/a5c18b6685fb0d85e8b59796d78b8401f49948f8))
+* minor backlog: translations, 404 page, POST /jobs venue_id, env-config ([85ea626](https://github.com/sj-tech-sweden/stagewire/commit/85ea62626e7ced787e3c2d3bd657af0a103e1dfa))
+* only the newest venue power load is applied ([ded8e17](https://github.com/sj-tech-sweden/stagewire/commit/ded8e17a3208a12741c08c6284c9725d4086a0df))
+* phone usability for the base rig, plot toolbar and job header ([181614e](https://github.com/sj-tech-sweden/stagewire/commit/181614e8c37367071cbdb363641554a9472ee0fd))
+* phone usability for the base rig, plot toolbar and job header ([711cd00](https://github.com/sj-tech-sweden/stagewire/commit/711cd0048d6e682aab4db40cd7a1eaa3b69043ad))
+* report failures, guard double saves and close realtime gaps ([585e9b4](https://github.com/sj-tech-sweden/stagewire/commit/585e9b4762b4532ea22fae2bf0983946a848b391))
+* report failures, guard double saves and close realtime gaps ([f80f272](https://github.com/sj-tech-sweden/stagewire/commit/f80f272445ad69c5d9d3aecf3240ddca2c86072b))
+
+
+### Other
+
+* **deps:** update dependency vue-i18n to v11.4.29 ([3c886e7](https://github.com/sj-tech-sweden/stagewire/commit/3c886e728342d02b8dc5ccb13596d0c6b053f455))
+* **deps:** update dependency vue-i18n to v11.4.29 ([6c069e5](https://github.com/sj-tech-sweden/stagewire/commit/6c069e5b285e55cd8c78f7a7f560b1786fa78015))
+* **deps:** update frontend dependencies ([dd8e0ce](https://github.com/sj-tech-sweden/stagewire/commit/dd8e0ce17e6d0353cc8aebef7057d481608df35c))
+* **deps:** update frontend dependencies ([39d92e6](https://github.com/sj-tech-sweden/stagewire/commit/39d92e60a2149d77cbefe734f38ac1d42e8b8b2a))
+* faster, cheaper e2e runs with progress in the log ([dfb3f08](https://github.com/sj-tech-sweden/stagewire/commit/dfb3f086bcd5957a0001f5d90425994998bb495e))
+* faster, cheaper e2e runs with progress in the log ([0ad85d7](https://github.com/sj-tech-sweden/stagewire/commit/0ad85d7a6c7c1a6a9bfd748aa960d8edfb1022fa))
+* merge near-duplicate e2e tests ([184f02f](https://github.com/sj-tech-sweden/stagewire/commit/184f02f853f85828f05f9fb243d02b615b528e8c))
+* merge near-duplicate e2e tests ([ab234b9](https://github.com/sj-tech-sweden/stagewire/commit/ab234b96c2b84a47e1ffa4f6cd7560f6f0e44608))
+* wait for the phone catalog before measuring it ([f6224da](https://github.com/sj-tech-sweden/stagewire/commit/f6224dafef29e54e0699f577b73631408303f4be))
+
 ## [1.21.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.20.0...stagewire-v1.21.0) (2026-12-10)
 
 
