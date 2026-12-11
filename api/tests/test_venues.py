@@ -360,6 +360,9 @@ async def test_venue_stage_stairs_snapshot_onto_job(auth_headers):
 
 
 async def test_base_rig_is_cloned_on_assign(auth_headers):
+    """Linking a venue clones its base rig into the job, whether the job is linked afterwards
+    (PUT /jobs/{id}/venue) or created with ``venue_id`` (POST /jobs, which ignored the field and
+    made the app send a second request). An unknown venue on create makes no job at all."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         venue = (
@@ -456,6 +459,29 @@ async def test_base_rig_is_cloned_on_assign(auth_headers):
                 .all()
             )
             assert len(template) == 2
+
+        # created already linked: one request does what the PUT above did
+        created = await client.post(
+            f"{BASE}/jobs",
+            json={"title": "Rig Job 2", "venue_id": str(venue_id)},
+            headers=auth_headers,
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["venue_id"] == str(venue_id)
+        assert created.json()["venue_width_cm"] == 1000
+        graph = (
+            await client.get(f"{BASE}/jobs/{created.json()['id']}/graph", headers=auth_headers)
+        ).json()
+        assert {d["name"] for d in graph["devices"]} >= {"House Stagebox", "House Console"}
+
+        before = len((await client.get(f"{BASE}/jobs", headers=auth_headers)).json())
+        unknown = await client.post(
+            f"{BASE}/jobs",
+            json={"title": "Nowhere", "venue_id": "00000000-0000-0000-0000-000000000000"},
+            headers=auth_headers,
+        )
+        assert unknown.status_code == 404
+        assert len((await client.get(f"{BASE}/jobs", headers=auth_headers)).json()) == before
 
 
 async def test_base_rig_not_cloned_when_job_already_has_graph(auth_headers):

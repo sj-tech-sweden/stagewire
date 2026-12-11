@@ -29,9 +29,12 @@ test('create a production job from the UI', async ({ page }) => {
 
   // The dialog also holds an inline "Create new venue …" button; match the job's own "Create"
   // exactly so the inline venue action isn't picked up by the same selector.
-  const venueAssigned = page.waitForResponse((r) => r.request().method() === 'PUT' && /\/jobs\/[^/]+\/venue$/.test(r.url()));
+  // one request makes the job already linked to the venue (it used to be a create plus a PUT)
+  const created = page.waitForResponse((r) => r.request().method() === 'POST' && /\/jobs$/.test(r.url()));
   await dialog.getByRole('button', { name: 'Create', exact: true }).click();
-  await venueAssigned;
+  const response = await created;
+  expect(response.request().postDataJSON().venue_id).toBeTruthy();
+  expect((await response.json()).venue_name).toBe(venue);
 
   // The venue name legitimately appears in two places on the job (the job card and the venue
   // field), so scope to the first match instead of failing strict mode.
@@ -209,22 +212,4 @@ test('creating a job is safe against a double click and says why it failed', asy
   await page.unroute('**/api/v1/jobs');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-
-  // the job is made but its venue cannot be linked: the dialog closes (so Create cannot be pressed
-  // again for a duplicate) and a warning says the venue still has to be linked
-  const venueName = `Hall ${Date.now()}`;
-  await request.post(`${API_BASE}/api/v1/venues`, { headers, data: { name: venueName } });
-  await page.reload();
-  await page.route('**/api/v1/jobs/*/venue', (route) =>
-    route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ detail: 'Venue link broke' }) }),
-  );
-  const linked = `Link ${Date.now()}`;
-  await openWith(linked);
-  await dialog.locator('.q-select input').fill(venueName);
-  await page.locator('.q-menu .q-item', { hasText: venueName }).first().click();
-  await dialog.getByText('New production job').click();
-  await dialog.getByTestId('job-create').click();
-  await expect(dialog).toBeHidden();
-  await expect(page.locator('.q-notification', { hasText: 'Venue link broke' })).toBeVisible();
-  expect(await count(linked)).toBe(1);
 });

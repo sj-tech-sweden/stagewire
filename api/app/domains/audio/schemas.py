@@ -79,6 +79,11 @@ class ProductionJobBase(BaseModel):
 
 
 class ProductionJobCreate(ProductionJobBase):
+    # Create the job already linked to this venue (it was silently ignored, so the app linked it in
+    # a second request). Not a column write: the route links it like PUT /jobs/{id}/venue, which
+    # also copies the venue's dimensions and seeds the job's graph from the venue's base rig.
+    venue_id: UUID | None = None
+
     @field_validator("venue_surfaces")
     @classmethod
     def _check_surfaces(cls, value):

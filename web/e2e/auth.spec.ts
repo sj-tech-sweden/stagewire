@@ -97,3 +97,20 @@ test('deleting a user asks for confirmation first', async ({ page, request }) =>
   await expect(row).toHaveCount(0);
   expect(await exists()).toBe(false);
 });
+
+// An unknown address shows the 404 page inside its own layout (a bare q-page logged "QPage needs
+// to be a deep child of QLayout") with translated text and a way home. Also: the runtime config
+// script index.html loads is served (it was a 404 outside the Docker image).
+test('an unknown address shows the not-found page', async ({ page }) => {
+  await login(page);
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  await page.goto('/no-such-page');
+  await expect(page.getByTestId('not-found')).toContainText('Page not found');
+  expect(errors.filter((e) => /QPage/.test(e))).toEqual([]);
+  await page.getByTestId('not-found').getByRole('link').click();
+  await expect(page).toHaveURL(/\/$/);
+  expect((await page.request.get('/env-config.js')).status()).toBe(200);
+});

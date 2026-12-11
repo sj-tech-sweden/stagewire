@@ -46,12 +46,10 @@ async function seed(request: APIRequestContext, headers: Record<string, string>)
 // An event is only delivered to a socket that is connected when it is published, so a spec must
 // wait for the job socket before another "browser" writes.
 async function openWorkspace(page: Page, jobId: string) {
-  // The job socket sends nothing until something changes, so "connected" is the socket's creation
-  // plus a moment for the handshake; listen from before the page loads.
-  const created = page.waitForEvent('websocket', (ws) => ws.url().includes(`/ws/jobs/${jobId}`));
+  // The header's data-live turns "open" once the server has put the page in the job's room (it was
+  // the socket's creation plus a fixed 800 ms for the handshake, which a loaded run could outlast).
   await page.goto(`/jobs/${jobId}/workspace?view=lists`);
-  await created;
-  await page.waitForTimeout(800);
+  await expect(page.getByTestId('job-header')).toHaveAttribute('data-live', 'open');
 }
 
 async function openConsole(page: Page, jobId: string) {
