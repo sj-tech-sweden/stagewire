@@ -467,6 +467,7 @@ export default {
     connectTool: "Connect tool",
     noFreePorts: "No free matching ports between {from} and {to}",
     title: "Workspace",
+    moreTools: "More tools",
     back: "Back to job",
     modeCanvas: "Stage plot",
     modeList: "All gear",

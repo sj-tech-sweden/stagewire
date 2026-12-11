@@ -1683,7 +1683,7 @@ test('the job details and the Stockwire link are edited in the workspace, and th
   await expect
     .poll(async () => ((await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}`, { headers })).json()) as { title: string }).title)
     .toBe('Renamed show');
-  await expect(page.getByTestId('job-summary')).toContainText('Renamed show');
+  await expect(page.getByTestId('job-header-title')).toHaveText('Renamed show');
 
   await page.getByTestId('edit-stage-venue').click();
   await expect(page.getByLabel(/stage width \(m\)|scenbredd \(m\)/i)).toBeVisible();

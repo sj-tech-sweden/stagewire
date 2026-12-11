@@ -469,6 +469,7 @@ export default {
     connectTool: "Kopplingsverktyg",
     noFreePorts: "Inga lediga matchande portar mellan {from} och {to}",
     title: "Arbetsyta",
+    moreTools: "Fler verktyg",
     back: "Tillbaka till jobbet",
     modeCanvas: "Scenplan",
     modeList: "All utrustning",

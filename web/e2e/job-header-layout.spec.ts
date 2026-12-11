@@ -21,10 +21,11 @@ for (const width of [420, 700, 900, 1100]) {
     });
     const job = await res.json();
     await page.goto(`/jobs/${job.id}/workspace`);
-    const summary = page.getByTestId('job-summary');
-    await expect(summary).toBeVisible();
+    // The job's name is the header title (it was the word "Workspace").
+    const title = page.getByTestId('job-header-title');
+    await expect(title).toHaveText(job.title);
     // A crushed title is ~50px wide; the 18rem basis keeps it well above that.
-    expect((await summary.boundingBox())!.width).toBeGreaterThan(150);
+    expect((await title.boundingBox())!.width).toBeGreaterThan(150);
     // No horizontal page scroll.
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
@@ -32,7 +33,9 @@ for (const width of [420, 700, 900, 1100]) {
 }
 
 // Phones: secondary actions live in one menu whose entries carry both an icon and a text label
-// (icon-only buttons were unclear and tooltips don't exist on touch).
+// (icon-only buttons were unclear and tooltips don't exist on touch). Also on a phone: the stage
+// plot's secondary tools fold behind "More tools" (they took seven rows), on the job and on a venue
+// base rig, and the base rig fits the screen (it was 808 px wide at 390).
 test('phone header moves secondary actions into a labelled menu', async ({ page, request }) => {
   await login(page);
   await page.setViewportSize({ width: 390, height: 800 });
@@ -48,4 +51,25 @@ test('phone header moves secondary actions into a labelled menu', async ({ page,
   await expect(page.getByTestId('more-open-reports')).toContainText(/PDF/i);
   await expect(page.getByTestId('more-open-share')).toBeVisible();
   await expect(page.getByTestId('more-import')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  const noSideScroll = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  // the main tools stay; the rest open with More tools
+  await expect(page.getByTestId('add-gear-element')).toBeVisible();
+  await expect(page.getByTestId('layer-cables')).toBeHidden();
+  await page.getByTestId('more-tools').click();
+  await expect(page.getByTestId('layer-cables')).toBeVisible();
+
+  const venue = await (
+    await request.post(`${API_BASE}/api/v1/venues`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { name: `Phone hall ${Date.now()}` },
+    })
+  ).json();
+  await page.goto(`/venues/${venue.id}/base-rig`);
+  await expect(page.getByTestId('workspace-canvas')).toBeVisible();
+  await expect(page.getByTestId('audience-edit-points')).toBeHidden();
+  await page.getByTestId('more-tools').click();
+  await expect(page.getByTestId('audience-edit-points')).toBeVisible();
+  expect(await noSideScroll()).toBeLessThanOrEqual(1);
 });

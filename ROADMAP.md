@@ -70,9 +70,9 @@ To do after the show-day fixes (live-sync resync and offline badge, crew view in
 
 ## Phone usability
 
-- [ ] The venue base-rig page is 808 px wide on a 390 px phone (*seen*): the header pushes Redo off screen and the toolbar rows (Gear search, Standing waves, Duplicate) are cut off instead of wrapping.
-- [ ] On the job stage plot, the ~20 tool buttons wrap into seven rows on a phone (*seen*), leaving the plot about a third of the screen; a "Tools" menu on phones would win most of it back.
-- [ ] The workspace header is titled "Workspace" with the job name as the subtitle; the job name would be the more useful title.
+- [x] The venue base-rig page is 808 px wide on a 390 px phone (*seen*): the header pushes Redo off screen and the toolbar rows (Gear search, Standing waves, Duplicate) are cut off instead of wrapping. Cause: Quasar's `.column` wraps, so the page column grew to the header's one-line width; the page is now `column no-wrap`.
+- [x] On the job stage plot, the ~20 tool buttons wrap into seven rows on a phone (*seen*), leaving the plot about a third of the screen; a "Tools" menu on phones would win most of it back. Done as a "More tools" toggle on the job and the venue base rig.
+- [x] The workspace header is titled "Workspace" with the job name as the subtitle; the job name would be the more useful title.
 
 ## Minor
 
