@@ -9,7 +9,7 @@ test.beforeEach(async ({ request }) => {
 // Structural type only: the specs are transpiled by Playwright, never type-checked in the build.
 type InjectableSocket = { send: (message: string) => void } | null;
 
-test('video template quick-add creates typed ports and the FreeShow editor saves the binding', async ({
+test('a FreeShow binding is saved from a video template and from a brand-new device', async ({
   page,
   request,
 }) => {
@@ -63,22 +63,9 @@ test('video template quick-add creates typed ports and the FreeShow editor saves
     })
     .toBe('Christmas Service');
 
-  await request.delete(`${API_BASE}/api/v1/jobs/${job.id}`, { headers });
-});
-
-test('a FreeShow binding typed on a brand-new device is saved', async ({ page, request }) => {
-  await login(page);
-  const jwt = await page.evaluate(() => localStorage.getItem('sw_access_token'));
-  const headers = { Authorization: `Bearer ${jwt}`, 'Content-Type': 'application/json' };
-  const job = await (
-    await request.post(`${API_BASE}/api/v1/jobs`, {
-      headers,
-      data: { title: `FreeShow new device ${Date.now()}` },
-    })
-  ).json();
-
-  await page.goto(`/jobs/${job.id}/workspace?view=devices`);
-  await expect(page.getByTestId('device-editor')).toBeVisible();
+  // A binding typed on a brand-new device is saved too (a test of its own until it was folded in:
+  // same job and page, the create path instead of the edit path).
+  await expect(page.getByTestId('device-name')).toHaveCount(0);
   await page.getByTestId('new-device').click();
   await page.getByTestId('device-name').fill('Freeshow Box');
   await page.getByTestId('freeshow-output-id').fill('out-1');

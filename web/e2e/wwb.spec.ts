@@ -58,9 +58,12 @@ async function getChannel(
   return rows.find((c) => c.id === channelId);
 }
 
-// A .shw whose channel name matches the Stagewire channel by name is auto-suggested;
-// confirming imports the coordinated frequency into the matched channel.
-test('wireless workbench file auto-matches by name and imports the frequency', async ({
+// One wireless channel ("Vox"), two Wireless Workbench files imported in turn (these were two tests
+// with the same seed and dialog flow):
+//   1. a .shw whose channel is also named "Vox" is matched by name; confirming imports its frequency;
+//   2. a .shw whose channel is "Mic A" is not matched by name; the user picks "Vox" by hand (it must
+//      be selectable, not disabled as a duplicate) and the new frequency replaces the first.
+test('a wireless workbench file is matched by name or mapped by hand, and imports the frequency', async ({
   page,
   request,
 }) => {
@@ -70,59 +73,36 @@ test('wireless workbench file auto-matches by name and imports the frequency', a
 
   await page.goto(`/jobs/${jobId}/workspace?view=lists`);
   await page.getByTestId('channel-list-editor').waitFor();
-  await page.getByTestId('import-menu').click();
-  await page.getByTestId('import-wwb').click();
-  // The job-level Import dropdown imports for a chosen channel list.
-  await expect(page.getByTestId('wwb-list-select')).toBeVisible();
-  await page.getByTestId('wwb-list-select').click();
-  await page.getByRole('option', { name: 'FOH' }).click();
+  const openImport = async (fixture: string) => {
+    await page.getByTestId('import-menu').click();
+    await page.getByTestId('import-wwb').click();
+    // The job-level Import dropdown imports for a chosen channel list.
+    await expect(page.getByTestId('wwb-list-select')).toBeVisible();
+    await page.getByTestId('wwb-list-select').click();
+    await page.getByRole('option', { name: 'FOH' }).click();
+    await page.getByTestId('wwb-file').setInputFiles(resolve(__dirname, `fixtures/${fixture}`));
+    await page.getByTestId('wwb-map-row').first().waitFor();
+  };
+  const confirm = async () => {
+    await page.getByTestId('wwb-map-confirm').click();
+    // Wait for the import to finish and the mapping dialog to close before reading back.
+    await expect(page.getByTestId('wwb-map-confirm')).toBeHidden();
+  };
 
-  await page.getByTestId('wwb-file').setInputFiles(resolve(__dirname, 'fixtures/wwb_vox.shw'));
-
-  const row = page.getByTestId('wwb-map-row').first();
-  await row.waitFor();
-  // The matching channel is pre-selected by name, so the select already has a value.
+  // 1. matched by name: the select already has the channel
+  await openImport('wwb_vox.shw');
   await expect(page.getByTestId('wwb-map-select-0')).not.toHaveValue('');
-  await page.getByTestId('wwb-map-confirm').click();
-  // Wait for the import to finish and the mapping dialog to close before reading back.
-  await expect(page.getByTestId('wwb-map-confirm')).toBeHidden();
+  await confirm();
+  await expect
+    .poll(async () => (await getChannel(request, headers, jobId, listId, channelId))?.wireless_frequency_mhz)
+    .toBe(559.825);
 
-  const channel = await getChannel(request, headers, jobId, listId, channelId);
-  expect(channel?.wireless_frequency_mhz).toBe(559.825);
-});
-
-// A .shw whose channel name does NOT match is not matched by name; the user opens the mapping
-// dialog and picks the Stagewire channel manually before importing.
-test('wireless workbench file can be mapped manually when names differ', async ({
-  page,
-  request,
-}) => {
-  await login(page);
-  const headers = await authedHeaders(page);
-  const { jobId, listId, channelId } = await seedListWithWirelessChannel(request, headers, 'Vox');
-
-  await page.goto(`/jobs/${jobId}/workspace?view=lists`);
-  await page.getByTestId('channel-list-editor').waitFor();
-  await page.getByTestId('import-menu').click();
-  await page.getByTestId('import-wwb').click();
-  // The job-level Import dropdown imports for a chosen channel list.
-  await expect(page.getByTestId('wwb-list-select')).toBeVisible();
-  await page.getByTestId('wwb-list-select').click();
-  await page.getByRole('option', { name: 'FOH' }).click();
-
-  await page.getByTestId('wwb-file').setInputFiles(resolve(__dirname, 'fixtures/wwb_mica.shw'));
-
-  const row = page.getByTestId('wwb-map-row').first();
-  await row.waitFor();
-  // The "Mic A" row does not match "Vox" by name. The matcher may also suggest a channel by
-  // order; either way the Vox option must be selectable (not disabled by a duplicate row) so the
-  // user can pick it manually.
+  // 2. mapped by hand ("Mic A" does not match "Vox"; the matcher may still suggest one by order)
+  await openImport('wwb_mica.shw');
   await page.getByTestId('wwb-map-select-0').click();
   await page.getByRole('option', { name: /Vox/ }).click();
-  await page.getByTestId('wwb-map-confirm').click();
-  // Wait for the import to finish and the mapping dialog to close before reading back.
-  await expect(page.getByTestId('wwb-map-confirm')).toBeHidden();
-
-  const channel = await getChannel(request, headers, jobId, listId, channelId);
-  expect(channel?.wireless_frequency_mhz).toBe(606.25);
+  await confirm();
+  await expect
+    .poll(async () => (await getChannel(request, headers, jobId, listId, channelId))?.wireless_frequency_mhz)
+    .toBe(606.25);
 });

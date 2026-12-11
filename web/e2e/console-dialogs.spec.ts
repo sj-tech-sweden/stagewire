@@ -63,32 +63,27 @@ test('the auto patch dialog keeps its buttons in view with a long plan, and the 
   expect(scrolls).toBe(true);
 });
 
-test('the manual console form keeps Save in view on a short window', async ({ page, request }) => {
-  await page.setViewportSize({ width: 1280, height: 480 });
+// The manual console form keeps Save reachable on a short desktop window and, on a phone, fills the
+// screen with its buttons in view. One job, the form opened at each size (two tests until merged).
+test('the manual console form keeps Save in view on a short window and on a phone', async ({ page, request }) => {
+  // sign in at the default size: login() waits for the account button, whose label is hidden on a phone
   await login(page);
   const headers = await authedHeaders(page);
   const job = await post(request, headers, '/jobs', { title: `Console form ${Date.now()}` });
   await post(request, headers, `/jobs/${job.id}/channel-lists`, { name: 'FOH' });
-  await page.goto(`/jobs/${job.id}/workspace?view=lists`);
-  await expect(page.getByTestId('console-panel')).toBeVisible();
-  await page.getByTestId('console-tab-profile').click();
-  await page.getByTestId('console-manual').click();
-  const form = page.getByTestId('console-manual-form');
-  await expect(form).toBeVisible();
-  await expectFitsViewport(page, page.locator('.console-dialog'), page.getByTestId('console-form-save'));
-});
+  const openForm = async () => {
+    await page.goto(`/jobs/${job.id}/workspace?view=lists`);
+    await expect(page.getByTestId('console-panel')).toBeVisible();
+    await page.getByTestId('console-tab-profile').click();
+    await page.getByTestId('console-manual').click();
+    await expect(page.getByTestId('console-manual-form')).toBeVisible();
+    await expectFitsViewport(page, page.locator('.console-dialog'), page.getByTestId('console-form-save'));
+  };
 
-test('on a phone the console dialogs fill the screen and keep their buttons reachable', async ({ page, request }) => {
-  // sign in at the default size: login() waits for the account button, whose label is hidden on a phone
-  await login(page);
-  const headers = await authedHeaders(page);
-  const job = await post(request, headers, '/jobs', { title: `Console phone ${Date.now()}` });
-  await post(request, headers, `/jobs/${job.id}/channel-lists`, { name: 'FOH' });
+  // a short desktop window
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await openForm();
+  // a phone
   await page.setViewportSize({ width: 390, height: 640 });
-  await page.goto(`/jobs/${job.id}/workspace?view=lists`);
-  await expect(page.getByTestId('console-panel')).toBeVisible();
-  await page.getByTestId('console-tab-profile').click();
-  await page.getByTestId('console-manual').click();
-  await expect(page.getByTestId('console-manual-form')).toBeVisible();
-  await expectFitsViewport(page, page.locator('.console-dialog'), page.getByTestId('console-form-save'));
+  await openForm();
 });

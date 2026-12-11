@@ -105,57 +105,8 @@ test('the jobs list renders the event date as YYYY-MM-DD HH:mm (locale-independe
   }
 });
 
-test('the event date is visible in the picker as soon as the date is picked (before any time)', async ({ page, request }) => {
-  await login(page);
-  const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
-
-  // Open the "new job" dialog and pick a date without a time. The field must show the date
-  // immediately (YYYY-MM-DD), and the value is saved on its own (local midnight).
-  const title = `Picket ${Date.now()}`;
-  await page.getByRole('button', { name: /new job/i }).click();
-  const dialog = page.locator('.q-dialog');
-  await dialog.locator('input').nth(0).fill(title);
-
-  // The DateTimePicker is the readonly input labelled with the event-date field. Open the date
-  // popup and pick today via the q-date "Today" button — this selects a date without a time,
-  // exercising the "date visible immediately" behaviour.
-  const picker = dialog.locator('.q-input', { hasText: /event date|evenemangsdatum/i });
-  await picker.click();
-  const today = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  const expectedDate = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
-  const datePopup = page.locator('.q-date');
-  await datePopup.waitFor({ state: 'visible', timeout: 5000 });
-  await datePopup.getByRole('button', { name: 'Today', exact: true }).first().click();
-
-  // The q-input's value shows the date (YYYY-MM-DD) even though no time was chosen.
-  await expect(picker.locator('input')).toHaveValue(expectedDate);
-
-  // Close the date popup (Escape) before saving.
-  await page.keyboard.press('Escape');
-
-  // Save via the create button (locale-independent testid) and wait for the dialog to close,
-  // which only happens after the create API call resolves — avoids racing the POST.
-  await dialog.getByTestId('job-create').click();
-  await dialog.waitFor({ state: 'hidden', timeout: 10000 });
-
-  // Confirm the job was persisted with an event_date set (date-only is saved as local midnight,
-  // not dropped). Poll because the listing may lag the write slightly.
-  await expect
-    .poll(
-      async () => {
-        const listings = await (
-          await request.get(`${API_BASE}/api/v1/jobs`, {
-            headers: { Authorization: `Bearer ${token}` },
-          })
-        ).json();
-        return listings.find((j) => j.title === title);
-      },
-      { timeout: 10000 },
-    )
-    .toBeTruthy();
-});
-
+// One popup holds the calendar and the clock. The date shows in the field as soon as it is picked
+// (before any time; this was a test of its own, now folded in here), and the chosen time is saved.
 test('the event date and time are chosen together in one picker popup', async ({ page, request }) => {
   await login(page);
   const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
@@ -207,7 +158,17 @@ test('the event date and time are chosen together in one picker popup', async ({
       },
       { timeout: 10000 },
     )
-    .toMatch(/14:30/);
+    .toMatch(/\d/);
+  // The API stores UTC ("…T13:30:00Z" for 14:30 in Stockholm); read it back in the browser's own
+  // timezone, where it was picked. Matching "14:30" in the raw string only held on a UTC machine.
+  const saved = (
+    await (await request.get(`${API_BASE}/api/v1/jobs`, { headers: { Authorization: `Bearer ${token}` } })).json()
+  ).find((j) => j.title === title).event_date;
+  const local = await page.evaluate((iso) => {
+    const d = new Date(iso);
+    return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }, saved);
+  expect(local).toBe('14:30');
 });
 
 

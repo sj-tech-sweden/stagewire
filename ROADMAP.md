@@ -38,26 +38,25 @@ e2e test waits for each save for now; slow the saves with a route to reproduce.
 
 # Test suite: merge candidates (2026-12-11)
 
-Found by comparing the code of every e2e test (4-token shingles, flagged when one test's code is
->85% contained in another's). Merged already in the faster-e2e PR: the three bus-notes toolbar tests
-(now one) and the passive/powered power-inlet tests in `workspace.spec.ts` (now one). Remaining
-browser-test pairs worth a look; each repeats a login, a job and a page load to check one variation.
-Unit tests under `e2e/unit/` were left alone: they run in milliseconds.
+Found by comparing the code of every e2e test (4-token shingles; flagged when one test's code is
+mostly contained in another's, in the same file). Unit tests under `e2e/unit/` are left alone: they
+run in milliseconds.
 
-- `wwb.spec.ts`: "auto-matches by name" and "can be mapped manually" — same seed and dialog, two
-  files; one test can import both.
-- `video-list-parity.spec.ts`: "bulk add creates many video inputs" / "… outputs" — same flow per
-  direction.
-- `console-dialogs.spec.ts`: "manual console form keeps Save in view on a short window" / "on a phone
-  the console dialogs fill the screen" — same dialog at two sizes.
-- `outlet-preset.spec.ts`: the outlet object on a venue base rig vs in a job workspace — check whether
-  the workspace case alone covers the shared code.
-- `mic-plan.spec.ts`: "a Link build without Ontime support is called out" / "a fetch a connected Link
-  never answers" — same editor setup, two Link failure modes.
-- `freeshow-bridge.spec.ts`: "video template quick-add … FreeShow editor saves the binding" / "a
-  FreeShow binding typed on a brand-new device is saved".
-- `share-view.spec.ts`: "rejects a missing or forged token" is small and shares setup with "the
-  workspace can generate a shareable QR + link" — fold the rejection checks into it.
+Merged (each now one test that walks through the variations, with a comment listing them):
+bus-notes toolbar (3 → 1), power inlet passive/powered (2 → 1), Wireless Workbench name match /
+manual map (2 → 1), video bulk add inputs/outputs (2 → 1) and the switcher dialog check folded into
+"setting a manual switcher", console manual form short window / phone (2 → 1), FreeShow binding from
+a template / a new device (2 → 1), share link / token rejection (2 → 1), phone device-list buttons
+(3 → 1), event date picker (2 → 1, also fixing its timezone check), audience corners typed /
+calculated (2 → 1), canvas rulers folded into the hand-tool test (2 → 1), talkback presets (3 → 1),
+console bus budget / roles / bulk add / overflow (3 → 1), mixer device / mixer ports (2 → 1).
+
+Looked at and kept apart on purpose:
+- `mic-plan.spec.ts`: most flagged pairs only share the seed and FakeLink setup, not behaviour. The
+  "Link without Ontime support" / "fetch never answered" pair needs two Links with different
+  capabilities, so a merged test would be harder to read than the two.
+- `outlet-preset.spec.ts`: venue base rig vs job workspace are different pages and code paths.
+- `console.spec.ts` stereo / LCR bus patching: different bus modes with their own rules.
 
 # Stability and usability backlog (app review, 2026-12-11)
 
@@ -89,4 +88,4 @@ To do after the show-day fixes (live-sync resync and offline badge, crew view in
 - [ ] The 404 page logs "QPage needs to be a deep child of QLayout" and its text is hard-coded English.
 - [ ] `POST /jobs` silently ignores `venue_id` (the app links the venue in a second request); accept it or reject unknown fields.
 - [ ] `/env-config.js` returns 404 in dev (only generated in the Docker image): console noise only.
-- [ ] `e2e/jobs.spec.ts` "the event date and time are chosen together in one picker popup" expects `14:30` in the stored UTC time, so it only passes on a machine in UTC (it fails locally in Sweden, passes in CI); compare in local time instead.
+- [x] `e2e/jobs.spec.ts` "the event date and time are chosen together in one picker popup" expects `14:30` in the stored UTC time, so it only passes on a machine in UTC (it fails locally in Sweden, passes in CI); compare in local time instead.

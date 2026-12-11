@@ -1270,10 +1270,10 @@ test('the map fits the page width and the page scrolls; zoomed in, the hand tool
   await expect(canvas).toBeVisible();
   await page.getByTestId('canvas-fit').click();
 
-  // fitted: no horizontal scroll, the tall map makes the page itself taller
+  // fitted: no horizontal scroll, the tall map makes the page itself taller (polled: the canvas
+  // resizes a moment after the click, and reading it at once flaked)
+  await expect.poll(async () => (await canvas.boundingBox())?.height ?? 0).toBeGreaterThan(900);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  const fitted = (await canvas.boundingBox())!;
-  expect(fitted.height).toBeGreaterThan(900);
   expect(await canvas.getAttribute('data-pan')).toBe('0,0');
 
   // zoomed in beyond the fit the map gets its own viewport and the hand tool moves it
@@ -2699,57 +2699,18 @@ test('a device from Stockwire gets No power when passive and keeps the inlet fro
   await expect.poll(() => inletOf('Active Speaker'), { timeout: 20000 }).toBe('iec_c13');
 });
 
-test('setting a mixer auto-creates a placeable mixer device linked to the channel list', async ({ page, request }) => {
+// Setting a mixer from Stockwire mints one placeable mixer device linked to the list, with its I/O
+// ports from the product spec (the ports were a test of their own, with the same flow, until merged).
+test('setting a mixer auto-creates a placeable mixer device linked to the channel list, with its I/O ports', async ({
+  page,
+  request,
+}) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   // Enable the integration BEFORE the SPA loads, so the stockwire picker (v-if on isEnabled) is present.
   await enableStockwire(request);
   await login(page);
   const headers = await authedHeaders(page);
   const jobId = (await post(request, headers, '/jobs', { title: `E2E Mixer auto ${Date.now()}` })).id as string;
-  const lst = await post(request, headers, `/jobs/${jobId}/graph/lists`, { name: 'FOH' });
-  await page.route('**/api/v1/stockwire/own-products*', (route) =>
-    route.fulfill({ json: { items: [{ id: 77, name: 'Yamaha QL1', sku: 'QL1', category: 'Mixers' }], total: 1 } }),
-  );
-  await page.route('**/api/v1/stockwire/categories*', (route) => route.fulfill({ json: { items: [], total: 0 } }));
-  await page.goto(`/jobs/${jobId}/workspace`);
-  await page.getByTestId('mode-toggle').getByText(/^(sound|ljud)$/i).click();
-  await page.getByTestId('set-mixer').first().click();
-  await expect(page.getByTestId('mixer-dialog')).toBeVisible();
-  await page.getByTestId('mixer-picker').click();
-  await page.keyboard.type('yamaha');
-  await page.locator('.q-menu .q-item', { hasText: 'Yamaha QL1' }).click();
-  await page.getByTestId('mixer-inputs').fill('6');
-  await page.getByTestId('mixer-buses').fill('2');
-  await page.getByTestId('mixer-save').click();
-
-  // A mixer device is minted and linked back to the list (so it is not recreated); it starts
-  // unplaced, i.e. it shows in the gear list and can be dragged onto the map.
-  const graph = async () =>
-    (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/graph`, { headers })).json()) as {
-      devices: { id: string; name: string; kind: string; sound_list_id: string | null; canvas_x_cm: number | null }[];
-    };
-  await expect
-    .poll(async () => (await graph()).devices.find((d) => d.kind === 'mixer' && d.sound_list_id === lst.id), { timeout: 20000 })
-    .toBeTruthy();
-  await expect
-    .poll(async () => (await graph()).devices.find((d) => d.kind === 'mixer')?.canvas_x_cm, { timeout: 20000 })
-    .toBeNull();
-  // Saving the mixer again must not mint a second device (regression: the link must survive the
-  // create response so the re-save finds the existing one instead of duplicating it).
-  await page.getByTestId('set-mixer').first().click();
-  await expect(page.getByTestId('mixer-dialog')).toBeVisible();
-  await page.getByTestId('mixer-save').click();
-  await expect
-    .poll(async () => (await graph()).devices.filter((d) => d.kind === 'mixer' && d.sound_list_id === lst.id).length, { timeout: 20000 })
-    .toBe(1);
-});
-
-test('setting a mixer imports its I/O ports from the Stockwire product spec', async ({ page, request }) => {
-  await page.setViewportSize({ width: 1400, height: 900 });
-  await enableStockwire(request);
-  await login(page);
-  const headers = await authedHeaders(page);
-  const jobId = (await post(request, headers, '/jobs', { title: `E2E Mixer ports ${Date.now()}` })).id as string;
   const lst = await post(request, headers, `/jobs/${jobId}/graph/lists`, { name: 'FOH' });
   await page.route('**/api/v1/stockwire/own-products*', (route) =>
     route.fulfill({ json: { items: [{ id: 77, name: 'Yamaha QL1', sku: 'QL1', category: 'Mixers' }], total: 1 } }),
@@ -2782,18 +2743,41 @@ test('setting a mixer imports its I/O ports from the Stockwire product spec', as
   await page.getByTestId('mixer-buses').fill('2');
   await page.getByTestId('mixer-save').click();
 
+  // A mixer device is minted and linked back to the list (so it is not recreated); it starts
+  // unplaced, i.e. it shows in the gear list and can be dragged onto the map.
   const graph = async () =>
     (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/graph`, { headers })).json()) as {
-      devices: { kind: string; sound_list_id: string | null; ports: { connector: string; direction: string }[] }[];
+      devices: {
+        id: string;
+        name: string;
+        kind: string;
+        sound_list_id: string | null;
+        canvas_x_cm: number | null;
+        ports: { connector: string; direction: string }[];
+      }[];
     };
+  await expect
+    .poll(async () => (await graph()).devices.find((d) => d.kind === 'mixer' && d.sound_list_id === lst.id), { timeout: 20000 })
+    .toBeTruthy();
+  await expect
+    .poll(async () => (await graph()).devices.find((d) => d.kind === 'mixer')?.canvas_x_cm, { timeout: 20000 })
+    .toBeNull();
+  // its inputs and outputs come from the product spec
   await expect
     .poll(async () => {
       const mixer = (await graph()).devices.find((d) => d.kind === 'mixer' && d.sound_list_id === lst.id);
-      if (!mixer) return false;
-      const keys = mixer.ports.map((p) => `${p.connector}:${p.direction}`);
+      const keys = (mixer?.ports || []).map((p) => `${p.connector}:${p.direction}`);
       return keys.includes('xlr3:in') && keys.includes('xlr3:out');
     }, { timeout: 20000 })
     .toBe(true);
+  // Saving the mixer again must not mint a second device (regression: the link must survive the
+  // create response so the re-save finds the existing one instead of duplicating it).
+  await page.getByTestId('set-mixer').first().click();
+  await expect(page.getByTestId('mixer-dialog')).toBeVisible();
+  await page.getByTestId('mixer-save').click();
+  await expect
+    .poll(async () => (await graph()).devices.filter((d) => d.kind === 'mixer' && d.sound_list_id === lst.id).length, { timeout: 20000 })
+    .toBe(1);
 });
 
 test('a passive source like a microphone gets one default XLR out port from the catalog', async ({ page, request }) => {

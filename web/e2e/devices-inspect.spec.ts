@@ -16,10 +16,14 @@ async function seed(page: Page, request: APIRequestContext) {
   return job.id as string;
 }
 
-// On a phone, the devices list only exposed edit/remove before; the inspector was unreachable.
-// An explicit inspect button selects the device and opens the DeviceInspector (a bottom dialog
-// on phones), driven by the shared graph.selectedDeviceId.
-test('phone devices list: inspect button opens the DeviceInspector', async ({ page, request }) => {
+// The three row actions of the devices list on a phone, on one device (three tests with identical
+// setup until they were merged):
+//   - inspect: the list only exposed edit/remove before, and the inspector was unreachable. It now
+//     selects the device and opens the DeviceInspector (a bottom dialog on phones), driven by the
+//     shared graph.selectedDeviceId;
+//   - edit: opens the DeviceDialog with the name filled in;
+//   - delete: asks, then removes the row.
+test('phone devices list: inspect, edit and delete buttons work on a device row', async ({ page, request }) => {
   // Sign in at the default desktop size: login() waits for the header's account button, whose
   // label is not shown on a phone. Only then shrink to the phone viewport
   // (lt.sm -> q-list, lt.md -> bottom dialog).
@@ -31,53 +35,26 @@ test('phone devices list: inspect button opens the DeviceInspector', async ({ pa
   await page.getByTestId('mode-toggle').getByText(/^(devices|enheter)$/i).click();
   await expect(page.getByTestId('device-editor')).toBeVisible();
 
-  // Tap the inspect action for the device row.
+  // inspect: the DeviceInspector opens with the selected device's name
   await page.getByTestId('inspect-device').first().click();
-
-  // The DeviceInspector opens (bottom dialog on phones) with the selected device's name.
   const inspectorName = page.getByTestId('inspector-name');
   await expect(inspectorName).toBeVisible();
   await expect(inspectorName).toHaveValue('Lead mic');
-
   // Closing the inspector clears the selection (the mobile dialog stays in the DOM but hides).
   await page.getByTestId('inspector-close').click();
   await expect(inspectorName).toBeHidden();
-});
 
-test('phone devices list: edit button opens the DeviceDialog', async ({ page, request }) => {
-  const jobId = await seed(page, request);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/jobs/${jobId}/workspace`);
-
-  await page.getByTestId('mode-toggle').getByText(/^(devices|enheter)$/i).click();
-  await expect(page.getByTestId('device-editor')).toBeVisible();
-
-  // Tap the edit action for the device row.
+  // edit: the DeviceDialog opens with the name prefilled; cancel without saving
   await page.getByTestId('edit-device').first().click();
-
-  // The DeviceDialog opens with the device's name prefilled.
   const nameInput = page.getByTestId('device-name');
   await expect(nameInput).toBeVisible();
   await expect(nameInput).toHaveValue('Lead mic');
-
-  // Cancel the dialog without saving.
   await page.getByRole('button', { name: /cancel/i }).click();
   await expect(nameInput).toBeHidden();
-});
 
-test('phone devices list: delete button removes the device', async ({ page, request }) => {
-  const jobId = await seed(page, request);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/jobs/${jobId}/workspace`);
-
-  await page.getByTestId('mode-toggle').getByText(/^(devices|enheter)$/i).click();
-  await expect(page.getByTestId('device-editor')).toBeVisible();
-
-  // Tap the delete action for the device row and confirm.
+  // delete: confirm, and the row is gone
   await page.getByTestId('delete-device').first().click();
   await page.getByRole('button', { name: /ok/i }).click();
-
-  // The device row is gone.
   await expect(page.getByTestId('device-editor')).toBeVisible();
   await expect(page.getByTestId('device-editor').getByText('Lead mic')).toHaveCount(0);
 });

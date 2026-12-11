@@ -51,26 +51,43 @@ test('a simple console shows no bus budget or fader map', async ({ page, request
   await expect(page.getByTestId('console-budget')).toHaveCount(0);
 });
 
-test('a preset shows the bus budget, and an overflow can be added anyway', async ({ page, request }) => {
+// The Buses tab against a bus pool, on one console (three tests until they were merged: each seeded
+// a pool and opened this tab): the budget counts a stereo bus as two slots and each bus has a role;
+// bulk add makes numbered buses; and past the pool a bus can still be added after a warning.
+test('the Buses tab counts the bus budget, bulk-adds buses and lets an overflow be added anyway', async ({
+  page,
+  request,
+}) => {
   await login(page);
   const headers = await authedHeaders(page);
   const { jobId, listId } = await seed(request, headers);
-  // a tiny pool so the overflow is easy to reach
   await call(request, headers, 'put', `/jobs/${jobId}/channel-lists/${listId}/console-profile`, {
-    profile: { bus_pool: { total_slots: 1 } },
+    profile: { bus_pool: { total_slots: 4, allowed_roles: ['aux', 'group', 'matrix', 'main', 'fx_send'] } },
   });
   await call(request, headers, 'post', `/jobs/${jobId}/channel-lists/${listId}/outputs`, {
-    name: 'Wedge 1',
+    name: 'IEM',
+    mode: 'stereo',
   });
   await openConsole(page, jobId);
   await page.getByTestId('console-tab-buses').click();
-  await expect(page.getByTestId('console-budget-text')).toContainText('1 / 1');
+  // a stereo bus takes two slots, and a digital console shows a role per bus
+  await expect(page.getByTestId('console-budget-text')).toContainText('2 / 4');
+  await expect(page.getByTestId('console-bus-role')).toBeVisible();
 
+  // bulk add fills the pool
+  await page.getByTestId('console-bulk-buses').click();
+  await page.getByTestId('list-bulk-count').fill('2');
+  await page.getByTestId('list-bulk-prefix').fill('Aux');
+  await page.getByTestId('list-bulk-create').click();
+  await expect(page.getByTestId('console-bus')).toHaveCount(3);
+  await expect(page.getByTestId('console-budget-text')).toContainText('4 / 4');
+
+  // one more is past the pool: warned, and added anyway
   await page.getByTestId('console-new-bus-name').fill('Wedge 2');
   await page.getByTestId('console-add-bus').click();
   await page.getByText('Bus pool exceeded').first().waitFor();
   await page.getByRole('button', { name: 'Add anyway' }).click();
-  await expect(page.getByTestId('console-bus')).toHaveCount(2);
+  await expect(page.getByTestId('console-bus')).toHaveCount(4);
   await expect(page.getByTestId('console-budget-warning')).toBeVisible();
 });
 
@@ -375,42 +392,6 @@ test('a fader strip can be dragged from the tray onto a fader', async ({ page, r
   await expect(page.getByTestId('console-save-status')).toHaveAttribute('data-status', 'saved');
   const stored = await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/channel-lists/${listId}/fader-map`, { headers })).json();
   expect(stored.custom).toBe(true);
-});
-
-test('the console Buses tab shows the bus-pool budget and a role per bus on a digital console', async ({
-  page,
-  request,
-}) => {
-  await login(page);
-  const headers = await authedHeaders(page);
-  const { jobId, listId } = await seed(request, headers);
-  await call(request, headers, 'put', `/jobs/${jobId}/channel-lists/${listId}/console-profile`, {
-    profile: { bus_pool: { total_slots: 4 } },
-  });
-  await call(request, headers, 'post', `/jobs/${jobId}/channel-lists/${listId}/outputs`, {
-    name: 'IEM',
-    mode: 'stereo',
-  });
-  await openConsole(page, jobId);
-  await page.getByTestId('console-tab-buses').click();
-  await expect(page.getByTestId('console-budget-text')).toContainText('2 / 4');
-  await expect(page.getByTestId('console-bus-role')).toBeVisible();
-});
-
-test('the console Buses tab bulk-adds buses with a chosen role', async ({ page, request }) => {
-  await login(page);
-  const headers = await authedHeaders(page);
-  const { jobId, listId } = await seed(request, headers);
-  await call(request, headers, 'put', `/jobs/${jobId}/channel-lists/${listId}/console-profile`, {
-    profile: { bus_pool: { total_slots: 40, allowed_roles: ['aux', 'group', 'matrix', 'main', 'fx_send'] } },
-  });
-  await openConsole(page, jobId);
-  await page.getByTestId('console-tab-buses').click();
-  await page.getByTestId('console-bulk-buses').click();
-  await page.getByTestId('list-bulk-count').fill('3');
-  await page.getByTestId('list-bulk-prefix').fill('Aux');
-  await page.getByTestId('list-bulk-create').click();
-  await expect(page.getByTestId('console-bus')).toHaveCount(3);
 });
 
 test('the strip picker selects by range, search and kind, and a DCA can hold FX sends', async ({ page, request }) => {

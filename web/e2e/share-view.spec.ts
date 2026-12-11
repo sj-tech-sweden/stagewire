@@ -90,21 +90,10 @@ test('the crew view stays readable on a phone in light mode', async ({ page, req
   await expect(page.locator('body')).toHaveClass(/body--dark/);
 });
 
-test('the mobile view rejects a missing or forged token', async ({ page, request }) => {
-  await login(page);
-  const headers = await authedHeaders(page);
-  const jobId = (await post(request, headers, '/jobs', { title: `Share E2E ${Date.now()}` })).id;
-
-  // No token at all.
-  await page.goto(`/jobs/${jobId}/view`);
-  await expect(page.getByTestId('share-error')).toBeVisible();
-
-  // A tampered token.
-  await page.goto(`/jobs/${jobId}/view?token=not-a-real-token`);
-  await expect(page.getByTestId('share-error')).toBeVisible();
-});
-
-test('the workspace can generate a shareable QR + link for the crew view', async ({
+// The share flow end to end on one job: the workspace makes a QR + link, the link opens the
+// read-only view, and the same view without a token or with a forged one refuses (two tests until
+// they were merged: the same job, only the URL differed).
+test('the workspace shares a QR + link for the crew view, which refuses a missing or forged token', async ({
   page,
   request,
 }) => {
@@ -121,6 +110,15 @@ test('the workspace can generate a shareable QR + link for the crew view', async
   // Following the generated link opens the read-only view.
   await page.goto(link);
   await expect(page.getByTestId('share-device-list')).toBeVisible();
+
+  // No token at all.
+  await page.goto(`/jobs/${jobId}/view`);
+  await expect(page.getByTestId('share-error')).toBeVisible();
+
+  // A tampered token.
+  await page.goto(`/jobs/${jobId}/view?token=not-a-real-token`);
+  await expect(page.getByTestId('share-error')).toBeVisible();
+  await expect(page.getByTestId('share-device-list')).toHaveCount(0);
 });
 
 test('a keyboard-wedge scan opens the matched inspector and signal-flow diagram', async ({
