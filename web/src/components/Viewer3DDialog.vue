@@ -263,6 +263,12 @@ const showRoofs = ref(true);
 // Walls are a guess from the outline (an open-air site has none), so hiding them also takes them
 // out of the hit test: a projector then throws past where a wall would be.
 const showWalls = ref(props.hasWalls);
+// The page can open this before its venue has loaded (has-walls is then the default true); follow
+// the real value when it arrives, and when someone changes it, so an open-air site starts with no walls.
+watch(
+  () => props.hasWalls,
+  (v) => (showWalls.value = v),
+);
 const through = ref(null); // the id of the view being looked through, or null = orbit
 const aiming = ref(null); // the id of the view in the aim panel
 const hiddenLines = ref(new Set());

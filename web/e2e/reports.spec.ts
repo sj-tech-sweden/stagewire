@@ -163,7 +163,13 @@ test('report editor includes the selected patchpoint in the PDF preview request'
   await page.goto('/reports');
   const patchpointSelect = page.getByRole('combobox', { name: 'Patchpoint' });
   await expect(patchpointSelect).toBeVisible();
-  await patchpointSelect.click();
+  // a click before the patch points have loaded opens no menu (seen under a loaded CI run): reopen
+  // until Stagebox B is offered
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await patchpointSelect.click();
+    await expect(page.getByText('Stagebox B', { exact: true })).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
   await page.getByText('Stagebox B', { exact: true }).click();
   await page.getByRole('button', { name: 'Preview PDF' }).click();
 
@@ -194,7 +200,12 @@ test('letterhead printable-area preview updates before margins are saved', async
       ]),
     });
   });
+  // the preview image arrives late, so the margin is typed while it is on its way. Regression: the
+  // draft was filled when the image arrived, which put the typed 30 back to 20 (a CI flake at first)
+  let releasePreview = () => {};
+  const previewHeld = new Promise<void>((done) => (releasePreview = done));
   await page.route('**/reports/letterheads/*/preview', async (route) => {
+    await previewHeld;
     await route.fulfill({
       contentType: 'image/png',
       body: Buffer.from(
@@ -206,11 +217,19 @@ test('letterhead printable-area preview updates before margins are saved', async
   await page.goto('/reports');
   await page.getByText('Preview letterhead', { exact: true }).click();
   const printableArea = page.locator('.letterhead-printable');
+  const top = page.getByRole('spinbutton', { name: 'Top mm' });
+  await expect(top).toHaveValue('20');
   const initialTop = await printableArea.evaluate((element) => element.style.top);
-  await page.getByRole('spinbutton', { name: 'Top mm' }).fill('30');
+  await top.fill('30');
   await expect
     .poll(() => printableArea.evaluate((element) => element.style.top))
     .not.toBe(initialTop);
+  const typedTop = await printableArea.evaluate((element) => element.style.top);
+  // the image lands: what was typed stays
+  releasePreview();
+  await expect(page.locator('img[src^="blob:"]').first()).toBeAttached();
+  await expect(top).toHaveValue('30');
+  expect(await printableArea.evaluate((element) => element.style.top)).toBe(typedTop);
 });
 
 test('the stage plot template offers camera and projector coverage selectors', async ({ page }) => {

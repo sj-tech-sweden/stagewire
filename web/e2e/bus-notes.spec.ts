@@ -77,8 +77,13 @@ test('bus notes render as markdown and can be edited via the markdown editor', a
   }).toBe(true);
 });
 
-// The toolbar lets non-Markdown users apply formatting: clicking Bold wraps the selection in **.
-test('toolbar inserts markdown around the selection', async ({ page, request }) => {
+// The formatting toolbar, in one editor session (these were three tests with identical setup: a
+// job, a console, a bus and the editor opened, three times over). Each step is read from the text
+// box itself, and the end result is saved once and checked in the API.
+//   - Bold wraps the selection in ** and a second click takes it off again (no stacked markers).
+//   - Heading buttons behave like a radio group: H2 adds "## ", H2 again removes it, and another
+//     level converts rather than stacking hashes.
+test('the notes toolbar wraps, toggles and converts markdown', async ({ page, request }) => {
   await login(page);
   const headers = await authedHeaders(page);
   const job = await call(request, headers, 'post', '/jobs', { title: `Bus toolbar E2E ${Date.now()}` });
@@ -90,88 +95,27 @@ test('toolbar inserts markdown around the selection', async ({ page, request }) 
   await page.goto(`/jobs/${job.id}/workspace?view=lists`);
   await expect(page.getByTestId('console-panel')).toBeVisible();
   await page.getByTestId('console-tab-buses').click();
-
-  const busEl = page.getByTestId('console-bus').first();
-  await busEl.getByTestId('console-bus-edit-notes').click();
-
+  await page.getByTestId('console-bus').first().getByTestId('console-bus-edit-notes').click();
   const editor = page.getByTestId('markdown-editor-input');
   await expect(editor).toBeVisible();
+
+  // bold wraps the selection, and a second click toggles it off
   await editor.fill('Hello');
   await editor.press('Control+a');
   await page.getByTestId('markdown-toolbar-bold').click();
-  await page.getByTestId('markdown-editor-save').click();
-
-  await expect
-    .poll(async () => {
-      const lists = await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/channel-lists`, { headers })).json();
-      const out = (lists.find((l: { id: string }) => l.id === list.id)?.outputs || []).find(
-        (o: { id: string }) => o.id === bus.id,
-      );
-      return out?.notes;
-    })
-    .toBe('**Hello**');
-});
-
-// Inline styles (bold here) toggle off when clicked again, rather than stacking markers.
-test('bold toolbar button toggles off on second click', async ({ page, request }) => {
-  await login(page);
-  const headers = await authedHeaders(page);
-  const job = await call(request, headers, 'post', '/jobs', { title: `Bus bold toggle E2E ${Date.now()}` });
-  const list = await call(request, headers, 'post', `/jobs/${job.id}/channel-lists`, { name: 'FOH' });
-  const base = `/jobs/${job.id}/channel-lists/${list.id}`;
-  await call(request, headers, 'put', `${base}/console-profile`, { preset: 'gld-80' });
-  const bus = await call(request, headers, 'post', `${base}/outputs`, { name: 'Wedge 1' });
-
-  await page.goto(`/jobs/${job.id}/workspace?view=lists`);
-  await expect(page.getByTestId('console-panel')).toBeVisible();
-  await page.getByTestId('console-tab-buses').click();
-
-  const busEl = page.getByTestId('console-bus').first();
-  await busEl.getByTestId('console-bus-edit-notes').click();
-  const editor = page.getByTestId('markdown-editor-input');
-  await expect(editor).toBeVisible();
-  await editor.fill('Hello');
-  await editor.press('Control+a');
+  await expect(editor).toHaveValue('**Hello**');
   await page.getByTestId('markdown-toolbar-bold').click();
-  await page.getByTestId('markdown-toolbar-bold').click();
-  await page.getByTestId('markdown-editor-save').click();
+  await expect(editor).toHaveValue('Hello');
 
-  await expect
-    .poll(async () => {
-      const lists = await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/channel-lists`, { headers })).json();
-      const out = (lists.find((l: { id: string }) => l.id === list.id)?.outputs || []).find(
-        (o: { id: string }) => o.id === bus.id,
-      );
-      return out?.notes;
-    })
-    .toBe('Hello');
-});
-
-// Heading buttons behave like a radio group: H2 on plain text adds "## ", H2 again removes it, and
-// clicking a different level converts rather than stacking hashes.
-test('heading buttons toggle and convert levels', async ({ page, request }) => {
-  await login(page);
-  const headers = await authedHeaders(page);
-  const job = await call(request, headers, 'post', '/jobs', { title: `Bus heading E2E ${Date.now()}` });
-  const list = await call(request, headers, 'post', `/jobs/${job.id}/channel-lists`, { name: 'FOH' });
-  const base = `/jobs/${job.id}/channel-lists/${list.id}`;
-  await call(request, headers, 'put', `${base}/console-profile`, { preset: 'gld-80' });
-  const bus = await call(request, headers, 'post', `${base}/outputs`, { name: 'Wedge 1' });
-
-  await page.goto(`/jobs/${job.id}/workspace?view=lists`);
-  await expect(page.getByTestId('console-panel')).toBeVisible();
-  await page.getByTestId('console-tab-buses').click();
-
-  const busEl = page.getByTestId('console-bus').first();
-  await busEl.getByTestId('console-bus-edit-notes').click();
-  const editor = page.getByTestId('markdown-editor-input');
-  await expect(editor).toBeVisible();
+  // headings toggle and convert levels
   await editor.fill('Title');
   await editor.press('Control+a');
-
   await page.getByTestId('markdown-toolbar-heading-2').click();
+  await expect(editor).toHaveValue('## Title');
   await page.getByTestId('markdown-toolbar-heading-2').click();
+  await expect(editor).toHaveValue('Title');
   await page.getByTestId('markdown-toolbar-heading-1').click();
+  await expect(editor).toHaveValue('# Title');
   await page.getByTestId('markdown-editor-save').click();
 
   await expect

@@ -108,6 +108,35 @@ itself: if a later change breaks something, the suite is what catches it.
   full e2e/Docker stack cannot run in the current environment, say so explicitly and
   still land the test so CI exercises it.
 
+### 6a-i. Extend a test before adding one; keep the suite lean
+
+The e2e suite runs on every PR and is the slowest CI job (700+ tests). Every new
+Playwright test costs a login, a fresh job and a page load, so tests that repeat the
+same setup to check one more detail add minutes without adding coverage.
+
+- **Look first.** Before writing a test, search the specs for the feature
+  (`grep -rn "<testid or endpoint>" web/e2e api/tests`). If a test already sets up
+  the same page or data, add your steps and assertions to it instead of copying its
+  setup into a new test.
+- **One flow, several checks.** Variations of one behaviour (bold on/off, H1/H2,
+  a passive vs. a powered device) belong in one test that walks through them, with
+  a comment listing what it covers. Split only when the setups really differ or one
+  test would get too long to read.
+- **Pick the cheapest level that proves it.** Pure logic (formatting, sorting,
+  calculations in `src/utils`) gets a unit test under `web/e2e/unit/` (milliseconds),
+  not a browser test. Backend rules get a `pytest` case. Use a browser test for what
+  only the browser shows: layout, interaction, realtime updates.
+- **Remove what a change made redundant.** If your change makes an older test a
+  subset of another, merge or delete it in the same PR and say so in the PR body.
+- **Tests must stand alone.** Tests in a file run in parallel (`fullyParallel` in
+  `web/playwright.config.ts`). Each test creates its own job/venue with a unique
+  name, never relies on another test having run first, and cleans up any
+  app-wide state it changes (settings, Link utilities).
+- **No fixed sleeps.** Wait for a visible state (`expect(...).toBeVisible()`,
+  `expect.poll`) rather than `waitForTimeout`; sleeps slow every run and still flake.
+- Bug fixes still need their regression test (rule 6a); put it in the closest
+  existing test when the setup matches.
+
 ## 6b. Database migrations (Alembic)
 
 Schema is defined in SQLAlchemy `Mapped` models under `app/domains/<domain>/models.py`

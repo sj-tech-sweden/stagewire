@@ -26,6 +26,39 @@
 - [x] Stockwire fixture products: name, maker, channel modes and weight become a fixture type (spec §3.9).
 - [x] DMX chains per universe: a signal-flow editor on the Lights tab builds each universe's tree of steps (source → fixtures/devices, with branching) on top of the existing API.
 
+## Rapid edits of one field lose all but the first (found 2026-12-11)
+
+Two quick taps on rotate-left (or any two saves of the same field faster than a round trip) send
+both PATCHes with the same `expected_revision`. The second gets a 409; `threeWayMerge` then sees the
+server's value (from our own first save) differ from the base and from our new value, and treats it
+as a clash with another editor: the second tap is dropped or the conflict dialog opens. Fix in
+`stores/graph.js`: queue writes per entity, and base a queued write on the row the previous write
+returned. `RotationControl` should also turn from its last tap, not the saved angle. The gear-kinds
+e2e test waits for each save for now; slow the saves with a route to reproduce.
+
+# Test suite: merge candidates (2026-12-11)
+
+Found by comparing the code of every e2e test (4-token shingles, flagged when one test's code is
+>85% contained in another's). Merged already in the faster-e2e PR: the three bus-notes toolbar tests
+(now one) and the passive/powered power-inlet tests in `workspace.spec.ts` (now one). Remaining
+browser-test pairs worth a look; each repeats a login, a job and a page load to check one variation.
+Unit tests under `e2e/unit/` were left alone: they run in milliseconds.
+
+- `wwb.spec.ts`: "auto-matches by name" and "can be mapped manually" — same seed and dialog, two
+  files; one test can import both.
+- `video-list-parity.spec.ts`: "bulk add creates many video inputs" / "… outputs" — same flow per
+  direction.
+- `console-dialogs.spec.ts`: "manual console form keeps Save in view on a short window" / "on a phone
+  the console dialogs fill the screen" — same dialog at two sizes.
+- `outlet-preset.spec.ts`: the outlet object on a venue base rig vs in a job workspace — check whether
+  the workspace case alone covers the shared code.
+- `mic-plan.spec.ts`: "a Link build without Ontime support is called out" / "a fetch a connected Link
+  never answers" — same editor setup, two Link failure modes.
+- `freeshow-bridge.spec.ts`: "video template quick-add … FreeShow editor saves the binding" / "a
+  FreeShow binding typed on a brand-new device is saved".
+- `share-view.spec.ts`: "rejects a missing or forged token" is small and shares setup with "the
+  workspace can generate a shareable QR + link" — fold the rejection checks into it.
+
 # Stability and usability backlog (app review, 2026-12-11)
 
 To do after the show-day fixes (live-sync resync and offline badge, crew view in light mode, safe job creation). Items marked *seen* were reproduced in a running app; the others come from reading the code.

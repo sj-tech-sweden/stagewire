@@ -990,16 +990,24 @@ async function setDefaultLetterhead(letterhead) {
   }
 }
 
+// Which letterhead the margin draft was filled from, so it is filled once per letterhead.
+let draftLetterheadId = null
+
 async function loadLetterheadPreview(letterhead) {
-  try {
-    const blob = await store.fetchLetterheadPreview(letterhead.id)
-    if (letterheadPreviewUrl.value) URL.revokeObjectURL(letterheadPreviewUrl.value)
-    letterheadPreviewUrl.value = URL.createObjectURL(blob)
-    activeLetterheadId.value = letterhead.id
+  // Fill the margin draft before the preview image is fetched, not after: the margin fields can be
+  // typed in at once, and filling the draft when the image arrived overwrote what had been typed.
+  if (draftLetterheadId !== letterhead.id) {
+    draftLetterheadId = letterhead.id
     marginDraft.top = letterhead.margin_top_mm
     marginDraft.bottom = letterhead.margin_bottom_mm
     marginDraft.left = letterhead.margin_left_mm
     marginDraft.right = letterhead.margin_right_mm
+  }
+  activeLetterheadId.value = letterhead.id
+  try {
+    const blob = await store.fetchLetterheadPreview(letterhead.id)
+    if (letterheadPreviewUrl.value) URL.revokeObjectURL(letterheadPreviewUrl.value)
+    letterheadPreviewUrl.value = URL.createObjectURL(blob)
   } catch (error) {
     $q.notify({ type: 'negative', message: error?.response?.data?.detail || t('reports.failedPreview') })
   }

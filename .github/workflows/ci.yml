@@ -11,8 +11,73 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its run still in progress: only the latest commit matters,
+# and the old run would keep runners busy for up to ~17 minutes. Runs on main are never cancelled,
+# so every merge is tested.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Which parts a change can affect, so the other jobs skip what cannot fail. Docs, Markdown and
+  # release metadata (release-please PRs change only CHANGELOG.md and the manifest) run nothing;
+  # `api/` runs the backend and the e2e suite; `web/` the lint and the e2e suite; the Link tool its
+  # own tests and the backend (which checks the protocol numbers agree); any other file (workflows, compose, scripts) runs everything, to be safe. No
+  # check is required by the branch rules, so a skipped job does not block a merge.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.scope.outputs.backend }}
+      web: ${{ steps.scope.outputs.web }}
+      e2e: ${{ steps.scope.outputs.e2e }}
+      link: ${{ steps.scope.outputs.link }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(git diff --name-only "$PR_BASE...$PR_HEAD") || files="(unknown)"
+          elif git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$PUSH_BEFORE" "$GITHUB_SHA")
+          else
+            files="(unknown)"   # a new branch or a force push: test everything
+          fi
+          echo "Changed files:"; echo "$files"
+          api=false; web=false; link=false; other=false
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            case "$f" in
+              *.md|docs/*|.release-please-manifest.json|LICENSE) ;;
+              api/*) api=true ;;
+              web/*) web=true ;;
+              tools/stagewire-link/*) link=true ;;
+              *) other=true ;;
+            esac
+          done <<< "$files"
+          if [ "$other" = true ]; then api=true; web=true; link=true; fi
+          e2e=false
+          if [ "$api" = true ] || [ "$web" = true ]; then e2e=true; fi
+          # api/tests/test_link_protocol.py checks Link's protocol against the server's (AGENTS.md
+          # rule 12), so a Link change runs the backend tests too
+          backend=$api
+          if [ "$link" = true ]; then backend=true; fi
+          {
+            echo "backend=$backend"
+            echo "web=$web"
+            echo "e2e=$e2e"
+            echo "link=$link"
+          } | tee -a "$GITHUB_OUTPUT"
+
   backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     # A stuck run must not hold a runner for the 6 h default. The Pytest step can retry the suite
     # up to three times (flaky TestClient portal teardown), so leave room for ~3 x 6 min runs plus
@@ -77,6 +142,8 @@ jobs:
           exit 1
 
   sync-utility:
+    needs: changes
+    if: needs.changes.outputs.link == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -93,6 +160,8 @@ jobs:
         run: python -m pytest -q
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -108,6 +177,9 @@ jobs:
         run: npm run lint
 
   e2e:
+    # After the 20-second lint: a change that does not even lint should not spend ~15 minutes here.
+    needs: [changes, frontend]
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     defaults:
