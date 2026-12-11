@@ -235,6 +235,79 @@ async def test_two_channels_share_a_stereo_linebox_one_output_each(auth_headers)
 
 
 @pytest.mark.asyncio
+async def test_one_port_with_two_channels_feeds_two_channels_via_sockets(auth_headers):
+    """Regression: a DI "2x XLR out" is stored as ONE port with ``channels: 2``. Both channels must
+    leave from it, each on its own socket (``src_socket``), and a non-XLR audio out also counts."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        h = auth_headers
+        job_id, api, post, lst, ch, box, desk = await _setup(client, h)
+        ch2 = await post(
+            f"channel-lists/{lst['id']}/channels", {"channel_number": 2, "source_label": "Kb R"}
+        )
+        di = (
+            await client.post(
+                f"{api}/graph/devices",
+                json={
+                    "domain": "audio",
+                    "kind": "di",
+                    "name": "DI 2ch",
+                    "ports": [
+                        {
+                            "id": "out-xlr",
+                            "direction": "out",
+                            "signal": "audio",
+                            "connector": "xlr3",
+                            "channels": 2,
+                        }
+                    ],
+                },
+                headers=h,
+            )
+        ).json()
+        for channel in (ch, ch2):
+            node = next(
+                d for d in (await _graph(client, h, api))["devices"] if d["id"] == channel["id"]
+            )
+            res = await client.patch(
+                f"{api}/graph/devices/{channel['id']}",
+                json={
+                    "attributes": {"source_device_id": di["id"]},
+                    "expected_revision": node["revision"],
+                },
+                headers=h,
+            )
+            assert res.status_code == 200, res.text
+        edges = (await _graph(client, h, api))["edges"]
+        used = {
+            e["attributes"]["channel_id"]: (e["src_port"], e["attributes"].get("src_socket"))
+            for e in edges
+            if e["attributes"].get("channel_source") and e["src_device_id"] == di["id"]
+        }
+        assert used == {ch["id"]: ("out-xlr", 1), ch2["id"]: ("out-xlr", 2)}
+
+
+def test_source_outputs_expand_sockets_and_accept_non_xlr():
+    from types import SimpleNamespace
+
+    from app.domains.graph.audio_native import source_outputs
+
+    device = SimpleNamespace(
+        ports=[
+            {"id": "out-jack", "direction": "out", "connector": "trs", "channels": 2},
+            {"id": "out-xlr", "direction": "out", "connector": "xlr3", "channels": 2},
+            {"id": "in-x", "direction": "in", "connector": "xlr3"},
+            {"id": "out-dmx", "direction": "out", "signal": "dmx"},
+        ]
+    )
+    assert [o["id"] for o in source_outputs(device)] == [
+        "out-xlr:1",
+        "out-xlr:2",
+        "out-jack:1",
+        "out-jack:2",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_a_channel_is_a_two_way_node_and_a_non_forced_edge_can_end_on_it(auth_headers):
     """A channel is the true endpoint of the signal chain: it exposes both an `in` port (where a
     source such as a mic or a digital stagebox terminates) and the existing `out` port (toward the
