@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.21.2](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.21.1...stagewire-v1.21.2) (2026-12-12)
+
+
+### Other
+
+* **deps:** update dependency vue-router to v5.7.1 ([a5f1d0f](https://github.com/sj-tech-sweden/stagewire/commit/a5f1d0fea7a94e570a4d44dc7ad8125dfe5908de))
+* **deps:** update dependency vue-router to v5.7.1 ([c5defec](https://github.com/sj-tech-sweden/stagewire/commit/c5defec09dda6b7cba5ff4cecc45cb7822754a4a))
+
 ## [1.21.1](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.21.0...stagewire-v1.21.1) (2026-12-11)
 
 
