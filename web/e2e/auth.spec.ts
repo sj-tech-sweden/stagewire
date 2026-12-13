@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ADMIN, API_BASE, ensureAdmin, login } from './helpers';
+import { ADMIN, API_BASE, ensureAdmin, login, loginWithForm } from './helpers';
 
 test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
@@ -12,7 +12,7 @@ test('unauthenticated visit redirects to login', async ({ page }) => {
 });
 
 test('login with valid credentials reaches the jobs page', async ({ page }) => {
-  await login(page);
+  await loginWithForm(page);
   await expect(page.getByRole('main').getByText('Production jobs', { exact: true })).toBeVisible();
 });
 
@@ -24,7 +24,7 @@ test('logout returns to the login page', async ({ page }) => {
 });
 
 test('session persists across a page reload', async ({ page }) => {
-  await login(page);
+  await loginWithForm(page);
   // The access token is persisted in localStorage and the refresh token lives in
   // an httpOnly cookie; a reload must not force a fresh login.
   await page.reload();

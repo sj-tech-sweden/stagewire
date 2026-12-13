@@ -98,7 +98,31 @@ export async function enableNetbox(request: APIRequestContext): Promise<void> {
   await setNetboxEnabled(request, true);
 }
 
+// Signs the admin in without the sign-in page: ~280 tests start with this, and going through the
+// form (load /login, type, submit, wait for the answer, then load the real page) cost about a
+// second of a ~3 second test. The session is what the form would leave behind: the API's login
+// answer, written to the same localStorage keys the auth store reads (stores/auth.js), before the
+// app boots. The one init script runs once per tab (a sessionStorage marker), so a test that logs
+// out and reloads stays logged out. auth.spec.ts still signs in through the form (loginWithForm).
 export async function login(page: import('@playwright/test').Page): Promise<void> {
+  const res = await page.request.post(`${API_BASE}/api/v1/auth/login`, { data: ADMIN });
+  if (!res.ok()) return loginWithForm(page); // let the form report what is wrong
+  const session = (await res.json()) as { access_token: string; user: unknown };
+  await page.addInitScript(
+    ([token, user]) => {
+      if (sessionStorage.getItem('e2e-session-seeded')) return;
+      sessionStorage.setItem('e2e-session-seeded', '1');
+      localStorage.setItem('sw_access_token', token);
+      localStorage.setItem('sw_user', user);
+    },
+    [session.access_token, JSON.stringify(session.user)],
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: /admin@stagewire\.test/i }).waitFor();
+}
+
+// The real sign-in form, for the tests of sign-in itself and as the fallback above.
+export async function loginWithForm(page: import('@playwright/test').Page): Promise<void> {
   await page.goto('/login');
   await page.locator('input[type="email"]').fill(ADMIN.email);
   await page.locator('input[type="password"]').fill(ADMIN.password);

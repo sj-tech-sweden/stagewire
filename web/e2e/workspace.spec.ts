@@ -1537,6 +1537,11 @@ test('venue power panel builds a tree of panels, circuits, generators and tempor
   // No supply yet, so the only offered root is the incoming mains.
   await page.getByTestId('add-venue-incoming').click();
   await expect.poll(childOf('incoming')).toBe(true);
+  // Wait for the supply to show in the panel too, not only on the server. "Add panel" names itself
+  // and picks its parent (the supply) from the groups the panel has loaded; clicked before the list
+  // reloads, it made a top-level "Panel 1" instead of one under the supply (the flaky failure).
+  await expect(page.getByTestId('venue-supply')).toHaveCount(1);
+  await expect(page.getByTestId('venue-group')).toHaveCount(1);
 
   // A panel nests under the incoming supply by default.
   await page.getByTestId('add-venue-group').click();
@@ -1553,6 +1558,8 @@ test('venue power panel builds a tree of panels, circuits, generators and tempor
   const panelRow = page.locator(
     `[data-testid="venue-group"]:has(input[data-testid="venue-group-name"][value="${panel.name}"])`,
   );
+  // Exactly one row carries the panel's name. Two would mean the panel was named from a stale list.
+  await expect(panelRow).toHaveCount(1);
   const parentSel = panelRow.getByTestId('venue-group-parent');
 
   // The panel's parent select shows the supply root by its name, never a raw id (the parent field
