@@ -2751,3 +2751,63 @@ async def test_the_need_rejects_unknown_types_and_out_of_range_rules(client):
 async def test_there_is_no_need_before_a_rundown(client):
     job_id, list_id, _ids, _utility = await _setup(client, mics=2, tick=2)
     assert (await client.get(_plan(job_id, list_id))).json()["need"] == {"available": False}
+
+
+async def test_the_mic_plan_report_prints_the_accepted_plan_songs_changeovers_and_patch(
+    client, sent
+):
+    """The built-in mic plan report reads the accepted plan (same tables as the crew view):
+    mics per song, the changeovers between songs, and the channel patch of the mics in use."""
+    from app.domains.reports.micplan_context import mic_plan_rows
+
+    job_id, list_id, ids, utility = await _setup(client)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    async with db_mod.SessionLocal() as db:
+        # a suggestion nobody accepted is nobody's mic: nothing to print yet
+        assert await mic_plan_rows(db, UUID(job_id)) == {
+            "mic_songs": [],
+            "mic_changes": [],
+            "mic_patch": [],
+        }
+    # a wireless mic: the pack and frequency show next to the person on it
+    await _patch_attrs(
+        client,
+        job_id,
+        {"id": ids[0]},
+        {"wireless_pack": "Pack A", "wireless_frequency_mhz": 518.125, "device": "SM58"},
+    )
+    await _accept(client, job_id, list_id)
+
+    async with db_mod.SessionLocal() as db:
+        rows = await mic_plan_rows(db, UUID(job_id))
+    songs = {(r["song"], r["person"]) for r in rows["mic_songs"]}
+    assert songs == {
+        ("One", "Anna"),
+        ("One", "Bo"),
+        ("Two", "Bo"),
+        ("Two", "Cia"),
+        ("Three", "Dan"),
+    }
+    assert {r["channel_number"] for r in rows["mic_songs"]} <= {1, 2}
+    wireless = [r for r in rows["mic_songs"] if r["wireless_pack"]]
+    assert wireless and all(r["wireless_pack"] == "Pack A" for r in wireless)
+    assert all("518.125" in r["wireless_frequency"] for r in wireless)
+    # the first song hands out every mic (nobody was on them: empty "from"); a later song lists
+    # only mics whose person changed, and a mic left idle shows an empty "to"
+    first = [r for r in rows["mic_changes"] if r["song"] == "One"]
+    assert first and all(r["from_person"] == "" for r in first)
+    assert any(r["song"] == "Three" and r["to_person"] == "Dan" for r in rows["mic_changes"])
+    assert any(r["song"] == "Three" and r["to_person"] == "" for r in rows["mic_changes"])
+    patch = {r["channel_number"]: r for r in rows["mic_patch"]}
+    assert set(patch) == {r["channel_number"] for r in rows["mic_songs"]}
+    assert patch[1]["source"] == "SM58" and patch[1]["source_label"] == "Mic 1"
+
+    # and the template is seeded and renders through the ordinary report endpoints
+    preview = await client.get(f"{BASE}/reports/jobs/{job_id}/audio/mic-plan/preview")
+    assert preview.status_code == 200, preview.text
+    pdf = await client.get(f"{BASE}/reports/jobs/{job_id}/audio/mic-plan/pdf")
+    assert pdf.status_code == 200, pdf.text
+    assert pdf.content.startswith(b"%PDF")
+    swedish = await client.get(f"{BASE}/reports/types", params={"locale": "sv"})
+    assert next(t for t in swedish.json() if t["report_type"] == "mic-plan")["name"] == "Mikplan"
