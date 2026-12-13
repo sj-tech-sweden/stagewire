@@ -1868,6 +1868,7 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
         "last_fetch": row.last_fetch or {},
         "last_write": row.last_write,
         "live": _live_view(row, channels),
+        "overview": overview_view(row, channels, config),
         # CPU-bound search: keep it off the event loop, like the solver in recompute.
         "need": await asyncio.to_thread(need_view, row, channels, config),
         "presets": _presets_view(
@@ -1880,6 +1881,71 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
         ),
         "utilities": utilities,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def overview_view(
+    row: MicPlan, channels: list[ChannelInfo], config: dict[str, Any]
+) -> dict[str, Any]:
+    """The whole show as a song x mic table, for the read-only Overview on the Mic plan tab.
+
+    ``source`` says which assignment the table shows: ``accepted`` (the plan Link follows) or
+    ``proposal`` (the pending suggestion, so a plan can be studied before it is accepted), else
+    ``none`` with no rows. Cells come from ``live_tables``, the same per-song table Link and the
+    crew view use, so the overview can never disagree with what the console gets (two people on one
+    mic in one song are joined with " / ", a pianist who does not sing is flagged ``plays_only``).
+    Whether a mic *changes person* between songs is derived client-side from consecutive rows
+    (``web/src/utils/micPlanOverview.js``), so it also follows the running order as it is edited.
+    Only mics that carry someone in at least one song become columns: idle spares are noise here.
+    """
+    snapshot = row.snapshot or {}
+    accepted = {p: cid for p, cid in (row.accepted or {}).get("assignments", {}).items() if cid}
+    if (row.accepted or {}).get("at"):
+        source, assignments = "accepted", accepted
+    elif (row.proposal or {}).get("accept_assignments"):
+        source = "proposal"
+        assignments = {p: c for p, c in row.proposal["accept_assignments"].items() if c}
+    else:
+        return {"source": "none", "mics": [], "songs": []}
+    pins, _roles, _mics, ignored, _prefs = _plan_inputs(config, channels)
+    keys = (snapshot.get("keys") or {}).get("roles") or {}
+    channel_ids = {c.id for c in channels}
+    role_mics = {
+        keys[r["field"]]: str(r["channel_id"])
+        for r in config.get("roles") or []
+        if r.get("channel_id") and r["field"] in keys and str(r["channel_id"]) in channel_ids
+    }
+    songs = parsed_from_snapshot(snapshot).songs
+    table, _own, plays_only = live_tables(
+        songs,
+        pins=pins,
+        role_mics=role_mics,
+        assignments=assignments,
+        ignored=ignored,
+        display=snapshot.get("display") or {},
+        number_of={c.id: c.number for c in channels},
+    )
+    label_of = {c.number: c.label for c in channels}
+    used = sorted({e["channel_number"] for entries in table.values() for e in entries})
+    return {
+        "source": source,
+        "mics": [{"number": n, "label": label_of.get(n, f"Mic {n}")} for n in used],
+        "songs": [
+            {
+                "event_id": song.event_id,
+                "title": song.title,
+                "cue": song.cue,
+                "cells": [
+                    {
+                        "number": e["channel_number"],
+                        "name": e["name"],
+                        "plays_only": e["channel_number"] in plays_only.get(song.event_id, set()),
+                    }
+                    for e in table.get(song.event_id, [])
+                ],
+            }
+            for song in songs
+        ],
     }
 
 

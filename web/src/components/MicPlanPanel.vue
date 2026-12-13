@@ -44,6 +44,9 @@
         </template>
       </q-banner>
 
+      <!-- Read-only whole-show overview (song x mic matrix; cards on phones). -->
+      <MicPlanOverview />
+
       <!-- 1. Connection to Ontime through a Link utility (collapsible once configured). -->
       <MicPlanConnection v-model:collapsed="connectionCollapsed" />
 
@@ -239,6 +242,7 @@ import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
 import { useGraphStore } from '@/stores/graph';
 import MicPlanStatusHeader from '@/components/micplan/MicPlanStatusHeader.vue';
+import MicPlanOverview from '@/components/micplan/MicPlanOverview.vue';
 import MicPlanConnection from '@/components/micplan/MicPlanConnection.vue';
 import MicPlanChannels from '@/components/micplan/MicPlanChannels.vue';
 import MicPlanPeople from '@/components/micplan/MicPlanPeople.vue';
