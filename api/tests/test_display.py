@@ -189,6 +189,40 @@ async def test_changing_the_preset_pushes_the_new_view_to_the_screen_live(auth_h
         await screen.finish()
 
 
+async def test_a_screen_language_defaults_to_auto_and_is_pushed_live(auth_headers):
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        token = "tok-" + uuid.uuid4().hex
+        screen_id = await _paired_screen(api, token, job_id)
+
+        screen = LiveSocket(token=token)
+        screen.start(display_ws)
+        first = await screen.wait_for("display.config")
+        # Existing and new screens keep following the browser language until an operator picks one.
+        assert first["payload"]["screen"]["locale"] == "auto"
+
+        res = await api.patch(
+            f"{BASE}/display/screens/{screen_id}",
+            params={"job_id": job_id},
+            json={"locale": "sv"},
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["locale"] == "sv"
+        switched = await screen.wait_for("display.config")
+        assert switched["payload"]["screen"]["locale"] == "sv"
+        await screen.finish()
+
+        listed = await api.get(f"{BASE}/display/screens", params={"job_id": job_id})
+        assert listed.json()[0]["locale"] == "sv"
+
+        bad = await api.patch(
+            f"{BASE}/display/screens/{screen_id}",
+            params={"job_id": job_id},
+            json={"locale": "de"},
+        )
+        assert bad.status_code == 422
+
+
 async def test_a_bulk_switch_and_a_banner_reach_each_selected_screen(auth_headers):
     async with _client(auth_headers) as api:
         job_id = await _job(api)

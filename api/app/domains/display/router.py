@@ -116,6 +116,8 @@ async def update_screen(
         if await service.preset_for(db, job_id, payload.preset_id) is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That preset does not exist")
         screen.active_preset_id = payload.preset_id
+    if payload.locale is not None:
+        screen.locale = payload.locale
     if payload.custom_layout is not None:
         try:
             screen.custom_layout_json = (

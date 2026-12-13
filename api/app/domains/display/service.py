@@ -182,6 +182,7 @@ def screen_read(screen: DisplayScreen, *, connected: bool) -> dict[str, Any]:
         "name": screen.name,
         "status": status_of(screen, connected),
         "active_preset_id": screen.active_preset_id,
+        "locale": screen.locale or "auto",
         "custom_layout": screen.custom_layout_json or None,
         "viewport": {"width": screen.viewport_width, "height": screen.viewport_height},
         "last_seen_at": screen.last_seen_at.isoformat() if screen.last_seen_at else None,
@@ -378,6 +379,8 @@ async def build_config(db: AsyncSession, screen: DisplayScreen) -> dict[str, Any
             "name": screen.name,
             "job_id": str(screen.job_id) if screen.job_id else None,
             "preset_id": screen.active_preset_id,
+            # Sent whole with the config, so changing it live-updates the screen's language.
+            "locale": screen.locale or "auto",
         },
         "preset": {"id": (preset or {}).get("id", ""), "name": (preset or {}).get("name", "")},
         "grid": {"widgets": widgets},

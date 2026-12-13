@@ -67,6 +67,15 @@ test('an unpaired screen shows a code and QR, is claimed by an operator, and the
   expect(switched.status()).toBe(200);
   await expect(screen.getByTestId('display-widget-line_check')).toBeVisible();
 
+  // the per-screen language: set from the Displays page, it re-translates the screen live
+  await expect(screen.getByTestId('display-grid')).toBeVisible();
+  await expect(screen.locator('html')).not.toHaveAttribute('lang', 'sv');
+  await page.getByTestId('screen-language').click();
+  await page.getByRole('option', { name: 'Svenska' }).click();
+  await expect(screen.locator('html')).toHaveAttribute('lang', 'sv');
+  // the operator's own saved preference is untouched by a screen's language
+  expect(await page.evaluate(() => localStorage.getItem('sw_locale'))).not.toBe('sv');
+
   // a banner reaches the screen live too
   await post(request, headers, '/display/screens/banner', {
     job_id: job.id,

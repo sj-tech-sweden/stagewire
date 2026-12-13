@@ -23,6 +23,8 @@ class ScreenUpdate(BaseModel):
     preset_id: str | None = Field(default=None, min_length=1, max_length=64)
     # A per-screen grid replacing the preset's; an empty object clears it.
     custom_layout: dict | None = None
+    # "auto" follows the screen browser's language (the default).
+    locale: Literal["auto", "en", "sv"] | None = None
 
 
 class BannerIn(BaseModel):

@@ -206,6 +206,19 @@
               data-testid="screen-preset"
               @update:model-value="(v) => setPreset(screen, v)"
             />
+            <!-- Full width inside the card, so it stacks under the preset on a phone too. -->
+            <q-select
+              :model-value="screen.locale || 'auto'"
+              dense
+              outlined
+              emit-value
+              map-options
+              class="q-mt-sm"
+              :options="languageOptions"
+              :label="t('display.manage.language')"
+              data-testid="screen-language"
+              @update:model-value="(v) => setLanguage(screen, v)"
+            />
           </q-card-section>
           <q-card-actions
             v-if="canEdit && screen.status !== 'pairing'"
@@ -487,6 +500,21 @@ async function claimScreen() {
 async function setPreset(screen, presetId) {
   try {
     const { data } = await api.patch(`/display/screens/${screen.id}`, { preset_id: presetId }, { params: { job_id: jobId.value } });
+    upsertScreen(data);
+  } catch (error) {
+    fail(error);
+  }
+}
+
+// The screen has no login, so its language is set here and the server pushes it to the screen in
+// the next display.config; the PATCH response (and the job-room display.upsert) update this list.
+const languageOptions = computed(() =>
+  ['auto', 'en', 'sv'].map((value) => ({ label: t(`display.manage.languages.${value}`), value })),
+);
+
+async function setLanguage(screen, locale) {
+  try {
+    const { data } = await api.patch(`/display/screens/${screen.id}`, { locale }, { params: { job_id: jobId.value } });
     upsertScreen(data);
   } catch (error) {
     fail(error);
