@@ -231,6 +231,28 @@ def song_changes(
     return out
 
 
+def handovers(
+    order: list[str],
+    table: dict[str, list[dict]],
+    label_of: dict[int, str],
+    own: dict[str, set[int]] | None = None,
+) -> list[dict]:
+    """Who gives a mic to whom: the same mic moving from one person to another between songs.
+
+    Derived from ``song_changes`` (same "own/role mics are never handed over" rule) keeping only
+    the changes where the mic **was held** by someone in the previous song (``from`` is set), so a
+    mic that was idle and is simply picked up is not a handover. Compared with the *immediately*
+    preceding song: a mic that sits idle for a song in between starts a fresh pickup, not a
+    handover. Each item is ``{event_id, number, label, from, to}`` in running order; a shared mic
+    is named as the plan names it (``"Anna / Bo"``). Nothing is stored: it is recomputed from the
+    accepted table, so it follows every existing ``micplan.upsert`` for free.
+    """
+    out: list[dict] = []
+    for song_id, changes in song_changes(order, table, label_of, own).items():
+        out.extend({"event_id": song_id, **c} for c in changes if c["from"])
+    return out
+
+
 def format_changes(changes: list[dict]) -> str:
     """``Mic 1: Anna → Cia; Mic 3: Dan`` (a mic that was idle shows only the new person)."""
     parts = []

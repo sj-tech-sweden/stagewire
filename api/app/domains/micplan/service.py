@@ -33,6 +33,7 @@ from app.domains.graph.models import GraphDevice
 from app.domains.micplan import micneed, ontime_block
 from app.domains.micplan.live import (
     format_changes,
+    handovers,
     live_tables,
     next_switch,
     song_changes,
@@ -1836,6 +1837,7 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
     ]
     container = await audio_native.find_node(db, audio_native.LIST, row.list_id, row.job_id)
     return {
+        "handovers": _handovers_view(row, channels),
         "id": str(row.id),
         "job_id": str(row.job_id),
         "list_id": str(row.list_id),
@@ -1947,6 +1949,35 @@ def overview_view(
             for song in songs
         ],
     }
+
+
+def _handovers_view(row: MicPlan, channels: list[ChannelInfo]) -> list[dict[str, Any]]:
+    """Person-to-person mic handovers of the accepted plan, for the tab's mic tiles.
+
+    Each item is ``{event_id, title, channel_id, number, label, from, to}``. Empty until a plan is
+    accepted (a suggestion is nobody's mic). Derived on every read, so there is nothing to sync.
+    """
+    own: dict[str, set[int]] = {}
+    table = live_payload(row, channels, own)["songs"]
+    if not table:
+        return []
+    songs = (row.snapshot or {}).get("songs") or []
+    titles = {s.get("event_id"): s.get("title") or "" for s in songs}
+    by_number = {c.number: c for c in channels}
+    label_of = {c.number: c.label for c in channels}
+    order = [s["event_id"] for s in songs if "event_id" in s]
+    return [
+        {
+            "event_id": h["event_id"],
+            "title": titles.get(h["event_id"], ""),
+            "channel_id": by_number[h["number"]].id if h["number"] in by_number else None,
+            "number": h["number"],
+            "label": h["label"],
+            "from": h["from"],
+            "to": h["to"],
+        }
+        for h in handovers(order, table, label_of, own)
+    ]
 
 
 def _live_view(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, Any]:

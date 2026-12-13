@@ -92,6 +92,22 @@
           :channel="channel"
           @edit="ctx.actions.openEditor"
         />
+        <!-- Who gives this mic to whom between songs (accepted plan only; derived by the API). -->
+        <ul
+          v-if="handoversByChannel[channel.id]?.length"
+          class="mic-handovers"
+          :aria-label="t('micplan.handoversTitle')"
+          :data-testid="`micplan-handovers-${channel.number}`"
+        >
+          <li
+            v-for="h in handoversByChannel[channel.id]"
+            :key="h.event_id"
+            :data-testid="`micplan-handover-${channel.number}-${h.event_id}`"
+          >
+            <span class="mic-handover-song">{{ h.title }}</span>
+            {{ h.from }} → {{ h.to }}
+          </li>
+        </ul>
       </div>
     </div>
 
@@ -127,6 +143,14 @@ const visibleChannels = computed(() => {
   const channels = plan.value?.channels || [];
   return props.hideUnticked ? channels.filter((c) => c.applicable) : channels;
 });
+// The API sends handovers as a flat list (whole show); group them per mic tile.
+const handoversByChannel = computed(() => {
+  const out = {};
+  for (const h of plan.value?.handovers || []) {
+    if (h.channel_id) (out[h.channel_id] ||= []).push(h);
+  }
+  return out;
+});
 const hiddenCount = computed(
   () => (plan.value?.channels || []).filter((c) => !c.applicable).length,
 );
@@ -141,6 +165,18 @@ const hiddenCount = computed(
 .mic-cell {
   display: flex;
   flex-direction: column;
+}
+.mic-handovers {
+  margin: 2px 0 0;
+  padding: 0 4px;
+  list-style: none;
+  font-size: 0.72rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.mic-handover-song {
+  opacity: 0.65;
+  margin-right: 4px;
 }
 .mic-cell > .mic-tile {
   flex: 1;

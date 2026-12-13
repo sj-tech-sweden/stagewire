@@ -194,6 +194,7 @@ def changeover_section(songs: list[dict[str, Any]], event_id: str | None) -> dic
         "people_in": [],
         "people_out": [],
         "mic_changes": [],
+        "handovers": [],
         "changes": "",
     }
     index = next((i for i, s in enumerate(songs) if s.get("event_id") == event_id), None)
@@ -217,8 +218,31 @@ def changeover_section(songs: list[dict[str, Any]], event_id: str | None) -> dic
             for p, m in next_pairs.items()
             if p in now_pairs and now_pairs[p] != m
         ],
+        "handovers": _block_handovers(now_pairs, next_pairs),
         "changes": str(following.get("changes") or "")[:300],
     }
+
+
+def _block_handovers(now_pairs: dict[str, str], next_pairs: dict[str, str]) -> list[dict[str, str]]:
+    """Mics held by one person now and a different person next: ``Anna -> Bo`` on that mic.
+
+    The Ontime block only knows person -> mic label, so it is inverted to mic -> people (a shared
+    mic lists everyone on it, joined with " / "). Unlike the mic plan tab this cannot tell an own
+    or role mic (a piano) from a shared one, so such a mic can show a handover too.
+    """
+
+    def by_mic(pairs: dict[str, str]) -> dict[str, str]:
+        holders: dict[str, list[str]] = {}
+        for person, mic in pairs.items():
+            holders.setdefault(mic, []).append(person)
+        return {mic: " / ".join(people) for mic, people in holders.items()}
+
+    now_by_mic, next_by_mic = by_mic(now_pairs), by_mic(next_pairs)
+    return [
+        {"mic": mic, "from": now_by_mic[mic], "to": who}
+        for mic, who in next_by_mic.items()
+        if mic in now_by_mic and now_by_mic[mic] != who
+    ]
 
 
 def rundown_section(songs: list[dict[str, Any]], event_id: str | None) -> dict[str, Any]:
