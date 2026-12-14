@@ -115,7 +115,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import QRCode from 'qrcode';
@@ -123,6 +123,7 @@ import { api } from '@/boot/api';
 import { useDisplaySocket } from '@/composables/useDisplaySocket';
 import DisplayWidget from '@/components/display/DisplayWidget.vue';
 import { liveForType } from '@/utils/displayLive';
+import { applyLocale, getBrowserLocale } from '@/i18n';
 
 // The public screen (issue #199). No login: the screen's device token, generated here and kept in
 // localStorage, is its identity. Until it is claimed the screen shows a pairing code; afterwards
@@ -163,6 +164,19 @@ async function copyText(value) {
   }
   $q.notify({ type: 'positive', message: t('display.pair.copied') });
 }
+
+// The screen has no user, so its language is a per-screen setting that arrives in the config
+// (``screen.locale``: "en", "sv" or "auto"). "auto" (and the pairing screen, which has no config
+// yet) follows the browser's language. We use applyLocale, which, unlike setLocale, does not write
+// localStorage ``sw_locale``: an operator previewing /display in their own browser keeps their
+// saved preference, and we put their language back when this page is left.
+const savedLocale = localStorage.getItem('sw_locale');
+const screenLocale = computed(() => config.value?.screen?.locale || 'auto');
+watch(
+  screenLocale,
+  (value) => applyLocale(value === 'auto' ? getBrowserLocale() || 'en' : value),
+  { immediate: true },
+);
 
 const expired = computed(() => !!expiresAt.value && Date.parse(expiresAt.value) < now.value);
 const widgets = computed(() => config.value?.grid?.widgets || []);
@@ -314,6 +328,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  applyLocale(savedLocale || 'en');
   for (const id of timers) clearTimeout(id);
   timers.clear();
   clearInterval(heartbeat);

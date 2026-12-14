@@ -3716,6 +3716,8 @@ export default {
       waitingCode: "Waiting for a claim, code",
       unnamed: "Unnamed screen",
       noViewport: "no viewport yet",
+      language: "Screen language",
+      languages: { auto: "Automatic (browser)", en: "English", sv: "Svenska" },
       neverSeen: "never connected",
       empty: "No screens yet. Open /display on a screen to get a code, then claim it here.",
       status: { online: "Online", offline: "Offline", pairing: "Pairing" },

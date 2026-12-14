@@ -3723,6 +3723,8 @@ export default {
       waitingCode: "Väntar på koppling, kod",
       unnamed: "Namnlös skärm",
       noViewport: "ingen storlek än",
+      language: "Skärmens språk",
+      languages: { auto: "Automatiskt (webbläsare)", en: "English", sv: "Svenska" },
       neverSeen: "aldrig ansluten",
       empty: "Inga skärmar än. Öppna /display på en skärm för att få en kod och koppla den här.",
       status: { online: "Online", offline: "Offline", pairing: "Kopplar" },

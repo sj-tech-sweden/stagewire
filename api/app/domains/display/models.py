@@ -41,6 +41,12 @@ class DisplayScreen(Base):
     active_preset_id: Mapped[str] = mapped_column(String(64), nullable=False, default="stage_tech")
     # A per-screen grid that replaces the preset's grid while non-empty.
     custom_layout_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    # The screen's UI language: "en", "sv" or "auto" (follow the screen browser's language, which is
+    # what every screen did before this column existed). A screen has no login, so the operator
+    # picks it here and it travels to the screen in the display.config payload.
+    locale: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="auto", server_default="auto"
+    )
     viewport_width: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     viewport_height: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
