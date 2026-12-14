@@ -38,6 +38,12 @@
       :job="job"
       @saved="reloadJob"
     />
+    <!-- Asked when the linked rental job's venue is not linked to a Stagewire venue yet (#293) -->
+    <StockwireVenueQuestion
+      v-model="venueQuestionOpen"
+      :question="venueQuestion"
+      @answered="(res) => onJobChanged(res)"
+    />
     <StockwireAvailabilityPanel
       v-if="stockwireStore.isEnabled"
       v-model="availabilityOpen"
@@ -63,6 +69,18 @@
       @discard="graph.clearConflict()"
     />
 
+    <q-banner
+      v-if="job?.stockwire_job_id && job?.stockwire_status === 'cancelled'"
+      dense
+      rounded
+      class="bg-negative text-white q-mb-sm"
+      data-testid="stockwire-cancelled"
+    >
+      <template #avatar>
+        <q-icon name="event_busy" />
+      </template>
+      {{ t('stockwire.cancelled') }}
+    </q-banner>
     <!-- data-live: the job socket's state (connecting / open / closed). "open" means the server has
          put this page in the job's room, so a test waits for it before another client writes. -->
     <div
@@ -96,6 +114,10 @@
           <span v-if="job.venue_name">{{ job.venue_name }}</span>
           <span v-if="job.venue_name && job.event_date">·</span>
           <span v-if="job.event_date">{{ formatEventDate(job.event_date) }}</span>
+          <span
+            v-if="job.company_name"
+            data-testid="job-summary-company"
+          >· {{ job.company_name }}</span>
           <q-chip
             v-if="stockwireStore.isEnabled"
             dense
@@ -1381,6 +1403,7 @@ import { buildCableRowsFromGraph, channelEndpoint, isCableEdge } from '@/utils/g
 import JobDetailsDialog from '@/components/JobDetailsDialog.vue';
 import StockwireAvailabilityPanel from '@/components/StockwireAvailabilityPanel.vue';
 import { useStockwireStore } from '@/stores/stockwire';
+import StockwireVenueQuestion from '@/components/StockwireVenueQuestion.vue';
 import StageVenueDialog from '@/components/StageVenueDialog.vue';
 import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ReportGenerationDialog from '@/components/ReportGenerationDialog.vue';
@@ -1750,6 +1773,33 @@ const PLOT_JOB_KEYS = [
   'listening_height_cm',
 ];
 let plotTimer = null;
+// "Refresh when the job opens" (#293): stockwire-rental has no webhook, so a linked job copies the
+// fields rental owns (dates, customer, location, status, venue) each time it is opened. Changes
+// come back through the socket as stockwire.job.upsert (and are applied here too, for the case the
+// socket is not open yet). Runs in the background; an unreachable Stockwire only logs.
+const venueQuestion = ref(null);
+const venueQuestionOpen = ref(false);
+async function refreshFromStockwire() {
+  if (!job.value?.stockwire_job_id) return;
+  try {
+    const result = await stockwireStore.refreshJob(jobId);
+    if (result.changed) {
+      const { data } = await api.get(`/jobs/${jobId}`);
+      onJobChanged(data);
+    }
+    if (result.venue_question) {
+      venueQuestion.value = {
+        direction: 'fromStockwire',
+        jobId,
+        name: result.venue_question.name,
+        options: result.venue_question.candidates || [],
+      };
+      venueQuestionOpen.value = true;
+    }
+  } catch (err) {
+    console.warn('Could not refresh the job from Stockwire', err);
+  }
+}
 function onJobChanged(payload) {
   if (!payload || !job.value) return;
   const before = job.value;
@@ -1816,7 +1866,9 @@ const socket = useJobSocket(jobId, (event) => {
     // a numerical room-mode solve for this room finished (api audio/mode_cache.py)
     modesVersion.value += 1;
     plotFrame.loadPressure();
-  } else if (event.type === 'job.update') {
+  } else if (event.type === 'job.update' || event.type === 'stockwire.job.upsert') {
+    // stockwire.job.upsert: the job changed through its Stockwire link (link, refresh on open,
+    // venue answer); it carries the whole job like job.update (api stockwire/router.py)
     onJobChanged(event.payload);
   } else if (event.type === 'outlet.upsert' || event.type === 'outlet.delete') {
     // the venue's outlets changed (placed, moved, removed) in another client or the base-rig editor
@@ -2764,6 +2816,7 @@ onMounted(async () => {
   } catch (err) {
     $q.notify({ type: 'warning', message: `${t('workspace.jobLoadFailed')}: ${errorText(err)}` });
   }
+  refreshFromStockwire();
   // ?view= opens a mode directly (the old page URLs redirect here with it); otherwise the mode
   // this browser used last
   const wanted = modeTabs.value.find((m) => m.value === route.query.view)?.value;

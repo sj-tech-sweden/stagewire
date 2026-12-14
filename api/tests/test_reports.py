@@ -61,6 +61,9 @@ async def test_report_registry_templates_and_pdf_exports(auth_headers):
             json={
                 "title": "Example concert",
                 "venue_name": "Main Hall",
+                # #293: customer and location show in the job summary
+                "company_name": "Concert Customer AB",
+                "location_in_venue": "Hall B",
                 "stage_width_cm": 800,
                 "stage_height_cm": 500,
                 "venue_width_cm": 2000,
@@ -145,6 +148,8 @@ async def test_report_registry_templates_and_pdf_exports(auth_headers):
         summary_pdf = PdfReader(BytesIO(summary.content))
         assert "Example concert" in summary_pdf.pages[0].extract_text()
         assert "Main Hall" in summary_pdf.pages[0].extract_text()
+        assert "Concert Customer AB" in summary_pdf.pages[0].extract_text()
+        assert "Hall B" in summary_pdf.pages[0].extract_text()
         swedish_summary = await client.get(
             f"{BASE}/reports/jobs/{job_id}/audio/job-summary/preview",
             params={"locale": "sv"},

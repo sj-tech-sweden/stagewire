@@ -679,6 +679,53 @@
             </div>
           </q-card>
 
+          <!-- #293: Stagewire venues remembered as a rental venue (the answer to the venue
+               question). A list, not a table, so it reads the same on a phone. -->
+          <div class="text-subtitle1 q-mt-lg q-mb-sm">
+            {{ t('stockwire.venueLinks') }}
+          </div>
+          <div class="text-caption text-grey-7 q-mb-sm">
+            {{ t('stockwire.venueLinksHint') }}
+          </div>
+          <q-card
+            flat
+            bordered
+            data-testid="venue-links"
+          >
+            <q-list separator>
+              <q-item
+                v-for="row in venueLinks"
+                :key="row.venue_id"
+                data-testid="venue-link-row"
+              >
+                <q-item-section>
+                  <q-item-label>{{ row.venue_name }}</q-item-label>
+                  <q-item-label caption>
+                    Stockwire: {{ row.stockwire_venue_name || '' }} #{{ row.stockwire_venue_id }}
+                  </q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <q-btn
+                    flat
+                    dense
+                    no-caps
+                    color="negative"
+                    icon="link_off"
+                    :label="$q.screen.lt.sm ? undefined : t('stockwire.unlinkVenue')"
+                    :aria-label="t('stockwire.unlinkVenue')"
+                    data-testid="venue-link-unlink"
+                    @click="unlinkVenue(row)"
+                  />
+                </q-item-section>
+              </q-item>
+              <q-item v-if="!venueLinks.length">
+                <q-item-section class="text-grey-6">
+                  {{ t('stockwire.venueLinksEmpty') }}
+                </q-item-section>
+              </q-item>
+            </q-list>
+          </q-card>
+
           <div class="text-subtitle1 q-mt-lg q-mb-sm">
             {{ t('stockwire.categoryMapTitle') }}
           </div>
@@ -1011,6 +1058,24 @@ async function loadStockwire() {
     stockwireShowKey.value = false
   } catch {
     /* ignore */
+  }
+  loadVenueLinks()
+}
+
+const venueLinks = ref([])
+async function loadVenueLinks() {
+  try {
+    venueLinks.value = await stockwire.venueLinks()
+  } catch {
+    venueLinks.value = []
+  }
+}
+async function unlinkVenue(row) {
+  try {
+    await stockwire.unlinkVenue(row.venue_id)
+    venueLinks.value = venueLinks.value.filter((r) => r.venue_id !== row.venue_id)
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) || String(err) })
   }
 }
 

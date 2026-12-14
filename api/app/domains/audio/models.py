@@ -76,6 +76,27 @@ class ProductionJob(Base):
     netbox_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False, server_default=false()
     )
+    # Job details that stockwire-rental owns once the job is linked (#293). They can be typed on an
+    # unlinked job and are sent along when the rental job is created; after linking they are
+    # read-only here and refreshed from the rental job each time the job is opened
+    # (stockwire/job_sync.py). Stored, not fetched per view, so reports and the crew view work
+    # without reaching stockwire-rental.
+    company_name: Mapped[str] = mapped_column(
+        String(255), default="", server_default="", nullable=False
+    )
+    contact_name: Mapped[str] = mapped_column(
+        String(255), default="", server_default="", nullable=False
+    )
+    location_in_venue: Mapped[str] = mapped_column(
+        String(255), default="", server_default="", nullable=False
+    )
+    # The rental job's status ("draft", "confirmed", "cancelled", ...); "" when not linked.
+    stockwire_status: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
+    stockwire_synced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now()
     )

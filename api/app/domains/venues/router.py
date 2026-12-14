@@ -84,8 +84,13 @@ async def update_venue(
     venue = await service.update_venue(db, venue, payload.model_dump(exclude_unset=True))
     read = schemas.VenueRead.model_validate(venue)
     # the base-rig editor of anyone else open on this venue follows (size, stage, audience, cable
-    # plan); jobs keep their own copy of these until a propagate, so no job event is sent
+    # plan); jobs keep their own copy of these until a propagate, so no job event is sent for them
     await publish_venue_event(venue_id, "venue.update", read)
+    # ...but a job's venue_name *is* the venue's name (#293), so a rename reaches every job at once
+    for job in await service.rename_jobs(db, venue):
+        await publish_job_event(
+            job.id, "job.update", audio_schemas.ProductionJobRead.model_validate(job)
+        )
     return read
 
 
@@ -133,6 +138,12 @@ async def assign_job_venue(
     job = await audio_service.get_job(db, job_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    if job.stockwire_job_id:
+        # The venue of a linked job follows its rental job (#293, stockwire/job_sync.py).
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The venue comes from the linked Stockwire job; change it there",
+        )
     venue = None
     if payload.venue_id is not None:
         venue = await _get_venue_or_404(db, payload.venue_id)

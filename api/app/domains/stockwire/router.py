@@ -8,16 +8,20 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.domains.audio import schemas as audio_schemas
 from app.domains.audio.models import ProductionJob
-from app.domains.audio.ws import publish_job_event
+from app.domains.audio.ws import publish_job_event, publish_venue_event
 from app.domains.auth.deps import get_current_user
 from app.domains.graph.models import GraphDevice
-from app.domains.stockwire import client, schemas
+from app.domains.stockwire import client, job_sync, schemas
 from app.domains.stockwire.config import (
     STAGEWIRE_RENTAL_INSTANCE_ID,
     load_integration_config,
 )
 from app.domains.stockwire.deeplink import sign_deeplink, verify_deeplink
+from app.domains.venues import schemas as venue_schemas
+from app.domains.venues import service as venue_service
+from app.domains.venues.models import Venue
 
 router = APIRouter(
     prefix="/stockwire", tags=["stockwire"], dependencies=[Depends(get_current_user)]
@@ -431,13 +435,65 @@ async def deeplink_resolve_job(token: str, db=Depends(get_db)):
         job = ProductionJob(
             title=str(rental.get("description") or rental.get("job_code") or f"Job {raw}"),
             venue_name=str(rental.get("venue_name") or ""),
-            notes="",
+            notes=str(rental.get("notes") or ""),
             stockwire_job_id=raw,
         )
         db.add(job)
         await db.commit()
         await db.refresh(job)
+        # The rental-owned details, and the venue when the rental venue is already linked (its
+        # base rig seeds the new job). An unlinked rental venue is asked about when the job page
+        # opens and refreshes (POST /stockwire/jobs/{id}/refresh).
+        await job_sync.apply_rental_job(db, job, rental, sw)
+        await _tag_rental_job(sw, raw, job)
     return RedirectResponse(url=f"{web}/jobs/{job.id}")
+
+
+async def _tag_rental_job(sw: client.StockwireClient, rental_id: str, job: ProductionJob) -> None:
+    """Record on the rental job which Stagewire job it is (best effort; older rental ignores it)."""
+    try:
+        await sw.update_job(
+            rental_id,
+            {"external_source": job_sync.EXTERNAL_SOURCE, "external_reference": str(job.id)},
+        )
+    except Exception:  # noqa: BLE001 - only a back-reference; the link itself is stored here
+        return
+
+
+async def _publish_job(job: ProductionJob) -> audio_schemas.ProductionJobRead:
+    """Tell everyone with the job open (and the crew view) about a Stockwire-driven change.
+
+    ``stockwire.job.upsert`` carries the whole job, like ``job.update``, so clients apply it the
+    same way.
+    """
+    read = audio_schemas.ProductionJobRead.model_validate(job)
+    await publish_job_event(job.id, "stockwire.job.upsert", read)
+    return read
+
+
+async def _job_or_404(db, job_id: str) -> ProductionJob:
+    # job_id arrives as a path string; coerce to UUID to bind against the Uuid primary key.
+    try:
+        key = UUID(job_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found") from exc
+    job = await db.get(ProductionJob, key)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    return job
+
+
+async def _configured_client(db) -> client.StockwireClient:
+    cfg = await load_integration_config(db)
+    if not cfg.get("api_key"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Stockwire integration is not configured")
+    return client.StockwireClient(base_url=cfg["base_url"], token=cfg["api_key"])
+
+
+def _upstream(exc: Exception) -> HTTPException:
+    return HTTPException(
+        status.HTTP_502_BAD_GATEWAY, f"Stockwire upstream error: {type(exc).__name__}: {exc}"
+    )
 
 
 @router.get("/jobs/{job_id}/deeplink")
@@ -494,16 +550,16 @@ async def link_job(job_id: str, payload: LinkJobBody | None = None, db=Depends(g
     """Link this Stagewire job to an existing stockwire-rental job, or create one.
 
     With ``stockwire_job_id`` in the body the existing rental job is linked after it is
-    verified; without it a new rental job is created.
+    verified; without it a new rental job is created from this job.
+
+    Field ownership applies from this moment (stockwire/job_sync.py): Stagewire sends its title
+    and notes (and its venue, when the rental job has none) and takes the rental job's dates,
+    customer, location, status and venue. The venue goes over as the linked rental venue when
+    the user has linked one (``PUT /stockwire/venues/{id}/link``), otherwise as its name only.
+    ``venue_question`` is set when the rental job's venue is not linked to a Stagewire venue yet.
     """
-    cfg = await load_integration_config(db)
-    if not cfg.get("api_key"):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Stockwire integration is not configured")
-    # job_id arrives as a path string; coerce to UUID to bind against the Uuid primary key.
-    result = await db.execute(select(ProductionJob).where(ProductionJob.id == UUID(job_id)))
-    job = result.scalars().first()
-    if job is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    sw = await _configured_client(db)
+    job = await _job_or_404(db, job_id)
     wanted = (payload.stockwire_job_id or "").strip() if payload else ""
     if job.stockwire_job_id:
         if wanted and wanted != job.stockwire_job_id:
@@ -511,33 +567,255 @@ async def link_job(job_id: str, payload: LinkJobBody | None = None, db=Depends(g
                 status.HTTP_409_CONFLICT,
                 "This job is already linked to a different Stockwire job. Unlink it first.",
             )
-        return {"stockwire_job_id": job.stockwire_job_id, "created": False}
-    sw = client.StockwireClient(base_url=cfg["base_url"], token=cfg["api_key"])
+        return {"stockwire_job_id": job.stockwire_job_id, "created": False, "venue_question": None}
+    venue = await db.get(Venue, job.venue_id) if job.venue_id else None
+    mapped = venue.stockwire_venue_id if venue is not None else None
     if wanted:
         try:
-            existing_rental = await sw.get_rental_job(wanted)
+            rental = await sw.get_rental_job(wanted)
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(
                 status.HTTP_404_NOT_FOUND, f"Stockwire job {wanted} was not found"
             ) from exc
-        job.stockwire_job_id = str(existing_rental.get("id"))
-        await db.commit()
-        await publish_job_event(
-            job.id,
-            "stockwire.job.upsert",
-            {"job_id": str(job.id), "stockwire_job_id": job.stockwire_job_id},
-        )
-        return {"stockwire_job_id": job.stockwire_job_id, "created": False}
-    try:
-        created = await sw.create_job(client.rental_job_payload(job))
-    except Exception as exc:  # noqa: BLE001
-        detail = f"Stockwire upstream error: {type(exc).__name__}: {exc}"
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail) from exc
-    job.stockwire_job_id = str(created.get("id"))
+        push: dict = {
+            **job_sync.rental_update({"title": job.title, "notes": job.notes}),
+            "external_source": job_sync.EXTERNAL_SOURCE,
+            "external_reference": str(job.id),
+        }
+        if rental.get("venue_id") in (None, "") and venue is not None:
+            # The rental job has no venue: Stagewire's goes over once, then rental owns it.
+            if mapped:
+                push["venue_id"] = int(mapped) if mapped.isdigit() else mapped
+            else:
+                push["venue_name"] = venue.name
+        try:
+            rental = await sw.update_job(wanted, push)
+        except Exception:  # noqa: BLE001 - link anyway; the next title/notes edit pushes again
+            pass
+        job.stockwire_job_id = str(rental.get("id") or wanted)
+        created = False
+    else:
+        try:
+            rental = await sw.create_job(client.rental_job_payload(job, mapped))
+        except Exception as exc:  # noqa: BLE001
+            raise _upstream(exc) from exc
+        job.stockwire_job_id = str(rental.get("id"))
+        created = True
     await db.commit()
-    await publish_job_event(
-        job.id,
-        "stockwire.job.upsert",
-        {"job_id": str(job.id), "stockwire_job_id": job.stockwire_job_id},
+    result = await job_sync.apply_rental_job(db, job, rental, sw)
+    await _publish_job(job)
+    return {
+        "stockwire_job_id": job.stockwire_job_id,
+        "created": created,
+        "venue_question": result["venue_question"],
+    }
+
+
+@router.post("/jobs/{job_id}/refresh")
+async def refresh_job(job_id: str, db=Depends(get_db)) -> dict:
+    """Copy what stockwire-rental owns from the linked rental job (the job page calls this on open).
+
+    There is no rental webhook, so this is how rental-side edits reach Stagewire. A change is
+    published to everyone with the job open. Not linked or no integration: nothing to do.
+    """
+    job = await _job_or_404(db, job_id)
+    cfg = await load_integration_config(db)
+    if not job.stockwire_job_id or not cfg.get("api_key"):
+        return {"changed": False, "venue_question": None}
+    sw = client.StockwireClient(base_url=cfg["base_url"], token=cfg["api_key"])
+    try:
+        rental = await sw.get_rental_job(job.stockwire_job_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _upstream(exc) from exc
+    result = await job_sync.apply_rental_job(db, job, rental, sw)
+    if result["changed"]:
+        await _publish_job(job)
+    return result
+
+
+class JobVenueAnswer(BaseModel):
+    """Answer to "which Stagewire venue is the rental job's venue?": existing or new."""
+
+    venue_id: UUID | None = None
+    create: bool = False
+
+
+@router.post("/jobs/{job_id}/venue")
+async def answer_job_venue(job_id: str, body: JobVenueAnswer, db=Depends(get_db)) -> dict:
+    """Link the rental job's venue to a Stagewire venue (remembered) and give the job that venue.
+
+    The rental -> Stagewire side of the venue question. ``create`` makes a Stagewire venue with
+    the rental venue's name. The answer is stored on the venue, so the next job there is not asked.
+    """
+    job = await _job_or_404(db, job_id)
+    if not job.stockwire_job_id:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "This job is not linked to a stockwire job"
+        )
+    sw = await _configured_client(db)
+    try:
+        rental = await sw.get_rental_job(job.stockwire_job_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _upstream(exc) from exc
+    rental_venue_id = rental.get("venue_id")
+    if rental_venue_id in (None, ""):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "The Stockwire job has no venue")
+    if body.create:
+        name = str(rental.get("venue_name") or "").strip() or f"Venue {rental_venue_id}"
+        venue = await venue_service.create_venue(db, {"name": name})
+    elif body.venue_id is not None:
+        venue = await db.get(Venue, body.venue_id)
+        if venue is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Venue not found")
+    else:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Pick a venue or create one")
+    await job_sync.remember_venue(db, venue, rental_venue_id)
+    await db.commit()
+    await venue_service.assign_venue(db, job, venue)
+    await publish_venue_event(
+        venue.id, "venue.update", venue_schemas.VenueRead.model_validate(venue)
     )
-    return {"stockwire_job_id": job.stockwire_job_id, "created": True}
+    return {"job": (await _publish_job(job)).model_dump(mode="json")}
+
+
+@router.get("/jobs/{job_id}/venue-details")
+async def job_venue_details(job_id: str, db=Depends(get_db)) -> dict:
+    """The rental venue's address and contact, read live and never copied (#293).
+
+    Empty when the job's venue is not linked to a rental venue or Stockwire is unreachable.
+    """
+    job = await _job_or_404(db, job_id)
+    venue = await db.get(Venue, job.venue_id) if job.venue_id else None
+    if venue is None or not venue.stockwire_venue_id:
+        return {}
+    sw = await _catalog_client(db)
+    if sw is None:
+        return {}
+    try:
+        rental_venue = await sw.get_venue(venue.stockwire_venue_id)
+    except Exception:  # noqa: BLE001 - details are a nicety; the job page works without them
+        return {}
+    if not rental_venue:
+        return {}
+    keys = ("name", "address", "city", "country", "phone", "email", "contact_person")
+    details = {k: rental_venue.get(k) for k in keys if rental_venue.get(k)}
+    if rental_venue.get("latitude") is not None and rental_venue.get("longitude") is not None:
+        details["latitude"] = rental_venue["latitude"]
+        details["longitude"] = rental_venue["longitude"]
+    return details
+
+
+def _rental_venue_row(v: dict) -> dict:
+    return {"id": str(v.get("id")), "name": v.get("name") or "", "city": v.get("city") or ""}
+
+
+@router.get("/rental-venues")
+async def search_rental_venues(search: str = "", db=Depends(get_db)) -> list[dict]:
+    """Rental venues whose name contains ``search``, for "pick another" in the venue question."""
+    sw = await _configured_client(db)
+    try:
+        return [_rental_venue_row(v) for v in await sw.search_venues(search)][:50]
+    except Exception as exc:  # noqa: BLE001
+        raise _upstream(exc) from exc
+
+
+@router.get("/venues/{venue_id}/match")
+async def match_venue(venue_id: UUID, db=Depends(get_db)) -> dict:
+    """The Stagewire -> rental side of the venue question, asked before a job is sent over.
+
+    ``stockwire_venue_id`` set: the venue is already linked, nothing to ask. Otherwise
+    ``matches`` lists the rental venues with the same name (ignoring case) to suggest.
+    """
+    venue = await db.get(Venue, venue_id)
+    if venue is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Venue not found")
+    if venue.stockwire_venue_id:
+        return {"stockwire_venue_id": venue.stockwire_venue_id, "matches": []}
+    sw = await _configured_client(db)
+    try:
+        found = await sw.search_venues(venue.name)
+    except Exception as exc:  # noqa: BLE001
+        raise _upstream(exc) from exc
+    wanted = venue.name.strip().casefold()
+    matches = [
+        _rental_venue_row(v) for v in found if str(v.get("name") or "").strip().casefold() == wanted
+    ]
+    return {"stockwire_venue_id": None, "matches": matches}
+
+
+class VenueLinkBody(BaseModel):
+    """Use this rental venue, or ``create`` one in stockwire-rental with the venue's name."""
+
+    stockwire_venue_id: str | None = None
+    create: bool = False
+
+
+@router.put("/venues/{venue_id}/link", response_model=venue_schemas.VenueRead)
+async def link_venue(venue_id: UUID, body: VenueLinkBody, db=Depends(get_db)):
+    """Remember which rental venue a Stagewire venue is (the answer to the venue question)."""
+    venue = await db.get(Venue, venue_id)
+    if venue is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Venue not found")
+    sw = await _configured_client(db)
+    if body.create:
+        try:
+            created = await sw.create_venue({"name": venue.name})
+        except Exception as exc:  # noqa: BLE001
+            raise _upstream(exc) from exc
+        rental_id = str(created.get("id"))
+    elif body.stockwire_venue_id:
+        try:
+            found = await sw.get_venue(body.stockwire_venue_id)
+        except Exception as exc:  # noqa: BLE001
+            raise _upstream(exc) from exc
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Stockwire venue not found")
+        rental_id = str(found.get("id"))
+    else:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Pick a Stockwire venue")
+    await job_sync.remember_venue(db, venue, rental_id)
+    await db.commit()
+    await db.refresh(venue)
+    read = venue_schemas.VenueRead.model_validate(venue)
+    await publish_venue_event(venue.id, "venue.update", read)
+    return read
+
+
+@router.get("/venue-links")
+async def list_venue_links(db=Depends(get_db)) -> list[dict]:
+    """Every remembered venue link, for the Settings page (rental names best effort)."""
+    venues = (
+        await db.scalars(
+            select(Venue).where(Venue.stockwire_venue_id.is_not(None)).order_by(Venue.name)
+        )
+    ).all()
+    names: dict[str, str] = {}
+    sw = await _catalog_client(db) if venues else None
+    if sw is not None:
+        try:
+            names = {str(v.get("id")): v.get("name") or "" for v in await sw.list_venues()}
+        except Exception:  # noqa: BLE001 - the list still shows the ids
+            names = {}
+    return [
+        {
+            "venue_id": str(v.id),
+            "venue_name": v.name,
+            "stockwire_venue_id": v.stockwire_venue_id,
+            "stockwire_venue_name": names.get(v.stockwire_venue_id or "", ""),
+        }
+        for v in venues
+    ]
+
+
+@router.delete("/venue-links/{venue_id}", status_code=204)
+async def unlink_venue(venue_id: UUID, db=Depends(get_db)) -> None:
+    """Forget a venue's rental link; the next job there asks again. Jobs keep their venue."""
+    venue = await db.get(Venue, venue_id)
+    if venue is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Venue not found")
+    venue.stockwire_venue_id = None
+    await db.commit()
+    await db.refresh(venue)
+    await publish_venue_event(
+        venue.id, "venue.update", venue_schemas.VenueRead.model_validate(venue)
+    )

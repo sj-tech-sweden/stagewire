@@ -30,6 +30,12 @@ class Venue(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    # The stockwire-rental venue this venue is (#293), remembered after the user answers the
+    # "which Stockwire venue is this?" question once, so later jobs at the venue do not ask
+    # again. Unique: one rental venue maps to at most one Stagewire venue.
+    stockwire_venue_id: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, unique=True, index=True
+    )
     venue_width_cm: Mapped[float] = mapped_column(Float, default=0.0)
     venue_height_cm: Mapped[float] = mapped_column(Float, default=0.0)
     stage_x_cm: Mapped[float] = mapped_column(Float, default=0.0)

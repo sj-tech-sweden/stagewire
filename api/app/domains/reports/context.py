@@ -71,6 +71,10 @@ def _venue_subject(venue: Venue) -> SimpleNamespace:
         id=venue.id,
         title=venue.name,
         venue_name=venue.name,
+        # job-only details (customer, location; #293): blank for a venue
+        company_name="",
+        contact_name="",
+        location_in_venue="",
         event_date=None,
         notes=venue.notes or "",
         venue_width_cm=venue.venue_width_cm or 0.0,

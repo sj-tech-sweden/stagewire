@@ -7,7 +7,7 @@ import httpx
 from app.core.config import get_settings
 
 
-def rental_job_payload(job) -> dict:
+def rental_job_payload(job, stockwire_venue_id: str | None = None) -> dict:
     """Map a Stagewire production job onto stockwire-rental's JobCreate schema.
 
     The rental job's dates are the *rental period* (``start_date``/``end_date`` on the
@@ -17,6 +17,12 @@ def rental_job_payload(job) -> dict:
     rental job span a single day and left the rental period empty/weird. When an ``end_date``
     is missing but a ``start_date`` exists we close the window to a single day so the rental
     still has a valid, non-open-ended period.
+
+    ``stockwire_venue_id`` is the rental venue the job's venue is linked to (#293); with it the
+    rental job gets a real venue, without it only the venue name as text. Customer and location
+    typed on the unlinked job travel along (company_name without a company_id is free text in
+    rental). ``external_source``/``external_reference`` let rental find this job again; an older
+    rental server ignores them.
     """
     code = f"SW-{str(job.id).replace('-', '')[:8].upper()}"
     payload: dict = {
@@ -25,7 +31,14 @@ def rental_job_payload(job) -> dict:
         "venue_name": job.venue_name or None,
         "notes": job.notes or None,
         "status": "draft",
+        "company_name": getattr(job, "company_name", "") or None,
+        "location_in_venue": getattr(job, "location_in_venue", "") or None,
+        "external_source": "stagewire",
+        "external_reference": str(job.id),
     }
+    if stockwire_venue_id:
+        sid = str(stockwire_venue_id)
+        payload["venue_id"] = int(sid) if sid.isdigit() else sid
     start = getattr(job, "start_date", None)
     end = getattr(job, "end_date", None)
     if start is not None:
@@ -45,13 +58,17 @@ _PAGE_CACHE: dict[tuple, tuple[float, list[dict]]] = {}
 class StockwireClient:
     """Thin async client for the Stockwire Rental API."""
 
+    # Tests set this to an httpx.MockTransport so every client the routes create talks to a fake
+    # rental server (only calls that go through ``_client()`` use it).
+    default_transport: httpx.AsyncBaseTransport | None = None
+
     def __init__(
         self,
         base_url: str | None = None,
         token: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self._transport = transport
+        self._transport = transport or type(self).default_transport
         self.truncated = False
         settings = get_settings()
         self.base_url = (base_url or settings.stockwire_api_base_url).rstrip("/")
@@ -90,12 +107,73 @@ class StockwireClient:
             return response.json()
 
     async def get_rental_job(self, job_id: int | str) -> dict:
-        async with httpx.AsyncClient(
-            base_url=self.base_url, headers=self._headers(), timeout=15.0
-        ) as client:
+        async with self._client() as client:
             response = await client.get(f"/api/v1/jobs/{job_id}")
             response.raise_for_status()
             return response.json()
+
+    async def update_job(self, job_id: int | str, payload: dict) -> dict:
+        """Partial update of a rental job (rental ``PUT`` only applies the fields sent)."""
+        async with self._client() as client:
+            response = await client.put(f"/api/v1/jobs/{job_id}", json=payload)
+            if response.status_code >= 400:
+                body = response.text[:400]
+                raise RuntimeError(f"HTTP {response.status_code} from stockwire-rental: {body}")
+            return response.json()
+
+    async def search_venues(self, name: str) -> list[dict]:
+        """Rental venues whose name contains ``name`` (any case).
+
+        Uses ``GET /venues?search=``; a rental server older than that parameter ignores it and
+        returns every venue, so the result is always filtered here as well. Paged to a cap: the
+        venue list is small, and the lookup only runs when a venue has no remembered link yet.
+        """
+        term = (name or "").strip()
+        if not term:
+            return []
+        items = await self._all_pages("/api/v1/venues", {"search": term}, cap=1000)
+        folded = term.casefold()
+        return [v for v in items if folded in str(v.get("name") or "").casefold()]
+
+    async def list_venues(self) -> list[dict]:
+        """Every rental venue (capped), e.g. to name the linked ones on the Settings page."""
+        return await self._all_pages("/api/v1/venues", {}, cap=1000)
+
+    async def get_venue(self, venue_id: int | str) -> dict | None:
+        """One rental venue, or ``None`` when it does not exist (any more).
+
+        Falls back to scanning the list on a rental server without ``GET /venues/{id}`` (405).
+        """
+        async with self._client() as client:
+            response = await client.get(f"/api/v1/venues/{venue_id}")
+            if response.status_code == 404:
+                return None
+            if response.status_code != 405:
+                response.raise_for_status()
+                return response.json()
+        for item in await self.list_venues():
+            if str(item.get("id")) == str(venue_id):
+                return item
+        return None
+
+    async def create_venue(self, payload: dict) -> dict:
+        async with self._client() as client:
+            response = await client.post("/api/v1/venues", json=payload)
+            if response.status_code >= 400:
+                body = response.text[:400]
+                raise RuntimeError(f"HTTP {response.status_code} from stockwire-rental: {body}")
+            return response.json()
+
+    async def get_person(self, person_id: int | str) -> dict | None:
+        """A rental contact person (for the job's contact name), or ``None`` if unavailable."""
+        try:
+            async with self._client() as client:
+                response = await client.get(f"/api/v1/persons/{person_id}")
+                if response.status_code >= 400:
+                    return None
+                return response.json()
+        except httpx.HTTPError:
+            return None
 
     async def resolve_asset(self, code: str) -> dict | None:
         """Best-effort lookup of a physical inventory asset by any supported scan identifier.
@@ -161,9 +239,7 @@ class StockwireClient:
             return response.json()
 
     async def create_job(self, payload: dict) -> dict:
-        async with httpx.AsyncClient(
-            base_url=self.base_url, headers=self._headers(), timeout=15.0
-        ) as client:
+        async with self._client() as client:
             response = await client.post("/api/v1/jobs", json=payload)
             if response.status_code >= 400:
                 body = response.text[:400]

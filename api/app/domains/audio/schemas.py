@@ -46,6 +46,10 @@ class ProductionJobBase(BaseModel):
     end_date: date | None = None
     stockwire_job_id: str | None = None
     notes: str = ""
+    # Owned by stockwire-rental once the job is linked (see ProductionJob.company_name): typed here
+    # only while the job is unlinked, then read-only and refreshed from the rental job.
+    company_name: str = Field("", max_length=255)
+    location_in_venue: str = Field("", max_length=255)
     stage_width_cm: float = 0.0
     stage_height_cm: float = 0.0
     venue_width_cm: float = 0.0
@@ -98,6 +102,8 @@ class ProductionJobUpdate(BaseModel):
     end_date: date | None = None
     stockwire_job_id: str | None = None
     notes: str | None = None
+    company_name: str | None = Field(None, max_length=255)
+    location_in_venue: str | None = Field(None, max_length=255)
     stage_width_cm: float | None = Field(None, ge=0)
     stage_height_cm: float | None = Field(None, ge=0)
     stage_x_cm: float | None = Field(None, ge=0)
@@ -139,6 +145,10 @@ class ProductionJobRead(ProductionJobBase):
     id: UUID
     venue_id: UUID | None = None
     created_at: datetime
+    # Read-only, filled from the linked rental job (stockwire/job_sync.py).
+    contact_name: str = ""
+    stockwire_status: str = ""
+    stockwire_synced_at: datetime | None = None
 
     # What the job's venue is made of: the stored surfaces, or (while none are stored) the ones
     # derived from the footprint, ceiling and deck fields, plus a sloped floor per stair. Read-only.

@@ -1661,7 +1661,7 @@ test('an outlet is moved on the map and its position is edited in the venue powe
   await expect.poll(async () => (await outletRow()).x_cm).toBe(300);
 });
 
-test('the job details and the Stockwire link are edited in the workspace, and the stage and venue are in metres', async ({
+test('the job details and the Stockwire link are edited in the workspace, the venue question is asked once, and the stage and venue are in metres', async ({
   page,
   request,
 }) => {
@@ -1695,6 +1695,98 @@ test('the job details and the Stockwire link are edited in the workspace, and th
   await page.getByTestId('edit-stage-venue').click();
   await expect(page.getByLabel(/stage width \(m\)|scenbredd \(m\)/i)).toBeVisible();
   await expect(page.getByLabel(/venue width \(m\)|lokalbredd \(m\)/i)).toBeVisible();
+
+  // #293: sending a job at a venue to Stockwire asks once which Stockwire venue it is; the answer
+  // is remembered on the venue, so the second job there goes straight over. The Stockwire side is
+  // mocked at the Stagewire API (the backend rules are pinned in api/tests/test_stockwire_venue_sync.py).
+  const venueName = `E2E Arena ${Date.now()}`;
+  const venueId = (await post(request, headers, '/venues', { name: venueName })).id as string;
+  const atVenue = async (title: string) =>
+    (await post(request, headers, '/jobs', { title, venue_id: venueId })).id as string;
+  const firstJob = await atVenue(`E2E first at venue ${Date.now()}`);
+  const secondJob = await atVenue(`E2E second at venue ${Date.now()}`);
+  let remembered: string | null = null;
+  const venueLinks: unknown[] = [];
+  const created: string[] = [];
+  await page.route(`**/api/v1/stockwire/venues/${venueId}/match`, (route) =>
+    route.fulfill({
+      json: remembered
+        ? { stockwire_venue_id: remembered, matches: [] }
+        : { stockwire_venue_id: null, matches: [{ id: '77', name: venueName.toUpperCase(), city: '' }] },
+    }),
+  );
+  await page.route(`**/api/v1/stockwire/venues/${venueId}/link`, (route) => {
+    const body = route.request().postDataJSON();
+    venueLinks.push(body);
+    remembered = body.stockwire_venue_id;
+    return route.fulfill({ json: { id: venueId, name: venueName, stockwire_venue_id: remembered } });
+  });
+  await page.route('**/api/v1/stockwire/jobs/*/link', (route) => {
+    created.push(route.request().url().split('/jobs/')[1].split('/')[0]);
+    return route.fulfill({ json: { stockwire_job_id: '900', created: true, venue_question: null } });
+  });
+
+  await page.goto(`/jobs/${firstJob}/workspace`);
+  await page.getByTestId('open-job-details').click();
+  await page.getByTestId('job-create-stockwire').click();
+  const question = page.getByTestId('venue-question');
+  await expect(question).toBeVisible();
+  // the same-name Stockwire venue is offered (and preselected)
+  await expect(question).toContainText(venueName.toUpperCase());
+  await question.getByTestId('venue-question-save').click();
+  await expect.poll(() => created).toEqual([firstJob]);
+  expect(venueLinks).toEqual([{ stockwire_venue_id: '77' }]);
+
+  await page.goto(`/jobs/${secondJob}/workspace`);
+  await page.getByTestId('open-job-details').click();
+  await page.getByTestId('job-create-stockwire').click();
+  await expect.poll(() => created).toEqual([firstJob, secondJob]);
+  await expect(page.getByTestId('venue-question')).toHaveCount(0);
+  expect(venueLinks).toHaveLength(1);
+
+  // The other direction, on a linked job: opening it refreshes from Stockwire, which here reports
+  // a cancelled rental job whose venue is not linked yet. The page warns, asks about the venue,
+  // and the job details show the rental-owned fields read-only.
+  await page.route(`**/api/v1/jobs/${firstJob}`, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const real = await (await route.fetch()).json();
+    return route.fulfill({
+      json: { ...real, stockwire_job_id: '900', stockwire_status: 'cancelled', company_name: 'Big Customer' },
+    });
+  });
+  await page.route(`**/api/v1/stockwire/jobs/${firstJob}/refresh`, (route) =>
+    route.fulfill({
+      json: { changed: false, venue_question: { stockwire_venue_id: '5', name: 'Rental Hall', candidates: [] } },
+    }),
+  );
+  await page.goto(`/jobs/${firstJob}/workspace`);
+  await expect(page.getByTestId('stockwire-cancelled')).toBeVisible();
+  await expect(page.getByTestId('venue-question')).toContainText('Rental Hall');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('job-summary-company')).toContainText('Big Customer');
+  await page.getByTestId('open-job-details').click();
+  await expect(page.getByTestId('job-stockwire-owned')).toBeVisible();
+  await expect(page.getByTestId('job-company')).toBeDisabled();
+  await expect(page.getByTestId('job-company')).toHaveValue('Big Customer');
+
+  // Settings lists the remembered venue links; unlink forgets one.
+  const unlinked: string[] = [];
+  await page.route('**/api/v1/stockwire/venue-links', (route) =>
+    route.fulfill({
+      json: [{ venue_id: venueId, venue_name: venueName, stockwire_venue_id: '77', stockwire_venue_name: 'ARENA' }],
+    }),
+  );
+  await page.route(`**/api/v1/stockwire/venue-links/${venueId}`, (route) => {
+    unlinked.push(route.request().method());
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/settings');
+  await page.getByTestId('settings-tab-stockwire').click();
+  const row = page.getByTestId('venue-link-row').filter({ hasText: venueName });
+  await expect(row).toContainText('ARENA');
+  await row.getByTestId('venue-link-unlink').click();
+  await expect(row).toHaveCount(0);
+  expect(unlinked).toEqual(['DELETE']);
 });
 
 test('bus channels are set on an output chain and a plugged device is unplugged from the inspector', async ({

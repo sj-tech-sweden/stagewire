@@ -605,7 +605,8 @@ function handleSocketEvent(event) {
     error.value = true;
     return;
   }
-  if (event.type === 'job.update') scheduleView();
+  // stockwire.job.upsert carries the job after a Stockwire refresh, like job.update
+  if (event.type === 'job.update' || event.type === 'stockwire.job.upsert') scheduleView();
   if (event.type === 'history.restore') {
     scheduleView(true);
     scheduleSheets();

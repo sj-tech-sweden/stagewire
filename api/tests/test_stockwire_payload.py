@@ -58,3 +58,19 @@ def test_no_dates_sends_neither():
     payload = rental_job_payload(job)
     assert "start_date" not in payload
     assert "end_date" not in payload
+
+
+def test_carries_venue_customer_location_and_reference():
+    """#293: mapped venue id, customer/location from the unlinked job, the back-reference."""
+    job = _FakeJob()
+    job.company_name = "Acme AB"
+    job.location_in_venue = "Hall B"
+    payload = rental_job_payload(job, stockwire_venue_id="42")
+    assert payload["venue_id"] == 42
+    assert payload["venue_name"] == "Venue"
+    assert payload["company_name"] == "Acme AB"
+    assert payload["location_in_venue"] == "Hall B"
+    assert payload["external_source"] == "stagewire"
+    assert payload["external_reference"] == job.id
+    # unmapped venue: name only, no venue_id
+    assert "venue_id" not in rental_job_payload(job)
