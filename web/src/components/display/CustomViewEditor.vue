@@ -95,6 +95,15 @@
               :label="t('display.editor.scope')"
               data-testid="view-widget-scope"
             />
+            <q-toggle
+              v-if="widget.type === 'mic_plan'"
+              v-model="widget.follow"
+              dense
+              :label="t('display.editor.follow')"
+              data-testid="view-widget-follow"
+            >
+              <q-tooltip>{{ t('display.editor.followHint') }}</q-tooltip>
+            </q-toggle>
             <q-select
               v-if="widget.type === 'custom_fields' || widget.type === 'mic_plan'"
               v-model="widget.fields"
@@ -145,6 +154,9 @@
             class="view-preview"
             data-testid="view-preview"
           >
+            <!-- Follow is left off here on purpose: it scrolls the running song into view, which in
+                 the preview would move the admin's own dialog and page under them. It only acts on a
+                 real screen. -->
             <div class="view-preview-grid">
               <DisplayWidget
                 v-for="(widget, index) in widgets"
@@ -156,6 +168,7 @@
                 :live="liveForType(widget.type, preview.live || {})"
                 :fields="widget.fields || []"
                 :scope="widget.scope || 'all'"
+                :follow="false"
               />
             </div>
           </div>
@@ -229,7 +242,7 @@ const scopeOptions = [
 ];
 
 function widgetOf(type) {
-  return { type, span: type === 'mic_board' || type === 'mic_plan' ? 2 : 1, fields: [], scope: 'all' };
+  return { type, span: type === 'mic_board' || type === 'mic_plan' ? 2 : 1, fields: [], scope: 'all', follow: false };
 }
 
 watch(
@@ -242,6 +255,7 @@ watch(
       span: w.span || 1,
       fields: [...(w.fields || [])],
       scope: w.scope || 'all',
+      follow: w.follow === true,
     }));
     addType.value = null;
     await loadPreview();
@@ -279,7 +293,11 @@ function payloadGrid() {
       if (w.type === 'custom_fields' || w.type === 'mic_plan') {
         item.fields = w.fields.map((f) => String(f).trim()).filter(Boolean);
       }
-      if (w.type === 'mic_plan') item.scope = w.scope;
+      if (w.type === 'mic_plan') {
+        item.scope = w.scope;
+        // Strict bool: the API rejects anything else (a cleared toggle can read null).
+        item.follow = w.follow === true;
+      }
       return item;
     }),
   };

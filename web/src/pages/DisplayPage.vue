@@ -92,6 +92,7 @@
           :live="liveFor(widget.type)"
           :fields="widget.fields || []"
           :scope="widget.scope || 'all'"
+          :follow="widget.follow === true"
         />
       </div>
     </div>
