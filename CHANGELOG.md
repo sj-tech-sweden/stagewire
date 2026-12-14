@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.23.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.22.0...stagewire-v1.23.0) (2026-12-14)
+
+
+### Features
+
+* mic plan overview puts the mic pool summary on its own page ([2cadb70](https://github.com/sj-tech-sweden/stagewire/commit/2cadb70c0a6efb69968d7b72eb11f8deb8be021b))
+* Mic plan overview report (one row per song + mic pool summary) ([62011ad](https://github.com/sj-tech-sweden/stagewire/commit/62011addcf63fb233153993cb5de9e33ff1c436a))
+* Mic plan overview report with one row per song and a mic pool summary ([b8e75bb](https://github.com/sj-tech-sweden/stagewire/commit/b8e75bbfebe11e3c1ead9a9c76199244b6445191))
+
+
+### Bug Fixes
+
+* rename a letterhead and make the default star unambiguous ([9f04292](https://github.com/sj-tech-sweden/stagewire/commit/9f04292d22f1917c60ad3f472a714540a1a1ed06))
+
 ## [1.22.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.21.1...stagewire-v1.22.0) (2026-12-14)
 
 
