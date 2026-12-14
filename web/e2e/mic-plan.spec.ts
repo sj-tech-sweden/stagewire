@@ -530,6 +530,34 @@ test('a mic plan is suggested from the rundown and written only after accept', a
     // ...and Ontime got the tagged block appended after the existing text.
     expect(link.ljud.s1).toMatch(/^Fiol \[Mic: Anna:Mic \d, Bo:Mic \d\]$/);
     expect(link.ljud.s3).toMatch(/^\[Mic: Dan:Mic \d\]$/);
+    // The read-only Overview shows the whole accepted plan: songs as rows, mics as columns, and
+    // the cell where a mic takes a new person (Dan in song three) highlighted as a switch. The
+    // other client has the same data live (it arrives through the same re-read).
+    await page.getByTestId('micplan-overview-open').click();
+    await expect(page.getByTestId('micplan-overview-source')).toHaveAttribute(
+      'data-source',
+      'accepted',
+    );
+    await expect(page.getByTestId('micplan-overview-row-s1')).toContainText('Anna');
+    await expect(page.getByTestId('micplan-overview-row-s1')).toContainText('Bo');
+    await expect(page.getByTestId('micplan-overview-row-s2')).toContainText('Cia');
+    await expect(page.getByTestId('micplan-overview-row-s3')).toContainText('Dan');
+    await expect(
+      page.getByTestId('micplan-overview-row-s3').locator('[data-changed="true"]'),
+    ).toHaveCount(1);
+    await expect(
+      page.getByTestId('micplan-overview-row-s1').locator('[data-changed="true"]'),
+    ).toHaveCount(0);
+    // Switch to the full (crew) view: same plan through the crew component, and the choice sticks.
+    await page.getByTestId('micplan-overview-view-full').click();
+    await expect(page.getByTestId('micplan-overview-matrix')).toHaveCount(0);
+    await expect(page.getByTestId('crew-micplan-song-s3')).toContainText('Dan');
+    await page.getByTestId('micplan-overview-close').click();
+    await page.getByTestId('micplan-overview-open').click();
+    await expect(page.getByTestId('crew-micplan-song-s3')).toBeVisible();
+    await page.getByTestId('micplan-overview-view-matrix').click();
+    await expect(page.getByTestId('micplan-overview-matrix')).toBeVisible();
+    await page.getByTestId('micplan-overview-close').click();
     // Nothing is left to change, and pressing Suggest says so rather than doing nothing visible.
     await page.getByTestId('micplan-suggest').click();
     await expect(page.getByText('Nothing to change.').first()).toBeVisible();
@@ -661,6 +689,17 @@ test('the mic plan is usable on a phone without sideways scrolling', async ({ pa
     await expect(accept).toBeVisible();
     const box = await accept.boundingBox();
     expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+    // The Overview of the pending suggestion is stacked cards per song on a phone, not a matrix.
+    await page.getByTestId('micplan-close').click();
+    await page.getByTestId('micplan-overview-open').click();
+    await expect(page.getByTestId('micplan-overview-source')).toHaveAttribute(
+      'data-source',
+      'proposal',
+    );
+    await expect(page.getByTestId('micplan-overview-matrix')).toHaveCount(0);
+    await expect(page.getByTestId('micplan-overview-card-s1')).toContainText('Anna');
+    await expect(page.getByTestId('micplan-overview-card-s3')).toContainText('Dan');
+    await page.getByTestId('micplan-overview-close').click();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );

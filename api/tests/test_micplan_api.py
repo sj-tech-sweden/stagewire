@@ -156,6 +156,7 @@ async def test_get_lists_the_channels_with_their_tick_state_and_has_no_proposal(
     assert [c["applicable"] for c in state["channels"]] == [True, True, False]
     assert [c["label"] for c in state["channels"]] == ["Mic 1", "Mic 2", "Mic 3"]
     assert state["proposal"] is None and state["people"] == []
+    assert state["overview"] == {"source": "none", "mics": [], "songs": []}
     assert state["config"]["solist_field"] == "Solist"
     assert state["config"]["roles"] == [{"field": "Pianist", "channel_id": None}]
 
@@ -305,6 +306,16 @@ async def test_a_rundown_produces_a_proposal_and_leaves_the_channels_untouched(c
         attrs = (await _device(client, job_id, channel_id))["attributes"]
         assert not attrs.get("performer_name") and not attrs.get("mic_plan_names")
 
+    # the Overview already shows the pending suggestion, song by song (for planning)
+    overview = state["overview"]
+    assert overview["source"] == "proposal"
+    assert [s["event_id"] for s in overview["songs"]] == ["s1", "s2", "s3"]
+    placed = {c["name"] for s in overview["songs"] for c in s["cells"]}
+    assert placed == {"Anna", "Bo", "Cia", "Dan"}
+    assert {m["number"] for m in overview["mics"]} == {
+        c["number"] for s in overview["songs"] for c in s["cells"]
+    }
+
 
 async def test_a_failed_read_is_recorded_and_keeps_the_last_good_rundown(client):
     job_id, list_id, _, utility = await _setup(client)
@@ -444,6 +455,14 @@ async def test_accept_writes_names_to_the_channels_and_sends_the_ontime_write(cl
     assert res.status_code == 200, res.text
     state = res.json()
     assert state["proposal"] is None
+    # once accepted, the Overview reads the accepted plan (what Link follows) instead
+    assert state["overview"]["source"] == "accepted"
+    assert {c["name"] for s in state["overview"]["songs"] for c in s["cells"]} == {
+        "Anna",
+        "Bo",
+        "Cia",
+        "Dan",
+    }
 
     # the channels now carry the plan's names, in performer_name and as plan-owned names
     shown = {c["id"]: c for c in state["channels"]}
