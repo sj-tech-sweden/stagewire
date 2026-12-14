@@ -230,13 +230,16 @@ def parse_mixer_specs(product: dict | None) -> MixerProfile | None:
 
 # --- presets ----------------------------------------------------------------------------------
 
+# A GLD-80 / GLD-112 has 44 mono + 2 stereo inputs (the two stereo ones take two strips each, so on
+# the console they sit at strips 45-46 and 47-48), not 48 mono. The 112 shares the 80's DSP and
+# differs only in faders and physical controls. The dSnake port below is a separate 48-in limit.
 _GLD_POOL = {"stereo_slot_cost": 2, "lcr_slot_cost": 3, "odd_even_stereo_pairing": False}
 
 PRESETS: dict[str, dict] = {
     "gld-80": {
         "name": "Allen & Heath GLD-80",
         "architecture": "digital_bus_pool",
-        "dsp_inputs": {"mono": 48, "stereo": 2, "fx_returns": 8},
+        "dsp_inputs": {"mono": 44, "stereo": 2, "fx_returns": 8},
         "bus_pool": {"total_slots": 30, "max_mixes": 20, **_GLD_POOL},
         "dcas": 16,
         "surface": {
@@ -251,7 +254,7 @@ PRESETS: dict[str, dict] = {
     "gld-112": {
         "name": "Allen & Heath GLD-112",
         "architecture": "digital_bus_pool",
-        "dsp_inputs": {"mono": 48, "stereo": 2, "fx_returns": 8},
+        "dsp_inputs": {"mono": 44, "stereo": 2, "fx_returns": 8},
         "bus_pool": {"total_slots": 30, "max_mixes": 20, **_GLD_POOL},
         "dcas": 16,
         "surface": {

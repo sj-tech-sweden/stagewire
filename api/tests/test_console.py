@@ -155,6 +155,10 @@ def test_manual_profile_is_strict_but_presets_load():
         console.MixerProfile.model_validate({"bus_pool": {"total_slots": -1}})
     gld = console.preset_profile("gld-80")
     assert gld.source == "preset" and gld.bus_pool.total_slots == 30
+    # GLD-80 and GLD-112 share the DSP: 44 mono + 2 stereo inputs (not 48 mono)
+    for key in ("gld-80", "gld-112"):
+        inputs = console.preset_profile(key).dsp_inputs
+        assert (inputs.mono, inputs.stereo) == (44, 2)
     assert console.is_simple(console.preset_profile("cq-18t"))
     assert console.preset_profile("nope") is None
 
