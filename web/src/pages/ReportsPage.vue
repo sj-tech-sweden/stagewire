@@ -471,19 +471,45 @@
                     </q-item-label>
                   </q-item-section>
                   <q-item-section side>
+                    <!-- A filled amber star marks THE default; every other letterhead gets an
+                         outlined grey star that makes it the default. The two used to be the other
+                         way round (a gold star only on the non-default ones), which read as if the
+                         starred one were the default. -->
+                    <q-icon
+                      v-if="letterhead.is_default"
+                      name="star"
+                      color="amber"
+                      size="sm"
+                      data-testid="letterhead-is-default"
+                      :aria-label="t('reports.default')"
+                    >
+                      <q-tooltip>{{ t('reports.default') }}</q-tooltip>
+                    </q-icon>
                     <q-btn
-                      v-if="!letterhead.is_default"
+                      v-else
                       flat
                       dense
                       round
-                      icon="star"
-                      color="amber"
+                      icon="star_border"
+                      color="grey-6"
                       :aria-label="t('reports.setAsDefault')"
                       @click.stop="setDefaultLetterhead(letterhead)"
-                    />
+                    >
+                      <q-tooltip>{{ t('reports.setAsDefault') }}</q-tooltip>
+                    </q-btn>
                   </q-item-section>
                 </template>
                 <q-card-section class="q-pt-none">
+                  <!-- Rename lives here, saved together with the margins by the Save button. -->
+                  <q-input
+                    v-model="marginDraft.name"
+                    outlined
+                    dense
+                    class="q-mb-sm"
+                    data-testid="letterhead-name-input"
+                    :label="t('reports.letterheadName')"
+                    @keyup.enter="saveMargins(letterhead)"
+                  />
                   <div
                     class="letterhead-preview-frame"
                     :style="letterheadPageStyle(letterhead)"
@@ -544,6 +570,17 @@
                     />
                   </div>
                   <div class="row justify-end q-gutter-sm q-mt-xs">
+                    <!-- The header star is icon-only; this is the same action spelled out, and a
+                         tap target that does not depend on spotting the star. -->
+                    <q-btn
+                      v-if="!letterhead.is_default"
+                      flat
+                      icon="star"
+                      color="amber-9"
+                      data-testid="letterhead-set-default"
+                      :label="t('reports.setAsDefault')"
+                      @click="setDefaultLetterhead(letterhead)"
+                    />
                     <q-btn
                       flat
                       color="negative"
@@ -678,7 +715,7 @@ const draft = reactive({
   letterhead_id: null,
   is_default: false,
 })
-const marginDraft = reactive({ top: 20, bottom: 20, left: 20, right: 20 })
+const marginDraft = reactive({ name: '', top: 20, bottom: 20, left: 20, right: 20 })
 const selectedTemplate = computed(() => templates.value.find((item) => item.id === selectedTemplateId.value) || null)
 const selectedLayoutItem = computed(
   () => draft.layout_json.find((item) => item.id === selectedLayoutId.value) || null,
@@ -998,6 +1035,7 @@ async function loadLetterheadPreview(letterhead) {
   // typed in at once, and filling the draft when the image arrived overwrote what had been typed.
   if (draftLetterheadId !== letterhead.id) {
     draftLetterheadId = letterhead.id
+    marginDraft.name = letterhead.name
     marginDraft.top = letterhead.margin_top_mm
     marginDraft.bottom = letterhead.margin_bottom_mm
     marginDraft.left = letterhead.margin_left_mm
@@ -1015,14 +1053,18 @@ async function loadLetterheadPreview(letterhead) {
 
 async function saveMargins(letterhead) {
   try {
+    // An empty name is not sent (the API rejects it); the field is put back to the stored name.
+    const name = marginDraft.name.trim()
     await store.updateLetterhead(letterhead.id, {
+      ...(name && name !== letterhead.name ? { name } : {}),
       margin_top_mm: marginDraft.top,
       margin_bottom_mm: marginDraft.bottom,
       margin_left_mm: marginDraft.left,
       margin_right_mm: marginDraft.right,
     })
     letterheads.value = await store.fetchLetterheads()
-    $q.notify({ type: 'positive', message: t('reports.marginsSaved') })
+    marginDraft.name = letterheads.value.find((item) => item.id === letterhead.id)?.name ?? name
+    $q.notify({ type: 'positive', message: t('reports.letterheadSaved') })
   } catch (error) {
     $q.notify({ type: 'negative', message: error?.response?.data?.detail || t('reports.failedSave') })
   }

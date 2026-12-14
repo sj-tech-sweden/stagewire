@@ -1648,7 +1648,7 @@ export default {
     letterheadUploaded: "Brevhuvudet har laddats upp.",
     failedUpload: "Kunde inte ladda upp brevhuvudet.",
     defaultSet: "Standardbrevhuvudet har uppdaterats.",
-    marginsSaved: "Brevhuvudets marginaler har sparats.",
+    letterheadSaved: "Brevhuvudet har sparats.",
     failedDelete: "Kunde inte radera brevhuvudet.",
     deleteLetterhead: "Radera brevhuvud",
     deleteLetterheadConfirm:

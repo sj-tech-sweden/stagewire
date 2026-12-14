@@ -410,6 +410,24 @@ async def test_letterhead_uses_uploaded_page_size_and_calibrated_margins(
         assert "Stagewire letterhead" in generated.pages[0].extract_text()
         assert "Letterhead test" in generated.pages[0].extract_text()
 
+        # a saved letterhead can be renamed (the name is trimmed) without touching its margins or
+        # its default flag; an empty name is refused
+        renamed = await client.put(
+            f"{BASE}/reports/letterheads/{letterhead['id']}",
+            json={"name": "  Renamed letterhead "},
+            headers=auth_headers,
+        )
+        assert renamed.status_code == 200, renamed.text
+        assert renamed.json()["name"] == "Renamed letterhead"
+        assert renamed.json()["is_default"] is True
+        assert renamed.json()["margin_top_mm"] == 15
+        blank = await client.put(
+            f"{BASE}/reports/letterheads/{letterhead['id']}",
+            json={"name": ""},
+            headers=auth_headers,
+        )
+        assert blank.status_code == 422
+
         invalid_margins = await client.put(
             f"{BASE}/reports/letterheads/{letterhead['id']}",
             json={"margin_left_mm": 200},
