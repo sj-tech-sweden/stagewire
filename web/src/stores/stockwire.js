@@ -61,6 +61,43 @@ export const useStockwireStore = defineStore('stockwire', {
       });
       return data;
     },
+    // --- #293: venue links and rental-owned job fields (api stockwire/job_sync.py) ---
+    // Copy what stockwire-rental owns onto a linked job; the job page calls this on open.
+    // Returns { changed, venue_question }.
+    async refreshJob(jobId) {
+      const { data } = await api.post(`/stockwire/jobs/${jobId}/refresh`);
+      return data;
+    },
+    // Is this Stagewire venue linked to a rental venue? Otherwise the same-name rental venues.
+    async matchVenue(venueId) {
+      const { data } = await api.get(`/stockwire/venues/${venueId}/match`);
+      return data;
+    },
+    // Remember the rental venue for a Stagewire venue: { stockwire_venue_id } or { create: true }.
+    async linkVenue(venueId, body) {
+      const { data } = await api.put(`/stockwire/venues/${venueId}/link`, body);
+      return data;
+    },
+    // Answer for a linked job whose rental venue is not linked yet: { venue_id } or { create: true }.
+    async answerJobVenue(jobId, body) {
+      const { data } = await api.post(`/stockwire/jobs/${jobId}/venue`, body);
+      return data.job;
+    },
+    async searchRentalVenues(search) {
+      const { data } = await api.get('/stockwire/rental-venues', { params: { search } });
+      return data;
+    },
+    async jobVenueDetails(jobId) {
+      const { data } = await api.get(`/stockwire/jobs/${jobId}/venue-details`);
+      return data;
+    },
+    async venueLinks() {
+      const { data } = await api.get('/stockwire/venue-links');
+      return data;
+    },
+    async unlinkVenue(venueId) {
+      await api.delete(`/stockwire/venue-links/${venueId}`);
+    },
     async jobDeeplink(jobId) {
       const { data } = await api.get(`/stockwire/jobs/${jobId}/deeplink`);
       return data.url;

@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 from uuid import UUID
 
@@ -46,8 +47,11 @@ from app.domains.graph.video_readers import (
     load_video_lists,
     video_counts_per_device,
 )
+from app.domains.stockwire import job_sync
 from app.domains.stockwire.client import StockwireClient
 from app.domains.stockwire.config import load_integration_config
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/jobs",
@@ -115,10 +119,32 @@ async def update_job(
     job = await service.get_job(db, job_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
-    job = await service.update_job(db, job, payload.model_dump(exclude_unset=True))
+    data = payload.model_dump(exclude_unset=True)
+    # A linked venue owns venue_name, a linked rental job owns dates/customer/location (#293).
+    job_sync.check_owned_writes(job, data)
+    pushed = job_sync.rental_update(data) if job.stockwire_job_id else {}
+    job = await service.update_job(db, job, data)
     read = schemas.ProductionJobRead.model_validate(job)
     await publish_job_event(job_id, "job.update", read)
+    if pushed:
+        await _push_to_rental(db, job.stockwire_job_id, pushed)
     return read
+
+
+async def _push_to_rental(db: AsyncSession, stockwire_job_id: str, body: dict) -> None:
+    """Send Stagewire-owned edits (title, notes) to the linked rental job, best effort.
+
+    The Stagewire edit is already saved and must not fail because stockwire-rental is down; the
+    next edit of the same field sends it again.
+    """
+    cfg = await load_integration_config(db)
+    if not cfg.get("api_key"):
+        return
+    try:
+        sw = StockwireClient(base_url=cfg["base_url"], token=cfg["api_key"])
+        await sw.update_job(stockwire_job_id, body)
+    except Exception:  # noqa: BLE001 - logged, the local save stands
+        logger.warning("Could not push %s to Stockwire job %s", sorted(body), stockwire_job_id)
 
 
 @router.delete("/{job_id}", status_code=204)

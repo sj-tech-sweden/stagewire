@@ -140,6 +140,8 @@ class VenueRead(VenueBase):
     propagated_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    # The remembered stockwire-rental venue (#293); set and cleared through /stockwire/venue-links.
+    stockwire_venue_id: str | None = None
 
     # What the venue is made of: the stored surfaces, or (while none are stored) the ones derived
     # from the footprint, ceiling and deck fields, plus a sloped floor per stair. Read-only.

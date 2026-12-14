@@ -25,7 +25,8 @@
           map-options
           :options="venueOptions"
           :label="t('venues.assignLabel')"
-          :hint="t('venues.assignHint')"
+          :hint="linked ? t('stockwire.fromStockwire') : t('venues.assignHint')"
+          :disable="linked"
           data-testid="job-venue"
         />
         <DateTimePicker
@@ -37,14 +38,47 @@
             v-model="form.start_date"
             class="col-6"
             :label="t('jobs.fieldStartDate')"
+            :disable="linked"
             data-testid="job-start-date"
           />
           <DatePicker
             v-model="form.end_date"
             class="col-6"
             :label="t('jobs.fieldEndDate')"
+            :disable="linked"
             data-testid="job-end-date"
           />
+        </div>
+        <!-- Customer and location: typed here on an unlinked job (they go over when the rental job
+             is created), then owned by the Stockwire job and read-only (#293). -->
+        <div class="row q-col-gutter-sm">
+          <q-input
+            v-model="form.company_name"
+            class="col-12 col-sm-6"
+            dense
+            outlined
+            :label="t('stockwire.company')"
+            :hint="linked ? t('stockwire.fromStockwire') : undefined"
+            :disable="linked"
+            data-testid="job-company"
+          />
+          <q-input
+            v-model="form.location_in_venue"
+            class="col-12 col-sm-6"
+            dense
+            outlined
+            :label="t('stockwire.locationInVenue')"
+            :hint="linked ? t('stockwire.fromStockwire') : undefined"
+            :disable="linked"
+            data-testid="job-location"
+          />
+        </div>
+        <div
+          v-if="linked && job?.contact_name"
+          class="text-caption"
+          data-testid="job-contact"
+        >
+          {{ t('stockwire.contact') }}: {{ job.contact_name }}
         </div>
         <div class="row items-start q-gutter-xs">
           <NotesDisplay
@@ -81,6 +115,16 @@
               data-testid="job-stockwire-status"
             >
               {{ job?.stockwire_job_id ? t('stockwire.linkedAs', { id: job.stockwire_job_id }) : t('stockwire.notLinked') }}
+            </q-chip>
+            <q-chip
+              v-if="linked && job?.stockwire_status"
+              dense
+              square
+              :color="job.stockwire_status === 'cancelled' ? 'negative' : 'grey-8'"
+              text-color="white"
+              data-testid="job-stockwire-rental-status"
+            >
+              {{ t('stockwire.status', { status: job.stockwire_status }) }}
             </q-chip>
             <template v-if="!job?.stockwire_job_id">
               <q-btn
@@ -133,6 +177,28 @@
             {{ t('stockwire.addDevicesHint') }}
           </div>
           <div
+            v-if="linked"
+            class="text-caption text-grey-6"
+            data-testid="job-stockwire-owned"
+          >
+            {{ t('stockwire.ownedHint') }}
+          </div>
+          <div
+            v-if="venueDetailLines.length"
+            class="text-caption q-mt-xs"
+            data-testid="job-venue-details"
+          >
+            <div class="text-weight-medium">
+              {{ t('stockwire.venueDetails') }}
+            </div>
+            <div
+              v-for="line in venueDetailLines"
+              :key="line"
+            >
+              {{ line }}
+            </div>
+          </div>
+          <div
             v-if="message"
             class="text-caption"
             :class="error ? 'text-negative' : 'text-positive'"
@@ -159,7 +225,7 @@
                 :key="r.id"
                 clickable
                 data-testid="job-link-result"
-                @click="link(r.id)"
+                @click="link(r)"
               >
                 <q-item-section>
                   <q-item-label>{{ r.name || r.title || r.id }}</q-item-label>
@@ -237,6 +303,11 @@
       :value="form.notes || ''"
       @save="(text) => (form.notes = text)"
     />
+    <StockwireVenueQuestion
+      v-model="questionOpen"
+      :question="question"
+      @answered="onVenueAnswered"
+    />
   </q-dialog>
 </template>
 
@@ -250,6 +321,7 @@ import DateTimePicker from '@/components/DateTimePicker.vue';
 import DatePicker from '@/components/DatePicker.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
+import StockwireVenueQuestion from '@/components/StockwireVenueQuestion.vue';
 import { useVenuesStore } from '@/stores/venues';
 import { useStockwireStore } from '@/stores/stockwire';
 import { useNetboxStore } from '@/stores/netbox';
@@ -276,8 +348,19 @@ const form = reactive({
   start_date: '',
   end_date: '',
   notes: '',
+  company_name: '',
+  location_in_venue: '',
   netbox_enabled: false,
 });
+// Once linked, stockwire-rental owns the dates, customer, location and venue (api
+// stockwire/job_sync.py): those inputs are read-only and are left out of the save, so the API's
+// ownership check never sees a changed value from this form.
+const linked = computed(() => !!props.job?.stockwire_job_id);
+const venueDetails = ref({});
+// The venue question (StockwireVenueQuestion) and the link waiting for its answer.
+const questionOpen = ref(false);
+const question = ref(null);
+let pendingLink;
 const busy = ref(false);
 const pushing = ref(false);
 const message = ref('');
@@ -309,8 +392,12 @@ watch(
       start_date: props.job?.start_date || eventDay,
       end_date: props.job?.end_date || eventDay,
       notes: props.job?.notes || '',
+      company_name: props.job?.company_name || '',
+      location_in_venue: props.job?.location_in_venue || '',
       netbox_enabled: !!props.job?.netbox_enabled,
     });
+    venueDetails.value = {};
+    if (linked.value && props.job?.venue_id) loadVenueDetails();
     message.value = '';
     netboxMessage.value = '';
     linkOpen.value = false;
@@ -320,15 +407,22 @@ watch(
 
 async function save() {
   try {
-    await api.patch(`/jobs/${props.jobId}`, {
+    const body = {
       title: form.title,
       event_date: form.event_date || null,
-      start_date: form.start_date || null,
-      end_date: form.end_date || null,
       notes: form.notes,
       netbox_enabled: form.netbox_enabled,
-    });
-    if ((form.venue_id || null) !== (props.job?.venue_id || null)) {
+    };
+    if (!linked.value) {
+      Object.assign(body, {
+        start_date: form.start_date || null,
+        end_date: form.end_date || null,
+        company_name: form.company_name,
+        location_in_venue: form.location_in_venue,
+      });
+    }
+    await api.patch(`/jobs/${props.jobId}`, body);
+    if (!linked.value && (form.venue_id || null) !== (props.job?.venue_id || null)) {
       await venues.assignJobVenue(props.jobId, form.venue_id || null);
     }
     emit('saved');
@@ -366,17 +460,47 @@ function openLink() {
   searchJobs();
 }
 
-async function link(existingId) {
-  busy.value = true;
+// `existing` is a rental job row from the search, or null to create a new rental job.
+// When the job's venue is about to go to Stockwire (a new rental job, or a rental job without a
+// venue) and that venue is not linked to a rental venue yet, ask first: the answer is remembered,
+// so only the first job at a venue asks.
+async function link(existing) {
   message.value = '';
   error.value = false;
+  const venueId = props.job?.venue_id;
+  if (venueId && (!existing || !existing.venue_id)) {
+    let match = null;
+    try {
+      match = await stockwire.matchVenue(venueId);
+    } catch {
+      match = null; // Stockwire unreachable: the link call below reports it
+    }
+    if (match && !match.stockwire_venue_id) {
+      pendingLink = existing;
+      const venue = venues.venues.find((v) => v.id === venueId);
+      question.value = {
+        direction: 'toStockwire',
+        venueId,
+        name: venue?.name || props.job?.venue_name || '',
+        options: match.matches || [],
+      };
+      questionOpen.value = true;
+      return;
+    }
+  }
+  await doLink(existing);
+}
+
+async function doLink(existing) {
+  busy.value = true;
   try {
     const { data } = await api.post(`/stockwire/jobs/${props.jobId}/link`, {
-      stockwire_job_id: existingId ? String(existingId) : null,
+      stockwire_job_id: existing ? String(existing.id) : null,
     });
     message.value = t('stockwire.linked', { id: data.stockwire_job_id });
     linkOpen.value = false;
     emit('saved');
+    if (data.venue_question) askFromStockwire(data.venue_question);
   } catch (err) {
     error.value = true;
     message.value = failure(err);
@@ -384,6 +508,40 @@ async function link(existingId) {
     busy.value = false;
   }
 }
+
+function askFromStockwire(q) {
+  question.value = {
+    direction: 'fromStockwire',
+    jobId: props.jobId,
+    name: q.name,
+    options: q.candidates || [],
+  };
+  questionOpen.value = true;
+}
+
+async function onVenueAnswered() {
+  if (question.value?.direction === 'toStockwire') {
+    await doLink(pendingLink);
+    pendingLink = undefined;
+  } else {
+    emit('saved');
+  }
+}
+
+async function loadVenueDetails() {
+  try {
+    venueDetails.value = await stockwire.jobVenueDetails(props.jobId);
+  } catch {
+    venueDetails.value = {};
+  }
+}
+
+// Read-only lines for the linked rental venue: address, phone/e-mail, contact person.
+const venueDetailLines = computed(() => {
+  const d = venueDetails.value || {};
+  const place = [d.address, d.city, d.country].filter(Boolean).join(', ');
+  return [place, [d.phone, d.email].filter(Boolean).join(' · '), d.contact_person].filter(Boolean);
+});
 
 async function openInStockwire() {
   const tab = window.open('', '_blank');

@@ -66,6 +66,32 @@ async def update_venue(db: AsyncSession, venue: Venue, data: dict) -> Venue:
     return venue
 
 
+async def rename_jobs(db: AsyncSession, venue: Venue) -> list[ProductionJob]:
+    """Give every job at ``venue`` the venue's current name; return the jobs that changed.
+
+    A job's ``venue_name`` is derived from its venue while one is linked (#293): the job PATCH
+    refuses another value, the migration aligned old rows, and this keeps it right after a rename.
+    The name is stored rather than joined at read time so every reader (reports, crew view,
+    job lists, realtime payloads) keeps reading one column.
+    """
+    jobs = list(
+        (
+            await db.scalars(
+                select(ProductionJob).where(
+                    ProductionJob.venue_id == venue.id, ProductionJob.venue_name != venue.name
+                )
+            )
+        ).all()
+    )
+    for job in jobs:
+        job.venue_name = venue.name
+    if jobs:
+        await db.commit()
+        for job in jobs:
+            await db.refresh(job)
+    return jobs
+
+
 async def delete_venue(db: AsyncSession, venue: Venue) -> None:
     await db.execute(
         update(ProductionJob).where(ProductionJob.venue_id == venue.id).values(venue_id=None)

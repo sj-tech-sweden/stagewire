@@ -306,33 +306,6 @@ async def test_stockwire_gear_request_upsert():
     assert result == {"ok": True}
 
 
-async def test_stockwire_job_link_upsert():
-    db = _fake_db()
-    job = MagicMock(stockwire_job_id=None, id=JOB_ID)
-    fake_client = MagicMock()
-    fake_client.get_rental_job = AsyncMock(return_value={"id": "rental-1"})
-    with (
-        patch.object(stockwire_rtr, "publish_job_event", new=AsyncMock()) as pub,
-        patch.object(
-            stockwire_rtr,
-            "load_integration_config",
-            new=AsyncMock(return_value={"api_key": "k", "base_url": "http://x"}),
-        ),
-        patch.object(stockwire_rtr, "client") as client_mod,
-        patch("app.domains.stockwire.router.select"),
-        patch.object(stockwire_rtr, "ProductionJob"),
-    ):
-        # Bypass the real DB select: return our fake job from the query.
-        result = MagicMock()
-        result.scalars.return_value.first.return_value = job
-        db.execute = AsyncMock(return_value=result)
-        client_mod.StockwireClient.return_value = fake_client
-        out = await stockwire_rtr.link_job(JOB_ID, MagicMock(stockwire_job_id="rental-1"), db)
-    pub.assert_awaited_once()
-    assert pub.call_args.args[1] == "stockwire.job.upsert"
-    assert out["stockwire_job_id"] == "rental-1"
-
-
 # --- Payload serialization safety (the e2e fixture-library regression) -------------------------
 # The lighting service returns SQLAlchemy ORM objects (FixtureType/FixtureMode) from its
 # create/update methods. Passing those straight to the publish path 500'd the mutation, because

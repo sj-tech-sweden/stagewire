@@ -612,6 +612,17 @@ _MIC_PATCH_COLUMNS_SV = (
     ReportField(key="source_label", label="Namn"),
 )
 
+# The job summary before customer and location were added (#293); an untouched built-in with one of
+# these is upgraded to the current default (see ensure_default_templates).
+_JOB_SUMMARY_PREVIOUS = (
+    "<h1>{{job.title}}</h1><p><strong>Venue:</strong> {{job.venue_name}}</p>"
+    "<p><strong>Event date:</strong> {{job.event_date}}</p>"
+    "<h2>Production notes</h2><p>{{job.notes}}</p>",
+    "<h1>{{job.title}}</h1><p><strong>Spelplats:</strong> {{job.venue_name}}</p>"
+    "<p><strong>Evenemangsdatum:</strong> {{job.event_date}}</p>"
+    "<h2>Produktionsanteckningar</h2><p>{{job.notes}}</p>",
+)
+
 REPORT_DEFINITIONS = (
     ReportDefinition(
         domain="audio",
@@ -620,27 +631,38 @@ REPORT_DEFINITIONS = (
         description="Event details, venue, date, and production notes.",
         default_html=(
             "<h1>{{job.title}}</h1><p><strong>Venue:</strong> {{job.venue_name}}</p>"
+            "<p><strong>Location in venue:</strong> {{job.location_in_venue}}</p>"
+            "<p><strong>Customer:</strong> {{job.company_name}}</p>"
             "<p><strong>Event date:</strong> {{job.event_date}}</p>"
             "<h2>Production notes</h2><p>{{job.notes}}</p>"
         ),
         fields=(
             ReportField(key="job.title", label="Job title"),
             ReportField(key="job.venue_name", label="Venue"),
+            ReportField(key="job.location_in_venue", label="Location in venue"),
+            ReportField(key="job.company_name", label="Customer"),
+            ReportField(key="job.contact_name", label="Customer contact"),
             ReportField(key="job.event_date", label="Event date"),
             ReportField(key="job.notes", label="Job notes"),
         ),
         tables=(),
         context_builder=_job_summary_context,
+        previous_default_html=_JOB_SUMMARY_PREVIOUS,
         name_sv="Produktionssammanfattning",
         description_sv="Evenemangsdetaljer, lokal, datum och produktionsanteckningar.",
         default_html_sv=(
             "<h1>{{job.title}}</h1><p><strong>Spelplats:</strong> {{job.venue_name}}</p>"
+            "<p><strong>Plats i lokalen:</strong> {{job.location_in_venue}}</p>"
+            "<p><strong>Kund:</strong> {{job.company_name}}</p>"
             "<p><strong>Evenemangsdatum:</strong> {{job.event_date}}</p>"
             "<h2>Produktionsanteckningar</h2><p>{{job.notes}}</p>"
         ),
         fields_sv=(
             ReportField(key="job.title", label="Jobbtitel"),
             ReportField(key="job.venue_name", label="Spelplats"),
+            ReportField(key="job.location_in_venue", label="Plats i lokalen"),
+            ReportField(key="job.company_name", label="Kund"),
+            ReportField(key="job.contact_name", label="Kontaktperson"),
             ReportField(key="job.event_date", label="Evenemangsdatum"),
             ReportField(key="job.notes", label="Jobbanteckningar"),
         ),
@@ -1040,11 +1062,16 @@ REPORT_DEFINITIONS_BY_KEY = {definition.key: definition for definition in REPORT
 def _default_layout(definition: ReportDefinition, locale: str, body_html: str) -> list[dict]:
     is_swedish = locale == "sv"
     if definition.report_type == "job-summary":
+        # Same lines as the job-summary default_html: venue, location in it and customer (#293).
         header = (
             "<h1>{{job.title}}</h1><p><strong>Spelplats:</strong> {{job.venue_name}}</p>"
+            "<p><strong>Plats i lokalen:</strong> {{job.location_in_venue}}</p>"
+            "<p><strong>Kund:</strong> {{job.company_name}}</p>"
             "<p><strong>Evenemangsdatum:</strong> {{job.event_date}}</p>"
             if is_swedish
             else "<h1>{{job.title}}</h1><p><strong>Venue:</strong> {{job.venue_name}}</p>"
+            "<p><strong>Location in venue:</strong> {{job.location_in_venue}}</p>"
+            "<p><strong>Customer:</strong> {{job.company_name}}</p>"
             "<p><strong>Event date:</strong> {{job.event_date}}</p>"
         )
         notes = (
@@ -1053,8 +1080,8 @@ def _default_layout(definition: ReportDefinition, locale: str, body_html: str) -
             else "<h2>Production notes</h2><p>{{job.notes}}</p>"
         )
         blocks = [
-            {"id": "header", "x": 5, "y": 4, "width": 90, "height": 27, "html": header},
-            {"id": "notes", "x": 5, "y": 36, "width": 90, "height": 58, "html": notes},
+            {"id": "header", "x": 5, "y": 4, "width": 90, "height": 35, "html": header},
+            {"id": "notes", "x": 5, "y": 44, "width": 90, "height": 50, "html": notes},
         ]
     elif definition.report_type == "channel-list":
         header = (
