@@ -67,7 +67,7 @@ test('register a utility, see live presence, and push a channel list', async ({
               version: '19',
               console_model: 'Allen&Heath Qu16',
               capabilities: {
-                protocol: 19,
+                protocol: 20,
                 console: {
                   model: 'Allen&Heath Qu16',
                   probed: true,

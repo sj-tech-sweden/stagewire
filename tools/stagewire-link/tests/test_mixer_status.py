@@ -51,4 +51,4 @@ async def test_duplicates_are_read_once_and_the_order_is_by_number():
 
 
 def test_link_protocol_is_19():
-    assert LINK_PROTOCOL == 19
+    assert LINK_PROTOCOL == 20
