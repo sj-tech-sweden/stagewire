@@ -116,7 +116,10 @@ HEARTBEAT_SECONDS = 30
 # screens' run of show and custom fields do not depend on the mic plan having read the rundown.
 # 19: Ontime is followed for any watched plan. Before, a Link whose assigned list did not match the
 # watched plan sent no timer or running order, so the screens' clock and run of show went stale.
-LINK_PROTOCOL = 19
+# 20: bus names are placed from the console's real strip layout. A GLD's two native stereo inputs
+# are listed by Mixing Station as the type "Aux", so older Links wrote stereo aux names onto them
+# (strips 45-48) and never named the stereo matrixes; a fixed Link is needed for correct names.
+LINK_PROTOCOL = 20
 
 # How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
 FREESHOW_LIVE_SECONDS = 2

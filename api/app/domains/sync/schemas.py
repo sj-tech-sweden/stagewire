@@ -74,7 +74,10 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     (`custom_labels`), so the screens' run of show and custom fields work without a plan read.
 # 19: a Link follows Ontime for any watched plan, so the timer and running order keep flowing
 #     when the assigned list does not match. An older Link stops sending them in that case.
-LATEST_LINK_PROTOCOL = 19
+# 20: bus names are placed from the console's real strip layout. On a GLD an older Link wrote stereo
+#     aux names onto the stereo inputs (the type Mixing Station calls "Aux") and skipped the
+#     stereo matrixes.
+LATEST_LINK_PROTOCOL = 20
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7

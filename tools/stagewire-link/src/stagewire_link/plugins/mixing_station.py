@@ -15,73 +15,114 @@ from .base import PluginContext, UtilityPlugin
 logger = logging.getLogger(__name__)
 
 
-async def clear_stale(engine, console) -> int:
-        """Clear names on strips the current Stagewire plan does not own."""
-        layout = await console.console_layout()
-        types = {
-            str(item["name"]).lower(): {
+# Which strip types a Stagewire bus role may be written to, in order of preference. Names come from
+# Mixing Station's ``channelTypes`` and differ per console (A&H: "Mix" / "St Mix", "St Matrix", ...).
+# "aux" is a monitor mix in Stagewire; on a console that has no separate aux bus type it is simply
+# a mix, hence the Mix fallbacks at the end of its list.
+_ROLE_TYPES = {
+    "aux": ["St Aux", "Stereo Aux", "Aux", "St Mix", "Stereo Mix", "Mix"],
+    "group": ["St Group", "Stereo Group", "Group"],
+    "matrix": ["St Matrix", "Stereo Matrix", "Matrix"],
+    "main": ["St Main", "Stereo Main", "Main"],
+    "fx_send": ["St FX send", "Stereo FX send", "FX Send"],
+}
+_MIX_TYPES = (["Mix", "St Mix", "Stereo Mix"], ["St Mix", "Stereo Mix", "Mix"])  # (mono, stereo)
+
+
+def _is_input_family(item: dict) -> bool:
+    """True for the input strips and the stereo *input* types that hang off them.
+
+    Mixing Station calls a GLD's two native stereo inputs "Aux" (type 1, ``monoParent`` = Input),
+    which has nothing to do with a monitor aux. Such a type must never receive a bus name, or a
+    stereo aux bus is written onto the stereo inputs (strips 45-46 and 47-48 on a GLD-80, the
+    reported mix-up in #299 / #312). They are recognised by their numeric type or their mono parent
+    being the Input type rather than by name, because the name is exactly what misleads.
+    """
+    parent = item.get("monoParent") or {}
+    return int(item.get("type", -1)) == 0 or int(parent.get("type", -1)) == 0
+
+
+class StripAllocator:
+    """Hands out console strip indexes for Stagewire's buses, DCAs and FX, from the console layout.
+
+    The layout is a list of strip types (``offset``, ``count``, ``stereo``) laid end to end, and
+    how many of each exist is a per-console setting (a GLD's mono/stereo mixes, matrixes, ...), so
+    nothing here is assumed: only what the layout lists can be written to.
+
+    - Entries are kept as a list and chosen by name *and* stereo flag. A dict keyed by name would
+      let two types sharing a name (mono and stereo) overwrite each other.
+    - Each type keeps its own cursor, so two types sharing a name do not share one.
+    - Input-family types (see ``_is_input_family``) are never a bus target.
+    - A bus is only ever placed on a type that fits its role, never by position.
+    """
+
+    def __init__(self, layout: list[dict]) -> None:
+        self.entries = [
+            {
+                "name": str(item["name"]),
                 "offset": int(item["offset"]),
                 "count": int(item.get("count", 0)),
                 "stereo": bool(item.get("stereo")),
+                "input": _is_input_family(item),
             }
             for item in layout
             if "offset" in item and "name" in item
-        }
-        owned: set[int] = {int(number) - 1 for number in engine.desired}
-        used: dict[str, int] = {}
+        ]
+        self._used: dict[int, int] = {}
 
-        def allocate(type_name: str, want_stereo: bool) -> int | None:
-            entry = types.get(type_name.lower())
-            if entry is None or entry["stereo"] != want_stereo:
-                return None
-            key = type_name.lower()
-            index = used.get(key, 0)
-            if index >= entry["count"]:
-                return None
-            used[key] = index + 1
-            return entry["offset"] + index
+    def single(self, type_name: str) -> dict | None:
+        """The one strip type called ``type_name`` (DCA, FX Return); first match if repeated."""
+        wanted = type_name.lower()
+        return next((e for e in self.entries if e["name"].lower() == wanted), None)
 
-        role_types = {
-            "aux": ["Aux"],
-            "group": ["St Group", "Group"],
-            "matrix": ["St Matrix", "Matrix"],
-            "main": ["St Main", "Main"],
-            "fx_send": ["St FX send", "FX Send"],
-        }
-        for bus in engine.buses:
-            is_stereo = str(bus.get("mode") or "").lower() in ("stereo", "lcr")
-            candidates = role_types.get(str(bus.get("role") or ""))
-            if candidates is None:
-                candidates = ["St Mix", "Mix"] if is_stereo else ["Mix", "St Mix"]
-            for name in candidates:
-                index = allocate(name, is_stereo)
-                if index is not None:
-                    owned.add(index)
-                    break
-        dca = types.get("dca")
-        if dca is not None:
-            for strip in engine.dcas:
-                number = int(strip.get("index") or 0)
-                if 1 <= number <= dca["count"]:
-                    owned.add(dca["offset"] + number - 1)
-        fx_return = types.get("fx return")
-        if fx_return is not None:
-            for strip in engine.fx:
-                number = int(strip.get("index") or 0)
-                if 1 <= number <= fx_return["count"]:
-                    owned.add(fx_return["offset"] + number - 1)
+    def total(self) -> int:
+        return sum(entry["count"] for entry in self.entries)
 
-        total = sum(entry["count"] for entry in types.values())
-        cleared = 0
-        for index in range(total):
-            if index in owned:
-                continue
-            path = f"ch.{index}.cfg.name"
-            before = await console.get_value(path)
-            if before:
-                await console.set_value(path, "", "string")
-                cleared += 1
-        return cleared
+    def allocate_bus(self, bus: dict) -> int | None:
+        """Next free strip index for ``bus`` (a ``{role, mode}`` dict), or None if none fits."""
+        stereo = str(bus.get("mode") or "").lower() in ("stereo", "lcr")
+        names = _ROLE_TYPES.get(str(bus.get("role") or "")) or _MIX_TYPES[1 if stereo else 0]
+        for name in names:
+            for entry in self.entries:
+                if entry["input"] or entry["name"].lower() != name.lower():
+                    continue
+                if entry["stereo"] != stereo:
+                    continue
+                slot = self._used.get(entry["offset"], 0)
+                if slot >= entry["count"]:
+                    continue
+                self._used[entry["offset"]] = slot + 1
+                return entry["offset"] + slot
+        return None
+
+
+async def clear_stale(engine, console) -> int:
+    """Clear names on strips the current Stagewire plan does not own."""
+    alloc = StripAllocator(await console.console_layout())
+    owned: set[int] = {int(number) - 1 for number in engine.desired}
+    for bus in engine.buses:
+        index = alloc.allocate_bus(bus)
+        if index is not None:
+            owned.add(index)
+    for entry_name, strips in (("dca", engine.dcas), ("fx return", engine.fx)):
+        entry = alloc.single(entry_name)
+        if entry is None:
+            continue
+        for strip in strips:
+            number = int(strip.get("index") or 0)
+            if 1 <= number <= entry["count"]:
+                owned.add(entry["offset"] + number - 1)
+
+    cleared = 0
+    for index in range(alloc.total()):
+        if index in owned:
+            continue
+        path = f"ch.{index}.cfg.name"
+        before = await console.get_value(path)
+        if before:
+            await console.set_value(path, "", "string")
+            cleared += 1
+    return cleared
 
 
 # The parts of a channel copied from the primary onto the secondary of a pair that is being
@@ -251,47 +292,10 @@ async def apply(engine, console, errors) -> bool:
 
     if engine.config.sync_buses and (engine.buses or engine.dcas or engine.fx):
         try:
-            layout = await console.console_layout()
-            types = {
-                str(item["name"]).lower(): {
-                    "offset": int(item["offset"]),
-                    "count": int(item.get("count", 0)),
-                    "stereo": bool(item.get("stereo")),
-                }
-                for item in layout
-                if "offset" in item and "name" in item
-            }
-            used: dict[str, int] = {}
-
-            def allocate(type_name: str, want_stereo: bool) -> int | None:
-                entry = types.get(type_name.lower())
-                if entry is None or entry["stereo"] != want_stereo:
-                    return None
-                key = type_name.lower()
-                slot = used.get(key, 0)
-                if slot >= entry["count"]:
-                    return None
-                used[key] = slot + 1
-                return entry["offset"] + slot
-
-            role_types = {
-                "aux": ["Aux"],
-                "group": ["St Group", "Group"],
-                "matrix": ["St Matrix", "Matrix"],
-                "main": ["St Main", "Main"],
-                "fx_send": ["St FX send", "FX Send"],
-            }
+            alloc = StripAllocator(await console.console_layout())
             skipped: list[str] = []
             for bus in engine.buses:
-                stereo = str(bus.get("mode") or "").lower() in ("stereo", "lcr")
-                candidates = role_types.get(str(bus.get("role") or ""))
-                if candidates is None:
-                    candidates = ["St Mix", "Mix"] if stereo else ["Mix", "St Mix"]
-                strip = None
-                for name in candidates:
-                    strip = allocate(name, stereo)
-                    if strip is not None:
-                        break
+                strip = alloc.allocate_bus(bus)
                 if strip is None:
                     skipped.append(str(bus.get("name") or "unnamed"))
                     continue
@@ -299,14 +303,14 @@ async def apply(engine, console, errors) -> bool:
                     return True
             if skipped:
                 logger.warning("%s bus strips have no free console slot: %s", len(skipped), ", ".join(skipped[:10]))
-            dca = types.get("dca")
+            dca = alloc.single("dca")
             if dca is not None:
                 for strip_cfg in engine.dcas:
                     number = int(strip_cfg.get("index") or 0)
                     if 1 <= number <= dca["count"]:
                         if await engine._write_strip(console, dca["offset"] + number - 1, str(strip_cfg.get("name") or ""), str(strip_cfg.get("color") or ""), f"DCA {number}", errors):
                             return True
-            fx_return = types.get("fx return")
+            fx_return = alloc.single("fx return")
             if fx_return is not None:
                 for strip_cfg in engine.fx:
                     number = int(strip_cfg.get("index") or 0)

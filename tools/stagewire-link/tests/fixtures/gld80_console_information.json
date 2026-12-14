@@ -1,0 +1,26 @@
+{
+  "_note": "GET /console/information from a real Allen & Heath GLD-80 in Mixing Station (user-supplied, issue #312): 44 mono inputs, 2 stereo inputs (listed as the type 'Aux'), 10 mono mixes, 2 stereo mixes, 6 stereo FX sends, 2 stereo matrixes, 16 DCAs. Colours and RTA frequencies are left out.",
+  "totalChannels": 89,
+  "channelTypes": [
+    {"offset": 0, "stereo": false, "name": "Input", "count": 44, "shortName": "Ch", "type": 0,
+     "signalTargets": [{"count": 10, "channelType": {"stereo": false, "type": 4}}, {"count": 2, "channelType": {"stereo": true, "type": 4}}, {"count": 6, "channelType": {"stereo": true, "type": 2}}]},
+    {"offset": 44, "stereo": true, "name": "Aux", "count": 2, "shortName": "Aux", "type": 1,
+     "signalTargets": [{"count": 10, "channelType": {"stereo": false, "type": 4}}, {"count": 2, "channelType": {"stereo": true, "type": 4}}, {"count": 6, "channelType": {"stereo": true, "type": 2}}],
+     "monoParent": {"offset": 0, "stereo": false, "name": "Input", "count": 44, "shortName": "Ch", "type": 0, "signalTargets": []}},
+    {"offset": 46, "stereo": true, "name": "FX Return", "count": 6, "shortName": "FxRet", "type": 3,
+     "signalTargets": [{"count": 10, "channelType": {"stereo": false, "type": 4}}, {"count": 2, "channelType": {"stereo": true, "type": 4}}, {"count": 6, "channelType": {"stereo": true, "type": 2}}]},
+    {"offset": 52, "stereo": false, "name": "Mix", "count": 10, "shortName": "Mix", "type": 4,
+     "signalTargets": [{"count": 2, "channelType": {"stereo": true, "type": 7}}]},
+    {"offset": 62, "stereo": true, "name": "St Mix", "count": 2, "shortName": "StMix", "type": 4,
+     "signalTargets": [{"count": 2, "channelType": {"stereo": true, "type": 7}}],
+     "monoParent": {"offset": 52, "stereo": false, "name": "Mix", "count": 10, "shortName": "Mix", "type": 4, "signalTargets": []}},
+    {"offset": 64, "stereo": true, "name": "St FX send", "count": 6, "shortName": "StFxSnd", "type": 2, "signalTargets": [],
+     "monoParent": {"offset": 63, "stereo": false, "name": "FX Send", "count": 0, "shortName": "FxSnd", "type": 2, "signalTargets": []}},
+    {"offset": 70, "stereo": true, "name": "St Matrix", "count": 2, "shortName": "StMtx", "type": 7, "signalTargets": [],
+     "monoParent": {"offset": 71, "stereo": false, "name": "Matrix", "count": 0, "shortName": "Mtx", "type": 7, "signalTargets": []}},
+    {"offset": 72, "stereo": true, "name": "St Main", "count": 1, "shortName": "StMain", "type": 6,
+     "signalTargets": [{"count": 2, "channelType": {"stereo": true, "type": 7}}],
+     "monoParent": {"offset": 74, "stereo": false, "name": "Main", "count": 0, "shortName": "Main", "type": 6, "signalTargets": []}},
+    {"offset": 73, "stereo": false, "name": "DCA", "count": 16, "shortName": "DCA", "type": 8, "signalTargets": []}
+  ]
+}
