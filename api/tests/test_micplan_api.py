@@ -1624,6 +1624,29 @@ async def test_people_on_their_own_mic_are_active_but_never_listed_as_mic_change
     song_three = next(s for s in plan["songs"] if s["event_id"] == "s3")
     assert "Pelle" in [m["name"] for m in song_three["mics"]]
 
+    # The one mic-change rule holds in every other view too. Overview: his cells are flagged own
+    # (so the matrix never highlights them), the shared mic's are not.
+    state = (await client.get(_plan(job_id, list_id))).json()
+    cells = [c for s in state["overview"]["songs"] for c in s["cells"]]
+    assert {c["own"] for c in cells if c["name"] == "Pelle"} == {True}
+    assert {c["own"] for c in cells if c["name"] != "Pelle"} == {False}
+    # Report: his mic is not "picked up before song" and not listed as "left free" in song two,
+    # where it goes idle (regression: the idle check read the song's own set, which lacks idle
+    # mics).
+    from app.domains.reports.micplan_context import mic_plan_rows
+
+    async with db_mod.SessionLocal() as db:
+        rows = await mic_plan_rows(db, UUID(job_id))
+    assert all(r["channel_number"] != 3 for r in rows["mic_changes"])
+    assert any(r["channel_number"] != 3 for r in rows["mic_changes"])
+    # Display widget: the Ontime block carries mic labels, so the own labels are passed in
+    async with db_mod.SessionLocal() as db:
+        row = await service.find_row(db, UUID(job_id), UUID(list_id))
+        own_labels = service.own_mic_labels(
+            row, await service.load_channels(db, row.job_id, row.list_id)
+        )
+    assert own_labels["s1"] == {"Mic 3"} and own_labels["s3"] == {"Mic 3"}
+
 
 async def test_accept_sends_both_fields_to_a_current_link_and_matches_results_by_field(
     client, sent

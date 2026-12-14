@@ -604,6 +604,48 @@ def test_own_mics_are_left_out_of_the_change_lists_even_when_the_player_changes(
     assert [c["to"] for c in song_changes(order, taken, labels, own)["s1"]] == ["Bo"]
 
 
+def test_shared_mics_compare_as_sets_and_only_report_who_moves():
+    """Anna / Bo -> Anna is Bo leaving (no change); Anna -> Anna / Bo is Bo picking up; a partial
+    swap reports only the people who actually move."""
+
+    def one(before: str, after: str):
+        order = ["a", "b"]
+        table = {
+            "a": [{"channel_number": 1, "name": before}],
+            "b": [{"channel_number": 1, "name": after}],
+        }
+        return song_changes(order, table, LABELS)["b"], handovers(order, table, LABELS)
+
+    assert one("Anna / Bo", "Anna") == ([], [])
+    changes, hand = one("Anna", "Anna / Bo")
+    assert changes == [{"number": 1, "label": "Mic 1", "from": None, "to": "Bo"}]
+    assert hand == []  # nobody gave the mic away: Bo picked it up
+    changes, hand = one("Anna / Bo", "Bo / Cia")
+    assert changes == [{"number": 1, "label": "Mic 1", "from": "Anna", "to": "Cia"}]
+    assert [(h["from"], h["to"]) for h in hand] == [("Anna", "Cia")]
+    # an unchanged shared mic, even written in another order, is no change
+    assert one("Anna / Bo", "Bo / Anna") == ([], [])
+
+
+def test_an_idle_pickup_counts_but_an_own_mic_never_does_in_any_change_list():
+    order = ["s0", "s1", "s2"]
+    # mic 1 idle in s1 then picked up in s2 (a pickup); mic 8 is a role mic played by Pia, then Cia
+    table = {
+        "s0": [
+            {"channel_number": 1, "name": "Anna"},
+            {"channel_number": 8, "name": "Pia"},
+        ],
+        "s1": [{"channel_number": 8, "name": "Cia"}],
+        "s2": [{"channel_number": 1, "name": "Bo"}, {"channel_number": 8, "name": "Pia"}],
+    }
+    own = {"s0": {8}, "s1": {8}, "s2": {8}}
+    labels = {1: "Mic 1", 8: "Piano"}
+    changes = song_changes(order, table, labels, own)
+    assert changes["s1"] == []  # piano changes player: still not a change; Anna's mic just idles
+    assert changes["s2"] == [{"number": 1, "label": "Mic 1", "from": None, "to": "Bo"}]
+    assert handovers(order, table, labels, own) == []
+
+
 # --- mic preferences (docs/ontime-mic-plan.md): soft, never beat a hard rule ------------------
 
 

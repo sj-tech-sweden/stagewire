@@ -62,8 +62,12 @@ async def mic_plan_rows(db: AsyncSession, job_id: Any) -> dict[str, list[dict]]:
         songs = micplan_service.parsed_from_snapshot(row.snapshot or {}).songs
         changes = song_changes([s.event_id for s in songs], table, label_of, own)
 
+        # The mic-change rule is the one every view shares (see ``micplan.live._changes``):
+        # handovers and idle pickups count, own/role mics never do. The Overview agrees, first
+        # song included (its mics are pickups from idle, a blank from_person here).
         used: set[int] = set()
         previous: dict[int, str] = {}
+        previous_own: set[int] = set()
         for song in songs:
             entries = table.get(song.event_id, [])
             for entry in entries:
@@ -96,10 +100,12 @@ async def mic_plan_rows(db: AsyncSession, job_id: Any) -> dict[str, list[dict]]:
                 )
             # A mic that goes idle is the "person leaves" half of a changeover. ``song_changes``
             # only lists mics that gain someone (what the crew hands over), so those are added
-            # here from the same table; an own/role mic stays where it is and is never listed.
+            # here from the same table. An own/role mic stays where it is and is never listed:
+            # ``own`` is per song and only holds mics that are *in* that song, so whether the mic
+            # going idle was own has to be read from the PREVIOUS song's set.
             now = {e["channel_number"]: e["name"] for e in entries}
             for number, name in sorted(previous.items()):
-                if number not in now and number not in own.get(song.event_id, set()):
+                if number not in now and number not in previous_own:
                     out["mic_changes"].append(
                         {
                             "list_name": list_name,
@@ -111,6 +117,7 @@ async def mic_plan_rows(db: AsyncSession, job_id: Any) -> dict[str, list[dict]]:
                         }
                     )
             previous = now
+            previous_own = own.get(song.event_id, set())
 
         for number in sorted(used):
             channel = by_number.get(number)
