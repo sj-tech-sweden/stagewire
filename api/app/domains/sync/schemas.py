@@ -76,7 +76,8 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     when the assigned list does not match. An older Link stops sending them in that case.
 # 20: bus names are placed from the console's real strip layout. On a GLD an older Link wrote stereo
 #     aux names onto the stereo inputs (the type Mixing Station calls "Aux") and skipped the
-#     stereo matrixes.
+#     stereo matrixes. A console with no stereo-link switch (a GLD, which only gangs) also gets a
+#     stereo pair's name on both legs.
 LATEST_LINK_PROTOCOL = 20
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.

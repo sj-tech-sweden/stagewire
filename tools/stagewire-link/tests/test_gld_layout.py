@@ -172,3 +172,33 @@ async def test_apply_names_the_right_strips_on_a_gld(config, monkeypatch, tmp_pa
     }
     assert written == {62: "Wedge 1", 63: "Wedge 2", 52: "Fill", 70: "Delay", 73: "Drums"}
     assert not STEREO_INPUTS & set(written)
+
+
+def _pair_engine(*, stereo_link: bool, second_name: str = ""):
+    """A fake engine holding one Stagewire stereo pair (ch 1 primary, ch 2 secondary)."""
+    from types import SimpleNamespace
+
+    desired = {
+        1: {"name": "Keys", "stereo_role": "primary", "stereo_partner": 2},
+        2: {"name": second_name, "stereo_role": "secondary", "stereo_partner": 1},
+        3: {"name": "", "stereo_role": "", "stereo_partner": 0},
+    }
+    return SimpleNamespace(desired=desired, caps=SimpleNamespace(stereo_link=stereo_link))
+
+
+def test_a_ganged_pair_gets_its_name_on_both_strips_when_the_console_cannot_link() -> None:
+    from stagewire_link.plugins.mixing_station import _strip_name
+
+    engine = _pair_engine(stereo_link=False)
+    assert _strip_name(engine, 1, engine.desired[1]) == "Keys"
+    assert _strip_name(engine, 2, engine.desired[2]) == "Keys"  # borrowed from the primary
+    assert _strip_name(engine, 3, engine.desired[3]) == ""  # an unpaired blank stays blank
+
+
+def test_a_name_given_to_the_second_leg_wins_and_a_linking_console_borrows_nothing() -> None:
+    from stagewire_link.plugins.mixing_station import _strip_name
+
+    own = _pair_engine(stereo_link=False, second_name="Keys R")
+    assert _strip_name(own, 2, own.desired[2]) == "Keys R"
+    linking = _pair_engine(stereo_link=True)  # the console shares the name itself
+    assert _strip_name(linking, 2, linking.desired[2]) == ""

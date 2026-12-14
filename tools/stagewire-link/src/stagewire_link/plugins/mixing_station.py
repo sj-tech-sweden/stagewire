@@ -222,6 +222,22 @@ async def apply_stereo(engine, console, errors) -> bool:
     return False
 
 
+def _strip_name(engine, number: int, wanted: dict) -> str:
+    """The name a channel strip should carry.
+
+    A console that cannot link strips through Mixing Station (a GLD only *gangs* them, and exposes
+    no switch for it) never shares a name between the two legs of a Stagewire stereo pair, so the
+    second leg would stay blank or keep an old name. There the secondary borrows its primary's
+    name, so whichever strip the engineer gangs shows it. A name Stagewire gave the secondary
+    itself always wins, and a console that does link keeps its own sharing (nothing is borrowed).
+    """
+    name = str(wanted.get("name") or "")
+    if name or engine.caps.stereo_link or wanted.get("stereo_role") != "secondary":
+        return name
+    partner = engine.desired.get(int(wanted.get("stereo_partner") or 0)) or {}
+    return str(partner.get("name") or "")
+
+
 async def apply(engine, console, errors) -> bool:
     """Write the snapshot to Mixing Station. Return True if writes must stop."""
     # Stereo first: linking can change the fields the steps below compare and write.
@@ -233,11 +249,8 @@ async def apply(engine, console, errors) -> bool:
         before = engine.current.get(number, {}) if hasattr(engine, "current") else {}
         # Compare the name as the console will hold it (ASCII, max length), or one it truncates
         # would look different and be rewritten on every apply.
-        wanted_name = (
-            await engine._fit_name(console, f"ch.{index}.cfg.name", wanted["name"])
-            if wanted.get("name")
-            else ""
-        )
+        raw_name = _strip_name(engine, number, wanted)
+        wanted_name = await engine._fit_name(console, f"ch.{index}.cfg.name", raw_name) if raw_name else ""
         if wanted_name and str(before.get("name") or "") != wanted_name:
             if await engine._set(console, f"ch.{index}.cfg.name", wanted_name, "string", f"ch {number} name", errors):
                 return True
