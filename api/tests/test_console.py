@@ -1358,12 +1358,15 @@ def test_fit_mixer_judges_digital_desks_by_their_own_pool_and_simple_desks_by_fl
     buses = [{"id": str(i), "name": f"IEM {i}", "mode": "stereo", "role": "aux"} for i in range(8)]
     need, _ = _need_for(24, buses)  # 24 strips, 8 stereo mixes = 16 slots
     gld = console.fit_mixer(need, buses, GLD_PRODUCT)
-    # 44 mono + the 2 native stereo inputs (ST 1 / ST 2) = 46 strips, so 22 are left
-    assert gld["fits"] and not gld["simple"] and gld["headroom"] == {"strips": 22, "bus_slots": 14}
-    # a list filled all the way up to ST 2 (channel 46) still fits; one more strip does not
-    full, _ = _need_for(46, [])
+    # 44 mono + 2 native stereo inputs at two channel numbers each (ST 1 = 45/46, ST 2 = 47/48)
+    # = 48, so 24 are left
+    assert gld["fits"] and not gld["simple"] and gld["headroom"] == {"strips": 24, "bus_slots": 14}
+    # a list filled all the way up to ST 2 (channels 47/48) still fits; one more strip does not
+    full, _ = _need_for(48, [])
     assert console.fit_mixer(full, [], GLD_PRODUCT)["fits"]
-    over, _ = _need_for(47, [])
+    gld_rows = [{"channel_number": n} for n in [*range(1, 45), 45, 47]]  # mono + ST 1 + ST 2 rows
+    assert console.fit_mixer(console.mixer_need(gld_rows, []), [], GLD_PRODUCT)["fits"]
+    over, _ = _need_for(49, [])
     assert not console.fit_mixer(over, [], GLD_PRODUCT)["fits"]
     small = {"specs": {"mixer": {"bus_pool": {"total_slots": 12}, "dsp_inputs": {"mono": 32}}}}
     assert console.fit_mixer(need, buses, small)["reasons"] == [
@@ -3267,8 +3270,9 @@ async def test_linking_an_input_to_gear_added_through_the_graph_endpoint_sticks(
 
 
 def test_fit_counts_native_stereo_inputs_towards_a_fixed_consoles_capacity():
-    """Regression: a CQ-18T list (16 mono + 3 ST strips = 19 channels) read as "16 inputs, 19
-    needed" because only dsp_inputs.mono counted."""
+    """Regression: a CQ-18T list (16 mono + 3 ST strips) read as "16 inputs, 19 needed" because
+    only dsp_inputs.mono counted. Each ST strip takes two channel numbers (17/18, 19/20, 21/22),
+    so the capacity is 16 + 2 * 3 = 22."""
     cq = {
         "specs": {
             "mixer": {
@@ -3278,12 +3282,13 @@ def test_fit_counts_native_stereo_inputs_towards_a_fixed_consoles_capacity():
             }
         }
     }
-    need, _ = _need_for(19, [])
-    fit = console.fit_mixer(need, [], cq)
+    rows = [{"channel_number": n} for n in [*range(1, 17), 17, 19, 21]]  # the imported list
+    fit = console.fit_mixer(console.mixer_need(rows, []), [], cq)
     assert fit["fits"], fit["reasons"]
-    assert fit["headroom"]["strips"] == 0
-    over, _ = _need_for(20, [])
-    assert console.fit_mixer(over, [], cq)["reasons"] == ["19 inputs, 20 needed"]
+    need, _ = _need_for(22, [])
+    assert console.fit_mixer(need, [], cq)["headroom"]["strips"] == 0
+    over, _ = _need_for(23, [])
+    assert console.fit_mixer(over, [], cq)["reasons"] == ["22 inputs, 23 needed"]
 
 
 def test_validate_bus_sends_channels_feed_buses_and_buses_feed_matrices():

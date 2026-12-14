@@ -99,7 +99,11 @@ class StripAllocator:
 async def clear_stale(engine, console) -> int:
     """Clear names on strips the current Stagewire plan does not own."""
     alloc = StripAllocator(await console.console_layout())
-    owned: set[int] = {int(number) - 1 for number in engine.desired}
+    owned: set[int] = {
+        index
+        for index in (engine.caps.strip_index(int(number)) for number in engine.desired)
+        if index is not None
+    }
     for bus in engine.buses:
         index = alloc.allocate_bus(bus)
         if index is not None:
@@ -181,6 +185,8 @@ async def apply_stereo(engine, console, errors) -> bool:
     for number in sorted(desired):
         if number % 2 == 0:  # the second leg of a pair is handled with its first
             continue
+        if engine.caps.strip_index(number) != number - 1:
+            continue  # a native stereo input is stereo on its own: there is no link to set
         first, second = desired[number], desired.get(number + 1)
         index = number - 1
         path = f"ch.{index}.link.linked"
@@ -245,7 +251,9 @@ async def apply(engine, console, errors) -> bool:
         if await apply_stereo(engine, console, errors):
             return True
     for number, wanted in engine.desired.items():
-        index = number - 1
+        index = engine.caps.strip_index(number)
+        if index is None:
+            continue  # the right leg of a native stereo input (46 / 48 on a GLD): no strip
         before = engine.current.get(number, {}) if hasattr(engine, "current") else {}
         # Compare the name as the console will hold it (ASCII, max length), or one it truncates
         # would look different and be rewritten on every apply.
@@ -268,7 +276,9 @@ async def apply(engine, console, errors) -> bool:
         except Exception as exc:  # noqa: BLE001
             errors.append(f"routing definitions: {exc}")
     for number, wanted in engine.desired.items():
-        index = number - 1
+        index = engine.caps.strip_index(number)
+        if index is None:
+            continue
         # Patch first. On consoles with remote preamps (GLD) the preamp belongs to the *socket* a
         # channel is patched to, so ``ch.N.headamp`` follows the routing: a 48V written before the
         # patch changes lands on the old socket and the channel then reads the new socket's state.
@@ -344,8 +354,11 @@ async def apply(engine, console, errors) -> bool:
             if not tap:
                 continue
             enum_id = engine.caps.tap_ids["post"] if tap == "post_fade" else engine.caps.tap_ids["pre"]
+            index = engine.caps.strip_index(number)
+            if index is None:
+                continue
             for send in range(engine.caps.send_count):
-                path = f"ch.{number - 1}.mix.sends.{send}.tap"
+                path = f"ch.{index}.mix.sends.{send}.tap"
                 before = await console.get_value(path)
                 if before is None:
                     continue

@@ -221,3 +221,36 @@ async def test_buses_with_no_strip_are_reported_in_the_error_line(config, monkey
     assert "2 bus(es) have no free strip" in error
     assert "Wedge 3" in error and "Sub" in error
     assert "Wedge 1" not in error
+
+
+def test_native_stereo_inputs_take_two_channel_numbers_but_one_strip() -> None:
+    """Stagewire numbers a GLD-80's ST 1 as 45/46 and ST 2 as 47/48 (as the desk labels them),
+    while Mixing Station has one strip per stereo input (indexes 44 and 45)."""
+    from stagewire_link.console_caps import ConsoleCaps, _parse_inputs
+
+    caps = ConsoleCaps(**_parse_inputs(LAYOUT["channelTypes"]))
+    assert (caps.mono_inputs, caps.stereo_inputs) == (44, (44, 45))
+    assert [caps.strip_index(n) for n in (1, 44, 45, 46, 47, 48, 49)] == [0, 43, 44, None, 45, None, None]
+    # a layout with no stereo input type (or an unprobed console) keeps channel N = strip N-1
+    plain = ConsoleCaps(**_parse_inputs([{"name": "Input", "type": 0, "offset": 0, "count": 16}]))
+    assert [plain.strip_index(n) for n in (1, 17, 18)] == [0, 16, 17]
+    assert ConsoleCaps().strip_index(47) == 46
+
+
+async def test_apply_names_st1_and_st2_on_the_gld_stereo_input_strips(config, monkeypatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)
+    console = _GldConsole()
+    monkeypatch.setattr("stagewire_link.engine.MixingStationClient", lambda *_a, **_k: console)
+    engine = SyncEngine(config)
+    engine.desired = {
+        1: {"name": "Kick", "color": ""},
+        45: {"name": "Playback", "color": ""},
+        47: {"name": "Laptop", "color": ""},
+    }
+    await engine.apply()
+    written = {
+        int(w[1].split(".")[1]): w[2] for w in console.writes if w[1].endswith("cfg.name")
+    }
+    # ST 1 (45) and ST 2 (47) land on the two stereo input strips; index 46 is an FX return and
+    # must never get a channel name
+    assert written == {0: "Kick", 44: "Playback", 45: "Laptop"}

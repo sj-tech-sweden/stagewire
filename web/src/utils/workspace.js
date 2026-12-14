@@ -2616,9 +2616,9 @@ export function mixerImportPlan(channels, outputs, want, summary) {
   }
   const mono = profile.dsp_inputs?.mono || 0;
   const add = mixerSlotsToAdd(channels, outputs, mono || want.inputs, 0);
-  // A bus-pool desk (GLD) also has native stereo inputs (ST 1 / ST 2), numbered after the mono
-  // strips. On the console they are the strips after the mono ones, which is where Link writes
-  // `channel_number - 1`, so they are named like any other input.
+  // A bus-pool desk (GLD) also has native stereo inputs, numbered after the mono strips two
+  // numbers each (GLD-80: ST 1 = 45/46, ST 2 = 47/48). Link maps 45 / 47 onto the console's
+  // stereo input strips, so they are named like any other input.
   const stereo = nativeStereoToAdd(channels, mono, Number(profile.dsp_inputs?.stereo) || 0);
   return { channels: [...add.channels, ...stereo], outputs: [], busPool: true, slots: profile.bus_pool.total_slots };
 }
@@ -2626,13 +2626,23 @@ export function mixerImportPlan(channels, outputs, want, summary) {
 // The native stereo input strips a list still lacks. They sit after the mono strips (or after the
 // highest channel the engineer already has, so nothing collides), are created `stereo: true` with
 // no partner and are counted by shape, so a renamed "ST 1" is not made twice.
+//
+// Each native stereo input takes TWO channel numbers, as the desk labels it (GLD-80: ST 1 = 45/46,
+// ST 2 = 47/48; CQ-18T: ST 1 = 17/18, ...), but stays ONE row: the row carries the first number
+// and the second is that input's right leg, never a channel of its own. So an existing native
+// stereo row reaches one past its own number when finding where the next one starts. Link maps
+// the first number onto the console's single stereo strip (`ConsoleCaps.strip_index`).
 function nativeStereoToAdd(channels, mono, stereo) {
-  const top = channels.reduce((m, c) => Math.max(m, Number(c.attributes?.channel_number) || 0), 0);
+  const isNative = (c) => c.attributes?.stereo && !c.attributes?.stereo_channel;
+  const top = channels.reduce(
+    (m, c) => Math.max(m, (Number(c.attributes?.channel_number) || 0) + (isNative(c) ? 1 : 0)),
+    0,
+  );
   const stereoStart = Math.max(mono, top);
-  const native = channels.filter((c) => c.attributes?.stereo && !c.attributes?.stereo_channel).length;
+  const native = channels.filter(isNative).length;
   const add = [];
   for (let k = native + 1; k <= stereo; k += 1) {
-    add.push({ channel_number: stereoStart + k - native, source_label: `ST ${k}`, stereo: true });
+    add.push({ channel_number: stereoStart + 2 * (k - native) - 1, source_label: `ST ${k}`, stereo: true });
   }
   return add;
 }
@@ -2640,7 +2650,7 @@ function nativeStereoToAdd(channels, mono, stereo) {
 // Inputs and buses for a fixed-routing console, from its profile.
 //
 // Inputs: mono strips 1..dsp_inputs.mono, then one strip per native stereo input numbered after the
-// mono ones (CQ-18T: 1-16 mono, 17 = "ST 1", ...). A native stereo input is a single strip that is
+// mono ones, two numbers each (CQ-18T: 1-16 mono, 17/18 = "ST 1", 19/20 = "ST 2", ...). A native stereo input is a single strip that is
 // already stereo, so it is created with `stereo: true` and no `stereo_channel` partner and never
 // goes through the mono link rules (which cap the pair at dsp_inputs.mono). Missing strips are
 // found by channel number, not by count, so re-running the import never duplicates or renumbers
