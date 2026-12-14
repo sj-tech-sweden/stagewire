@@ -623,6 +623,23 @@ _JOB_SUMMARY_PREVIOUS = (
     "<h2>Produktionsanteckningar</h2><p>{{job.notes}}</p>",
 )
 
+# The overview matrix: one row per song, then one column per mic that carries someone. Those mic
+# columns are added from the data (``mic_matrix__columns``), so only the leading one is listed.
+_MIC_MATRIX_COLUMNS = (ReportField(key="song", label="Song / cue"),)
+_MIC_MATRIX_COLUMNS_SV = (ReportField(key="song", label="Låt / cue"),)
+# One row per shared mic; the first row of each mic type carries the "Handheld · 10 people ·
+# 5 mics" header (worded by the renderer, see ``render._localized_cell_value``).
+_MIC_POOL_COLUMNS = (
+    ReportField(key="mic_type", label="Mic pool"),
+    ReportField(key="mic_no", label="Mic"),
+    ReportField(key="people", label="Shared by"),
+)
+_MIC_POOL_COLUMNS_SV = (
+    ReportField(key="mic_type", label="Mikpool"),
+    ReportField(key="mic_no", label="Mikrofon"),
+    ReportField(key="people", label="Delas av"),
+)
+
 REPORT_DEFINITIONS = (
     ReportDefinition(
         domain="audio",
@@ -1052,6 +1069,64 @@ REPORT_DEFINITIONS = (
             ),
             ReportTable(key="mic_changes", label="Mikbyten", columns=list(_MIC_CHANGE_COLUMNS_SV)),
             ReportTable(key="mic_patch", label="Kanalpatch", columns=list(_MIC_PATCH_COLUMNS_SV)),
+        ),
+    ),
+    ReportDefinition(
+        domain="audio",
+        report_type="mic-plan-overview",
+        name="Mic plan overview",
+        description=(
+            "The whole mic plan on one landscape page: one row per song with a column per mic, "
+            "switches marked, and a summary of which people share which mic. Built from the "
+            "accepted mic plan."
+        ),
+        default_html=(
+            "<h1>{{job.title}} — Mic plan overview</h1>"
+            "<p><strong>Venue:</strong> {{job.venue_name}}</p>"
+            "<h2>Mics per song</h2>"
+            "<p>» before a name: the mic changes hands or is picked up before the song.</p>"
+            "{{table:mic_matrix}}"
+            "<h2>Who uses which mic</h2>{{table:mic_pool}}"
+        ),
+        fields=(
+            ReportField(key="job.title", label="Job title"),
+            ReportField(key="job.venue_name", label="Venue"),
+        ),
+        tables=(
+            ReportTable(key="mic_matrix", label="Mics per song", columns=list(_MIC_MATRIX_COLUMNS)),
+            ReportTable(
+                key="mic_pool", label="Who uses which mic", columns=list(_MIC_POOL_COLUMNS)
+            ),
+        ),
+        context_builder=mic_plan_context,
+        landscape=True,
+        name_sv="Mikplan – översikt",
+        description_sv=(
+            "Hela mikplanen på en liggande sida: en rad per låt med en kolumn per mikrofon, "
+            "byten markerade och en sammanställning av vilka som delar vilken mikrofon. Byggd "
+            "på den godkända mikplanen."
+        ),
+        default_html_sv=(
+            "<h1>{{job.title}} — Mikplan, översikt</h1>"
+            "<p><strong>Spelplats:</strong> {{job.venue_name}}</p>"
+            "<h2>Mikrofoner per låt</h2>"
+            "<p>» före ett namn: mikrofonen byter hand eller hämtas före låten.</p>"
+            "{{table:mic_matrix}}"
+            "<h2>Vem använder vilken mikrofon</h2>{{table:mic_pool}}"
+        ),
+        fields_sv=(
+            ReportField(key="job.title", label="Jobbtitel"),
+            ReportField(key="job.venue_name", label="Spelplats"),
+        ),
+        tables_sv=(
+            ReportTable(
+                key="mic_matrix", label="Mikrofoner per låt", columns=list(_MIC_MATRIX_COLUMNS_SV)
+            ),
+            ReportTable(
+                key="mic_pool",
+                label="Vem använder vilken mikrofon",
+                columns=list(_MIC_POOL_COLUMNS_SV),
+            ),
         ),
     ),
 )

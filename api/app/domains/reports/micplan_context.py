@@ -9,6 +9,7 @@ field), so the printed sheet can never disagree with the console or the crew vie
 Mic plans belong to a job (one per channel list), so a venue has none and gets empty tables.
 """
 
+import asyncio
 from typing import Any
 
 from fastapi import HTTPException
@@ -22,6 +23,10 @@ from app.domains.micplan import service as micplan_service
 from app.domains.micplan.live import song_changes
 from app.domains.micplan.models import MicPlan
 from app.domains.reports.context import JobOrVenue, load_subject
+
+# Prefix of a matrix cell whose mic is handed over or picked up before the song. Plain WinAnsi so
+# the PDF's built-in Helvetica can print it (an arrow glyph would not); the report text explains it.
+CHANGE_MARK = "»"
 
 
 def _wireless(channel_node: Any) -> tuple[str, str]:
@@ -44,7 +49,18 @@ async def mic_plan_rows(db: AsyncSession, job_id: Any) -> dict[str, list[dict]]:
     rows = (
         await db.scalars(select(MicPlan).where(MicPlan.job_id == job_id).order_by(MicPlan.list_id))
     ).all()
-    out: dict[str, list[dict]] = {"mic_songs": [], "mic_changes": [], "mic_patch": []}
+    out: dict[str, list[dict]] = {
+        "mic_songs": [],
+        "mic_changes": [],
+        "mic_patch": [],
+        "mic_matrix": [],
+        "mic_pool": [],
+    }
+    # The matrix has one column per mic, which only the data knows: ``mic_matrix__columns`` is the
+    # ``[{"key", "label"}]`` list ``render._report_table_html`` uses instead of the static ones.
+    # Keyed by channel number; with several plans the first label seen for a number wins.
+    matrix_columns: dict[int, str] = {}
+    many = len(rows) > 1
     for row in rows:
         try:
             channels = await micplan_service.load_channels(db, row.job_id, row.list_id)
@@ -56,6 +72,7 @@ async def mic_plan_rows(db: AsyncSession, job_id: Any) -> dict[str, list[dict]]:
             continue
         container = await audio_native.find_node(db, audio_native.LIST, row.list_id, row.job_id)
         list_name = container.name if container is not None else ""
+        config = micplan_service.config_of(row)
         by_number = {c.number: c for c in channels}
         label_of = {c.number: c.label for c in channels}
         table = payload["songs"]
@@ -67,12 +84,23 @@ async def mic_plan_rows(db: AsyncSession, job_id: Any) -> dict[str, list[dict]]:
         # song included (its mics are pickups from idle, a blank from_person here).
         used: set[int] = set()
         previous: dict[int, str] = {}
+        matrix_rows: list[dict[str, Any]] = []
         previous_own: set[int] = set()
         for song in songs:
             entries = table.get(song.event_id, [])
+            # One matrix row per song. A cell holds who is on that mic and starts with
+            # ``CHANGE_MARK`` when the mic changes hands or is picked up before this song (the same
+            # ``song_changes`` rule as the Changeovers table), so switches are visible in the grid.
+            picked_up = {c["number"] for c in changes.get(song.event_id, [])}
+            title = f"{song.title} ({song.cue})" if song.cue else song.title
+            matrix_row: dict[str, Any] = {"song": f"{list_name}: {title}" if many else title}
+            matrix_rows.append(matrix_row)
             for entry in entries:
                 number = entry["channel_number"]
                 used.add(number)
+                matrix_row[f"m{number}"] = (
+                    f"{CHANGE_MARK} {entry['name']}" if number in picked_up else entry["name"]
+                )
                 channel = by_number.get(number)
                 pack, frequency = _wireless(channel.node) if channel else ("", "")
                 out["mic_songs"].append(
@@ -119,6 +147,27 @@ async def mic_plan_rows(db: AsyncSession, job_id: Any) -> dict[str, list[dict]]:
             previous = now
             previous_own = own.get(song.event_id, set())
 
+        out["mic_matrix"].extend(matrix_rows)
+        for number in sorted(used):
+            matrix_columns.setdefault(number, label_of.get(number, f"Ch {number}"))
+
+        # Who shares which mic, from the same need calculation as the tab's "N mics" card, so the
+        # printed pool and the on-screen one agree. CPU-bound, hence off the event loop.
+        need = await asyncio.to_thread(micplan_service.need_view, row, channels, config)
+        for kind in need.get("types", []) if need.get("available") else []:
+            for index, group in enumerate(kind["mics"], start=1):
+                out["mic_pool"].append(
+                    {
+                        "list_name": list_name,
+                        # Type and counts only on a type's first row; the renderer words them.
+                        "mic_type": kind["type"] if index == 1 else "",
+                        "people_count": kind["people"],
+                        "mic_count": len(kind["mics"]),
+                        "mic_no": index,
+                        "people": ", ".join(group),
+                    }
+                )
+
         for number in sorted(used):
             channel = by_number.get(number)
             if channel is None:
@@ -132,11 +181,22 @@ async def mic_plan_rows(db: AsyncSession, job_id: Any) -> dict[str, list[dict]]:
                     "source_label": channel.label,
                 }
             )
+    out["mic_matrix__columns"] = [
+        {"key": f"m{number}", "label": label} for number, label in sorted(matrix_columns.items())
+    ]
     return out
 
 
 async def mic_plan_context(db: AsyncSession, context: JobOrVenue) -> dict:
     job = await load_subject(db, context)
     if not context.is_job:
-        return {"job": job, "mic_songs": [], "mic_changes": [], "mic_patch": []}
+        return {
+            "job": job,
+            "mic_songs": [],
+            "mic_changes": [],
+            "mic_patch": [],
+            "mic_matrix": [],
+            "mic_matrix__columns": [],
+            "mic_pool": [],
+        }
     return {"job": job, **await mic_plan_rows(db, context.id)}
