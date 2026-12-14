@@ -852,6 +852,7 @@ def test_a_mic_plan_card_keeps_its_scope_and_fields():
                     "type": "mic_plan",
                     "span": 4,
                     "scope": "current_next",
+                    "follow": True,
                     "fields": ["Vem", "Vem", " Typ "],
                 },
                 {"type": "mic_plan", "span": 2},
@@ -862,9 +863,14 @@ def test_a_mic_plan_card_keeps_its_scope_and_fields():
         "type": "mic_plan",
         "span": 4,
         "scope": "current_next",
+        "follow": True,
         "fields": ["Vem", "Typ"],
     }
     assert grid["widgets"][1]["scope"] == "all" and grid["widgets"][1]["fields"] == []
+    # follow defaults to off, and only a real bool is accepted (not the string "false")
+    assert grid["widgets"][1]["follow"] is False
+    with pytest.raises(ValueError):
+        presets.validate_grid({"widgets": [{"type": "mic_plan", "follow": "false"}]})
     with pytest.raises(ValueError):
         presets.validate_grid({"widgets": [{"type": "mic_plan", "scope": "everything"}]})
 

@@ -104,7 +104,7 @@ test('a mic plan card shows the current and next song with the chosen custom fie
   const utility = await post(request, headers, '/sync/utilities', { name: 'Card Link' });
   await request.patch(`${API_BASE}/api/v1/sync/utilities/${utility.id}/settings`, { headers, data: { domains: ['audio', 'ontime'], ontime_base_url: 'http://ontime:4001' } });
   await request.put(`${API_BASE}/api/v1/jobs/${job.id}/mic-plan/${list.id}/config`, { headers, data: { utility_id: utility.id, solist_field: 'Solist', write_field: 'Ljud', roles: [], ignored: [] } });
-  const view = await post(request, headers, `/display/presets`, { job_id: job.id, name: 'Songs now and next', grid: { widgets: [{ type: 'mic_plan', span: 4, scope: 'current_next', fields: ['Vem'] }] } });
+  const view = await post(request, headers, `/display/presets`, { job_id: job.id, name: 'Songs now and next', grid: { widgets: [{ type: 'mic_plan', span: 4, scope: 'current_next', follow: true, fields: ['Vem'] }] } });
 
   const deviceToken = 'card-' + Date.now() + '-token-abcdef';
   const { pairing_code } = await (await request.post(`${API_BASE}/api/v1/display/pairing`, { data: { device_token: deviceToken } })).json();
@@ -131,6 +131,10 @@ test('a mic plan card shows the current and next song with the chosen custom fie
   await expect(rows.first()).toHaveClass(/is-current/);
   await expect(rows.first()).toContainText('Linn');
   await expect(rows.nth(1)).toContainText('Third');
+  // the running song is badged Now and the one after it Next (en or sv wording)
+  await expect(rows.first().getByTestId('display-mp-now')).toHaveText(/Now|Nu/);
+  await expect(rows.nth(1).getByTestId('display-mp-next')).toHaveText(/Next|Nästa/);
+  await expect(screenPage.getByTestId('display-mp-now')).toHaveCount(1);
   await expect(screenPage.getByTestId('display-mic-plan')).toContainText('Who');
   // a reload keeps the card: the running order is cached for longer than the timer
   await screenPage.reload();
@@ -138,4 +142,17 @@ test('a mic plan card shows the current and next song with the chosen custom fie
   await expect(screenPage.getByTestId('display-mp-row').first()).toHaveClass(/is-current/);
   link.close();
   await screen.close();
+
+  // the follow option round-trips through the editor: it opens on, and saving it off sticks
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(`/jobs/${job.id}/displays`);
+  await page.locator('.q-item', { hasText: 'Songs now and next' }).getByTestId('preset-edit').click();
+  await expect(page.getByTestId('view-editor')).toBeVisible();
+  const follow = page.getByTestId('view-widget-follow');
+  await expect(follow).toHaveAttribute('aria-checked', 'true');
+  await follow.click();
+  await page.getByTestId('view-save').click();
+  await expect(page.getByTestId('view-editor')).toHaveCount(0);
+  const presets = await (await request.get(`${API_BASE}/api/v1/display/presets?job_id=${job.id}`, { headers })).json();
+  expect(presets.find((p: { name: string }) => p.name === 'Songs now and next').grid.widgets[0].follow).toBe(false);
 });

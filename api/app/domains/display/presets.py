@@ -98,6 +98,12 @@ def validate_grid(grid: Any) -> dict[str, Any]:
             if scope not in ("all", "current_next"):
                 raise ValueError("a mic plan scope is 'all' or 'current_next'")
             item["scope"] = scope
+            # "follow" scrolls the running song into view on the screen as the show moves on. Strict
+            # bool so a stray string such as "false" is not silently truthy.
+            follow = widget.get("follow", False)
+            if not isinstance(follow, bool):
+                raise ValueError("a mic plan follow option is true or false")
+            item["follow"] = follow
             item["fields"] = _field_keys(widget.get("fields"))
         clean.append(item)
     return {"widgets": clean}

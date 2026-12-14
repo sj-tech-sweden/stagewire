@@ -34,6 +34,7 @@
     <template v-else-if="type === 'mic_plan'">
       <div
         v-if="planRows.length"
+        ref="planEl"
         class="display-mp"
         data-testid="display-mic-plan"
       >
@@ -41,12 +42,22 @@
           v-for="row in planRows"
           :key="row.event_id"
           class="display-mp-row"
-          :class="{ 'is-current': row.current }"
+          :class="{ 'is-current': row.current, 'is-next': row.next }"
           data-testid="display-mp-row"
         >
           <div class="display-mp-head">
             <span class="display-board-number">{{ row.cue }}</span>
             <span class="display-run-title">{{ row.title }}</span>
+            <span
+              v-if="row.current"
+              class="display-mp-badge is-now"
+              data-testid="display-mp-now"
+            >{{ t('display.live.nowBadge') }}</span>
+            <span
+              v-else-if="row.next"
+              class="display-mp-badge is-next"
+              data-testid="display-mp-next"
+            >{{ t('display.live.nextBadge') }}</span>
           </div>
           <div class="display-mp-mics">
             {{ row.mics || t('display.live.noMics') }}
@@ -364,7 +375,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 // One widget of a screen's grid. Planning widgets read the channel lists sent with the config.
@@ -379,6 +390,8 @@ const props = defineProps({
   // Custom field names to show, in this order. Empty shows every field of the running event.
   fields: { type: Array, default: () => [] },
   scope: { type: String, default: 'all' },
+  // Mic plan only: scroll the running song into view as the show moves on (like the crew view's Follow).
+  follow: { type: Boolean, default: false },
 });
 const { t } = useI18n();
 
@@ -415,6 +428,9 @@ const planRows = computed(() => {
       cue: event.cue,
       title: event.title,
       current: event.id === runningId,
+      // The song after the running one. Only defined while something runs: with nothing running there
+      // is no "next" to point at (the scope fallback to the first two songs is just a preview).
+      next: index >= 0 && event.id === events[index + 1]?.id,
       mics: pairs.map((p) => `${p.person} · ${p.mic}`).join('  ·  '),
       fields: props.fields
         .filter((key) => event.custom && event.custom[key])
@@ -422,6 +438,26 @@ const planRows = computed(() => {
     };
   });
 });
+
+// Follow: keep the running song in view. Watches the running row's id (not just the live object, which
+// changes on every timer tick) so it only scrolls when the song actually changes, and re-runs when the
+// row first renders (the live data usually arrives after mount). The first scroll is immediate ('auto',
+// since some older WebKit builds reject 'instant') so a freshly loaded screen is not seen gliding; later ones are smooth. Nothing runs -> nothing moves.
+const planEl = ref(null);
+const runningRowId = computed(() => planRows.value.find((r) => r.current)?.event_id || null);
+let hasScrolled = false;
+watch(
+  () => [props.follow, runningRowId.value],
+  ([follow, id]) => {
+    if (!follow || !id) return;
+    const row = planEl.value?.querySelector('.display-mp-row.is-current');
+    if (!row?.scrollIntoView) return;
+    row.scrollIntoView({ block: 'center', behavior: hasScrolled ? 'smooth' : 'auto' });
+    hasScrolled = true;
+  },
+  // post: the row must be in the DOM; immediate: cover a widget mounted with the data already there.
+  { flush: 'post', immediate: true },
+);
 
 const customFields = computed(() => {
   const all = props.live?.fields || [];
@@ -613,10 +649,27 @@ const clockText = computed(() => {
 }
 .display-mp-head {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
+  /* third column is the Now/Next badge; "auto" collapses to nothing on rows without one */
+  grid-template-columns: 48px minmax(0, 1fr) auto;
   gap: 8px;
   font-weight: 600;
   font-size: clamp(15px, 2vw, 24px);
+}
+.display-mp-badge {
+  align-self: center;
+  border-radius: 999px;
+  padding: 0 10px;
+  font-size: 0.65em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.display-mp-badge.is-now {
+  background: #3f873f;
+  color: #fff;
+}
+.display-mp-badge.is-next {
+  border: 1px solid rgba(255, 255, 255, 0.5);
 }
 .display-mp-mics {
   font-size: clamp(14px, 1.8vw, 20px);

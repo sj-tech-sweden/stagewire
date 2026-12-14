@@ -3636,6 +3636,8 @@ export default {
   display: {
     editor: {
       scope: "Songs to show",
+      follow: "Follow the running song",
+      followHint: "Scrolls the running song into view as the show moves on.",
       scopeAll: "All songs",
       scopeCurrentNext: "Current and next",
       hint: "Drag nothing: use the arrows to reorder. The preview is what the screens show.",
@@ -3651,6 +3653,8 @@ export default {
       preview: "Preview with this job's data",
     },
   live: {
+    nowBadge: "Now",
+    nextBadge: "Next",
     changeoverNext: "Next block",
     joining: "Joining",
     leaving: "Leaving",
