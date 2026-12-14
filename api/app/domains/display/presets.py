@@ -104,12 +104,27 @@ def validate_grid(grid: Any) -> dict[str, Any]:
             if not isinstance(follow, bool):
                 raise ValueError("a mic plan follow option is true or false")
             item["follow"] = follow
+            # "max_songs" caps the card to the running song plus the ones after it (N in total).
+            # The screen only applies it with follow on; the API still stores it either way so
+            # toggling follow does not lose the number. None/"" means no limit. bool is an int
+            # subclass, so it is rejected explicitly.
+            max_songs = widget.get("max_songs")
+            if max_songs == "":
+                max_songs = None
+            if max_songs is not None and (
+                isinstance(max_songs, bool)
+                or not isinstance(max_songs, int)
+                or not 1 <= max_songs <= MAX_SONGS
+            ):
+                raise ValueError(f"a mic plan max_songs is a whole number from 1 to {MAX_SONGS}")
+            item["max_songs"] = max_songs
             item["fields"] = _field_keys(widget.get("fields"))
         clean.append(item)
     return {"widgets": clean}
 
 
 MAX_FIELDS = 20
+MAX_SONGS = 50
 
 
 def _field_keys(value: Any) -> list[str]:

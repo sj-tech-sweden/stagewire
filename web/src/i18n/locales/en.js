@@ -3637,7 +3637,11 @@ export default {
     editor: {
       scope: "Songs to show",
       follow: "Follow the running song",
-      followHint: "Scrolls the running song into view as the show moves on.",
+      followHint:
+        "The card fills the screen but never gets taller than it, and scrolls inside itself so the running song stays at the top as the show moves on.",
+      maxSongs: "Max songs",
+      maxSongsHint:
+        "Follow only. Shows the running song and the ones after it, this many in total. Empty = the whole list.",
       scopeAll: "All songs",
       scopeCurrentNext: "Current and next",
       hint: "Drag nothing: use the arrows to reorder. The preview is what the screens show.",

@@ -1,7 +1,7 @@
 <template>
   <div
     class="display-widget"
-    :class="`span-${span}`"
+    :class="[`span-${span}`, { 'is-follow': type === 'mic_plan' && follow }]"
     :data-testid="`display-widget-${type}`"
   >
     <div class="display-widget-title">
@@ -377,6 +377,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { micPlanWindow } from '@/utils/displayMicPlan';
 
 // One widget of a screen's grid. Planning widgets read the channel lists sent with the config.
 // Link widgets read the latest live section for their kind (``live``). The clock counts down on
@@ -391,7 +392,10 @@ const props = defineProps({
   fields: { type: Array, default: () => [] },
   scope: { type: String, default: 'all' },
   // Mic plan only: scroll the running song into view as the show moves on (like the crew view's Follow).
+  // With follow on the card is bounded to the screen and scrolls inside itself (see the watcher below).
   follow: { type: Boolean, default: false },
+  // Mic plan, follow only: list at most this many songs counted from the running song. null = no limit.
+  maxSongs: { type: Number, default: null },
 });
 const { t } = useI18n();
 
@@ -415,10 +419,12 @@ const planRows = computed(() => {
   const labels = props.live?.schedule?.labels || {};
   const runningId = props.live?.ontime?.event_id || null;
   const index = events.findIndex((e) => e.id === runningId);
-  const visible =
-    props.scope === 'current_next'
-      ? events.slice(index >= 0 ? index : 0, (index >= 0 ? index : 0) + 2)
-      : events;
+  // scope and max_songs compose in micPlanWindow (smaller wins; max_songs only with follow on).
+  const visible = micPlanWindow(events, index, {
+    scope: props.scope,
+    follow: props.follow,
+    maxSongs: props.maxSongs,
+  });
   const uses = {};
   for (const list of props.planning) Object.assign(uses, list.uses || {});
   return visible.map((event) => {
@@ -439,10 +445,15 @@ const planRows = computed(() => {
   });
 });
 
-// Follow: keep the running song in view. Watches the running row's id (not just the live object, which
-// changes on every timer tick) so it only scrolls when the song actually changes, and re-runs when the
-// row first renders (the live data usually arrives after mount). The first scroll is immediate ('auto',
-// since some older WebKit builds reject 'instant') so a freshly loaded screen is not seen gliding; later ones are smooth. Nothing runs -> nothing moves.
+// Follow: keep the running song at the TOP of the card. With follow on the card is bounded to the screen
+// height and `.display-mp` is its own scroll area (position: relative, so a row's offsetTop is measured
+// from the scroll container's content origin). We scroll only that container with scrollTo, never
+// scrollIntoView: that also scrolls every ancestor, i.e. the whole page, which pushed the header and
+// neighbouring widgets off a kiosk screen.
+// Watches the running row's id (not just the live object, which changes on every timer tick) so it only
+// scrolls when the song actually changes, and re-runs when the row first renders (the live data usually
+// arrives after mount). The first scroll is immediate ('auto', since some older WebKit builds reject
+// 'instant') so a freshly loaded screen is not seen gliding; later ones are smooth. Nothing runs -> nothing moves.
 const planEl = ref(null);
 const runningRowId = computed(() => planRows.value.find((r) => r.current)?.event_id || null);
 let hasScrolled = false;
@@ -450,9 +461,10 @@ watch(
   () => [props.follow, runningRowId.value],
   ([follow, id]) => {
     if (!follow || !id) return;
-    const row = planEl.value?.querySelector('.display-mp-row.is-current');
-    if (!row?.scrollIntoView) return;
-    row.scrollIntoView({ block: 'center', behavior: hasScrolled ? 'smooth' : 'auto' });
+    const box = planEl.value;
+    const row = box?.querySelector('.display-mp-row.is-current');
+    if (!row || !box.scrollTo) return;
+    box.scrollTo({ top: row.offsetTop, behavior: hasScrolled ? 'smooth' : 'auto' });
     hasScrolled = true;
   },
   // post: the row must be in the DOM; immediate: cover a widget mounted with the data already there.
@@ -639,6 +651,24 @@ const clockText = computed(() => {
 .display-mixer-muted {
   opacity: 0.5;
   text-decoration: line-through;
+}
+/* Follow mode: the card fills the display but is never taller than the screen. --display-chrome is the
+   space the page keeps for itself (its 16px padding top and bottom, the screen name and the offline
+   notice); 100dvh follows mobile browser bars, 100vh is the fallback. The scroll happens in
+   .display-mp only, so the page itself never scrolls and neighbouring widgets stay in view.
+   Without follow the card is full height and has no inner scroll. */
+.display-widget.is-follow {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - var(--display-chrome, 160px));
+  max-height: calc(100dvh - var(--display-chrome, 160px));
+}
+.display-widget.is-follow .display-mp {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* offsetParent of the rows, so row.offsetTop is the scroll position that puts the row at the top */
+  position: relative;
 }
 .display-mp-row {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);

@@ -900,6 +900,7 @@ def test_a_mic_plan_card_keeps_its_scope_and_fields():
         "span": 4,
         "scope": "current_next",
         "follow": True,
+        "max_songs": None,
         "fields": ["Vem", "Typ"],
     }
     assert grid["widgets"][1]["scope"] == "all" and grid["widgets"][1]["fields"] == []
@@ -909,6 +910,17 @@ def test_a_mic_plan_card_keeps_its_scope_and_fields():
         presets.validate_grid({"widgets": [{"type": "mic_plan", "follow": "false"}]})
     with pytest.raises(ValueError):
         presets.validate_grid({"widgets": [{"type": "mic_plan", "scope": "everything"}]})
+    # max_songs: a whole number 1..50 is kept; absent, null and "" mean no limit (None)
+    for value, kept in ((5, 5), (1, 1), (50, 50), (None, None), ("", None)):
+        grid = presets.validate_grid(
+            {"widgets": [{"type": "mic_plan", "follow": True, "max_songs": value}]}
+        )
+        assert grid["widgets"][0]["max_songs"] == kept
+    assert grid["widgets"][0]["max_songs"] is None
+    # out of range, a bool (an int subclass), a string and a float are all rejected
+    for bad in (0, -1, 51, True, False, "5", 2.5):
+        with pytest.raises(ValueError):
+            presets.validate_grid({"widgets": [{"type": "mic_plan", "max_songs": bad}]})
 
 
 async def test_the_planned_mics_of_each_song_reach_the_planning_data(auth_headers):
