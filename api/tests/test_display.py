@@ -533,6 +533,13 @@ def test_the_changeover_lists_joins_leaves_and_mic_swaps():
     assert section["people_out"] == [{"person": "Bo", "mic": "Mic 2"}]
     assert section["mic_changes"] == [{"person": "Anna", "from": "Mic 3", "to": "Mic 5"}]
     assert section["changes"] == "Anna: Mic 3 -> Mic 5"
+    # Anna moved mic, nobody took over a held mic: no handover between people
+    assert section["handovers"] == []
+    # Handover: Mic 1 goes from Dan (song two) to Eva (song three); a mic nobody held is no handover
+    songs[2]["ljud"] = ontime_block.format_block([("Eva", "Mic 1"), ("Cy", "Mic 9")])
+    assert changeover_section(songs, "s2")["handovers"] == [
+        {"mic": "Mic 1", "from": "Dan", "to": "Eva"}
+    ]
 
 
 def test_the_changeover_has_no_next_block_on_the_last_song_and_no_event_now():

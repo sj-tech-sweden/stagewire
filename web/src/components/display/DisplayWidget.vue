@@ -100,7 +100,15 @@
           {{ t('display.live.micSwap') }}: {{ swap.person }} {{ swap.from }} → {{ swap.to }}
         </div>
         <div
-          v-if="!live.people_in?.length && !live.people_out?.length && !live.mic_changes?.length"
+          v-for="swap in live.handovers || []"
+          :key="`handover-${swap.mic}`"
+          class="display-changeover-handover"
+          data-testid="display-changeover-handover"
+        >
+          {{ t('display.live.handover') }}: {{ swap.mic }} {{ swap.from }} → {{ swap.to }}
+        </div>
+        <div
+          v-if="!hasChangeoverChanges"
           class="display-widget-empty"
         >
           {{ t('display.live.noChanges') }}
@@ -379,6 +387,13 @@ const now = ref(Date.now());
 // The mic plan by song. The songs come from the running order Link sends; each song's planned mics
 // come from the mic plan's written blocks; the card shows the custom fields the view chose.
 // "current_next" keeps the running song and the one after; with nothing running it keeps the first two.
+// True when the next block changes nothing for the crew (no join, leave, mic swap or handover).
+const hasChangeoverChanges = computed(() => {
+  const l = props.live || {};
+  return Boolean(
+    l.people_in?.length || l.people_out?.length || l.mic_changes?.length || l.handovers?.length,
+  );
+});
 const planRows = computed(() => {
   // The running order from Link when it has sent one; otherwise the mic plan's own songs, so the card
   // still shows the show when an older Link is in use.
@@ -608,7 +623,8 @@ const clockText = computed(() => {
   opacity: 0.85;
   padding: 2px 0 2px 56px;
 }
-.display-changeover-swap {
+.display-changeover-swap,
+.display-changeover-handover {
   color: #ffd27a;
 }
 .display-clock {

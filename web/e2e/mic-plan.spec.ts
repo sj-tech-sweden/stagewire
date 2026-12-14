@@ -1384,6 +1384,14 @@ test('the mic changes go to their own Ontime field while Ljud keeps the full lin
     expect(link.mikbyten.s1).toMatch(/^Mic \d: Anna; Mic \d: Bo$|^Mic \d: Bo; Mic \d: Anna$/);
     expect(link.mikbyten.s2).toMatch(/^Mic \d: Anna → Cia$/);
     expect(link.mikbyten.s3).toContain('Dan');
+    // The mic tile also says who gives the mic to whom (person to person), once accepted.
+    // The solver chooses which mics are shared, so other mics may also have a handover in this
+    // song or the next (Bo to Dan is valid): only this one pair is pinned down.
+    await expect(
+      page
+        .locator('[data-testid^="micplan-handover-"][data-testid$="-s2"]')
+        .filter({ hasText: 'Anna → Cia' }),
+    ).toHaveCount(1);
     await expect(page.getByTestId('micplan-skipped-old-link')).toHaveCount(0);
   } finally {
     link.close();

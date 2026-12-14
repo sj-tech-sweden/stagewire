@@ -484,7 +484,7 @@ def test_a_running_song_the_plan_does_not_know_has_no_known_next():
     assert switch["next"] is None and switch["changes"] == []
 
 
-from app.domains.micplan.live import format_changes, song_changes  # noqa: E402
+from app.domains.micplan.live import format_changes, handovers, song_changes  # noqa: E402
 
 
 def test_song_changes_compare_each_song_with_the_previous_one():
@@ -495,6 +495,19 @@ def test_song_changes_compare_each_song_with_the_previous_one():
     )
     assert changes["s2"] == [{"number": 1, "label": "Mic 1", "from": "Anna", "to": "Cia"}]
     assert changes["s3"] == [{"number": 1, "label": "Mic 1", "from": "Cia", "to": "Dan"}]
+
+
+def test_handovers_are_person_to_person_on_the_same_mic_between_consecutive_songs():
+    found = handovers(ORDER, TABLE, LABELS)
+    # first-song pickups are not handovers; Bo keeps mic 2; mic 1 goes Anna -> Cia -> Dan
+    assert [(h["event_id"], h["label"], h["from"], h["to"]) for h in found] == [
+        ("s2", "Mic 1", "Anna", "Cia"),
+        ("s3", "Mic 1", "Cia", "Dan"),
+    ]
+    # an own/role mic is never handed over, and an idle song in between breaks the chain
+    assert handovers(ORDER, TABLE, LABELS, {"s2": {1}})[0]["event_id"] == "s3"
+    gap = {"s1": TABLE["s1"], "s3": TABLE["s3"]}
+    assert handovers(ORDER, gap, LABELS) == []
 
 
 def test_a_song_with_nobody_has_no_changes_and_the_next_one_starts_fresh():

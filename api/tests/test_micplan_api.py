@@ -1328,6 +1328,22 @@ async def _run_socket(socket: _GreetingSocket) -> None:
     await asyncio.sleep(0)
 
 
+async def test_the_tab_lists_who_hands_each_mic_to_whom(client, sent):
+    job_id, list_id, utility, state = await _accepted(client, sent)
+    found = state["handovers"]
+    # Which mic the solver reuses is its choice; what matters is each handover is between two
+    # different people on one mic, in running order, and Anna gives hers to Cia in song two.
+    assert found and [h["event_id"] for h in found] == ["s2", "s3"][: len(found)]
+    assert all(h["from"] and h["to"] and h["from"] != h["to"] for h in found)
+    assert ("Anna", "Cia") in {(h["from"], h["to"]) for h in found if h["event_id"] == "s2"}
+    assert all(h["channel_id"] and h["label"].startswith("Mic ") for h in found)
+    # a plan nobody accepted has no handovers (a suggestion is nobody's mic)
+    fresh_job, fresh_list, _ids, fresh_utility = await _setup(client)
+    await _configure(client, fresh_job, fresh_list, fresh_utility["id"])
+    await _ingest(fresh_utility["id"], fresh_job, fresh_list)
+    assert (await client.get(_plan(fresh_job, fresh_list))).json()["handovers"] == []
+
+
 async def test_link_gets_the_live_table_when_it_connects(client, sent):
     job_id, list_id, utility, _ = await _accepted(client, sent)
     socket = _GreetingSocket(utility["token"])
