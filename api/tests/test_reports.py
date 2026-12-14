@@ -38,6 +38,7 @@ async def test_report_registry_templates_and_pdf_exports(auth_headers):
             "stage-plot",
             "fixture-patch",
             "power-sheet",
+            "mic-plan",
         }
         assert next(item for item in types_response.json() if item["report_type"] == "patch-sheet")[
             "requires_patchpoint"

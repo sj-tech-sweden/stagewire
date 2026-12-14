@@ -12,6 +12,7 @@ from app.domains.lighting import service as lighting_service
 from app.domains.reports import console_context, graph_context
 from app.domains.reports.cable_routing import routed_cable_paths_from_graph
 from app.domains.reports.context import JobOrVenue, load_subject
+from app.domains.reports.micplan_context import mic_plan_context
 from app.domains.reports.models import ReportTemplate
 from app.domains.reports.power_context import power_sheet_context
 from app.domains.reports.schemas import ReportField, ReportTable, ReportTypeRead
@@ -569,6 +570,48 @@ _POWER_CABLE_COLUMNS_SV = (
     ReportField(key="count", label="Antal"),
 )
 
+_MIC_SONG_COLUMNS = (
+    ReportField(key="song", label="Song"),
+    ReportField(key="person", label="Person"),
+    ReportField(key="mic", label="Mic"),
+    ReportField(key="channel_number", label="Ch"),
+    ReportField(key="wireless_pack", label="Wireless pack"),
+    ReportField(key="wireless_frequency", label="Frequency"),
+)
+_MIC_SONG_COLUMNS_SV = (
+    ReportField(key="song", label="Låt"),
+    ReportField(key="person", label="Person"),
+    ReportField(key="mic", label="Mikrofon"),
+    ReportField(key="channel_number", label="Kanal"),
+    ReportField(key="wireless_pack", label="Trådlös sändare"),
+    ReportField(key="wireless_frequency", label="Frekvens"),
+)
+# An empty "From" is a person joining an idle mic; an empty "To" is a mic that is left free.
+_MIC_CHANGE_COLUMNS = (
+    ReportField(key="song", label="Before song"),
+    ReportField(key="mic", label="Mic"),
+    ReportField(key="channel_number", label="Ch"),
+    ReportField(key="from_person", label="From"),
+    ReportField(key="to_person", label="To"),
+)
+_MIC_CHANGE_COLUMNS_SV = (
+    ReportField(key="song", label="Före låt"),
+    ReportField(key="mic", label="Mikrofon"),
+    ReportField(key="channel_number", label="Kanal"),
+    ReportField(key="from_person", label="Från"),
+    ReportField(key="to_person", label="Till"),
+)
+_MIC_PATCH_COLUMNS = (
+    ReportField(key="channel_number", label="Ch"),
+    ReportField(key="source", label="Source"),
+    ReportField(key="source_label", label="Label"),
+)
+_MIC_PATCH_COLUMNS_SV = (
+    ReportField(key="channel_number", label="Kanal"),
+    ReportField(key="source", label="Källa"),
+    ReportField(key="source_label", label="Namn"),
+)
+
 REPORT_DEFINITIONS = (
     ReportDefinition(
         domain="audio",
@@ -937,6 +980,56 @@ REPORT_DEFINITIONS = (
             ReportTable(
                 key="power_cables", label="Kablar att packa", columns=list(_POWER_CABLE_COLUMNS_SV)
             ),
+        ),
+    ),
+    ReportDefinition(
+        domain="audio",
+        report_type="mic-plan",
+        name="Mic plan",
+        description=(
+            "Who is on which mic in every song, the changeovers between songs and the channel "
+            "patch of the mics in use. Built from the accepted mic plan."
+        ),
+        default_html=(
+            "<h1>{{job.title}} — Mic plan</h1>"
+            "<p><strong>Venue:</strong> {{job.venue_name}}</p>"
+            "<h2>Mics per song</h2>{{table:mic_songs}}"
+            "<h2>Changeovers</h2>{{table:mic_changes}}"
+            "<h2>Channel patch</h2>{{table:mic_patch}}"
+        ),
+        fields=(
+            ReportField(key="job.title", label="Job title"),
+            ReportField(key="job.venue_name", label="Venue"),
+        ),
+        tables=(
+            ReportTable(key="mic_songs", label="Mics per song", columns=list(_MIC_SONG_COLUMNS)),
+            ReportTable(key="mic_changes", label="Changeovers", columns=list(_MIC_CHANGE_COLUMNS)),
+            ReportTable(key="mic_patch", label="Channel patch", columns=list(_MIC_PATCH_COLUMNS)),
+        ),
+        context_builder=mic_plan_context,
+        landscape=True,
+        name_sv="Mikplan",
+        description_sv=(
+            "Vem som står på vilken mikrofon i varje låt, mikbytena mellan låtarna och "
+            "kanalpatchen för de mikrofoner som används. Byggd på den godkända mikplanen."
+        ),
+        default_html_sv=(
+            "<h1>{{job.title}} — Mikplan</h1>"
+            "<p><strong>Spelplats:</strong> {{job.venue_name}}</p>"
+            "<h2>Mikrofoner per låt</h2>{{table:mic_songs}}"
+            "<h2>Mikbyten</h2>{{table:mic_changes}}"
+            "<h2>Kanalpatch</h2>{{table:mic_patch}}"
+        ),
+        fields_sv=(
+            ReportField(key="job.title", label="Jobbtitel"),
+            ReportField(key="job.venue_name", label="Spelplats"),
+        ),
+        tables_sv=(
+            ReportTable(
+                key="mic_songs", label="Mikrofoner per låt", columns=list(_MIC_SONG_COLUMNS_SV)
+            ),
+            ReportTable(key="mic_changes", label="Mikbyten", columns=list(_MIC_CHANGE_COLUMNS_SV)),
+            ReportTable(key="mic_patch", label="Kanalpatch", columns=list(_MIC_PATCH_COLUMNS_SV)),
         ),
     ),
 )
