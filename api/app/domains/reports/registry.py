@@ -1086,6 +1086,8 @@ REPORT_DEFINITIONS = (
             "<h2>Mics per song</h2>"
             "<p>» before a name: the mic changes hands or is picked up before the song.</p>"
             "{{table:mic_matrix}}"
+            # The pool summary always starts its own page, however long the matrix is.
+            "<pagebreak></pagebreak>"
             "<h2>Who uses which mic</h2>{{table:mic_pool}}"
         ),
         fields=(
@@ -1112,7 +1114,23 @@ REPORT_DEFINITIONS = (
             "<h2>Mikrofoner per låt</h2>"
             "<p>» före ett namn: mikrofonen byter hand eller hämtas före låten.</p>"
             "{{table:mic_matrix}}"
+            "<pagebreak></pagebreak>"
             "<h2>Vem använder vilken mikrofon</h2>{{table:mic_pool}}"
+        ),
+        # The first version had no page break before the pool summary; upgrade it in place.
+        previous_default_html=(
+            "<h1>{{job.title}} — Mic plan overview</h1>"
+            "<p><strong>Venue:</strong> {{job.venue_name}}</p>"
+            "<h2>Mics per song</h2>"
+            "<p>» before a name: the mic changes hands or is picked up before the song.</p>"
+            "{{table:mic_matrix}}"
+            "<h2>Who uses which mic</h2>{{table:mic_pool}}",
+            "<h1>{{job.title}} — Mikplan, översikt</h1>"
+            "<p><strong>Spelplats:</strong> {{job.venue_name}}</p>"
+            "<h2>Mikrofoner per låt</h2>"
+            "<p>» före ett namn: mikrofonen byter hand eller hämtas före låten.</p>"
+            "{{table:mic_matrix}}"
+            "<h2>Vem använder vilken mikrofon</h2>{{table:mic_pool}}",
         ),
         fields_sv=(
             ReportField(key="job.title", label="Jobbtitel"),

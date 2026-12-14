@@ -2904,3 +2904,12 @@ async def test_the_mic_plan_report_prints_the_accepted_plan_songs_changeovers_an
     assert "Handhållen · " in _report_table_html(definition, context, "mic_pool", "sv")
     overview_pdf = await client.get(f"{BASE}/reports/jobs/{job_id}/audio/mic-plan-overview/pdf")
     assert overview_pdf.status_code == 200 and overview_pdf.content.startswith(b"%PDF")
+    # "Who uses which mic" always starts its own page: two pages even for this three-song show
+    import io
+
+    from pypdf import PdfReader
+
+    pages = PdfReader(io.BytesIO(overview_pdf.content)).pages
+    assert len(pages) == 2
+    assert "Who uses which mic" not in pages[0].extract_text()
+    assert "Who uses which mic" in pages[1].extract_text()
