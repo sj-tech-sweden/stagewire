@@ -1,5 +1,47 @@
 # Changelog
 
+## [1.22.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.21.1...stagewire-v1.22.0) (2026-12-14)
+
+
+### Features
+
+* built-in mic plan report template ([71be7af](https://github.com/sj-tech-sweden/stagewire/commit/71be7af6c1bb6432707793c0e9153d2d58c013e4))
+* built-in mic plan report template ([422d104](https://github.com/sj-tech-sweden/stagewire/commit/422d104d8605ffaf15b751366da2fb56cce4d07d))
+* Follow scrolls only the display mic plan card, with a song limit ([73893f6](https://github.com/sj-tech-sweden/stagewire/commit/73893f626a596b9190103e3174286f800ff87b0b))
+* Follow scrolls only the display mic plan card, with a song limit ([11ab8fe](https://github.com/sj-tech-sweden/stagewire/commit/11ab8fefa1be94304348ab97b9fbb37f5d47a48a))
+* Now/Next badges and a Follow setting on the display mic plan ([d0133c9](https://github.com/sj-tech-sweden/stagewire/commit/d0133c9315fb92eaea9183ab2635788f4a1a5d8d))
+* Now/Next badges and a Follow setting on the display mic plan ([9a3f903](https://github.com/sj-tech-sweden/stagewire/commit/9a3f903b16a5bfac2172d4333a5cf7cf29070c27))
+* per-screen language for display screens ([1b98663](https://github.com/sj-tech-sweden/stagewire/commit/1b986630d006f3f0b6474cbbb83db38c1c81f32e))
+* per-screen language for display screens ([99c70c5](https://github.com/sj-tech-sweden/stagewire/commit/99c70c551601c32f08d7d5bda7b56df4ffb771e1))
+* show who hands a mic to whom ([b037bc9](https://github.com/sj-tech-sweden/stagewire/commit/b037bc96257d4352cc9931519183c11dfd50a8b7))
+* show who hands a mic to whom in the mic plan and changeover widget ([63d3868](https://github.com/sj-tech-sweden/stagewire/commit/63d38687605b4ed5828fd5c8372f65733873ed70))
+* Stockwire venue mapping and job field sync ([#293](https://github.com/sj-tech-sweden/stagewire/issues/293)) ([f79fa74](https://github.com/sj-tech-sweden/stagewire/commit/f79fa74d7743b95e7cf7053bb8ef783480a4bacb))
+* Stockwire venue mapping and job field sync ([#293](https://github.com/sj-tech-sweden/stagewire/issues/293)) ([fb242b1](https://github.com/sj-tech-sweden/stagewire/commit/fb242b16a9b908eddf3d77a301e23b659eb0e230))
+* whole mic plan overview (matrix and full view) ([fcf96e5](https://github.com/sj-tech-sweden/stagewire/commit/fcf96e59eeb97e72c266272b8bc043fb763f80fd))
+* whole mic plan overview with matrix and full view ([12dc69a](https://github.com/sj-tech-sweden/stagewire/commit/12dc69a0f824c241e34c01d500a3c8b91b390331))
+
+
+### Bug Fixes
+
+* one rule for what counts as a mic change in every view ([3c53617](https://github.com/sj-tech-sweden/stagewire/commit/3c5361766a6ef88c7326856510fa9dec7aa7754f))
+* one rule for what counts as a mic change in every view ([6bab90e](https://github.com/sj-tech-sweden/stagewire/commit/6bab90e2106b7f139ddf0f7825bcde44558fdc7b))
+
+
+### Other
+
+* **deps:** update dependency eslint to v10.17.0 ([9d19d97](https://github.com/sj-tech-sweden/stagewire/commit/9d19d97a4d021691144cf2607374710af705189c))
+* **deps:** update dependency eslint to v10.17.0 ([4f1b53d](https://github.com/sj-tech-sweden/stagewire/commit/4f1b53daea629707a6d162a01ababb110d57611d))
+* **deps:** update dependency prettier to v3.10.3 ([49387e5](https://github.com/sj-tech-sweden/stagewire/commit/49387e54bd45084653539a7f5602804c907ad9e5))
+* **deps:** update dependency prettier to v3.10.3 ([73e809b](https://github.com/sj-tech-sweden/stagewire/commit/73e809b553fcd2cf02685aa032e56bc415c5d1e5))
+* **deps:** update dependency vue-i18n to v11.5.0 ([#300](https://github.com/sj-tech-sweden/stagewire/issues/300)) ([5e07f8a](https://github.com/sj-tech-sweden/stagewire/commit/5e07f8a13cfec4736efa068693beb4d5708f0dec))
+* **deps:** update dependency vue-router to v5.7.1 ([a5f1d0f](https://github.com/sj-tech-sweden/stagewire/commit/a5f1d0fea7a94e570a4d44dc7ad8125dfe5908de))
+* **deps:** update dependency vue-router to v5.7.1 ([c5defec](https://github.com/sj-tech-sweden/stagewire/commit/c5defec09dda6b7cba5ff4cecc45cb7822754a4a))
+* make the e2e shards actually split the suite ([e8e8a19](https://github.com/sj-tech-sweden/stagewire/commit/e8e8a196352c39c2235c374bf09e4a3d4fa503c6))
+* pin only the Anna to Cia handover in the mic plan e2e ([ad13057](https://github.com/sj-tech-sweden/stagewire/commit/ad130574744b0d8c8cad6d9b9581935401a3184b))
+* run e2e as four shards, and wait for the supply before adding a panel in the venue power test ([d7b6aa1](https://github.com/sj-tech-sweden/stagewire/commit/d7b6aa1e10da995d0ffadc51906a728ebb9ccde6))
+* shard e2e in four, and fix the flaky venue power tree test ([8842d7b](https://github.com/sj-tech-sweden/stagewire/commit/8842d7bc8e04d5a55ecb25691b90a6e9ec93a148))
+* sign in through the API instead of the form in e2e ([452e27f](https://github.com/sj-tech-sweden/stagewire/commit/452e27fe0ee4d6b9022c3180bcdec0c19a1f400b))
+
 ## [1.21.1](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.21.0...stagewire-v1.21.1) (2026-12-11)
 
 
