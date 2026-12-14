@@ -545,9 +545,10 @@ test('a mic plan is suggested from the rundown and written only after accept', a
     await expect(
       page.getByTestId('micplan-overview-row-s3').locator('[data-changed="true"]'),
     ).toHaveCount(1);
+    // the first song counts too: its (non-own) mics are pickups from idle
     await expect(
       page.getByTestId('micplan-overview-row-s1').locator('[data-changed="true"]'),
-    ).toHaveCount(0);
+    ).not.toHaveCount(0);
     // Switch to the full (crew) view: same plan through the crew component, and the choice sticks.
     await page.getByTestId('micplan-overview-view-full').click();
     await expect(page.getByTestId('micplan-overview-matrix')).toHaveCount(0);
@@ -698,6 +699,10 @@ test('the mic plan is usable on a phone without sideways scrolling', async ({ pa
     );
     await expect(page.getByTestId('micplan-overview-matrix')).toHaveCount(0);
     await expect(page.getByTestId('micplan-overview-card-s1')).toContainText('Anna');
+    // first-song pickups are marked on the phone cards as well
+    await expect(
+      page.getByTestId('micplan-overview-card-s1').locator('[data-changed="true"]'),
+    ).not.toHaveCount(0);
     await expect(page.getByTestId('micplan-overview-card-s3')).toContainText('Dan');
     await page.getByTestId('micplan-overview-close').click();
     const overflow = await page.evaluate(

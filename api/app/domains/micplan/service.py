@@ -1616,6 +1616,22 @@ def live_payload(
     }
 
 
+def own_mic_labels(row: MicPlan, channels: list[ChannelInfo]) -> dict[str, set[str]]:
+    """``{event_id: {mic labels}}`` of own/role mics per song of the accepted plan.
+
+    The same ``own`` set ``live_tables`` computes (everyone on the mic is pinned or on a role mic),
+    translated from channel numbers to the mic labels the Ontime ``[Mic: ...]`` block carries, for
+    the display changeover widget which only sees that block.
+    """
+    own: dict[str, set[int]] = {}
+    live_payload(row, channels, own_out=own)
+    label_of = {c.number: c.label for c in channels}
+    return {
+        event_id: {label_of[n] for n in numbers if n in label_of}
+        for event_id, numbers in own.items()
+    }
+
+
 async def live_payloads(db: AsyncSession, utility_id: UUID) -> list[dict[str, Any]]:
     """``ontime.live`` payloads for every plan bound to one utility (sent on connect/refresh)."""
     rows = (await db.scalars(select(MicPlan).where(MicPlan.utility_id == utility_id))).all()
@@ -1898,6 +1914,9 @@ def overview_view(
     mic in one song are joined with " / ", a pianist who does not sing is flagged ``plays_only``).
     Whether a mic *changes person* between songs is derived client-side from consecutive rows
     (``web/src/utils/micPlanOverview.js``), so it also follows the running order as it is edited.
+    Each cell says whether the mic is ``own`` (pinned person or role mic) in that song, because the
+    one mic-change rule (see ``live._changes``) never counts those. The first song counts like any
+    other (every non-own mic in it is a pickup from idle), the same as the report.
     Only mics that carry someone in at least one song become columns: idle spares are noise here.
     """
     snapshot = row.snapshot or {}
@@ -1918,7 +1937,7 @@ def overview_view(
         if r.get("channel_id") and r["field"] in keys and str(r["channel_id"]) in channel_ids
     }
     songs = parsed_from_snapshot(snapshot).songs
-    table, _own, plays_only = live_tables(
+    table, own, plays_only = live_tables(
         songs,
         pins=pins,
         role_mics=role_mics,
@@ -1942,6 +1961,8 @@ def overview_view(
                         "number": e["channel_number"],
                         "name": e["name"],
                         "plays_only": e["channel_number"] in plays_only.get(song.event_id, set()),
+                        # Own/role mic in this song (pinned person, piano): never a "switch".
+                        "own": e["channel_number"] in own.get(song.event_id, set()),
                     }
                     for e in table.get(song.event_id, [])
                 ],

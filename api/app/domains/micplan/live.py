@@ -184,30 +184,63 @@ def live_tables(
     return table, own, plays_only
 
 
+def people_of(name: str | None) -> list[str]:
+    """The people a table name stands for: ``"Anna / Bo"`` is Anna and Bo (``""``/None is nobody).
+
+    ``live_tables`` joins everyone on one mic with " / ", so splitting on it recovers the set. The
+    same split is mirrored in ``web/src/utils/micPlanOverview.js`` and the display changeover.
+    """
+    return [p.strip() for p in (name or "").split(" / ") if p.strip()]
+
+
+def moved_people(before: str | None, after: str | None) -> tuple[list[str], list[str]]:
+    """``(arriving, leaving)`` between two names of one mic, compared as SETS of people.
+
+    This is the one definition of "a mic change" shared by every view (crew lists, Ontime's
+    ``Mikbyten``, handovers, Overview, report, display): a change exists only when someone
+    **arrives** on the mic (a handover from the leaving person(s), or a pickup from idle). People
+    who merely leave a shared mic (``Anna / Bo`` -> ``Anna``) are not a change, because the mic
+    stays where it is; and ``Anna`` -> ``Anna / Bo`` is only Bo picking it up, not Anna handing
+    anything over.
+    """
+    old, new = people_of(before), people_of(after)
+    return [p for p in new if p not in old], [p for p in old if p not in new]
+
+
 def _changes(
     now_names: dict[int, str],
     upcoming: list[dict],
     label_of: dict[int, str],
     own: set[int] | None = None,
 ) -> list[dict]:
-    """Mics in ``upcoming`` whose person differs from ``now_names`` (``from`` None = was idle).
+    """Mics in ``upcoming`` where someone new takes over (``from`` None = nobody left, a pickup).
 
-    A mic in ``own`` is never a change: it belongs to its place, not to a person, so nobody hands it
-    over. That is a pinned person's mic, and a role mic like the piano, which stays where it is even
-    when a different player sits there song by song. The console and the crew's plan still say who
-    is on it; only the hand-over lists leave it out.
+    The rule, the same in every view: a handover (A -> B) and an idle pickup (nobody -> B) both
+    count, because the right person must fetch the right mic. A mic in ``own`` never counts: it
+    belongs to its place, not to a person (a pinned person's mic, or a role mic like the piano,
+    which stays where it is even when a different player sits there song by song). The console and
+    the crew's plan still say who is on it; only the hand-over lists leave it out. Shared mics are
+    compared as sets of people (see ``moved_people``): ``to`` holds only who arrives and ``from``
+    only who left, so ``Anna / Bo`` -> ``Bo / Cia`` is ``Anna`` -> ``Cia``.
     """
     own = own or set()
-    return [
-        {
-            "number": e["channel_number"],
-            "label": label_of.get(e["channel_number"], f"Ch {e['channel_number']}"),
-            "from": now_names.get(e["channel_number"]),
-            "to": e["name"],
-        }
-        for e in upcoming
-        if now_names.get(e["channel_number"]) != e["name"] and e["channel_number"] not in own
-    ]
+    out: list[dict] = []
+    for e in upcoming:
+        number = e["channel_number"]
+        if number in own:
+            continue
+        arriving, leaving = moved_people(now_names.get(number), e["name"])
+        if not arriving:
+            continue
+        out.append(
+            {
+                "number": number,
+                "label": label_of.get(number, f"Ch {number}"),
+                "from": " / ".join(leaving) or None,
+                "to": " / ".join(arriving),
+            }
+        )
+    return out
 
 
 def song_changes(
@@ -218,9 +251,10 @@ def song_changes(
 ) -> dict[str, list[dict]]:
     """For every song, the mics that change hands compared with the **previous** song.
 
-    The first song compares with nothing, so all its mics are new. Mics that merely go idle are
-    not listed: the crew needs to know whom to hand a mic to. This is what the ``Mikbyten`` field
-    in Ontime holds, so the sound crew sees the handovers on Ontime's own screens.
+    The first song compares with nothing, so all its (non-own) mics are pickups from idle. Mics
+    that merely go idle are not listed: the crew needs to know whom to hand a mic to. This is what
+    the ``Mikbyten`` field in Ontime holds, so the sound crew sees the handovers on Ontime's own
+    screens.
     """
     out: dict[str, list[dict]] = {}
     previous: dict[int, str] = {}

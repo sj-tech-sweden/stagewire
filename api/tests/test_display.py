@@ -542,6 +542,42 @@ def test_the_changeover_lists_joins_leaves_and_mic_swaps():
     ]
 
 
+def test_the_changeover_handovers_keep_two_mics_per_person_sets_and_own_mics():
+    from app.domains.display.live import changeover_section
+    from app.domains.micplan import ontime_block
+
+    def song(event_id, pairs):
+        return {"event_id": event_id, "title": event_id, "ljud": ontime_block.format_block(pairs)}
+
+    # Anna holds two mics now (a dict keyed by person would drop one): both are handed over
+    songs = [
+        song("s1", [("Anna", "Mic 1"), ("Anna", "Mic 2")]),
+        song("s2", [("Bo", "Mic 1"), ("Cia", "Mic 2")]),
+    ]
+    assert changeover_section(songs, "s1")["handovers"] == [
+        {"mic": "Mic 1", "from": "Anna", "to": "Bo"},
+        {"mic": "Mic 2", "from": "Anna", "to": "Cia"},
+    ]
+    # a role/own mic of the next song is never a handover, even with another player
+    assert changeover_section(songs, "s1", {"s2": {"Mic 2"}})["handovers"] == [
+        {"mic": "Mic 1", "from": "Anna", "to": "Bo"}
+    ]
+    # shared mic: people are compared as a set and only who moves is named
+    shared = [
+        song("s1", [("Anna", "Mic 1"), ("Bo", "Mic 1"), ("Dan", "Mic 2")]),
+        song("s2", [("Anna", "Mic 1"), ("Dan", "Mic 2"), ("Eva", "Mic 2")]),
+    ]
+    # Bo leaves Mic 1 (no handover); Eva joins Dan on Mic 2 (a pickup, not a handover)
+    assert changeover_section(shared, "s1")["handovers"] == []
+    swap = [
+        song("s1", [("Anna", "Mic 1"), ("Bo", "Mic 1")]),
+        song("s2", [("Bo", "Mic 1"), ("Cia", "Mic 1")]),
+    ]
+    assert changeover_section(swap, "s1")["handovers"] == [
+        {"mic": "Mic 1", "from": "Anna", "to": "Cia"}
+    ]
+
+
 def test_the_changeover_has_no_next_block_on_the_last_song_and_no_event_now():
     from app.domains.display.live import changeover_section
 

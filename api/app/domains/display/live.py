@@ -12,12 +12,14 @@ import time
 import uuid
 from typing import Any
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.realtime_bus import RealtimeBus
 from app.domains.micplan import ontime_block
 from app.domains.micplan import service as micplan_service
+from app.domains.micplan.live import moved_people
 from app.domains.micplan.models import MicPlan
 
 # Long enough that a briefly silent Link does not blank a screen, short enough that a show that
@@ -125,7 +127,15 @@ async def ingest_ontime(db: AsyncSession, utility_id: uuid.UUID, payload: dict[s
     # already holds, read against the event now.
     snapshot_data = row.snapshot or {}
     songs = snapshot_data.get("songs") or []
-    await push(db, job_id, "changeover", changeover_section(songs, event_id))
+    # Which mics are own/role mics per song is not in the Ontime block, so it is read from the plan
+    # (needs the channel list; a deleted list or a plan not accepted yet just excludes nothing).
+    own_labels: dict[str, set[str]] | None = None
+    try:
+        channels = await micplan_service.load_channels(db, row.job_id, row.list_id)
+        own_labels = micplan_service.own_mic_labels(row, channels)
+    except HTTPException:
+        pass
+    await push(db, job_id, "changeover", changeover_section(songs, event_id, own_labels))
     # Link sends the running order with each timer message (protocol 18), so the run of show does
     # not wait for someone to read the rundown in the mic plan. Older Links fall back to the plan.
     schedule = _schedule_events(payload.get("schedule"))
@@ -180,13 +190,22 @@ def _bars(value: Any) -> int | None:
     return number if number is not None and 0 <= number <= 5 else None
 
 
-def changeover_section(songs: list[dict[str, Any]], event_id: str | None) -> dict[str, Any]:
+def changeover_section(
+    songs: list[dict[str, Any]],
+    event_id: str | None,
+    own_labels: dict[str, set[str]] | None = None,
+) -> dict[str, Any]:
     """Who joins, who leaves and who swaps mic between the event now and the one after it.
 
     ``songs`` is the rundown in running order, as the mic plan snapshot holds it. Each song's
     people and mics are the tagged block in its ``ljud`` field (what the plan wrote to Ontime), and
     its mic-change text is its ``changes`` field. Nothing is stored: this is recomputed on every
     timer message, so a changed rundown is reflected at the next one.
+
+    ``own_labels`` is ``{event_id: {mic labels}}`` of the mics that are own/role mics in that song
+    (``micplan.service.own_mic_labels``). The Ontime block does not mark them, so the caller passes
+    them in; those mics are never reported as handovers (the one mic-change rule). Without it
+    (None, e.g. no accepted plan) nothing is excluded.
     """
     empty: dict[str, Any] = {
         "current": None,
@@ -204,8 +223,12 @@ def changeover_section(songs: list[dict[str, Any]], event_id: str | None) -> dic
     following = songs[index + 1] if index + 1 < len(songs) else None
     if following is None:
         return {**empty, "current": _song_ref(current)}
-    now_pairs = dict(ontime_block.parse_block(current.get("ljud") or ""))
-    next_pairs = dict(ontime_block.parse_block(following.get("ljud") or ""))
+    now_list = ontime_block.parse_block(current.get("ljud") or "")
+    next_list = ontime_block.parse_block(following.get("ljud") or "")
+    # The person-keyed views below keep one mic per person (the last one listed); the handovers
+    # are built from the raw pair lists so a person on two mics loses neither.
+    now_pairs = dict(now_list)
+    next_pairs = dict(next_list)
     return {
         "current": _song_ref(current),
         "next": _song_ref(following),
@@ -218,31 +241,44 @@ def changeover_section(songs: list[dict[str, Any]], event_id: str | None) -> dic
             for p, m in next_pairs.items()
             if p in now_pairs and now_pairs[p] != m
         ],
-        "handovers": _block_handovers(now_pairs, next_pairs),
+        "handovers": _block_handovers(
+            now_list, next_list, (own_labels or {}).get(str(following.get("event_id") or ""))
+        ),
         "changes": str(following.get("changes") or "")[:300],
     }
 
 
-def _block_handovers(now_pairs: dict[str, str], next_pairs: dict[str, str]) -> list[dict[str, str]]:
-    """Mics held by one person now and a different person next: ``Anna -> Bo`` on that mic.
+def _block_handovers(
+    now_pairs: list[tuple[str, str]],
+    next_pairs: list[tuple[str, str]],
+    own_next: set[str] | None = None,
+) -> list[dict[str, str]]:
+    """Mics held by one person now and someone else next: ``Anna -> Bo`` on that mic.
 
-    The Ontime block only knows person -> mic label, so it is inverted to mic -> people (a shared
-    mic lists everyone on it, joined with " / "). Unlike the mic plan tab this cannot tell an own
-    or role mic (a piano) from a shared one, so such a mic can show a handover too.
+    The Ontime block only knows ``(person, mic label)`` pairs, so they are inverted to
+    mic -> people from the raw lists (a person on two mics appears under both; a shared mic lists
+    everyone on it). Compared as sets of people, reporting only who actually moves
+    (``micplan.live.moved_people``): ``Anna / Bo`` -> ``Anna`` is Bo leaving, not a handover. A mic
+    nobody held (an idle pickup) is not a handover here; the widget's ``people_in`` shows it. A mic
+    in ``own_next`` (own/role mic of the next song) is never handed over.
     """
 
-    def by_mic(pairs: dict[str, str]) -> dict[str, str]:
+    def by_mic(pairs: list[tuple[str, str]]) -> dict[str, list[str]]:
         holders: dict[str, list[str]] = {}
-        for person, mic in pairs.items():
-            holders.setdefault(mic, []).append(person)
-        return {mic: " / ".join(people) for mic, people in holders.items()}
+        for person, mic in pairs:
+            if person not in holders.setdefault(mic, []):
+                holders[mic].append(person)
+        return holders
 
     now_by_mic, next_by_mic = by_mic(now_pairs), by_mic(next_pairs)
-    return [
-        {"mic": mic, "from": now_by_mic[mic], "to": who}
-        for mic, who in next_by_mic.items()
-        if mic in now_by_mic and now_by_mic[mic] != who
-    ]
+    out: list[dict[str, str]] = []
+    for mic, people in next_by_mic.items():
+        if mic not in now_by_mic or mic in (own_next or set()):
+            continue
+        arriving, leaving = moved_people(" / ".join(now_by_mic[mic]), " / ".join(people))
+        if arriving and leaving:
+            out.append({"mic": mic, "from": " / ".join(leaving), "to": " / ".join(arriving)})
+    return out
 
 
 def rundown_section(songs: list[dict[str, Any]], event_id: str | None) -> dict[str, Any]:
