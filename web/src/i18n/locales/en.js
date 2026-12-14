@@ -1647,7 +1647,7 @@ export default {
     letterheadUploaded: "Letterhead uploaded.",
     failedUpload: "Could not upload the letterhead.",
     defaultSet: "Default letterhead updated.",
-    marginsSaved: "Letterhead margins saved.",
+    letterheadSaved: "Letterhead saved.",
     failedDelete: "Could not delete the letterhead.",
     deleteLetterhead: "Delete letterhead",
     deleteLetterheadConfirm:

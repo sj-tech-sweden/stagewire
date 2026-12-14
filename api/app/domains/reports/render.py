@@ -49,6 +49,7 @@ from app.domains.reports.plot_geometry import (
     view_polygon,
 )
 from app.domains.reports.registry import REPORT_DEFINITIONS_BY_KEY, ReportDefinition
+from app.domains.reports.schemas import ReportField
 
 FIELD_PATTERN = re.compile(r"\{\{([a-zA-Z0-9_.-]+)\}\}")
 TABLE_PATTERN = re.compile(r"\{\{table:([a-zA-Z0-9_.-]+)\}\}")
@@ -101,6 +102,21 @@ def _resolve_field(context: dict[str, Any], key: str, allowed_fields: set[str]) 
     return escape(_format_value(value))
 
 
+# Mic types as the Mic plan tab words them (``micPlan.need.types`` in the web locales).
+_MIC_TYPE_NAMES_EN = {
+    "handheld": "Handheld",
+    "headset": "Headset",
+    "lavalier": "Lavalier",
+    "instrument": "Instrument",
+}
+_MIC_TYPE_NAMES_SV = {
+    "handheld": "Handhållen",
+    "headset": "Headset",
+    "lavalier": "Lavalier",
+    "instrument": "Instrument",
+}
+
+
 def _localized_cell_value(row: dict[str, Any], key: str, locale: str) -> Any:
     value = row.get(key)
     if key == "channel_number" and row.get("direction") == "In":
@@ -109,6 +125,20 @@ def _localized_cell_value(row: dict[str, Any], key: str, locale: str) -> Any:
         return ("Ja" if locale == "sv" else "Yes") if value else ""
     if key == "direction" and locale == "sv":
         return {"In": "In", "Out": "Ut"}.get(value, value)
+    if key == "mic_type":
+        # Mic pool group header (first row of a mic type): "Handheld · 10 people · 5 mics".
+        if not value:
+            return ""
+        sv = locale == "sv"
+        names = _MIC_TYPE_NAMES_SV if sv else _MIC_TYPE_NAMES_EN
+        people, mics = row.get("people_count", 0), row.get("mic_count", 0)
+        if sv:
+            counts = (f"{people} person" + ("" if people == 1 else "er")) + f" · {mics} mikrofon"
+            counts += "" if mics == 1 else "er"
+        else:
+            counts = f"{people} " + ("person" if people == 1 else "people")
+            counts += f" · {mics} mic" + ("" if mics == 1 else "s")
+        return f"{names.get(value, value)} · {counts}"
     return value
 
 
@@ -125,12 +155,18 @@ def _report_table_html(
     rows = context.get(key, [])
     if not rows:
         return "<p>Inga data tillgängliga.</p>" if locale == "sv" else "<p>No data available.</p>"
-    headings = "".join(f"<th>{escape(column.label)}</th>" for column in table_definition.columns)
+    # A table whose columns depend on the data (the mic plan matrix has one per mic) supplies them
+    # as ``<key>__columns`` after its fixed leading columns, in the same shape as the definition's.
+    columns = [
+        *table_definition.columns,
+        *(ReportField(**column) for column in context.get(f"{key}__columns", [])),
+    ]
+    headings = "".join(f"<th>{escape(column.label)}</th>" for column in columns)
     body = "".join(
         "<tr>"
         + "".join(
             f"<td>{escape(_format_value(_localized_cell_value(row, column.key, locale)))}</td>"
-            for column in table_definition.columns
+            for column in columns
         )
         + "</tr>"
         for row in rows
@@ -841,6 +877,13 @@ class _ReportHTMLParser(HTMLParser):
                     "punktanteckningar": 1.4,
                     "notes": 2.0,
                     "anteckningar": 2.0,
+                    # mic plan overview: the song column, and the pool's type / people columns
+                    "song / cue": 2.2,
+                    "låt / cue": 2.2,
+                    "mic pool": 1.9,
+                    "mikpool": 1.9,
+                    "shared by": 3.0,
+                    "delas av": 3.0,
                 }
                 headings = self.table_rows[0] + [""] * (column_count - len(self.table_rows[0]))
                 proportions = [heading_weights.get(heading.lower(), 1.0) for heading in headings]

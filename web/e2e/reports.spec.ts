@@ -232,6 +232,75 @@ test('letterhead printable-area preview updates before margins are saved', async
   expect(await printableArea.evaluate((element) => element.style.top)).toBe(typedTop);
 });
 
+test('a saved letterhead can be renamed and made the default from its own panel', async ({ page }) => {
+  await login(page);
+  // A stateful stand-in for the letterhead API: the page is what is under test, so PUT edits this
+  // list and GET returns it, like the real endpoint does (including "one default at a time").
+  const base = {
+    page_width_pt: 595.28,
+    page_height_pt: 841.89,
+    margin_top_mm: 20,
+    margin_bottom_mm: 20,
+    margin_left_mm: 20,
+    margin_right_mm: 20,
+    created_at: new Date().toISOString(),
+  };
+  const letterheads = [
+    { ...base, id: 'd48a28a0-209d-4c99-98b1-c093e286b209', name: 'First letterhead', is_default: true },
+    { ...base, id: 'e59b39b1-320d-4dda-a9c2-d1a4f397c31a', name: 'Second letterhead', is_default: false },
+  ];
+  const puts: Record<string, unknown>[] = [];
+  await page.route('**/reports/letterheads', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(letterheads) })
+      : route.continue(),
+  );
+  await page.route('**/reports/letterheads/*/preview', (route) =>
+    route.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/S4cAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    }),
+  );
+  await page.route('**/reports/letterheads/*', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const id = route.request().url().split('/').pop();
+    const changes = route.request().postDataJSON();
+    puts.push(changes);
+    if (changes.is_default) letterheads.forEach((item) => (item.is_default = false));
+    const target = letterheads.find((item) => item.id === id)!;
+    Object.assign(target, changes);
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify(target) });
+  });
+  await page.goto('/reports');
+
+  // rename: the field holds the stored name, Save sends the new one (with the margins)
+  const panels = page.locator('.q-expansion-item').filter({
+    has: page.getByTestId('letterhead-name-input'),
+  });
+  const second = panels.nth(1);
+  await page.getByText('Second letterhead', { exact: true }).click();
+  const name = second.getByTestId('letterhead-name-input');
+  await expect(name).toHaveValue('Second letterhead');
+  await name.fill('  Renamed letterhead ');
+  await second.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Renamed letterhead', { exact: true })).toBeVisible();
+  expect(puts[0].name).toBe('Renamed letterhead');
+
+  // default: a labelled button in the panel (the first one is the default, so it has none)
+  await expect(panels.nth(0).getByTestId('letterhead-set-default')).toHaveCount(0);
+  await second.getByTestId('letterhead-set-default').click();
+  await expect(second.getByTestId('letterhead-set-default')).toHaveCount(0);
+  expect(puts[1]).toEqual({ is_default: true });
+  await expect(second).toContainText('Default');
+  await expect(panels.nth(0)).not.toContainText('Default');
+  // the filled star marks the default one only (it used to sit on the non-default letterheads)
+  await expect(page.getByTestId('letterhead-is-default')).toHaveCount(1);
+  await expect(second.getByTestId('letterhead-is-default')).toHaveCount(1);
+});
+
 test('the stage plot template offers camera and projector coverage selectors', async ({ page }) => {
   await login(page);
   await page.goto('/reports');

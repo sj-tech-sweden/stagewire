@@ -2827,6 +2827,9 @@ async def test_the_mic_plan_report_prints_the_accepted_plan_songs_changeovers_an
             "mic_songs": [],
             "mic_changes": [],
             "mic_patch": [],
+            "mic_matrix": [],
+            "mic_pool": [],
+            "mic_matrix__columns": [],
         }
     # a wireless mic: the pack and frequency show next to the person on it
     await _patch_attrs(
@@ -2861,6 +2864,25 @@ async def test_the_mic_plan_report_prints_the_accepted_plan_songs_changeovers_an
     assert set(patch) == {r["channel_number"] for r in rows["mic_songs"]}
     assert patch[1]["source"] == "SM58" and patch[1]["source_label"] == "Mic 1"
 
+    # the overview report: one row per song (so "include all" fits one line), one column per mic in
+    # use, and a switch marked with » in front of the person who picks the mic up
+    columns = {c["key"]: c["label"] for c in rows["mic_matrix__columns"]}
+    assert set(columns) == {f"m{r['channel_number']}" for r in rows["mic_songs"]}
+    # the song cell is "Title (cue)" when the rundown has a cue
+    titles = [r["song"].split(" (")[0] for r in rows["mic_matrix"]]
+    assert titles == ["One", "Two", "Three"]
+    first = rows["mic_matrix"][0]
+    assert {first[k] for k in columns if k in first} == {"» Anna", "» Bo"}
+    # who is on which mic, per song, matches the per-song table
+    for title, matrix_row in zip(titles, rows["mic_matrix"], strict=True):
+        names = {v.removeprefix("» ") for k, v in matrix_row.items() if k != "song"}
+        assert names == {r["person"] for r in rows["mic_songs"] if r["song"] == title}
+    # the pool summary lists each shared mic with its people (``need`` has no pool before a rundown
+    # is configured, but this plan has one): every person appears under exactly one mic
+    pooled = [n for r in rows["mic_pool"] for n in r["people"].split(", ")]
+    assert rows["mic_pool"] and len(pooled) == len(set(pooled))
+    assert rows["mic_pool"][0]["mic_type"] == "handheld"
+
     # and the template is seeded and renders through the ordinary report endpoints
     preview = await client.get(f"{BASE}/reports/jobs/{job_id}/audio/mic-plan/preview")
     assert preview.status_code == 200, preview.text
@@ -2869,3 +2891,25 @@ async def test_the_mic_plan_report_prints_the_accepted_plan_songs_changeovers_an
     assert pdf.content.startswith(b"%PDF")
     swedish = await client.get(f"{BASE}/reports/types", params={"locale": "sv"})
     assert next(t for t in swedish.json() if t["report_type"] == "mic-plan")["name"] == "Mikplan"
+    # the overview tables: the data-driven mic columns become headings, and the pool's type cell is
+    # worded per locale (the PDF is compressed, so the table HTML is what is checked)
+    from app.domains.reports.registry import REPORT_DEFINITIONS_BY_KEY
+    from app.domains.reports.render import _report_table_html
+
+    definition = REPORT_DEFINITIONS_BY_KEY["audio.mic-plan-overview"]
+    context = {**rows}
+    matrix_html = _report_table_html(definition, context, "mic_matrix", "en")
+    assert "<th>Mic 1</th>" in matrix_html and "<td>» Anna</td>" in matrix_html
+    assert "Handheld · " in _report_table_html(definition, context, "mic_pool", "en")
+    assert "Handhållen · " in _report_table_html(definition, context, "mic_pool", "sv")
+    overview_pdf = await client.get(f"{BASE}/reports/jobs/{job_id}/audio/mic-plan-overview/pdf")
+    assert overview_pdf.status_code == 200 and overview_pdf.content.startswith(b"%PDF")
+    # "Who uses which mic" always starts its own page: two pages even for this three-song show
+    import io
+
+    from pypdf import PdfReader
+
+    pages = PdfReader(io.BytesIO(overview_pdf.content)).pages
+    assert len(pages) == 2
+    assert "Who uses which mic" not in pages[0].extract_text()
+    assert "Who uses which mic" in pages[1].extract_text()
