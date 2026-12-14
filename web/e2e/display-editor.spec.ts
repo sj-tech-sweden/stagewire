@@ -140,19 +140,75 @@ test('a mic plan card shows the current and next song with the chosen custom fie
   await screenPage.reload();
   await expect(screenPage.getByTestId('display-mp-row')).toHaveCount(2, { timeout: 10000 });
   await expect(screenPage.getByTestId('display-mp-row').first()).toHaveClass(/is-current/);
+
+  // follow + max_songs: the card lists the running song and the ones after it, N in total
+  const patchView = async (widget: object) => {
+    const res = await request.patch(`${API_BASE}/api/v1/display/presets/${view.id}`, { headers, params: { job_id: job.id }, data: { grid: { widgets: [widget] } } });
+    expect(res.status(), await res.text()).toBeLessThan(300);
+  };
+  await patchView({ type: 'mic_plan', span: 4, scope: 'all', follow: true, max_songs: 2, fields: ['Vem'] });
+  await screenPage.reload();
+  await expect(screenPage.getByTestId('display-mp-row')).toHaveCount(2, { timeout: 10000 });
+  await expect(screenPage.getByTestId('display-mp-row').first()).toContainText('Second');
+  await expect(screenPage.getByTestId('display-mp-row').nth(1)).toContainText('Third');
+
+  // follow with no limit on a long list and a short screen: the card is bounded and scrolls inside
+  // itself, the page does not move, and the running song sits at the top edge of the card
+  await patchView({ type: 'mic_plan', span: 4, scope: 'all', follow: true, max_songs: null, fields: ['Vem'] });
+  await screenPage.setViewportSize({ width: 1000, height: 600 });
+  await screenPage.reload();
+  await expect(screenPage.getByTestId('display-grid')).toBeVisible({ timeout: 20000 });
+  const longList = Array.from({ length: 40 }, (_, i) => ({ id: `s${i + 1}`, title: `Song ${i + 1}`, cue: String(i + 1), custom: { Vem: `Person ${i + 1}` } }));
+  link.send(JSON.stringify({ type: 'ontime.playback', payload: {
+    job_id: job.id, list_id: list.id, playback: 'play', event_id: 's30', event_title: 'Song 30', current_ms: 1000, duration_ms: 120000,
+    schedule: longList, custom_labels: { Vem: 'Who' },
+  } }));
+  const box = screenPage.getByTestId('display-mic-plan');
+  await expect(screenPage.getByTestId('display-mp-row')).toHaveCount(40, { timeout: 10000 });
+  await expect(screenPage.getByTestId('display-widget-mic_plan')).toHaveClass(/is-follow/);
+  const style = await box.evaluate((el) => getComputedStyle(el).overflowY);
+  expect(['auto', 'scroll']).toContain(style);
+  const cardHeight = await screenPage.getByTestId('display-widget-mic_plan').evaluate((el) => el.getBoundingClientRect().height);
+  expect(cardHeight).toBeLessThanOrEqual(600);
+  // the first scroll is immediate; the poll covers the data arriving after mount
+  await expect.poll(() => box.evaluate((el) => el.scrollTop), { timeout: 10000 }).toBeGreaterThan(0);
+  const topGap = () => screenPage.evaluate(() => {
+    const el = document.querySelector('[data-testid="display-mic-plan"]')!;
+    const row = el.querySelector('.display-mp-row.is-current')!;
+    return row.getBoundingClientRect().top - el.getBoundingClientRect().top;
+  });
+  await expect.poll(async () => Math.abs(await topGap()), { timeout: 10000 }).toBeLessThanOrEqual(4);
+  expect(await screenPage.evaluate(() => window.scrollY)).toBe(0);
+  // moving to the next song scrolls only the card (smoothly), still not the page
+  link.send(JSON.stringify({ type: 'ontime.playback', payload: {
+    job_id: job.id, list_id: list.id, playback: 'play', event_id: 's35', event_title: 'Song 35', current_ms: 1000, duration_ms: 120000,
+    schedule: longList, custom_labels: { Vem: 'Who' },
+  } }));
+  await expect(screenPage.getByTestId('display-mp-row').nth(34)).toHaveClass(/is-current/, { timeout: 10000 });
+  await expect.poll(async () => Math.abs(await topGap()), { timeout: 10000 }).toBeLessThanOrEqual(4);
+  expect(await screenPage.evaluate(() => window.scrollY)).toBe(0);
+  // leave a limit saved for the editor round trip below
+  await patchView({ type: 'mic_plan', span: 4, scope: 'current_next', follow: true, max_songs: 3, fields: ['Vem'] });
   link.close();
   await screen.close();
 
-  // the follow option round-trips through the editor: it opens on, and saving it off sticks
+  // the follow option and the max songs limit round-trip through the editor: it opens on with the
+  // limit set; the limit input is disabled with follow off, and saving follow off keeps the number
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(`/jobs/${job.id}/displays`);
   await page.locator('.q-item', { hasText: 'Songs now and next' }).getByTestId('preset-edit').click();
   await expect(page.getByTestId('view-editor')).toBeVisible();
   const follow = page.getByTestId('view-widget-follow');
   await expect(follow).toHaveAttribute('aria-checked', 'true');
+  const maxSongs = page.getByTestId('view-widget-max-songs');
+  await expect(maxSongs).toHaveValue('3');
+  await expect(maxSongs).toBeEnabled();
   await follow.click();
+  await expect(maxSongs).toBeDisabled();
   await page.getByTestId('view-save').click();
   await expect(page.getByTestId('view-editor')).toHaveCount(0);
   const presets = await (await request.get(`${API_BASE}/api/v1/display/presets?job_id=${job.id}`, { headers })).json();
-  expect(presets.find((p: { name: string }) => p.name === 'Songs now and next').grid.widgets[0].follow).toBe(false);
+  const saved = presets.find((p: { name: string }) => p.name === 'Songs now and next').grid.widgets[0];
+  expect(saved.follow).toBe(false);
+  expect(saved.max_songs).toBe(3);
 });

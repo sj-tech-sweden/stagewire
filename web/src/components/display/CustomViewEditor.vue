@@ -104,6 +104,22 @@
             >
               <q-tooltip>{{ t('display.editor.followHint') }}</q-tooltip>
             </q-toggle>
+            <!-- Only meaningful with Follow on (the bounded, scrolling card); empty = no limit. -->
+            <q-input
+              v-if="widget.type === 'mic_plan'"
+              v-model.number="widget.max_songs"
+              class="q-mt-xs"
+              dense
+              outlined
+              clearable
+              type="number"
+              min="1"
+              max="50"
+              :disable="!widget.follow"
+              :label="t('display.editor.maxSongs')"
+              :hint="t('display.editor.maxSongsHint')"
+              data-testid="view-widget-max-songs"
+            />
             <q-select
               v-if="widget.type === 'custom_fields' || widget.type === 'mic_plan'"
               v-model="widget.fields"
@@ -154,9 +170,9 @@
             class="view-preview"
             data-testid="view-preview"
           >
-            <!-- Follow is left off here on purpose: it scrolls the running song into view, which in
-                 the preview would move the admin's own dialog and page under them. It only acts on a
-                 real screen. -->
+            <!-- Follow is left off here on purpose: it bounds the card and scrolls the running song to
+                 its top, which would fight the preview's own layout. It only acts on a real screen.
+                 With follow off max_songs is ignored too, so the preview always shows the full list. -->
             <div class="view-preview-grid">
               <DisplayWidget
                 v-for="(widget, index) in widgets"
@@ -242,7 +258,7 @@ const scopeOptions = [
 ];
 
 function widgetOf(type) {
-  return { type, span: type === 'mic_board' || type === 'mic_plan' ? 2 : 1, fields: [], scope: 'all', follow: false };
+  return { type, span: type === 'mic_board' || type === 'mic_plan' ? 2 : 1, fields: [], scope: 'all', follow: false, max_songs: null };
 }
 
 watch(
@@ -256,6 +272,7 @@ watch(
       fields: [...(w.fields || [])],
       scope: w.scope || 'all',
       follow: w.follow === true,
+      max_songs: Number.isInteger(w.max_songs) ? w.max_songs : null,
     }));
     addType.value = null;
     await loadPreview();
@@ -297,6 +314,8 @@ function payloadGrid() {
         item.scope = w.scope;
         // Strict bool: the API rejects anything else (a cleared toggle can read null).
         item.follow = w.follow === true;
+        // A whole number or null (an emptied input reads '' or null); the API rejects anything else.
+        item.max_songs = Number.isInteger(w.max_songs) ? w.max_songs : null;
       }
       return item;
     }),

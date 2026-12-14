@@ -93,6 +93,7 @@
           :fields="widget.fields || []"
           :scope="widget.scope || 'all'"
           :follow="widget.follow === true"
+          :max-songs="Number.isInteger(widget.max_songs) ? widget.max_songs : null"
         />
       </div>
     </div>

@@ -3644,7 +3644,11 @@ export default {
     editor: {
       scope: "Låtar att visa",
       follow: "Följ pågående låt",
-      followHint: "Rullar den pågående låten i bild när showen går vidare.",
+      followHint:
+        "Kortet fyller skärmen men blir aldrig högre än den, och rullar inuti sig själv så att den pågående låten ligger överst när showen går vidare.",
+      maxSongs: "Max antal låtar",
+      maxSongsHint:
+        "Bara med Följ. Visar den pågående låten och de efter den, så här många totalt. Tomt = hela listan.",
       scopeAll: "Alla låtar",
       scopeCurrentNext: "Nuvarande och nästa",
       hint: "Använd pilarna för att ändra ordningen. Förhandsvisningen är vad skärmarna visar.",
