@@ -121,12 +121,22 @@
                 />
                 <q-toggle
                   v-model="settingsForm.sync_stereo"
+                  :disable="consoleCannotLink"
                   :label="t('syncUtilities.syncStereo')"
                   data-testid="sync-settings-stereo"
                 />
+                <!-- A GLD is ganged on the desk and Mixing Station has no switch for it, so Link
+                     cannot link or unlink pairs there: say so instead of a toggle that does nothing. -->
+                <div
+                  v-if="consoleCannotLink"
+                  class="text-caption text-grey-6 q-mb-xs"
+                  data-testid="sync-settings-stereo-unsupported"
+                >
+                  {{ t('syncUtilities.syncStereoUnsupported') }}
+                </div>
                 <q-toggle
                   v-model="settingsForm.sync_stereo_copy"
-                  :disable="!settingsForm.sync_stereo"
+                  :disable="!settingsForm.sync_stereo || consoleCannotLink"
                   :label="t('syncUtilities.syncStereoCopy')"
                   data-testid="sync-settings-stereo-copy"
                 />
@@ -343,6 +353,14 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'saved']);
 const { t } = useI18n();
 const $q = useQuasar();
+
+// True when the connected Link probed its console and found no stereo-link switch (an Allen &
+// Heath GLD, which only gangs on the desk). A Link older than protocol 8 reports no console info
+// and a console that was never probed is not judged, so both stay editable.
+const consoleCannotLink = computed(() => {
+  const info = props.utility?.capabilities?.console;
+  return !!info?.probed && info.stereo === false;
+});
 const store = useSyncUtilitiesStore();
 
 const settingsForm = ref({

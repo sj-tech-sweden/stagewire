@@ -316,6 +316,11 @@ async def apply(engine, console, errors) -> bool:
                     return True
             if skipped:
                 logger.warning("%s bus strips have no free console slot: %s", len(skipped), ", ".join(skipped[:10]))
+                # Also surface it in the error line (sync.status.last_error, shown on the Link
+                # utilities page): a bus the console has no strip for is otherwise silently
+                # unnamed on the desk, and only someone reading Link's log would ever know.
+                more = f" (+{len(skipped) - 5} more)" if len(skipped) > 5 else ""
+                errors.append(f"{len(skipped)} bus(es) have no free strip on this console: {', '.join(skipped[:5])}{more}")
             dca = alloc.single("dca")
             if dca is not None:
                 for strip_cfg in engine.dcas:

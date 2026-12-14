@@ -163,6 +163,30 @@ def test_manual_profile_is_strict_but_presets_load():
     assert console.preset_profile("nope") is None
 
 
+def test_pairing_term_is_gang_on_a_gld_and_link_elsewhere():
+    # presets: an Allen & Heath GLD gangs strips, every other desk links them
+    assert console.preset_profile("gld-80").pairing_term == "gang"
+    assert console.preset_profile("gld-112").pairing_term == "gang"
+    assert console.preset_profile("cq-18t").pairing_term == "link"
+    assert console.preset_profile("sq-5").pairing_term == "link"
+    # a Stockwire product: an explicit specs value wins, else the product name decides
+    mixer = {"dsp_inputs": {"mono": 44}, "bus_pool": {"total_slots": 30}}
+    assert (
+        console.parse_mixer_specs(
+            {"name": "Allen & Heath GLD-80", "specs": {"mixer": mixer}}
+        ).pairing_term
+        == "gang"
+    )
+    assert (
+        console.parse_mixer_specs({"name": "Yamaha CL5", "specs": {"mixer": mixer}}).pairing_term
+        == "link"
+    )
+    explicit = {"name": "GLD-80", "specs": {"mixer": {**mixer, "pairing_term": "link"}}}
+    assert console.parse_mixer_specs(explicit).pairing_term == "link"
+    # a stored profile from before the field existed still loads and links
+    assert console.MixerProfile.model_validate({"dsp_inputs": {"mono": 8}}).pairing_term == "link"
+
+
 # --- bus budget -------------------------------------------------------------------------------
 
 
@@ -1334,7 +1358,13 @@ def test_fit_mixer_judges_digital_desks_by_their_own_pool_and_simple_desks_by_fl
     buses = [{"id": str(i), "name": f"IEM {i}", "mode": "stereo", "role": "aux"} for i in range(8)]
     need, _ = _need_for(24, buses)  # 24 strips, 8 stereo mixes = 16 slots
     gld = console.fit_mixer(need, buses, GLD_PRODUCT)
-    assert gld["fits"] and not gld["simple"] and gld["headroom"] == {"strips": 20, "bus_slots": 14}
+    # 44 mono + the 2 native stereo inputs (ST 1 / ST 2) = 46 strips, so 22 are left
+    assert gld["fits"] and not gld["simple"] and gld["headroom"] == {"strips": 22, "bus_slots": 14}
+    # a list filled all the way up to ST 2 (channel 46) still fits; one more strip does not
+    full, _ = _need_for(46, [])
+    assert console.fit_mixer(full, [], GLD_PRODUCT)["fits"]
+    over, _ = _need_for(47, [])
+    assert not console.fit_mixer(over, [], GLD_PRODUCT)["fits"]
     small = {"specs": {"mixer": {"bus_pool": {"total_slots": 12}, "dsp_inputs": {"mono": 32}}}}
     assert console.fit_mixer(need, buses, small)["reasons"] == [
         "Bus pool exceeded: 16 slots needed, 12 available"

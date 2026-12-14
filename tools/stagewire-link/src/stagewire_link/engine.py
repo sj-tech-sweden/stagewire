@@ -120,7 +120,10 @@ HEARTBEAT_SECONDS = 30
 # are listed by Mixing Station as the type "Aux", so older Links wrote stereo aux names onto them
 # (strips 45-48) and never named the stereo matrixes; a fixed Link is needed for correct names. A
 # console with no stereo-link switch (a GLD, which only gangs) also gets a pair's name on both legs.
-LINK_PROTOCOL = 20
+# 21: buses that find no strip on the console (more stereo auxes than a GLD has stereo mixes, a
+# mono matrix on a console with none) are reported in the error line Link sends as
+# sync.status.last_error; before they were only written to Link's own log.
+LINK_PROTOCOL = 21
 
 # How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
 FREESHOW_LIVE_SECONDS = 2

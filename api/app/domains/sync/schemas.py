@@ -78,7 +78,9 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     aux names onto the stereo inputs (the type Mixing Station calls "Aux") and skipped the
 #     stereo matrixes. A console with no stereo-link switch (a GLD, which only gangs) also gets a
 #     stereo pair's name on both legs.
-LATEST_LINK_PROTOCOL = 20
+# 21: a bus the console has no strip for is reported in the Link utilities page's error line
+#     (sync.status.last_error) instead of only in Link's own log.
+LATEST_LINK_PROTOCOL = 21
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7

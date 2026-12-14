@@ -202,3 +202,22 @@ def test_a_name_given_to_the_second_leg_wins_and_a_linking_console_borrows_nothi
     assert _strip_name(own, 2, own.desired[2]) == "Keys R"
     linking = _pair_engine(stereo_link=True)  # the console shares the name itself
     assert _strip_name(linking, 2, linking.desired[2]) == ""
+
+
+async def test_buses_with_no_strip_are_reported_in_the_error_line(config, monkeypatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)
+    console = _GldConsole()
+    monkeypatch.setattr("stagewire_link.engine.MixingStationClient", lambda *_a, **_k: console)
+    engine = SyncEngine(config)
+    # the GLD has two stereo mixes and no mono matrixes, so the third stereo aux and the mono
+    # matrix have nowhere to go
+    engine.buses = [
+        {"position": 0, "name": "Wedge 1", "role": "aux", "mode": "stereo", "color": ""},
+        {"position": 1, "name": "Wedge 2", "role": "aux", "mode": "stereo", "color": ""},
+        {"position": 2, "name": "Wedge 3", "role": "aux", "mode": "stereo", "color": ""},
+        {"position": 3, "name": "Sub", "role": "matrix", "mode": "mono", "color": ""},
+    ]
+    error = await engine.apply()
+    assert "2 bus(es) have no free strip" in error
+    assert "Wedge 3" in error and "Sub" in error
+    assert "Wedge 1" not in error

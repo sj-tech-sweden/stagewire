@@ -2616,7 +2616,25 @@ export function mixerImportPlan(channels, outputs, want, summary) {
   }
   const mono = profile.dsp_inputs?.mono || 0;
   const add = mixerSlotsToAdd(channels, outputs, mono || want.inputs, 0);
-  return { channels: add.channels, outputs: [], busPool: true, slots: profile.bus_pool.total_slots };
+  // A bus-pool desk (GLD) also has native stereo inputs (ST 1 / ST 2), numbered after the mono
+  // strips. On the console they are the strips after the mono ones, which is where Link writes
+  // `channel_number - 1`, so they are named like any other input.
+  const stereo = nativeStereoToAdd(channels, mono, Number(profile.dsp_inputs?.stereo) || 0);
+  return { channels: [...add.channels, ...stereo], outputs: [], busPool: true, slots: profile.bus_pool.total_slots };
+}
+
+// The native stereo input strips a list still lacks. They sit after the mono strips (or after the
+// highest channel the engineer already has, so nothing collides), are created `stereo: true` with
+// no partner and are counted by shape, so a renamed "ST 1" is not made twice.
+function nativeStereoToAdd(channels, mono, stereo) {
+  const top = channels.reduce((m, c) => Math.max(m, Number(c.attributes?.channel_number) || 0), 0);
+  const stereoStart = Math.max(mono, top);
+  const native = channels.filter((c) => c.attributes?.stereo && !c.attributes?.stereo_channel).length;
+  const add = [];
+  for (let k = native + 1; k <= stereo; k += 1) {
+    add.push({ channel_number: stereoStart + k - native, source_label: `ST ${k}`, stereo: true });
+  }
+  return add;
 }
 
 // Inputs and buses for a fixed-routing console, from its profile.
@@ -2637,17 +2655,9 @@ export function fixedConsolePlan(channels, outputs, want, profile) {
   const mono = Number(profile.dsp_inputs?.mono) || Number(want.inputs) || 0;
   const stereo = Number(profile.dsp_inputs?.stereo) || 0;
   const have = new Set(channels.map((c) => Number(c.attributes?.channel_number)).filter(Boolean));
-  const top = channels.reduce((m, c) => Math.max(m, Number(c.attributes?.channel_number) || 0), 0);
   const add = [];
   for (let n = 1; n <= mono; n += 1) if (!have.has(n)) add.push({ channel_number: n });
-  // Mono strips an engineer added beyond the desk's count would collide with the stereo numbers;
-  // stereo strips start after the highest of (mono, anything already there).
-  const stereoStart = Math.max(mono, top);
-  // Counted by shape (stereo, no partner), not by name, so a renamed "ST 1" is not made twice.
-  const native = channels.filter((c) => c.attributes?.stereo && !c.attributes?.stereo_channel).length;
-  for (let k = native + 1; k <= stereo; k += 1) {
-    add.push({ channel_number: stereoStart + k - native, source_label: `ST ${k}`, stereo: true });
-  }
+  add.push(...nativeStereoToAdd(channels, mono, stereo));
 
   const fb = profile.fixed_buses;
   if (!fb) {

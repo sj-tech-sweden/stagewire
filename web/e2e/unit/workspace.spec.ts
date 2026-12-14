@@ -1401,6 +1401,18 @@ test('importing a bus-pool mixer adds inputs but no pre-made buses; other mixers
   expect(plan.outputs).toEqual([]);
   expect(plan.channels).toHaveLength(43); // up to 44 DSP mono strips, not the flat 48
   expect(plan.channels[0]).toEqual({ channel_number: 2 });
+  // a GLD also has two native stereo inputs, added after the 44 mono strips as ST 1 / ST 2
+  const gld = { profile: { dsp_inputs: { mono: 44, stereo: 2 }, bus_pool: { total_slots: 30 } } };
+  const withStereo = mixerImportPlan([], [], { inputs: 48, buses: 20 }, gld);
+  expect(withStereo.channels).toHaveLength(46);
+  expect(withStereo.channels.slice(44)).toEqual([
+    { channel_number: 45, source_label: 'ST 1', stereo: true },
+    { channel_number: 46, source_label: 'ST 2', stereo: true },
+  ]);
+  // an existing native stereo strip (even renamed) is not made twice
+  const renamed = [{ attributes: { channel_number: 45, stereo: true, source_label: 'Playback' } }];
+  const again = mixerImportPlan(renamed, [], { inputs: 48, buses: 20 }, gld);
+  expect(again.channels.filter((c) => c.stereo)).toEqual([{ channel_number: 46, source_label: 'ST 2', stereo: true }]);
   // no mono count stated: fall back to the typed/flat input count
   expect(mixerImportPlan([], [], { inputs: 16, buses: 4 }, { profile: { bus_pool: { total_slots: 8 } } }).channels).toHaveLength(16);
   // no specs.mixer (422) or a simple profile: the old flat padding, buses included
