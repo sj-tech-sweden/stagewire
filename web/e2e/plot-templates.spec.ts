@@ -36,7 +36,9 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   // Cancel on a phone adding nothing, and the "Patch this channel…" offer after an add (#333).
   // Also the selection shared by the plot and the list (issue #324): the kit selected on the plot
   // lights its rows, a row picks its item back on the plot (inspector on a desktop, outline only on
-  // a phone), and stereo partners light together.
+  // a phone), and stereo partners light together. And "Follow console" (issue #339): the channel
+  // in PAFL, sent by Link as `mixer.selection` on the job socket (injected here; Link and the API
+  // side are pinned by pytest), moves the selection.
   await page.setViewportSize({ width: 1400, height: 900 });
   await login(page);
   const headers = await authedHeaders(page);
@@ -68,6 +70,14 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
       await request.get(`${API_BASE}/api/v1/jobs/${job.id}/plot-elements`, { headers })
     ).json()) as Element[];
 
+  // the job socket stays connected to the server; the test only adds what Link would cause
+  let jobSocket: { send: (message: string) => void } | null = null;
+  await page.routeWebSocket(/\/ws\/jobs\//, (ws) => {
+    jobSocket = ws;
+    ws.connectToServer();
+  });
+  const pafl = (numbers: number[]) =>
+    jobSocket!.send(JSON.stringify({ type: 'mixer.selection', payload: { list_id: list.id, numbers } }));
   await page.goto(`/jobs/${job.id}/workspace`);
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-preset-drum_kit').click();
@@ -118,6 +128,31 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   // a row's own controls are not a pick: ticking 48V on Lead Vox keeps the kit lit
   await rows.nth(1).locator('.q-checkbox').first().click();
   await expect(lit).toHaveCount(4);
+  // following the console is off by default: a PAFL changes nothing
+  const follow = page.getByTestId('follow-console');
+  await expect(follow).toHaveAttribute('aria-checked', 'false');
+  pafl([2]);
+  await expect(rows.nth(1)).not.toHaveClass(/channel-row--lit/);
+  await expect(lit).toHaveCount(4);
+  // on: Lead Vox in PAFL lights only its row; OH L lights the kit (and picks it for the plot)
+  await follow.click();
+  await expect(follow).toHaveAttribute('aria-checked', 'true');
+  pafl([2]);
+  await expect(lit).toHaveCount(1);
+  await expect(rows.nth(1)).toHaveClass(/channel-row--lit/);
+  pafl([5]);
+  await expect(lit).toHaveCount(4);
+  // nothing (or several inputs) in PAFL clears it
+  pafl([]);
+  await expect(lit).toHaveCount(0);
+  pafl([5]);
+  await expect(lit).toHaveCount(4);
+  // a pick by hand turns following off, so the console no longer moves it
+  await page.getByTestId('channel-label').nth(5).click();
+  await expect(follow).toHaveAttribute('aria-checked', 'false');
+  pafl([2]);
+  await expect(lit).toHaveCount(4);
+  await expect(rows.nth(1)).not.toHaveClass(/channel-row--lit/);
   await tabs.filter({ hasText: 'Stage plot' }).click();
   await expect(canvas).toHaveAttribute('data-selected', kitId);
   await expect(page.getByTestId('element-inspector')).toBeVisible();

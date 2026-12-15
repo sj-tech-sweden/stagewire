@@ -85,7 +85,9 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # 22: `mixer.levels` (issue #341): live meter levels for the screens' meter widgets. Stagewire
 #     grants a `mixer.meters` lease while a screen with such a widget is online, and Link sends
 #     levels only while it holds one. An older Link never sends levels, so the meters stay empty.
-LATEST_LINK_PROTOCOL = 22
+# 23: `mixer.selection` (issue #339): the input channel in PAFL on the console, so a channel list
+#     can follow it ("Follow console"). An older Link never sends it, so following does nothing.
+LATEST_LINK_PROTOCOL = 23
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7

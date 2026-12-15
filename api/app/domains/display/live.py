@@ -191,6 +191,40 @@ async def ingest_mixer(
     return await meter_lease(db, utility_id, job_id, list_id)
 
 
+async def ingest_selection(
+    db: AsyncSession, utility_id: uuid.UUID, payload: dict[str, Any]
+) -> bool:
+    """Pass on which input channel is in PAFL on the console, for a list the utility serves.
+
+    Issue #339: the channel list can follow the console's PAFL ("Follow console", off by default
+    and per tab). It goes to the job room as ``mixer.selection`` and is never stored: it is not
+    shared data, only a hint each tab may follow. Link sends it only when PAFL changes, so the
+    ownership check (one row read) costs nothing worth caching. Returns whether it was passed on.
+    """
+    from app.domains.audio.ws import publish_job_event
+
+    try:
+        job_id = uuid.UUID(str(payload.get("job_id")))
+        list_id = uuid.UUID(str(payload.get("list_id")))
+    except ValueError:
+        return False
+    numbers = payload.get("numbers")
+    if not isinstance(numbers, list):
+        return False
+    row = await micplan_service.find_row(db, job_id, list_id)
+    if row is None or row.utility_id != utility_id:
+        return False
+    # One input in PAFL is one channel, or two for the legs of a native stereo input. More than
+    # that is not one input: passed on as none, never as a pick among them.
+    clean = sorted(
+        {n for n in (_ms(item) for item in numbers[:8]) if n is not None and 1 <= n <= 512}
+    )
+    if len(clean) > 2:
+        clean = []
+    await publish_job_event(job_id, "mixer.selection", {"list_id": str(list_id), "numbers": clean})
+    return True
+
+
 # Meter levels (issue #341, #342). Link reports ``mixer.status`` at least every few seconds; each
 # accepted report renews a lease that tells Link whether any online screen shows a meter or any mic
 # plan view is watching (``mixer.watch`` on the job socket), and remembers here where they go.

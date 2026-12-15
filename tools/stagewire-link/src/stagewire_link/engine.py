@@ -25,6 +25,7 @@ from .freeshow_client import FreeShowClient
 from .live_names import effective_names, managed_channels
 from .ms_client import MixingStationClient
 from .mixer_meters import MixerMeters
+from .mixer_pafl import MixerPafl
 from .mixer_status import read_mutes
 from .ontime_client import OntimeClient, OntimeClientError
 from .presets import (
@@ -128,7 +129,10 @@ HEARTBEAT_SECONDS = 30
 # 22: `mixer.levels` (issue #341): live meter levels for the screens, sent only while Stagewire holds
 # a `mixer.meters` lease for the list (a screen with a meter widget is online). A stereo strip's
 # two legs each get their own side.
-LINK_PROTOCOL = 22
+# 23: `mixer.selection` (issue #339): the input channel in PAFL on the console, read from Mixing
+# Station's `ch.N.solo`, so the channel list can follow it. Sent when it changes; empty when no
+# input or several are in PAFL.
+LINK_PROTOCOL = 23
 
 # How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
 FREESHOW_LIVE_SECONDS = 2
@@ -246,6 +250,9 @@ class SyncEngine:
         self._schedule_event: str | None = None
         self._meters: MixerMeters | None = None
         self._meters_url = ""
+        self._pafl: MixerPafl | None = None
+        self._pafl_url = ""
+        self._selection_sent: dict[str, tuple[int, ...]] = {}  # list id -> PAFL numbers last sent
         self._mixer_sent: dict[str, tuple] = {}  # list id -> the mutes last sent
         self._mixer_sent_at: dict[str, float] = {}
         self._meter_leases: dict[str, float] = {}  # list id -> monotonic time the lease ends
@@ -318,6 +325,8 @@ class SyncEngine:
                 ) as websocket:
                     delay = 1
                     self._ws = websocket
+                    # PAFL is only sent on change: a new socket starts with nothing sent.
+                    self._selection_sent.clear()
                     status.update(stagewire="connected")
                     # Ask Mixing Station which console is connected instead of
                     # hardcoding or asking the user to configure a model.
@@ -923,6 +932,13 @@ class SyncEngine:
             self._meters_url = self.config.ms_base_url
             self._meters.start()
         self._meters.watch(numbers, self.caps.input_strip)
+        if self._pafl is None or self._pafl_url != self.config.ms_base_url:
+            if self._pafl is not None:
+                await self._pafl.stop()
+            self._pafl = MixerPafl(self.config.ms_base_url)
+            self._pafl_url = self.config.ms_base_url
+            self._pafl.start()
+        self._pafl.watch(numbers, self.caps.input_strip)
         if now - self._mixer_polled_at >= MIXER_POLL_SECONDS:
             self._mixer_polled_at = now
             try:
@@ -988,6 +1004,10 @@ class SyncEngine:
                 await self._report_levels()
             except Exception:
                 logger.exception("mixer levels: iteration failed; continuing")
+            try:
+                await self._report_selection()
+            except Exception:
+                logger.exception("mixer selection: iteration failed; continuing")
             await asyncio.sleep(LEVELS_INTERVAL_SECONDS)
 
     async def _report_levels(self, now: float | None = None) -> None:
@@ -1036,6 +1056,40 @@ class SyncEngine:
                     },
                 )
             except Exception:  # noqa: BLE001 - the next frame sends it again
+                return
+
+    async def _report_selection(self) -> None:
+        """Tell Stagewire which input channel is in PAFL, per list, when it changes (issue #339).
+
+        Runs in the fast levels loop so a PAFL press shows within a fraction of a second. Nothing is
+        sent while the state is unknown (Mixing Station not reached, or not every watched strip has
+        answered yet): an unknown state must not clear or move anyone's selection. The numbers are
+        only those of the list itself, so a PAFL on a channel another list owns reads as none here.
+        """
+        websocket = self._ws
+        if websocket is None or self._pafl is None:
+            return
+        selected = self._pafl.selection()
+        if selected is None:
+            return
+        for list_id, plan in list(self.live_plans.items()):
+            own = managed_channels(plan, any_names=True)
+            numbers = tuple(n for n in selected if n in own)
+            if self._selection_sent.get(list_id) == numbers:
+                continue
+            self._selection_sent[list_id] = numbers
+            try:
+                await self._send(
+                    websocket,
+                    "mixer.selection",
+                    {
+                        "job_id": str(plan.get("job_id") or ""),
+                        "list_id": str(plan.get("list_id") or list_id),
+                        "numbers": list(numbers),
+                    },
+                )
+            except Exception:  # noqa: BLE001 - sent again after the socket reconnects
+                self._selection_sent.pop(list_id, None)
                 return
 
     async def _report_now(self) -> None:

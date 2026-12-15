@@ -274,6 +274,8 @@ export default {
     stockwireSynced:
       "Stockwire-jobbet uppdaterat: {added} tillagda, {updated} ändrade, {removed} borttagna",
     moveChannels: "Flytta kanaler",
+    followConsole: "Följ konsolen",
+    followConsoleHint: "Markera kanalen som är i PAFL på konsolen (läses från Mixing Station via Stagewire Link). Bara den här fliken följer; väljer du en rad eller ett objekt på scenskissen slutar den.",
     moveChannelsTitle: "Flytta kanaler",
     moveWhich: "Kanaler att flytta",
     moveTo: "Flytta till kanal nr",

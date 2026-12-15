@@ -1468,6 +1468,7 @@ import { notifySpecsFill } from '@/utils/stockwireSpecs';
 import { api } from '@/boot/api';
 import { useGraphStore } from '@/stores/graph';
 import { useSelectionStore } from '@/stores/selection';
+import { useConsoleFollowStore } from '@/stores/consoleFollow';
 import { elementChannelInfo } from '@/utils/channelBadge';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useMicPlanStore } from '@/stores/micplan';
@@ -1531,6 +1532,7 @@ const { t } = useI18n();
 const $q = useQuasar();
 const graph = useGraphStore();
 const selection = useSelectionStore();
+const consoleFollow = useConsoleFollowStore();
 const history = useHistoryStore();
 const jobId = String(route.params.jobId);
 // Own the store scope now (in setup, before child components mount) so mount-time venue/job-scoped
@@ -1887,6 +1889,11 @@ const DATA_EVENTS = /^(graph\.|job\.|list\.|channel\.|device\.)/;
 const live = useLiveStatus(onHistoryRestore);
 const notifyGone = useGoneNotice();
 const socket = useJobSocket(jobId, (event) => {
+  if (event.type === 'mixer.selection') {
+    // the input in PAFL on the console (issue #339); only followed when this tab asked for it
+    consoleFollow.apply(event.payload);
+    return;
+  }
   if (event.type === 'mixer.levels') {
     // live meters for the mic plan views (issue #342); only sent to tabs that asked for them
     mixerLevels.apply(event.payload);
@@ -1983,6 +1990,8 @@ async function resolveConflict(resolution) {
 
 function select(id) {
   selectedOutletId.value = null;
+  // a pick by hand on the plot ends following the console's PAFL (issue #339)
+  consoleFollow.stop();
   graph.selectedDeviceId = id;
   // also when the id is unchanged (a tap on empty plot clears a selection carried over from the
   // list, which never set selectedDeviceId; see the watchers below)
@@ -2010,7 +2019,11 @@ const channelInfo = computed(() => elementChannelInfo(graph.devices, graph.edges
 // The selection belongs to one job: cleared now, in setup, so nothing mounted while the job loads
 // (the list, when Sound is the saved mode) sees the previous job's pick, and again on leaving.
 selection.clear();
-onBeforeUnmount(() => selection.clear());
+consoleFollow.stop();
+onBeforeUnmount(() => {
+  selection.clear();
+  consoleFollow.stop();
+});
 // Off the plot (the list with the inspector beside it), following one of the inspector's links to
 // another item moves the shared selection too, so the lit rows always match the inspector's item.
 watch(
@@ -2023,14 +2036,15 @@ watch(
 watch(
   () => selection.seq,
   () => {
-    if (selection.origin !== 'list' || graph.selectedDevice?.kind !== 'plot_element') return;
+    // a channel in PAFL on the console (issue #339) acts like a row picked in the list
+    if (!['list', 'console'].includes(selection.origin) || graph.selectedDevice?.kind !== 'plot_element') return;
     graph.selectedDeviceId = $q.screen.gt.sm ? selection.elementId : null;
   },
 );
 watch(
   () => graph.mode,
   async (mode) => {
-    if (mode !== 'canvas' || selection.origin !== 'list') return;
+    if (mode !== 'canvas' || !['list', 'console'].includes(selection.origin)) return;
     const id = selection.elementId;
     // gear opened from a chain in the list (not a plot item) keeps its inspector when the row picked
     // has no item

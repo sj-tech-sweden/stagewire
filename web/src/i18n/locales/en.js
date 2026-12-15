@@ -274,6 +274,8 @@ export default {
     stockwireSynced:
       "Stockwire job updated: {added} added, {updated} changed, {removed} removed",
     moveChannels: "Move channels",
+    followConsole: "Follow console",
+    followConsoleHint: "Light the channel that is in PAFL on the console (read from Mixing Station through Stagewire Link). Only this tab follows; picking a row or a plot item stops it.",
     moveChannelsTitle: "Move channels",
     moveWhich: "Channels to move",
     moveTo: "Move to channel #",

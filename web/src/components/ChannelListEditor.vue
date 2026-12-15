@@ -172,6 +172,20 @@
                 data-testid="move-channels"
                 @click="moveOpen = true"
               />
+              <!-- Follow the console's PAFL (issue #339): this tab only, off by default -->
+              <q-toggle
+                v-if="contextKind === 'job'"
+                :model-value="consoleFollow.listId === list.id"
+                dense
+                icon="headphones"
+                :label="t('workspace.followConsole')"
+                data-testid="follow-console"
+                @update:model-value="(on) => (on ? consoleFollow.start(list.id) : consoleFollow.stop())"
+              >
+                <q-tooltip max-width="320px">
+                  {{ t("workspace.followConsoleHint") }}
+                </q-tooltip>
+              </q-toggle>
               <q-btn
                 v-if="contextKind === 'job' && stockwire.isEnabled"
                 flat
@@ -1066,6 +1080,7 @@ import { useQuasar } from "quasar";
 import { legacyId } from '@/utils/graphLegacy';
 import { useGraphStore } from "@/stores/graph";
 import { useSelectionStore } from "@/stores/selection";
+import { useConsoleFollowStore } from "@/stores/consoleFollow";
 import { useStockwireStore } from "@/stores/stockwire";
 import ChainDialog from "@/components/ChainDialog.vue";
 import { usePatch } from "@/composables/usePatch";
@@ -1121,6 +1136,7 @@ const { t } = useI18n();
 const $q = useQuasar();
 const graph = useGraphStore();
 const selection = useSelectionStore();
+const consoleFollow = useConsoleFollowStore();
 const patcher = usePatch();
 const stockwire = useStockwireStore();
 const listId = ref(null);
@@ -1205,6 +1221,8 @@ watch(
 const NOT_A_PICK = "button, .q-btn, .q-checkbox, .q-toggle, .q-radio, [data-drag-handle], .q-menu";
 function pickRow(event, channelId) {
   if (event?.target?.closest?.(NOT_A_PICK)) return;
+  // a pick by hand ends following the console's PAFL, so the two never fight (issue #339)
+  consoleFollow.stop();
   selection.selectChannel(channelId);
 }
 async function revealLit() {
@@ -1219,13 +1237,22 @@ async function revealLit() {
     ?.closest("tr, [data-drag-row]")
     ?.scrollIntoView({ block: "center", behavior: "smooth" });
 }
+// Opening another list's tab by hand ends following the console's PAFL (issue #339): otherwise the
+// next PAFL would pull the view back to the followed list. revealLit only ever opens the followed
+// list for a console pick, so this never stops following by itself.
+watch(listId, (id) => {
+  if (consoleFollow.listId && id !== consoleFollow.listId) consoleFollow.stop();
+});
+// A channel in PAFL on the console (origin 'console', issue #339) is scrolled into view too: the
+// person is at the desk, not at the row.
+const REVEALED = new Set(["plot", "console"]);
 onMounted(() => {
-  if (selection.origin === "plot") revealLit();
+  if (REVEALED.has(selection.origin)) revealLit();
 });
 watch(
   () => selection.seq,
   () => {
-    if (selection.origin === "plot") revealLit();
+    if (REVEALED.has(selection.origin)) revealLit();
   },
 );
 
