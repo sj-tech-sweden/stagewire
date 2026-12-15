@@ -186,6 +186,51 @@
                   {{ t("workspace.followConsoleHint") }}
                 </q-tooltip>
               </q-toggle>
+              <!-- Line-check checklist (issue #344): shared by everyone on the job, live -->
+              <template v-if="contextKind === 'job'">
+                <q-btn
+                  v-if="!checkRunning"
+                  flat
+                  no-caps
+                  icon="checklist"
+                  :label="t('workspace.lineCheckStart')"
+                  data-testid="line-check-start"
+                  @click="runLineCheck('start')"
+                >
+                  <q-tooltip max-width="320px">
+                    {{ t("workspace.lineCheckHint") }}
+                  </q-tooltip>
+                </q-btn>
+                <template v-else>
+                  <q-chip
+                    dense
+                    icon="checklist"
+                    color="positive"
+                    text-color="white"
+                    data-testid="line-check-progress"
+                  >
+                    {{ t("workspace.lineCheckProgress", { heard: heardCount, total: channels.length }) }}
+                  </q-chip>
+                  <q-btn
+                    flat
+                    dense
+                    no-caps
+                    icon="restart_alt"
+                    :label="t('workspace.lineCheckRestart')"
+                    data-testid="line-check-restart"
+                    @click="runLineCheck('start')"
+                  />
+                  <q-btn
+                    flat
+                    dense
+                    no-caps
+                    icon="stop"
+                    :label="t('workspace.lineCheckEnd')"
+                    data-testid="line-check-end"
+                    @click="runLineCheck('end')"
+                  />
+                </template>
+              </template>
               <q-btn
                 v-if="contextKind === 'job'"
                 flat
@@ -285,6 +330,17 @@
                       <div class="text-subtitle2 q-pr-sm">
                         {{ ch.attributes.channel_number }}
                       </div>
+                      <q-icon
+                        v-if="checkRunning"
+                        :name="heardSet.has(String(ch.attributes.channel_number)) ? 'check_circle' : 'radio_button_unchecked'"
+                        :color="heardSet.has(String(ch.attributes.channel_number)) ? 'positive' : 'grey-6'"
+                        size="18px"
+                        data-testid="line-check-mark"
+                        :data-heard="String(heardSet.has(String(ch.attributes.channel_number)))"
+                      >
+                        <q-tooltip>{{ t("workspace.lineCheckHeard") }}</q-tooltip>
+                      </q-icon>
+
                       <q-input
                         :model-value="ch.name"
                         dense
@@ -552,6 +608,17 @@
                       size="18px"
                     />
                   </div>
+                  <!-- line check (issue #344): heard yet? only while a check runs -->
+                  <q-icon
+                    v-if="checkRunning"
+                    :name="heardSet.has(String(slot.row.attributes.channel_number)) ? 'check_circle' : 'radio_button_unchecked'"
+                    :color="heardSet.has(String(slot.row.attributes.channel_number)) ? 'positive' : 'grey-6'"
+                    size="18px"
+                    data-testid="line-check-mark"
+                    :data-heard="String(heardSet.has(String(slot.row.attributes.channel_number)))"
+                  >
+                    <q-tooltip>{{ t("workspace.lineCheckHeard") }}</q-tooltip>
+                  </q-icon>
                   <q-input
                     :model-value="slot.row.attributes.channel_number"
                     dense
@@ -1126,6 +1193,7 @@ import { legacyId } from '@/utils/graphLegacy';
 import { useGraphStore } from "@/stores/graph";
 import { useSelectionStore } from "@/stores/selection";
 import { useConsoleFollowStore } from "@/stores/consoleFollow";
+import { useLineCheckStore } from "@/stores/lineCheck";
 import { useStockwireStore } from "@/stores/stockwire";
 import ChainDialog from "@/components/ChainDialog.vue";
 import { usePatch } from "@/composables/usePatch";
@@ -1184,6 +1252,7 @@ const $q = useQuasar();
 const graph = useGraphStore();
 const selection = useSelectionStore();
 const consoleFollow = useConsoleFollowStore();
+const lineCheck = useLineCheckStore();
 const patcher = usePatch();
 const stockwire = useStockwireStore();
 const listId = ref(null);
@@ -1284,6 +1353,31 @@ async function revealLit() {
     ?.closest("tr, [data-drag-row]")
     ?.scrollIntoView({ block: "center", behavior: "smooth" });
 }
+// --- Line-check checklist (issue #344) ------------------------------------------------------------
+// The server keeps the check (and ends it after 2 hours); the store mirrors it, live over the job
+// socket. A channel is "heard" once Link has reported signal on it since the check started.
+const check = computed(() => lineCheck.byList[listId.value] || null);
+const checkRunning = computed(() => !!check.value?.running);
+const heardSet = computed(() => new Set(Object.keys(check.value?.seen || {})));
+const heardCount = computed(
+  () => channels.value.filter((c) => heardSet.value.has(String(c.attributes.channel_number))).length,
+);
+watch(
+  listId,
+  (id) => {
+    if (props.jobId && !props.venueId && id) lineCheck.load(props.jobId, id).catch(() => {});
+  },
+  { immediate: true },
+);
+async function runLineCheck(action) {
+  try {
+    if (action === "end") await lineCheck.end(props.jobId, listId.value);
+    else await lineCheck.start(props.jobId, listId.value);
+  } catch (err) {
+    $q.notify({ type: "negative", message: err?.response?.data?.detail || err.message });
+  }
+}
+
 // Opening another list's tab by hand ends following the console's PAFL (issue #339): otherwise the
 // next PAFL would pull the view back to the followed list. revealLit only ever opens the followed
 // list for a console pick, so this never stops following by itself.

@@ -94,6 +94,29 @@ test('an unpaired screen shows a code and QR, is claimed by an operator, and the
   await expect(meter.locator('.display-meter-seg.is-lit')).toHaveCount(8);
   await expect(meter.locator('.display-meter-seg.is-peak')).toHaveCount(1);
 
+  // line-check checklist (issue #344): nothing shown until a check runs; started (here over the API,
+  // as the channel list does) the screen counts heard channels, and a tick shows live
+  const heard = screen.getByTestId('display-lc-heard').first();
+  await expect(heard).toHaveAttribute('data-heard', '');
+  await expect(screen.getByTestId('display-lc-summary')).toHaveCount(0);
+  const checkParams = `job_id=${job.id}&list_id=${list.id}`;
+  const started = await request.post(`${API_BASE}/api/v1/display/line-check?${checkParams}`, { headers });
+  expect(started.status()).toBe(200);
+  await expect(screen.getByTestId('display-lc-summary')).toContainText('0 of 1');
+  await expect(heard).toHaveAttribute('data-heard', 'false');
+  // a tick is what the server pushes after Link reports signal (pinned by pytest); injected here
+  screenSocket!.send(
+    JSON.stringify({
+      type: 'display.live',
+      payload: {
+        section: 'line_check',
+        data: { ...(await started.json()), seen: { '1': Date.now() }, received_at: Date.now() },
+      },
+    }),
+  );
+  await expect(heard).toHaveAttribute('data-heard', 'true');
+  await expect(screen.getByTestId('display-lc-summary')).toContainText('1 of 1');
+
   // the per-screen language: set from the Displays page, it re-translates the screen live
   await expect(screen.getByTestId('display-grid')).toBeVisible();
   await expect(screen.locator('html')).not.toHaveAttribute('lang', 'sv');
@@ -110,6 +133,32 @@ test('an unpaired screen shows a code and QR, is claimed by an operator, and the
     tone: 'warn',
   });
   await expect(screen.getByTestId('display-banner')).toContainText('10 min hold');
+
+  // the same running check in the channel list: progress and a mark per row, ticked live over the
+  // job socket, and ended from there (which also clears it on the screen)
+  let jobSocket: { send: (message: string) => void } | null = null;
+  await page.routeWebSocket(/\/ws\/jobs\//, (ws) => {
+    jobSocket = ws;
+    ws.connectToServer();
+  });
+  await page.goto(`/jobs/${job.id}/workspace?view=lists`);
+  const progress = page.getByTestId('line-check-progress');
+  await expect(progress).toContainText('0 of 1');
+  const mark = page.getByTestId('line-check-mark').first();
+  await expect(mark).toHaveAttribute('data-heard', 'false');
+  await expect.poll(() => Boolean(jobSocket)).toBe(true);
+  jobSocket!.send(
+    JSON.stringify({
+      type: 'line_check.update',
+      payload: { ...(await started.json()), seen: { '1': Date.now() } },
+    }),
+  );
+  await expect(mark).toHaveAttribute('data-heard', 'true');
+  await expect(progress).toContainText('1 of 1');
+  await page.getByTestId('line-check-end').click();
+  await expect(page.getByTestId('line-check-start')).toBeVisible();
+  await expect(page.getByTestId('line-check-mark')).toHaveCount(0);
+  await expect(screen.getByTestId('display-lc-summary')).toHaveCount(0);
 
   await screenContext.close();
 });

@@ -189,10 +189,26 @@ async def test_a_list_without_a_plan_is_served_only_while_stagewire_demands_it()
     assert engine._mixer_lists(now=61.0) == {}
 
 
-def test_a_demand_never_serves_a_list_other_than_the_assigned_one_or_overrides_a_plan():
+def test_a_demand_never_serves_a_list_other_than_the_assigned_one_and_adds_to_a_plan():
     engine, _ws, _meters = _engine()  # list L1 has a live plan using channels 1 and 2
-    _assign(engine, "L1")
+    engine.live_plans["L1"]["songs"] = {"e1": [{"channel_number": 1}]}  # the plan uses only 1
+    _assign(engine, "L1")  # the list itself has 1 and 2
+    assert engine._mixer_lists(now=0.0) == {"L1": ("job-1", {1})}
     engine._handle_mixer_demand({"list_id": "L1", "want": True}, now=0.0)
     engine._handle_mixer_demand({"list_id": "elsewhere", "want": True}, now=0.0)
-    # the live plan wins for L1 (its own channels), and a list Link is not assigned gets nothing
+    # demanded, every channel of the list is read (a line check must hear the ones no song uses),
+    # under the plan's job; a list Link is not assigned gets nothing
     assert engine._mixer_lists(now=1.0) == {"L1": ("job-1", {1, 2})}
+
+
+def test_a_line_check_demand_lasts_and_a_screen_demand_never_cuts_it():
+    """Issue #344: a running line check asks for up to 2 hours; a screen's 40 s renewal must not
+    shorten it, and ending the check ends it."""
+    engine, _ws, _meters = _engine()
+    engine.live_plans = {}
+    _assign(engine)
+    engine._handle_mixer_demand({"list_id": "A1", "want": True, "ttl_seconds": 7200}, now=0.0)
+    engine._handle_mixer_demand({"list_id": "A1", "want": True, "ttl_seconds": 40}, now=10.0)
+    assert engine._mixer_lists(now=3600.0) == {"A1": ("job-2", {1, 2})}
+    engine._handle_mixer_demand({"list_id": "A1", "want": False}, now=3601.0)
+    assert engine._mixer_lists(now=3601.0) == {}

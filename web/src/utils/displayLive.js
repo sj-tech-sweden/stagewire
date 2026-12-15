@@ -15,6 +15,8 @@ export function liveForType(type, live) {
       mixer: sections.mixer || null,
       shure: sections.shure || null,
       levels: sections.mixer_levels || null,
+      // the running line-check checklist (issue #344): which channels have been heard
+      check: sections.line_check?.running ? sections.line_check : null,
     };
   }
   if (type === 'changeover') return sections.changeover || null;

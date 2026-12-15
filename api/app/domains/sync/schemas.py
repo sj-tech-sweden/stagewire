@@ -89,7 +89,9 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     can follow it ("Follow console"). An older Link never sends it, so following does nothing.
 # 24: `mixer.demand` (issue #343): mixer data for a pushed list without a mic plan, asked for while
 #     a screen with a mixer widget is online. An older Link ignores it and sends nothing.
-LATEST_LINK_PROTOCOL = 24
+# 25: a running line check (issue #344) asks for mixer data for up to 2 hours; a protocol-24 Link
+#     stops after 2 minutes, so the check would stop ticking.
+LATEST_LINK_PROTOCOL = 25
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7

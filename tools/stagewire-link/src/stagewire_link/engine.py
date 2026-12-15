@@ -136,7 +136,9 @@ HEARTBEAT_SECONDS = 30
 # with a mixer widget is online and the list's "mixer data without a mic plan" switch is on. With no
 # live mic plan for the list, Link then reads and sends mutes, signal and meters for its channels,
 # and stops when the demand runs out. An older Link ignores it, so those screens stay empty.
-LINK_PROTOCOL = 24
+# 25: a running line check (issue #344) holds a `mixer.demand` for up to 2 hours, and a shorter
+# demand never cuts a longer one; a protocol-24 Link capped every demand at 2 minutes.
+LINK_PROTOCOL = 25
 
 # How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
 FREESHOW_LIVE_SECONDS = 2
@@ -156,10 +158,11 @@ LEVELS_INTERVAL_SECONDS = 0.2
 LEVELS_RESYNC_SECONDS = 1.0
 METER_LEASE_DEFAULT_SECONDS = 15.0
 METER_LEASE_MAX_SECONDS = 60.0
-# Stagewire's demand for mixer data of a list without a mic plan (issue #343), renewed by each
-# screen heartbeat (every 15 s): Stagewire asks for 40 s, and no demand is held longer than this.
+# Stagewire's demand for mixer data of a list without a mic plan (issue #343). A screen asks for 40 s
+# and renews it with each heartbeat (every 15 s); a running line check (issue #344) asks for as long
+# as the check can run (2 h) and ends it when the check ends. No demand is held longer than this.
 MIXER_DEMAND_DEFAULT_SECONDS = 40.0
-MIXER_DEMAND_MAX_SECONDS = 120.0
+MIXER_DEMAND_MAX_SECONDS = 2 * 60 * 60 + 60.0
 # Levels are whole dB. Below LEVELS_FLOOR_DB counts as silence and is sent as the floor; the top
 # leaves room above Allen & Heath's full scale (+18 on Mixing Station's meter scale).
 LEVELS_FLOOR_DB = -60
@@ -1003,10 +1006,10 @@ class SyncEngine:
     def _mixer_lists(self, now: float | None = None) -> dict[str, tuple[str, set[int]]]:
         """``{list id: (job id, channel numbers)}`` whose mixer data Stagewire wants now.
 
-        Every live mic plan, with the channels it uses. And (issue #343) the assigned list while
-        Stagewire's ``mixer.demand`` holds and no live plan covers it, with all its channels: a
-        screen with a mixer widget is online and the list's "without a mic plan" switch is on.
-        Without either, nothing is read from the console.
+        Every live mic plan, with the channels it uses. And the assigned list while Stagewire's
+        ``mixer.demand`` holds, with all its channels: a screen with a mixer widget is online and
+        the list's "without a mic plan" switch is on (issue #343), or a line check runs (issue
+        #344, which must hear every channel, not only the plan's). Without either, nothing is read.
         """
         lists: dict[str, tuple[str, set[int]]] = {}
         for list_id, plan in self.live_plans.items():
@@ -1019,9 +1022,10 @@ class SyncEngine:
             if ends <= now:
                 self._mixer_demand.pop(list_id, None)
         assigned = self.assignment_list_id
-        if assigned and assigned in self._mixer_demand and assigned not in lists and self.desired:
+        if assigned and assigned in self._mixer_demand and self.desired:
             job_id = str((self._cached_assignment or {}).get("job_id") or "")
-            lists[assigned] = (job_id, set(self.desired))
+            planned = lists.get(assigned, (job_id, set()))
+            lists[assigned] = (planned[0] or job_id, planned[1] | set(self.desired))
         return lists
 
     def _handle_mixer_demand(self, payload: dict, now: float | None = None) -> None:
@@ -1040,7 +1044,9 @@ class SyncEngine:
         if isinstance(ttl, bool) or not isinstance(ttl, (int, float)) or ttl <= 0:
             ttl = MIXER_DEMAND_DEFAULT_SECONDS
         now = time.monotonic() if now is None else now
-        self._mixer_demand[list_id] = now + min(float(ttl), MIXER_DEMAND_MAX_SECONDS)
+        # Never shortens a longer demand already held: a screen's 40 s must not cut a line check's.
+        ends = now + min(float(ttl), MIXER_DEMAND_MAX_SECONDS)
+        self._mixer_demand[list_id] = max(ends, self._mixer_demand.get(list_id, 0.0))
 
     def _handle_meter_lease(self, payload: dict, now: float | None = None) -> None:
         """Start, renew or end the meter levels for one list (issue #341).
