@@ -95,13 +95,6 @@ export const useMicPlanStore = defineStore('micplan', {
         api.post(`${this._path(jobId, listId)}/decline`, { proposal_id: proposalId }),
       );
     },
-    // The manual plan: person key -> mic channel id (several people on one mic = a group that
-    // shares it), null releases a person. Like every plan change it only builds a proposal.
-    setManual(jobId, listId, assignments) {
-      return this._mutate(jobId, listId, () =>
-        api.put(`${this._path(jobId, listId)}/manual`, { assignments }),
-      );
-    },
     // Locked: the solver never moves anyone who already has an accepted mic.
     setLocked(jobId, listId, locked) {
       return this._mutate(jobId, listId, () =>

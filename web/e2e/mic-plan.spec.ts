@@ -2344,7 +2344,7 @@ test('several people can be given one mic, and a saved plan is only returned to 
 }) => {
   await login(page);
   const headers = await authedHeaders(page);
-  const { jobId, listId, channels, utility } = await seed(request, headers);
+  const { jobId, channels, utility } = await seed(request, headers);
   const link = new FakeLink(wsUrl(utility.token));
   await link.connect();
   const names = async () =>
@@ -2375,20 +2375,28 @@ test('several people can be given one mic, and a saved plan is only returned to 
     await page.getByTestId('micplan-version-name').fill('Plan A');
     await page.getByTestId('micplan-version-save').click();
     await expect(page.locator('[data-testid^="micplan-version-restore-"]')).toHaveCount(1);
-    const put = await request.put(`${API_BASE}/api/v1/jobs/${jobId}/mic-plan/${listId}/manual`, {
-      headers,
-      data: { assignments: { Anna: channels[2], Cia: channels[2], Dan: channels[2] } },
-    });
-    expect(put.status()).toBe(200);
+    // Anna moves to Mic 2 (she and Dan never sing together): drop her from Mic 3's wish and wish
+    // her onto Mic 2. The lock does not stop a change the user asks for, but it still needs an accept.
+    await page.getByTestId('micplan-pref-edit-3').click();
+    await page.getByTestId('micplan-pref-person-3').click();
+    await page.getByRole('option', { name: 'Anna' }).click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.getByTestId('micplan-pref-edit-2').click();
+    await page.getByTestId('micplan-pref-person-2').click();
+    await page.getByRole('option', { name: 'Anna' }).click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
     await expect(page.getByTestId('micplan-header-review')).toBeVisible();
+    expect(await names()).toEqual(['Anna', 'Cia']); // nothing applied before the accept
     await page.getByTestId('micplan-header-review').click();
-    await expect(page.getByTestId('micplan-review-origin')).toContainText('by hand');
     await page.getByTestId('micplan-accept').click();
-    await expect.poll(names).toEqual(['Anna', 'Cia', 'Dan']);
+    await expect.poll(names).toEqual(['Cia']);
 
+    // Returning to Plan A is a proposal too; its pins beat the wishes until it is accepted
     await page.locator('[data-testid^="micplan-version-restore-"]').click();
     await expect(page.getByTestId('micplan-review-origin')).toContainText('saved plan');
-    expect(await names()).toEqual(['Anna', 'Cia', 'Dan']); // still the current plan until accepted
+    expect(await names()).toEqual(['Cia']); // still the current plan until accepted
     await page.getByTestId('micplan-accept').click();
     await expect.poll(names).toEqual(['Anna', 'Cia']);
 

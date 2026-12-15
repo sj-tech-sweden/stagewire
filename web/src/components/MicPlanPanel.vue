@@ -93,13 +93,13 @@
         </q-card-section>
         <q-card-section class="scroll q-pt-none">
           <q-banner
-            v-if="proposal.reason === 'manual' || proposal.reason === 'restore'"
+            v-if="proposal.reason === 'restore'"
             dense
             rounded
             class="bg-info text-white q-mb-md"
             data-testid="micplan-review-origin"
           >
-            {{ proposal.reason === 'restore' ? t('micplan.reviewRestore') : t('micplan.reviewManual') }}
+            {{ t('micplan.reviewRestore') }}
           </q-banner>
           <q-banner
             v-if="!proposal.feasible"

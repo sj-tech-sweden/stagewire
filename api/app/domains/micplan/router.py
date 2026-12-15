@@ -21,7 +21,6 @@ from app.domains.micplan.schemas import (
     DescribeRequest,
     FetchQueued,
     LockUpdate,
-    ManualPlanUpdate,
     MicPlanConfigUpdate,
     PresetEdit,
     ProposalDecision,
@@ -152,8 +151,8 @@ async def put_config(
             if payload.person_types is not None
             else before["person_types"]
         ),
-        # Owned by their own endpoints (manual plan, lock, saved plans): this form never
-        # sends them, so rebuilding the config here must not wipe them.
+        # Owned by their own endpoints (lock, saved plans, the pins of a pending restore): this
+        # form never sends them, so rebuilding the config here must not wipe them.
         "manual": before["manual"],
         "locked": before["locked"],
         "versions": before["versions"],
@@ -180,6 +179,9 @@ async def put_config(
     if reparse:
         row.snapshot = {}
         row.proposal = None
+        # A dropped restore proposal must not leave its pins behind (see restore_version).
+        config["manual"] = {}
+        row.config = config
         row.last_fetch = {}
         await db.commit()
     else:
@@ -423,25 +425,6 @@ async def accept(
                 row.last_write = {**(row.last_write or {}), "status": "queued"}
                 await db.commit()
                 await db.refresh(row)
-    await service.publish_changed(row)
-    return await _state(db, row)
-
-
-@router.put("/manual")
-async def put_manual(
-    job_id: UUID,
-    list_id: UUID,
-    payload: ManualPlanUpdate,
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    """Set who gets which mic by hand. Builds a proposal; accepting it applies it."""
-    row = await _row(db, job_id, list_id)
-    channel_ids = {c.id for c in await service.load_channels(db, job_id, list_id)}
-    for mic in payload.assignments.values():
-        if mic is not None and str(mic) not in channel_ids:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Mic is not in this list")
-    manual = service.clean_manual(payload.assignments, channel_ids)
-    row = await service.set_manual(db, row, manual)
     await service.publish_changed(row)
     return await _state(db, row)
 

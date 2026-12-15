@@ -126,16 +126,6 @@ class MicPlanConfigUpdate(BaseModel):
     person_types: dict[str, MicType] | None = Field(None, max_length=500)
 
 
-class ManualPlanUpdate(BaseModel):
-    """The manual plan: person (as typed in Ontime) -> the mic channel they get.
-
-    The whole map is replaced. Several persons naming one mic is a group sharing it; a person
-    mapped to ``None`` is released back to the solver.
-    """
-
-    assignments: dict[str, UUID | None] = Field(..., max_length=500)
-
-
 class LockUpdate(BaseModel):
     locked: bool
 

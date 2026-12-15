@@ -65,16 +65,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Soft mic preferences, mic channel id -> {"person_key", "person_keys", "priority" (the
     # mic's rank), "strength" (of the wish)} (see solver.MicPref).
     "mic_preferences": {},
-    # The manual plan: person key -> mic channel id, set by hand. Several persons on one mic is a
-    # group that shares it. Hard for the solver (``solver.solve(forced=...)``) but, like every
-    # plan change, it only reaches the channel list and Ontime through an accepted proposal.
+    # Pins that exist only while a "return to a saved plan" proposal is pending: person key -> mic
+    # channel id (see ``restore_version``). Hard for the solver (``solver.solve(forced=...)``).
+    # Accepting, declining or dropping that proposal clears them, so they never outlive it.
     "manual": {},
     # Locked: the solver never moves anyone who already has an accepted mic (a changed rundown
     # can only add people), see ``solver.solve(lock_previous=...)``. On by default so an accepted
     # plan cannot drift without approval; it does nothing until a plan is accepted, and the user
     # can switch it off per list (the choice is kept: ``config_of`` only fills in missing keys).
     "locked": True,
-    # Named saved plans to come back to: [{id, name, saved_at, assignments, manual, display}].
+    # Named saved plans to come back to: [{id, name, saved_at, assignments, display}].
     # Restoring one only builds a proposal; see ``restore_version``.
     "versions": [],
     # Live names: while Ontime runs a song, Link names each mic after who is on it and puts the
@@ -592,24 +592,7 @@ def _forced(config: dict[str, Any], channel_ids: set[str], pins: dict[str, str])
     }
 
 
-def clean_manual(manual: dict[str, Any], channel_ids: set[str]) -> dict[str, str]:
-    """The manual map as stored: keys normalised, empty entries dropped, mics must exist."""
-    cleaned: dict[str, str] = {}
-    for name, mic in manual.items():
-        key = person_key(name)
-        if key and mic and str(mic) in channel_ids:
-            cleaned[key] = str(mic)
-    return cleaned
-
-
 MAX_VERSIONS = 30
-
-
-async def set_manual(db: AsyncSession, row: MicPlan, manual: dict[str, str]) -> MicPlan:
-    """Replace the manual plan and rebuild the proposal. Nothing is applied until it is accepted."""
-    config = config_of(row)
-    config["manual"] = manual
-    return await _config_changed(db, row, config, "manual")
 
 
 async def set_locked(db: AsyncSession, row: MicPlan, locked: bool) -> MicPlan:
@@ -637,18 +620,17 @@ def save_version(row: MicPlan, name: str) -> dict[str, Any]:
     """Store the accepted plan under a name. Only what was accepted is saved, never a proposal."""
     config = config_of(row)
     assignments = {p: c for p, c in ((row.accepted or {}).get("assignments") or {}).items() if c}
-    if not assignments and not config["manual"]:
+    if not assignments:
         raise _conflict("There is no accepted plan to save yet; accept one first.")
     if len(config["versions"]) >= MAX_VERSIONS:
         raise _conflict(f"At most {MAX_VERSIONS} saved plans; delete one first.")
     display = (row.snapshot or {}).get("display") or {}
-    keys = set(assignments) | set(config["manual"])
+    keys = set(assignments)
     version = {
         "id": uuid.uuid4().hex,
         "name": name.strip(),
         "saved_at": _now(),
         "assignments": assignments,
-        "manual": dict(config["manual"]),
         "display": {k: display.get(k, k) for k in keys},
     }
     config["versions"] = [*config["versions"], version]
@@ -670,19 +652,29 @@ async def restore_version(
 ) -> tuple[MicPlan, int]:
     """Go back to a saved plan *as a proposal*: the user still reviews and accepts it.
 
-    Every person the saved plan had on a mic becomes a manual assignment, so the proposal
-    reproduces it exactly instead of letting the solver re-decide. A person whose mic is gone from
-    the list is dropped (the solver places them) and counted in the second return value.
+    Every person the saved plan had on a mic is pinned in ``config["manual"]``, so the proposal
+    reproduces it exactly instead of letting the solver re-decide. The pins are temporary: accept,
+    decline and a proposal that disappears all clear them (``clear_restore_pins``). A person whose
+    mic is gone from the list is not pinned (the solver places them) and is counted in the second
+    return value.
     """
     config = config_of(row)
     version = next((v for v in config["versions"] if v.get("id") == version_id), None)
     if version is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Saved plan not found")
-    wanted = {**(version.get("manual") or {}), **(version.get("assignments") or {})}
+    wanted = dict(version.get("assignments") or {})
     config["manual"] = {p: m for p, m in wanted.items() if m in channel_ids}
     missing = len(wanted) - len(config["manual"])
     row = await _config_changed(db, row, config, "restore")
     return row, missing
+
+
+def clear_restore_pins(row: MicPlan) -> None:
+    """Drop the pins a restore set, once its proposal is accepted, declined or gone."""
+    config = config_of(row)
+    if config["manual"]:
+        config["manual"] = {}
+        row.config = config
 
 
 def channels_fingerprint(channels: list[ChannelInfo]) -> str:
@@ -754,6 +746,10 @@ async def recompute(
     if proposal and reason and not proposal.get("reason"):
         proposal = {**proposal, "reason": reason}
     row.proposal = proposal
+    if proposal is None:
+        # A restore that matches the plan already in place (or was dismissed) leaves nothing to
+        # review, so its pins have nothing to wait for.
+        clear_restore_pins(row)
     if commit:
         await db.commit()
         await db.refresh(row)
@@ -1027,6 +1023,7 @@ async def accept(
 
     row.accepted = {"assignments": proposal.get("accept_assignments") or {}, "at": _now()}
     row.proposal = None
+    clear_restore_pins(row)
     write_request = None
     writes = proposal.get("ontime_writes") or []
     skipped_for_old_link = 0
@@ -1101,6 +1098,7 @@ async def decline(db: AsyncSession, row: MicPlan, proposal_id: str) -> MicPlan:
     accepted["dismissed"] = proposal["fingerprint"]
     row.accepted = accepted
     row.proposal = None
+    clear_restore_pins(row)
     await db.commit()
     await db.refresh(row)
     return row
@@ -1999,7 +1997,6 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
             "ignored": key in ignored,
             "pin_channel_id": pins.get(key),
             "accepted_channel_id": accepted.get(key),
-            "manual_channel_id": config["manual"].get(key),
         }
         for key in sorted(counts, key=lambda k: (-counts[k], k))
     ]

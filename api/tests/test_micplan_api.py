@@ -2916,75 +2916,42 @@ async def test_the_mic_plan_report_prints_the_accepted_plan_songs_changeovers_an
     assert "Who uses which mic" in pages[1].extract_text()
 
 
-# --- manual plan, saved plans, lock ----------------------------------------------------------
+# --- saved plans, lock -----------------------------------------------------------------------
 
 
-async def _put_manual(client, job_id, list_id, assignments):
-    return await client.put(f"{_plan(job_id, list_id)}/manual", json={"assignments": assignments})
-
-
-async def test_a_manual_group_is_only_a_proposal_until_accepted(client, sent):
-    job_id, list_id, ids, utility = await _setup(client)
-    await _configure(client, job_id, list_id, utility["id"])
-    await _ingest(utility["id"], job_id, list_id)
-    # Anna and Cia (never in a song together) are set by hand to share Mic 2
-    res = await _put_manual(client, job_id, list_id, {"Anna": ids[1], "cia": ids[1]})
-    assert res.status_code == 200, res.text
-    state = res.json()
-    assert state["config"]["manual"] == {"anna": ids[1], "cia": ids[1]}
-    assert {p["key"]: p["manual_channel_id"] for p in state["people"]}["anna"] == ids[1]
-    # nothing is applied: the channels carry no plan names yet
-    assert all(not c["plan_names"] for c in state["channels"])
-    proposal = state["proposal"]
-    after = {c["channel_id"]: c["plan_after"] for c in proposal["channel_changes"]}
-    assert after[ids[1]] == ["Anna", "Cia"] and after[ids[0]] == ["Bo", "Dan"]
-    # the review lists the hand-set group too, not only what the solver decided
-    listed = {a["key"]: a["channel_id"] for a in proposal["assignments"]}
-    assert listed["anna"] == listed["cia"] == ids[1]
-
-    accepted = await _accept(client, job_id, list_id)
-    names = {c["id"]: c["plan_names"] for c in accepted["channels"]}
-    assert names[ids[1]] == ["Anna", "Cia"]
-    # live names read the accepted assignments, so the group is in them too
-    people = {p["key"]: p["accepted_channel_id"] for p in accepted["people"]}
-    assert people["anna"] == people["cia"] == ids[1]
-
-
-async def test_a_manual_mic_must_be_in_the_list_and_a_group_that_sings_together_warns(client):
-    job_id, list_id, ids, utility = await _setup(client)
-    await _configure(client, job_id, list_id, utility["id"])
-    await _ingest(utility["id"], job_id, list_id)
-    bad = await _put_manual(
-        client, job_id, list_id, {"Anna": "00000000-0000-0000-0000-000000000009"}
-    )
-    assert bad.status_code == 422
-    # Anna and Bo sing song 1 together: allowed (it is the user's call) but never silent
-    res = await _put_manual(client, job_id, list_id, {"Anna": ids[0], "Bo": ids[0]})
-    kinds = {w["kind"] for w in res.json()["proposal"]["warnings"]}
-    assert "mic_double_booked" in kinds
-    # releasing everyone returns the solver's own plan
-    released = await _put_manual(client, job_id, list_id, {"Anna": None, "Bo": None})
-    assert released.json()["config"]["manual"] == {}
-
-
-async def test_saving_the_config_keeps_the_manual_plan_lock_and_saved_plans(client, sent):
-    # three mics: a hand-set mic is reserved for its group, so two would leave Bo and Cia (who sing
-    # together) with a single shared mic
+async def test_saving_the_config_keeps_the_lock_and_saved_plans(client, sent):
     job_id, list_id, ids, utility = await _setup(client, mics=3, tick=3)
     await _configure(client, job_id, list_id, utility["id"])
     await _ingest(utility["id"], job_id, list_id)
-    await _put_manual(client, job_id, list_id, {"Anna": ids[2]})
     await _accept(client, job_id, list_id)
     await client.post(f"{_plan(job_id, list_id)}/versions", json={"name": "Dress rehearsal"})
-    await client.put(f"{_plan(job_id, list_id)}/lock", json={"locked": True})
+    await client.put(f"{_plan(job_id, list_id)}/lock", json={"locked": False})
     state = await _configure(client, job_id, list_id, utility["id"], ignored=["x"])
     config = state["config"]
-    assert config["manual"] == {"anna": ids[2]} and config["locked"] is True
+    assert config["locked"] is False
     assert [v["name"] for v in config["versions"]] == ["Dress rehearsal"]
 
 
+async def _change_dans_mic(client, job_id, list_id, utility, accepted_state):
+    """Ask for Dan on a mic nobody has (strength 5 beats the cost of moving) and accept it.
+
+    Needs a list with a spare mic: sharing with someone who sings in the next song would cost
+    more (changeover) than the wish is worth.
+    """
+    mics = {p["key"]: p["accepted_channel_id"] for p in accepted_state["people"]}
+    spare = next(c["id"] for c in accepted_state["channels"] if c["id"] not in mics.values())
+    await _configure(
+        client,
+        job_id,
+        list_id,
+        utility["id"],
+        mic_preferences={spare: {"person_key": "dan", "priority": 0, "strength": 5}},
+    )
+    return await _accept(client, job_id, list_id)
+
+
 async def test_a_saved_plan_can_be_returned_to_but_only_through_an_accept(client, sent):
-    job_id, list_id, ids, utility = await _setup(client, mics=3, tick=3)
+    job_id, list_id, ids, utility = await _setup(client, mics=5, tick=5)
     await _configure(client, job_id, list_id, utility["id"])
     await _ingest(utility["id"], job_id, list_id)
     # nothing accepted yet: nothing to save
@@ -2998,19 +2965,23 @@ async def test_a_saved_plan_can_be_returned_to_but_only_through_an_accept(client
     version = saved.json()["config"]["versions"][0]
     assert version["name"] == "Plan A" and version["assignments"]
 
-    # change the plan by hand and accept it
-    await _put_manual(client, job_id, list_id, {"Dan": ids[2], "Anna": ids[2]})
-    changed = await _accept(client, job_id, list_id)
+    # change the plan (a wish for Dan on another mic) and accept it
+    changed = await _change_dans_mic(client, job_id, list_id, utility, first)
     assert {c["id"]: c["plan_names"] for c in changed["channels"]} != original
 
-    # restoring changes nothing yet: it is a proposal flagged as a restore
+    # restoring changes nothing yet: it is a proposal flagged as a restore, whose pins override the
+    # wish for as long as it is pending (and survive a save of the connection form)
     res = await client.post(f"{_plan(job_id, list_id)}/versions/{version['id']}/restore")
     assert res.status_code == 200, res.text
     state = res.json()
     assert state["proposal"]["reason"] == "restore" and state["restore_missing"] == 0
     assert {c["id"]: c["plan_names"] for c in state["channels"]} != original
+    state = await _configure(client, job_id, list_id, utility["id"])
+    assert state["config"]["manual"] and state["proposal"]["reason"] == "restore"
     restored = await _accept(client, job_id, list_id)
     assert {c["id"]: c["plan_names"] for c in restored["channels"]} == original
+    # the pins were only for the restore: they are gone once it is accepted
+    assert restored["config"]["manual"] == {}
 
     # and a saved plan can be deleted, once
     gone = await client.delete(f"{_plan(job_id, list_id)}/versions/{version['id']}")
@@ -3018,6 +2989,24 @@ async def test_a_saved_plan_can_be_returned_to_but_only_through_an_accept(client
     assert (
         await client.delete(f"{_plan(job_id, list_id)}/versions/{version['id']}")
     ).status_code == 404
+
+
+async def test_declining_a_restore_drops_its_pins(client, sent):
+    job_id, list_id, ids, utility = await _setup(client, mics=5, tick=5)
+    await _configure(client, job_id, list_id, utility["id"])
+    await _ingest(utility["id"], job_id, list_id)
+    first = await _accept(client, job_id, list_id)
+    saved = await client.post(f"{_plan(job_id, list_id)}/versions", json={"name": "Plan A"})
+    version = saved.json()["config"]["versions"][0]
+    await _change_dans_mic(client, job_id, list_id, utility, first)
+
+    state = (await client.post(f"{_plan(job_id, list_id)}/versions/{version['id']}/restore")).json()
+    assert state["config"]["manual"]
+    declined = await client.post(
+        f"{_plan(job_id, list_id)}/decline", json={"proposal_id": state["proposal"]["id"]}
+    )
+    assert declined.status_code == 200, declined.text
+    assert declined.json()["config"]["manual"] == {}
 
 
 async def test_a_plan_is_locked_by_default_and_the_lock_can_be_switched_off(client, sent):
