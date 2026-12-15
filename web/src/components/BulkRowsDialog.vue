@@ -116,7 +116,7 @@
               outlined
               emit-value
               map-options
-              clearable
+              :clearable="field === 'tap_point'"
               :options="choices"
               :label="fieldLabel"
               data-testid="bulk-value"
@@ -210,7 +210,7 @@ const emit = defineEmits(['update:modelValue', 'done']);
 const { t } = useI18n();
 const $q = useQuasar();
 
-const renaming = ref(true);
+const renaming = ref(false);
 const setting = ref(false);
 const pattern = reactive({ prefix: '', number: true, start: 1, step: 1, pad: 0 });
 const alternateText = ref('');
@@ -224,7 +224,7 @@ watch(
   () => props.modelValue,
   (open) => {
     if (!open) return;
-    renaming.value = true;
+    renaming.value = false;
     setting.value = false;
     Object.assign(pattern, { prefix: '', number: true, start: 1, step: 1, pad: 0 });
     alternateText.value = '';
@@ -254,7 +254,7 @@ watch(field, () => {
 
 const body = (extra = {}) => ({
   [props.kind === 'bus' ? 'bus_ids' : 'channel_ids']: props.ids,
-  rename: renaming.value
+  rename: naming.value
     ? {
         prefix: pattern.prefix || '',
         number: !!pattern.number,
@@ -267,7 +267,11 @@ const body = (extra = {}) => ({
   set: setting.value && field.value ? { field: field.value, value: value.value === '' ? null : value.value } : null,
   ...extra,
 });
-const ready = computed(() => props.ids.length > 0 && (renaming.value || (setting.value && !!field.value)));
+// a rename is sent only once it gives names (a name, a number or an alternation)
+const naming = computed(
+  () => renaming.value && (!!pattern.prefix.trim() || !!pattern.number || parseAlternate(alternateText.value).length > 0),
+);
+const ready = computed(() => props.ids.length > 0 && (naming.value || (setting.value && !!field.value)));
 const url = computed(() => `${props.root}/channel-lists/${props.listId}/rows/bulk`);
 
 // The new names, asked for whenever the pattern changes; a newer answer always wins (`asked`).

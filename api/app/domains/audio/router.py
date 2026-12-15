@@ -1,5 +1,5 @@
 import logging
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -625,7 +625,9 @@ class RenamePattern(BaseModel):
     step: int = Field(1, ge=-100, le=100)
     pad: int = Field(0, ge=0, le=4)
     number: bool = True
-    alternate: list[str] = Field(default_factory=list, max_length=8)
+    alternate: list[Annotated[str, Field(max_length=20)]] = Field(
+        default_factory=list, max_length=8
+    )
 
 
 class SetColumn(BaseModel):
@@ -652,13 +654,20 @@ def _column(kind: str, column: SetColumn) -> dict:
     allowed = bulk_rows.CHANNEL_FIELDS if kind == "channel" else bulk_rows.BUS_FIELDS
     if column.field not in allowed:
         raise _bulk_error(f"{column.field!r} cannot be set on several rows at once")
+    value = column.value
+    if value is None and column.field not in audio_native.CLEARABLE:
+        # a row's write skips null for these, so clearing a text column stores "" (as an emptied
+        # field does when one row is edited); a group or 48V has no empty value
+        if column.field not in bulk_rows.TEXT_FIELDS:
+            raise _bulk_error(f"Choose a value for {column.field}")
+        value = ""
     model = (
         schemas.AudioChannelPatchUpdate if kind == "channel" else schemas.ChannelListOutputUpdate
     )
     try:
-        valid = model.model_validate({column.field: column.value, "expected_revision": 1})
+        valid = model.model_validate({column.field: value, "expected_revision": 1})
     except ValueError as exc:
-        raise _bulk_error(f"Not a valid {column.field}: {column.value!r}") from exc
+        raise _bulk_error(f"Not a valid {column.field}: {value!r}") from exc
     return valid.model_dump(include={column.field})
 
 
@@ -696,10 +705,14 @@ async def bulk_edit_rows(
 
     # a secondary leg follows its primary (bulk_rows module doc)
     followers: set[str] = set()
+    pair_primaries: set[str] = set()
     if kind == "channel":
         for row in rows:
             node = await audio_native.find_node(db, audio_native.CHANNEL, row.id, job_id)
-            if node is None or not console_service.is_secondary(node):
+            if node is None or not console_service.is_linked(node):
+                continue
+            if not console_service.is_secondary(node):
+                pair_primaries.add(str(row.id))
                 continue
             primary = str((node.attributes or {}).get("stereo_partner_id") or "")
             if primary not in wanted and (payload.rename or set(column) & set(SHARED_FIELDS)):
@@ -710,12 +723,21 @@ async def bulk_edit_rows(
                 )
             followers.add(str(row.id))
     leaders = [r for r in rows if str(r.id) not in followers]
-    names = (
-        bulk_rows.pattern_names(len(leaders), **payload.rename.model_dump())
-        if payload.rename
-        else []
-    )
-    new_name = {str(r.id): n for r, n in zip(leaders, names, strict=True)}
+    new_name: dict[str, str] = {}
+    if payload.rename:
+        pattern = payload.rename.model_dump()
+        if pair_primaries and bulk_rows.cycle(pattern["alternate"]):
+            raise _bulk_error(
+                "A stereo pair already has its L and R: leave the alternation empty "
+                "or choose single channels only"
+            )
+        names = bulk_rows.pattern_names(len(leaders), **pattern)
+        if any(not n for n in names):
+            raise _bulk_error("The pattern gives empty names: add a name or a number")
+        new_name = {
+            str(r.id): bulk_rows.pair_name(n) if str(r.id) in pair_primaries else n
+            for r, n in zip(leaders, names, strict=True)
+        }
     plan = [
         {
             "id": str(r.id),
@@ -728,6 +750,7 @@ async def bulk_edit_rows(
     if payload.dry_run:
         return {"rows": plan, "applied": 0}
 
+    written: set[str] = set()
     for r in rows:
         data = dict(column)
         if str(r.id) in followers:
@@ -736,6 +759,7 @@ async def bulk_edit_rows(
             data[name_key] = new_name[str(r.id)]
         if not data:
             continue
+        written.add(str(r.id))
         if kind == "channel":
             await audio_native.update_channel(db, r.id, data, job_id)
         else:
@@ -752,7 +776,9 @@ async def bulk_edit_rows(
             await _publish_by_channel_id(db, ident, job_id)
     else:
         await _publish_list(db, job_id, list_id)
-    return {"rows": plan, "applied": len(rows)}
+    if new_name or set(column) & set(SHARED_FIELDS):
+        written |= {str(m) for m in mirrored}  # the pairs' secondaries changed with them
+    return {"rows": plan, "applied": len(written)}
 
 
 @router.delete("/{job_id}/channel-lists/{list_id}/outputs/{output_id}", status_code=204)

@@ -187,8 +187,8 @@
                 color="primary"
                 no-caps
                 icon="drive_file_rename_outline"
-                :label="t('bulkRows.open', { count: picked.size })"
-                :disable="!picked.size"
+                :label="t('bulkRows.open', { count: pickedIds.length })"
+                :disable="!pickedIds.length"
                 data-testid="bulk-edit-open"
                 @click="bulkOpen = true"
               />
@@ -954,7 +954,7 @@
       :root="scopeRoot"
       :list-id="list.id"
       kind="channel"
-      :ids="[...picked]"
+      :ids="pickedIds"
       @done="graph.fetchGraph(contextId, contextKind)"
     />
     <RipplePatchDialog
@@ -1987,6 +1987,8 @@ watch(listId, () => {
   picking.value = false;
   picked.value = new Set();
 });
+// only rows still in the list (one deleted meanwhile, by anyone, drops out)
+const pickedIds = computed(() => channels.value.map(legacyId).filter((id) => picked.value.has(id)));
 
 // Ripple patch (#331): copy a hand-patched channel's chain onto the channels after it. A job
 // route only (the venue rig has no ripple endpoint), offered once the channel has a chain.

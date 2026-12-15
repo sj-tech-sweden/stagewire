@@ -11,7 +11,13 @@ zero padded to ``pad`` digits) unless ``number`` is off, then a suffix that cycl
 **Stereo pairs.** A linked pair is two rows, but the secondary leg's name, colour, group and 48V
 follow its primary (``console.SHARED_FIELDS``). A secondary in the selection is therefore left out
 of the numbering and of a shared column (its primary's change is mirrored onto it); one chosen
-without its primary is refused, as editing it by hand is.
+without its primary is refused, as editing it by hand is. A pair is numbered once, as one row: its
+primary is named as the L leg (``Keys 1`` -> ``Keys 1 L``, ``pair_name``) and the secondary
+follows as ``Keys 1 R``. An alternation is refused when the selection holds a pair, since a pair
+already has its L and R.
+
+A pattern that gives an empty name (no name, no number, no alternation) is refused. Clearing a
+text column stores ``""``; a group or 48V must be given a value.
 
 **One column** (``set``): only the columns listed in ``CHANNEL_FIELDS`` / ``BUS_FIELDS``. A bus's
 mode and role are left out on purpose: they change the console's bus budget, which is checked per
@@ -30,6 +36,8 @@ CHANNEL_FIELDS = (
     "tap_point",
 )
 BUS_FIELDS = ("color_code", "tap_point", "connector")
+# cleared to "" rather than null (a row's update skips null for these)
+TEXT_FIELDS = ("stand_type", "input_type", "color_code")
 
 MAX_ROWS = 256
 
@@ -45,15 +53,26 @@ def pattern_names(
     alternate: list[str] | None = None,
 ) -> list[str]:
     """``count`` names from the pattern, in row order (see the module doc)."""
-    cycle = [a.strip() for a in alternate or [] if a and a.strip()]
+    suffixes = cycle(alternate)
     names = []
     for i in range(count):
         parts = [prefix.strip()] if prefix.strip() else []
         if number:
-            value = start + (i // len(cycle) if cycle else i) * step
+            value = start + (i // len(suffixes) if suffixes else i) * step
             text = str(abs(value)).zfill(max(pad, 0))
             parts.append(f"-{text}" if value < 0 else text)
-        if cycle:
-            parts.append(cycle[i % len(cycle)])
+        if suffixes:
+            parts.append(suffixes[i % len(suffixes)])
         names.append(" ".join(parts))
     return names
+
+
+def cycle(alternate: list[str] | None) -> list[str]:
+    """The alternation's suffixes, blanks dropped."""
+    return [a.strip() for a in alternate or [] if a and a.strip()]
+
+
+def pair_name(name: str) -> str:
+    """A linked pair's primary is the L leg: ``Keys 1`` -> ``Keys 1 L`` (its secondary then reads
+    ``Keys 1 R``, ``console.leg_label``). A name that already ends in `` L`` is kept."""
+    return name if name.endswith(" L") or name == "L" else f"{name} L"

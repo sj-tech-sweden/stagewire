@@ -1323,7 +1323,7 @@ export default {
     rename: 'Rename from a pattern',
     prefix: 'Name',
     alternate: 'Alternate (optional)',
-    alternateHint: 'e.g. L, R: each number gets L then R',
+    alternateHint: 'e.g. L, R: each number gets L then R (a stereo pair gets its L/R by itself)',
     number: 'Add a number',
     start: 'Start',
     step: 'Step',

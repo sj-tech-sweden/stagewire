@@ -326,6 +326,7 @@ test('channels are moved to another number from the Move channels dialog, live a
   await page.getByTestId('row-pick').nth(1).click();
   await page.getByTestId('row-pick').nth(2).click();
   await page.getByTestId('bulk-edit-open').click();
+  await page.getByTestId('bulk-rename-toggle').click(); // renaming is opt-in
   await page.getByTestId('bulk-prefix').fill('Tom');
   await expect(page.getByTestId('bulk-new-name')).toHaveText(['Tom 1', 'Tom 2']);
   expect(await numbers()).toEqual({ 'Lead vocal': 1, Kick: 2, Snare: 3 });

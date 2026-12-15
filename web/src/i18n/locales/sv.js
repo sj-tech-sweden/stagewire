@@ -1323,7 +1323,7 @@ export default {
     rename: 'Byt namn efter ett mönster',
     prefix: 'Namn',
     alternate: 'Växla (valfritt)',
-    alternateHint: 't.ex. L, R: varje nummer får L och sedan R',
+    alternateHint: 't.ex. L, R: varje nummer får L och sedan R (ett stereopar får sitt L/R av sig själv)',
     number: 'Lägg till ett nummer',
     start: 'Start',
     step: 'Steg',

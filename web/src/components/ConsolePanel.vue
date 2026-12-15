@@ -483,8 +483,8 @@
             dense
             no-caps
             icon="drive_file_rename_outline"
-            :label="t('bulkRows.open', { count: pickedBuses.size })"
-            :disable="!pickedBuses.size"
+            :label="t('bulkRows.open', { count: pickedBusIds.length })"
+            :disable="!pickedBusIds.length"
             data-testid="bulk-buses-open"
             @click="bulkBusesOpen = true"
           />
@@ -2835,8 +2835,8 @@
       :root="root"
       :list-id="listId"
       kind="bus"
-      :ids="[...pickedBuses]"
-      @done="load"
+      :ids="pickedBusIds"
+      @done="changed"
     />
     <RipplePatchDialog
       v-if="busRippleTemplate"
@@ -3407,6 +3407,16 @@ function togglePickingBuses() {
   pickingBuses.value = !pickingBuses.value;
   pickedBuses.value = new Set();
 }
+// only buses still in the list
+const pickedBusIds = computed(() => buses.value.map((b) => b.id).filter((id) => pickedBuses.value.has(id)));
+// picks belong to one list
+watch(
+  () => props.listId,
+  () => {
+    pickingBuses.value = false;
+    pickedBuses.value = new Set();
+  },
+);
 
 // Ripple patch (#331) for buses: copy one bus's output chain onto the buses after it, in the
 // order the list shows them (the server numbers buses the same way). Job only; offered once the

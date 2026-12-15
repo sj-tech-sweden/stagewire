@@ -3,7 +3,7 @@
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.domains.audio.bulk_rows import pattern_names
+from app.domains.audio.bulk_rows import pair_name, pattern_names
 from app.main import app
 
 BASE = "/api/v1"
@@ -34,6 +34,8 @@ def test_an_alternation_cycles_and_the_number_moves_on_once_per_cycle():
     ]
     # no prefix, no number: the suffixes alone
     assert pattern_names(2, number=False, alternate=["L", "R"]) == ["L", "R"]
+    # a linked pair's primary is its L leg
+    assert [pair_name(n) for n in ("Keys 1", "Pad L", "L")] == ["Keys 1 L", "Pad L", "L"]
 
 
 @pytest.mark.asyncio
@@ -81,6 +83,7 @@ async def test_rename_and_set_a_column_on_selected_channels_and_buses(auth_heade
 
         res = await client.post(url, json=body, headers=h)
         assert res.status_code == 200, res.text
+        assert res.json()["applied"] == 3
         rows = await channels()
         assert [(rows[n]["source_label"], rows[n]["instrument_group"]) for n in (2, 3, 4)] == [
             ("Tom 1", "drums"),
@@ -89,18 +92,16 @@ async def test_rename_and_set_a_column_on_selected_channels_and_buses(auth_heade
         ]
         assert rows[1]["source_label"] == "Kick"  # not chosen
 
-        # a stereo pair: the secondary follows its primary (Keys R gets the R of "Pad L")
-        res = await client.post(
-            url,
-            json={
-                "channel_ids": [ids["Keys L"], ids["Keys R"]],
-                "rename": {"prefix": "Pad", "number": False, "alternate": ["L"]},
-                "set": {"field": "phantom_power", "value": True},
-            },
-            headers=h,
-        )
+        # a stereo pair is one row: its primary is named as the L leg and the secondary follows
+        pair = {
+            "channel_ids": [ids["Keys L"], ids["Keys R"]],
+            "rename": {"prefix": "Pad", "number": False},
+            "set": {"field": "phantom_power", "value": True},
+        }
+        res = await client.post(url, json=pair, headers=h)
         assert res.status_code == 200, res.text
         assert [r["follows_primary"] for r in res.json()["rows"]] == [False, True]
+        assert res.json()["applied"] == 2
         rows = await channels()
         assert (rows[5]["source_label"], rows[6]["source_label"]) == ("Pad L", "Pad R")
         assert rows[5]["phantom_power"] and rows[6]["phantom_power"]
@@ -117,8 +118,15 @@ async def test_rename_and_set_a_column_on_selected_channels_and_buses(auth_heade
         )
         assert stand.status_code == 200, stand.text
 
-        # refusals: a column that cannot be bulk-set, a bad value, nothing to do, both kinds
+        # refusals: an alternation on a pair (it already has L and R), a pattern giving empty
+        # names, a column that cannot be bulk-set, a bad value or no value for a group,
+        # nothing to do, both kinds
+        alternated = {**pair, "rename": {"prefix": "Pad", "alternate": ["L", "R"]}}
+        empty = {"channel_ids": [ids["a"]], "rename": {"number": False}}
         for bad in (
+            alternated,
+            empty,
+            {"channel_ids": [ids["a"]], "set": {"field": "instrument_group", "value": None}},
             {"channel_ids": [ids["a"]], "set": {"field": "channel_number", "value": 9}},
             {"channel_ids": [ids["a"]], "set": {"field": "instrument_group", "value": "nope"}},
             {"channel_ids": [ids["a"]]},
@@ -150,6 +158,14 @@ async def test_rename_and_set_a_column_on_selected_channels_and_buses(auth_heade
             ("Wedge 02", "#ff0000"),
             ("Main", None),
         ]
+        # clearing a text column empties it on every row (a bus's colour skips null otherwise)
+        res = await client.post(
+            url, json={"bus_ids": buses[:2], "set": {"field": "color_code"}}, headers=h
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["applied"] == 2
+        outputs = (await client.get(f"{api}/channel-lists", headers=h)).json()[0]["outputs"]
+        assert [o["color_code"] for o in outputs if o["id"] in buses[:2]] == ["", ""]
         # a bus's mode changes the bus budget: not a bulk column
         mode = {"bus_ids": buses[:1], "set": {"field": "mode", "value": "stereo"}}
         assert (await client.post(url, json=mode, headers=h)).status_code == 422
