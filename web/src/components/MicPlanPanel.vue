@@ -56,6 +56,9 @@
       <!-- 3. People found in the rundown. -->
       <MicPlanPeople />
 
+      <!-- 3a. Lock the accepted plan and keep named copies of it to come back to. -->
+      <MicPlanVersions />
+
       <!-- 3b/4. How many mics the show needs + the suggestion, inline. -->
       <MicPlanSolver
         v-model:collapsed="needCollapsed"
@@ -89,6 +92,15 @@
           {{ t('micplan.reviewTitle') }}
         </q-card-section>
         <q-card-section class="scroll q-pt-none">
+          <q-banner
+            v-if="proposal.reason === 'manual' || proposal.reason === 'restore'"
+            dense
+            rounded
+            class="bg-info text-white q-mb-md"
+            data-testid="micplan-review-origin"
+          >
+            {{ proposal.reason === 'restore' ? t('micplan.reviewRestore') : t('micplan.reviewManual') }}
+          </q-banner>
           <q-banner
             v-if="!proposal.feasible"
             dense
@@ -247,6 +259,7 @@ import MicPlanConnection from '@/components/micplan/MicPlanConnection.vue';
 import MicPlanChannels from '@/components/micplan/MicPlanChannels.vue';
 import MicPlanPeople from '@/components/micplan/MicPlanPeople.vue';
 import MicPlanSolver from '@/components/micplan/MicPlanSolver.vue';
+import MicPlanVersions from '@/components/micplan/MicPlanVersions.vue';
 import MicPlanWriteLog from '@/components/micplan/MicPlanWriteLog.vue';
 import MicPlanPresetsCard from '@/components/micplan/MicPlanPresetsCard.vue';
 import PresetEditorDialog from '@/components/PresetEditorDialog.vue';
@@ -576,6 +589,39 @@ const setPin = (person, channelId) =>
     await refreshSuggestion();
   });
 
+// The manual plan: put a person on a mic by hand (several people on one mic share it). The
+// answer is a proposal, never an applied change, so the review dialog opens to approve it.
+const setManual = (person, channelId) =>
+  run(async () => {
+    const assignments = { ...(plan.value.config.manual || {}) };
+    if (channelId) assignments[person.key] = channelId;
+    else delete assignments[person.key];
+    const data = await store.setManual(props.jobId, props.listId, assignments);
+    if (data?.proposal) reviewOpen.value = true;
+  });
+const setLocked = (locked) =>
+  run(async () => {
+    await store.setLocked(props.jobId, props.listId, locked);
+  });
+const saveVersion = (name) =>
+  run(async () => {
+    await store.saveVersion(props.jobId, props.listId, name);
+    $q.notify({ type: 'positive', message: t('micplan.versions.saved', { name }) });
+  });
+const deleteVersion = (version) =>
+  run(async () => {
+    await store.deleteVersion(props.jobId, props.listId, version.id);
+  });
+const restoreVersion = (version) =>
+  run(async () => {
+    const data = await store.restoreVersion(props.jobId, props.listId, version.id);
+    if (data?.restore_missing) {
+      $q.notify({ type: 'warning', message: t('micplan.versions.missing', { n: data.restore_missing }) });
+    }
+    if (data?.proposal) reviewOpen.value = true;
+    else $q.notify({ type: 'info', message: t('micplan.versions.nothingToChange') });
+  });
+
 const toggleIgnore = (person) =>
   run(async () => {
     const ignored = new Set(plan.value.config.ignored);
@@ -647,6 +693,11 @@ provide('micplan', {
     saveMicPreference,
     toggleIgnore,
     setPin,
+    setManual,
+    setLocked,
+    saveVersion,
+    deleteVersion,
+    restoreVersion,
     setMicType,
     saveNeed,
     suggest,

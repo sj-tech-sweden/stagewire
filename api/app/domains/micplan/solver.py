@@ -73,7 +73,7 @@ class Use:
     song_id: str
     person: str
     mic_id: str
-    via: str  # "shared" | "pin" | "role"
+    via: str  # "shared" | "pin" | "role" | "manual"
 
 
 @dataclass
@@ -103,6 +103,8 @@ def solve(
     ignored: set[str] | None = None,
     previous: dict[str, str] | None = None,
     mic_prefs: dict[str, MicPref] | None = None,
+    forced: dict[str, str] | None = None,
+    lock_previous: bool = False,
     node_budget: int = NODE_BUDGET,
 ) -> Plan:
     """Build a plan. ``pins`` maps person key -> mic id, ``role_mics`` role field -> mic id.
@@ -111,12 +113,23 @@ def solve(
     ticked) but are always removed from the shared pool.
 
     ``mic_prefs`` maps mic id -> :class:`MicPref` (soft: it never makes a plan infeasible).
+
+    ``forced`` is the manual plan: person key -> mic id, set by hand. Several persons may name
+    the same mic (a group that shares it). Like a pin the mic leaves the shared pool, so nobody
+    else is put on it, but unlike a pin the plan owns the names it writes (``via`` is
+    ``manual``). Two members singing in the same song are reported as ``mic_double_booked``,
+    never silently resolved. A pin (a name typed on a channel) wins over a forced entry.
+
+    ``lock_previous`` makes ``previous`` hard: anyone who already has an accepted shared mic
+    keeps it (no plan moves them), so a changed rundown can only add people. If a kept mic can
+    no longer be used the plan is infeasible and is shown for information only.
     """
     pins = pins or {}
     role_mics = role_mics or {}
     ignored = ignored or set()
     previous = previous or {}
     mic_prefs = mic_prefs or {}
+    forced = {p: m for p, m in (forced or {}).items() if p not in pins}
 
     uses: list[Use] = []
     warnings: list[PlanWarning] = []
@@ -133,6 +146,9 @@ def solve(
                 continue
             if person in pins:
                 uses.append(Use(song.event_id, person, pins[person], "pin"))
+                continue
+            if person in forced:
+                uses.append(Use(song.event_id, person, forced[person], "manual"))
                 continue
             role_mic = _role_mic_for(person, song, role_mics)
             if role_mic is not None and role_mic not in role_taken:
@@ -155,7 +171,7 @@ def solve(
 
     warnings.extend(_double_booked(uses))
 
-    pooled_out = set(pins.values()) | set(role_mics.values())
+    pooled_out = set(pins.values()) | set(role_mics.values()) | set(forced.values())
     pool = [mic for mic in mics if mic.id not in pooled_out]
     people = list(need)
     adjacency: dict[str, set[str]] = {person: set() for person in people}
@@ -165,7 +181,14 @@ def solve(
             adjacency[b].add(a)
 
     assignment, cost, exact = _search(
-        people, adjacency, need, [m.id for m in pool], previous, mic_prefs, node_budget
+        people,
+        adjacency,
+        need,
+        [m.id for m in pool],
+        previous,
+        mic_prefs,
+        node_budget,
+        lock_previous,
     )
     if assignment is None:
         return _infeasible(
@@ -179,6 +202,7 @@ def solve(
             previous,
             mic_prefs,
             exact=exact,
+            lock_previous=lock_previous,
         )
 
     for song in songs:
@@ -257,6 +281,7 @@ def _search(
     previous: dict[str, str],
     mic_prefs: dict[str, MicPref],
     node_budget: int,
+    lock_previous: bool = False,
 ) -> tuple[dict[str, str] | None, int, bool]:
     """Exact DFS + branch-and-bound. Returns ``(assignment | None, cost, exact)``."""
     if not people:
@@ -330,6 +355,8 @@ def _search(
             holders = members[mic]
             if any(other in adjacency[person] for other in holders):
                 continue  # a co-singer already holds this mic: hard conflict
+            if lock_previous and person in previous and previous[person] != mic:
+                continue  # locked plan: someone with an accepted mic is never moved
             if not holders:
                 # Unused mics are interchangeable unless a remembered mic or a preference tells
                 # them apart, so try only one of each kind (plus the person's own previous mic) -
@@ -374,6 +401,7 @@ def _infeasible(
     mic_prefs: dict[str, MicPref],
     *,
     exact: bool,
+    lock_previous: bool = False,
 ) -> Plan:
     """No full assignment fits the ticked mics: say how many would, and assign who we can."""
     # Smallest number of shared mics that works (ignoring costs), found by growing the pool.
@@ -392,6 +420,8 @@ def _infeasible(
     members: dict[str, list[str]] = {mic.id: [] for mic in pool}
     for person in sorted(people, key=lambda p: (-len(adjacency[p]), p)):
         for mic in pool:
+            if lock_previous and person in previous and previous[person] != mic.id:
+                continue
             if all(other not in adjacency[person] for other in members[mic.id]):
                 assignment[person] = mic.id
                 members[mic.id].append(person)

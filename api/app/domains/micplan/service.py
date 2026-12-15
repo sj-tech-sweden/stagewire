@@ -64,6 +64,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "ignored": [],
     # Soft mic preferences, mic channel id -> {"person_key", "priority"} (see solver.MicPref).
     "mic_preferences": {},
+    # The manual plan: person key -> mic channel id, set by hand. Several persons on one mic is a
+    # group that shares it. Hard for the solver (``solver.solve(forced=...)``) but, like every
+    # plan change, it only reaches the channel list and Ontime through an accepted proposal.
+    "manual": {},
+    # Locked: the solver never moves anyone who already has an accepted mic (a changed rundown
+    # can only add people), see ``solver.solve(lock_previous=...)``.
+    "locked": False,
+    # Named saved plans to come back to: [{id, name, saved_at, assignments, manual, display}].
+    # Restoring one only builds a proposal; see ``restore_version``.
+    "versions": [],
     # Live names: while Ontime runs a song, Link names each mic after who is on it and puts the
     # default channel name back when the mic is idle. On by default (it only acts on an accepted
     # plan); this is the per-list kill switch.
@@ -350,6 +360,7 @@ def build_proposal(
         and str(r["channel_id"]) in channel_ids
     }
     previous = {p: cid for p, cid in (row.accepted or {}).get("assignments", {}).items() if cid}
+    forced = _forced(config, channel_ids, pins)
     plan = solve(
         parsed.songs,
         mics,
@@ -358,7 +369,12 @@ def build_proposal(
         ignored=ignored,
         previous=previous,
         mic_prefs=mic_prefs,
+        forced=forced,
+        lock_previous=bool(config.get("locked")),
     )
+    # What accepting stores and what live names read: the manual groups count like any other
+    # assignment, or their mics would stay unnamed while their people are on stage.
+    all_assignments = {**forced, **{p: cid for p, cid in plan.assignments.items() if cid}}
     by_id = {c.id: c for c in channels}
 
     def shown(key: str) -> str:
@@ -420,7 +436,7 @@ def build_proposal(
             parsed.songs,
             pins=pins,
             role_mics=role_mics,
-            assignments={p: cid for p, cid in plan.assignments.items() if cid},
+            assignments=all_assignments,
             ignored=ignored,
             display=display,
             number_of={c.id: c.number for c in channels},
@@ -524,10 +540,112 @@ def build_proposal(
         "channel_changes": channel_changes,
         "ontime_writes": ontime_writes,
         "write_key": write_key,
-        "accept_assignments": plan.assignments,
+        "accept_assignments": all_assignments if plan.feasible else plan.assignments,
         # What every channel looked like when this was built (see ``channels_fingerprint``).
         "channels_fingerprint": channels_fingerprint(channels),
     }
+
+
+def _forced(config: dict[str, Any], channel_ids: set[str], pins: dict[str, str]) -> dict[str, str]:
+    """The manual plan the solver may use: only mics still in the list, never over a typed name."""
+    return {
+        person: mic
+        for person, mic in (config.get("manual") or {}).items()
+        if mic in channel_ids and person not in pins
+    }
+
+
+def clean_manual(manual: dict[str, Any], channel_ids: set[str]) -> dict[str, str]:
+    """The manual map as stored: keys normalised, empty entries dropped, mics must exist."""
+    cleaned: dict[str, str] = {}
+    for name, mic in manual.items():
+        key = person_key(name)
+        if key and mic and str(mic) in channel_ids:
+            cleaned[key] = str(mic)
+    return cleaned
+
+
+MAX_VERSIONS = 30
+
+
+async def set_manual(db: AsyncSession, row: MicPlan, manual: dict[str, str]) -> MicPlan:
+    """Replace the manual plan and rebuild the proposal. Nothing is applied until it is accepted."""
+    config = config_of(row)
+    config["manual"] = manual
+    return await _config_changed(db, row, config, "manual")
+
+
+async def set_locked(db: AsyncSession, row: MicPlan, locked: bool) -> MicPlan:
+    config = config_of(row)
+    config["locked"] = locked
+    return await _config_changed(db, row, config, None)
+
+
+async def _config_changed(
+    db: AsyncSession, row: MicPlan, config: dict[str, Any], reason: str | None
+) -> MicPlan:
+    row.config = config
+    # A change of the plan's inputs makes an earlier "no thanks" moot: the new suggestion may look
+    # the same as the declined one yet follow from different rules.
+    accepted = dict(row.accepted or {})
+    accepted.pop("dismissed", None)
+    row.accepted = accepted
+    await recompute(db, row, commit=False, reason=reason)
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+def save_version(row: MicPlan, name: str) -> dict[str, Any]:
+    """Store the accepted plan under a name. Only what was accepted is saved, never a proposal."""
+    config = config_of(row)
+    assignments = {p: c for p, c in ((row.accepted or {}).get("assignments") or {}).items() if c}
+    if not assignments and not config["manual"]:
+        raise _conflict("There is no accepted plan to save yet; accept one first.")
+    if len(config["versions"]) >= MAX_VERSIONS:
+        raise _conflict(f"At most {MAX_VERSIONS} saved plans; delete one first.")
+    display = (row.snapshot or {}).get("display") or {}
+    keys = set(assignments) | set(config["manual"])
+    version = {
+        "id": uuid.uuid4().hex,
+        "name": name.strip(),
+        "saved_at": _now(),
+        "assignments": assignments,
+        "manual": dict(config["manual"]),
+        "display": {k: display.get(k, k) for k in keys},
+    }
+    config["versions"] = [*config["versions"], version]
+    row.config = config
+    return version
+
+
+def delete_version(row: MicPlan, version_id: str) -> None:
+    config = config_of(row)
+    kept = [v for v in config["versions"] if v.get("id") != version_id]
+    if len(kept) == len(config["versions"]):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Saved plan not found")
+    config["versions"] = kept
+    row.config = config
+
+
+async def restore_version(
+    db: AsyncSession, row: MicPlan, version_id: str, channel_ids: set[str]
+) -> tuple[MicPlan, int]:
+    """Go back to a saved plan *as a proposal*: the user still reviews and accepts it.
+
+    Every person the saved plan had on a mic becomes a manual assignment, so the proposal
+    reproduces it exactly instead of letting the solver re-decide. A person whose mic is gone from
+    the list is dropped (the solver places them) and counted in the second return value.
+    """
+    config = config_of(row)
+    version = next((v for v in config["versions"] if v.get("id") == version_id), None)
+    if version is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Saved plan not found")
+    wanted = {**(version.get("manual") or {}), **(version.get("assignments") or {})}
+    config["manual"] = {p: m for p, m in wanted.items() if m in channel_ids}
+    missing = len(wanted) - len(config["manual"])
+    row = await _config_changed(db, row, config, "restore")
+    return row, missing
 
 
 def channels_fingerprint(channels: list[ChannelInfo]) -> str:
@@ -1830,6 +1948,7 @@ async def read_state(db: AsyncSession, row: MicPlan, connected: set[str]) -> dic
             "ignored": key in ignored,
             "pin_channel_id": pins.get(key),
             "accepted_channel_id": accepted.get(key),
+            "manual_channel_id": config["manual"].get(key),
         }
         for key in sorted(counts, key=lambda k: (-counts[k], k))
     ]

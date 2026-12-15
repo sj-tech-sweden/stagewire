@@ -95,6 +95,35 @@ export const useMicPlanStore = defineStore('micplan', {
         api.post(`${this._path(jobId, listId)}/decline`, { proposal_id: proposalId }),
       );
     },
+    // The manual plan: person key -> mic channel id (several people on one mic = a group that
+    // shares it), null releases a person. Like every plan change it only builds a proposal.
+    setManual(jobId, listId, assignments) {
+      return this._mutate(jobId, listId, () =>
+        api.put(`${this._path(jobId, listId)}/manual`, { assignments }),
+      );
+    },
+    // Locked: the solver never moves anyone who already has an accepted mic.
+    setLocked(jobId, listId, locked) {
+      return this._mutate(jobId, listId, () =>
+        api.put(`${this._path(jobId, listId)}/lock`, { locked }),
+      );
+    },
+    // Saved plans: store the accepted plan under a name; restoring only builds a proposal.
+    saveVersion(jobId, listId, name) {
+      return this._mutate(jobId, listId, () =>
+        api.post(`${this._path(jobId, listId)}/versions`, { name }),
+      );
+    },
+    deleteVersion(jobId, listId, versionId) {
+      return this._mutate(jobId, listId, () =>
+        api.delete(`${this._path(jobId, listId)}/versions/${versionId}`),
+      );
+    },
+    restoreVersion(jobId, listId, versionId) {
+      return this._mutate(jobId, listId, () =>
+        api.post(`${this._path(jobId, listId)}/versions/${versionId}/restore`),
+      );
+    },
     // Person presets: ask Link to READ a channel from the console (kind: person | baseline |
     // common), and forget a captured preset / baseline. The answer arrives over the Link socket and
     // reaches every client through the usual micplan.upsert re-read.

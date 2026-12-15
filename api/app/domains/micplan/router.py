@@ -20,9 +20,12 @@ from app.domains.micplan.schemas import (
     CaptureRequest,
     DescribeRequest,
     FetchQueued,
+    LockUpdate,
+    ManualPlanUpdate,
     MicPlanConfigUpdate,
     PresetEdit,
     ProposalDecision,
+    VersionCreate,
 )
 from app.domains.sync.models import SyncUtility
 from app.domains.sync.ws import manager, publish_utility_event
@@ -149,6 +152,11 @@ async def put_config(
             if payload.person_types is not None
             else before["person_types"]
         ),
+        # Owned by their own endpoints (manual plan, lock, saved plans): this form never
+        # sends them, so rebuilding the config here must not wipe them.
+        "manual": before["manual"],
+        "locked": before["locked"],
+        "versions": before["versions"],
         # An omitted map keeps what is stored; a sent one replaces it (see the schema).
         "mic_preferences": (
             service.clean_mic_preferences(payload.mic_preferences, channel_ids)
@@ -411,6 +419,80 @@ async def accept(
                 await db.refresh(row)
     await service.publish_changed(row)
     return await _state(db, row)
+
+
+@router.put("/manual")
+async def put_manual(
+    job_id: UUID,
+    list_id: UUID,
+    payload: ManualPlanUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Set who gets which mic by hand. Builds a proposal; accepting it applies it."""
+    row = await _row(db, job_id, list_id)
+    channel_ids = {c.id for c in await service.load_channels(db, job_id, list_id)}
+    for mic in payload.assignments.values():
+        if mic is not None and str(mic) not in channel_ids:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Mic is not in this list")
+    manual = service.clean_manual(payload.assignments, channel_ids)
+    row = await service.set_manual(db, row, manual)
+    await service.publish_changed(row)
+    return await _state(db, row)
+
+
+@router.put("/lock")
+async def put_lock(
+    job_id: UUID,
+    list_id: UUID,
+    payload: LockUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    row = await _row(db, job_id, list_id)
+    row = await service.set_locked(db, row, payload.locked)
+    await service.publish_changed(row)
+    return await _state(db, row)
+
+
+@router.post("/versions", status_code=status.HTTP_201_CREATED)
+async def save_version(
+    job_id: UUID,
+    list_id: UUID,
+    payload: VersionCreate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Save the accepted plan under a name."""
+    row = await _row(db, job_id, list_id)
+    service.save_version(row, payload.name)
+    await db.commit()
+    await db.refresh(row)
+    await service.publish_changed(row)
+    return await _state(db, row)
+
+
+@router.delete("/versions/{version_id}")
+async def delete_version(
+    job_id: UUID, list_id: UUID, version_id: str, db: AsyncSession = Depends(get_db)
+) -> dict:
+    row = await _row(db, job_id, list_id)
+    service.delete_version(row, version_id)
+    await db.commit()
+    await db.refresh(row)
+    await service.publish_changed(row)
+    return await _state(db, row)
+
+
+@router.post("/versions/{version_id}/restore")
+async def restore_version(
+    job_id: UUID, list_id: UUID, version_id: str, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Come back to a saved plan as a proposal: it changes nothing until accepted."""
+    row = await _row(db, job_id, list_id)
+    channel_ids = {c.id for c in await service.load_channels(db, job_id, list_id)}
+    row, missing = await service.restore_version(db, row, version_id, channel_ids)
+    await service.publish_changed(row)
+    state = await _state(db, row)
+    state["restore_missing"] = missing
+    return state
 
 
 @router.post("/decline")

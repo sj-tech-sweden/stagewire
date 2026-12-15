@@ -2330,3 +2330,67 @@ test('the mic need follows the per-list rules, spares and mic types', async ({ p
     link.close();
   }
 });
+
+// A mic plan set by hand: several people share one mic, the accepted plan can be saved under a name
+// and returned to later, and none of it changes the channel list until it is accepted.
+// Covers: shared mic per person (a group), review before applying, save, return to a saved plan, lock.
+test('people can be put on one mic by hand, and a saved plan is only returned to through an accept', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const { jobId, channels, utility } = await seed(request, headers);
+  const link = new FakeLink(wsUrl(utility.token));
+  await link.connect();
+  const pickMic = async (person: string, label: string) => {
+    await page.getByTestId(`micplan-manual-${person}`).click();
+    await page.getByRole('option', { name: new RegExp(`^${label}$`) }).click();
+  };
+  const names = async () =>
+    (await channelAttributes(request, headers, jobId, channels[2])).mic_plan_names ?? [];
+  try {
+    await openMicPlan(page, jobId);
+    for (const n of [1, 2, 3]) await page.getByTestId(`micplan-tick-${n}`).click();
+    await chooseUtility(page, utility.name);
+    await page.getByTestId('micplan-save').click();
+    await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
+
+    // Anna and Cia (never in a song together) are put on Mic 3 by hand: it is only a suggestion
+    await pickMic('anna', '3 · Mic 3');
+    await expect(page.getByTestId('micplan-dialog')).toBeVisible();
+    await expect(page.getByTestId('micplan-review-origin')).toBeVisible();
+    await page.getByTestId('micplan-close').click();
+    await expect(page.getByTestId('micplan-dialog')).toHaveCount(0);
+    await pickMic('cia', '3 · Mic 3');
+    await expect(page.getByTestId('micplan-assignments')).toContainText('Anna');
+    expect(await names()).toEqual([]); // nothing applied before the accept
+    await page.getByTestId('micplan-accept').click();
+    await expect(page.getByTestId('micplan-dialog')).toHaveCount(0);
+    await expect.poll(names).toEqual(['Anna', 'Cia']);
+    await expect(page.getByTestId('micplan-manual-groups')).toContainText('Anna, Cia');
+
+    // Save it, change the plan (Dan joins the group), then come back to the saved one
+    await page.getByTestId('micplan-version-name').fill('Plan A');
+    await page.getByTestId('micplan-version-save').click();
+    await expect(page.locator('[data-testid^="micplan-version-restore-"]')).toHaveCount(1);
+    await pickMic('dan', '3 · Mic 3');
+    await page.getByTestId('micplan-accept').click();
+    await expect.poll(names).toEqual(['Anna', 'Cia', 'Dan']);
+
+    await page.locator('[data-testid^="micplan-version-restore-"]').click();
+    await expect(page.getByTestId('micplan-review-origin')).toContainText('saved plan');
+    expect(await names()).toEqual(['Anna', 'Cia', 'Dan']); // still the current plan until accepted
+    await page.getByTestId('micplan-accept').click();
+    await expect.poll(names).toEqual(['Anna', 'Cia']);
+
+    // The lock is a plain switch that survives a reload
+    await page.getByTestId('micplan-lock').click();
+    await expect(page.getByTestId('micplan-lock')).toHaveAttribute('aria-checked', 'true');
+    await page.reload();
+    await page.getByTestId('console-tab-micplan').click();
+    await expect(page.getByTestId('micplan-lock')).toHaveAttribute('aria-checked', 'true');
+  } finally {
+    link.close();
+  }
+});
