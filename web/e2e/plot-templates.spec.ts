@@ -101,6 +101,12 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   const lit = page.getByTestId('channel-table').locator('tbody tr.channel-row--lit');
   await expect(lit).toHaveCount(4);
   await expect(rows.nth(1)).not.toHaveClass(/channel-row--lit/);
+  // ... and the same four in the console's soft patch and the mic plan (show-only there)
+  await page.getByTestId('console-tab-patch').click();
+  await expect(page.locator('[data-testid="console-patch-card"].lit')).toHaveCount(4);
+  await page.getByTestId('console-tab-micplan').click();
+  await expect(page.locator('[data-testid="micplan-channels"] .mic-cell--lit')).toHaveCount(4);
+  await page.getByTestId('console-tab-inputs').click();
   // a row of no item lights only itself, and the kit's inspector closes rather than go stale
   await page.getByTestId('channel-label').nth(1).click();
   await expect(lit).toHaveCount(1);

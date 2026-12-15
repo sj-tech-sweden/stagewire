@@ -30,7 +30,7 @@
       <div
         v-for="channel in visibleChannels"
         :key="channel.id"
-        class="mic-cell"
+        :class="['mic-cell', { 'mic-cell--lit': litChannels.has(String(channel.id)) }]"
       >
         <button
           type="button"
@@ -128,6 +128,7 @@ import { computed, inject } from 'vue';
 import { useI18n } from 'vue-i18n';
 import MicPreferenceFooter from '@/components/MicPreferenceFooter.vue';
 import MicPresetFooter from '@/components/MicPresetFooter.vue';
+import { useLitChannels } from '@/composables/useLitChannels';
 
 const props = defineProps({
   hideUnticked: { type: Boolean, default: false },
@@ -138,6 +139,8 @@ const { t } = useI18n();
 const ctx = inject('micplan');
 const plan = ctx.plan;
 const sourceInfo = ctx.sourceInfo;
+// the mics of the item selected on the stage plot (issue #324); show-only, a tap still ticks the mic
+const litChannels = useLitChannels();
 
 const visibleChannels = computed(() => {
   const channels = plan.value?.channels || [];
@@ -157,6 +160,11 @@ const hiddenCount = computed(
 </script>
 
 <style scoped>
+/* a ring, not a fill: a ticked tile is already filled with the primary colour */
+.mic-cell--lit .mic-tile {
+  outline: 3px solid var(--q-secondary);
+  outline-offset: 1px;
+}
 .mic-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
