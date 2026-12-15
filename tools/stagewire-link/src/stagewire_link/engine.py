@@ -983,6 +983,7 @@ class SyncEngine:
             self._meters_url = self.config.ms_base_url
             self._meters.start()
         self._meters.watch(numbers, self.caps.input_strip)
+        self._meters.full_scale_db = self.caps.dbfs_offset  # clip warning (issue #347)
         if self._switches is None or self._switches_url != self.config.ms_base_url:
             if self._switches is not None:
                 await self._switches.stop()
@@ -1048,10 +1049,15 @@ class SyncEngine:
             if not watched:
                 continue
             channels = [
-                {"number": n, "muted": self._mutes[n], "signal": self._meters.signal(n, now)}
+                {
+                    "number": n,
+                    "muted": self._mutes[n],
+                    "signal": self._meters.signal(n, now),
+                    "clip": self._meters.clip(n, now),
+                }
                 for n in watched
             ]
-            key = tuple((c["number"], c["muted"], c["signal"]) for c in channels)
+            key = tuple((c["number"], c["muted"], c["signal"], c["clip"]) for c in channels)
             if (
                 self._mixer_sent.get(list_id) == key
                 and now - self._mixer_sent_at.get(list_id, 0.0) < PLAYBACK_RESYNC_SECONDS

@@ -246,7 +246,15 @@
         data-testid="display-line-check-row"
       >
         <span class="display-board-number">{{ row.number }}</span>
-        <span class="display-board-performer">{{ row.label }}</span>
+        <span class="display-board-performer">
+          {{ row.label }}
+          <!-- near full scale in the last few seconds (issue #347): turn the gain down -->
+          <span
+            v-if="row.clip"
+            class="display-clip"
+            data-testid="display-clip"
+          >{{ t('display.live.clip') }}</span>
+        </span>
         <DisplayMeter v-bind="row.meter" />
         <span
           class="display-lc-cell"
@@ -287,7 +295,14 @@
         data-testid="display-mixer-channel"
       >
         <span class="display-board-number">{{ ch.number }}</span>
-        <span class="display-board-performer">{{ labelFor(ch.number) }}</span>
+        <span class="display-board-performer">
+          {{ labelFor(ch.number) }}
+          <span
+            v-if="ch.clip === true"
+            class="display-clip"
+            data-testid="display-clip"
+          >{{ t('display.live.clip') }}</span>
+        </span>
         <DisplayMeter v-bind="levelFor(live?.levels, ch.number, now)" />
         <span class="display-rf">{{ ch.muted ? t('display.live.muted') : t('display.live.open') }}</span>
       </div>
@@ -509,6 +524,7 @@ const lineCheckRows = computed(() => {
         number: ch.channel_number,
         label: ch.source_label || ch.performer_name || `${ch.channel_number}`,
         mixerSignal: mixer?.signal === true,
+        clip: mixer?.clip === true,
         meter: levelFor(props.live?.levels, ch.channel_number, now.value),
         shureSignal: rx?.audio_lvl != null && rx.audio_lvl > 0,
         // null while no line check runs, so nothing is shown rather than "not heard"
@@ -673,6 +689,19 @@ const clockText = computed(() => {
 .display-fs-clear {
   font-size: clamp(18px, 2.4vw, 28px);
   opacity: 0.6;
+}
+/* Clip warning (issue #347): Link flags a channel that came near the console's full scale and
+   holds it for a few seconds, so even a short peak is seen. Red like the meter's top segments. */
+.display-clip {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #c10015;
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.75em;
+  vertical-align: middle;
 }
 .display-mixer-muted {
   opacity: 0.5;

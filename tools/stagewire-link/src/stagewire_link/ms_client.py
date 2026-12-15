@@ -208,12 +208,16 @@ class MixingStationClient:
         )
         response.raise_for_status()
 
-    async def console_layout(self) -> list[dict]:
-        """Channel-type offsets from Mixing Station (Input, Aux, Mix, DCA, ...)."""
+    async def console_information(self) -> dict:
+        """Mixing Station's /console/information (channel types, colours, ``dbfsOffset``)."""
         await self._authenticate()
         response = await self._client.get("/console/information", headers=self._headers)
         response.raise_for_status()
-        return response.json().get("channelTypes", [])
+        return response.json()
+
+    async def console_layout(self) -> list[dict]:
+        """Channel-type offsets from Mixing Station (Input, Aux, Mix, DCA, ...)."""
+        return (await self.console_information()).get("channelTypes", [])
 
     async def routing_enums(self) -> dict[str, int]:
         """Map normalised socket labels to Mixing Station routing enum ids."""

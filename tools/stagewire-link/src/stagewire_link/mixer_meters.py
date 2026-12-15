@@ -37,6 +37,12 @@ SIGNAL_ON_DB = -50.0
 SIGNAL_OFF_DB = -60.0
 HOLD_SECONDS = 1.5
 FRESH_SECONDS = 2.0
+# Clip warning (issue #347): a channel whose meter comes within CLIP_MARGIN_DB of the console's full
+# scale (``dbfsOffset`` from /console/information: +18 on A&H GLD and CQ, i.e. 0 dBFS) is flagged,
+# and stays flagged for CLIP_HOLD_SECONDS so a short peak is still seen on a screen. Without a known
+# full scale nothing is flagged: the warning is never guessed from a default.
+CLIP_MARGIN_DB = 3.0
+CLIP_HOLD_SECONDS = 5.0
 RECONNECT_SECONDS = 2.0
 
 
@@ -93,6 +99,9 @@ class MixerMeters:
         self._levels: dict[int, tuple[float, float]] = {}  # channel number -> (dB, when)
         self._lit: dict[int, tuple[bool, float]] = {}  # channel number -> (has signal, last loud)
         self._peaks: dict[int, float] = {}  # channel number -> loudest dB since ``levels`` last ran
+        self._clipped: dict[int, float] = {}  # channel number -> when it last came near full scale
+        # The console's full scale on this meter scale (``ConsoleCaps.dbfs_offset``); None = unknown
+        self.full_scale_db: float | None = None
         self._task: asyncio.Task | None = None
 
     def start(self) -> None:
@@ -138,6 +147,17 @@ class MixerMeters:
             return None
         return self._lit.get(number, (False, 0.0))[0]
 
+    def clip(self, number: int, now: float | None = None) -> bool | None:
+        """Whether the channel came near full scale in the last CLIP_HOLD_SECONDS.
+
+        None when that cannot be said: no fresh reading, or the console's full scale is unknown.
+        """
+        now = time.monotonic() if now is None else now
+        if self.full_scale_db is None or self.signal(number, now) is None:
+            return None
+        when = self._clipped.get(number)
+        return when is not None and now - when <= CLIP_HOLD_SECONDS
+
     def levels(
         self, numbers: Iterable[int], now: float | None = None
     ) -> dict[int, tuple[float, float] | None]:
@@ -168,6 +188,7 @@ class MixerMeters:
                 logger.debug("mixer meters: %s; reconnecting", exc)
             self._levels.clear()
             self._peaks.clear()
+            self._clipped.clear()
             await asyncio.sleep(RECONNECT_SECONDS)
 
     async def _session(self) -> None:
@@ -232,6 +253,8 @@ class MixerMeters:
     def _record(self, number: int, level: float, now: float) -> None:
         self._levels[number] = (level, now)
         self._peaks[number] = max(level, self._peaks.get(number, level))
+        if self.full_scale_db is not None and level >= self.full_scale_db - CLIP_MARGIN_DB:
+            self._clipped[number] = now
         lit, last_loud = self._lit.get(number, (False, 0.0))
         if level > SIGNAL_ON_DB:
             self._lit[number] = (True, now)

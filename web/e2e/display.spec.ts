@@ -117,6 +117,23 @@ test('an unpaired screen shows a code and QR, is claimed by an operator, and the
   await expect(heard).toHaveAttribute('data-heard', 'true');
   await expect(screen.getByTestId('display-lc-summary')).toContainText('1 of 1');
 
+  // clip warning (issue #347): a channel Link flags as near full scale gets a CLIP badge, and it
+  // goes again when the flag clears (Link holds it a few seconds; pinned by its own tests)
+  const lcWidget = screen.getByTestId('display-widget-line_check');
+  await expect(lcWidget.getByTestId('display-clip')).toHaveCount(0);
+  for (const clip of [true, false]) {
+    screenSocket!.send(
+      JSON.stringify({
+        type: 'display.live',
+        payload: {
+          section: 'mixer',
+          data: { channels: [{ number: 1, muted: false, signal: true, clip }], received_at: Date.now() },
+        },
+      }),
+    );
+    await expect(lcWidget.getByTestId('display-clip')).toHaveCount(clip ? 1 : 0);
+  }
+
   // the per-screen language: set from the Displays page, it re-translates the screen live
   await expect(screen.getByTestId('display-grid')).toBeVisible();
   await expect(screen.locator('html')).not.toHaveAttribute('lang', 'sv');

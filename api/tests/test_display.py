@@ -615,8 +615,9 @@ async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(a
                 "job_id": job_id,
                 "list_id": list_id,
                 "channels": [
-                    {"number": 1, "muted": False, "signal": True},
-                    {"number": 2, "muted": True, "signal": None},
+                    # near full scale lately (issue #347); a malformed flag is unknown
+                    {"number": 1, "muted": False, "signal": True, "clip": True},
+                    {"number": 2, "muted": True, "signal": None, "clip": "yes"},
                     {"number": 999, "muted": False},
                     {"number": 3, "muted": "yes"},
                 ],
@@ -626,8 +627,8 @@ async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(a
         assert live["payload"]["section"] == "mixer"
         # no fresh reading stays "unknown": it is never reported as silence or as signal
         assert live["payload"]["data"]["channels"] == [
-            {"number": 1, "muted": False, "signal": True},
-            {"number": 2, "muted": True, "signal": None},
+            {"number": 1, "muted": False, "signal": True, "clip": True},
+            {"number": 2, "muted": True, "signal": None, "clip": None},
         ]
 
         # the screen is online and its default preset has the mixer widget: Link gets a lease
@@ -828,7 +829,9 @@ async def test_mixer_data_without_a_mic_plan_is_asked_for_only_when_switched_on(
         }
         await link.send("mixer.status", mixer)
         live = await _section(screen, "mixer")
-        assert live["payload"]["data"]["channels"] == [{"number": 1, "muted": True, "signal": None}]
+        assert live["payload"]["data"]["channels"] == [
+            {"number": 1, "muted": True, "signal": None, "clip": None}
+        ]
         assert (await link.wait_for("mixer.meters"))["payload"]["want"] is True
         # following the console's PAFL works for this list too
         await link.send("mixer.selection", {"job_id": job_id, "list_id": list_id, "numbers": [1]})

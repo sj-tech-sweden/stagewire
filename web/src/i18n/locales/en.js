@@ -3927,6 +3927,7 @@ export default {
     noMixer: "No mixer strips reported yet.",
     mixerShort: "Mixer",
     shureShort: "Wireless",
+    clip: "CLIP",
     linked: "Linked",
     outputClear: "Output is clear",
     outputNoText: "No slide text on the output.",
