@@ -131,8 +131,25 @@ class DriftResult(BaseModel):
     """Link's answer to ``sync.drift.request``. Read only: nothing was changed on the console."""
 
     request_id: str = Field(max_length=64)
+    job_id: str = Field(default="", max_length=64)
     list_id: str = Field(default="", max_length=64)
     items: list[DriftItem] = Field(default_factory=list, max_length=2048)
+    error: str = Field(default="", max_length=1024)
+
+
+class DriftFix(BaseModel):
+    """One drift row resolved as "use Stagewire": Link writes that field to the console."""
+
+    number: int = Field(ge=1, le=512)
+    field: Literal["name", "phantom", "patch"]
+
+
+class DriftFixResult(BaseModel):
+    """Link's answer to ``sync.drift.fix``: an empty error means the console was written."""
+
+    request_id: str = Field(max_length=64)
+    number: int = Field(ge=0, le=512)
+    field: str = Field(max_length=16)
     error: str = Field(default="", max_length=1024)
 
 

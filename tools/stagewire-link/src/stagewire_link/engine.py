@@ -139,7 +139,8 @@ HEARTBEAT_SECONDS = 30
 # 25: a running line check (issue #344) holds a `mixer.demand` for up to 2 hours, and a shorter
 # demand never cuts a longer one; a protocol-24 Link capped every demand at 2 minutes.
 # 26: `sync.drift.request` / `sync.drift.result` (issue #345): Link reads names, 48V and patch from
-# the console and reports where they differ from the assigned list. Read only.
+# the console and reports where they differ from the assigned list. `sync.drift.fix` /
+# `sync.drift.fixed` writes one reported field as Stagewire has it (the user's pick per row).
 LINK_PROTOCOL = 26
 
 # How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
@@ -536,6 +537,12 @@ class SyncEngine:
             # Read only and can take a few seconds on a big list: off the socket loop, so names
             # and meters keep flowing meanwhile (issue #345).
             task = asyncio.create_task(self._report_drift(websocket, payload))
+            self._drift_tasks.add(task)
+            task.add_done_callback(self._drift_tasks.discard)
+            return False
+        if event_type == "sync.drift.fix":
+            # One row of the drift report, resolved as "use Stagewire": write that field only.
+            task = asyncio.create_task(self._fix_drift(websocket, payload))
             self._drift_tasks.add(task)
             task.add_done_callback(self._drift_tasks.discard)
             return False
@@ -2700,6 +2707,8 @@ class SyncEngine:
 
         result: dict = {
             "request_id": str(payload.get("request_id") or ""),
+            # The page resolves a row as "use the console" on this job's channel, by number.
+            "job_id": str((self._cached_assignment or {}).get("job_id") or ""),
             "list_id": self.assignment_list_id or "",
             "items": [],
             "error": "",
@@ -2721,6 +2730,47 @@ class SyncEngine:
             await self._send(websocket, "sync.drift.result", result)
         except Exception:  # noqa: BLE001 - the page times out and offers a retry
             logger.debug("could not send the drift report", exc_info=True)
+
+    async def _fix_drift(self, websocket, payload: dict) -> None:
+        """Answer ``sync.drift.fix``: write one field of one channel as Stagewire has it."""
+        from .plugins.mixing_station import fix_drift
+
+        try:
+            number = int(payload.get("number") or 0)
+        except (TypeError, ValueError):
+            number = 0
+        field = str(payload.get("field") or "")
+        result = {
+            "request_id": str(payload.get("request_id") or ""),
+            "number": number,
+            "field": field,
+            "error": "",
+        }
+        if self.write_blocked:
+            result["error"] = self.write_blocked
+        elif self.dry_run:
+            result["error"] = "Link runs in dry-run mode and writes nothing"
+        elif not self.desired:
+            result["error"] = "no channel list is assigned to this Link"
+        else:
+            try:
+                async with MixingStationClient(
+                    self.config.ms_base_url,
+                    password=self.config.ms_api_password,
+                    user=self.config.ms_api_user,
+                ) as console:
+                    await console.check()
+                    index = self.caps.strip_index(number) if number in self.desired else None
+                    if index is not None:
+                        # Same local safety copy as a full apply keeps, before the first write.
+                        self._snapshot({number: await console.get_channel(index)})
+                    result["error"] = await fix_drift(self, console, number, field)
+            except Exception as exc:  # noqa: BLE001 - reported to the page instead
+                result["error"] = f"Could not write through Mixing Station: {exc}"
+        try:
+            await self._send(websocket, "sync.drift.fixed", result)
+        except Exception:  # noqa: BLE001 - the page times out and offers a retry
+            logger.debug("could not send the drift fix result", exc_info=True)
 
     async def clear_stale(self, console) -> int:
         from .plugins import get_plugin

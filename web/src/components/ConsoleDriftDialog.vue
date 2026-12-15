@@ -4,7 +4,7 @@
     @update:model-value="emit('update:modelValue', $event)"
   >
     <q-card
-      style="width: 720px; max-width: 95vw"
+      style="width: 900px; max-width: 95vw"
       data-testid="sync-drift-dialog"
     >
       <q-card-section>
@@ -68,6 +68,9 @@
               <th class="text-left">
                 {{ t('syncUtilities.drift.console') }}
               </th>
+              <th class="text-left">
+                {{ t('syncUtilities.drift.which') }}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -82,6 +85,63 @@
               <td>{{ show(item.stagewire) }}</td>
               <td class="text-weight-medium">
                 {{ show(item.console) }}
+              </td>
+              <td>
+                <q-chip
+                  v-if="rowState(item).status === 'stagewire' || rowState(item).status === 'console'"
+                  dense
+                  square
+                  icon="check"
+                  color="positive"
+                  text-color="white"
+                  data-testid="sync-drift-resolved"
+                  :data-kept="rowState(item).status"
+                >
+                  {{ t(rowState(item).status === 'stagewire' ? 'syncUtilities.drift.consoleUpdated' : 'syncUtilities.drift.stagewireUpdated') }}
+                </q-chip>
+                <div
+                  v-else
+                  class="row no-wrap q-gutter-xs items-center"
+                >
+                  <q-btn
+                    dense
+                    no-caps
+                    outline
+                    size="sm"
+                    color="primary"
+                    :label="t('syncUtilities.drift.useStagewire')"
+                    :loading="rowState(item).status === 'busy'"
+                    :disable="rowState(item).status === 'busy'"
+                    data-testid="sync-drift-use-stagewire"
+                    @click="useStagewire(item)"
+                  />
+                  <q-btn
+                    v-if="item.field !== 'patch'"
+                    dense
+                    no-caps
+                    outline
+                    size="sm"
+                    :label="t('syncUtilities.drift.useConsole')"
+                    :disable="rowState(item).status === 'busy'"
+                    data-testid="sync-drift-use-console"
+                    @click="useConsole(item)"
+                  />
+                  <q-icon
+                    v-else
+                    name="info"
+                    size="xs"
+                    color="grey-6"
+                  >
+                    <q-tooltip>{{ t('syncUtilities.drift.patchOnlyStagewire') }}</q-tooltip>
+                  </q-icon>
+                </div>
+                <div
+                  v-if="rowState(item).status === 'error'"
+                  class="text-negative text-caption"
+                  data-testid="sync-drift-row-error"
+                >
+                  {{ rowState(item).error }}
+                </div>
               </td>
             </tr>
           </tbody>
@@ -112,8 +172,9 @@
 
 <script setup>
 // Console drift report (issue #345): asks the connected Link to read names, 48V and patch from the
-// console once and lists where they differ from the assigned channel list. Read only: fixing stays
-// the explicit "Send". The answer arrives on the Sync utilities socket, which the page forwards to
+// console once and lists where they differ from the assigned channel list. Each row can then be
+// resolved either way: "Use Stagewire" writes that one field to the console, "Use console" edits
+// the channel in Stagewire. Nothing changes until a row is picked. The answer arrives on the Sync utilities socket, which the page forwards to
 // `onEvent`; it is matched on the request id so a late answer to an older request is ignored.
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -133,6 +194,11 @@ const TIMEOUT_MS = 30000;
 const state = ref('idle');
 const items = ref([]);
 const error = ref('');
+// Where the report came from: "use the console" edits this job's channel by its number.
+const source = ref({ job_id: '', list_id: '' });
+// Per row: '' (open), 'busy', 'stagewire' (console now holds Stagewire's value), 'console'
+// (Stagewire now holds the console's value) or 'error'.
+const rows = ref({});
 let requestId = null;
 let timer = null;
 // A fast Link can answer before the POST that asked it has returned (the report and the HTTP
@@ -155,6 +221,9 @@ async function start() {
   state.value = 'waiting';
   items.value = [];
   error.value = '';
+  // A row write still pending from the previous report must not mark a row of this one.
+  clearFixes();
+  rows.value = {};
   requestId = null;
   early = [];
   try {
@@ -181,6 +250,10 @@ async function start() {
 }
 
 function onEvent(event) {
+  if (event?.type === 'sync.drift.fixed') {
+    onFixed(event.payload || {});
+    return;
+  }
   if (event?.type !== 'sync.drift.report') return;
   const payload = event.payload || {};
   if (!requestId) {
@@ -199,7 +272,91 @@ function apply(payload) {
     return;
   }
   items.value = Array.isArray(payload.items) ? payload.items : [];
+  source.value = { job_id: payload.job_id || '', list_id: payload.list_id || '' };
   state.value = 'done';
+}
+
+const rowKey = (item) => `${item.number}-${item.field}`;
+const rowState = (item) => rows.value[rowKey(item)] || { status: '' };
+function setRow(item, status, why = '') {
+  rows.value = { ...rows.value, [rowKey(item)]: { status, error: why } };
+}
+
+// "Use Stagewire": Link writes this one field to the console and answers with sync.drift.fixed.
+// As with the report, a fast answer can beat the POST's response, so answers with an unknown id
+// are kept (a few) and matched once the id is known.
+const pendingFixes = new Map(); // request id -> { item, timer }
+const fixedEarly = new Map(); // request id -> payload
+
+function onFixed(payload) {
+  const pending = pendingFixes.get(payload.request_id);
+  if (!pending) {
+    fixedEarly.set(payload.request_id, payload);
+    if (fixedEarly.size > 20) fixedEarly.delete(fixedEarly.keys().next().value);
+    return;
+  }
+  clearTimeout(pending.timer);
+  pendingFixes.delete(payload.request_id);
+  if (payload.error) setRow(pending.item, 'error', payload.error);
+  else setRow(pending.item, 'stagewire');
+}
+
+async function useStagewire(item) {
+  setRow(item, 'busy');
+  try {
+    const { data } = await api.post(`/sync/utilities/${props.utility.id}/drift/fix`, {
+      number: item.number,
+      field: item.field,
+    });
+    const timer = setTimeout(() => {
+      if (!pendingFixes.delete(data.request_id)) return;
+      setRow(item, 'error', t('syncUtilities.drift.timeout'));
+    }, TIMEOUT_MS);
+    pendingFixes.set(data.request_id, { item, timer });
+    const early = fixedEarly.get(data.request_id);
+    if (early) {
+      fixedEarly.delete(data.request_id);
+      onFixed(early);
+    }
+  } catch (err) {
+    setRow(item, 'error', err.response?.data?.detail || err.message || t('syncUtilities.error'));
+  }
+}
+
+// "Use the console": a normal edit of the channel in Stagewire (its own endpoint, revision check
+// and realtime events), read fresh so the revision is current. Patch is not offered this way:
+// the console only knows its own input socket, and turning that back into a stage box socket in
+// Stagewire's patching would be a guess.
+async function useConsole(item) {
+  const { job_id: jobId, list_id: listId } = source.value;
+  if (!jobId || !listId) {
+    setRow(item, 'error', t('syncUtilities.drift.noList'));
+    return;
+  }
+  setRow(item, 'busy');
+  try {
+    const { data: channels } = await api.get(`/jobs/${jobId}/channel-lists/${listId}/channels`);
+    const channel = channels.find((candidate) => candidate.channel_number === item.number);
+    if (!channel) {
+      setRow(item, 'error', t('syncUtilities.drift.noChannel', { n: item.number }));
+      return;
+    }
+    const change =
+      item.field === 'name' ? { source_label: String(item.console) } : { phantom_power: !!item.console };
+    await api.patch(`/jobs/${jobId}/channels/${channel.id}`, {
+      ...change,
+      expected_revision: channel.revision,
+    });
+    setRow(item, 'console');
+  } catch (err) {
+    setRow(item, 'error', err.response?.data?.detail || err.message || t('syncUtilities.error'));
+  }
+}
+
+function clearFixes() {
+  for (const { timer } of pendingFixes.values()) clearTimeout(timer);
+  pendingFixes.clear();
+  fixedEarly.clear();
 }
 
 function show(value) {
@@ -215,13 +372,17 @@ watch(
     else {
       generation += 1;
       stopTimer();
+      clearFixes();
       requestId = null;
       state.value = 'idle';
     }
   },
 );
 
-onBeforeUnmount(stopTimer);
+onBeforeUnmount(() => {
+  stopTimer();
+  clearFixes();
+});
 
 defineExpose({ onEvent });
 </script>

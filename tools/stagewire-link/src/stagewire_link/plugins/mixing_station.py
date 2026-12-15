@@ -306,6 +306,50 @@ async def drift(engine, console) -> list[dict]:
     return items
 
 
+async def fix_drift(engine, console, number: int, field: str) -> str:
+    """Write one field of one channel to the console as Stagewire has it; "" or why it could not.
+
+    The per-row "Use Stagewire" of the drift report (issue #345). It writes exactly what ``apply``
+    would write for that field and nothing else, whatever the sync switches say: the user picked
+    this one value by hand. A value Stagewire cannot resolve for this console is refused, never
+    guessed.
+    """
+    wanted = engine.desired.get(number)
+    if wanted is None:
+        return f"channel {number} is not in the assigned list"
+    index = engine.caps.strip_index(number)
+    if index is None:
+        return f"channel {number} has no strip of its own on this console"
+    if field == "name":
+        raw_name = _strip_name(engine, number, wanted)
+        if not raw_name:
+            return f"Stagewire has no name for channel {number}"
+        path, value, value_format = f"ch.{index}.cfg.name", raw_name, "string"
+    elif field == "phantom":
+        path = engine.caps.phantom_path(index)
+        if not path:
+            return "this console has no 48V switch for that channel"
+        value, value_format = bool(wanted.get("phantom_power")), "bool"
+    elif field == "patch":
+        if not (wanted.get("patch") or wanted.get("patch_label")):
+            return f"Stagewire has no patch for channel {number}"
+        if engine.caps.patch == "source":
+            enum_id = engine._source_id(wanted)
+        elif engine.caps.patch == "matrix":
+            enum_id = engine._route_id(console, await console.routing_enums(), wanted)
+        else:
+            return "this console's patch cannot be set from Stagewire"
+        if enum_id is None:
+            return f"no console socket matches the patch of channel {number}"
+        path, value, value_format = f"ch.{index}.routing.srcCfg.0", enum_id, "int"
+    else:
+        return f"unknown field {field!r}"
+    errors: list[str] = []
+    if await engine._set(console, path, value, value_format, f"ch {number} {field}", errors):
+        return engine.write_blocked or "Mixing Station refuses writes"
+    return "; ".join(errors)
+
+
 async def apply(engine, console, errors) -> bool:
     """Write the snapshot to Mixing Station. Return True if writes must stop."""
     # Stereo first: linking can change the fields the steps below compare and write.

@@ -542,6 +542,13 @@ async def test_observer_sees_presence_and_pushed_assignment() -> None:
         assert drift["payload"]["utility_id"] == utility_id
         assert [i["field"] for i in drift["payload"]["items"]] == ["name", "phantom"]
         assert not [m for m in observer.sent if m.get("payload", {}).get("request_id") == "bad"]
+        # ... and the answer to a one-row write ("use Stagewire") reaches it too
+        await link.send(
+            "sync.drift.fixed", {"request_id": "f1", "number": 1, "field": "name", "error": ""}
+        )
+        fixed = await observer.wait_for("sync.drift.fixed")
+        assert fixed["payload"]["request_id"] == "f1"
+        assert fixed["payload"]["utility_id"] == utility_id
         await link.finish()
         await observer.finish()
 
@@ -685,10 +692,20 @@ async def test_drift_endpoint_asks_only_a_connected_new_enough_link(
         )
         first = (await client.post(url)).json()["request_id"]
         second = (await client.post(url)).json()["request_id"]
+        # "Use Stagewire" on one row: Link is asked to write that field; bad rows are rejected
+        for bad in ({"number": 0, "field": "name"}, {"number": 3, "field": "colour"}):
+            assert (await client.post(f"{url}/fix", json=bad)).status_code == 422
+        fix = (await client.post(f"{url}/fix", json={"number": 3, "field": "phantom"})).json()
     assert first != second
-    assert [m["type"] for _, m in published] == ["sync.drift.request"] * 2
+    assert [m["type"] for _, m in published] == ["sync.drift.request"] * 2 + ["sync.drift.fix"]
     assert published[0][1]["utility_only"] is True
     assert published[0][1]["payload"] == {"request_id": first}
+    assert published[2][1]["utility_only"] is True
+    assert published[2][1]["payload"] == {
+        "request_id": fix["request_id"],
+        "number": 3,
+        "field": "phantom",
+    }
 
 
 def _utility_with(capabilities, utility_id):

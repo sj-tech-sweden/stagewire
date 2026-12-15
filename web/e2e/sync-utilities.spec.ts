@@ -29,6 +29,11 @@ test('register a utility, see live presence, and push a channel list', async ({
     data: { name: 'FOH', position: 0 },
   });
   const listId = (await listRes.json()).id as string;
+  // Channel 3 is the one the fake Link's console reports as renamed (drift report below).
+  await request.post(`${API_BASE}/api/v1/jobs/${jobId}/channel-lists/${listId}/channels`, {
+    headers,
+    data: { channel_number: 3, source_label: 'Snare' },
+  });
 
   await page.goto('/sync-utilities');
 
@@ -52,7 +57,7 @@ test('register a utility, see live presence, and push a channel list', async ({
   // The page's own socket is an observer; a utility socket with the freshly
   // minted token makes the registry show it as connected without a page reload.
   await page.evaluate(
-    ({ baseUrl, utilityToken }) => {
+    ({ baseUrl, utilityToken, reportJob, reportList }) => {
       const ws = new WebSocket(
         `${baseUrl.replace(/^http/, 'ws')}/api/v1/ws/sync-utilities?token=${encodeURIComponent(utilityToken!)}`,
       );
@@ -91,6 +96,15 @@ test('register a utility, see live presence, and push a channel list', async ({
       ws.onmessage = (event) => {
         (window as unknown as { __syncMessages: string[] }).__syncMessages.push(String(event.data));
         const message = JSON.parse(String(event.data));
+        if (message.type === 'sync.drift.fix') {
+          ws.send(
+            JSON.stringify({
+              type: 'sync.drift.fixed',
+              payload: { ...message.payload, error: '' },
+            }),
+          );
+          return;
+        }
         if (message.type !== 'sync.drift.request') return;
         driftReads += 1;
         ws.send(
@@ -98,6 +112,8 @@ test('register a utility, see live presence, and push a channel list', async ({
             type: 'sync.drift.result',
             payload: {
               request_id: message.payload.request_id,
+              job_id: reportJob,
+              list_id: reportList,
               items:
                 driftReads === 1
                   ? [
@@ -112,7 +128,7 @@ test('register a utility, see live presence, and push a channel list', async ({
       // Keep the socket open for the rest of the test.
       (window as unknown as { __syncWs?: WebSocket }).__syncWs = ws;
     },
-    { baseUrl: API_BASE, utilityToken: token },
+    { baseUrl: API_BASE, utilityToken: token, reportJob: jobId, reportList: listId },
   );
   await expect(page.getByTestId('sync-socket-state')).toContainText('Live');
   await expect(page.locator('[data-testid^="sync-utility-"]').filter({ hasText: utilityName })).toContainText('Connected');
@@ -142,15 +158,34 @@ test('register a utility, see live presence, and push a channel list', async ({
     )
     .toBe(true);
 
-  // Console drift report: the Link's answer to this dialog's request lists what differs; reading
-  // again shows a clean console. Nothing is sent to the console from here.
+  // Console drift report: the Link's answer to this dialog's request lists what differs. Each row
+  // is resolved either way: 48V "keep Stagewire" asks the Link to write it to the console; the
+  // name "keep console" renames channel 3 in Stagewire. Reading again shows a clean console.
   await page.getByTestId(`sync-utility-menu-${registered!.id}`).click();
   await page.getByTestId(`sync-drift-${registered!.id}`).click();
   const driftRows = page.getByTestId('sync-drift-row');
   await expect(driftRows).toHaveCount(2);
-  await expect(driftRows.first()).toContainText('Snare');
-  await expect(driftRows.first()).toContainText('Ch 3');
-  await expect(page.locator('[data-testid="sync-drift-row"][data-field="phantom"]')).toContainText('On');
+  const nameRow = page.locator('[data-testid="sync-drift-row"][data-field="name"]');
+  const phantomRow = page.locator('[data-testid="sync-drift-row"][data-field="phantom"]');
+  await expect(nameRow).toContainText('Snare');
+  await expect(nameRow).toContainText('Ch 3');
+  await expect(phantomRow).toContainText('On');
+  await phantomRow.getByTestId('sync-drift-use-stagewire').click();
+  await expect(phantomRow.getByTestId('sync-drift-resolved')).toHaveAttribute('data-kept', 'stagewire');
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as { __syncMessages: string[] }).__syncMessages.some(
+          (m) => m.includes('"sync.drift.fix"') && m.includes('"phantom"'),
+        ),
+      ),
+    )
+    .toBe(true);
+  await nameRow.getByTestId('sync-drift-use-console').click();
+  await expect(nameRow.getByTestId('sync-drift-resolved')).toHaveAttribute('data-kept', 'console');
+  const renamed = await request.get(`${API_BASE}/api/v1/jobs/${jobId}/channel-lists/${listId}/channels`, { headers });
+  expect(((await renamed.json()) as Array<{ channel_number: number; source_label: string }>)
+    .find((channel) => channel.channel_number === 3)!.source_label).toBe('Ch 3');
   await page.getByTestId('sync-drift-again').click();
   await expect(page.getByTestId('sync-drift-clean')).toBeVisible();
   await page.keyboard.press('Escape');

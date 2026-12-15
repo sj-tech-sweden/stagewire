@@ -785,7 +785,7 @@ function openDrift(utility) {
 }
 
 function onSyncEvent(event) {
-  if (event.type === 'sync.drift.report') {
+  if (event.type === 'sync.drift.report' || event.type === 'sync.drift.fixed') {
     driftDialog.value?.onEvent(event);
     return;
   }

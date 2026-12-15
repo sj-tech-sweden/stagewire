@@ -30,6 +30,10 @@ class DriftConsole:
 
     async def set_value(self, *args):
         self.writes.append(args)
+        self.values[args[0]] = args[1]
+
+    async def get_channel(self, index):
+        return {"name": self.values.get(f"ch.{index}.cfg.name")}
 
     async def name_constraints(self, path):
         return 6, True  # six ASCII characters, as a small desk might allow
@@ -99,7 +103,7 @@ async def test_values_the_console_does_not_answer_are_skipped_not_guessed():
     assert await drift(engine, console) == []
 
 
-async def test_a_drift_request_is_answered_with_the_report_or_an_error(monkeypatch):
+async def test_a_drift_request_is_answered_with_the_report_or_an_error(monkeypatch, tmp_path):
     sent: list[dict] = []
 
     class Socket:
@@ -127,7 +131,34 @@ async def test_a_drift_request_is_answered_with_the_report_or_an_error(monkeypat
     await engine._report_drift(Socket(), {"request_id": "r2"})
     assert sent[-1]["payload"] == {
         "request_id": "r2",
+        "job_id": "j",
         "list_id": "L",
         "items": [{"number": 1, "field": "name", "stagewire": "Vox", "console": "Gtr"}],
         "error": "",
     }
+
+    # "Use Stagewire" on a row writes that one field and nothing else, then answers.
+    monkeypatch.chdir(tmp_path)  # the local safety snapshot is written to the working directory
+    await engine._fix_drift(Socket(), {"request_id": "f1", "number": 1, "field": "name"})
+    assert sent[-1] == {
+        "type": "sync.drift.fixed",
+        "payload": {"request_id": "f1", "number": 1, "field": "name", "error": ""},
+    }
+    assert console.writes == [("ch.0.cfg.name", "Vox", "string")]
+    assert (tmp_path / "stagewire-sync-snapshot.json").exists()
+    # 48V is written as Stagewire has it (off), whatever the sync switches say
+    await engine._fix_drift(Socket(), {"request_id": "f2", "number": 1, "field": "phantom"})
+    assert console.writes[-1] == ("ch.0.headamp.%2B48v", False, "bool")
+    # refused, not guessed: no patch in Stagewire, a channel not in the list, an unknown field
+    for number, field, why in (
+        (1, "patch", "no patch"),
+        (9, "name", "not in the assigned list"),
+        (1, "colour", "unknown field"),
+    ):
+        await engine._fix_drift(Socket(), {"request_id": "x", "number": number, "field": field})
+        assert why in sent[-1]["payload"]["error"]
+    assert len(console.writes) == 2
+    # a dry-run Link writes nothing
+    engine.dry_run = True
+    await engine._fix_drift(Socket(), {"request_id": "f3", "number": 1, "field": "name"})
+    assert "dry-run" in sent[-1]["payload"]["error"] and len(console.writes) == 2

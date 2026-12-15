@@ -9,11 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.domains.audio.models import ProductionJob
-from app.domains.auth.deps import get_current_user
+from app.domains.auth.deps import get_current_user, require_editor
 from app.domains.graph import audio_native
 from app.domains.sync import service
 from app.domains.sync.schemas import (
     AssignmentStaleness,
+    DriftFix,
     SyncAssignmentCreate,
     SyncAssignmentOut,
     SyncAssignmentUpdate,
@@ -129,14 +130,8 @@ async def clear_stale_labels(utility_id: UUID, db: AsyncSession = Depends(get_db
     return {"queued": True}
 
 
-@router.post("/utilities/{utility_id}/drift")
-async def request_drift(utility_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
-    """Ask a connected Link where its console differs from its assigned list (issue #345).
-
-    Read only, and one-shot: Link reads names, 48V and patch once and answers with
-    ``sync.drift.result``, which reaches the Sync utilities page on its observer socket tagged
-    with the returned ``request_id``. Nothing is fixed: that stays the explicit "Send".
-    """
+async def _drift_link(db: AsyncSession, utility_id: UUID):
+    """The utility, if it is connected and new enough for the drift messages; else 404 / 409."""
     utility = await service.get_utility(db, utility_id)
     if utility is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
@@ -146,10 +141,45 @@ async def request_drift(utility_id: UUID, db: AsyncSession = Depends(get_db)) ->
         raise HTTPException(
             status.HTTP_409_CONFLICT, "This Link is too old to check the console; update it"
         )
+    return utility
+
+
+@router.post("/utilities/{utility_id}/drift")
+async def request_drift(utility_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """Ask a connected Link where its console differs from its assigned list (issue #345).
+
+    Read only, and one-shot: Link reads names, 48V and patch once and answers with
+    ``sync.drift.result``, which reaches the Sync utilities page on its observer socket tagged
+    with the returned ``request_id``. Nothing is fixed: that stays the explicit "Send".
+    """
+    await _drift_link(db, utility_id)
     request_id = uuid.uuid4().hex
     await publish_utility_event(
         utility_id,
         {"type": "sync.drift.request", "utility_only": True, "payload": {"request_id": request_id}},
+    )
+    return {"request_id": request_id}
+
+
+@router.post("/utilities/{utility_id}/drift/fix", dependencies=[Depends(require_editor)])
+async def fix_drift(
+    utility_id: UUID, payload: DriftFix, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Write one drift row to the console as Stagewire has it (issue #345).
+
+    The other direction ("use the console") is a normal channel edit from the page, so it goes
+    through the channel's own endpoint, revision check and realtime events. Link answers with
+    ``sync.drift.fixed`` (tagged with the returned ``request_id``) on the observer socket.
+    """
+    utility = await _drift_link(db, utility_id)
+    request_id = uuid.uuid4().hex
+    await publish_utility_event(
+        utility.id,
+        {
+            "type": "sync.drift.fix",
+            "utility_only": True,
+            "payload": {"request_id": request_id, **payload.model_dump()},
+        },
     )
     return {"request_id": request_id}
 
