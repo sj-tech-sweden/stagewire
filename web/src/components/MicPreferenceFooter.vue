@@ -97,7 +97,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const props = defineProps({
@@ -118,20 +118,42 @@ const { t } = useI18n();
 // reachable, and it must survive a plan reload and behave identically in Plan and Show modes.
 const collapsed = ref(false);
 
+// What the user just picked, shown and built on until the saved plan catches up. The select is a
+// multi-select: each pick is emitted and saved, and a second pick made before the first save has
+// come back would otherwise be added to the *old* list and silently drop the first one. The
+// optimistic value is dropped once the stored one equals it, or after a few seconds (a rejected or
+// overridden save must not leave this tile showing something that was never stored).
+const optimistic = ref(null);
+let optimisticTimer = null;
+const pref_ = computed(() => (optimistic.value ? optimistic.value.pref : props.pref));
+// Field by field: the server stores the same values in another key order, and an empty wish as null.
+const fingerprint = (p) => [(p?.person_keys || []).join(','), p?.strength || 0, p?.priority || 0].join('|');
+const same = (a, b) => fingerprint(a) === fingerprint(b);
+watch(
+  () => props.pref,
+  (stored) => {
+    if (optimistic.value && same(stored, optimistic.value.pref)) {
+      optimistic.value = null;
+      clearTimeout(optimisticTimer);
+    }
+  },
+);
+onBeforeUnmount(() => clearTimeout(optimisticTimer));
+
 // Everyone this mic is preferred for. Several people can be named (they share the mic when
 // they never sing together); `person_key` is the older single form of the same thing.
 const people_ = computed(() => {
-  const keys = [...(props.pref?.person_keys || []), ...(props.pref?.person_key ? [props.pref.person_key] : [])];
+  const keys = [...(pref_.value?.person_keys || []), ...(pref_.value?.person_key ? [pref_.value.person_key] : [])];
   return [...new Set(keys)];
 });
 // Stored before the split there was one priority: with people named it was the strength of the
 // wish and the mic had no rank. Read it that way, as the server does.
-const legacy = computed(() => !!people_.value.length && props.pref?.strength == null);
-const priority = computed(() => (legacy.value ? 0 : props.pref?.priority || 0));
+const legacy = computed(() => !!people_.value.length && pref_.value?.strength == null);
+const priority = computed(() => (legacy.value ? 0 : pref_.value?.priority || 0));
 const strength = computed(() => {
   if (!people_.value.length) return 5;
   // a stored 0 counts as 1, like the solver; only a missing value shows the default 5
-  return Math.max(1, (legacy.value ? props.pref?.priority : props.pref?.strength) ?? 5);
+  return Math.max(1, (legacy.value ? pref_.value?.priority : pref_.value?.strength) ?? 5);
 });
 const isSet = computed(() => !!(people_.value.length || priority.value));
 const personOptions = computed(() =>
@@ -162,12 +184,16 @@ const summary = computed(() => {
 
 // The three parts are saved together: who, how strongly, and the mic's own rank.
 function emitPref(keys, strengthValue, rank) {
-  emit('change', {
+  const next = {
     person_key: keys[0] || null,
     person_keys: keys,
     strength: keys.length ? strengthValue : 0,
     priority: rank,
-  });
+  };
+  optimistic.value = { pref: next };
+  clearTimeout(optimisticTimer);
+  optimisticTimer = setTimeout(() => (optimistic.value = null), 4000);
+  emit('change', next);
 }
 // Naming someone starts at the strongest, 5: anyone who already has an accepted mic is only moved
 // off it by a strength of 5 (a weaker wish never outweighs the habit), so a lower default would
