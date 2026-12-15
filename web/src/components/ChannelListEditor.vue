@@ -261,6 +261,17 @@
                         @click="openChain(ch, 'channel')"
                       />
                       <q-btn
+                        v-if="canRipple(ch)"
+                        flat
+                        dense
+                        round
+                        class="tap-target"
+                        icon="keyboard_double_arrow_down"
+                        :aria-label="t('ripple.open')"
+                        data-testid="ripple-open"
+                        @click="openRipple(ch)"
+                      />
+                      <q-btn
                         flat
                         dense
                         round
@@ -852,6 +863,17 @@
                   data-testid="show-flow"
                   @click="openFlow(slot.row, 'channel')"
                 />
+                <q-btn
+                  v-if="canRipple(slot.row)"
+                  flat
+                  dense
+                  round
+                  icon="keyboard_double_arrow_down"
+                  :aria-label="t('ripple.open')"
+                  :title="t('ripple.open')"
+                  data-testid="ripple-open"
+                  @click="openRipple(slot.row)"
+                />
               </q-td>
             </template>
             <template #body-cell-actions="slot">
@@ -890,6 +912,16 @@
       </ConsolePanel>
     </template>
 
+    <RipplePatchDialog
+      v-if="list && rippleTemplate"
+      v-model="rippleOpen"
+      :root="scopeRoot"
+      :list-id="list.id"
+      kind="channel"
+      :template="rippleTemplate"
+      :rows="rippleRows"
+      @done="graph.fetchGraph(contextId, contextKind)"
+    />
     <MoveChannelsDialog
       v-if="list"
       v-model="moveOpen"
@@ -1049,6 +1081,7 @@ import { PRESET_COLOURS, colourToHex, normalizeHex, readableTextColour } from "@
 import AdaptiveTable from "@/components/AdaptiveTable.vue";
 import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import MoveChannelsDialog from "@/components/MoveChannelsDialog.vue";
+import RipplePatchDialog from "@/components/RipplePatchDialog.vue";
 import { useRowDrag } from "@/composables/useRowDrag";
 import MixerDialog from "@/components/MixerDialog.vue";
 import ConsolePanel from "@/components/ConsolePanel.vue";
@@ -1892,6 +1925,22 @@ function editFromFlow() {
 
 // The chain is read from its own points, sockets included (issue #263). The soft-patched hop is an
 // ordinary step with a badge; the server keeps it at the strip end.
+// Ripple patch (#331): copy a hand-patched channel's chain onto the channels after it. A job
+// route only (the venue rig has no ripple endpoint), offered once the channel has a chain.
+const rippleOpen = ref(false);
+const rippleTemplate = ref(null);
+const rippleRow = (node) => ({
+  id: legacyId(node),
+  number: Number(node.attributes?.channel_number) || 0,
+  label: `${node.attributes?.channel_number ?? '–'} ${node.name || ''}`.trim(),
+});
+const rippleRows = computed(() => (channels.value || []).map(rippleRow));
+const canRipple = (node) => contextKind.value === "job" && (node.attributes?.points || []).length > 0;
+function openRipple(node) {
+  rippleTemplate.value = rippleRow(node);
+  rippleOpen.value = true;
+}
+
 function openChain(node, kind) {
   chainNode.value = node;
   chainKind.value = kind;

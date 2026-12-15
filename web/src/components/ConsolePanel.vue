@@ -650,6 +650,17 @@
                     @click="openBusFlow(bus)"
                   />
                   <q-btn
+                    v-if="canRippleBus(bus)"
+                    flat
+                    dense
+                    round
+                    icon="keyboard_double_arrow_down"
+                    :aria-label="t('ripple.open')"
+                    :title="t('ripple.open')"
+                    data-testid="console-bus-ripple"
+                    @click="openBusRipple(bus)"
+                  />
+                  <q-btn
                     flat
                     dense
                     round
@@ -2782,6 +2793,16 @@
       :busy="false"
       @create="bulkCreateBuses"
     />
+    <RipplePatchDialog
+      v-if="busRippleTemplate"
+      v-model="busRippleOpen"
+      :root="root"
+      :list-id="listId"
+      kind="bus"
+      :template="busRippleTemplate"
+      :rows="busRippleRows"
+      @done="refreshAfterRipple"
+    />
     <ChainFlowDialog
       v-model="busFlowOpen"
       :title="`${t('workspace.showFlow')}: ${busChainNode?.name || ''}`"
@@ -2850,6 +2871,7 @@ import { usePatch } from "@/composables/usePatch";
 import { useLitChannels } from "@/composables/useLitChannels";
 import { isCancelled } from "@/utils/patching";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
+import RipplePatchDialog from "@/components/RipplePatchDialog.vue";
 import DsnakeChains from "@/components/DsnakeChains.vue";
 import { useGraphStore } from "@/stores/graph";
 import LinkPanel from "@/components/LinkPanel.vue";
@@ -3329,6 +3351,21 @@ const busChainOpen = ref(false);
 const busChainNode = ref(null);
 const busChainInitial = ref([]);
 const busChainSockets = ref([]);
+// Ripple patch (#331) for buses: copy one bus's output chain onto the buses after it, in the
+// order the list shows them (the server numbers buses the same way). Job only; offered once the
+// bus's graph node has a chain.
+const busRippleOpen = ref(false);
+const busRippleTemplate = ref(null);
+const busRippleRows = computed(() => buses.value.map((b, number) => ({ id: b.id, number, label: b.name || b.id })));
+const busNodeOf = (bus) => graph.devices.find((d) => d.id === bus.id);
+const canRippleBus = (bus) => !props.venueId && (busNodeOf(bus)?.attributes?.points || []).length > 0;
+function openBusRipple(bus) {
+  busRippleTemplate.value = busRippleRows.value.find((r) => r.id === bus.id) || null;
+  busRippleOpen.value = true;
+}
+// the graph follows by the realtime events the route publishes; the console's own rows reload
+const refreshAfterRipple = () => load();
+
 function openBusChain(bus) {
   busChainNode.value = bus;
   // Badge the soft-patched outputs, hide a console root hop. Steps keep their position so Save writes
