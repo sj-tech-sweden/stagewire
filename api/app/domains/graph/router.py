@@ -424,11 +424,20 @@ ChannelsOnDelete = Literal["keep", "delete"]
 async def _delete_element_channels(
     db: AsyncSession, element: GraphDevice, job_id: UUID | None, venue_id: UUID | None
 ) -> tuple[list[str], list[str], list[dict]]:
-    """Delete the channels a plot element owns: (node ids, edge ids, other elements touched)."""
+    """Delete the channels a plot element owns: (node ids, edges, other nodes changed).
+
+    A channel whose stereo partner the element does not own (Phase 1 lets a user link one leg of
+    a pair) first releases that partner, like the channel list's own delete does
+    (``console_service.release_partner``): the leg that stays becomes a plain mono channel instead
+    of pointing at a deleted one. The partner's new state is in the returned payloads.
+    """
+    from app.domains.audio import console_service
+
     nodes: list[str] = []
     edges: list[str] = []
     touched: list[dict] = []
-    for channel_id in plot_native.channel_links(element.attributes):
+    owned = set(plot_native.channel_links(element.attributes))
+    for channel_id in owned:
         try:
             ident = UUID(channel_id)
         except ValueError:
@@ -436,6 +445,11 @@ async def _delete_element_channels(
         node = await audio_native.find_node(db, audio_native.CHANNEL, ident, job_id, venue_id)
         if node is None:
             continue
+        partner_id = str((node.attributes or {}).get("stereo_partner_id") or "")
+        if partner_id and partner_id not in owned:
+            partner = await console_service.release_partner(db, ident)
+            if partner is not None:
+                touched.extend(audio_native.element_payloads([partner]))
         removed = await audio_native.delete_node_tree(db, node)
         nodes.extend(removed[0])
         edges.extend(removed[1])

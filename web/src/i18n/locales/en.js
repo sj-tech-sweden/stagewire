@@ -1720,6 +1720,7 @@ export default {
     down: "Move down",
     saved: "Channel templates saved",
     reset: "Reset to defaults",
+    changedElsewhere: "Another admin saved the channel templates. Saving yours replaces their change; reload the page to see it.",
     resetQuestion: "Replace every channel template with the built-in defaults?",
   },
   settings: {

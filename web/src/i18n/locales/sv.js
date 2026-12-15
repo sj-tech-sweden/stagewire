@@ -1721,6 +1721,7 @@ export default {
     down: "Flytta ned",
     saved: "Kanalmallarna sparades",
     reset: "Återställ standard",
+    changedElsewhere: "En annan admin sparade kanalmallarna. Sparar du dina ersätts deras ändring; ladda om sidan för att se den.",
     resetQuestion: "Ersätta alla kanalmallar med de inbyggda standardmallarna?",
   },
   settings: {

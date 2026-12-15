@@ -198,6 +198,9 @@ watch(
     if (!open) return;
     const known = item.value?.variants.some((v) => v.id === props.initialVariant);
     variantId.value = known ? props.initialVariant : templates.defaultVariant(props.itemType)?.id || NONE;
+    // every channel starts ticked on each open (watch(variant) below does not fire when the same
+    // variant object is picked again, so last time's unticks would otherwise carry over)
+    ticked.value = (variant.value?.channels || []).map(() => true);
     const ids = props.lists.map((o) => o.value);
     listId.value = ids.includes(props.initialListId) ? props.initialListId : ids[0] || null;
     error.value = '';

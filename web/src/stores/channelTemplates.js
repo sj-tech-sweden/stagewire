@@ -84,12 +84,19 @@ function connectLive(store) {
   };
   socket.onclose = () => {
     socket = null;
-    if (retry) clearTimeout(retry);
-    retry = setTimeout(() => {
-      retry = null;
-      // a reconnect after a gap re-reads the set, so a save made while offline is not missed
-      if (localStorage.getItem('sw_access_token')) store.load().catch(() => {});
-    }, 3000);
+    reconnectLater(store);
   };
   socket.onerror = () => socket?.close();
+}
+
+// A reconnect after a gap re-reads the set (load() opens the socket again), so a save made while
+// this tab was offline is not missed. A failed read (the API still restarting) tries again 3s
+// later, for as long as the user is logged in.
+function reconnectLater(store) {
+  if (retry) clearTimeout(retry);
+  retry = setTimeout(() => {
+    retry = null;
+    if (!localStorage.getItem('sw_access_token')) return;
+    store.load().catch(() => reconnectLater(store));
+  }, 3000);
 }

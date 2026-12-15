@@ -2805,6 +2805,8 @@ async function duplicateDevice(device) {
     const itemType = device.attributes?.element_type || device.attributes?.preset_id;
     place = await askChannels(itemType, device.name, device.attributes?.channel_template?.variant_id);
     if (place === CANCELLED) return;
+    // a copy with no channels has no variant (the place endpoint sets it when channels are made)
+    if (!place) delete body.attributes.channel_template;
   }
   try {
     const created = place

@@ -152,6 +152,34 @@ async def test_placing_an_item_fills_empty_channels_first_then_adds_and_deletes_
         elements = (await client.get(f"{BASE}/jobs/{job}/plot-elements", headers=h)).json()
         assert elements == []
 
+        # an item that owns only one leg of a pair (linked by hand, issue #322): deleting it with
+        # its channels releases the other leg as a plain mono channel, not a half-pair
+        pair = []
+        for n, label in ((21, "Keys L"), (22, "Keys R")):
+            row = await client.post(
+                f"{api}/channel-lists/{lst}/channels",
+                json={"channel_number": n, "source_label": label},
+                headers=h,
+            )
+            pair.append(row.json()["id"])
+        linked = await client.post(
+            f"{api}/channel-lists/{lst}/console/link",
+            json={"primary_channel_id": pair[0]},
+            headers=h,
+        )
+        assert linked.status_code == 200, linked.text
+        keyboard = await client.post(
+            f"{api}/plot-elements",
+            json={"element_type": "keyboard", "label": "Keys", "linked_channel_id": pair[0]},
+            headers=h,
+        )
+        gone = await _delete(client, h, api, keyboard.json()["id"], "&channels=delete")
+        assert gone.status_code == 204, gone.text
+        channels = await _channels(client, h, job)
+        assert 21 not in channels
+        assert channels[22]["is_stereo_linked"] is False
+        assert channels[22]["stereo_partner_id"] is None
+
         keys = (await client.get(f"{api}/graph", headers=h)).json()["devices"]
         keys = next(d for d in keys if d["kind"] == "channel")
         bad = await client.delete(

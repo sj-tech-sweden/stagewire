@@ -217,10 +217,13 @@ onMounted(async () => {
   }
   fromStore();
 });
+// A save by another admin while this draft has edits is not merged (the set is saved whole):
+// say so, so this admin knows saving will replace it and can reload instead.
 watch(
   () => store.items,
   () => {
     if (!dirty.value) fromStore();
+    else if (!saving.value) $q.notify({ type: 'warning', message: t('channelTemplates.changedElsewhere') });
   },
 );
 const touch = () => {

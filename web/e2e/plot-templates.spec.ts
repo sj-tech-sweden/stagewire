@@ -132,6 +132,13 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   // (polled: the dialog grows in with an animation)
   await expect.poll(async () => (await dialog.boundingBox())?.width).toBeGreaterThan(380);
   await expect(page.getByTestId('place-item-confirm')).toBeInViewport();
+  await page.getByTestId('place-item-tick-0').click();
+  await page.getByTestId('place-item-cancel').click();
+  await expect(dialog).toBeHidden();
+  // a channel unticked last time starts ticked again on the next open (same variant)
+  await page.getByTestId('add-object').click();
+  await page.getByTestId('add-preset-drum_kit').click();
+  await expect(page.getByTestId('place-item-tick-0')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('place-item-cancel').click();
   await expect(dialog).toBeHidden();
   await expect.poll(async () => (await elements()).length).toBe(1);
@@ -172,6 +179,13 @@ test('an admin edits a channel template and another open editor follows live', a
       })
       .toEqual([name, 'Booth mic']);
     await expect(other.getByTestId('channel-template-variant-name').first()).toHaveValue(name);
+
+    // with unsaved edits the other editor keeps its draft and is told a save happened elsewhere
+    await other.getByTestId('channel-template-variant-name').first().fill('Draft');
+    await page.getByTestId('channel-template-variant-name').first().fill(`${name} 2`);
+    await page.getByTestId('channel-templates-save').click();
+    await expect(other.getByText('Another admin saved the channel templates')).toBeVisible();
+    await expect(other.getByTestId('channel-template-variant-name').first()).toHaveValue('Draft');
   } finally {
     await request.delete(`${API_BASE}/api/v1/settings/channel-templates`, { headers });
     await other.close();
