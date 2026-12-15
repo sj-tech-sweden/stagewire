@@ -216,6 +216,8 @@
               bordered
               data-drag-row
               data-testid="channel-card"
+              :class="{ 'channel-row--lit': selection.litSet.has(ch.id) }"
+              @click="selection.selectChannel(ch.id)"
             >
               <div class="row items-start">
                 <div class="col-12 col-sm-5">
@@ -468,6 +470,8 @@
             hide-bottom
             class="channel-table"
             data-testid="channel-table"
+            :table-row-class-fn="(row) => (selection.litSet.has(row.id) ? 'channel-row--lit' : '')"
+            @row-click="(_evt, row) => selection.selectChannel(row.id)"
           >
             <template #body-cell-number="slot">
               <q-td :props="slot">
@@ -1024,11 +1028,12 @@ import {
   sourceOutputs,
   sourcePorts,
 } from "@/utils/workspace";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useQuasar } from "quasar";
 import { legacyId } from '@/utils/graphLegacy';
 import { useGraphStore } from "@/stores/graph";
+import { useSelectionStore } from "@/stores/selection";
 import { useStockwireStore } from "@/stores/stockwire";
 import ChainDialog from "@/components/ChainDialog.vue";
 import { usePatch } from "@/composables/usePatch";
@@ -1081,6 +1086,7 @@ const contextKind = computed(() => (props.venueId ? 'venue' : 'job'));
 const { t } = useI18n();
 const $q = useQuasar();
 const graph = useGraphStore();
+const selection = useSelectionStore();
 const patcher = usePatch();
 const stockwire = useStockwireStore();
 const listId = ref(null);
@@ -1150,6 +1156,35 @@ watch(
     }
   },
   { immediate: true },
+);
+
+// --- Selection shared with the stage plot (issue #324) ---------------------------------------------
+// A tap on a row (or a card on a phone) picks that channel: it, its stereo partner and every other
+// channel of the plot item it belongs to light up, and the item is the plot's selection when the
+// plot is shown again (JobWorkspacePage). An item picked on the plot lights its rows here; when the
+// list is shown after such a pick it opens the list that holds them and scrolls the first one into
+// view. A pick made here never scrolls (the row is already under the pointer). The selection is
+// this tab's own and never sent anywhere (stores/selection.js).
+async function revealLit() {
+  const first = selection.litChannelIds[0];
+  if (!first) return;
+  const owner = graph.devices.find((d) => d.id === first)?.attributes?.list_id;
+  if (owner && owner !== listId.value && graph.channelLists.some((l) => l.id === owner)) listId.value = owner;
+  await nextTick();
+  // the grip carries the row's id in the table and on a card alike
+  document
+    .querySelector(`[data-drag-handle="${first}"]`)
+    ?.closest("tr, [data-drag-row]")
+    ?.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+onMounted(() => {
+  if (selection.origin === "plot") revealLit();
+});
+watch(
+  () => selection.seq,
+  () => {
+    if (selection.origin === "plot") revealLit();
+  },
 );
 
 // Keep the graph store scoped to the right context. The page that mounts us usually fetches first,
@@ -1970,5 +2005,15 @@ const removeList = () => removeNode(list.value);
 }
 .row-drag-after {
   box-shadow: inset 0 -3px 0 var(--q-primary);
+}
+/* a channel of the item selected on the stage plot (issue #324); a table row is rendered by
+   AdaptiveTable's q-table, outside this component's scope, so this is not scoped */
+.channel-row--lit,
+.q-card.channel-row--lit,
+.channel-table tr.channel-row--lit > td {
+  background: rgba(63, 135, 63, 0.18);
+}
+.channel-row--lit {
+  box-shadow: inset 3px 0 0 var(--q-primary);
 }
 </style>

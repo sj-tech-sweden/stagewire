@@ -24,7 +24,7 @@ async function post(request: APIRequestContext, headers: Headers, path: string, 
 }
 
 type Channel = { id: string; channel_number: number; source_label: string };
-type Element = { element_type: string; linked_channel_ids: string[] | null };
+type Element = { id: string; element_type: string; linked_channel_ids: string[] | null };
 
 test('adding, duplicating and deleting a drum kit fills and frees the channel list', async ({
   page,
@@ -33,7 +33,9 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   // Covers: the variant picker (Jazz instead of the default), the dry-run numbers with empty rows
   // from a mixer import reused first, a duplicate starting on the original's variant with a channel
   // unticked, delete with its channels (the default) and with "keep", a performer's default vocal,
-  // and Cancel on a phone adding nothing.
+  // and Cancel on a phone adding nothing. Also the selection shared by the plot and the list
+  // (issue #324): the kit selected on the plot lights its rows, a row picks its item back on the
+  // plot (inspector on a desktop, outline only on a phone), and stereo partners light together.
   await page.setViewportSize({ width: 1400, height: 900 });
   await login(page);
   const headers = await authedHeaders(page);
@@ -89,6 +91,27 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   // the new channels show in the list editor without a reload
   await expect(page.getByTestId('element-inspector')).toBeVisible();
 
+  // shared selection (#324): the kit, selected on the plot, lights rows 1, 3, 5 and 6 in the list
+  const kitId = (await elements())[0].id;
+  const canvas = page.getByTestId('workspace-canvas');
+  const tabs = page.getByTestId('mode-toggle').getByRole('tab');
+  await expect(canvas).toHaveAttribute('data-selected', kitId);
+  await tabs.filter({ hasText: 'Sound' }).click();
+  const rows = page.getByTestId('channel-table').locator('tbody tr');
+  const lit = page.getByTestId('channel-table').locator('tbody tr.channel-row--lit');
+  await expect(lit).toHaveCount(4);
+  await expect(rows.nth(1)).not.toHaveClass(/channel-row--lit/);
+  // a row of no item lights only itself, and the kit's inspector closes rather than go stale
+  await page.getByTestId('channel-label').nth(1).click();
+  await expect(lit).toHaveCount(1);
+  await expect(page.getByTestId('element-inspector')).toBeHidden();
+  // OH R (row 6) belongs to the kit: the whole kit lights, and the plot shows it selected
+  await page.getByTestId('channel-label').nth(5).click();
+  await expect(lit).toHaveCount(4);
+  await tabs.filter({ hasText: 'Stage plot' }).click();
+  await expect(canvas).toHaveAttribute('data-selected', kitId);
+  await expect(page.getByTestId('element-inspector')).toBeVisible();
+
   // a duplicate asks again, on Jazz; without OH it takes the next empty rows (4 and 7)
   await page.getByTestId('device-duplicate').click();
   await expect(dialog).toBeVisible();
@@ -142,6 +165,19 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   await page.getByTestId('place-item-cancel').click();
   await expect(dialog).toBeHidden();
   await expect.poll(async () => (await elements()).length).toBe(1);
+
+  // shared selection on a phone: the list is cards; a tapped card lights the kit's four channels and
+  // the plot then outlines the kit without covering it with the inspector sheet
+  await tabs.filter({ hasText: 'Sound' }).click();
+  const cards = page.getByTestId('channel-card');
+  await cards.first().locator('.text-caption').first().click();
+  await expect(page.locator('[data-testid="channel-card"].channel-row--lit')).toHaveCount(4);
+  await tabs.filter({ hasText: 'Stage plot' }).click();
+  await expect(canvas).toHaveAttribute('data-selected', kitId);
+  await expect(page.getByTestId('element-inspector')).toBeHidden();
+  // and back to the list: still lit
+  await tabs.filter({ hasText: 'Sound' }).click();
+  await expect(page.locator('[data-testid="channel-card"].channel-row--lit')).toHaveCount(4);
 });
 
 test('an admin edits a channel template and another open editor follows live', async ({

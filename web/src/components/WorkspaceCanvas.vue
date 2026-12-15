@@ -9,6 +9,7 @@
     :data-cables="cableLines.length"
     :data-links="lines.length"
     :data-canvas-devices="devices.length"
+    :data-selected="selectedId || ''"
     :data-outlets="outlets.length"
     :data-has-coverage="coverageImage ? 'true' : 'false'"
     :data-has-modes="pressureImage ? 'true' : 'false'"
@@ -1368,6 +1369,40 @@ onMounted(() => {
   observer.observe(host.value);
 });
 onBeforeUnmount(() => observer?.disconnect());
+
+// Bring a device into view (issue #324: a channel row picked in the list selects its item, and the
+// plot then shows it). The map has three ways of being "in view", one per layout:
+// - viewport mode (crew view) and a zoomed-in editor own their view: centre the item by moving
+//   `pan`, then clamp as a drag would, so the map never shows empty space past its edge;
+// - otherwise the map is drawn at full size and the host scrolls sideways while the page scrolls
+//   down, so scroll the host to centre it and the page only if the item is off screen.
+// Does nothing for an id that is not drawn (an unplaced item).
+function bringIntoView(id) {
+  const device = props.devices.find((d) => d.id === id);
+  if (!device || !host.value) return;
+  const r = rectOf(device);
+  const cx = (r.x + r.w / 2 + origin.value.x) * curZoom.value;
+  const cy = (r.y + r.h / 2 + origin.value.y) * curZoom.value;
+  if (props.viewport) {
+    pan.x = size.value.width / 2 - cx;
+    pan.y = size.value.height / 2 - cy;
+    autoFit.value = false;
+    clampPan();
+    return;
+  }
+  if (zoomedIn.value) {
+    pan.x = size.value.width / 2 - cx - pad.value.l * curZoom.value;
+    pan.y = size.value.height / 2 - cy - pad.value.t * curZoom.value;
+    clampPan();
+  } else {
+    host.value.scrollLeft = Math.max(0, offset.value.x + cx - host.value.clientWidth / 2);
+  }
+  const top = host.value.getBoundingClientRect().top + offset.value.y + cy;
+  if (top < 0 || top > window.innerHeight) {
+    window.scrollBy({ top: top - window.innerHeight / 2, behavior: 'smooth' });
+  }
+}
+defineExpose({ bringIntoView });
 </script>
 
 <style scoped>
