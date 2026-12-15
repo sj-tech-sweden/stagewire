@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,12 +14,14 @@ from app.domains.audio import (
     acoustics,
     acoustics_service,
     base_file_store,
+    bulk_rows,
     console_service,
     schemas,
     service,
     wwb_store,
 )
 from app.domains.audio.camera_specs import resolve_camera_specs
+from app.domains.audio.console import SHARED_FIELDS
 from app.domains.audio.coverage import coverage_grid, sector_for
 from app.domains.audio.device_specs import (
     effective_value,
@@ -613,6 +615,144 @@ async def update_output(
     )
     await _publish_list(db, job_id, list_id)
     return schemas.ChannelListOutputRead.model_validate(output)
+
+
+class RenamePattern(BaseModel):
+    """``bulk_rows.pattern_names``: prefix, then a number, then a suffix cycling ``alternate``."""
+
+    prefix: str = Field("", max_length=80)
+    start: int = Field(1, ge=-9999, le=99999)
+    step: int = Field(1, ge=-100, le=100)
+    pad: int = Field(0, ge=0, le=4)
+    number: bool = True
+    alternate: list[str] = Field(default_factory=list, max_length=8)
+
+
+class SetColumn(BaseModel):
+    field: str
+    value: Any = None
+
+
+class BulkRows(BaseModel):
+    """Selected rows of one list: channels or buses, never both in one request."""
+
+    channel_ids: list[UUID] = Field(default_factory=list, max_length=bulk_rows.MAX_ROWS)
+    bus_ids: list[UUID] = Field(default_factory=list, max_length=bulk_rows.MAX_ROWS)
+    rename: RenamePattern | None = None
+    set: SetColumn | None = None
+    dry_run: bool = False
+
+
+def _bulk_error(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
+
+
+def _column(kind: str, column: SetColumn) -> dict:
+    """The one column as a validated update (the same schema as editing one row)."""
+    allowed = bulk_rows.CHANNEL_FIELDS if kind == "channel" else bulk_rows.BUS_FIELDS
+    if column.field not in allowed:
+        raise _bulk_error(f"{column.field!r} cannot be set on several rows at once")
+    model = (
+        schemas.AudioChannelPatchUpdate if kind == "channel" else schemas.ChannelListOutputUpdate
+    )
+    try:
+        valid = model.model_validate({column.field: column.value, "expected_revision": 1})
+    except ValueError as exc:
+        raise _bulk_error(f"Not a valid {column.field}: {column.value!r}") from exc
+    return valid.model_dump(include={column.field})
+
+
+@router.post("/{job_id}/channel-lists/{list_id}/rows/bulk")
+async def bulk_edit_rows(
+    job_id: UUID,
+    list_id: UUID,
+    payload: BulkRows,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Rename the chosen rows from a pattern and/or set one column on all of them (#334).
+
+    Rows are taken in list order (channels by number, buses as the list shows them), whatever
+    order the ids come in. All rows are written in one commit, or none (422 / 409 first).
+    ``dry_run`` returns the new names without writing. See ``bulk_rows`` for the rules.
+    """
+    await scope.require(db, job_id)
+    if bool(payload.channel_ids) == bool(payload.bus_ids):
+        raise _bulk_error("Choose channels or buses")
+    if payload.rename is None and payload.set is None:
+        raise _bulk_error("Nothing to change")
+    lst = await service.get_channel_list(db, list_id, job_id)
+    if lst is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
+    kind = "channel" if payload.channel_ids else "bus"
+    wanted = {str(i) for i in (payload.channel_ids or payload.bus_ids)}
+    pool = lst.channels if kind == "channel" else lst.outputs
+    rows = [r for r in pool if str(r.id) in wanted]
+    if len(rows) != len(wanted):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Some rows are not in this list")
+    if kind == "channel":
+        rows.sort(key=lambda r: r.channel_number or 0)
+    column = _column(kind, payload.set) if payload.set else {}
+    name_key = "source_label" if kind == "channel" else "name"
+
+    # a secondary leg follows its primary (bulk_rows module doc)
+    followers: set[str] = set()
+    if kind == "channel":
+        for row in rows:
+            node = await audio_native.find_node(db, audio_native.CHANNEL, row.id, job_id)
+            if node is None or not console_service.is_secondary(node):
+                continue
+            primary = str((node.attributes or {}).get("stereo_partner_id") or "")
+            if primary not in wanted and (payload.rename or set(column) & set(SHARED_FIELDS)):
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    f"Ch {row.channel_number} is the secondary of a stereo pair: choose its "
+                    "primary instead (the pair's name, colour, group and 48V follow it)",
+                )
+            followers.add(str(row.id))
+    leaders = [r for r in rows if str(r.id) not in followers]
+    names = (
+        bulk_rows.pattern_names(len(leaders), **payload.rename.model_dump())
+        if payload.rename
+        else []
+    )
+    new_name = {str(r.id): n for r, n in zip(leaders, names, strict=True)}
+    plan = [
+        {
+            "id": str(r.id),
+            "name": getattr(r, name_key) or "",
+            "new_name": new_name.get(str(r.id)),
+            "follows_primary": str(r.id) in followers,
+        }
+        for r in rows
+    ]
+    if payload.dry_run:
+        return {"rows": plan, "applied": 0}
+
+    for r in rows:
+        data = dict(column)
+        if str(r.id) in followers:
+            data = {k: v for k, v in data.items() if k not in SHARED_FIELDS}
+        if str(r.id) in new_name:
+            data[name_key] = new_name[str(r.id)]
+        if not data:
+            continue
+        if kind == "channel":
+            await audio_native.update_channel(db, r.id, data, job_id)
+        else:
+            await audio_native.update_output(db, r.id, data, job_id)
+    mirrored = []
+    if kind == "channel":
+        for r in leaders:
+            partner = await console_service.mirror_to_secondary(db, job_id, r.id)
+            if partner is not None:
+                mirrored.append(audio_native.public_id(partner))
+    await db.commit()
+    if kind == "channel":
+        for ident in {*(r.id for r in rows), *mirrored}:
+            await _publish_by_channel_id(db, ident, job_id)
+    else:
+        await _publish_list(db, job_id, list_id)
+    return {"rows": plan, "applied": len(rows)}
 
 
 @router.delete("/{job_id}/channel-lists/{list_id}/outputs/{output_id}", status_code=204)
