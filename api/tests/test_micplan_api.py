@@ -3042,3 +3042,44 @@ async def test_a_locked_plan_does_not_move_anyone_when_the_rundown_changes(clien
     proposal = await _proposal(client, job_id, list_id)
     by_key = {a["key"]: a["channel_id"] for a in proposal["assignments"]}
     assert {k: by_key[k] for k in before if before[k]} == {k: v for k, v in before.items() if v}
+
+
+async def test_a_preference_changed_under_the_lock_is_proposed_and_survives_a_rundown_poll(
+    client, sent
+):
+    # The lock stops a *rundown* change from moving anyone, not something the user asks for: a new
+    # preference is proposed (and still needs an accept), and stays proposed through a poll.
+    job_id, list_id, ids, utility = await _accepted_plan(client, sent)
+    state = (await client.get(_plan(job_id, list_id))).json()
+    assert state["config"]["locked"] is True
+    on = {p["key"]: p["accepted_channel_id"] for p in state["people"]}
+    other = next(i for i in ids if i != on["dan"])
+    # priority 5 outweighs the cost of moving someone off their accepted mic
+    state = await _configure(
+        client,
+        job_id,
+        list_id,
+        utility["id"],
+        mic_preferences={other: {"person_key": "dan", "priority": 5}},
+    )
+    proposal = state["proposal"]
+    assert proposal is not None and proposal["user_driven"] is True
+    assert {a["key"]: a["channel_id"] for a in proposal["assignments"]}["dan"] == other
+    # nothing is applied until it is accepted
+    assert {p["key"]: p["accepted_channel_id"] for p in state["people"]}["dan"] == on["dan"]
+
+    # Link re-sends the rundown while the proposal is pending: the same proposal is still there
+    await _ingest(utility["id"], job_id, list_id, revision=9)
+    again = await _proposal(client, job_id, list_id)
+    assert again["id"] == proposal["id"]
+    accepted = await _accept(client, job_id, list_id)
+    assert {p["key"]: p["accepted_channel_id"] for p in accepted["people"]}["dan"] == other
+
+    # once accepted, the lock holds again: a rundown poll moves nobody (the re-sent rundown still
+    # has the old Ontime text, so a proposal may remain for that, but no mic changes)
+    await _ingest(utility["id"], job_id, list_id, revision=10)
+    after = await _proposal(client, job_id, list_id)
+    assert after is None or (
+        not after["channel_changes"]
+        and {a["key"]: a["channel_id"] for a in after["assignments"]}["dan"] == other
+    )

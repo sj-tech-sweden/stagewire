@@ -3360,7 +3360,7 @@ export default {
       title: "Lås och sparade planer",
       hint: "Flera personer kan få en mik med 'Ge den här miken till' på dess ruta. Spara den godkända planen under ett namn för att kunna gå tillbaka till den; att gå tillbaka är bara ett förslag tills du godkänner det.",
       lock: "Lås den godkända planen",
-      lockHint: "Medan den är låst kan ett ändrat körschema lägga till personer men aldrig flytta någon som redan har en mik.",
+      lockHint: "Medan den är låst kan ett ändrat körschema lägga till personer men aldrig flytta någon som redan har en mik. Det du ändrar själv (en preferens, en sparad plan) föreslås ändå, så att du kan godkänna det.",
       groups: "Satt för hand",
       name: "Namn på planen",
       save: "Spara plan",

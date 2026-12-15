@@ -3352,7 +3352,7 @@ export default {
       title: "Lock and saved plans",
       hint: "Several people can be given one mic with 'Give this mic to' on its tile. Save the accepted plan under a name to come back to it later; returning to one is only a suggestion until you accept it.",
       lock: "Lock the accepted plan",
-      lockHint: "While locked, a changed rundown can add people but never moves anyone who already has a mic.",
+      lockHint: "While locked, a changed rundown can add people but never moves anyone who already has a mic. What you change yourself (a preference, a saved plan) is still suggested, for you to accept.",
       groups: "Set by hand",
       name: "Name for this plan",
       save: "Save plan",

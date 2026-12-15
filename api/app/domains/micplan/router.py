@@ -183,7 +183,7 @@ async def put_config(
         row.last_fetch = {}
         await db.commit()
     else:
-        await service.recompute(db, row, commit=False)
+        await service.recompute(db, row, commit=False, user_driven=True)
         await db.commit()
     await db.refresh(row)
     # Mark the fetch as pending BEFORE anything is sent. A Link on the LAN can answer within
@@ -381,7 +381,7 @@ async def suggest(job_id: UUID, list_id: UUID, db: AsyncSession = Depends(get_db
     # An explicit request overrides an earlier "decline": the user wants to see it again.
     accepted.pop("dismissed", None)
     row.accepted = accepted
-    await service.recompute(db, row)
+    await service.recompute(db, row, user_driven=True)
     await service.publish_changed(row)
     return await _state(db, row)
 

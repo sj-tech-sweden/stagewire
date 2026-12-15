@@ -353,9 +353,19 @@ def clean_mic_preferences(
 
 
 def build_proposal(
-    row: MicPlan, channels: list[ChannelInfo], *, resolved_roles: dict[str, str]
+    row: MicPlan,
+    channels: list[ChannelInfo],
+    *,
+    resolved_roles: dict[str, str],
+    user_driven: bool = False,
 ) -> dict[str, Any] | None:
-    """Run the solver and describe exactly what accepting would change; ``None`` if nothing."""
+    """Run the solver and describe exactly what accepting would change; ``None`` if nothing.
+
+    ``user_driven`` says the plan is being rebuilt because the user asked for it (a changed
+    preference, Suggest, a manual change, a saved plan): the lock then does not hold anyone in
+    place, so what they asked for can be proposed (and still needs their accept). The lock exists to
+    keep a *rundown* change from quietly reshuffling an accepted plan.
+    """
     snapshot = row.snapshot or {}
     if not snapshot.get("songs"):
         return None
@@ -386,7 +396,7 @@ def build_proposal(
         previous=previous,
         mic_prefs=mic_prefs,
         forced=forced,
-        lock_previous=bool(config.get("locked")),
+        lock_previous=bool(config.get("locked")) and not user_driven,
     )
     # What accepting stores and what live names read: the manual groups count like any other
     # assignment, or their mics would stay unnamed while their people are on stage.
@@ -543,6 +553,8 @@ def build_proposal(
         "created_at": _now(),
         "snapshot_revision": snapshot.get("revision"),
         "fingerprint": fingerprint,
+        # kept while pending: a rundown poll must not swap in a locked plan under the request
+        "user_driven": user_driven,
         "feasible": plan.feasible,
         "exact": plan.exact,
         "needed_mics": plan.needed_mics,
@@ -607,7 +619,7 @@ async def _config_changed(
     accepted = dict(row.accepted or {})
     accepted.pop("dismissed", None)
     row.accepted = accepted
-    await recompute(db, row, commit=False, reason=reason)
+    await recompute(db, row, commit=False, reason=reason, user_driven=True)
     await db.commit()
     await db.refresh(row)
     return row
@@ -682,7 +694,12 @@ def _resolved_roles(config: dict[str, Any], keys: dict[str, Any]) -> dict[str, s
 
 
 async def recompute(
-    db: AsyncSession, row: MicPlan, *, commit: bool = True, reason: str | None = None
+    db: AsyncSession,
+    row: MicPlan,
+    *,
+    commit: bool = True,
+    reason: str | None = None,
+    user_driven: bool = False,
 ) -> dict[str, Any] | None:
     """Rebuild the pending proposal from the stored rundown and the current channels.
 
@@ -691,9 +708,15 @@ async def recompute(
 
     ``reason="rundown"`` marks a proposal that appeared because the rundown changed under an
     already accepted plan: the tab uses it to ask the user to look again.
+
+    ``user_driven`` lifts the lock for this rebuild (see ``build_proposal``). It also stays
+    lifted while a proposal the user asked for is still pending: otherwise the next rundown
+    poll would rebuild it locked and the move they asked for would silently disappear.
+    Accepting or declining clears the proposal, and the lock holds again.
     """
     channels = await load_channels(db, row.job_id, row.list_id)
     config = config_of(row)
+    user_driven = user_driven or bool((row.proposal or {}).get("user_driven"))
     # The solver is CPU-bound (up to a few hundred thousand search nodes on a large show with too
     # few mics). Run it off the event loop so a big plan cannot freeze every realtime socket on
     # this worker. It only reads plain, already-loaded data, never the database.
@@ -702,6 +725,7 @@ async def recompute(
         row,
         channels,
         resolved_roles=_resolved_roles(config, (row.snapshot or {}).get("keys") or {}),
+        user_driven=user_driven,
     )
     if proposal and proposal["fingerprint"] == (row.accepted or {}).get("dismissed"):
         proposal = None
@@ -717,6 +741,8 @@ async def recompute(
         # id on every recompute made an open review dialog fail its Accept with "out of date"
         # whenever Link re-sent the same rundown, and dropped the reason the tab was flagged.
         proposal = existing
+        if user_driven and not existing.get("user_driven"):
+            proposal = {**existing, "user_driven": True}
     if proposal and reason and not proposal.get("reason"):
         proposal = {**proposal, "reason": reason}
     row.proposal = proposal
