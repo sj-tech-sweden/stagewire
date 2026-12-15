@@ -20,8 +20,9 @@ export const useSelectionStore = defineStore('selection', {
   state: () => ({
     elementId: null,
     channelId: null,
-    // where the last pick came from ('plot' | 'list'): the list scrolls to the lit rows only for a
-    // pick made on the plot, never under the finger of someone tapping rows
+    // where the last pick came from ('plot' | 'list' | 'console'): the list scrolls to the lit rows
+    // for a pick made on the plot or on the console (PAFL, issue #339), never under the finger of
+    // someone tapping rows. A console pick otherwise acts like a list pick.
     origin: null,
     // bumped on every pick, so views can react to "picked again" even when the ids are unchanged
     seq: 0,
@@ -45,12 +46,13 @@ export const useSelectionStore = defineStore('selection', {
       this.origin = 'plot';
       this.seq += 1;
     },
-    // A channel row picked in the list: the row, its stereo partner and the item it belongs to.
-    selectChannel(channelId) {
+    // A channel row picked in the list (or, with origin 'console', the channel in PAFL that the list
+    // follows): the row, its stereo partner and the item it belongs to.
+    selectChannel(channelId, origin = 'list') {
       const graph = useGraphStore();
       this.channelId = channelId || null;
       this.elementId = channelId ? elementOfChannel(channelId, graph.devices, graph.edges) : null;
-      this.origin = 'list';
+      this.origin = origin;
       this.seq += 1;
     },
     clear() {

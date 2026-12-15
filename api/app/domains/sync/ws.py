@@ -908,6 +908,13 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                 from app.domains.display import live as display_live
 
                 await display_live.ingest_levels(UUID(utility_id), payload)
+            elif event_type == "mixer.selection":
+                # The input in PAFL on the console (issue #339): passed to the job's open tabs,
+                # whose channel list follows it when "Follow console" is on. Never stored.
+                from app.domains.display import live as display_live
+
+                async with db_mod.SessionLocal() as fresh:
+                    await display_live.ingest_selection(fresh, UUID(utility_id), payload)
             elif event_type == "ontime.playback":
                 # Link's timer for a channel list (issue #199): cached for new screens and pushed to
                 # the job's display screens. Ignored unless this utility serves the list.

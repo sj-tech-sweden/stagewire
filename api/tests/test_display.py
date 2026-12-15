@@ -595,7 +595,7 @@ def test_the_changeover_has_no_next_block_on_the_last_song_and_no_event_now():
 async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(auth_headers):
     """Mutes, and (issue #341) the meter lease and levels: Link is told to send levels while an
     online screen shows a meter widget, levels go to that screen without being cached, and they
-    stop when no screen shows a meter any more."""
+    stop when no screen shows a meter any more. The PAFL selection (issue #339) rides along."""
     async with _client(auth_headers) as api:
         job_id = await _job(api)
         list_id, utility = await _plan_for_utility(api, job_id)
@@ -731,6 +731,31 @@ async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(a
         assert link.of_type("mixer.levels") == []
         sections = [m["payload"]["section"] for m in screen.of_type("display.live")]
         assert sections.count("mixer_levels") == 1
+
+        # the input in PAFL (issue #339) goes to every tab of the job, tagged with its list, and is
+        # cleaned (valid numbers, at most a stereo pair); it is never cached for the screens
+        await link.send(
+            "mixer.selection",
+            {"job_id": job_id, "list_id": list_id, "numbers": [46, 45, 0]},
+        )
+        picked = await bystander.wait_for("mixer.selection")
+        assert picked["payload"] == {"list_id": list_id, "numbers": [45, 46]}
+        assert (await viewer.wait_for("mixer.selection"))["payload"]["numbers"] == [45, 46]
+        # more than one input's worth is passed on as none, never as a guess among them
+        await link.send(
+            "mixer.selection", {"job_id": job_id, "list_id": list_id, "numbers": [1, 2, 3]}
+        )
+        assert (await bystander.wait_for("mixer.selection"))["payload"]["numbers"] == []
+        assert "mixer_selection" not in await display_live.snapshot(job_id)
+        # a list this utility does not serve, or a malformed report, goes nowhere
+        await link.send(
+            "mixer.selection",
+            {"job_id": job_id, "list_id": str(uuid.uuid4()), "numbers": [1]},
+        )
+        await link.send("mixer.selection", {"job_id": job_id, "list_id": list_id, "numbers": 3})
+        await link.send("sync.hello", {"capabilities": {"ontime": True}})
+        await link.wait_for("sync.ready")
+        assert len(bystander.of_type("mixer.selection")) == 2
         await viewer.finish()
         await bystander.finish()
 
