@@ -2382,11 +2382,15 @@ test('several people can be given one mic, and a saved plan is only returned to 
     await page.getByRole('option', { name: 'Anna' }).click();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
+    // wait for each save to show before the next edit builds on it
+    await expect(page.getByTestId('micplan-pref-summary-3')).not.toContainText('Anna');
+    await expect(page.getByTestId('micplan-pref-summary-3')).toContainText('Cia');
     await page.getByTestId('micplan-pref-edit-2').click();
     await page.getByTestId('micplan-pref-person-2').click();
     await page.getByRole('option', { name: 'Anna' }).click();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
+    await expect(page.getByTestId('micplan-pref-summary-2')).toContainText('Anna');
     await expect(page.getByTestId('micplan-header-review')).toBeVisible();
     expect(await names()).toEqual(['Anna', 'Cia']); // nothing applied before the accept
     await page.getByTestId('micplan-header-review').click();
