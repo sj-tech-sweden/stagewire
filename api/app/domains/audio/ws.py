@@ -75,6 +75,13 @@ manager = ConnectionManager()
 # (no share-token fallback — venues are not shared with the crew mobile view).
 venue_manager = ConnectionManager()
 
+# Company-wide data (issue #323: the channel templates in Settings) is shared by every user, not
+# by a job or venue, so it has one room every logged-in client joins (``/ws/instance``). Same
+# auth as the venue room (an existing, active account; no share tokens) and the same Valkey
+# bridge (scope ``instance``) so it reaches clients on every worker.
+instance_manager = ConnectionManager()
+INSTANCE_ROOM = "all"
+
 
 # Event types are documented where they are sent. Lifecycle and venue power, for orientation:
 # ``job.delete`` / ``venue.delete`` ({"id"}) when the open job or venue is deleted (the page leads
@@ -108,6 +115,17 @@ async def publish_venue_event(venue_id, event_type: str, payload) -> None:
     await realtime_bus.publish("venue", str(venue_id), message)
 
 
+# Instance events: ``channel_templates.update`` (the whole template set) when an admin saves or
+# resets the channel templates (settings/channel_templates.py).
+async def publish_instance_event(event_type: str, payload) -> None:
+    """Broadcast a realtime event to every logged-in client (company-wide data)."""
+    if hasattr(payload, "model_dump"):
+        payload = payload.model_dump(mode="json")
+    message = {"type": event_type, "payload": payload}
+    await instance_manager.broadcast(INSTANCE_ROOM, message)
+    await realtime_bus.publish("instance", INSTANCE_ROOM, message)
+
+
 async def deliver_cross_worker(envelope: dict) -> None:
     """Forward a pub/sub envelope (from another worker) into our local rooms.
 
@@ -125,6 +143,8 @@ async def deliver_cross_worker(envelope: dict) -> None:
         await manager.broadcast(str(scope_id), message)
     elif scope == "venue":
         await venue_manager.broadcast(str(scope_id), message)
+    elif scope == "instance":
+        await instance_manager.broadcast(INSTANCE_ROOM, message)
     elif scope == "sync_utility":
         # Imported lazily: sync.ws imports this module's managers, so a module-level
         # import here would create a cycle. The sync manager owns the utility sockets
@@ -224,3 +244,33 @@ async def venue_ws(websocket: WebSocket, venue_id: str, db: AsyncSession = Depen
         pass
     finally:
         venue_manager.disconnect(websocket, venue_id)
+
+
+@router.websocket("/ws/instance")
+async def instance_ws(websocket: WebSocket, db: AsyncSession = Depends(get_db)) -> None:
+    """The company-wide room: any active account, like the venue room (no share tokens, so the
+    crew view never joins)."""
+    token = websocket.query_params.get("token")
+    user_id = None
+    if token:
+        try:
+            payload = decode_token(token)
+            candidate = await db.get(User, int(payload["sub"]))
+            if candidate is not None and candidate.is_active:
+                user_id = candidate.id
+        except (JWTError, KeyError, ValueError):
+            user_id = None
+    await db.close()  # authenticating is all this session was for (see job_ws)
+    if user_id is None:
+        await websocket.close(code=1008)
+        return
+
+    await websocket.accept()
+    await instance_manager.connect(websocket, INSTANCE_ROOM)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        instance_manager.disconnect(websocket, INSTANCE_ROOM)

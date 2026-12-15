@@ -236,7 +236,10 @@ first-class acceptance question, on the same level as "does the test pass?".
   `<entity>.<verb>` (e.g. `graph.device.upsert`, `list.upsert`, `channel.delete`).
 - **Backend rooms:** clients join a room keyed by job id (`/ws/jobs/{job_id}`) or
   venue id (`/ws/venues/{venue_id}`). A client in the room receives every event for
-  that scope.
+  that scope. Company-wide data that belongs to no job or venue (the channel templates,
+  `channel_templates.update`) goes to the instance room (`/ws/instance`, any logged-in
+  user, no share token) via `publish_instance_event`; the web store that owns the data
+  opens that socket (see `web/src/stores/channelTemplates.js`).
 - **Frontend subscribe:** open the socket with `useJobSocket(jobId, onEvent, …)`
   (`web/src/composables/useJobSocket.js`) or `useVenueSocket(venueId, onEvent, …)`
   (`web/src/composables/useVenueSocket.js`). Both auto-reconnect (3s) and accept a

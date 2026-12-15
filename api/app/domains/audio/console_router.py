@@ -15,12 +15,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
-from app.domains.audio import console, console_service, dsnake, schemas, service
+from app.domains.audio import console, console_service, dsnake, place_service, schemas, service
 from app.domains.auth.deps import get_current_user
 from app.domains.graph import audio_native, patching, scope
+from app.domains.graph import schemas as graph_schemas
 from app.domains.graph.mirror import MirrorToGraphRoute
 from app.domains.graph.scope import Ctx
 from app.domains.graph.scope import publish as publish_job_event
+from app.domains.settings.channel_templates import TemplateChannel
 from app.domains.stockwire.client import StockwireClient
 from app.domains.stockwire.config import load_integration_config
 
@@ -52,6 +54,29 @@ class ChannelMove(BaseModel):
     channel_ids: list[UUID] = Field(min_length=1, max_length=512)
     to: int = Field(ge=1, le=10000)
     # plan only: report what would change (numbers, gaps) without writing it
+    dry_run: bool = False
+
+
+class PlaceTemplate(BaseModel):
+    """Which template variant the channels came from (kept on the element for a duplicate)."""
+
+    item_type: str = Field(min_length=1, max_length=64)
+    variant_id: str = Field(min_length=1, max_length=64)
+
+
+class PlaceItem(BaseModel):
+    """Place a plot item with its channels in one write (issue #323); see ``place_service``."""
+
+    # the plot element node to create (the body ``POST graph/devices`` takes); None = only
+    # plan/add the channels
+    element: graph_schemas.GraphDeviceCreate | None = None
+    # the channel list to fill; None = the job's first list, or with no list yet a new one
+    # called ``list_name``
+    list_id: UUID | None = None
+    list_name: str = Field(default="Inputs", min_length=1, max_length=255)
+    # the template channels the user kept ticked, in order
+    channels: list[TemplateChannel] = Field(default_factory=list, max_length=64)
+    template: PlaceTemplate | None = None
     dry_run: bool = False
 
 
@@ -268,6 +293,53 @@ async def move_channels(
         "gaps": plan.gaps,
         # the moved block's ids in their new order (the other changed ids only shift)
         "moved": plan.moved,
+        "applied": not payload.dry_run,
+    }
+
+
+@router.post("/{job_id}/plot-items")
+async def place_plot_item(
+    job_id: UUID,
+    payload: PlaceItem,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Create a plot item and give it channels: empty ones of the list first, then new ones.
+
+    ``dry_run`` answers which channel numbers each template channel would take (``reused`` tells
+    an empty channel taken over from a new one) without writing, for the add dialog. Applied, it
+    is one undo step; the element, the list (when one was made) and every channel are published.
+    """
+    result = await place_service.place_item(
+        db,
+        job_id,
+        element=payload.element.model_dump() if payload.element else None,
+        list_id=payload.list_id,
+        list_name=payload.list_name,
+        wants=payload.channels,
+        template=payload.template.model_dump() if payload.template else None,
+        dry_run=payload.dry_run,
+    )
+    if not payload.dry_run:
+        others = [n.id for n in result.changed if n.kind != audio_native.CHANNEL]
+        await audio_native.publish_nodes(db, job_id, others)
+        await _publish_channels(
+            db, job_id, [n for n in result.changed if n.kind == audio_native.CHANNEL]
+        )
+    element = None
+    if result.element is not None:
+        await db.refresh(result.element)
+        element = graph_schemas.GraphDeviceRead.model_validate(result.element).model_dump(
+            mode="json"
+        )
+    return {
+        "element": element,
+        "list_id": result.list_id,
+        "created_list": result.created_list,
+        "channels": [
+            {"name": c.name, "kind": c.kind, "numbers": c.numbers, "reused": c.reused}
+            for c in result.channels
+        ],
+        "beyond": result.beyond,
         "applied": not payload.dry_run,
     }
 

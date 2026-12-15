@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext, Locator, Page } from '@playwright/test';
-import { ensureAdmin, login, enableStockwire, showStockwireDisabled, API_BASE } from './helpers';
+import { ensureAdmin, login, enableStockwire, showStockwireDisabled, API_BASE, placeWithoutChannels } from './helpers';
 
 test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
@@ -1133,6 +1133,7 @@ test('the stage and venue are edited on the canvas, plot objects are added and a
 
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-object-performer').click();
+  await placeWithoutChannels(page);
   const elements = async () =>
     (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/plot-elements`, { headers })).json()) as {
       element_type: string;
