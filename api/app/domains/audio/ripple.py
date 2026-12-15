@@ -43,6 +43,13 @@ A wrong automatic patch is worse than patching by hand, so the planner refuses r
    rewritten to "In N" for a channel (as ``patching.patch`` does), cleared for a bus; a typed
    label without a number is kept.
 
+9. **A similar device (#332).** When the caller adds a device like one that runs out (``twins``:
+   the original's id -> the new device's id, same model, same ports, wired like it), the first row
+   that would not fit on the original moves *all* of the original's stepped sides onto the new
+   device, from its first socket (odd, so a stereo pair stays aligned), and every later row
+   follows there. Sides on other devices keep stepping as before, so a console that runs out
+   still overflows. A row's chain then runs through the new device in the original's place.
+
 What the planner does not decide: whether a socket is taken (the route checks the occupancy, with
 ``move``; it holds a wide row's R (and C) sockets too, see ``patching.Occupancy._add``), and
 whether to patch the rows that fit (the caller's ``fit_only``).
@@ -319,13 +326,22 @@ def _copy(template_points: list[dict]) -> list[dict]:
     return copies
 
 
-def plan(template: Row, rows: list[Row], kind: str, ports: PortLookup, names: NameLookup) -> dict:
+def plan(
+    template: Row,
+    rows: list[Row],
+    kind: str,
+    ports: PortLookup,
+    names: NameLookup,
+    twins: dict[str, str] | None = None,
+) -> dict:
     """The ripple plan, or ``Refused``. Nothing here reads or writes the database.
 
     Returns ``{rows, overflow, fits}``: ``rows`` in stepping order, each with ``fits``, its new
     ``points`` (and ``dsp_source`` / ``out_endpoints`` when they follow), the sockets each stepped
     side takes (``hops``) and the sockets skipped to keep a stereo pair odd (``gaps``);
     ``overflow`` names each port that runs out; ``fits`` counts the rows that fit (a prefix).
+    ``twins`` (rule 9) names a new device per original that the rows may continue on; ``ports``
+    must know the new devices' ports.
     """
     if kind not in (CHANNEL, BUS):
         raise ValueError(kind)
@@ -338,31 +354,48 @@ def plan(template: Row, rows: list[Row], kind: str, ports: PortLookup, names: Na
     endpoint_hops = _endpoint_hops(template, sides) if kind == BUS else []
     template_points = sorted_points(template.points)
 
+    twins = twins or {}
     cursor = {s: s.socket + template.width for s in sides}
     needed = {s: s.socket + template.width - 1 for s in sides}
+    # rule 9: the device each side is on now (the original, or its new twin once it ran out)
+    device_of = {s: s.device_id for s in sides}
     out_rows: list[dict] = []
     fitting = True
+
+    def place(side: Side, width: int) -> tuple[int, int, bool]:
+        """Where the row lands on ``side`` from its cursor: (start, end, skipped a socket)."""
+        start = cursor[side]
+        skipped = width == 2 and start % 2 == 0
+        start += 1 if skipped else 0
+        return start, start + width - 1, skipped
+
     for row in rows:
         width = max(row.width, 1)
+        for original, twin in twins.items():
+            on_original = [s for s in sides if device_of[s] == original]
+            if any(place(s, width)[1] > ports(s.device_id, s.port_id).sockets for s in on_original):
+                for side in on_original:  # the whole device moves on, from its first socket
+                    device_of[side] = twin
+                    cursor[side] = 1
+                    needed[side] = 0
         hops = []
         gaps = []
         fits = True
         for side in sides:
-            start = cursor[side]
-            if width == 2 and start % 2 == 0:
-                gaps.append({"device_id": side.device_id, "port_id": side.port_id, "socket": start})
-                start += 1
-            end = start + width - 1
+            device_id = device_of[side]
+            start, end, skipped = place(side, width)
+            if skipped:
+                gaps.append({"device_id": device_id, "port_id": side.port_id, "socket": start - 1})
             cursor[side] = end + 1
             needed[side] = max(needed[side], end)
-            port = ports(side.device_id, side.port_id)
+            port = ports(device_id, side.port_id)
             if end > port.sockets:
                 fits = False
             hops.append(
                 {
                     "index": side.index,
                     "direction": side.direction,
-                    "device_id": side.device_id,
+                    "device_id": device_id,
                     "port_id": side.port_id,
                     "device": port.device_name,
                     "port": port.label,
@@ -385,13 +418,14 @@ def plan(template: Row, rows: list[Row], kind: str, ports: PortLookup, names: Na
         )
     overflow = []
     for side in sides:
-        port = ports(side.device_id, side.port_id)
+        port = ports(device_of[side], side.port_id)
         if needed[side] > port.sockets:
             overflow.append(
                 {
-                    "device_id": side.device_id,
+                    "device_id": device_of[side],
                     "port_id": side.port_id,
                     "direction": side.direction,
+                    "device": port.device_name,
                     "label": f"{port.device_name} {port.label}",
                     "sockets": port.sockets,
                     "needed": needed[side],
@@ -420,6 +454,7 @@ def _row_write(
         point["position"] = position
     for hop in hops:
         point = points[hop["index"]]
+        point["device_id"] = hop["device_id"]  # the new device in its original's place (rule 9)
         direction = hop["direction"]
         point[f"{direction}_port"] = hop["port_id"]
         point[f"{direction}_socket"] = hop["socket"]

@@ -25,6 +25,11 @@ PORTS = {
     ("di", "in"): Port(1, "DI", "In"),
     ("di", "out"): Port(1, "DI", "Out"),
     ("amp", "in"): Port(4, "Amp", "In"),
+    # a second Split A, added when the first runs out (rule 9)
+    ("split2", "in"): Port(8, "Split A (2)", "In"),
+    ("split2", "out"): Port(8, "Split A (2)", "Out"),
+    ("sb2", "in"): Port(24, "SB1 (2)", "In"),
+    ("sb2", "out"): Port(24, "SB1 (2)", "Out"),
 }
 
 
@@ -159,6 +164,33 @@ def test_out_of_sockets_names_the_port_and_the_rows_that_fit():
     # once a row does not fit, a later narrower row does not slip in after it
     plan = ripple.plan(template, [row(2), row(3, width=2), row(4)], CHANNEL, ports, names)
     assert [r["fits"] for r in plan["rows"]] == [True, False, False]
+
+    # rule 9: a second split carries on from its first socket, both sides at once, while SB1 and
+    # the desk keep stepping; the row's chain runs through the new split in the old one's place
+    rows = [row(n) for n in range(2, 7)]
+    plan = ripple.plan(template, rows, CHANNEL, ports, names, {"split": "split2"})
+    assert plan["fits"] == 5 and plan["overflow"] == []
+    assert [sockets_of(r)[2:4] for r in plan["rows"]] == [
+        [("split", "in", 7), ("split", "out", 7)],
+        [("split", "in", 8), ("split", "out", 8)],
+        [("split2", "in", 1), ("split2", "out", 1)],
+        [("split2", "in", 2), ("split2", "out", 2)],
+        [("split2", "in", 3), ("split2", "out", 3)],
+    ]
+    assert [sockets_of(r)[0][2] for r in plan["rows"]] == [7, 8, 9, 10, 11]  # SB1 steps on
+    assert [p["device_id"] for p in plan["rows"][2]["points"]] == ["sb", "split2", "desk"]
+    # a stereo row moving over starts on the new split's socket 1 (odd), no gap
+    plan = ripple.plan(
+        template, [row(2), row(3), row(4, width=2)], CHANNEL, ports, names, {"split": "split2"}
+    )
+    assert sockets_of(plan["rows"][2])[2] == ("split2", "in", 1)
+    assert plan["rows"][2]["hops"][2]["sockets"] == [1, 2] and plan["rows"][2]["gaps"] == []
+    # a copy of another device does not help the one that runs out: the split still overflows
+    plan = ripple.plan(template, rows, CHANNEL, ports, names, {"sb": "sb2"})
+    assert plan["fits"] == 2 and {o["label"] for o in plan["overflow"]} == {
+        "Split A In",
+        "Split A Out",
+    }
 
 
 @pytest.mark.parametrize(
@@ -476,6 +508,45 @@ async def test_ripple_patch_taken_sockets_and_out_of_sockets(auth_headers):
         assert fit.json()["applied"] == 1
         assert (await _hops(job, ch2))[0][0] == (job.box["id"], 24, 24)
         assert (await _hops(job, ch3))[0][0] == (job.box["id"], 3, 3)  # left as it was
+
+        # #332: Tom runs out on both boxes. Another AR2412 alone does not help (AB168 is full
+        # too); another of each, wired like the originals, does, and Tom lands on their socket 1
+        tom, _ = await job.channel(10, "Tom")
+        body = {"template_channel_id": ch1["id"], "channel_ids": [ch2["id"], tom["id"]]}
+        one = await _ripple(job, {**body, "dry_run": True, "similar_device_ids": [job.box["id"]]})
+        assert one.status_code == 200, one.text
+        assert one.json()["fits"] == 1
+        assert [o["label"] for o in one.json()["overflow"]] == ["AB168 XLR3 in"]
+        both = {**body, "similar_device_ids": [job.box["id"], job.box2["id"]]}
+        dry = await _ripple(job, {**both, "dry_run": True})
+        assert dry.status_code == 200, dry.text
+        plan = dry.json()
+        assert plan["fits"] == 2 and plan["overflow"] == [] and plan["taken"] == []
+        assert sorted(d["name"] for d in plan["similar"]) == ["AB168 (2)", "AR2412 (2)"]
+        # the multicore between the boxes is drawn again, between the new ones
+        assert {(c["from"], c["to"]) for d in plan["similar"] for c in d["cables"]} == {
+            ("AR2412 (2) XLR3 out", "AB168 (2) XLR3 in")
+        }
+        assert {d["name"] for d in (await job.graph())["devices"]} >= {"AR2412", "AB168"}
+        assert "AR2412 (2)" not in {d["name"] for d in (await job.graph())["devices"]}  # dry run
+        res = await _ripple(job, both)
+        assert res.status_code == 200, res.text
+        graph = await job.graph()
+        new = {d["name"]: d for d in graph["devices"] if d["name"].endswith("(2)")}
+        assert set(new) == {"AR2412 (2)", "AB168 (2)"}
+        box3, box4 = new["AR2412 (2)"], new["AB168 (2)"]
+        assert box3["ports"] == (await job.node(job.box["id"]))["ports"]  # the same model
+        assert any(
+            e["src_device_id"] == box3["id"] and e["dst_device_id"] == box4["id"]
+            for e in graph["edges"]
+        )
+        hops, dsp = await _hops(job, tom)
+        assert hops == [(box3["id"], 1, 1), (box4["id"], 1, None)]
+        assert dsp == {"device_id": box4["id"], "port_id": "in-xlr3", "socket": 1}
+        # a device the ripple does not run out on gets no copy
+        only = {"template_channel_id": ch1["id"], "channel_ids": [ch2["id"]]}
+        bad = await _ripple(job, {**only, "dry_run": True, "similar_device_ids": [job.box["id"]]})
+        assert bad.status_code == 422 and "runs out" in bad.json()["detail"]["message"]
 
 
 async def _mic_of(job, ch):

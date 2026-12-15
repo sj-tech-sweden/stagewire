@@ -270,6 +270,29 @@ test('the chain editor picks exact sockets on every hop, and a save keeps them',
     [s.box.id, 5, null],
   ]);
   expect(await hops(bass.id)).toEqual([]);
+
+  // Add a similar device (#332): rippling on from Gtr runs out on AB168 again; ticking "add another
+  // AB168" puts Bass on a new "AB168 (2)" from socket 1, and the rest of the chain goes on as before.
+  await page.reload();
+  await page.getByTestId('ripple-open').nth(1).click();
+  await expect(ripple.getByTestId('ripple-row')).toHaveCount(1);
+  await expect(ripple.getByTestId('ripple-overflow')).toHaveCount(1);
+  await expect(ripple.getByTestId('ripple-add-similar')).toHaveCount(1);
+  await expect(ripple.getByTestId('ripple-add-similar')).toContainText('AB168');
+  await ripple.getByTestId('ripple-add-similar').click();
+  await expect(ripple.getByTestId('ripple-similar')).toContainText('AB168 (2)');
+  await expect(ripple.getByTestId('ripple-overflow')).toHaveCount(0);
+  await expect(ripple.getByTestId('ripple-row').first().getByTestId('ripple-cell')).toHaveText(['1', '1', '6']);
+  await ripple.getByTestId('ripple-apply').click();
+  await expect(ripple).toBeHidden();
+  await expect.poll(async () => (await hops(bass.id)).map((h) => h.slice(1))).toEqual([
+    [1, 1],
+    [6, null],
+  ]);
+  const [onTwin, onBox] = await hops(bass.id);
+  expect(onTwin[0]).not.toBe(s.box2.id);
+  expect(onBox[0]).toBe(s.box.id);
+  expect((await s.node(onTwin[0] as string))?.name).toBe('AB168 (2)');
 });
 
 test('a step device can be cleared and a new local device typed in its place', async ({ page, request }) => {

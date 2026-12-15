@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { placedRipple, rippleColumns, rippleTable, rowsAfter, takenBySocket } from '../../src/utils/ripple';
+import { placedRipple, rippleColumns, rippleTable, rowsAfter, similarOffers, takenBySocket } from '../../src/utils/ripple';
 
 // The ripple patch preview (issue #331): the server's dry-run plan laid out as rows × hops.
 
@@ -103,4 +103,18 @@ test('channels just placed are patched on from the nearest patched channel befor
   const kept = placedRipple({ list_id: 'L', channels: [{ numbers: [6, 7, 10] }] }, more, idOf)!;
   expect(kept.template.id).toBe('b');
   expect(kept.rowIds).toEqual(['pub-e']);
+});
+
+test('each device a ripple runs out on is offered once to add another of (#332)', () => {
+  expect(
+    similarOffers([
+      { device_id: 'sb', device: 'AB168', label: 'AB168 XLR3 in', missing: 1 },
+      { device_id: 'sb', device: 'AB168', label: 'AB168 XLR3 out', missing: 1 },
+      { device_id: 'desk', label: 'Desk XLR3 in', missing: 2 },
+    ]),
+  ).toEqual([
+    { device_id: 'sb', device: 'AB168' },
+    { device_id: 'desk', device: 'Desk XLR3 in' },
+  ]);
+  expect(similarOffers(undefined)).toEqual([]);
 });
