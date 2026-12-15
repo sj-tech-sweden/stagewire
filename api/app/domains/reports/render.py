@@ -702,8 +702,12 @@ def _draw_channel_badge(
         channels_by_id.get(str(channel_id))
         for channel_id in getattr(element, "linked_channel_ids", None) or []
     ]
+    # an unnamed channel reads "Ch N", as the graph names it (the canvas shows the node's name)
     pairs = [
-        (getattr(c, "channel_number", None), getattr(c, "source_label", "") or "")
+        (
+            getattr(c, "channel_number", None),
+            getattr(c, "source_label", "") or f"Ch {getattr(c, 'channel_number', '')}".strip(),
+        )
         for c in channels
         if c is not None
     ]
@@ -726,9 +730,19 @@ def _draw_channel_badge(
         )
 
     put(channel_badge.badge_text(pairs), top + 2, bold=True)
-    if channel_badge.shows_list(getattr(element, "channel_list", None), len(pairs)):
-        for i, line in enumerate(channel_badge.list_lines(pairs)):
-            put(line, bottom - (i + 1) * (BADGE_FONT + 1))
+    if not channel_badge.shows_list(getattr(element, "channel_list", None), len(pairs)):
+        return
+    lines = channel_badge.list_lines(pairs)
+    step = BADGE_FONT + 1
+    if bottom - len(lines) * step >= 1:
+        for i, line in enumerate(lines):
+            put(line, bottom - (i + 1) * step)
+    else:
+        # no room under an item at the bottom edge: the list goes above its badge instead, still
+        # read top to bottom, rather than every line being pushed onto the same baseline
+        base = top + 2 + step
+        for i, line in enumerate(lines):
+            put(line, base + (len(lines) - 1 - i) * step)
 
 
 def _clip_polygon_to_stage(

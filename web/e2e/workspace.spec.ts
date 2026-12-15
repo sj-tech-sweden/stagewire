@@ -1197,7 +1197,6 @@ test('the stage and venue are edited on the canvas, plot objects are added and a
   await expect(rows).toHaveCount(2);
   await expect.poll(channelCount).toBe(3);
   await badgesAre('1–2 Acoustic gtr', 2);
-  await page.getByTestId('workspace-canvas').screenshot({ path: '/tmp/badge.png' });
   // the list under the item can be switched off for this item; the badge stays
   await page.getByTestId('element-channel-list-toggle').click();
   await badgesAre('1–2 Acoustic gtr', 0);

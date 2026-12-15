@@ -277,7 +277,7 @@
                 {{ ch.number ?? '–' }}
               </q-item-section>
               <q-item-section class="ellipsis">
-                {{ ch.name || t('workspace.chainEmpty') }}
+                {{ ch.name || `Ch ${ch.number ?? ''}`.trim() }}
               </q-item-section>
               <q-item-section
                 v-if="!readonly"
@@ -291,7 +291,7 @@
                     size="sm"
                     icon="arrow_upward"
                     class="tap-target"
-                    :disable="i === 0"
+                    :disable="i === 0 || linkBusy"
                     :aria-label="t('stagePlot.channelUp')"
                     data-testid="element-channel-up"
                     @click="moveChannel(i, -1)"
@@ -303,7 +303,7 @@
                     size="sm"
                     icon="arrow_downward"
                     class="tap-target"
-                    :disable="i === ownChannels.length - 1"
+                    :disable="i === ownChannels.length - 1 || linkBusy"
                     :aria-label="t('stagePlot.channelDown')"
                     data-testid="element-channel-down"
                     @click="moveChannel(i, 1)"
@@ -315,6 +315,7 @@
                     size="sm"
                     icon="link_off"
                     class="tap-target"
+                    :disable="linkBusy"
                     :aria-label="t('stagePlot.channelUnlink')"
                     data-testid="element-channel-unlink"
                     @click="unlinkChannel(ch)"
@@ -397,6 +398,7 @@
             class="q-mt-xs"
             :options="linkOptions"
             :label="t('stagePlot.linkExisting')"
+            :disable="linkBusy"
             data-testid="element-channel"
             @filter="filterLinkOptions"
             @update:model-value="(v) => v && linkChannelIds([...ownIds, v])"
@@ -1347,7 +1349,7 @@ import { useStockwireStore } from '@/stores/stockwire';
 import { useNetboxStore } from '@/stores/netbox';
 import { useShureStatusStore } from '@/stores/shureStatus';
 import { getApiBaseUrl } from '@/utils/runtime-config';
-import { legacyId } from '@/utils/graphLegacy';
+import { elementChannelIds, legacyId } from '@/utils/graphLegacy';
 import { showsList } from '@/utils/channelBadge';
 import { useChannelTemplatesStore } from '@/stores/channelTemplates';
 import {
@@ -1493,7 +1495,11 @@ const channelOptions = computed(() =>
 // --- The item's channels (issue #325) ----------------------------------------------------------
 // `ownIds` are the legacy ids the element stores; `ownChannels` the channel nodes they name, in the
 // element's order (an id whose channel is gone, deleted live, drops out).
-const ownIds = computed(() => elementLinks.value.linked_channel_ids || []);
+// The share view passes its own graph (`graphData`), which the plot store does not read, so the ids
+// then come from the node itself.
+const ownIds = computed(() =>
+  props.graphData ? elementChannelIds(props.device?.attributes) : elementLinks.value.linked_channel_ids || [],
+);
 const ownChannels = computed(() => {
   const byLegacy = new Map(graphDevices.value.filter((d) => d.kind === 'channel').map((d) => [String(legacyId(d)), d]));
   return ownIds.value
@@ -1520,7 +1526,19 @@ function filterLinkOptions(value, update) {
     linkFilter.value = value || '';
   });
 }
-const linkChannelIds = (ids) => linkElement({ linked_channel_ids: ids });
+// Each change sends the whole ordered list, built from the store; the store only catches up after
+// the write's refetch, so a second click before then would send a list without the first change
+// (unlinking B then C quickly would link B again). The buttons wait while a write is out.
+const linkBusy = ref(false);
+async function linkChannelIds(ids) {
+  if (linkBusy.value) return;
+  linkBusy.value = true;
+  try {
+    await linkElement({ linked_channel_ids: ids });
+  } finally {
+    linkBusy.value = false;
+  }
+}
 function moveChannel(index, step) {
   const ids = ownChannels.value.map((c) => c.legacyId);
   const [moved] = ids.splice(index, 1);

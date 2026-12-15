@@ -1009,3 +1009,18 @@ def test_stage_plot_prints_each_items_channel_badge_and_list():
     assert texts.count("1 Kick") == 1
     # an item without channels prints only its label
     assert "Riser" in texts
+
+    # at the bottom edge there is no room under the item: the list goes above it, one line each,
+    # in order, instead of every line landing on the same baseline
+    low = item("Low kit", 300, [1, 2, 3, 4])
+    low.position_y = 460
+    drawing = _stage_plot_drawing({"job": job, "elements": [low]}, 600, 400)
+    lines = {
+        s.text: s.y
+        for s in drawing.contents
+        if isinstance(s, String) and s.text in {"1 Kick", "2 Snare", "3 OH L", "4 OH R"}
+    }
+    ys = [lines[t] for t in ("1 Kick", "2 Snare", "3 OH L", "4 OH R")]
+    assert ys == sorted(ys, reverse=True) and len(set(ys)) == 4
+    badge_y = next(s.y for s in drawing.contents if isinstance(s, String) and s.text == "1–4 Kick")
+    assert min(ys) > badge_y
