@@ -4,6 +4,8 @@ ENV NODE_ENV=development
 
 FROM base AS deps
 COPY package.json ./
+# the label printer library is patched (patch-package on postinstall): the patches must be here
+COPY patches ./patches
 RUN npm install
 
 FROM deps AS dev

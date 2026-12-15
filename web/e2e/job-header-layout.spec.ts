@@ -49,6 +49,7 @@ test('phone header moves secondary actions into a labelled menu', async ({ page,
   await expect(page.getByTestId('open-reports')).toHaveCount(0);
   await page.getByTestId('header-more-menu').click();
   await expect(page.getByTestId('more-open-reports')).toContainText(/PDF/i);
+  await expect(page.getByTestId('more-open-labels')).toBeVisible();
   await expect(page.getByTestId('more-open-share')).toBeVisible();
   await expect(page.getByTestId('more-import')).toBeVisible();
   await page.keyboard.press('Escape');
