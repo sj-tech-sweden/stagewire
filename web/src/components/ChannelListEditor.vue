@@ -217,7 +217,7 @@
               data-drag-row
               data-testid="channel-card"
               :class="{ 'channel-row--lit': selection.litSet.has(ch.id) }"
-              @click="selection.selectChannel(ch.id)"
+              @click="(e) => pickRow(e, ch.id)"
             >
               <div class="row items-start">
                 <div class="col-12 col-sm-5">
@@ -471,7 +471,7 @@
             class="channel-table"
             data-testid="channel-table"
             :table-row-class-fn="(row) => (selection.litSet.has(row.id) ? 'channel-row--lit' : '')"
-            @row-click="(_evt, row) => selection.selectChannel(row.id)"
+            @row-click="(evt, row) => pickRow(evt, row.id)"
           >
             <template #body-cell-number="slot">
               <q-td :props="slot">
@@ -1165,6 +1165,14 @@ watch(
 // list is shown after such a pick it opens the list that holds them and scrolls the first one into
 // view. A pick made here never scrolls (the row is already under the pointer). The selection is
 // this tab's own and never sent anywhere (stores/selection.js).
+// A click on a row's own controls (buttons, ticks, the drag grip) is that control's action, not a
+// pick: ticking 48V on one row must not move the selection, or close the inspector of the item the
+// user is looking at. Clicking into a row's text or select fields does pick the row.
+const NOT_A_PICK = "button, .q-btn, .q-checkbox, .q-toggle, .q-radio, [data-drag-handle], .q-menu";
+function pickRow(event, channelId) {
+  if (event?.target?.closest?.(NOT_A_PICK)) return;
+  selection.selectChannel(channelId);
+}
 async function revealLit() {
   const first = selection.litChannelIds[0];
   if (!first) return;
@@ -2008,12 +2016,13 @@ const removeList = () => removeNode(list.value);
 }
 /* a channel of the item selected on the stage plot (issue #324); a table row is rendered by
    AdaptiveTable's q-table, outside this component's scope, so this is not scoped */
-.channel-row--lit,
 .q-card.channel-row--lit,
 .channel-table tr.channel-row--lit > td {
   background: rgba(63, 135, 63, 0.18);
 }
-.channel-row--lit {
+/* the bar on the leading edge: a <tr> paints no box-shadow, so the table's goes on its first cell */
+.q-card.channel-row--lit,
+.channel-table tr.channel-row--lit > td:first-child {
   box-shadow: inset 3px 0 0 var(--q-primary);
 }
 </style>

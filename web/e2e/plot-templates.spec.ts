@@ -114,6 +114,9 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   // OH R (row 6) belongs to the kit: the whole kit lights, and the plot shows it selected
   await page.getByTestId('channel-label').nth(5).click();
   await expect(lit).toHaveCount(4);
+  // a row's own controls are not a pick: ticking 48V on Lead Vox keeps the kit lit
+  await rows.nth(1).locator('.q-checkbox').first().click();
+  await expect(lit).toHaveCount(4);
   await tabs.filter({ hasText: 'Stage plot' }).click();
   await expect(canvas).toHaveAttribute('data-selected', kitId);
   await expect(page.getByTestId('element-inspector')).toBeVisible();
@@ -173,13 +176,14 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   await expect.poll(async () => (await elements()).length).toBe(1);
 
   // shared selection on a phone: the list is cards; a tapped card lights the kit's four channels and
-  // the plot then outlines the kit without covering it with the inspector sheet
+  // the plot then points the kit out (a hint, not a selection) without covering it with the sheet
   await tabs.filter({ hasText: 'Sound' }).click();
   const cards = page.getByTestId('channel-card');
   await cards.first().locator('.text-caption').first().click();
   await expect(page.locator('[data-testid="channel-card"].channel-row--lit')).toHaveCount(4);
   await tabs.filter({ hasText: 'Stage plot' }).click();
-  await expect(canvas).toHaveAttribute('data-selected', kitId);
+  await expect(canvas).toHaveAttribute('data-hint', kitId);
+  await expect(canvas).toHaveAttribute('data-selected', '');
   await expect(page.getByTestId('element-inspector')).toBeHidden();
   // and back to the list: still lit
   await tabs.filter({ hasText: 'Sound' }).click();

@@ -35,7 +35,8 @@ export function channelLinkIndex(devices, edges) {
 
 // The other leg of a stereo channel in the same list, or null. The console link (job lists,
 // `stereo_partner_id`, a node or legacy id) wins; otherwise the `stereo` flag with `stereo_channel`
-// (the partner's number), the same two rules as workspace.stereoView.
+// (the partner's number), the same two rules as workspace.stereoView, except that here the partner
+// must point back.
 export function stereoPartnerId(channel, devices) {
   const attrs = channel?.attributes || {};
   const sameList = (d) => d.kind === 'channel' && d.id !== channel.id && d.attributes?.list_id === attrs.list_id;
@@ -44,8 +45,16 @@ export function stereoPartnerId(channel, devices) {
     const partner = devices.find((d) => sameList(d) && (d.id === want || String(legacyId(d)) === want));
     if (partner) return partner.id;
   }
+  // both legs must point at each other: a stale `stereo_channel` left on one channel (its old
+  // partner since re-paired) must not light, or pick the item of, an unrelated channel
   if (attrs.stereo && attrs.stereo_channel) {
-    const partner = devices.find((d) => sameList(d) && d.attributes?.channel_number === attrs.stereo_channel);
+    const partner = devices.find(
+      (d) =>
+        sameList(d) &&
+        d.attributes?.channel_number === attrs.stereo_channel &&
+        d.attributes?.stereo &&
+        d.attributes?.stereo_channel === attrs.channel_number,
+    );
     if (partner) return partner.id;
   }
   return null;

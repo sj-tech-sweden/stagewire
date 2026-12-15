@@ -1494,7 +1494,7 @@
             :tiles="patchTiles"
             :selected="selIds"
             :active-id="selChannelId"
-            :lit="patchMode === 'bus' ? [] : [...litChannels]"
+            :lit="litTiles"
             :prefix="targetPrefix"
             :aria-label="t('console.channelsOverview')"
             :empty="t('console.noMatch')"
@@ -2957,6 +2957,8 @@ const fader = ref(null);
 // channels of the item selected on the stage plot (issue #324), outlined in the soft patch and on the
 // faders; show-only, a tap here keeps its own meaning (see composables/useLitChannels.js)
 const litChannels = useLitChannels();
+// memoised, so an unrelated re-render of this panel does not hand the grid a new array each time
+const litTiles = computed(() => (patchMode.value === "bus" ? [] : [...litChannels.value]));
 const layerNo = ref(1);
 // Fader layout editing: a local draft ({slot: stripId | 'empty'}) until saved.
 const editingFaders = ref(false);

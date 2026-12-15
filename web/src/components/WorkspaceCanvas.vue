@@ -10,6 +10,7 @@
     :data-links="lines.length"
     :data-canvas-devices="devices.length"
     :data-selected="selectedId || ''"
+    :data-hint="hintId || ''"
     :data-outlets="outlets.length"
     :data-has-coverage="coverageImage ? 'true' : 'false'"
     :data-has-modes="pressureImage ? 'true' : 'false'"
@@ -172,8 +173,8 @@
               cornerRadius: 4,
               dash: isPlotElement(device) ? [6, 3] : undefined,
               fill: fillFor(device),
-              stroke: device.id === selectedId ? '#FFFFFF' : strokeFor(device),
-              strokeWidth: device.id === selectedId ? 3 : 1,
+              stroke: device.id === selectedId ? '#FFFFFF' : device.id === hintId ? '#26A69A' : strokeFor(device),
+              strokeWidth: device.id === selectedId || device.id === hintId ? 3 : 1,
             }"
           />
           <v-line
@@ -427,6 +428,9 @@ const props = defineProps({
   // Positions for cable ends that are not drawn as devices (a device shown as a plot element).
   anchors: { type: Array, default: () => [] },
   selectedId: { type: String, default: null },
+  // an item to point out without selecting it (issue #324: picked from the channel list on a phone,
+  // where opening the inspector sheet would cover it); drawn with a secondary-colour outline
+  hintId: { type: String, default: null },
   zoom: { type: Number, default: 0.8 },
   deviceScale: { type: Number, default: 1 },
   // the hand tool (or Space) pans a map that is zoomed in beyond the standard fit
@@ -1388,9 +1392,7 @@ function bringIntoView(id) {
     pan.y = size.value.height / 2 - cy;
     autoFit.value = false;
     clampPan();
-    return;
-  }
-  if (zoomedIn.value) {
+  } else if (zoomedIn.value) {
     pan.x = size.value.width / 2 - cx - pad.value.l * curZoom.value;
     pan.y = size.value.height / 2 - cy - pad.value.t * curZoom.value;
     clampPan();

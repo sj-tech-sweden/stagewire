@@ -1022,7 +1022,8 @@
               :anchors="cableAnchors"
               :edges="canvasEdges"
               :device-hints="deviceHints"
-              :selected-id="graph.selectedDeviceId || selection.elementId"
+              :selected-id="graph.selectedDeviceId"
+              :hint-id="graph.selectedDeviceId ? null : selection.elementId"
               :zoom="zoom"
               :device-scale="deviceScale"
               :hand="handTool || spaceHeld"
@@ -1969,16 +1970,24 @@ function select(id) {
 // - a row picked in the list names the item; it becomes the plot's selection when the plot is shown
 //   again and is scrolled into view. With the side inspector (gt.sm) it opens the inspector, as a
 //   tap on the plot would. Below that (phones, tablets) the inspector is a bottom sheet that would
-//   cover the item just brought into view, so there the item is only outlined (the canvas falls
-//   back to selection.elementId) and a tap opens it.
+//   cover the item just brought into view, so there the item only gets the canvas's hint outline
+//   (`hint-id`, not a selection: delete, duplicate and nudge still act on selectedDeviceId only) and a
+//   tap selects it and opens it.
 // - while the list is shown with an item's inspector open, picking another row switches
 //   the inspector to that row's item (closes it below gt.sm), so it never shows an item the list no
 //   longer has selected.
 const workspaceCanvas = ref(null);
+// The selection belongs to one job: cleared now, in setup, so nothing mounted while the job loads
+// (the list, when Sound is the saved mode) sees the previous job's pick, and again on leaving.
+selection.clear();
+onBeforeUnmount(() => selection.clear());
+// Off the plot (the list with the inspector beside it), following one of the inspector's links to
+// another item moves the shared selection too, so the lit rows always match the inspector's item.
 watch(
   () => graph.selectedDeviceId,
   (id) => {
     if (graph.mode === 'canvas') selection.selectElement(id);
+    else if (id && id !== selection.elementId && graph.selectedDevice?.kind === 'plot_element') selection.selectElement(id);
   },
 );
 watch(
@@ -2975,8 +2984,6 @@ onMounted(async () => {
     graph.setMode(wanted || 'canvas');
   }
   graph.selectedDeviceId = null;
-  // the shared plot/list selection belongs to one job: never carry it into another
-  selection.clear();
   await loadWorkspace();
   fitCanvas();
   scheduleChecks();

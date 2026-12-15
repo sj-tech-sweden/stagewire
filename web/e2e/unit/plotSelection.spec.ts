@@ -30,6 +30,8 @@ const devices = [
   // a console-linked pair (partner by node id), owned by nobody
   ch('keysL', 7, { is_stereo_linked: true, stereo_partner_id: 'keysR', stereo_link_role: 'primary' }),
   ch('keysR', 8, { is_stereo_linked: true, stereo_partner_id: 'keysL', stereo_link_role: 'secondary' }),
+  // a stale pointer: ch 9 still names 5 as its partner, but 5 is paired with 6
+  ch('stale', 9, { stereo: true, stereo_channel: 5 }),
   // the same number in another list is not a partner
   { id: 'other6', kind: 'channel', attributes: { list_id: 'L2', channel_number: 6 } },
   // an element linked only by an edge (an import), and an element with no channels
@@ -57,6 +59,8 @@ test('stereo partners are found in the same list by either rule', () => {
   expect(stereoPartnerId(byId.ohr, devices)).toBe('ohl');
   expect(stereoPartnerId(byId.keysL, devices)).toBe('keysR');
   expect(stereoPartnerId(byId.kick, devices)).toBeNull();
+  // a partner must point back
+  expect(stereoPartnerId(byId.stale, devices)).toBeNull();
 });
 
 test('an item lights its channels in order, plus stereo partners', () => {
@@ -74,4 +78,6 @@ test('a row belongs to its own item, or to the item that owns its stereo partner
   expect(elementOfChannel('ohr', devices, edges)).toBe('kit');
   expect(elementOfChannel('voc', devices, edges)).toBe('vox');
   expect(elementOfChannel('keysL', devices, edges)).toBeNull();
+  // a stale stereo pointer does not pick the kit
+  expect(elementOfChannel('stale', devices, edges)).toBeNull();
 });
