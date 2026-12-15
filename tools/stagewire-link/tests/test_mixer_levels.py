@@ -1,0 +1,151 @@
+"""Live meter levels for the display screens (issue #341).
+
+Levels come from the same metering subscription as the signal flag. Link only sends them while
+Stagewire holds a ``mixer.meters`` lease for the list, so nothing extra flows when no screen with a
+meter widget is online.
+"""
+
+import json
+
+from stagewire_link.config import Config
+from stagewire_link.console_caps import ConsoleCaps
+from stagewire_link.engine import (
+    LEVELS_FLOOR_DB,
+    LEVELS_RESYNC_SECONDS,
+    METER_LEASE_MAX_SECONDS,
+    SyncEngine,
+)
+from stagewire_link.mixer_meters import FRESH_SECONDS, MixerMeters, parse_frame
+
+
+def _frame(values) -> str:
+    return json.dumps({"path": "/console/metering2/7", "body": {"v": values}})
+
+
+def test_a_stereo_strip_frame_keeps_both_sides():
+    # As an offline CQ-18 answers for two mono inputs and Aux 1 (a stereo strip).
+    assert parse_frame({"v": [[-90.0], [-12.0], [-20.0, -30.0]]}) == [[-90.0], [-12.0], [-20.0, -30.0]]
+    assert parse_frame({"v": [-5.0]}) == [[-5.0]]
+    assert parse_frame({"v": [[]]}) is None
+    assert parse_frame({"v": [[-5.0, "loud"]]}) is None
+
+
+def test_both_legs_of_a_native_stereo_input_get_their_own_side():
+    caps = ConsoleCaps(mono_inputs=44, stereo_inputs=(44, 45))
+    meters = MixerMeters("http://127.0.0.1:8080")
+    meters.watch([45, 46], caps.input_strip)
+    meters._take(_frame([[-10.0, -40.0]]), [44], now=5.0)
+    assert meters.levels([45, 46], now=5.0) == {45: (-10.0, -10.0), 46: (-40.0, -40.0)}
+
+
+def test_a_stereo_strip_shown_as_one_channel_reads_the_louder_side():
+    meters = MixerMeters("http://127.0.0.1:8080")
+    meters.watch([17])  # CQ: one Stagewire channel per stereo input, strip 16
+    meters._take(_frame([[-30.0, -8.0]]), [16], now=5.0)
+    assert meters.levels([17], now=5.0) == {17: (-8.0, -8.0)}
+
+
+def test_the_peak_since_the_last_read_is_kept_once_and_stale_reads_as_none():
+    meters = MixerMeters("http://127.0.0.1:8080")
+    meters.watch([1])
+    meters._take(_frame([[-6.0]]), [0], now=1.0)
+    meters._take(_frame([[-30.0]]), [0], now=1.2)
+    assert meters.levels([1], now=1.2) == {1: (-30.0, -6.0)}
+    # the peak was reported: the next read starts again from the current level
+    meters._take(_frame([[-31.0]]), [0], now=1.4)
+    assert meters.levels([1], now=1.4) == {1: (-31.0, -31.0)}
+    assert meters.levels([1], now=1.4 + FRESH_SECONDS + 1) == {1: None}
+    assert meters.levels([2], now=1.4) == {2: None}  # never watched
+
+
+class FakeWS:
+    def __init__(self):
+        self.sent = []
+
+    async def send(self, text):
+        self.sent.append(json.loads(text))
+
+
+def _engine() -> tuple[SyncEngine, FakeWS, MixerMeters]:
+    engine = SyncEngine(Config("ws://x", "t", "http://127.0.0.1:8080"))
+    ws = FakeWS()
+    engine._ws = ws
+    meters = MixerMeters("http://127.0.0.1:8080")
+    meters.watch([1, 2])
+    engine._meters = meters
+    engine.live_plans = {
+        "L1": {
+            "enabled": True,
+            "names": True,
+            "job_id": "job-1",
+            "list_id": "L1",
+            "songs": {"e1": [{"channel_number": 1}, {"channel_number": 2}]},
+        }
+    }
+    return engine, ws, meters
+
+
+def _levels(ws: FakeWS) -> list[dict]:
+    return [m["payload"] for m in ws.sent if m["type"] == "mixer.levels"]
+
+
+async def test_no_levels_are_sent_without_a_lease():
+    engine, ws, meters = _engine()
+    meters._take(_frame([[-10.0], [-90.0]]), [0, 1], now=10.0)
+    await engine._report_levels(now=10.0)
+    assert _levels(ws) == []
+
+
+async def test_a_lease_sends_whole_db_levels_until_it_runs_out():
+    engine, ws, meters = _engine()
+    engine._handle_meter_lease({"list_id": "L1", "want": True, "ttl_seconds": 15}, now=10.0)
+    meters._take(_frame([[-10.4], [-90.0]]), [0, 1], now=10.0)
+    await engine._report_levels(now=10.0)
+    assert _levels(ws) == [
+        {
+            "job_id": "job-1",
+            "list_id": "L1",
+            "channels": [
+                {"number": 1, "level": -10, "peak": -10},
+                {"number": 2, "level": LEVELS_FLOOR_DB, "peak": LEVELS_FLOOR_DB},  # silence
+            ],
+        }
+    ]
+    # nothing changed and the resync time has not passed: nothing is sent
+    await engine._report_levels(now=10.2)
+    assert len(_levels(ws)) == 1
+    # a steady level is still repeated now and then, so the screen can tell it from a lost feed
+    meters._take(_frame([[-10.4], [-90.0]]), [0, 1], now=10.0 + LEVELS_RESYNC_SECONDS)
+    await engine._report_levels(now=10.0 + LEVELS_RESYNC_SECONDS)
+    assert len(_levels(ws)) == 2
+    # the lease was not renewed: it ends by itself and nothing more is sent
+    meters._take(_frame([[-3.0], [-90.0]]), [0, 1], now=26.0)
+    await engine._report_levels(now=26.0)
+    assert len(_levels(ws)) == 2
+    assert engine._meter_leases == {}
+
+
+async def test_a_lost_feed_is_sent_as_no_reading_not_as_silence():
+    engine, ws, meters = _engine()
+    engine._handle_meter_lease({"list_id": "L1", "want": True}, now=10.0)
+    meters._take(_frame([[-10.0], [-90.0]]), [0, 1], now=10.0)
+    await engine._report_levels(now=10.0 + FRESH_SECONDS + 1)
+    assert _levels(ws)[0]["channels"][0] == {"number": 1, "level": None, "peak": None}
+
+
+def test_the_lease_can_be_ended_and_its_length_is_bounded():
+    engine, _ws, _meters = _engine()
+    engine._handle_meter_lease({"list_id": "L1", "want": True, "ttl_seconds": 10_000}, now=0.0)
+    assert engine._meter_leases["L1"] == METER_LEASE_MAX_SECONDS
+    engine._handle_meter_lease({"list_id": "L1", "want": False}, now=1.0)
+    assert engine._meter_leases == {}
+    engine._handle_meter_lease({"want": True}, now=1.0)  # no list: ignored
+    assert engine._meter_leases == {}
+
+
+async def test_a_list_without_a_live_plan_sends_nothing():
+    engine, ws, meters = _engine()
+    engine._handle_meter_lease({"list_id": "other", "want": True}, now=10.0)
+    meters._take(_frame([[-10.0], [-90.0]]), [0, 1], now=10.0)
+    await engine._report_levels(now=10.0)
+    assert _levels(ws) == []

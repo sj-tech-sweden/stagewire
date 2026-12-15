@@ -246,7 +246,12 @@ function onPairedEvent(message) {
     cacheConfig(message.payload);
     mode.value = 'paired';
   } else if (message.type === 'display.live') {
-    live.value = mergeLive(live.value, { [message.payload.section]: message.payload.data });
+    const { section } = message.payload;
+    let { data } = message.payload;
+    // Meter levels go stale within seconds, so they are timed by this screen's own clock: a venue
+    // screen's clock can be seconds off the server's, which would grey out every meter (issue #341).
+    if (section === 'mixer_levels' && data) data = { ...data, arrived_at: Date.now() };
+    live.value = mergeLive(live.value, { [section]: data });
   } else if (message.type === 'display.banner') {
     showBanner(message.payload);
   } else if (message.type === 'display.unpaired') {

@@ -82,7 +82,10 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     (sync.status.last_error) instead of only in Link's own log. Native stereo inputs take two
 #     channel numbers (GLD-80 ST 1 = 45/46, ST 2 = 47/48) and Link maps them onto the console's
 #     single stereo strip; an older Link would write ST 2 onto the wrong strip.
-LATEST_LINK_PROTOCOL = 21
+# 22: `mixer.levels` (issue #341): live meter levels for the screens' meter widgets. Stagewire
+#     grants a `mixer.meters` lease while a screen with such a widget is online, and Link sends
+#     levels only while it holds one. An older Link never sends levels, so the meters stay empty.
+LATEST_LINK_PROTOCOL = 22
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7

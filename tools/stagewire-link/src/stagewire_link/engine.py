@@ -125,7 +125,10 @@ HEARTBEAT_SECONDS = 30
 # sync.status.last_error; before they were only written to Link's own log. Native stereo inputs
 # take two Stagewire channel numbers (GLD-80 ST 1 = 45/46, ST 2 = 47/48) and are mapped onto the
 # console's one stereo strip each (ConsoleCaps.strip_index).
-LINK_PROTOCOL = 21
+# 22: `mixer.levels` (issue #341): live meter levels for the screens, sent only while Stagewire holds
+# a `mixer.meters` lease for the list (a screen with a meter widget is online). A stereo strip's
+# two legs each get their own side.
+LINK_PROTOCOL = 22
 
 # How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
 FREESHOW_LIVE_SECONDS = 2
@@ -137,6 +140,18 @@ MIXER_POLL_SECONDS = 2
 # How often ontime.playback is re-sent when nothing changed, so a Stagewire that reconnected (or
 # a screen that just paired) is never more than this far behind the timer.
 PLAYBACK_RESYNC_SECONDS = 5
+# Meter levels for the screens (issue #341). They are only sent while Stagewire holds a lease for
+# the list (``mixer.meters``), at most every LEVELS_INTERVAL_SECONDS, and only when a value changed
+# or LEVELS_RESYNC_SECONDS passed (so a screen can tell a steady level from a lost feed). A lease
+# that is not renewed runs out by itself: a Stagewire that went away never leaves meters running.
+LEVELS_INTERVAL_SECONDS = 0.2
+LEVELS_RESYNC_SECONDS = 1.0
+METER_LEASE_DEFAULT_SECONDS = 15.0
+METER_LEASE_MAX_SECONDS = 60.0
+# Levels are whole dB. Below LEVELS_FLOOR_DB counts as silence and is sent as the floor; the top
+# leaves room above Allen & Heath's full scale (+18 on Mixing Station's meter scale).
+LEVELS_FLOOR_DB = -60
+LEVELS_CEILING_DB = 24
 
 # How long a recalled preset may take to show up when read back. The console answers in a few ms;
 # this only bounds a stuck recall (apply is asynchronous and reports nothing).
@@ -233,6 +248,9 @@ class SyncEngine:
         self._meters_url = ""
         self._mixer_sent: dict[str, tuple] = {}  # list id -> the mutes last sent
         self._mixer_sent_at: dict[str, float] = {}
+        self._meter_leases: dict[str, float] = {}  # list id -> monotonic time the lease ends
+        self._levels_sent: dict[str, tuple] = {}  # list id -> the levels last sent
+        self._levels_sent_at: dict[str, float] = {}
         self._live_dirty = (
             False  # names on the console may not match what they should be
         )
@@ -283,10 +301,12 @@ class SyncEngine:
         """Run the Stagewire connection plus the local live-names loop that outlives it."""
         self._load_cache()
         self._live_task = asyncio.create_task(self._live_loop())
+        self._levels_task = asyncio.create_task(self._levels_loop())
         try:
             await self._run_socket()
         finally:
             self._live_task.cancel()
+            self._levels_task.cancel()
 
     async def _run_socket(self) -> None:
         delay = 1
@@ -640,6 +660,9 @@ class SyncEngine:
             return await self._handle_ontime_watch(websocket, payload)
         if event_type == "ontime.live":
             return await self._handle_ontime_live(payload)
+        if event_type == "mixer.meters":
+            self._handle_meter_lease(payload)
+            return False
         if event_type == "ontime.presets":
             return await self._handle_ontime_presets(payload)
         if event_type == "preset.capture":
@@ -937,6 +960,82 @@ class SyncEngine:
                     },
                 )
             except Exception:  # noqa: BLE001 - the next change or resync sends it again
+                return
+
+    def _handle_meter_lease(self, payload: dict, now: float | None = None) -> None:
+        """Start, renew or end the meter levels for one list (issue #341).
+
+        Stagewire grants a lease while a screen with a meter widget is online and renews it with
+        every ``mixer.status``. Without a renewal the lease runs out by itself.
+        """
+        list_id = str(payload.get("list_id") or "")
+        if not list_id:
+            return
+        if payload.get("want") is not True:
+            self._meter_leases.pop(list_id, None)
+            return
+        ttl = payload.get("ttl_seconds")
+        if isinstance(ttl, bool) or not isinstance(ttl, (int, float)) or ttl <= 0:
+            ttl = METER_LEASE_DEFAULT_SECONDS
+        now = time.monotonic() if now is None else now
+        self._meter_leases[list_id] = now + min(float(ttl), METER_LEASE_MAX_SECONDS)
+
+    async def _levels_loop(self) -> None:
+        """Send meter levels while a lease is held. Separate from the 1 s live loop: meters move
+        five times a second, and nothing here may slow the names that loop writes."""
+        while True:
+            try:
+                await self._report_levels()
+            except Exception:
+                logger.exception("mixer levels: iteration failed; continuing")
+            await asyncio.sleep(LEVELS_INTERVAL_SECONDS)
+
+    async def _report_levels(self, now: float | None = None) -> None:
+        websocket = self._ws
+        if websocket is None or self._meters is None or not self._meter_leases:
+            return
+        now = time.monotonic() if now is None else now
+        for list_id, ends in list(self._meter_leases.items()):
+            if ends <= now:
+                self._meter_leases.pop(list_id, None)
+                self._levels_sent.pop(list_id, None)
+                continue
+            plan = self.live_plans.get(list_id)
+            if not plan:
+                continue
+            numbers = sorted(managed_channels(plan, any_names=True))
+            if not numbers:
+                continue
+            readings = self._meters.levels(numbers, now)
+            channels = []
+            for number in numbers:
+                reading = readings.get(number)
+                if reading is None:
+                    # No fresh reading: the screen greys the meter out instead of showing silence.
+                    channels.append({"number": number, "level": None, "peak": None})
+                else:
+                    level, peak = reading
+                    channels.append(
+                        {"number": number, "level": _whole_db(level), "peak": _whole_db(peak)}
+                    )
+            key = tuple((c["number"], c["level"], c["peak"]) for c in channels)
+            if (
+                self._levels_sent.get(list_id) == key
+                and now - self._levels_sent_at.get(list_id, 0.0) < LEVELS_RESYNC_SECONDS
+            ):
+                continue
+            self._levels_sent[list_id], self._levels_sent_at[list_id] = key, now
+            try:
+                await self._send(
+                    websocket,
+                    "mixer.levels",
+                    {
+                        "job_id": str(plan.get("job_id") or ""),
+                        "list_id": str(plan.get("list_id") or list_id),
+                        "channels": channels,
+                    },
+                )
+            except Exception:  # noqa: BLE001 - the next frame sends it again
                 return
 
     async def _report_now(self) -> None:
@@ -2653,3 +2752,8 @@ class SyncEngine:
             path.write_text(json.dumps(current, indent=2), encoding="utf-8")
         except OSError:
             logger.warning("could not write local snapshot")
+
+
+def _whole_db(value: float) -> int:
+    """A meter reading as whole dB, kept between the silence floor and the ceiling."""
+    return max(LEVELS_FLOOR_DB, min(LEVELS_CEILING_DB, round(value)))

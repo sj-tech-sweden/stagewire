@@ -64,4 +64,4 @@ async def test_both_legs_of_a_native_stereo_input_read_its_strip():
 
 
 def test_link_protocol_is_19():
-    assert LINK_PROTOCOL == 21
+    assert LINK_PROTOCOL == 22
