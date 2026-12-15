@@ -42,10 +42,12 @@ test('Sync tab shows per-utility stats and settings for pushed lists', async ({ 
       data: { name: 'FOH' },
     })
   ).json();
-  await request.post(`${API_BASE}/api/v1/sync/assignments`, {
-    headers,
-    data: { utility_id: utility.id, job_id: job.id, list_id: list.id },
-  });
+  const assignment = await (
+    await request.post(`${API_BASE}/api/v1/sync/assignments`, {
+      headers,
+      data: { utility_id: utility.id, job_id: job.id, list_id: list.id },
+    })
+  ).json();
 
   await page.goto(`/jobs/${job.id}/workspace?view=lists`);
   await page.getByTestId('console-tab-profile').waitFor();
@@ -66,6 +68,25 @@ test('Sync tab shows per-utility stats and settings for pushed lists', async ({ 
   await expect(
     page.getByTestId(`console-sync-settings-${utility.id}`),
   ).toBeEnabled();
+
+  // Mixer data without a mic plan (issue #343): off by default, saved on the assignment, and a
+  // change made elsewhere (here: the API, as another tab would) shows without a reload
+  const mixerSwitch = page.getByTestId(`console-sync-mixer-without-plan-${assignment.id}`);
+  await expect(mixerSwitch).toHaveAttribute('aria-checked', 'false');
+  await mixerSwitch.click();
+  await expect(mixerSwitch).toHaveAttribute('aria-checked', 'true');
+  const saved = async () =>
+    (
+      await (
+        await request.get(`${API_BASE}/api/v1/sync/assignments`, { headers, params: { job_id: job.id } })
+      ).json()
+    )[0].mixer_without_plan;
+  await expect.poll(saved).toBe(true);
+  await request.patch(`${API_BASE}/api/v1/sync/assignments/${assignment.id}`, {
+    headers,
+    data: { mixer_without_plan: false },
+  });
+  await expect(mixerSwitch).toHaveAttribute('aria-checked', 'false');
 
   await page.getByTestId(`console-sync-settings-${utility.id}`).click();
   await expect(page.getByTestId('sync-settings-ms-url')).toBeVisible();

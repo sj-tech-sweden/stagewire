@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal, get_db
 from app.domains.audio.ws import publish_job_event, realtime_bus
-from app.domains.display import service
+from app.domains.display import live, service
 
 logger = logging.getLogger(__name__)
 
@@ -189,8 +189,11 @@ async def display_ws(websocket: WebSocket, db: AsyncSession = Depends(get_db)) -
             if kind == "display.hello":
                 await service.record_seen(db, screen, payload.get("viewport"))
                 await announce(screen)
+                await live.demand_mixer(db, screen)
             elif kind == "display.heartbeat":
                 await service.record_seen(db, screen)
+                # renews the mixer data for lists without a mic plan (issue #343)
+                await live.demand_mixer(db, screen)
     except WebSocketDisconnect:
         pass
     finally:

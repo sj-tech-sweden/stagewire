@@ -87,7 +87,9 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     levels only while it holds one. An older Link never sends levels, so the meters stay empty.
 # 23: `mixer.selection` (issue #339): the input channel in PAFL on the console, so a channel list
 #     can follow it ("Follow console"). An older Link never sends it, so following does nothing.
-LATEST_LINK_PROTOCOL = 23
+# 24: `mixer.demand` (issue #343): mixer data for a pushed list without a mic plan, asked for while
+#     a screen with a mixer widget is online. An older Link ignores it and sends nothing.
+LATEST_LINK_PROTOCOL = 24
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7
@@ -163,6 +165,12 @@ class SyncAssignmentCreate(BaseModel):
     list_id: UUID
 
 
+class SyncAssignmentUpdate(BaseModel):
+    """What can be changed on a pushed list without sending it again."""
+
+    mixer_without_plan: bool
+
+
 class SyncAssignmentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -171,6 +179,7 @@ class SyncAssignmentOut(BaseModel):
     job_id: UUID
     list_id: UUID
     enabled: bool
+    mixer_without_plan: bool = False
     last_pushed_at: datetime | None
     applied_revision: int
     last_error: str

@@ -1108,6 +1108,8 @@ export default {
     // Shown when the list changed after it was last sent to a utility that writes to a console.
     syncUnsent: "{utility}: {scopes} changed. Press Send to utility to update the console.",
     syncUnsentShort: "Not sent yet: {scopes}",
+    mixerWithoutPlan: "Mixer data for screens without a mic plan",
+    mixerWithoutPlanHint: "Let this Link send mutes, signal and meters for this list to the job's screens when no mic plan is live. It only reads the console while a screen with a mixer widget is on.",
     syncScope: {
       names: "Names",
       colors: "Colours",

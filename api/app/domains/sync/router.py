@@ -15,6 +15,7 @@ from app.domains.sync.schemas import (
     AssignmentStaleness,
     SyncAssignmentCreate,
     SyncAssignmentOut,
+    SyncAssignmentUpdate,
     SyncUtilityCreate,
     SyncUtilityCreated,
     SyncUtilityOut,
@@ -217,6 +218,46 @@ async def list_assignments(
 ) -> list[SyncAssignmentOut]:
     rows = await service.list_assignments(db, utility_id=utility_id, job_id=job_id)
     return [SyncAssignmentOut.model_validate(row) for row in rows]
+
+
+@router.patch("/assignments/{assignment_id}", response_model=SyncAssignmentOut)
+async def update_assignment(
+    assignment_id: UUID, payload: SyncAssignmentUpdate, db: AsyncSession = Depends(get_db)
+) -> SyncAssignmentOut:
+    """Change a pushed list's options without sending the list again (issue #343).
+
+    Other open tabs of the job hear ``sync.assignment.update``. Switching mixer data off also tells
+    the Link to stop at once rather than when its last demand runs out.
+    """
+    from app.domains.audio.ws import publish_job_event
+
+    assignment = await service.get_assignment(db, assignment_id)
+    if assignment is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Assignment not found")
+    assignment.mixer_without_plan = payload.mixer_without_plan
+    await db.commit()
+    await db.refresh(assignment)
+    out = SyncAssignmentOut.model_validate(assignment)
+    await publish_job_event(assignment.job_id, "sync.assignment.update", out)
+    if assignment.mixer_without_plan:
+        # Screens with a mixer widget that are on now need not wait for their next heartbeat.
+        from app.domains.display import live as display_live
+
+        await display_live.demand_job_mixer(db, assignment.job_id)
+    else:
+        await publish_utility_event(
+            assignment.utility_id,
+            {
+                "type": "mixer.demand",
+                "utility_only": True,
+                "payload": {
+                    "job_id": str(assignment.job_id),
+                    "list_id": str(assignment.list_id),
+                    "want": False,
+                },
+            },
+        )
+    return out
 
 
 @router.get("/assignments/stale", response_model=list[AssignmentStaleness])

@@ -1889,6 +1889,11 @@ const DATA_EVENTS = /^(graph\.|job\.|list\.|channel\.|device\.)/;
 const live = useLiveStatus(onHistoryRestore);
 const notifyGone = useGoneNotice();
 const socket = useJobSocket(jobId, (event) => {
+  if (event.type === 'sync.assignment.update') {
+    // a pushed list's options changed in another tab (issue #343: mixer data without a mic plan)
+    syncStore.applyAssignment(event.payload);
+    return;
+  }
   if (event.type === 'mixer.selection') {
     // the input in PAFL on the console (issue #339); only followed when this tab asked for it
     consoleFollow.apply(event.payload);

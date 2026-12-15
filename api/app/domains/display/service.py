@@ -215,14 +215,19 @@ async def meter_screen_ids(db: AsyncSession, job_id: uuid.UUID) -> list[str]:
     for screen in await list_screens(db, job_id):
         if status_of(screen, connected=False) != "online":
             continue
-        grid = (
-            screen.custom_layout_json
-            or (await preset_for(db, job_id, screen.active_preset_id) or {}).get("grid")
-            or presets.BUILTIN_BY_ID[presets.DEFAULT_PRESET_ID]["grid"]
-        )
-        if any(w.get("type") in presets.METER_WIDGETS for w in grid.get("widgets") or []):
+        if await shows_meters(db, screen):
             wanted.append(str(screen.id))
     return wanted
+
+
+async def shows_meters(db: AsyncSession, screen: DisplayScreen) -> bool:
+    """Whether the screen's current view has a widget that shows mixer data (mutes, meters)."""
+    grid = (
+        screen.custom_layout_json
+        or (await preset_for(db, screen.job_id, screen.active_preset_id) or {}).get("grid")
+        or presets.BUILTIN_BY_ID[presets.DEFAULT_PRESET_ID]["grid"]
+    )
+    return any(w.get("type") in presets.METER_WIDGETS for w in grid.get("widgets") or [])
 
 
 async def preset_for(

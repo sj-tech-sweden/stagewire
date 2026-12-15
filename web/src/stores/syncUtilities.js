@@ -100,6 +100,17 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
       await this.load();
       return data;
     },
+    // Issue #343: let the Link send mixer data for this list to the screens without a mic plan.
+    async setMixerWithoutPlan(assignmentId, on) {
+      const { data } = await api.patch(`/sync/assignments/${assignmentId}`, { mixer_without_plan: on });
+      this.applyAssignment(data);
+      return data;
+    },
+    // An assignment changed elsewhere (`sync.assignment.update` on the job socket) or by us.
+    applyAssignment(assignment) {
+      const index = this.assignments.findIndex((a) => a.id === assignment?.id);
+      if (index >= 0) this.assignments[index] = { ...this.assignments[index], ...assignment };
+    },
     async unassign(assignmentId) {
       await api.delete(`/sync/assignments/${assignmentId}`);
       await this.load();
