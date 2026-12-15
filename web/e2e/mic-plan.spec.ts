@@ -2343,9 +2343,13 @@ test('people can be put on one mic by hand, and a saved plan is only returned to
   const { jobId, channels, utility } = await seed(request, headers);
   const link = new FakeLink(wsUrl(utility.token));
   await link.connect();
-  const pickMic = async (person: string, label: string) => {
-    await page.getByTestId(`micplan-manual-${person}`).click();
-    await page.getByRole('option', { name: new RegExp(`^${label}$`) }).click();
+  // choose the people who share a mic on its tile (the select stays open for several picks)
+  const pickPeople = async (mic: number, people: string[]) => {
+    await page.getByTestId(`micplan-manual-mic-${mic}`).click();
+    for (const person of people) {
+      await page.getByRole('option', { name: person, exact: true }).click();
+    }
+    await page.keyboard.press('Escape');
   };
   const names = async () =>
     (await channelAttributes(request, headers, jobId, channels[2])).mic_plan_names ?? [];
@@ -2357,12 +2361,10 @@ test('people can be put on one mic by hand, and a saved plan is only returned to
     await expect(page.getByTestId('micplan-status')).toContainText('3 songs read');
 
     // Anna and Cia (never in a song together) are put on Mic 3 by hand: it is only a suggestion
-    await pickMic('anna', '3 · Mic 3');
+    await pickPeople(3, ['Anna', 'Cia']);
+    await page.getByTestId('micplan-header-review').click();
     await expect(page.getByTestId('micplan-dialog')).toBeVisible();
     await expect(page.getByTestId('micplan-review-origin')).toBeVisible();
-    await page.getByTestId('micplan-close').click();
-    await expect(page.getByTestId('micplan-dialog')).toHaveCount(0);
-    await pickMic('cia', '3 · Mic 3');
     await expect(page.getByTestId('micplan-assignments')).toContainText('Anna');
     expect(await names()).toEqual([]); // nothing applied before the accept
     await page.getByTestId('micplan-accept').click();
@@ -2374,7 +2376,8 @@ test('people can be put on one mic by hand, and a saved plan is only returned to
     await page.getByTestId('micplan-version-name').fill('Plan A');
     await page.getByTestId('micplan-version-save').click();
     await expect(page.locator('[data-testid^="micplan-version-restore-"]')).toHaveCount(1);
-    await pickMic('dan', '3 · Mic 3');
+    await pickPeople(3, ['Dan']);
+    await page.getByTestId('micplan-header-review').click();
     await page.getByTestId('micplan-accept').click();
     await expect.poll(names).toEqual(['Anna', 'Cia', 'Dan']);
 

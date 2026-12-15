@@ -589,15 +589,25 @@ const setPin = (person, channelId) =>
     await refreshSuggestion();
   });
 
-// The manual plan: put a person on a mic by hand (several people on one mic share it). The
-// answer is a proposal, never an applied change, so the review dialog opens to approve it.
-const setManual = (person, channelId) =>
+// The manual plan: choose the people who share one mic (a group). Anyone chosen who was on
+// another mic by hand moves here; anyone dropped is released. The answer is a proposal, never an
+// applied change, so a toast offers the review (the select stays open for more picks, so the
+// dialog does not jump up on every click).
+const setMicPeople = (channel, keys) =>
   run(async () => {
-    const assignments = { ...(plan.value.config.manual || {}) };
-    if (channelId) assignments[person.key] = channelId;
-    else delete assignments[person.key];
+    const assignments = {};
+    for (const [key, mic] of Object.entries(plan.value.config.manual || {})) {
+      if (mic !== channel.id) assignments[key] = mic;
+    }
+    for (const key of keys) assignments[key] = channel.id;
     const data = await store.setManual(props.jobId, props.listId, assignments);
-    if (data?.proposal) reviewOpen.value = true;
+    if (data?.proposal) {
+      $q.notify({
+        type: 'info',
+        message: t('micplan.manualProposed'),
+        actions: [{ label: t('micplan.review'), color: 'white', handler: () => (reviewOpen.value = true) }],
+      });
+    }
   });
 const setLocked = (locked) =>
   run(async () => {
@@ -693,7 +703,7 @@ provide('micplan', {
     saveMicPreference,
     toggleIgnore,
     setPin,
-    setManual,
+    setMicPeople,
     setLocked,
     saveVersion,
     deleteVersion,

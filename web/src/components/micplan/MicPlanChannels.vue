@@ -85,6 +85,24 @@
           :disabled="ctx.busy.value"
           @change="(pref) => ctx.actions.saveMicPreference(channel.id, pref)"
         />
+        <!-- Several people on this one mic, set by hand: a group that shares it. It only builds a
+             proposal; nothing changes until it is accepted. -->
+        <q-select
+          v-if="channel.applicable"
+          :model-value="peopleOn(channel)"
+          :options="personOptions"
+          multiple
+          use-chips
+          emit-value
+          map-options
+          outlined
+          dense
+          class="q-mt-xs mic-people"
+          :disable="ctx.busy.value"
+          :label="t('micplan.manualMic')"
+          :data-testid="`micplan-manual-mic-${channel.number}`"
+          @update:model-value="(keys) => ctx.actions.setMicPeople(channel, keys)"
+        />
         <MicPresetFooter
           v-if="channel.applicable"
           :job-id="ctx.jobId"
@@ -138,6 +156,14 @@ const { t } = useI18n();
 const ctx = inject('micplan');
 const plan = ctx.plan;
 const sourceInfo = ctx.sourceInfo;
+
+// The people who can be put on a mic by hand (anyone hidden from the plan is left out), and who is
+// on a given mic now.
+const personOptions = computed(() =>
+  (plan.value?.people || []).filter((p) => !p.ignored).map((p) => ({ label: p.display, value: p.key })),
+);
+const peopleOn = (channel) =>
+  (plan.value?.people || []).filter((p) => p.manual_channel_id === channel.id).map((p) => p.key);
 
 const visibleChannels = computed(() => {
   const channels = plan.value?.channels || [];
