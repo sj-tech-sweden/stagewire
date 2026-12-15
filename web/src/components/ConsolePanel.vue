@@ -2992,7 +2992,7 @@ const props = defineProps({
   // shows here without a reload and the other way round.
   refreshKey: { type: String, default: "" },
 });
-const emit = defineEmits(["changed"]);
+const emit = defineEmits(["changed", "profile-set"]);
 const { t, te } = useI18n();
 const $q = useQuasar();
 
@@ -3264,6 +3264,9 @@ async function setProfile(body) {
     await api.put(`${lb.value}/console-profile`, body);
     applied();
     await changed();
+    // A preset or a Stockwire profile can bring native stereo inputs (GLD ST 1 / ST 2): the list
+    // offers to add them (issue #312). Clearing the profile has nothing to offer.
+    if (!body.clear) emit("profile-set");
   } catch (err) {
     failed(err);
   }

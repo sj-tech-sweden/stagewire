@@ -131,6 +131,7 @@
         :list-id="list.id"
         :refresh-key="consoleSignature"
         @changed="graph.fetchGraph(contextId, contextKind)"
+        @profile-set="offerStereoInputs"
       >
         <template #inputs>
           <!-- The name and the primary actions are grouped so that, on narrower laptops where the
@@ -1565,6 +1566,12 @@ const stereoInputs = computed(() => {
 });
 const channelLabel = (c) =>
   `${c.attributes?.channel_number} ${c.name || c.attributes?.source_label || ""}`.trim();
+// After a preset or a Stockwire profile is applied: open the same dialog when the console has
+// stereo inputs the list does not hold yet, so nobody has to find the button.
+async function offerStereoInputs() {
+  await graph.fetchGraph(contextId.value, contextKind.value);
+  if (stereoInputs.value.show) addStereoInputs();
+}
 function addStereoInputs() {
   const p = stereoPlan.value;
   const lines = [
