@@ -48,6 +48,8 @@ export const useGraphStore = defineStore('graph', {
     scopeId: null,
     devices: [],
     edges: [],
+    // the answer of this client's last plot-item place (see placeItem), or null
+    lastPlaced: null,
     selectedDeviceId: null,
     mode: 'canvas',
     conflict: null,
@@ -85,6 +87,7 @@ export const useGraphStore = defineStore('graph', {
         this.devices = [];
         this.edges = [];
         this.issues = [];
+        this.lastPlaced = null;
         this.effective = {};
       }
       this.setScope(kind, id);
@@ -163,6 +166,10 @@ export const useGraphStore = defineStore('graph', {
       const { data } = await api.post(`${root}/plot-items`, body);
       if (data.element) this.applyRealtimeEvent({ type: 'graph.device.upsert', payload: data.element });
       await this.fetchGraph(jobId);
+      // what this client just placed (list, channel numbers, reused legs), after the graph has the
+      // new channels: the workspace offers to ripple-patch them (#333). Local only, never synced.
+      // (a job's only: the ripple route has no venue form)
+      if (this.scopeKind === 'job') this.lastPlaced = { ...data, at: Date.now() };
       return data.element;
     },
     async createDevices(jobId, payloads) {

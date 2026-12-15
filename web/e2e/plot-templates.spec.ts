@@ -33,11 +33,12 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   // Covers: the variant picker (Jazz instead of the default), the dry-run numbers with empty rows
   // from a mixer import reused first, a duplicate starting on the original's variant with a channel
   // unticked, delete with its channels (the default) and with "keep", a performer's default vocal,
-  // and Cancel on a phone adding nothing. Also the selection shared by the plot and the list
-  // (issue #324): the kit selected on the plot lights its rows, a row picks its item back on the
-  // plot (inspector on a desktop, outline only on a phone), and stereo partners light together.
-  // And "Follow console" (issue #339): the channel in PAFL, sent by Link as `mixer.selection` on the
-  // job socket (injected here; Link and the API side are pinned by pytest), moves the selection.
+  // Cancel on a phone adding nothing, and the "Patch this channel…" offer after an add (#333).
+  // Also the selection shared by the plot and the list (issue #324): the kit selected on the plot
+  // lights its rows, a row picks its item back on the plot (inspector on a desktop, outline only on
+  // a phone), and stereo partners light together. And "Follow console" (issue #339): the channel
+  // in PAFL, sent by Link as `mixer.selection` on the job socket (injected here; Link and the API
+  // side are pinned by pytest), moves the selection.
   await page.setViewportSize({ width: 1400, height: 900 });
   await login(page);
   const headers = await authedHeaders(page);
@@ -178,12 +179,43 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
     .toEqual({ 1: 'Kick', 2: 'Lead Vox', 3: 'Snare', 5: 'OH L', 6: 'OH R', 8: 'Ch 8' });
 
   // a performer brings its vocal (the default variant) into the last empty row; deleted with
-  // "keep", the channel stays in the list
+  // "keep", the channel stays in the list. Lead Vox (2) is patched into a stagebox first, so the
+  // new channel is offered "Patch this channel…" (#333): the ripple dialog with only Vocal in it,
+  // stepping Lead Vox's In 2 on to In 3 (rows in between are not touched)
+  const box = await post(request, headers, `/jobs/${job.id}/devices`, {
+    name: 'SB1',
+    device_type: 'analog_stagebox',
+    ports: [{ id: 'in-xlr3', direction: 'in', connector: 'xlr3', count: 16 }],
+  });
+  const leadVox = ((await (
+    await request.get(`${API_BASE}/api/v1/jobs/${job.id}/channel-lists`, { headers })
+  ).json())[0].channels as Channel[]).find((c) => c.channel_number === 2)!;
+  const chain = await request.put(`${API_BASE}/api/v1/jobs/${job.id}/graph/channels/${leadVox.id}/chain`, {
+    headers,
+    data: { steps: [{ device_id: box.id, in_port: 'in-xlr3', in_socket: 2 }] },
+  });
+  expect(chain.status(), await chain.text()).toBeLessThan(300);
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-object-performer').click();
   await expect(dialog).toBeVisible();
   await page.getByTestId('place-item-confirm').click();
   await expect.poll(async () => (await channels())[8]).toBe('Vocal');
+  await page.getByTestId('ripple-placed-offer').click();
+  const ripple = page.getByTestId('ripple-dialog');
+  await expect(ripple.getByTestId('ripple-fixed-rows')).toContainText('8 Vocal');
+  await expect(ripple.getByTestId('ripple-row')).toHaveCount(1);
+  await expect(ripple.getByTestId('ripple-cell')).toHaveText(['3']);
+  await ripple.getByTestId('ripple-apply').click();
+  await expect(ripple).toBeHidden();
+  const vocalPoints = async () => {
+    const graph = await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/graph`, { headers })).json();
+    const vocal = graph.devices.find(
+      (d: { kind: string; attributes: Record<string, unknown> }) =>
+        d.kind === 'channel' && d.attributes.channel_number === 8,
+    );
+    return (vocal?.attributes?.points || []).map((p: Record<string, unknown>) => [p.device_id, p.in_socket]);
+  };
+  await expect.poll(vocalPoints).toEqual([[box.id, 3]]);
   await page.getByTestId('device-remove').click();
   const one = page.locator('.q-dialog').filter({ hasText: /1 channel/ });
   await one.getByText('Keep the channels (unlink them)').click();
