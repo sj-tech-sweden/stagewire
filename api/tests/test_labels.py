@@ -91,6 +91,16 @@ async def test_labels_list_the_boxes_and_print_one_label_per_page_with_a_box_qr(
         # the strip is as long as its cells at the chosen pitch
         assert float(pages[0].mediabox.height) > 24 * 20 * mm
         assert drawn == []
+        # a strip longer than a QL prints in one go (1 m) comes in pieces, each with its header
+        res = await client.post(
+            f"{url}/pdf",
+            json={"device_ids": [job.box["id"]], "box_label": False, "pitch_mm": 60},
+            headers=auth_headers,
+        )
+        pages = PdfReader(BytesIO(res.content)).pages
+        assert len(pages) == 2
+        assert all(float(p.mediabox.height) <= labels.MAX_LABEL_MM * mm for p in pages)
+        assert "AR2412" in pages[1].extract_text() and "24" in pages[1].extract_text()
 
         # the same labels as 300 dpi bitmaps, for printing straight to a QL over WebUSB: one per
         # page, as wide as the roll, the strip true to its length

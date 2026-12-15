@@ -1341,6 +1341,7 @@ export default {
     noBoxes: 'Inga enheter med ljuduttag i det här jobbet än.',
     used: '{used} av {sockets} uttag används',
     printTo: 'Skriv ut på',
+    needsContinuous: 'Lägg i en löpande DK-rulle (62 eller 29 mm): etiketterna är så långa som sitt innehåll',
     printerBrother: 'Brother-etikettskrivare (USB)',
     printerSystem: 'Systemskrivare (PDF)',
     printerConnected: 'Skrivaren är ansluten',

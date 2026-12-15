@@ -1341,6 +1341,7 @@ export default {
     noBoxes: 'No devices with audio sockets in this job yet.',
     used: '{used} of {sockets} sockets used',
     printTo: 'Print to',
+    needsContinuous: 'Load a continuous DK roll (62 or 29 mm): these labels are as long as their content',
     printerBrother: 'Brother label printer (USB)',
     printerSystem: 'System printer (PDF)',
     printerConnected: 'Printer connected',

@@ -26,6 +26,7 @@ the same PDF, so both ways print the very same labels.
 from __future__ import annotations
 
 import base64
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -43,6 +44,10 @@ from app.domains.graph.models import GraphDevice
 
 ROLLS_MM = (62, 29)
 MARGIN_MM = 2.5
+# The longest label a QL prints in one go (Brother: 1 m on continuous rolls). A longer port strip
+# is cut into pieces at a cell boundary, each with its own header; it also keeps a direct print's
+# canvas well inside the browser's limit.
+MAX_LABEL_MM = 1000
 FONT = "Helvetica"
 BOLD = "Helvetica-Bold"
 
@@ -208,10 +213,20 @@ def _strip(out: _Labels, box: Box, strip: Strip, pitch: float) -> None:
     inner = across - 2 * m
     head_size = min(inner * 0.16, 10)
     head = f"{box.name} · {strip.label}"
-    head_width = min(stringWidth(head, BOLD, head_size), 60 * mm) + 2 * mm
     # the port's name is a narrow first cell, read across the tape so the cells keep their pitch
     head_cell = head_size * 2.2
-    c = out.page(2 * m + head_cell + pitch * len(strip.cells))
+    per_piece = max(1, int((MAX_LABEL_MM * mm - 2 * m - head_cell) // pitch))
+    for start in range(0, len(strip.cells), per_piece):
+        _strip_piece(out, head, strip.cells[start : start + per_piece], pitch, head_size, head_cell)
+
+
+def _strip_piece(
+    out: _Labels, head: str, cells: list[Cell], pitch: float, head_size: float, head_cell: float
+) -> None:
+    across, m = out.across, out.margin
+    inner = across - 2 * m
+    head_width = min(stringWidth(head, BOLD, head_size), 60 * mm) + 2 * mm
+    c = out.page(2 * m + head_cell + pitch * len(cells))
     c.saveState()
     c.translate(m + head_cell * 0.7, m)
     c.rotate(90)
@@ -222,7 +237,7 @@ def _strip(out: _Labels, box: Box, strip: Strip, pitch: float) -> None:
     c.setLineWidth(0.4)
     number_size = min(inner * 0.3, pitch * 0.55)
     text_size = min(inner * 0.16, 9)
-    for index, cell in enumerate(strip.cells):
+    for index, cell in enumerate(cells):
         x = m + head_cell + index * pitch
         c.rect(x, m, pitch, inner)
         c.setFont(BOLD, number_size)
@@ -290,6 +305,8 @@ def render(
 
 
 PRINT_DPI = 300  # the QL print head
+# pdfium is not thread-safe, and the route renders in a worker thread (it is CPU work)
+_PDFIUM = threading.Lock()
 
 
 def rasterize(pdf: bytes, dpi: int = PRINT_DPI) -> list[dict]:
@@ -302,6 +319,11 @@ def rasterize(pdf: bytes, dpi: int = PRINT_DPI) -> list[dict]:
     text and lines, which dithering would only fray.
     """
     out = []
+    with _PDFIUM:
+        return _rasterize(pdf, dpi, out)
+
+
+def _rasterize(pdf: bytes, dpi: int, out: list[dict]) -> list[dict]:
     document = pdfium.PdfDocument(pdf)
     try:
         for page in document:

@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -437,7 +438,9 @@ async def label_pdf(
             query = urlencode({"token": token, "device": box.id})
             return f"{base}/jobs/{job_id}/view?{query}"
 
-    content = labels.render(
+    # drawing and rasterizing is CPU work: off the event loop, so other requests keep flowing
+    content = await run_in_threadpool(
+        labels.render,
         [found[i] for i in wanted],
         roll_mm=payload.roll_mm,
         pitch_mm=payload.pitch_mm,
@@ -452,7 +455,7 @@ async def label_pdf(
             {
                 "dpi": labels.PRINT_DPI,
                 "roll_mm": payload.roll_mm,
-                "labels": labels.rasterize(content),
+                "labels": await run_in_threadpool(labels.rasterize, content),
             }
         )
     return Response(

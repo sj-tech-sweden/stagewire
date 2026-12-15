@@ -8,12 +8,13 @@
     "build": "quasar build",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{js,vue,css,scss,html,md}\"",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "postinstall": "patch-package"
   },
   "dependencies": {
     "@quasar/extras": "^2.0.0",
-    "@thermal-label/brother-ql-core": "^0.6.3",
-    "@thermal-label/brother-ql-web": "^0.6.3",
+    "@thermal-label/brother-ql-core": "0.6.3",
+    "@thermal-label/brother-ql-web": "0.6.3",
     "axios": "^1.7.7",
     "dompurify": "^3.1.6",
     "konva": "^10.0.0",
@@ -33,6 +34,7 @@
     "eslint": "^10.0.0",
     "eslint-plugin-vue": "^10.0.0",
     "globals": "^17.0.0",
+    "patch-package": "^8.0.1",
     "prettier": "^3.3.3",
     "vue-eslint-parser": "^10.3.0"
   },

@@ -5,6 +5,11 @@
 //
 // The labels arrive as 300 dpi bitmaps from the server (api labels.rasterize), so a direct print
 // and the PDF are the same labels.
+//
+// The library is pinned to 0.6.3 and patched (web/patches, applied by patch-package on install),
+// with stockwire-rental's patches: QL-500/550/560/570/700 get no `ESC i a` and a vertical flip,
+// single-colour models get the 0x8E print-info flag (0xCE makes them abort with "System error"),
+// and `compress` is honoured. Unpatched, those printers refuse the job.
 import { requestPrinter } from '@thermal-label/brother-ql-web';
 import { MEDIA } from '@thermal-label/brother-ql-core';
 import { continuousMedia, rasterOffset } from '@/utils/labels';
@@ -12,7 +17,8 @@ import { continuousMedia, rasterOffset } from '@/utils/labels';
 const BROTHER_VENDOR_ID = 0x04f9;
 
 // QL models from before the "mode setting" command (QL-500/550/560/570/700) are always in raster
-// mode and refuse `ESC i a`; the encoder skips it for them (same list as stockwire-rental).
+// mode and refuse `ESC i a`; the patched encoder skips it when the engine says `modeSetting: false`
+// (same list as stockwire-rental).
 const NO_MODE_SETTING_MODELS = new Set(['QL_500', 'QL_550', 'QL_560', 'QL_570', 'QL_700']);
 
 let printer = null;
@@ -34,16 +40,33 @@ export async function connectPrinter() {
   return printer;
 }
 
-// The width in mm of the roll the printer reports, or null (not connected, or no status).
+// The roll the printer reports, `{ widthMm, continuous }`, or null (not connected, or the model
+// answers no status: then the chosen roll is printed on).
 export async function readLoadedRoll() {
   if (!printer) return null;
   try {
     const status = await printer.getStatus();
     loadedMedia = status?.detectedMedia || null;
   } catch {
-    loadedMedia = null; // some models answer no status; print on the chosen roll then
+    loadedMedia = null;
   }
-  return loadedMedia?.widthMm || null;
+  return loadedMedia?.widthMm
+    ? { widthMm: loadedMedia.widthMm, continuous: loadedMedia.type === 'continuous' }
+    : null;
+}
+
+// Called when the printer goes away (unplugged, switched off): `isConnected()` turns false.
+export function onDisconnect(callback) {
+  if (!isWebUSBSupported()) return () => {};
+  // one Brother printer at a time is connected here, so any Brother device leaving is ours
+  const handler = (event) => {
+    if (event.device?.vendorId !== BROTHER_VENDOR_ID) return;
+    printer = null;
+    loadedMedia = null;
+    callback();
+  };
+  navigator.usb.addEventListener('disconnect', handler);
+  return () => navigator.usb.removeEventListener('disconnect', handler);
 }
 
 function loadImage(src) {
@@ -56,7 +79,8 @@ function loadImage(src) {
 }
 
 // Prints `bitmaps` ([{png, width, height}] from the server) on a continuous `rollMm` roll, one
-// job per label, cut after each. Returns how many were sent; throws on a printer error.
+// job per label; the library cuts after each (its default). Returns how many were sent; throws on
+// a printer error.
 export async function printBitmaps(bitmaps, rollMm) {
   if (!printer?.connected) throw new Error('No printer connected');
   const media = continuousMedia(rollMm, MEDIA);
@@ -74,11 +98,7 @@ export async function printBitmaps(bitmaps, rollMm) {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, rasterOffset(bitmap.width, dots), 0);
     const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    await printer.print({ data, width: canvas.width, height: canvas.height }, media, {
-      autoCut: true,
-      cutAtEnd: true,
-      compress,
-    });
+    await printer.print({ data, width: canvas.width, height: canvas.height }, media, { compress });
   }
   return bitmaps.length;
 }

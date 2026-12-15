@@ -210,14 +210,21 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { togglePick } from '@/utils/bulkRows';
 import { LINK_LIFETIMES, defaultPicks, sortBoxes } from '@/utils/labels';
-import { connectPrinter, isConnected, isWebUSBSupported, printBitmaps, readLoadedRoll } from '@/utils/brotherPrint';
+import {
+  connectPrinter,
+  isConnected,
+  isWebUSBSupported,
+  onDisconnect,
+  printBitmaps,
+  readLoadedRoll,
+} from '@/utils/brotherPrint';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -237,6 +244,12 @@ const usb = isWebUSBSupported();
 const target = ref(usb ? 'brother' : 'system');
 const connected = ref(false); // a ref: the printer lives on a plain module object
 const connecting = ref(false);
+// an unplugged printer shows as such, so Connect is offered again
+onBeforeUnmount(
+  onDisconnect(() => {
+    connected.value = false;
+  }),
+);
 const targetOptions = computed(() => [
   { label: t('labels.printerBrother'), value: 'brother', disable: !usb },
   { label: t('labels.printerSystem'), value: 'system' },
@@ -293,9 +306,13 @@ const ready = computed(
 
 // After connecting, the roll the printer reports picks the roll here (a mismatch would print
 // a 62 mm layout on 29 mm tape).
+// A die-cut roll is refused: these labels are as long as their content, so they need continuous
+// tape (the printer would reject the job anyway).
 async function syncRoll() {
   const loaded = await readLoadedRoll();
-  if (loaded === 62 || loaded === 29) options.roll_mm = loaded;
+  if (!loaded) return;
+  if (!loaded.continuous) throw new Error(t('labels.needsContinuous'));
+  if (loaded.widthMm === 62 || loaded.widthMm === 29) options.roll_mm = loaded.widthMm;
 }
 
 async function connect() {
@@ -303,7 +320,9 @@ async function connect() {
   try {
     await connectPrinter();
     connected.value = isConnected();
-    await syncRoll();
+    await syncRoll().catch((err) => {
+      error.value = err.message;
+    });
   } catch {
     connected.value = false;
     $q.notify({ type: 'warning', message: t('labels.connectFailed') });
@@ -312,12 +331,13 @@ async function connect() {
   }
 }
 
-function openOrDownload(blob, filename, open) {
+// The system printer: the PDF in a new tab, printed from the browser's viewer (its page size is
+// the label, so the driver prints one label per page). The tab is opened at the click, before the
+// request, or the browser would block it as a popup; without one the PDF is downloaded.
+function showOrDownload(blob, filename, tab) {
   const url = URL.createObjectURL(blob);
-  // the system printer: the PDF in a new tab, printed from the browser's viewer (its page size is
-  // the label, so the driver prints one label per page); a blocked popup downloads it instead
-  const tab = open ? window.open(url, '_blank') : null;
-  if (!tab) {
+  if (tab) tab.location.href = url;
+  else {
     const link = document.createElement('a');
     link.href = url;
     link.download = filename;
@@ -329,6 +349,7 @@ function openOrDownload(blob, filename, open) {
 async function make(action) {
   busy.value = action;
   error.value = '';
+  const tab = action === 'print' && target.value === 'system' ? window.open('', '_blank') : null;
   try {
     const direct = action === 'print' && target.value === 'brother';
     if (direct) await syncRoll();
@@ -345,7 +366,7 @@ async function make(action) {
     } else {
       const { data, headers } = await api.post(url, body, { responseType: 'blob' });
       const filename = headers['content-disposition']?.match(/filename="([^"]+)"/)?.[1] || 'labels.pdf';
-      openOrDownload(data, filename, action === 'print');
+      showOrDownload(data, filename, tab);
       $q.notify({ type: 'positive', message: t('labels.done') });
     }
     emit('update:modelValue', false);
@@ -360,8 +381,10 @@ async function make(action) {
       }
     }
     error.value = apiErrorText(err);
+    tab?.close();
   } finally {
     busy.value = '';
+    connected.value = isConnected();
   }
 }
 </script>
