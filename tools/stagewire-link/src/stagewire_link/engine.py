@@ -25,7 +25,7 @@ from .freeshow_client import FreeShowClient
 from .live_names import effective_names, managed_channels
 from .ms_client import MixingStationClient
 from .mixer_meters import MixerMeters
-from .mixer_pafl import MixerPafl
+from .mixer_switches import MixerSwitches
 from .mixer_status import read_mutes
 from .ontime_client import OntimeClient, OntimeClientError
 from .presets import (
@@ -146,8 +146,8 @@ LINK_PROTOCOL = 26
 # How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
 FREESHOW_LIVE_SECONDS = 2
 
-# How often the console's mute state is read for the display screens. Signal is live from the
-# metering subscription and is not polled.
+# How often the console's mute state is read for the display screens while the switches
+# subscription (live mutes, issue #346) is down. Signal is live from the metering subscription.
 MIXER_POLL_SECONDS = 2
 
 # How often ontime.playback is re-sent when nothing changed, so a Stagewire that reconnected (or
@@ -264,11 +264,15 @@ class SyncEngine:
         self._schedule_event: str | None = None
         self._meters: MixerMeters | None = None
         self._meters_url = ""
-        self._pafl: MixerPafl | None = None
-        self._pafl_url = ""
+        self._switches: MixerSwitches | None = None  # PAFL and mute, one socket
+        self._switches_url = ""
         self._selection_sent: dict[str, tuple[int, ...]] = {}  # list id -> PAFL numbers last sent
         self._mixer_sent: dict[str, tuple] = {}  # list id -> the mutes last sent
         self._mixer_sent_at: dict[str, float] = {}
+        self._mute_version = 0  # the switches' mute_version last sent (issue #346)
+        # Mutes read by the 2 s poll: all of them while the switches socket is down, else only
+        # those it has not answered. Live values always win (see _merge_mutes).
+        self._polled_mutes: dict[int, bool] = {}
         self._meter_leases: dict[str, float] = {}  # list id -> monotonic time the lease ends
         # list id -> monotonic time Stagewire's ``mixer.demand`` ends (issue #343)
         self._mixer_demand: dict[str, float] = {}
@@ -946,10 +950,12 @@ class SyncEngine:
     async def _report_mixer(self) -> None:
         """Send Stagewire the mute and signal state of the strips the screens show (issue #199).
 
-        Mute is read from the console every ``MIXER_POLL_SECONDS``. Signal comes from the console's
-        metering subscription, which is kept open for the watched channels. A report goes out when
-        mute or signal changes, and on the usual resync. A console that cannot be reached is skipped
-        this round: the screens keep the last state they were sent.
+        Mute is followed live through the switches subscription (``MixerSwitches``, issue #346),
+        and only polled every ``MIXER_POLL_SECONDS`` while that socket is down. Signal comes from
+        the console's metering subscription, which is kept open for the watched channels. A report
+        goes out when mute or signal changes, and on the usual resync. A console that cannot be
+        reached is skipped this round: the screens keep the last state they were sent. A mute
+        change between these 1 s rounds goes out from the levels loop (``_report_mutes``).
         """
         websocket = self._ws
         if websocket is None:
@@ -963,10 +969,11 @@ class SyncEngine:
             # Nothing is wanted (any more): drop the console subscriptions so nothing is read.
             if self._meters is not None:
                 self._meters.watch(())
-            if self._pafl is not None:
-                self._pafl.watch(())
+            if self._switches is not None:
+                self._switches.watch(())
             # and forget the mutes, so a later demand starts from a fresh read, not old state
             self._mutes = {}
+            self._polled_mutes = {}
             self._mixer_polled_at = 0.0
             return
         if self._meters is None or self._meters_url != self.config.ms_base_url:
@@ -976,14 +983,26 @@ class SyncEngine:
             self._meters_url = self.config.ms_base_url
             self._meters.start()
         self._meters.watch(numbers, self.caps.input_strip)
-        if self._pafl is None or self._pafl_url != self.config.ms_base_url:
-            if self._pafl is not None:
-                await self._pafl.stop()
-            self._pafl = MixerPafl(self.config.ms_base_url)
-            self._pafl_url = self.config.ms_base_url
-            self._pafl.start()
-        self._pafl.watch(numbers, self.caps.input_strip)
-        if now - self._mixer_polled_at >= MIXER_POLL_SECONDS:
+        if self._switches is None or self._switches_url != self.config.ms_base_url:
+            if self._switches is not None:
+                await self._switches.stop()
+            self._switches = MixerSwitches(self.config.ms_base_url)
+            self._switches_url = self.config.ms_base_url
+            self._switches.start()
+        self._switches.watch(numbers, self.caps.input_strip)
+        live = self._switches.mutes()
+        # Poll what the subscription does not give: everything while its socket is down, and
+        # while it is up only the channels it has not answered (a console that never answers a
+        # mute subscription must not leave the screens with no mutes at all).
+        if live is None:
+            missing = numbers
+        else:
+            missing = {
+                n for n in numbers if n not in live and self.caps.input_strip(n) is not None
+            }
+        if not missing:
+            self._polled_mutes = {}
+        elif now - self._mixer_polled_at >= MIXER_POLL_SECONDS:
             self._mixer_polled_at = now
             try:
                 async with MixingStationClient(
@@ -991,9 +1010,39 @@ class SyncEngine:
                     password=self.config.ms_api_password,
                     user=self.config.ms_api_user,
                 ) as console:
-                    self._mutes = await read_mutes(console, numbers, self.caps.input_strip)
+                    self._polled_mutes = await read_mutes(
+                        console, missing, self.caps.input_strip
+                    )
             except Exception as exc:  # noqa: BLE001 - an unreachable console is not an error here
                 logger.debug("mixer status: console unavailable: %s", exc)
+        self._mutes = self._merge_mutes(live)
+        await self._send_mixer_status(lists, now)
+
+    def _merge_mutes(self, live: dict[int, bool] | None) -> dict[int, bool]:
+        """Live (subscribed) mutes, with polled ones only for channels the subscription lacks."""
+        if live is None:
+            return dict(self._polled_mutes)
+        return {**{n: m for n, m in self._polled_mutes.items() if n not in live}, **live}
+
+    async def _report_mutes(self) -> None:
+        """Send a mute change the switches subscription just saw, without waiting for the 1 s
+        round (issue #346). Cheap when nothing changed: one integer comparison."""
+        switches = self._switches
+        if self._ws is None or switches is None or switches.mute_version == self._mute_version:
+            return
+        self._mute_version = switches.mute_version
+        live = switches.mutes()
+        if live is None:
+            return  # the socket dropped: the 1 s round polls instead
+        self._mutes = self._merge_mutes(live)
+        now = time.monotonic()
+        await self._send_mixer_status(self._mixer_lists(now), now)
+
+    async def _send_mixer_status(self, lists: dict[str, tuple[str, set[int]]], now: float) -> None:
+        """``mixer.status`` per list whose mutes or signal changed, or whose resync is due."""
+        websocket = self._ws
+        if websocket is None or self._meters is None:
+            return
         for list_id, (job_id, own) in lists.items():
             watched = sorted(own & set(self._mutes))
             if not watched:
@@ -1097,6 +1146,10 @@ class SyncEngine:
                 await self._report_selection()
             except Exception:
                 logger.exception("mixer selection: iteration failed; continuing")
+            try:
+                await self._report_mutes()
+            except Exception:
+                logger.exception("mixer mutes: iteration failed; continuing")
             await asyncio.sleep(LEVELS_INTERVAL_SECONDS)
 
     async def _report_levels(self, now: float | None = None) -> None:
@@ -1156,9 +1209,9 @@ class SyncEngine:
         only those of the list itself, so a PAFL on a channel another list owns reads as none here.
         """
         websocket = self._ws
-        if websocket is None or self._pafl is None:
+        if websocket is None or self._switches is None:
             return
-        selected = self._pafl.selection()
+        selected = self._switches.selection()
         if selected is None:
             return
         for list_id, (job_id, own) in self._mixer_lists().items():

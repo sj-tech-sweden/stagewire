@@ -1,8 +1,16 @@
-"""Which input channel is in PAFL on the console, read from Mixing Station (issue #339).
+"""PAFL and mute of the watched input channels, followed live from Mixing Station.
 
-Mixing Station exposes no selected channel (spike #338), but it does expose each strip's PAFL as
-``ch.N.solo`` (a boolean, 0-based across all strips), and it follows the desk's own PAFL keys. So
-Stagewire can follow PAFL: the engineer presses PAFL on a channel and the channel list lights it.
+Two switches per input strip, on one websocket:
+
+- ``ch.N.solo``, the strip's PAFL (issue #339). Mixing Station exposes no selected channel (spike
+  #338), but PAFL follows the desk's own keys, so Stagewire can follow it: the engineer presses
+  PAFL on a channel and the channel list lights it. A path the console answers with an error (a
+  strip without PAFL) counts as "not in PAFL", so one odd strip cannot keep the whole list unknown.
+- ``ch.N.mix.on``, the strip's Main mix on flag (issue #346): ``true`` for an open channel, so
+  muted is ``not value``. It used to be polled every 2 s (``mixer_status.read_mutes``, still the
+  fallback while this socket is down); subscribed, a mute reaches the screens at once and Mixing
+  Station is not asked for every strip every 2 s. An error answer leaves that strip's mute unknown
+  (it is not sent), exactly as the poll skips it: never a guessed "muted".
 
 Read only: this module subscribes and never writes. Writing solo would change what the engineer
 hears, which is why selecting from Stagewire was dropped (#340).
@@ -13,12 +21,11 @@ current value and every change arrive on ``/console/data/get/ch.N.solo/val`` as 
 Mixing Station closes a websocket after 30 s without a client message, so ``GET /app/state`` goes
 out every ``KEEPALIVE_SECONDS``. Each new subscription is followed by a plain GET of the same path,
 whose answer comes on that same path: the state is then known at once even if a console does not
-send the initial value with the subscription. A path the console answers with an error (a strip
-without PAFL) counts as "not in PAFL", so one odd strip cannot keep the whole list unknown.
+send the initial value with the subscription.
 
-The answer never guesses: exactly one watched input strip in PAFL gives its channel number(s) (both
-legs of a native stereo input); none, several, or a strip whose state is not known yet give no
-channel at all.
+The PAFL answer never guesses: exactly one watched input strip in PAFL gives its channel number(s)
+(both legs of a native stereo input); none, several, or a strip whose state is not known yet give
+no channel at all.
 """
 
 from __future__ import annotations
@@ -38,49 +45,68 @@ logger = logging.getLogger(__name__)
 
 KEEPALIVE_SECONDS = 10.0
 RECONNECT_SECONDS = 2.0
-_VALUE_PATH = re.compile(r"^/console/data/get/ch\.(\d+)\.solo/val$")
+SOLO = "solo"
+MIX_ON = "mix.on"
+FIELDS = (SOLO, MIX_ON)
+_VALUE_PATH = re.compile(r"^/console/data/get/ch\.(\d+)\.(solo|mix\.on)/val$")
+
+
+def switch_path(strip: int, field: str) -> str:
+    return f"ch.{strip}.{field}"
 
 
 def solo_path(strip: int) -> str:
-    return f"ch.{strip}.solo"
+    return switch_path(strip, SOLO)
 
 
-def parse_solo(message: object) -> tuple[int, bool] | None:
-    """``(strip, in PAFL)`` from one websocket message, or None when it is not a PAFL value.
+def parse_switch(message: object) -> tuple[str, int, bool | None] | None:
+    """``(field, strip, value)`` from one websocket message, or None when it is not a switch.
 
-    An error answer for a strip's path means that strip has no PAFL to read: not in PAFL.
+    The value is None for an error answer on a mute path (unknown, not "muted"); an error on a
+    PAFL path is "not in PAFL".
     """
     if not isinstance(message, dict):
         return None
     match = _VALUE_PATH.match(str(message.get("path") or ""))
     if match is None:
         return None
+    strip, field = int(match.group(1)), match.group(2)
     if message.get("error"):
-        return int(match.group(1)), False
+        return field, strip, (False if field == SOLO else None)
     body = message.get("body")
     if not isinstance(body, dict):
         return None
     value = body.get("value")
     if isinstance(value, bool):
-        return int(match.group(1)), value
+        return field, strip, value
     # Some consoles report switches as 0/1.
     if isinstance(value, (int, float)) and value in (0, 1):
-        return int(match.group(1)), bool(value)
+        return field, strip, bool(value)
     return None
 
 
-class MixerPafl:
-    """Keeps one subscription to the PAFL switches of the watched input channels."""
+def parse_solo(message: object) -> tuple[int, bool] | None:
+    """``(strip, in PAFL)`` from one websocket message, or None when it is not a PAFL value."""
+    parsed = parse_switch(message)
+    if parsed is None or parsed[0] != SOLO:
+        return None
+    return parsed[1], bool(parsed[2])
+
+
+class MixerSwitches:
+    """Keeps one subscription to the PAFL and mute switches of the watched input channels."""
 
     def __init__(self, base_url: str) -> None:
         self._url = websocket_url(base_url)
         self._wanted: tuple[tuple[int, int], ...] = ()  # (channel number, strip index)
         self._changed = asyncio.Event()
-        self._solo: dict[
-            int, bool
-        ] = {}  # strip -> in PAFL, only for strips Mixing Station reported
+        # (field, strip) -> value, only for switches Mixing Station reported
+        self._values: dict[tuple[str, int], bool] = {}
         self._connected = False
         self._task: asyncio.Task | None = None
+        # Bumped whenever a mute value changes (or is forgotten), so the engine's fast loop can
+        # send mixer.status at once without comparing every channel five times a second.
+        self.mute_version = 0
 
     def start(self) -> None:
         if self._task is None:
@@ -94,6 +120,10 @@ class MixerPafl:
                 await task
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
+
+    @property
+    def connected(self) -> bool:
+        return self._connected
 
     def watch(
         self,
@@ -124,13 +154,27 @@ class MixerPafl:
         if not self._connected or not self._wanted:
             return None
         strips = {strip for _number, strip in self._wanted}
-        if any(strip not in self._solo for strip in strips):
+        if any((SOLO, strip) not in self._values for strip in strips):
             return None
-        soloed = {strip for strip in strips if self._solo[strip]}
+        soloed = {strip for strip in strips if self._values[(SOLO, strip)]}
         if len(soloed) != 1:
             return ()
         (strip,) = soloed
         return tuple(number for number, s in self._wanted if s == strip)
+
+    def mutes(self) -> dict[int, bool] | None:
+        """``{channel number: muted}`` for the watched channels whose mute is known.
+
+        None while not connected (the caller then polls instead). Both legs of a native stereo
+        input read their one strip.
+        """
+        if not self._connected:
+            return None
+        return {
+            number: not self._values[(MIX_ON, strip)]
+            for number, strip in self._wanted
+            if (MIX_ON, strip) in self._values
+        }
 
     async def _run(self) -> None:
         while True:
@@ -138,10 +182,11 @@ class MixerPafl:
                 await self._session()
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # noqa: BLE001 - PAFL comes back on its own
-                logger.debug("mixer pafl: %s; reconnecting", exc)
+            except Exception as exc:  # noqa: BLE001 - the switches come back on their own
+                logger.debug("mixer switches: %s; reconnecting", exc)
             self._connected = False
-            self._solo.clear()
+            self._values.clear()
+            self.mute_version += 1
             await asyncio.sleep(RECONNECT_SECONDS)
 
     async def _session(self) -> None:
@@ -171,28 +216,31 @@ class MixerPafl:
     async def _resubscribe(self, ws, subscribed: set[int]) -> set[int]:
         strips = {strip for _number, strip in self._wanted}
         for strip in sorted(subscribed - strips):
-            await ws.send(self._request("/console/data/unsubscribe", strip))
-            self._solo.pop(strip, None)
+            for field in FIELDS:
+                await ws.send(self._request("/console/data/unsubscribe", strip, field))
+                self._values.pop((field, strip), None)
+            self.mute_version += 1
         for strip in sorted(strips - subscribed):
-            await ws.send(self._request("/console/data/subscribe", strip))
-            await ws.send(
-                json.dumps(
-                    {
-                        "path": f"/console/data/get/{solo_path(strip)}/val",
-                        "method": "GET",
-                        "body": None,
-                    }
+            for field in FIELDS:
+                await ws.send(self._request("/console/data/subscribe", strip, field))
+                await ws.send(
+                    json.dumps(
+                        {
+                            "path": f"/console/data/get/{switch_path(strip, field)}/val",
+                            "method": "GET",
+                            "body": None,
+                        }
+                    )
                 )
-            )
         return strips
 
     @staticmethod
-    def _request(path: str, strip: int) -> str:
+    def _request(path: str, strip: int, field: str) -> str:
         return json.dumps(
             {
                 "path": path,
                 "method": "POST",
-                "body": {"path": solo_path(strip), "format": "val"},
+                "body": {"path": switch_path(strip, field), "format": "val"},
             }
         )
 
@@ -203,10 +251,19 @@ class MixerPafl:
             message = json.loads(raw)
         except ValueError:
             return
-        parsed = parse_solo(message)
+        parsed = parse_switch(message)
         if parsed is None:
             return
-        strip, soloed = parsed
+        field, strip, value = parsed
         # A late value for a strip nobody watches any more is dropped.
-        if strip in subscribed:
-            self._solo[strip] = soloed
+        if strip not in subscribed:
+            return
+        key = (field, strip)
+        if value is None:
+            if self._values.pop(key, None) is not None and field == MIX_ON:
+                self.mute_version += 1
+            return
+        if self._values.get(key) != value:
+            self._values[key] = value
+            if field == MIX_ON:
+                self.mute_version += 1
