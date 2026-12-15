@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     Uuid,
+    false,
     true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -80,6 +81,11 @@ class SyncAssignment(Base):
     list_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False, server_default=true()
+    )
+    # Issue #343: also send mutes, signal and meters for this list when no mic plan is live. Even
+    # then Link reads the console only while a screen with a mixer widget asks (``mixer.demand``).
+    mixer_without_plan: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, server_default=false()
     )
     last_pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Revision the utility last confirmed applying; -1 means nothing applied yet.

@@ -1108,6 +1108,8 @@ export default {
     // Visas när listan ändrats efter att den senast skickades till ett verktyg som skriver till ett mixerbord.
     syncUnsent: "{utility}: {scopes} har ändrats. Tryck på Skicka till verktyg för att uppdatera mixerbordet.",
     syncUnsentShort: "Inte skickat än: {scopes}",
+    mixerWithoutPlan: "Mixerdata till skärmar utan mikrofonplan",
+    mixerWithoutPlanHint: "Låt den här Link skicka mute, signal och mätare för listan till jobbets skärmar när ingen mikrofonplan är aktiv. Konsolen läses bara medan en skärm med en mixerwidget är på.",
     syncScope: {
       names: "Namn",
       colors: "Färger",

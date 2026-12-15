@@ -155,6 +155,93 @@ async def ingest_ontime(db: AsyncSession, utility_id: uuid.UUID, payload: dict[s
     await push(db, job_id, "custom", custom_section(customs, event_id, labels))
 
 
+async def serves_mixer(
+    db: AsyncSession, utility_id: uuid.UUID, job_id: uuid.UUID, list_id: uuid.UUID
+) -> bool:
+    """Whether this utility may report mixer data for the list.
+
+    The Link a mic plan names for the list may; so may (issue #343) the Link the list is pushed
+    to when that assignment has "mixer data without a mic plan" switched on.
+    """
+    from app.domains.sync.models import SyncAssignment
+
+    row = await micplan_service.find_row(db, job_id, list_id)
+    if row is not None and row.utility_id == utility_id:
+        return True
+    assignment = await db.scalar(
+        select(SyncAssignment.id).where(
+            SyncAssignment.utility_id == utility_id,
+            SyncAssignment.job_id == job_id,
+            SyncAssignment.list_id == list_id,
+            SyncAssignment.enabled.is_(True),
+            SyncAssignment.mixer_without_plan.is_(True),
+        )
+    )
+    return assignment is not None
+
+
+# How long a ``mixer.demand`` holds (issue #343). Screens send a heartbeat every 15 s and each one
+# renews it, so this covers a lost heartbeat; when the last screen with a mixer widget goes, Link
+# stops by itself within this time.
+MIXER_DEMAND_SECONDS = 40
+
+
+async def demand_mixer(db: AsyncSession, screen: Any) -> int:
+    """Ask for mixer data for a screen's job when no mic plan may be live (issue #343).
+
+    Called on a screen's hello and heartbeat. Only a screen whose view shows a mixer widget asks,
+    and only lists whose assignment has "mixer data without a mic plan" on get asked for; so with
+    the switch off, or no such screen online, Link reads nothing for them. Link uses the demand
+    only for a list it has no live mic plan for (a live plan already sends the same data). Returns
+    how many lists were asked for.
+    """
+    from app.domains.display import service
+    from app.domains.sync.models import SyncAssignment
+    from app.domains.sync.ws import publish_utility_event
+
+    if screen.job_id is None or not await service.shows_meters(db, screen):
+        return 0
+    assignments = (
+        await db.scalars(
+            select(SyncAssignment).where(
+                SyncAssignment.job_id == screen.job_id,
+                SyncAssignment.enabled.is_(True),
+                SyncAssignment.mixer_without_plan.is_(True),
+            )
+        )
+    ).all()
+    for assignment in assignments:
+        await publish_utility_event(
+            assignment.utility_id,
+            {
+                "type": "mixer.demand",
+                "utility_only": True,
+                "payload": {
+                    "job_id": str(assignment.job_id),
+                    "list_id": str(assignment.list_id),
+                    "want": True,
+                    "ttl_seconds": MIXER_DEMAND_SECONDS,
+                },
+            },
+        )
+    return len(assignments)
+
+
+async def demand_job_mixer(db: AsyncSession, job_id: uuid.UUID) -> int:
+    """Ask now for the job's mixer data if any online screen shows a mixer widget (issue #343).
+
+    Used when the switch is turned on, so the screens fill without waiting up to a heartbeat.
+    """
+    from app.domains.display import service
+
+    for screen in await service.list_screens(db, job_id):
+        if service.status_of(screen, connected=False) == "online" and await service.shows_meters(
+            db, screen
+        ):
+            return await demand_mixer(db, screen)
+    return 0
+
+
 async def ingest_mixer(
     db: AsyncSession, utility_id: uuid.UUID, payload: dict[str, Any]
 ) -> dict[str, Any] | None:
@@ -168,8 +255,7 @@ async def ingest_mixer(
         list_id = uuid.UUID(str(payload.get("list_id")))
     except ValueError:
         return None
-    row = await micplan_service.find_row(db, job_id, list_id)
-    if row is None or row.utility_id != utility_id:
+    if not await serves_mixer(db, utility_id, job_id, list_id):
         return None
     channels = []
     for item in (payload.get("channels") or [])[:128]:
@@ -211,8 +297,7 @@ async def ingest_selection(
     numbers = payload.get("numbers")
     if not isinstance(numbers, list):
         return False
-    row = await micplan_service.find_row(db, job_id, list_id)
-    if row is None or row.utility_id != utility_id:
+    if not await serves_mixer(db, utility_id, job_id, list_id):
         return False
     # One input in PAFL is one channel, or two for the legs of a native stereo input. More than
     # that is not one input: passed on as none, never as a pick among them.

@@ -132,7 +132,11 @@ HEARTBEAT_SECONDS = 30
 # 23: `mixer.selection` (issue #339): the input channel in PAFL on the console, read from Mixing
 # Station's `ch.N.solo`, so the channel list can follow it. Sent when it changes; empty when no
 # input or several are in PAFL.
-LINK_PROTOCOL = 23
+# 24: `mixer.demand` (issue #343): Stagewire asks for mixer data for the assigned list while a screen
+# with a mixer widget is online and the list's "mixer data without a mic plan" switch is on. With no
+# live mic plan for the list, Link then reads and sends mutes, signal and meters for its channels,
+# and stops when the demand runs out. An older Link ignores it, so those screens stay empty.
+LINK_PROTOCOL = 24
 
 # How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
 FREESHOW_LIVE_SECONDS = 2
@@ -152,6 +156,10 @@ LEVELS_INTERVAL_SECONDS = 0.2
 LEVELS_RESYNC_SECONDS = 1.0
 METER_LEASE_DEFAULT_SECONDS = 15.0
 METER_LEASE_MAX_SECONDS = 60.0
+# Stagewire's demand for mixer data of a list without a mic plan (issue #343), renewed by each
+# screen heartbeat (every 15 s): Stagewire asks for 40 s, and no demand is held longer than this.
+MIXER_DEMAND_DEFAULT_SECONDS = 40.0
+MIXER_DEMAND_MAX_SECONDS = 120.0
 # Levels are whole dB. Below LEVELS_FLOOR_DB counts as silence and is sent as the floor; the top
 # leaves room above Allen & Heath's full scale (+18 on Mixing Station's meter scale).
 LEVELS_FLOOR_DB = -60
@@ -256,6 +264,8 @@ class SyncEngine:
         self._mixer_sent: dict[str, tuple] = {}  # list id -> the mutes last sent
         self._mixer_sent_at: dict[str, float] = {}
         self._meter_leases: dict[str, float] = {}  # list id -> monotonic time the lease ends
+        # list id -> monotonic time Stagewire's ``mixer.demand`` ends (issue #343)
+        self._mixer_demand: dict[str, float] = {}
         self._levels_sent: dict[str, tuple] = {}  # list id -> the levels last sent
         self._levels_sent_at: dict[str, float] = {}
         self._live_dirty = (
@@ -672,6 +682,9 @@ class SyncEngine:
         if event_type == "mixer.meters":
             self._handle_meter_lease(payload)
             return False
+        if event_type == "mixer.demand":
+            self._handle_mixer_demand(payload)
+            return False
         if event_type == "ontime.presets":
             return await self._handle_ontime_presets(payload)
         if event_type == "preset.capture":
@@ -917,13 +930,22 @@ class SyncEngine:
         this round: the screens keep the last state they were sent.
         """
         websocket = self._ws
-        if websocket is None or not self.live_plans:
+        if websocket is None:
             return
         now = time.monotonic()
+        lists = self._mixer_lists(now)
         numbers: set[int] = set()
-        for plan in self.live_plans.values():
-            numbers |= managed_channels(plan, any_names=True)
+        for _job_id, own in lists.values():
+            numbers |= own
         if not numbers:
+            # Nothing is wanted (any more): drop the console subscriptions so nothing is read.
+            if self._meters is not None:
+                self._meters.watch(())
+            if self._pafl is not None:
+                self._pafl.watch(())
+            # and forget the mutes, so a later demand starts from a fresh read, not old state
+            self._mutes = {}
+            self._mixer_polled_at = 0.0
             return
         if self._meters is None or self._meters_url != self.config.ms_base_url:
             if self._meters is not None:
@@ -950,8 +972,8 @@ class SyncEngine:
                     self._mutes = await read_mutes(console, numbers, self.caps.input_strip)
             except Exception as exc:  # noqa: BLE001 - an unreachable console is not an error here
                 logger.debug("mixer status: console unavailable: %s", exc)
-        for list_id, plan in list(self.live_plans.items()):
-            watched = sorted(managed_channels(plan, any_names=True) & set(self._mutes))
+        for list_id, (job_id, own) in lists.items():
+            watched = sorted(own & set(self._mutes))
             if not watched:
                 continue
             channels = [
@@ -970,13 +992,55 @@ class SyncEngine:
                     websocket,
                     "mixer.status",
                     {
-                        "job_id": str(plan.get("job_id") or ""),
-                        "list_id": str(plan.get("list_id") or list_id),
+                        "job_id": job_id,
+                        "list_id": list_id,
                         "channels": channels,
                     },
                 )
             except Exception:  # noqa: BLE001 - the next change or resync sends it again
                 return
+
+    def _mixer_lists(self, now: float | None = None) -> dict[str, tuple[str, set[int]]]:
+        """``{list id: (job id, channel numbers)}`` whose mixer data Stagewire wants now.
+
+        Every live mic plan, with the channels it uses. And (issue #343) the assigned list while
+        Stagewire's ``mixer.demand`` holds and no live plan covers it, with all its channels: a
+        screen with a mixer widget is online and the list's "without a mic plan" switch is on.
+        Without either, nothing is read from the console.
+        """
+        lists: dict[str, tuple[str, set[int]]] = {}
+        for list_id, plan in self.live_plans.items():
+            numbers = managed_channels(plan, any_names=True)
+            if numbers:
+                key = str(plan.get("list_id") or list_id)
+                lists[key] = (str(plan.get("job_id") or ""), numbers)
+        now = time.monotonic() if now is None else now
+        for list_id, ends in list(self._mixer_demand.items()):
+            if ends <= now:
+                self._mixer_demand.pop(list_id, None)
+        assigned = self.assignment_list_id
+        if assigned and assigned in self._mixer_demand and assigned not in lists and self.desired:
+            job_id = str((self._cached_assignment or {}).get("job_id") or "")
+            lists[assigned] = (job_id, set(self.desired))
+        return lists
+
+    def _handle_mixer_demand(self, payload: dict, now: float | None = None) -> None:
+        """Start, renew or end Stagewire's demand for a list's mixer data (issue #343).
+
+        Renewed by every heartbeat of a screen that shows a mixer widget; without renewals it runs
+        out by itself. Only the assigned list is ever served from it (``_mixer_lists``).
+        """
+        list_id = str(payload.get("list_id") or "")
+        if not list_id:
+            return
+        if payload.get("want") is not True:
+            self._mixer_demand.pop(list_id, None)
+            return
+        ttl = payload.get("ttl_seconds")
+        if isinstance(ttl, bool) or not isinstance(ttl, (int, float)) or ttl <= 0:
+            ttl = MIXER_DEMAND_DEFAULT_SECONDS
+        now = time.monotonic() if now is None else now
+        self._mixer_demand[list_id] = now + min(float(ttl), MIXER_DEMAND_MAX_SECONDS)
 
     def _handle_meter_lease(self, payload: dict, now: float | None = None) -> None:
         """Start, renew or end the meter levels for one list (issue #341).
@@ -1015,17 +1079,17 @@ class SyncEngine:
         if websocket is None or self._meters is None or not self._meter_leases:
             return
         now = time.monotonic() if now is None else now
+        lists = self._mixer_lists(now)
         for list_id, ends in list(self._meter_leases.items()):
             if ends <= now:
                 self._meter_leases.pop(list_id, None)
                 self._levels_sent.pop(list_id, None)
                 continue
-            plan = self.live_plans.get(list_id)
-            if not plan:
+            entry = lists.get(list_id)
+            if entry is None or not entry[1]:
                 continue
-            numbers = sorted(managed_channels(plan, any_names=True))
-            if not numbers:
-                continue
+            job_id, own = entry
+            numbers = sorted(own)
             readings = self._meters.levels(numbers, now)
             channels = []
             for number in numbers:
@@ -1050,8 +1114,8 @@ class SyncEngine:
                     websocket,
                     "mixer.levels",
                     {
-                        "job_id": str(plan.get("job_id") or ""),
-                        "list_id": str(plan.get("list_id") or list_id),
+                        "job_id": job_id,
+                        "list_id": list_id,
                         "channels": channels,
                     },
                 )
@@ -1072,8 +1136,7 @@ class SyncEngine:
         selected = self._pafl.selection()
         if selected is None:
             return
-        for list_id, plan in list(self.live_plans.items()):
-            own = managed_channels(plan, any_names=True)
+        for list_id, (job_id, own) in self._mixer_lists().items():
             numbers = tuple(n for n in selected if n in own)
             if self._selection_sent.get(list_id) == numbers:
                 continue
@@ -1083,8 +1146,8 @@ class SyncEngine:
                     websocket,
                     "mixer.selection",
                     {
-                        "job_id": str(plan.get("job_id") or ""),
-                        "list_id": str(plan.get("list_id") or list_id),
+                        "job_id": job_id,
+                        "list_id": list_id,
                         "numbers": list(numbers),
                     },
                 )

@@ -1,5 +1,7 @@
 """Live meter levels for the display screens (issue #341).
 
+A list without a mic plan is served while Stagewire demands it (issue #343).
+
 Levels come from the same metering subscription as the signal flag. Link only sends them while
 Stagewire holds a ``mixer.meters`` lease for the list, so nothing extra flows when no screen with a
 meter widget is online.
@@ -13,6 +15,7 @@ from stagewire_link.engine import (
     LEVELS_FLOOR_DB,
     LEVELS_RESYNC_SECONDS,
     METER_LEASE_MAX_SECONDS,
+    MIXER_DEMAND_MAX_SECONDS,
     SyncEngine,
 )
 from stagewire_link.mixer_meters import FRESH_SECONDS, MixerMeters, parse_frame
@@ -149,3 +152,47 @@ async def test_a_list_without_a_live_plan_sends_nothing():
     meters._take(_frame([[-10.0], [-90.0]]), [0, 1], now=10.0)
     await engine._report_levels(now=10.0)
     assert _levels(ws) == []
+
+
+def _assign(engine: SyncEngine, list_id: str = "A1") -> None:
+    engine._ingest_assignment(
+        {
+            "assignment_id": "as-1",
+            "job_id": "job-2",
+            "list_id": list_id,
+            "snapshot": {"channels": [{"channel_number": 1}, {"channel_number": 2}]},
+        }
+    )
+
+
+async def test_a_list_without_a_plan_is_served_only_while_stagewire_demands_it():
+    """Issue #343: the assigned list has no mic plan. Its mixer data is wanted only while a
+    ``mixer.demand`` holds (a screen with a mixer widget is online and the switch is on)."""
+    engine, ws, meters = _engine()
+    engine.live_plans = {}
+    _assign(engine)
+    assert engine._mixer_lists(now=10.0) == {}  # no demand: nothing is read or sent
+    engine._handle_mixer_demand({"list_id": "A1", "want": True, "ttl_seconds": 40}, now=10.0)
+    assert engine._mixer_lists(now=10.0) == {"A1": ("job-2", {1, 2})}
+    # levels flow once Stagewire also grants the usual meter lease
+    engine._handle_meter_lease({"list_id": "A1", "want": True}, now=10.0)
+    meters._take(_frame([[-10.0], [-90.0]]), [0, 1], now=10.0)
+    await engine._report_levels(now=10.0)
+    assert _levels(ws)[0]["job_id"] == "job-2"
+    assert _levels(ws)[0]["list_id"] == "A1"
+    assert [c["number"] for c in _levels(ws)[0]["channels"]] == [1, 2]
+    # the demand runs out by itself, or is ended at once when the switch is turned off
+    assert engine._mixer_lists(now=51.0) == {}
+    engine._handle_mixer_demand({"list_id": "A1", "want": True, "ttl_seconds": 10_000}, now=60.0)
+    assert engine._mixer_demand["A1"] == 60.0 + MIXER_DEMAND_MAX_SECONDS
+    engine._handle_mixer_demand({"list_id": "A1", "want": False}, now=61.0)
+    assert engine._mixer_lists(now=61.0) == {}
+
+
+def test_a_demand_never_serves_a_list_other_than_the_assigned_one_or_overrides_a_plan():
+    engine, _ws, _meters = _engine()  # list L1 has a live plan using channels 1 and 2
+    _assign(engine, "L1")
+    engine._handle_mixer_demand({"list_id": "L1", "want": True}, now=0.0)
+    engine._handle_mixer_demand({"list_id": "elsewhere", "want": True}, now=0.0)
+    # the live plan wins for L1 (its own channels), and a list Link is not assigned gets nothing
+    assert engine._mixer_lists(now=1.0) == {"L1": ("job-1", {1, 2})}

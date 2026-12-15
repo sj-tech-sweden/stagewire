@@ -763,6 +763,92 @@ async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(a
         await screen.finish()
 
 
+async def test_mixer_data_without_a_mic_plan_is_asked_for_only_when_switched_on(auth_headers):
+    """Issue #343: a pushed list with no mic plan. With "mixer data without a mic plan" on, each
+    heartbeat of a screen showing a mixer widget asks its Link for the list's data, and the Link's
+    reports are accepted; switched off, nothing is asked for or accepted, and the Link is told to
+    stop at once."""
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        list_id = (
+            await api.post(f"{BASE}/jobs/{job_id}/channel-lists", json={"name": "FOH"})
+        ).json()["id"]
+        utility = (await api.post(f"{BASE}/sync/utilities", json={"name": "FOH Link"})).json()
+        pushed = await api.post(
+            f"{BASE}/sync/assignments",
+            json={"utility_id": utility["id"], "job_id": job_id, "list_id": list_id},
+        )
+        assert pushed.status_code == 200, pushed.text
+        assignment = pushed.json()
+        assert assignment["mixer_without_plan"] is False  # off by default
+        token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, token, job_id)  # the default view has the mixer widget
+
+        screen = LiveSocket(token=token)
+        screen.start(display_ws)
+        await screen.wait_for("display.config")
+        link = LiveSocket(token=utility["token"])
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        viewer = LiveSocket(token=auth_headers["Authorization"].removeprefix("Bearer "))
+        viewer.start(job_ws, job_id)
+        mixer = {"job_id": job_id, "list_id": list_id, "channels": [{"number": 1, "muted": True}]}
+
+        # switched off: a heartbeat asks for nothing, and a report is not accepted
+        await screen.send("display.heartbeat", {})
+        await link.send("mixer.status", mixer)
+        await link.send("sync.hello", {"capabilities": {"ontime": True}})
+        await link.wait_for("sync.ready")
+        assert link.of_type("mixer.demand") == []
+        assert link.of_type("mixer.meters") == []
+
+        res = await api.patch(
+            f"{BASE}/sync/assignments/{assignment['id']}", json={"mixer_without_plan": True}
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["mixer_without_plan"] is True
+        # other open tabs of the job see the switch move
+        update = await viewer.wait_for("sync.assignment.update")
+        assert update["payload"]["mixer_without_plan"] is True
+        assert (await api.get(f"{BASE}/sync/assignments", params={"job_id": job_id})).json()[0][
+            "mixer_without_plan"
+        ] is True
+
+        # switched on: the Link is asked at once (the screen is online with a mixer widget), and
+        # again on every heartbeat; its report reaches the screen (with the usual meter lease back)
+        first = await link.wait_for("mixer.demand")
+        assert first["payload"]["want"] is True
+        await screen.send("display.heartbeat", {})
+        demand = await link.wait_for("mixer.demand")
+        assert demand["payload"] == {
+            "job_id": job_id,
+            "list_id": list_id,
+            "want": True,
+            "ttl_seconds": display_live.MIXER_DEMAND_SECONDS,
+        }
+        await link.send("mixer.status", mixer)
+        live = await _section(screen, "mixer")
+        assert live["payload"]["data"]["channels"] == [{"number": 1, "muted": True, "signal": None}]
+        assert (await link.wait_for("mixer.meters"))["payload"]["want"] is True
+        # following the console's PAFL works for this list too
+        await link.send("mixer.selection", {"job_id": job_id, "list_id": list_id, "numbers": [1]})
+        assert (await viewer.wait_for("mixer.selection"))["payload"]["numbers"] == [1]
+
+        # switched off again: the Link is told to stop now, not when the demand runs out
+        await api.patch(
+            f"{BASE}/sync/assignments/{assignment['id']}", json={"mixer_without_plan": False}
+        )
+        assert (await link.wait_for("mixer.demand"))["payload"]["want"] is False
+        missing = await api.patch(
+            f"{BASE}/sync/assignments/{uuid.uuid4()}", json={"mixer_without_plan": True}
+        )
+        assert missing.status_code == 404
+
+        await viewer.finish()
+        await link.finish()
+        await screen.finish()
+
+
 async def test_freeshow_output_reaches_the_screens_for_a_job_the_utility_serves(auth_headers):
     async with _client(auth_headers) as api:
         job_id = await _job(api)

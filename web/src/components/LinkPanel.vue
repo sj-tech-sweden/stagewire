@@ -135,6 +135,21 @@
                 >
                   {{ t('console.syncUnsentShort', { scopes: unsentLabel(assignment) }) }}
                 </div>
+                <!-- Issue #343: mutes, signal and meters for the screens even without a mic plan.
+                     Link still reads them only while a screen with a mixer widget is online. -->
+                <q-toggle
+                  :model-value="!!assignment.mixer_without_plan"
+                  dense
+                  size="sm"
+                  class="q-mt-xs"
+                  :label="t('console.mixerWithoutPlan')"
+                  :data-testid="`console-sync-mixer-without-plan-${assignment.id}`"
+                  @update:model-value="(on) => setMixerWithoutPlan(assignment, on)"
+                >
+                  <q-tooltip max-width="320px">
+                    {{ t('console.mixerWithoutPlanHint') }}
+                  </q-tooltip>
+                </q-toggle>
               </template>
               <span
                 v-if="assignment.last_error"
@@ -457,6 +472,14 @@ async function push() {
     $q.notify({ type: 'negative', message: apiErrorText(err) });
   } finally {
     pushing.value = false;
+  }
+}
+
+async function setMixerWithoutPlan(assignment, on) {
+  try {
+    await store.setMixerWithoutPlan(assignment.id, on);
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
 }
 
