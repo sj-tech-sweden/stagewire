@@ -849,6 +849,131 @@ async def test_mixer_data_without_a_mic_plan_is_asked_for_only_when_switched_on(
         await screen.finish()
 
 
+async def test_a_line_check_ticks_each_channel_the_first_time_it_is_heard(auth_headers):
+    """Issue #344: start, ticks from Link's signal (never from "no reading"), live to tabs and
+    screens, reset and end. A running check also asks the Link the list is pushed to for its data
+    (no mic plan, no switch needed) and accepts its reports until the check ends."""
+    async with _client(auth_headers) as api:
+        job_id = await _job(api)
+        list_id, utility = await _plan_for_utility(api, job_id)
+        params = {"job_id": job_id, "list_id": list_id}
+        token = "tok-" + uuid.uuid4().hex
+        await _paired_screen(api, token, job_id)
+        screen = LiveSocket(token=token)
+        screen.start(display_ws)
+        await screen.wait_for("display.config")
+        link = LiveSocket(token=utility["token"])
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        viewer = LiveSocket(token=auth_headers["Authorization"].removeprefix("Bearer "))
+        viewer.start(job_ws, job_id)
+        # a second Link the list is pushed to, with no mic plan and the switch off
+        pushed_to = (await api.post(f"{BASE}/sync/utilities", json={"name": "FOH Link"})).json()
+        pushed = await api.post(
+            f"{BASE}/sync/assignments",
+            json={"utility_id": pushed_to["id"], "job_id": job_id, "list_id": list_id},
+        )
+        assert pushed.status_code == 200, pushed.text
+        foh = LiveSocket(token=pushed_to["token"])
+        foh.start(sync_utility_ws)
+        await foh.wait_for("sync.settings")
+
+        idle = (await api.get(f"{BASE}/display/line-check", params=params)).json()
+        assert idle["running"] is False and idle["seen"] == {}
+        # signal before a check runs ticks nothing
+        report = {"job_id": job_id, "list_id": list_id}
+        await link.send(
+            "mixer.status", {**report, "channels": [{"number": 1, "muted": False, "signal": True}]}
+        )
+        await _section(screen, "mixer")
+
+        started = await api.post(f"{BASE}/display/line-check", params=params)
+        assert started.status_code == 200, started.text
+        assert started.json()["running"] is True and started.json()["seen"] == {}
+        assert (await viewer.wait_for("line_check.update"))["payload"]["running"] is True
+        assert (await _section(screen, "line_check"))["payload"]["data"]["seen"] == {}
+        demand = await foh.wait_for("mixer.demand")
+        assert demand["payload"] == {
+            "job_id": job_id,
+            "list_id": list_id,
+            "want": True,
+            "ttl_seconds": 2 * 60 * 60,
+        }
+
+        await link.send(
+            "mixer.status",
+            {
+                **report,
+                "channels": [
+                    {"number": 1, "muted": False, "signal": True},
+                    {"number": 2, "muted": False, "signal": None},  # no reading is not heard
+                    {"number": 3, "muted": True, "signal": False},
+                ],
+            },
+        )
+        ticked = await viewer.wait_for("line_check.update")
+        assert sorted(ticked["payload"]["seen"]) == ["1"]
+        assert sorted((await _section(screen, "line_check"))["payload"]["data"]["seen"]) == ["1"]
+        # 1 goes quiet and 3 is heard: 1 stays ticked
+        await link.send(
+            "mixer.status",
+            {
+                **report,
+                "channels": [
+                    {"number": 1, "muted": False, "signal": False},
+                    {"number": 3, "muted": True, "signal": True},
+                ],
+            },
+        )
+        assert sorted((await viewer.wait_for("line_check.update"))["payload"]["seen"]) == ["1", "3"]
+        # the pushed-to Link's report counts while the check runs
+        await foh.send(
+            "mixer.status", {**report, "channels": [{"number": 4, "muted": False, "signal": True}]}
+        )
+        assert sorted((await viewer.wait_for("line_check.update"))["payload"]["seen"]) == [
+            "1",
+            "3",
+            "4",
+        ]
+        state = (await api.get(f"{BASE}/display/line-check", params=params)).json()
+        assert sorted(state["seen"]) == ["1", "3", "4"]
+        # a new screen gets the running check with the rest of the live state
+        snap = await display_live.snapshot(job_id)
+        assert sorted(snap["line_check"]["seen"]) == ["1", "3", "4"]
+
+        # start over: nothing ticked; end: not running
+        reset = (await api.post(f"{BASE}/display/line-check", params=params)).json()
+        assert reset["running"] is True and reset["seen"] == {}
+        ended = (await api.delete(f"{BASE}/display/line-check", params=params)).json()
+        assert ended["running"] is False
+        # ending tells the pushed-to Link to stop (the start over asked it again)
+        assert (await foh.wait_for("mixer.demand"))["payload"]["want"] is True
+        assert (await foh.wait_for("mixer.demand"))["payload"]["want"] is False
+        # and its reports are no longer accepted (nothing more reaches the screen)
+        mixer_sections = [
+            m for m in screen.of_type("display.live") if m["payload"]["section"] == "mixer"
+        ]
+        await foh.send(
+            "mixer.status", {**report, "channels": [{"number": 5, "muted": False, "signal": True}]}
+        )
+        await foh.send("sync.hello", {"capabilities": {"ontime": True}})
+        await foh.wait_for("sync.ready")
+        after = [m for m in screen.of_type("display.live") if m["payload"]["section"] == "mixer"]
+        assert len(after) == len(mixer_sections)
+        assert (await api.get(f"{BASE}/display/line-check", params=params)).json()[
+            "running"
+        ] is False
+        missing = await api.post(
+            f"{BASE}/display/line-check", params={"job_id": job_id, "list_id": str(uuid.uuid4())}
+        )
+        assert missing.status_code == 404
+
+        await foh.finish()
+        await viewer.finish()
+        await link.finish()
+        await screen.finish()
+
+
 async def test_freeshow_output_reaches_the_screens_for_a_job_the_utility_serves(auth_headers):
     async with _client(auth_headers) as api:
         job_id = await _job(api)

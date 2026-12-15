@@ -21,7 +21,7 @@ from app.core.db import get_db
 from app.domains.audio.models import ProductionJob
 from app.domains.audio.ws import publish_job_event
 from app.domains.auth.deps import get_current_user, require_editor
-from app.domains.display import presets, schemas, service
+from app.domains.display import linecheck, presets, schemas, service
 from app.domains.display.models import DisplayScreen
 from app.domains.display.service import DisplayError
 from app.domains.display.ws import announce, manager, publish_display_event
@@ -242,3 +242,41 @@ async def delete_preset(
     for screen in await service.list_screens(db, job_id):
         await _push_config(db, screen)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- Line-check checklist (issue #344) ------------------------------------------------------------
+# A check belongs to one channel list of a job. Anyone who can read the job can see it; starting,
+# resetting and ending it change what the crew sees, so they need an editor like the screens do.
+
+
+async def _require_list(db: AsyncSession, job_id: uuid.UUID, list_id: uuid.UUID) -> None:
+    from app.domains.graph import audio_native
+
+    await _require_job(db, job_id)
+    if await audio_native.find_node(db, audio_native.LIST, list_id, job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
+
+
+@router.get("/display/line-check")
+async def get_line_check(
+    job_id: uuid.UUID, list_id: uuid.UUID, db: AsyncSession = Depends(get_db)
+) -> dict:
+    await _require_list(db, job_id, list_id)
+    return await linecheck.state(job_id, list_id)
+
+
+@router.post("/display/line-check", dependencies=[Depends(require_editor)])
+async def start_line_check(
+    job_id: uuid.UUID, list_id: uuid.UUID, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Start a line check, or start it over (nothing ticked)."""
+    await _require_list(db, job_id, list_id)
+    return await linecheck.start(db, job_id, list_id)
+
+
+@router.delete("/display/line-check", dependencies=[Depends(require_editor)])
+async def end_line_check(
+    job_id: uuid.UUID, list_id: uuid.UUID, db: AsyncSession = Depends(get_db)
+) -> dict:
+    await _require_list(db, job_id, list_id)
+    return await linecheck.end(db, job_id, list_id)

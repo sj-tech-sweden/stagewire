@@ -67,7 +67,7 @@ test('register a utility, see live presence, and push a channel list', async ({
               version: '19',
               console_model: 'Allen&Heath Qu16',
               capabilities: {
-                protocol: 24,
+                protocol: 25,
                 console: {
                   model: 'Allen&Heath Qu16',
                   probed: true,
@@ -141,7 +141,7 @@ test('register a utility, see live presence, and push a channel list', async ({
           version: '20',
           console_model: 'Allen&Heath GLD-80',
           capabilities: {
-            protocol: 24,
+            protocol: 25,
             console: { model: 'Allen&Heath GLD-80', probed: true, colors: [], phantom: true, stereo: false, dca: 16, sends: 20, patch: 'none', sources: [] },
           },
         },

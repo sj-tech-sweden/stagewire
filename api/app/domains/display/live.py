@@ -35,6 +35,7 @@ SECTIONS = (
     "custom",
     "link",
     "schedule",
+    "line_check",
 )
 # The running order and custom fields change rarely and a Link can go quiet between shows, so they
 # stay available much longer than the moment-to-moment sections.
@@ -91,7 +92,13 @@ async def push(db: AsyncSession, job_id: uuid.UUID | str, section: str, data: di
     from app.domains.display.ws import publish_display_event
 
     data = {**data, "received_at": _now_ms()}
-    ttl = LONG_TTL_SECONDS if section in LONG_LIVED_SECTIONS else TTL_SECONDS
+    if section == "line_check":
+        # a running check is shown for as long as it runs (issue #344); an ended one goes at once
+        from app.domains.display.linecheck import LINE_CHECK_SECONDS
+
+        ttl = LINE_CHECK_SECONDS if data.get("running") else 1
+    else:
+        ttl = LONG_TTL_SECONDS if section in LONG_LIVED_SECTIONS else TTL_SECONDS
     await _realtime().cache_set(_key(job_id, section), json.dumps(data), ttl)
     for screen in await service.list_screens(db, uuid.UUID(str(job_id))):
         await publish_display_event(
@@ -160,24 +167,29 @@ async def serves_mixer(
 ) -> bool:
     """Whether this utility may report mixer data for the list.
 
-    The Link a mic plan names for the list may; so may (issue #343) the Link the list is pushed
-    to when that assignment has "mixer data without a mic plan" switched on.
+    The Link a mic plan names for the list may; so may the Link the list is pushed to when that
+    assignment has "mixer data without a mic plan" switched on (issue #343), or while a line check
+    runs for the list (issue #344).
     """
+    from app.domains.display import linecheck
     from app.domains.sync.models import SyncAssignment
 
     row = await micplan_service.find_row(db, job_id, list_id)
     if row is not None and row.utility_id == utility_id:
         return True
     assignment = await db.scalar(
-        select(SyncAssignment.id).where(
+        select(SyncAssignment).where(
             SyncAssignment.utility_id == utility_id,
             SyncAssignment.job_id == job_id,
             SyncAssignment.list_id == list_id,
             SyncAssignment.enabled.is_(True),
-            SyncAssignment.mixer_without_plan.is_(True),
         )
     )
-    return assignment is not None
+    if assignment is None:
+        return False
+    if assignment.mixer_without_plan:
+        return True
+    return bool((await linecheck.state(job_id, list_id))["running"])
 
 
 # How long a ``mixer.demand`` holds (issue #343). Screens send a heartbeat every 15 s and each one
@@ -274,6 +286,10 @@ async def ingest_mixer(
             }
         )
     await push(db, job_id, "mixer", {"channels": channels})
+    # a running line check ticks what was heard (issue #344)
+    from app.domains.display import linecheck
+
+    await linecheck.tick(db, job_id, list_id, channels)
     return await meter_lease(db, utility_id, job_id, list_id)
 
 

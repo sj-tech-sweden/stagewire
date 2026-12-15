@@ -233,6 +233,13 @@
 
     <template v-else-if="type === 'line_check'">
       <div
+        v-if="live?.check"
+        class="display-lc-summary"
+        data-testid="display-lc-summary"
+      >
+        {{ t('display.live.lineCheckHeard', { heard: lineCheckRows.filter((r) => r.heard).length, total: lineCheckRows.length }) }}
+      </div>
+      <div
         v-for="row in lineCheckRows"
         :key="row.number"
         class="display-lc-row"
@@ -255,6 +262,13 @@
           class="display-lc-cell"
           :class="row.mixerSignal && row.shureSignal ? 'is-lit is-both' : ''"
         >{{ row.mixerSignal && row.shureSignal ? t('display.live.linked') : '—' }}</span>
+        <!-- heard at least once since the line check started (issue #344); empty with no check -->
+        <span
+          class="display-lc-cell"
+          :class="row.heard ? 'is-lit is-heard' : ''"
+          data-testid="display-lc-heard"
+          :data-heard="row.heard === null ? '' : String(row.heard)"
+        >{{ row.heard === null ? '' : row.heard ? '✓' : '·' }}</span>
       </div>
       <div
         v-if="!lineCheckRows.length"
@@ -497,6 +511,8 @@ const lineCheckRows = computed(() => {
         mixerSignal: mixer?.signal === true,
         meter: levelFor(props.live?.levels, ch.channel_number, now.value),
         shureSignal: rx?.audio_lvl != null && rx.audio_lvl > 0,
+        // null while no line check runs, so nothing is shown rather than "not heard"
+        heard: props.live?.check ? String(ch.channel_number) in (props.live.check.seen || {}) : null,
       });
     }
   }
@@ -588,7 +604,7 @@ const clockText = computed(() => {
 }
 .display-lc-row {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1.2fr) repeat(2, minmax(0, 0.8fr)) minmax(0, 1fr);
+  grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1.2fr) repeat(2, minmax(0, 0.8fr)) minmax(0, 1fr) minmax(0, 0.5fr);
   gap: 6px;
   align-items: center;
   font-size: clamp(14px, 1.9vw, 22px);
@@ -604,6 +620,11 @@ const clockText = computed(() => {
 .display-lc-cell.is-lit {
   opacity: 1;
   background: #1f7a4d;
+}
+.display-lc-summary {
+  font-size: clamp(14px, 1.9vw, 22px);
+  font-weight: 700;
+  padding: 2px 0 6px;
 }
 .display-lc-cell.is-both {
   background: #2fa86a;

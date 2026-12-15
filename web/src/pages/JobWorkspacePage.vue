@@ -1469,6 +1469,7 @@ import { api } from '@/boot/api';
 import { useGraphStore } from '@/stores/graph';
 import { useSelectionStore } from '@/stores/selection';
 import { useConsoleFollowStore } from '@/stores/consoleFollow';
+import { useLineCheckStore } from '@/stores/lineCheck';
 import { elementChannelInfo } from '@/utils/channelBadge';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useMicPlanStore } from '@/stores/micplan';
@@ -1533,6 +1534,7 @@ const $q = useQuasar();
 const graph = useGraphStore();
 const selection = useSelectionStore();
 const consoleFollow = useConsoleFollowStore();
+const lineCheck = useLineCheckStore();
 const history = useHistoryStore();
 const jobId = String(route.params.jobId);
 // Own the store scope now (in setup, before child components mount) so mount-time venue/job-scoped
@@ -1889,6 +1891,11 @@ const DATA_EVENTS = /^(graph\.|job\.|list\.|channel\.|device\.)/;
 const live = useLiveStatus(onHistoryRestore);
 const notifyGone = useGoneNotice();
 const socket = useJobSocket(jobId, (event) => {
+  if (event.type === 'line_check.update') {
+    // the line-check checklist ticked, started or ended (issue #344), from any tab or from Link
+    lineCheck.apply(event.payload);
+    return;
+  }
   if (event.type === 'sync.assignment.update') {
     // a pushed list's options changed in another tab (issue #343: mixer data without a mic plan)
     syncStore.applyAssignment(event.payload);
@@ -1976,7 +1983,11 @@ const socket = useJobSocket(jobId, (event) => {
   }
 }, null, (status) => {
   live.onStatus(status);
-  if (status === 'open') mixerLevels.opened();
+  if (status === 'open') {
+    mixerLevels.opened();
+    // ticks sent while the socket was down were missed: read the checks shown again (issue #344)
+    lineCheck.reload(jobId);
+  }
 });
 const mixerLevels = useMixerLevelsStore();
 mixerLevels.setSender(socket.send);
@@ -2025,9 +2036,11 @@ const channelInfo = computed(() => elementChannelInfo(graph.devices, graph.edges
 // (the list, when Sound is the saved mode) sees the previous job's pick, and again on leaving.
 selection.clear();
 consoleFollow.stop();
+lineCheck.clear();
 onBeforeUnmount(() => {
   selection.clear();
   consoleFollow.stop();
+  lineCheck.clear();
 });
 // Off the plot (the list with the inspector beside it), following one of the inspector's links to
 // another item moves the shared selection too, so the lit rows always match the inspector's item.
