@@ -125,11 +125,25 @@ async def place_item(
     wants: list[TemplateChannel],
     template: dict | None,
     dry_run: bool,
+    element_id: uuid.UUID | None = None,
 ) -> PlaceResult:
-    """Plan (and unless ``dry_run``, make) a plot item with its channels. See the module doc."""
+    """Plan (and unless ``dry_run``, make) a plot item with its channels. See the module doc.
+
+    With ``element_id`` the channels go to an item that already exists (issue #325): they are
+    placed by the same rules and appended after the item's own channels, in one write.
+    """
     await scope.require(db, ctx)
     job_id, venue_id = scope.split(ctx)
     result = PlaceResult()
+    existing = None
+    if element_id is not None:
+        if element is not None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Send either element or element_id"
+            )
+        existing = await plot_native.host_of(db, job_id, element_id, venue_id)
+        if existing is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Plot element not found")
 
     lists = sorted(
         (
@@ -244,5 +258,17 @@ async def place_item(
         await plot_native.performer_to_channel(db, job_id, node, venue_id)
         result.element = node
         result.changed.insert(0, node)
+    elif existing is not None and owned:
+        attributes = dict(existing.attributes or {})
+        if template and not attributes.get("channel_template"):
+            attributes["channel_template"] = template
+        # a new dict, so SQLAlchemy sees the JSON column change
+        existing.attributes = plot_native.with_channels(
+            attributes, [*plot_native.channel_links(attributes), *owned]
+        )
+        await db.flush()
+        await plot_native.performer_to_channel(db, job_id, existing, venue_id)
+        result.element = existing
+        result.changed.insert(0, existing)
     await db.commit()
     return result

@@ -105,4 +105,7 @@ async def set_element_links(
         await db.commit()
     db.expire_all()
     await backfill_job(db, job_id)
+    # The sync publishes the link edges it changed, not the element's own attributes, so a second
+    # client would keep the old channel list (its order, its badge on the plot; issue #325).
+    await plot_native.publish_upsert(db, job_id, node_id)
     return schemas.GraphDeviceRead.model_validate(await db.get(GraphDevice, node_id))

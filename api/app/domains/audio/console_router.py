@@ -70,6 +70,9 @@ class PlaceItem(BaseModel):
     # the plot element node to create (the body ``POST graph/devices`` takes); None = only
     # plan/add the channels
     element: graph_schemas.GraphDeviceCreate | None = None
+    # or an existing plot element (its public id) that gets the channels added after its own
+    # (issue #325: "Add channels" in the inspector); not together with ``element``
+    element_id: UUID | None = None
     # the channel list to fill; None = the job's first list, or with no list yet a new one
     # called ``list_name``
     list_id: UUID | None = None
@@ -313,6 +316,7 @@ async def place_plot_item(
         db,
         job_id,
         element=payload.element.model_dump() if payload.element else None,
+        element_id=payload.element_id,
         list_id=payload.list_id,
         list_name=payload.list_name,
         wants=payload.channels,
