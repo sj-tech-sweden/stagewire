@@ -207,8 +207,14 @@ async def test_elements_can_be_created_linked_unlinked_and_deleted_through_the_g
 
 @pytest.mark.asyncio
 async def test_element_links_are_set_and_cleared_with_legacy_ids_and_labels_can_be_emptied(
-    auth_headers,
+    auth_headers, monkeypatch
 ):
+    published: list[tuple[str, dict]] = []
+
+    async def spy(job_id, event_type, payload):
+        published.append((event_type, payload))
+
+    monkeypatch.setattr("app.domains.audio.ws.publish_job_event", spy)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         h = auth_headers
         job_id, ch, box, mic, _stage = await _setup(client, h)
@@ -216,12 +222,19 @@ async def test_element_links_are_set_and_cleared_with_legacy_ids_and_labels_can_
         graph = (await client.get(g, headers=h)).json()
         node = next(d for d in graph["devices"] if d["id"] == mic["id"])
 
+        published.clear()
         res = await client.put(
             f"{g}/plot-elements/{node['id']}/links",
             json={"linked_device_id": box["id"], "linked_channel_id": None},
             headers=h,
         )
         assert res.status_code == 200, res.text
+        # the element itself goes out live with its new links (issue #325: a second client's
+        # badge and channel order follow), not only the link edges the sync changed
+        assert any(
+            kind == "graph.device.upsert" and payload["id"] == node["id"]
+            for kind, payload in published
+        )
         legacy = next(
             e
             for e in (await client.get(f"{BASE}/jobs/{job_id}/plot-elements", headers=h)).json()

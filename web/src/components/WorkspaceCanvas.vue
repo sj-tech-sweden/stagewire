@@ -11,6 +11,8 @@
     :data-canvas-devices="devices.length"
     :data-selected="selectedId || ''"
     :data-hint="hintId || ''"
+    :data-channel-badges="channelMarks.map((m) => m.text.text).join('|')"
+    :data-channel-lines="channelMarks.reduce((n, m) => n + m.lines, 0)"
     :data-outlets="outlets.length"
     :data-has-coverage="coverageImage ? 'true' : 'false'"
     :data-has-modes="pressureImage ? 'true' : 'false'"
@@ -208,6 +210,24 @@
             />
           </v-group>
         </v-group>
+        <!-- Each plot item's channels (issue #325): a badge above it ("1–5 Kick") and, when on, the
+             list under it. Drawn upright against the item's footprint, never turned with it. -->
+        <template
+          v-for="mark in channelMarks"
+          :key="`chan-${mark.id}`"
+        >
+          <v-label :config="mark.badge">
+            <v-tag :config="mark.tag" />
+            <v-text :config="mark.text" />
+          </v-label>
+          <v-label
+            v-if="mark.list"
+            :config="mark.list"
+          >
+            <v-tag :config="mark.tag" />
+            <v-text :config="mark.listText" />
+          </v-label>
+        </template>
         <template v-if="frame">
           <!-- distances from the selected item to the stage edges and its neighbours -->
           <template
@@ -431,6 +451,9 @@ const props = defineProps({
   // an item to point out without selecting it (issue #324: picked from the channel list on a phone,
   // where opening the inspector sheet would cover it); drawn with a secondary-colour outline
   hintId: { type: String, default: null },
+  // element node id -> { badge, lines } (utils/channelBadge.elementChannelInfo): what each plot
+  // item shows of its channels (issue #325); null draws none
+  channelInfo: { type: Map, default: null },
   zoom: { type: Number, default: 0.8 },
   deviceScale: { type: Number, default: 1 },
   // the hand tool (or Space) pans a map that is zoomed in beyond the standard fit
@@ -1373,6 +1396,40 @@ onMounted(() => {
   observer.observe(host.value);
 });
 onBeforeUnmount(() => observer?.disconnect());
+
+// The channel badge and list of each drawn plot item (issue #325), in px. The badge sits centred
+// on the top of the item's footprint (its upright bounding box, so a rotated item's badge never
+// overlaps it), the list centred under it; fixed font sizes keep them readable at any zoom.
+const BADGE_FONT = 10;
+const LIST_FONT = 9;
+const channelMarks = computed(() => {
+  if (!props.channelInfo) return [];
+  const out = [];
+  for (const device of props.devices) {
+    const info = props.channelInfo.get(device.id);
+    if (!info || !isPlotElement(device) || device.canvas_x_cm == null) continue;
+    const r = rectOf(device);
+    const cx = (r.x + r.w / 2 + origin.value.x) * curZoom.value;
+    const top = (r.y + origin.value.y) * curZoom.value;
+    const bottom = (r.y + r.h + origin.value.y) * curZoom.value;
+    const opacity = ghosted(device) ? 0.25 : 1;
+    // Konva cannot centre a label on its own: offset it by its (estimated) width. Both sit on the
+    // same dark tag, so they read on the light and the dark plot alike.
+    const width = info.badge.length * BADGE_FONT * 0.58 + 8;
+    const longest = Math.max(0, ...info.lines.map((l) => l.length));
+    const listWidth = longest * LIST_FONT * 0.56 + 8;
+    out.push({
+      id: device.id,
+      lines: info.lines.length,
+      badge: { x: cx, y: top - BADGE_FONT - 6, offsetX: width / 2, opacity, listening: false },
+      tag: { fill: 'rgba(12, 17, 20, 0.85)', cornerRadius: 3 },
+      text: { text: info.badge, fontSize: BADGE_FONT, fontStyle: 'bold', padding: 3, fill: '#FFFFFF' },
+      list: info.lines.length ? { x: cx, y: bottom + 3, offsetX: listWidth / 2, opacity, listening: false } : null,
+      listText: { text: info.lines.join('\n'), fontSize: LIST_FONT, lineHeight: 1.2, padding: 3, fill: '#FFFFFF' },
+    });
+  }
+  return out;
+});
 
 // Bring a device into view (issue #324: a channel row picked in the list selects its item, and the
 // plot then shows it). The map has three ways of being "in view", one per layout:

@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.audio import channel_allocation, channel_move, console_service
 from app.domains.graph import audio_native, plot_native, scope
+from app.domains.graph.backfill import job_lock
 from app.domains.graph.ids import public_id
 from app.domains.graph.models import GraphDevice
 from app.domains.settings.channel_templates import TemplateChannel
@@ -125,11 +126,25 @@ async def place_item(
     wants: list[TemplateChannel],
     template: dict | None,
     dry_run: bool,
+    element_id: uuid.UUID | None = None,
 ) -> PlaceResult:
-    """Plan (and unless ``dry_run``, make) a plot item with its channels. See the module doc."""
+    """Plan (and unless ``dry_run``, make) a plot item with its channels. See the module doc.
+
+    With ``element_id`` the channels go to an item that already exists (issue #325): they are
+    placed by the same rules and appended after the item's own channels, in one write.
+    """
     await scope.require(db, ctx)
     job_id, venue_id = scope.split(ctx)
     result = PlaceResult()
+    existing = None
+    if element_id is not None:
+        if element is not None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Send either element or element_id"
+            )
+        existing = await plot_native.host_of(db, job_id, element_id, venue_id)
+        if existing is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Plot element not found")
 
     lists = sorted(
         (
@@ -244,5 +259,24 @@ async def place_item(
         await plot_native.performer_to_channel(db, job_id, node, venue_id)
         result.element = node
         result.changed.insert(0, node)
+    elif existing is not None and owned:
+        # The item's channel list is read again under the job lock that the links route
+        # (PUT plot-elements/{id}/links) writes it under, and committed before the lock is let go:
+        # a reorder or unlink that landed while the channels were being placed is kept, never
+        # overwritten by the list as it was when this request began.
+        async with job_lock(job_id or venue_id):
+            await db.refresh(existing, ["attributes"])
+            attributes = dict(existing.attributes or {})
+            if template and not attributes.get("channel_template"):
+                attributes["channel_template"] = template
+            # a new dict, so SQLAlchemy sees the JSON column change
+            existing.attributes = plot_native.with_channels(
+                attributes, [*plot_native.channel_links(attributes), *owned]
+            )
+            await db.flush()
+            await plot_native.performer_to_channel(db, job_id, existing, venue_id)
+            await db.commit()
+        result.element = existing
+        result.changed.insert(0, existing)
     await db.commit()
     return result

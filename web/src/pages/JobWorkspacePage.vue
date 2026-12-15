@@ -1024,6 +1024,7 @@
               :device-hints="deviceHints"
               :selected-id="graph.selectedDeviceId"
               :hint-id="graph.selectedDeviceId ? null : selection.elementId"
+              :channel-info="channelInfo"
               :zoom="zoom"
               :device-scale="deviceScale"
               :hand="handTool || spaceHeld"
@@ -1152,6 +1153,7 @@
             @request-booking="requestBooking"
             @remove="removeDevice"
             @duplicate="duplicateDevice"
+            @add-from-template="addChannelsFromTemplate"
             @select="(id) => (graph.selectedDeviceId = id)"
             @convert-speaker="openSpeakerConvert"
             @close="closeInspector"
@@ -1186,6 +1188,7 @@
           @request-booking="requestBooking"
           @remove="removeDevice"
           @duplicate="duplicateDevice"
+          @add-from-template="addChannelsFromTemplate"
           @select="(id) => (graph.selectedDeviceId = id)"
           @convert-speaker="openSpeakerConvert"
           @close="closeInspector"
@@ -1452,6 +1455,7 @@ import { notifySpecsFill } from '@/utils/stockwireSpecs';
 import { api } from '@/boot/api';
 import { useGraphStore } from '@/stores/graph';
 import { useSelectionStore } from '@/stores/selection';
+import { elementChannelInfo } from '@/utils/channelBadge';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useMicPlanStore } from '@/stores/micplan';
 import { useHistoryStore } from '@/stores/history';
@@ -1977,6 +1981,8 @@ function select(id) {
 //   the inspector to that row's item (closes it below gt.sm), so it never shows an item the list no
 //   longer has selected.
 const workspaceCanvas = ref(null);
+// each plot item's channel badge and list (issue #325), from the live graph
+const channelInfo = computed(() => elementChannelInfo(graph.devices, graph.edges));
 // The selection belongs to one job: cleared now, in setup, so nothing mounted while the job loads
 // (the list, when Sound is the saved mode) sees the previous job's pick, and again on leaving.
 selection.clear();
@@ -2551,6 +2557,20 @@ function placeAnswered(answer) {
   const resolve = placeResolve;
   placeResolve = null;
   resolve?.(answer ?? CANCELLED);
+}
+
+// "Add channels from template…" in the inspector (issue #325): the same dialog as adding an item,
+// on the item's own variant, and the picked channels are appended to the item in one request.
+async function addChannelsFromTemplate(device) {
+  if (device?.kind !== 'plot_element') return;
+  const itemType = device.attributes?.element_type || device.attributes?.preset_id;
+  const place = await askChannels(itemType, device.name, device.attributes?.channel_template?.variant_id);
+  if (!place || place === CANCELLED) return;
+  try {
+    await graph.placeItem(jobId, { ...place, element_id: legacyId(device) });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: errorText(err) });
+  }
 }
 
 // A plot object (performer, table, riser, ...) is a plot element: it has a position and size and

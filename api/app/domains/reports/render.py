@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.domains.audio import acoustics
+from app.domains.graph import channel_badge
 from app.domains.reports.cable_routing import element_centre
 from app.domains.reports.models import ReportLetterhead, ReportTemplate
 from app.domains.reports.plot_geometry import (
@@ -667,7 +668,81 @@ def _stage_plot_drawing(
                 fillColor=colors.HexColor("#0c1114"),
             )
         )
+        _draw_channel_badge(
+            drawing,
+            element,
+            channels_by_id,
+            [(px, py) for px, py in clipped],
+            scale,
+            drawing_width,
+            drawing_height,
+        )
     return drawing
+
+
+BADGE_FONT = 6
+
+
+def _draw_channel_badge(
+    drawing: Drawing,
+    element: Any,
+    channels_by_id: dict[str, Any],
+    footprint_cm: list[tuple[float, float]],
+    scale: float,
+    drawing_width: float,
+    drawing_height: float,
+) -> None:
+    """The item's channel badge above it and, when on, its channel list under it (issue #325).
+
+    Both are placed against the item's footprint as printed (its clipped, rotated outline), so a
+    rotated item never has them drawn across it, and kept inside the drawing. The text rules are
+    graph/channel_badge.py's, the same as the canvas's.
+    """
+    channels = [
+        channels_by_id.get(str(channel_id))
+        for channel_id in getattr(element, "linked_channel_ids", None) or []
+    ]
+    # an unnamed channel reads "Ch N", as the graph names it (the canvas shows the node's name)
+    pairs = [
+        (
+            getattr(c, "channel_number", None),
+            getattr(c, "source_label", "") or f"Ch {getattr(c, 'channel_number', '')}".strip(),
+        )
+        for c in channels
+        if c is not None
+    ]
+    if not pairs:
+        return
+    xs = [x * scale for x, _ in footprint_cm]
+    top = drawing_height - min(y for _, y in footprint_cm) * scale
+    bottom = drawing_height - max(y for _, y in footprint_cm) * scale
+    centre_x = (min(xs) + max(xs)) / 2
+
+    def put(text: str, y: float, *, bold: bool = False) -> None:
+        font = "Helvetica-Bold" if bold else "Helvetica"
+        width = stringWidth(text, font, BADGE_FONT)
+        x = min(max(centre_x - width / 2, 1), max(drawing_width - width - 1, 1))
+        y = min(max(y, 1), max(drawing_height - BADGE_FONT - 1, 1))
+        drawing.add(
+            String(
+                x, y, text, fontName=font, fontSize=BADGE_FONT, fillColor=colors.HexColor("#1f4b66")
+            )
+        )
+
+    put(channel_badge.badge_text(pairs), top + 2, bold=True)
+    if not channel_badge.shows_list(getattr(element, "channel_list", None), len(pairs)):
+        return
+    lines = channel_badge.list_lines(pairs)
+    step = BADGE_FONT + 1
+    if bottom - len(lines) * step >= 1:
+        for i, line in enumerate(lines):
+            put(line, bottom - (i + 1) * step)
+    else:
+        # no room under an item at the bottom edge: the list goes above its badge instead, still
+        # read top to bottom, rather than every line being pushed onto the same baseline
+        base = top + 2 + step
+        for i, line in enumerate(lines):
+            put(line, base + (len(lines) - 1 - i) * step)
 
 
 def _clip_polygon_to_stage(

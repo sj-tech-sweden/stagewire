@@ -235,25 +235,175 @@
           :headroom-cm="headroomCm"
           @save="save"
         />
-        <!-- An item can own several channels (a drum kit's Kick, Snare, OH...; issue #322), in
-             order: the first is its main channel. A channel already on another item is shown
-             with that item's name and cannot be picked here (unlink it there first). -->
-        <q-select
+        <!-- The item's channels (issues #322, #325), in order: the first is its main channel.
+             Each can be moved, unlinked (it stays in the list) or deleted; channels are added by
+             count or from the item's template, or an existing one is linked. A channel already on
+             another item is shown with that item's name and cannot be linked here (unlink it there
+             first). -->
+        <div
           v-if="hasPlotLinks"
-          :model-value="elementLinks.linked_channel_ids || []"
-          dense
-          outlined
-          clearable
-          multiple
-          use-chips
-          emit-value
-          map-options
           class="q-mb-sm"
-          :options="channelOptions"
-          :label="t('stagePlot.linkChannels')"
-          data-testid="element-channel"
-          @update:model-value="(v) => linkElement({ linked_channel_ids: v || [] })"
-        />
+          data-testid="element-channels"
+        >
+          <div class="row items-center no-wrap">
+            <div class="text-subtitle2 col">
+              {{ t('stagePlot.itemChannels') }}
+            </div>
+            <q-toggle
+              :model-value="channelListShown"
+              dense
+              :disable="readonly"
+              :label="t('stagePlot.channelListUnder')"
+              data-testid="element-channel-list-toggle"
+              @update:model-value="(v) => save({ attributes: { channel_list: v } })"
+            />
+          </div>
+          <q-list
+            v-if="ownChannels.length"
+            dense
+            bordered
+            separator
+            class="rounded-borders q-mt-xs"
+          >
+            <q-item
+              v-for="(ch, i) in ownChannels"
+              :key="ch.id"
+              data-testid="element-channel-row"
+            >
+              <q-item-section
+                side
+                class="text-weight-medium"
+              >
+                {{ ch.number ?? '–' }}
+              </q-item-section>
+              <q-item-section class="ellipsis">
+                {{ ch.name || `Ch ${ch.number ?? ''}`.trim() }}
+              </q-item-section>
+              <q-item-section
+                v-if="!readonly"
+                side
+              >
+                <div class="row no-wrap">
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    size="sm"
+                    icon="arrow_upward"
+                    class="tap-target"
+                    :disable="i === 0 || linkBusy"
+                    :aria-label="t('stagePlot.channelUp')"
+                    data-testid="element-channel-up"
+                    @click="moveChannel(i, -1)"
+                  />
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    size="sm"
+                    icon="arrow_downward"
+                    class="tap-target"
+                    :disable="i === ownChannels.length - 1 || linkBusy"
+                    :aria-label="t('stagePlot.channelDown')"
+                    data-testid="element-channel-down"
+                    @click="moveChannel(i, 1)"
+                  />
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    size="sm"
+                    icon="link_off"
+                    class="tap-target"
+                    :disable="linkBusy"
+                    :aria-label="t('stagePlot.channelUnlink')"
+                    data-testid="element-channel-unlink"
+                    @click="unlinkChannel(ch)"
+                  />
+                  <q-btn
+                    flat
+                    dense
+                    round
+                    size="sm"
+                    color="negative"
+                    icon="delete"
+                    class="tap-target"
+                    :aria-label="t('stagePlot.channelDelete')"
+                    data-testid="element-channel-delete"
+                    @click="deleteChannel(ch)"
+                  />
+                </div>
+              </q-item-section>
+            </q-item>
+          </q-list>
+          <div
+            v-else
+            class="text-caption text-grey-6 q-mt-xs"
+          >
+            {{ t('stagePlot.itemNoChannels') }}
+          </div>
+          <div
+            v-if="!readonly"
+            class="row items-center q-col-gutter-sm q-mt-xs"
+          >
+            <div class="col-auto">
+              <q-input
+                v-model.number="addCount"
+                dense
+                outlined
+                type="number"
+                min="1"
+                max="32"
+                style="width: 76px"
+                :label="t('stagePlot.itemChannelCount')"
+                data-testid="element-add-count"
+              />
+            </div>
+            <div class="col-auto">
+              <q-btn
+                dense
+                flat
+                no-caps
+                icon="add"
+                :label="t('stagePlot.addChannels')"
+                :loading="adding"
+                data-testid="element-add-channels"
+                @click="addChannels"
+              />
+            </div>
+            <div
+              v-if="hasTemplate"
+              class="col-auto"
+            >
+              <q-btn
+                dense
+                flat
+                no-caps
+                icon="playlist_add"
+                :label="t('stagePlot.addFromTemplate')"
+                data-testid="element-add-from-template"
+                @click="emit('add-from-template', device)"
+              />
+            </div>
+          </div>
+          <q-select
+            v-if="!readonly"
+            :model-value="null"
+            dense
+            outlined
+            emit-value
+            map-options
+            use-input
+            input-debounce="0"
+            class="q-mt-xs"
+            :options="linkOptions"
+            :label="t('stagePlot.linkExisting')"
+            :disable="linkBusy"
+            data-testid="element-channel"
+            @filter="filterLinkOptions"
+            @update:model-value="(v) => v && linkChannelIds([...ownIds, v])"
+          />
+        </div>
         <q-select
           v-if="hasPlotLinks"
           :model-value="elementLinks.linked_device_id"
@@ -1199,7 +1349,9 @@ import { useStockwireStore } from '@/stores/stockwire';
 import { useNetboxStore } from '@/stores/netbox';
 import { useShureStatusStore } from '@/stores/shureStatus';
 import { getApiBaseUrl } from '@/utils/runtime-config';
-import { legacyId } from '@/utils/graphLegacy';
+import { elementChannelIds, legacyId } from '@/utils/graphLegacy';
+import { showsList } from '@/utils/channelBadge';
+import { useChannelTemplatesStore } from '@/stores/channelTemplates';
 import {
   isPlotElement,
   isPowerNode,
@@ -1270,7 +1422,7 @@ const levelOptions = computed(() => [
   { value: null, label: t('workspace.levelAuto') },
   ...props.levels.map((l) => ({ value: l.id, label: l.name })),
 ]);
-const emit = defineEmits(['request-booking', 'remove', 'duplicate', 'select', 'asset-bound', 'close', 'convert-speaker']);
+const emit = defineEmits(['request-booking', 'remove', 'duplicate', 'select', 'asset-bound', 'close', 'convert-speaker', 'add-from-template']);
 // only placeable objects are copied; channels, lists and buses are rows of a list, not map objects
 const canDuplicate = computed(() => !isVirtual(props.device));
 
@@ -1278,6 +1430,9 @@ const { t } = useI18n();
 const $q = useQuasar();
 const graph = useGraphStore();
 const stagePlot = useStagePlotStore();
+// the item types that have a channel template ("Add from template…"); a failed load hides it
+const channelTemplates = useChannelTemplatesStore();
+if (!props.readonly) channelTemplates.ensureLoaded().catch(() => {});
 const stockwire = useStockwireStore();
 const shureStatus = useShureStatusStore();
 const shareApi = axios.create({ baseURL: `${getApiBaseUrl()}/api/v1` });
@@ -1337,6 +1492,104 @@ const channelOptions = computed(() =>
       };
     }),
 );
+// --- The item's channels (issue #325) ----------------------------------------------------------
+// `ownIds` are the legacy ids the element stores; `ownChannels` the channel nodes they name, in the
+// element's order (an id whose channel is gone, deleted live, drops out).
+// The share view passes its own graph (`graphData`), which the plot store does not read, so the ids
+// then come from the node itself.
+const ownIds = computed(() =>
+  props.graphData ? elementChannelIds(props.device?.attributes) : elementLinks.value.linked_channel_ids || [],
+);
+const ownChannels = computed(() => {
+  const byLegacy = new Map(graphDevices.value.filter((d) => d.kind === 'channel').map((d) => [String(legacyId(d)), d]));
+  return ownIds.value
+    .map((id) => byLegacy.get(String(id)))
+    .filter(Boolean)
+    .map((d) => ({ id: d.id, legacyId: String(legacyId(d)), number: d.attributes?.channel_number ?? null, name: d.name, listId: d.attributes?.list_id || null }));
+});
+// The list under the item on the plot: its own choice, else on from two channels (channelBadge.js)
+const channelListShown = computed(() => showsList(props.device?.attributes?.channel_list, ownChannels.value.length));
+const hasTemplate = computed(() => {
+  const type = props.device?.attributes?.element_type || props.device?.attributes?.preset_id;
+  return Boolean(type && channelTemplates.item(type));
+});
+// Link an existing channel: every channel not already the item's; one on another item is listed,
+// disabled, with that item's name. Typing filters by number or name.
+const linkFilter = ref('');
+const linkOptions = computed(() => {
+  const own = new Set(ownIds.value.map(String));
+  const needle = linkFilter.value.trim().toLowerCase();
+  return channelOptions.value.filter((o) => !own.has(String(o.value)) && (!needle || o.label.toLowerCase().includes(needle)));
+});
+function filterLinkOptions(value, update) {
+  update(() => {
+    linkFilter.value = value || '';
+  });
+}
+// Each change sends the whole ordered list, built from the store; the store only catches up after
+// the write's refetch, so a second click before then would send a list without the first change
+// (unlinking B then C quickly would link B again). The buttons wait while a write is out.
+const linkBusy = ref(false);
+async function linkChannelIds(ids) {
+  if (linkBusy.value) return;
+  linkBusy.value = true;
+  try {
+    await linkElement({ linked_channel_ids: ids });
+  } finally {
+    linkBusy.value = false;
+  }
+}
+function moveChannel(index, step) {
+  const ids = ownChannels.value.map((c) => c.legacyId);
+  const [moved] = ids.splice(index, 1);
+  ids.splice(index + step, 0, moved);
+  linkChannelIds(ids);
+}
+function unlinkChannel(channel) {
+  linkChannelIds(ownChannels.value.filter((c) => c.id !== channel.id).map((c) => c.legacyId));
+}
+// Deleting a channel unlinks it from the item on the server at once (issue #322), so only the
+// channel itself is deleted here.
+function deleteChannel(channel) {
+  $q.dialog({
+    title: t('stagePlot.channelDelete'),
+    message: t('stagePlot.channelDeleteAsk', { name: `${channel.number ?? ''} ${channel.name || ''}`.trim() }),
+    cancel: true,
+    persistent: true,
+  }).onOk(async () => {
+    try {
+      await graph.deleteDevice(scopeId.value, channel.id);
+    } catch (err) {
+      if (!isRevisionConflict(err)) $q.notify({ type: 'negative', message: apiErrorText(err) });
+    }
+  });
+}
+// Add N new channels named after the item ("Keys 2", "Keys 3" ... after the ones it has), placed by
+// the template rules (empty rows of the list first) in one request; the list is the one its main
+// channel is in, else the server's choice (the job's first list, or a new one).
+const addCount = ref(1);
+const adding = ref(false);
+async function addChannels() {
+  const count = Math.min(32, Math.max(1, Math.round(Number(addCount.value) || 1)));
+  const base = (props.device?.attributes?.label || props.device?.name || t('stagePlot.channelDefaultName')).trim();
+  const have = ownChannels.value.length;
+  const channels = Array.from({ length: count }, (_, i) => ({
+    name: have + count > 1 ? `${base} ${have + i + 1}` : base,
+  }));
+  adding.value = true;
+  try {
+    await graph.placeItem(scopeId.value, {
+      element_id: legacyId(props.device),
+      list_id: ownChannels.value[0]?.listId || undefined,
+      channels,
+    });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  } finally {
+    adding.value = false;
+  }
+}
+
 const gearOptions = computed(() =>
   graphDevices.value
     .filter((d) => !isVirtual(d) && !isPlotElement(d))

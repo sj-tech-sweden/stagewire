@@ -5,7 +5,7 @@ from uuid import UUID
 import pytest
 from httpx import ASGITransport, AsyncClient
 from pypdf import PdfReader, PdfWriter
-from reportlab.graphics.shapes import Polygon, PolyLine
+from reportlab.graphics.shapes import Polygon, PolyLine, String
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A5
 from reportlab.pdfgen import canvas
@@ -948,3 +948,79 @@ def test_explicit_layout_pages_keep_stage_plot_and_table_on_separate_pages():
     assert "Cover page" in page_text[0]
     assert "STAGE AREA" in page_text[1]
     assert "STAGE AREA" not in page_text[2]
+
+
+def test_stage_plot_prints_each_items_channel_badge_and_list():
+    """Issue #325: a badge (numbers + main channel) above every item with channels, and the channel
+    list under it: on by default from two channels, or as the item's own `channel_list` says."""
+    names = {1: "Kick", 2: "Snare", 3: "OH L", 4: "OH R", 9: "Vox"}
+    chans = [
+        SimpleNamespace(
+            id=UUID(int=n),
+            channel_number=n,
+            source_label=name,
+            color_code=None,
+            instrument_group="other",
+        )
+        for n, name in names.items()
+    ]
+    job = SimpleNamespace(
+        stage_width_cm=800,
+        stage_height_cm=500,
+        venue_width_cm=0,
+        venue_height_cm=0,
+        stage_x_cm=0,
+        stage_y_cm=0,
+        cable_plan={},
+        channel_lists=[SimpleNamespace(channels=chans)],
+    )
+
+    def item(label, x, ids, **extra):
+        return SimpleNamespace(
+            id=UUID(int=100 + x),
+            linked_channel_id=UUID(int=ids[0]) if ids else None,
+            linked_channel_ids=[UUID(int=i) for i in ids],
+            element_type="custom",
+            position_x=x,
+            position_y=200,
+            width_cm=80,
+            depth_cm=80,
+            rotation=0,
+            label=label,
+            **extra,
+        )
+
+    elements = [
+        item("Drums", 100, [1, 2, 3, 4]),
+        item("Singer", 400, [9]),
+        item("Quiet kit", 600, [1, 2], channel_list=False),
+        item("Riser", 700, []),
+    ]
+    drawing = _stage_plot_drawing({"job": job, "elements": elements}, 600, 400)
+    texts = [s.text for s in drawing.contents if isinstance(s, String)]
+    assert "1–4 Kick" in texts and "9 Vox" in texts and "1–2 Kick" in texts
+    # the list: the drum kit's four lines; none for the single vocal or the one switched off
+    assert [t for t in texts if t in {"1 Kick", "2 Snare", "3 OH L", "4 OH R"}] == [
+        "1 Kick",
+        "2 Snare",
+        "3 OH L",
+        "4 OH R",
+    ]
+    assert texts.count("1 Kick") == 1
+    # an item without channels prints only its label
+    assert "Riser" in texts
+
+    # at the bottom edge there is no room under the item: the list goes above it, one line each,
+    # in order, instead of every line landing on the same baseline
+    low = item("Low kit", 300, [1, 2, 3, 4])
+    low.position_y = 460
+    drawing = _stage_plot_drawing({"job": job, "elements": [low]}, 600, 400)
+    lines = {
+        s.text: s.y
+        for s in drawing.contents
+        if isinstance(s, String) and s.text in {"1 Kick", "2 Snare", "3 OH L", "4 OH R"}
+    }
+    ys = [lines[t] for t in ("1 Kick", "2 Snare", "3 OH L", "4 OH R")]
+    assert ys == sorted(ys, reverse=True) and len(set(ys)) == 4
+    badge_y = next(s.y for s in drawing.contents if isinstance(s, String) and s.text == "1–4 Kick")
+    assert min(ys) > badge_y

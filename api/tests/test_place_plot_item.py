@@ -242,3 +242,64 @@ async def test_placing_into_a_job_or_venue_with_no_list_makes_one(auth_headers):
         gone = await _delete(client, h, vapi, element["id"], "&channels=delete")
         assert gone.status_code == 204, gone.text
         assert await venue_channels() == []
+
+
+@pytest.mark.asyncio
+async def test_adding_channels_to_an_item_that_exists_appends_them_in_one_write(
+    auth_headers, monkeypatch
+):
+    """Issue #325, "Add channels" in the inspector: ``element_id`` places channels by the same
+    rules (an empty row first, then new ones) and appends them after the item's own, publishing
+    the item so other clients see its new channels; a missing item is a 404, and an element body
+    together with ``element_id`` is refused."""
+    published: list[str] = []
+
+    async def spy(job_id, event_type, payload):
+        published.append(event_type)
+
+    monkeypatch.setattr("app.domains.audio.ws.publish_job_event", spy)
+    h = auth_headers
+    async with _client() as client:
+        job = (await client.post(f"{BASE}/jobs", json={"title": "Add"}, headers=h)).json()["id"]
+        url = f"{BASE}/jobs/{job}/plot-items"
+        first = await client.post(url, json={"element": DRUMS, "channels": KIT[:2]}, headers=h)
+        assert first.status_code == 200, first.text
+        element = first.json()["element"]
+        lst = first.json()["list_id"]
+        # an empty row at 3 (a mixer import's) is taken before a new one at 4
+        await client.post(
+            f"{BASE}/jobs/{job}/channel-lists/{lst}/channels",
+            json={"channel_number": 3, "source_label": "Ch 3"},
+            headers=h,
+        )
+        own = element["attributes"]["linked_channel_ids"]
+        published.clear()
+        added = await client.post(
+            url,
+            json={
+                "element_id": element["id"],
+                "list_id": lst,
+                "channels": [{"name": "Drums 3"}, {"name": "Drums 4"}],
+            },
+            headers=h,
+        )
+        assert added.status_code == 200, added.text
+        assert [c["numbers"] for c in added.json()["channels"]] == [[3], [4]]
+        after = added.json()["element"]["attributes"]["linked_channel_ids"]
+        channels = await _channels(client, h, job)
+        assert after == [*own, channels[3]["id"], channels[4]["id"]]
+        assert channels[3]["source_label"] == "Drums 3"
+        assert "graph.device.upsert" in published
+
+        missing = await client.post(
+            url,
+            json={"element_id": "00000000-0000-0000-0000-000000000001", "channels": KIT[:1]},
+            headers=h,
+        )
+        assert missing.status_code == 404
+        both = await client.post(
+            url,
+            json={"element": DRUMS, "element_id": element["id"], "channels": KIT[:1]},
+            headers=h,
+        )
+        assert both.status_code == 422

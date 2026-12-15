@@ -1108,7 +1108,9 @@ test('the power flow takes extension cords, editable breakouts, outlets as sourc
   await expect(page.getByTestId('plug-all')).toHaveCount(0);
 });
 
-// Also covers issue #322: an item owns several channels, picked in order in the inspector.
+// Also covers issue #322: an item owns several channels, picked in order in the inspector, and
+// issue #325: the inspector's Channels section (add by count, reorder, unlink, delete, the list
+// toggle) with the plot badge and list following on this client and a second one live.
 test('the stage and venue are edited on the canvas, plot objects are added and a performer is linked to a channel', async ({
   page,
   request,
@@ -1119,8 +1121,8 @@ test('the stage and venue are edited on the canvas, plot objects are added and a
   const jobId = (await post(request, headers, '/jobs', { title: `E2E Plot ${Date.now()}` })).id as string;
   const g = `/jobs/${jobId}/graph`;
   const list = await post(request, headers, `${g}/lists`, { name: 'FOH' });
-  await post(request, headers, `${g}/lists/${list.id}/channels`, { source_label: 'Lead vocal' });
-  await post(request, headers, `${g}/lists/${list.id}/channels`, { source_label: 'Acoustic gtr' });
+  await post(request, headers, `${g}/lists/${list.id}/channels`, { source_label: 'Lead vocal', channel_number: 1 });
+  await post(request, headers, `${g}/lists/${list.id}/channels`, { source_label: 'Acoustic gtr', channel_number: 2 });
   await page.goto(`/jobs/${jobId}/workspace`);
 
   await page.getByTestId('edit-stage-venue').click();
@@ -1144,16 +1146,66 @@ test('the stage and venue are edited on the canvas, plot objects are added and a
   await expect.poll(async () => (await elements()).map((e) => e.element_type)).toEqual(['performer']);
   await expect(page.getByTestId('element-inspector')).toBeVisible();
 
+  // a second client on the same job follows every channel change below live (badge and list)
+  const other = await page.context().browser()!.newPage();
+  await other.setViewportSize({ width: 1400, height: 900 });
+  await login(other);
+  await other.goto(`/jobs/${jobId}/workspace`);
+  const canvases = [page.getByTestId('workspace-canvas'), other.getByTestId('workspace-canvas')];
+  const badgesAre = async (text: string, lines: number) => {
+    for (const canvas of canvases) {
+      await expect(canvas).toHaveAttribute('data-channel-badges', text);
+      await expect(canvas).toHaveAttribute('data-channel-lines', String(lines));
+    }
+  };
+
   await page.getByTestId('element-channel').click();
   await page.locator('.q-menu .q-item', { hasText: 'Lead vocal' }).click();
   await expect.poll(async () => (await elements())[0]?.linked_channel_id).not.toBeNull();
+  // one channel: a badge, no list under the item (the default from two channels)
+  await badgesAre('1 Lead vocal', 0);
   // a second channel on the same performer: the first stays the main one
+  await page.getByTestId('element-channel').click();
   await page.locator('.q-menu .q-item', { hasText: 'Acoustic gtr' }).click();
   await expect.poll(async () => (await elements())[0]?.linked_channel_ids?.length).toBe(2);
   const [main, second] = (await elements())[0].linked_channel_ids as string[];
   expect((await elements())[0].linked_channel_id).toBe(main);
   expect(second).not.toBe(main);
-  await page.keyboard.press('Escape');
+  await badgesAre('1–2 Lead vocal', 2);
+
+  // Channels section (issue #325): add two by count, they take 3 and 4 after the list
+  const rows = page.getByTestId('element-channel-row');
+  await expect(rows).toHaveCount(2);
+  await page.getByTestId('element-add-count').fill('2');
+  await page.getByTestId('element-add-channels').click();
+  await expect(rows).toHaveCount(4);
+  await badgesAre('1–4 Lead vocal', 4);
+  // reorder: the guitar goes first and names the badge
+  await page.getByTestId('element-channel-up').nth(1).click();
+  await expect(rows.first()).toContainText('Acoustic gtr');
+  await badgesAre('1–4 Acoustic gtr', 4);
+  // unlink the last one: it leaves the item but stays in the channel list
+  const channelCount = async () =>
+    (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/channel-lists`, { headers })).json())[0].channels.length;
+  await page.getByTestId('element-channel-unlink').nth(3).click();
+  await expect(rows).toHaveCount(3);
+  expect(await channelCount()).toBe(4);
+  await badgesAre('1–3 Acoustic gtr', 3);
+  // delete the third (asks first): it is gone from the list too
+  await page.getByTestId('element-channel-delete').nth(2).click();
+  await page.locator('.q-dialog').getByRole('button', { name: 'OK' }).click();
+  await expect(rows).toHaveCount(2);
+  await expect.poll(channelCount).toBe(3);
+  await badgesAre('1–2 Acoustic gtr', 2);
+  // the list under the item can be switched off for this item; the badge stays
+  await page.getByTestId('element-channel-list-toggle').click();
+  await badgesAre('1–2 Acoustic gtr', 0);
+  // "From template…" asks like adding the item (a performer's vocal) and appends to it
+  await page.getByTestId('element-add-from-template').click();
+  await expect(page.getByTestId('place-item-dialog')).toBeVisible();
+  await page.getByTestId('place-item-confirm').click();
+  await expect(rows).toHaveCount(3);
+  await other.close();
 
   // gear size is set per device and as a whole
   await page.getByTestId('inspector-width').fill('120');

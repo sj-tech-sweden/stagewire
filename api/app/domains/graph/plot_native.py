@@ -71,6 +71,9 @@ ELEMENT_FIELDS = (
     "rated_power_w",
     "focal_mm",
     "power_connector",
+    # whether the item's channels are listed under it on the plot (issue #325): True / False as
+    # set in the inspector, absent = the default (on from two channels; graph/channel_badge.py)
+    "channel_list",
 )
 # attribute (= old column) -> role of the ``link`` edge from the element to its target
 LINKS = {
