@@ -281,6 +281,7 @@ export default {
     moveGap: "För att stereoparet ska hamna på ett par ingångar som konsolen tillåter får {pairs} en tom kanal framför sig.",
     moveButton: "Flytta",
     moveDone: "Kanalerna har flyttats",
+    dragChannel: "Dra till ett annat kanalnummer (håll kvar först på pekskärm)",
     bulkAdd: "Lägg till flera",
     bulkChannels: "Lägg till flera kanaler",
     bulkOutputs: "Lägg till flera utgångar",

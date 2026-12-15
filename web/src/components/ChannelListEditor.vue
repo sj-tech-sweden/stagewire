@@ -214,12 +214,30 @@
               :key="ch.id"
               flat
               bordered
+              data-drag-row
               data-testid="channel-card"
             >
               <div class="row items-start">
                 <div class="col-12 col-sm-5">
                   <q-card-section class="q-pa-sm">
                     <div class="row items-center no-wrap">
+                      <!-- drag to another number (issue #322); a held finger on a phone, see
+                           useRowDrag: scrolling the cards never moves one -->
+                      <div
+                        class="channel-drag-handle tap-target"
+                        role="button"
+                        :aria-label="t('workspace.dragChannel')"
+                        :title="t('workspace.dragChannel')"
+                        :data-drag-handle="ch.id"
+                        data-testid="channel-drag-handle"
+                        @pointerdown="(e) => rowDrag.start(e, ch.id)"
+                        @contextmenu.prevent
+                      >
+                        <q-icon
+                          name="drag_indicator"
+                          size="20px"
+                        />
+                      </div>
                       <div class="text-subtitle2 q-pr-sm">
                         {{ ch.attributes.channel_number }}
                       </div>
@@ -453,13 +471,31 @@
           >
             <template #body-cell-number="slot">
               <q-td :props="slot">
-                <q-input
-                  :model-value="slot.row.attributes.channel_number"
-                  dense
-                  borderless
-                  type="number"
-                  @change="(v) => setNumber(slot.row, Number(v))"
-                />
+                <div class="row items-center no-wrap">
+                  <div
+                    class="channel-drag-handle"
+                    role="button"
+                    :aria-label="t('workspace.dragChannel')"
+                    :title="t('workspace.dragChannel')"
+                    :data-drag-handle="slot.row.id"
+                    data-testid="channel-drag-handle"
+                    @pointerdown="(e) => rowDrag.start(e, slot.row.id)"
+                    @contextmenu.prevent
+                  >
+                    <q-icon
+                      name="drag_indicator"
+                      size="18px"
+                    />
+                  </div>
+                  <q-input
+                    :model-value="slot.row.attributes.channel_number"
+                    dense
+                    borderless
+                    type="number"
+                    class="col"
+                    @change="(v) => setNumber(slot.row, Number(v))"
+                  />
+                </div>
               </q-td>
             </template>
             <template #body-cell-name="slot">
@@ -1008,6 +1044,7 @@ import { PRESET_COLOURS, colourToHex, normalizeHex, readableTextColour } from "@
 import AdaptiveTable from "@/components/AdaptiveTable.vue";
 import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import MoveChannelsDialog from "@/components/MoveChannelsDialog.vue";
+import { useRowDrag } from "@/composables/useRowDrag";
 import MixerDialog from "@/components/MixerDialog.vue";
 import ConsolePanel from "@/components/ConsolePanel.vue";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
@@ -1493,6 +1530,34 @@ async function saveMixerNow({ product, inputs, buses }) {
 // "Move channels" (issue #322): the dialog plans the move on the server and applies it
 const moveOpen = ref(false);
 const scopeRoot = computed(() => (props.venueId ? `/venues/${props.venueId}` : `/jobs/${props.jobId}`));
+
+// Drag a channel by its grip to another row's number (issue #322). The server plans the move with
+// the same rules as the dialog (shift, pairs together, built-in stereo inputs stay); a refused
+// move says why, and a gap a stereo pair needed is told afterwards.
+const channelById = computed(() => new Map(channels.value.map((c) => [c.id, c])));
+const rowDrag = useRowDrag({
+  numberOf: (id) => Number(channelById.value.get(id)?.attributes?.channel_number) || 0,
+  onDrop: dropChannel,
+});
+async function dropChannel(id, to) {
+  const channel = channelById.value.get(id);
+  if (!channel || !list.value) return;
+  try {
+    const { data } = await api.post(`${scopeRoot.value}/channel-lists/${list.value.id}/channels/move`, {
+      channel_ids: [legacyId(channel)],
+      to,
+    });
+    $q.notify({
+      type: data.gaps?.length ? 'warning' : 'positive',
+      message: data.gaps?.length
+        ? t('workspace.moveGap', { pairs: data.gaps.join(', ') })
+        : t('workspace.moveDone'),
+    });
+    await graph.fetchGraph(contextId.value, contextKind.value);
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
 const bulkChannels = ref(false);
 const bulkBusy = ref(false);
 
@@ -1836,6 +1901,23 @@ const removeList = () => removeNode(list.value);
 </script>
 
 <style scoped>
+/* the grip a channel is dragged by: only it starts a drag, and touch-action: none keeps the
+   browser from scrolling while a held finger drags (the rest of the row scrolls as usual) */
+.channel-drag-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  cursor: grab;
+  opacity: 0.6;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.channel-drag-handle:hover {
+  opacity: 1;
+}
 /* the colour column: a round swatch, dashed and empty while no colour is set */
 .channel-swatch {
   width: 28px;
@@ -1866,5 +1948,22 @@ const removeList = () => removeNode(list.value);
 .chain-cell .chain-main :deep(.q-btn__content > .block) {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+</style>
+
+<style>
+/* drag markers (useRowDrag sets these on a table row or card, outside this component's scope) */
+.row-dragging,
+.row-dragging * {
+  cursor: grabbing !important;
+}
+.row-drag-source {
+  opacity: 0.45;
+}
+.row-drag-before {
+  box-shadow: inset 0 3px 0 var(--q-primary);
+}
+.row-drag-after {
+  box-shadow: inset 0 -3px 0 var(--q-primary);
 }
 </style>

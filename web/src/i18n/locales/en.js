@@ -281,6 +281,7 @@ export default {
     moveGap: "To keep its stereo pair on a pair of inputs the console allows, {pairs} gets an empty channel in front of it.",
     moveButton: "Move",
     moveDone: "Channels moved",
+    dragChannel: "Drag to another channel number (hold first on a touch screen)",
     bulkAdd: "Bulk add",
     bulkChannels: "Add several channels",
     bulkOutputs: "Add several outputs",
