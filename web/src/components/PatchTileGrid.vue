@@ -37,6 +37,7 @@
             'bridge-start': tile.bridge === 'start',
             'bridge-end': tile.bridge === 'end',
             orphaned: tile.orphaned,
+            lit: litSet.has(tile.id),
           },
         ]"
         data-testid="console-patch-card"
@@ -123,6 +124,8 @@ const props = defineProps({
   selected: { type: Array, default: () => [] },
   // the tile whose socket the socket grid is showing
   activeId: { type: String, default: null },
+  // channels of the item selected on the stage plot (issue #324): outlined, not ticked
+  lit: { type: Array, default: () => [] },
   prefix: { type: String, default: "Ch" },
   ariaLabel: { type: String, default: "" },
   empty: { type: String, default: "" },
@@ -132,6 +135,7 @@ const emit = defineEmits(["tile"]);
 const PAGE = 120;
 const page = ref(1);
 const selectedSet = computed(() => new Set(props.selected));
+const litSet = computed(() => new Set(props.lit));
 const pages = computed(() => Math.max(1, Math.ceil(props.tiles.length / PAGE)));
 const shown = computed(() => pageOf(props.tiles, page.value, PAGE));
 // "Ch" tiles show just the number; other prefixes (mixes) show it ("M3") so buses read differently
@@ -201,6 +205,13 @@ watch(
 }
 .patch-tile.active {
   border-left: 4px solid var(--q-primary);
+}
+/* a channel of the item selected on the stage plot: a secondary-colour ring that keeps the
+   patched/unpatched fill. It sits just inside a ticked tile's 2px inner ring (`.on`), so a tile that
+   is both shows both, and inside the tile so the grid's edge never clips it. */
+.patch-tile.lit {
+  outline: 3px solid var(--q-secondary);
+  outline-offset: -5px;
 }
 /* the two legs of a stereo pair are drawn as one joined unit */
 .patch-tile.bridge-start {

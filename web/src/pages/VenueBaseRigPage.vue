@@ -854,6 +854,7 @@ import { buildCableRowsFromGraph, isCableEdge } from '@/utils/graphLegacy';
 import { emptyCablePlan } from '@/utils/cables';
 import { buildLevelCanvas, buildPressureCanvas } from '@/utils/acoustics';
 import { useGraphStore } from '@/stores/graph';
+import { useSelectionStore } from '@/stores/selection';
 import { useHistoryStore } from '@/stores/history';
 import { useNetboxStore } from '@/stores/netbox';
 import { useVenueSocket } from '@/composables/useVenueSocket';
@@ -912,6 +913,9 @@ async function updateFromStockwire() {
 // the identical rigging/power/lighting/video treatment a job does. Edits commit immediately through
 // the incremental graph routes — there is no separate "save" step.
 const graph = useGraphStore();
+// The plot/list selection (issue #324) is a job's; a base rig has no plot items to link, so a pick
+// carried in from a job must not light or scroll this rig's list.
+useSelectionStore().clear();
 const history = useHistoryStore();
 // NetBox integration config (gates the "Sync base rig to NetBox" button and tells
 // us whether the venue base rig can be mirrored into NetBox IPAM/DCIM).

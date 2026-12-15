@@ -9,6 +9,8 @@
     :data-cables="cableLines.length"
     :data-links="lines.length"
     :data-canvas-devices="devices.length"
+    :data-selected="selectedId || ''"
+    :data-hint="hintId || ''"
     :data-outlets="outlets.length"
     :data-has-coverage="coverageImage ? 'true' : 'false'"
     :data-has-modes="pressureImage ? 'true' : 'false'"
@@ -171,8 +173,8 @@
               cornerRadius: 4,
               dash: isPlotElement(device) ? [6, 3] : undefined,
               fill: fillFor(device),
-              stroke: device.id === selectedId ? '#FFFFFF' : strokeFor(device),
-              strokeWidth: device.id === selectedId ? 3 : 1,
+              stroke: device.id === selectedId ? '#FFFFFF' : device.id === hintId ? '#26A69A' : strokeFor(device),
+              strokeWidth: device.id === selectedId || device.id === hintId ? 3 : 1,
             }"
           />
           <v-line
@@ -426,6 +428,9 @@ const props = defineProps({
   // Positions for cable ends that are not drawn as devices (a device shown as a plot element).
   anchors: { type: Array, default: () => [] },
   selectedId: { type: String, default: null },
+  // an item to point out without selecting it (issue #324: picked from the channel list on a phone,
+  // where opening the inspector sheet would cover it); drawn with a secondary-colour outline
+  hintId: { type: String, default: null },
   zoom: { type: Number, default: 0.8 },
   deviceScale: { type: Number, default: 1 },
   // the hand tool (or Space) pans a map that is zoomed in beyond the standard fit
@@ -1368,6 +1373,38 @@ onMounted(() => {
   observer.observe(host.value);
 });
 onBeforeUnmount(() => observer?.disconnect());
+
+// Bring a device into view (issue #324: a channel row picked in the list selects its item, and the
+// plot then shows it). The map has three ways of being "in view", one per layout:
+// - viewport mode (crew view) and a zoomed-in editor own their view: centre the item by moving
+//   `pan`, then clamp as a drag would, so the map never shows empty space past its edge;
+// - otherwise the map is drawn at full size and the host scrolls sideways while the page scrolls
+//   down, so scroll the host to centre it and the page only if the item is off screen.
+// Does nothing for an id that is not drawn (an unplaced item).
+function bringIntoView(id) {
+  const device = props.devices.find((d) => d.id === id);
+  if (!device || !host.value) return;
+  const r = rectOf(device);
+  const cx = (r.x + r.w / 2 + origin.value.x) * curZoom.value;
+  const cy = (r.y + r.h / 2 + origin.value.y) * curZoom.value;
+  if (props.viewport) {
+    pan.x = size.value.width / 2 - cx;
+    pan.y = size.value.height / 2 - cy;
+    autoFit.value = false;
+    clampPan();
+  } else if (zoomedIn.value) {
+    pan.x = size.value.width / 2 - cx - pad.value.l * curZoom.value;
+    pan.y = size.value.height / 2 - cy - pad.value.t * curZoom.value;
+    clampPan();
+  } else {
+    host.value.scrollLeft = Math.max(0, offset.value.x + cx - host.value.clientWidth / 2);
+  }
+  const top = host.value.getBoundingClientRect().top + offset.value.y + cy;
+  if (top < 0 || top > window.innerHeight) {
+    window.scrollBy({ top: top - window.innerHeight / 2, behavior: 'smooth' });
+  }
+}
+defineExpose({ bringIntoView });
 </script>
 
 <style scoped>

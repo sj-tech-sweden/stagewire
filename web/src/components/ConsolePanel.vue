@@ -1494,6 +1494,7 @@
             :tiles="patchTiles"
             :selected="selIds"
             :active-id="selChannelId"
+            :lit="litTiles"
             :prefix="targetPrefix"
             :aria-label="t('console.channelsOverview')"
             :empty="t('console.noMatch')"
@@ -1516,6 +1517,7 @@
                 clickable
                 :active="ch.id === selChannelId"
                 active-class="bg-primary text-white"
+                :class="{ 'console-lit': patchMode !== 'bus' && litChannels.has(ch.id) }"
                 data-testid="console-patch-card"
                 @click="selChannelId = ch.id"
               >
@@ -1747,7 +1749,11 @@
                   class="fader-strip"
                   :class="[
                     `kind-${s.kind}`,
-                    { 'fader-editable': editingFaders, 'fader-over': overSlot === s.slot },
+                    {
+                      'fader-editable': editingFaders,
+                      'fader-over': overSlot === s.slot,
+                      'console-lit': s.kind === 'input' && !!s.id && litChannels.has(s.id),
+                    },
                   ]"
                   :draggable="editingFaders && !!s.id"
                   data-testid="console-fader"
@@ -2841,6 +2847,7 @@ import StripPicker from "@/components/StripPicker.vue";
 import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import ChainDialog from "@/components/ChainDialog.vue";
 import { usePatch } from "@/composables/usePatch";
+import { useLitChannels } from "@/composables/useLitChannels";
 import { isCancelled } from "@/utils/patching";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
 import DsnakeChains from "@/components/DsnakeChains.vue";
@@ -2947,6 +2954,11 @@ const presets = ref([]);
 const presetKey = ref(null);
 const soft = ref(null);
 const fader = ref(null);
+// channels of the item selected on the stage plot (issue #324), outlined in the soft patch and on the
+// faders; show-only, a tap here keeps its own meaning (see composables/useLitChannels.js)
+const litChannels = useLitChannels();
+// memoised, so an unrelated re-render of this panel does not hand the grid a new array each time
+const litTiles = computed(() => (patchMode.value === "bus" ? [] : [...litChannels.value]));
 const layerNo = ref(1);
 // Fader layout editing: a local draft ({slot: stripId | 'empty'}) until saved.
 const editingFaders = ref(false);
@@ -4728,6 +4740,8 @@ defineExpose({ settle: settleAll, openTab: (name) => (tab.value = name) });
 /* the routed strip's name under its number: one truncated line, the full text in the button tooltip */
 .socket-name { max-width: 7.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.85; }
 .fader-over { outline: 2px solid var(--q-primary); }
+/* the item selected on the stage plot: a ring that leaves the strip's own fill and kind colour */
+.console-lit { outline: 3px solid var(--q-secondary); outline-offset: -3px; }
 .fader-tray { border: 1px dashed rgba(255, 255, 255, 0.35); border-radius: 6px; padding: 8px; }
 .fader-strip[draggable="true"] { cursor: grab; }
 .kind-empty { opacity: 0.4; }
