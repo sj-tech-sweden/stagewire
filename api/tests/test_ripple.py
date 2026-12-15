@@ -110,6 +110,8 @@ def test_every_hop_steps_one_socket_per_row_and_the_soft_patch_follows():
     assert [p["point_id"] for p in kept] == ["sb-0", "split-1", "desk-2"]
     assert [p["notes"] for p in kept] == ["mine"] * 3
     assert [p["patch_label"] for p in kept] == ["In 2", "In 2", "Snare top"]
+    # one write is one revision per point, though SB1's in and out both stepped
+    assert [p["revision"] for p in kept] == [2, 2, 2]
     # a copy has fresh ids and no notes, and the template is untouched
     copied = three["points"]
     assert all(p["point_id"] not in ("sb-0", "split-1", "desk-2") for p in copied)
@@ -215,6 +217,16 @@ def test_rows_that_differ_come_before_or_twice_are_refused_with_every_reason():
         "Ch 3's chain runs through other devices than Ch 1 Kick's: clear it or patch it by hand",
         "Ch 4 is chosen twice",
     ]
+    # a soft patch the template has no counterpart for would stay on the row's old socket
+    template = kick(dsp_source=None)
+    with pytest.raises(Refused, match="Ch 2 has a soft patch and Ch 1 Kick has none"):
+        ripple.plan(
+            template,
+            [row(2, dsp_source={"device_id": "sb", "port_id": "in", "socket": 7})],
+            CHANNEL,
+            ports,
+            names,
+        )
     with pytest.raises(Refused, match="steps forward only"):
         ripple.plan(kick(), [Row("x", "Ch 0", 0, 1, [])], CHANNEL, ports, names)
 
@@ -285,6 +297,13 @@ def test_a_bus_steps_below_the_console_and_its_outputs_follow():
     with pytest.raises(Refused, match="Amp has no exact input socket"):
         ripple.plan(main, [fill], BUS, ports, names)
     points[2]["in_port"] = "in"
+    # a row's own outputs are not dropped for a template that has none
+    bare = Row("main", "Main", 0, 2, points)
+    with pytest.raises(Refused, match="Fill has outputs and Main has none"):
+        ripple.plan(
+            bare, [Row("fill", "Fill", 1, 2, [], out_endpoints=[{"refs": []}])], BUS, ports, names
+        )
+    assert "out_endpoints" not in ripple.plan(bare, [sub], BUS, ports, names)["rows"][0]
     main.out_endpoints[0]["refs"][0]["socket"] = 5
     with pytest.raises(Refused, match="output is not on its chain"):
         ripple.plan(main, [fill], BUS, ports, names)

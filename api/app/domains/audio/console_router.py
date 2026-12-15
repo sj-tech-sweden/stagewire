@@ -1332,11 +1332,14 @@ def _ripple_ports(occupancy: patching.Occupancy):
 
 
 def _wide_taken(occupancy: patching.Occupancy, rows: list[dict], touched: set[str]) -> list:
-    """Occupants on the extra sockets of a stereo / LCR row (R, C), which no point records.
+    """Occupants on the extra sockets of a stereo / LCR row (R, C) that no point records.
 
-    A point stores one socket per side, so the occupancy only knows a wide row's first socket.
-    The others are checked here against cable occupants of other owners: taken unless the other
-    end is the same device as the row's own first socket's (a split of the same source).
+    A point stores one socket per side, so the occupancy only knows a wide row's first socket
+    (a bus's endpoints list every socket and are checked by the guard already). The others are
+    checked here by the guard's own rule (``patching.clash``), standing in for the row with its
+    occupant on the first socket: the same slot, and the other end on the same device (its socket
+    unknown) for a cable. So a split of the same source shares, an unknown other end shares, and
+    another owner's route (a direct out, a bus endpoint) is taken.
     """
     blocking = []
     for row in rows:
@@ -1344,31 +1347,31 @@ def _wide_taken(occupancy: patching.Occupancy, rows: list[dict], touched: set[st
             if len(hop["sockets"]) < 2:
                 continue
             first = (hop["device_id"], hop["port_id"], hop["socket"])
-            mine = next(
-                (
-                    o
-                    for o in occupancy.at(first)
-                    if o.owner.id == row["id"]
-                    and o.slot == "cable"
-                    and o.direction == hop["direction"]
-                ),
-                None,
-            )
+            mine = [
+                o
+                for o in occupancy.at(first)
+                if o.owner.id == row["id"] and o.direction == hop["direction"]
+            ]
             for socket in hop["sockets"][1:]:
-                for other in occupancy.at((hop["device_id"], hop["port_id"], socket)):
-                    if other.owner.id in touched or other.via == "dsp_source":
-                        continue
-                    if (
-                        other.slot == "cable"
-                        and mine is not None
-                        and mine.partner is not None
-                        and other.partner is not None
-                        and mine.partner[0] == other.partner[0]
-                    ):
-                        continue
-                    if other not in blocking:
-                        blocking.append(other)
+                key = (hop["device_id"], hop["port_id"], socket)
+                for own in mine:
+                    partner = own.partner
+                    if partner is not None and not partner[0].startswith("owner:"):
+                        partner = (partner[0], partner[1], None)
+                    stand_in = patching.Occupant(
+                        key, own.slot, own.direction, own.owner, partner, own.via, own.holder
+                    )
+                    for other in occupancy.at(key):
+                        if other.owner.id in touched or other in blocking:
+                            continue
+                        if patching.clash(stand_in, other):
+                            blocking.append(other)
     return blocking
+
+
+def _plan_row(planned: dict) -> dict:
+    """A planned row as the preview shows it: what it takes, not the points written."""
+    return {k: v for k, v in planned.items() if k not in ("points", "dsp_source", "out_endpoints")}
 
 
 @router.post("/{job_id}/channel-lists/{list_id}/ripple-patch")
@@ -1405,8 +1408,9 @@ async def ripple_patch(
     node_kind = audio_native.CHANNEL if kind == ripple.CHANNEL else audio_native.OUTPUT
     nodes = []
     for ident in [template_id, *ids]:
+        # by node id or imported id (find_node takes both); the list knows it by its public id
         node = await audio_native.find_node(db, node_kind, ident, job_id)
-        if node is None or str(ident) not in members:
+        if node is None or str(audio_native.public_id(node)) not in members:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"{ident} is not in this list")
         nodes.append(node)
     by_id = {str(n.id): n for n in nodes}
@@ -1451,7 +1455,21 @@ async def ripple_patch(
         node.attributes = attrs
     await db.flush()
     after = await patching.load(db, job_id)
-    blocking = patching.new_blocking(after, before, touched)
+    try:
+        blocking = patching.new_blocking(after, before, touched)
+    except HTTPException as exc:
+        # two of the rows on one socket (a side the template does not step, left where it was):
+        # a write answers 409, a dry run still shows its plan with that socket as taken
+        await db.rollback()
+        if not payload.dry_run or not patching.is_in_use(exc):
+            raise
+        return {
+            "rows": [_plan_row(r) for r in plan["rows"]],
+            "overflow": plan["overflow"],
+            "fits": plan["fits"],
+            "taken": exc.detail["sockets"],
+            "applied": 0,
+        }
     wide = [o for o in _wide_taken(after, writes, touched) if o not in blocking]
     taken = [
         {
@@ -1462,10 +1480,7 @@ async def ripple_patch(
         for o in blocking + wide
     ]
     result = {
-        "rows": [
-            {k: v for k, v in r.items() if k not in ("points", "dsp_source", "out_endpoints")}
-            for r in plan["rows"]
-        ],
+        "rows": [_plan_row(r) for r in plan["rows"]],
         "overflow": plan["overflow"],
         "fits": plan["fits"],
         "taken": taken,

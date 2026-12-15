@@ -27,8 +27,8 @@ A wrong automatic patch is worse than patching by hand, so the planner refuses r
    the template. Each stepped side has a cursor that starts right after the template's sockets.
 5. **Stereo.** A native stereo channel (one strip, ``stereo`` without a partner) or a stereo bus
    takes two sockets on every stepped side, L on an odd socket: an even cursor skips one socket
-   (reported as a gap). An LCR bus takes three. A linked stereo pair is two rows and steps
-   normally. The template's own L must be odd.
+   (reported as a gap). An LCR bus takes three, with no alignment. A linked stereo pair is two
+   rows and steps normally. The template's own stereo L must be odd.
 6. **Out of sockets.** A row fits when every stepped side has its sockets. Rows fit as a prefix: the
    first row that does not fit ends the plan. The plan names each port that runs out, how far it
    would need to go and how many sockets are missing; the caller then patches the rows that fit or
@@ -36,6 +36,8 @@ A wrong automatic patch is worse than patching by hand, so the planner refuses r
 7. **The soft patch follows the chain.** A channel whose template ``dsp_source`` is the input of one
    of its hops gets the same hop's new input as its ``dsp_source``. A template soft patch off its
    own chain is refused. A bus's output endpoints follow the hops they sit on, each the row's width.
+   A row with a soft patch (channel) or outputs (bus) of its own when the template has none is
+   refused: they would stay on the row's old sockets or be dropped.
 8. **Labels.** A hop's ``patch_label`` that is empty or names another socket ("In 4" for In 3) is
    rewritten to "In N" for a channel (as ``patching.patch`` does), cleared for a bus; a typed
    label without a number is kept.
@@ -177,7 +179,7 @@ def stepped_sides(template: Row, kind: str, ports: PortLookup, names: NameLookup
                     "its own device there, so patch it by hand"
                 )
                 continue
-            if template.width > 1 and socket % 2 == 0:
+            if template.width == 2 and socket % 2 == 0:
                 reasons.append(
                     f"{template.label} is stereo but starts on {port.device_name} {port.label} "
                     f"{socket}: a stereo pair starts on an odd socket"
@@ -204,7 +206,9 @@ def _shape(points: list[dict], kind: str) -> list[tuple[str, int | None]]:
 
 
 def check_rows(template: Row, rows: list[Row], kind: str) -> None:
-    """Rules 3 and 4: same shape (or no chain yet), after the template, each row once."""
+    """Rules 3, 4 and 7: same shape (or no chain yet), after the template, each row once, and no
+    soft patch or bus output of its own that the template has no counterpart for (it would be
+    left on the row's old socket, or dropped: neither is the template's patch)."""
     reasons: list[str] = []
     shape = _shape(sorted_points(template.points), kind)
     seen: set[str] = set()
@@ -219,6 +223,16 @@ def check_rows(template: Row, rows: list[Row], kind: str) -> None:
         if row.number <= template.number:
             reasons.append(
                 f"{row.label} comes before {template.label}: ripple patch steps forward only"
+            )
+        if kind == CHANNEL and not template.dsp_source and row.dsp_source:
+            reasons.append(
+                f"{row.label} has a soft patch and {template.label} has none: "
+                f"soft patch {template.label} first"
+            )
+        if kind == BUS and not template.out_endpoints and row.out_endpoints:
+            reasons.append(
+                f"{row.label} has outputs and {template.label} has none: "
+                f"patch {template.label}'s output first"
             )
         points = sorted_points(row.points)
         if points and _shape(points, kind) != shape:
@@ -409,7 +423,9 @@ def _row_write(
         point[f"{direction}_socket"] = hop["socket"]
         if direction == "in" or kind == BUS:
             point["patch_label"] = _label(point, hop["socket"], kind)
-        point["revision"] = (point.get("revision") or 1) + (1 if own else 0)
+    if own:  # one write: each changed point gains one revision, however many sides stepped
+        for index in {hop["index"] for hop in hops}:
+            points[index]["revision"] = (points[index].get("revision") or 1) + 1
     out: dict = {"points": points}
     if kind == CHANNEL and soft is not None:
         hop = next(h for h in hops if h["index"] == soft and h["direction"] == "in")
@@ -418,7 +434,7 @@ def _row_write(
             "port_id": hop["port_id"],
             "socket": hop["socket"],
         }
-    if kind == BUS:
+    if kind == BUS and endpoint_hops:
         old = row.out_endpoints or []
         endpoints = []
         for n, index in enumerate(endpoint_hops):
