@@ -22,14 +22,17 @@ async def read_mutes(
     both legs of a native stereo input read its one strip); a channel with no strip is skipped.
     """
     muted: dict[int, bool] = {}
+    read: dict[int, object] = {}  # strip -> its reply, so both legs of a stereo strip read once
     for number in sorted(set(numbers)):
         index = strip_index(number)
         if index is None:
             continue
-        try:
-            value = await console.get_value(MUTE_PATH.format(index=index))
-        except Exception:  # noqa: BLE001 - one unreadable strip must not hide the others
-            continue
+        if index not in read:
+            try:
+                read[index] = await console.get_value(MUTE_PATH.format(index=index))
+            except Exception:  # noqa: BLE001 - one unreadable strip must not hide the others
+                read[index] = None
+        value = read[index]
         if isinstance(value, bool):
             muted[number] = not value
     return muted

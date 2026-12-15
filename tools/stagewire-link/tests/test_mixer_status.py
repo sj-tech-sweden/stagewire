@@ -60,6 +60,7 @@ async def test_both_legs_of_a_native_stereo_input_read_its_strip():
         45: True, 46: True, 47: False, 48: False
     }
     assert "ch.46.mix.on" not in console.asked  # 49 has no strip: never read as FX return 1
+    assert console.asked == ["ch.44.mix.on", "ch.45.mix.on"]  # each stereo strip read once
 
 
 def test_link_protocol_is_19():
