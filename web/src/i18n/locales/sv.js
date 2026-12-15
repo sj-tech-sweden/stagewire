@@ -278,7 +278,7 @@ export default {
     moveWhich: "Kanaler att flytta",
     moveTo: "Flytta till kanal nr",
     movePreview: "{names} → kanal {range} · {others} andra kanaler flyttas",
-    moveGap: "För att hålla udda/jämn får {pairs} en tom kanal framför sig.",
+    moveGap: "För att stereoparet ska hamna på ett par ingångar som konsolen tillåter får {pairs} en tom kanal framför sig.",
     moveButton: "Flytta",
     moveDone: "Kanalerna har flyttats",
     bulkAdd: "Lägg till flera",

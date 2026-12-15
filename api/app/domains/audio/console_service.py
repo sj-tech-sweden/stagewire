@@ -984,7 +984,7 @@ async def move_channels(
             target,
             fixed=channel_move.fixed_numbers(strips, mono, stereo),
             odd_even=(profile.input_pairing if profile else "odd_even") == "odd_even",
-            pair_limit=limit,
+            input_limit=limit,
         )
     except channel_move.MoveError as exc:
         raise HTTPException(CONFLICT, str(exc)) from exc

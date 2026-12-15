@@ -101,7 +101,46 @@ def test_a_mono_move_past_a_pair_keeps_the_pair_on_odd_even():
 def test_a_pair_may_not_go_past_the_consoles_mono_inputs():
     strips = _strips(12, pairs={1: 2})
     with pytest.raises(MoveError, match="beyond the console"):
-        plan_move(strips, ["c1"], 11, pair_limit=10)
+        plan_move(strips, ["c1"], 11, input_limit=10)
+
+
+def test_no_channel_is_pushed_past_the_consoles_last_input():
+    # A full 10-input desk: Ch 1 to 6 needs a gap in front of the pair 5/6 and there is no empty
+    # number to use up, so Ch 10 would be pushed to 11, an input the desk does not have.
+    strips = _strips(10, pairs={5: 6})
+    with pytest.raises(MoveError, match="pushed to Ch 11, past the console's last input"):
+        plan_move(strips, ["c1"], 6, input_limit=10)
+    # the same move fits once a number is free further down
+    plan = plan_move([s for s in strips if s.id != "c9"], ["c1"], 6, input_limit=10)
+    assert plan.numbers["c8"] == 9 and "c10" not in plan.numbers
+    # a list that already runs past the desk (made before the console was picked) can still be
+    # reordered below that point: only being pushed *up* past the limit is refused
+    plan = plan_move(_strips(12), ["c1"], 3, input_limit=10)
+    assert plan.numbers == {"c2": 1, "c3": 2, "c1": 3}
+
+
+def test_two_channels_on_one_number_are_refused():
+    strips = [*_strips(3), Strip("dup", 2, "Spare")]
+    with pytest.raises(MoveError, match="Ch 2 is used by both In 2 and Spare"):
+        plan_move(strips, ["c1"], 3)
+
+
+def test_a_loose_stereo_pointer_follows_its_partners_new_number():
+    # Ch 3 and Ch 7 point at each other but are not adjacent (older data): they move as mono
+    # channels, and each pointer is rewritten to the other's new number so it stays true.
+    strips = _strips(10)
+    strips[2] = Strip("c3", 3, "Keys L", stereo=True, stereo_channel=7)
+    strips[6] = Strip("c7", 7, "Keys R", stereo=True, stereo_channel=3)
+    plan = plan_move(strips, ["c1"], 10)
+    assert (plan.numbers["c3"], plan.numbers["c7"]) == (2, 6)
+    assert plan.partners == {"c3": 6, "c7": 2}
+
+
+def test_the_plan_names_the_moved_block_apart_from_the_channels_that_shift():
+    # picking one leg of a pair moves both: both are in ``moved``, the shifted channels are not
+    plan = plan_move(_strips(8, pairs={5: 6}), ["c5"], 1)
+    assert plan.moved == ["c5", "c6"]
+    assert set(plan.numbers) - set(plan.moved) == {"c1", "c2", "c3", "c4"}
 
 
 def test_refusals_explain_themselves():
@@ -156,6 +195,7 @@ async def test_the_move_endpoint_previews_applies_and_keeps_links(auth_headers):
         assert preview.json()["applied"] is False
         # Vox to 1 pushes Keys to 4/5: the pair keeps 5/6 behind a gap instead
         assert preview.json()["gaps"] == ["Keys L/Keys R"]
+        assert preview.json()["moved"] == [ids["Vox"]]
         rows = (await client.get(f"{BASE}/jobs/{job}/channel-lists", headers=h)).json()
         assert numbers(rows) == before
 

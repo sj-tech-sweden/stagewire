@@ -266,6 +266,8 @@ async def move_channels(
         "numbers": plan.numbers,
         "start": plan.start,
         "gaps": plan.gaps,
+        # the moved block's ids in their new order (the other changed ids only shift)
+        "moved": plan.moved,
         "applied": not payload.dry_run,
     }
 

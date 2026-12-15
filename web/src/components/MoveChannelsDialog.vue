@@ -103,8 +103,6 @@ const props = defineProps({
   // `/jobs/<id>` or `/venues/<id>`: the same endpoint serves a venue's base rig
   root: { type: String, required: true },
   listId: { type: String, required: true },
-  // channel ids (public ids) to start with, e.g. the row the dialog was opened from
-  preselect: { type: Array, default: () => [] },
 });
 const emit = defineEmits(['update:modelValue', 'moved']);
 const { t } = useI18n();
@@ -137,7 +135,7 @@ watch(
   () => props.modelValue,
   (open) => {
     if (!open) return;
-    picked.value = [...props.preselect];
+    picked.value = [];
     target.value = null;
     preview.value = null;
     error.value = '';
@@ -171,7 +169,9 @@ const previewText = computed(() => {
   const numbers = moved.map((n) => preview.value.numbers[legacyId(n)] ?? numberOf(n));
   const low = Math.min(...numbers);
   const high = Math.max(...numbers);
-  const others = Object.keys(preview.value.numbers).filter((id) => !picked.value.includes(id)).length;
+  // `moved` is the whole block (a picked stereo leg brings its partner); the rest only shift
+  const block = new Set(preview.value.moved || picked.value);
+  const others = Object.keys(preview.value.numbers).filter((id) => !block.has(id)).length;
   return t('workspace.movePreview', {
     names: moved.map((n) => n.name).join(', '),
     range: low === high ? `${low}` : `${low}–${high}`,

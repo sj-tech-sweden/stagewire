@@ -1,3 +1,5 @@
+import uuid
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -456,7 +458,8 @@ async def test_an_element_owns_several_channels_and_a_channel_only_one_element(a
     - the one-element-per-channel rule on PUT links, on a new element and on a link edge (409);
     - the old single ``linked_channel_id`` write sets the main channel and keeps the others;
     - a performer names every channel it owns;
-    - deleting a channel takes it off its element at once, before any sync.
+    - deleting a channel takes it off its element at once, before any sync;
+    - the element routes refuse a channel id from another job (422).
     """
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         h = auth_headers
@@ -489,6 +492,14 @@ async def test_an_element_owns_several_channels_and_a_channel_only_one_element(a
         ).json()
         assert kit["linked_channel_ids"] == [kick["id"], snare["id"]]
         assert kit["linked_channel_id"] == kick["id"]
+        # the element routes refuse a channel from outside the job, like PUT links does
+        foreign = await client.patch(
+            f"{BASE}/jobs/{job_id}/plot-elements/{kit['id']}",
+            json={"linked_channel_ids": [kick["id"], str(uuid.uuid4())]},
+            headers=h,
+        )
+        assert foreign.status_code == 422, foreign.text
+        assert "does not belong to this job" in foreign.text
 
         def channel_edges(graph, element_id):
             return sorted(

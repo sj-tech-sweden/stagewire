@@ -25,8 +25,17 @@ The moved units are taken out, the rest keep their order, and the moved block is
 that it starts at the target. Then the units are laid out again from the first number involved.
 On a console that pairs odd/even a pair must start on an odd number: when it would land on an
 even one, an empty slot is put in front of it and the next empty slot further down the list (if
-there is one) is used up, so the rest of the list is not pushed along. That is the "one-channel
-gap" the plan reports in ``gaps`` so the UI can say so before the move is applied.
+there is one) is used up, so the rest of the list is not pushed along. The same happens when a
+pair would straddle a fixed number. That is the "one-channel gap" the plan reports in ``gaps`` so
+the UI can say so before the move is applied.
+
+A gap with no empty slot after it pushes the end of the list one number further, so the plan is
+checked against the console's last input (``input_limit``): a move that would push any channel
+past it is refused rather than put on an input the console does not have.
+
+Two channels on one number cannot be ordered, so such a list is refused until one is renumbered.
+A ``stereo_channel`` that is not a real pair (one-sided or not adjacent, from older data) moves as
+a mono channel, but its pointer is still rewritten to its partner's new number so it stays true.
 """
 
 from __future__ import annotations
@@ -59,8 +68,12 @@ class MovePlan:
     partners: dict[str, int] = field(default_factory=dict)
     # where the moved block starts after the move (the target, or one later after a gap)
     start: int = 0
-    # names of the pairs that needed an empty slot in front of them to stay on odd/even
+    # names of the pairs that needed an empty slot in front of them (to stay on odd/even, or not
+    # to straddle a console's built-in stereo input)
     gaps: list[str] = field(default_factory=list)
+    # the ids of the moved block, in their new order (the selection plus the pairs' other legs),
+    # so the UI can tell the moved channels from the ones that only shift
+    moved: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -125,13 +138,14 @@ def plan_move(
     *,
     fixed: set[int] | None = None,
     odd_even: bool = True,
-    pair_limit: int | None = None,
+    input_limit: int | None = None,
 ) -> MovePlan:
     """Plan moving the ``selected`` channels (ids) so their block starts at ``target``.
 
     ``fixed`` comes from ``fixed_numbers``; ``odd_even`` is whether pairs must start on an odd
-    number (the console's ``input_pairing``); ``pair_limit`` is the highest number a pair may use
-    (the console's mono inputs), or None for no limit.
+    number (the console's ``input_pairing``); ``input_limit`` is the console's last mono input, or
+    None for no limit: a pair must fit at or below it, and no channel may be pushed past it (the
+    numbers after it are the built-in stereo inputs, then nothing).
     """
     fixed = set(fixed or ())
     by_id = {s.id: s for s in strips}
@@ -143,6 +157,14 @@ def plan_move(
     if target < 1:
         raise MoveError("Channel numbers start at 1")
     numbered = [s for s in strips if s.number > 0]
+    seen: dict[int, Strip] = {}
+    for strip in numbered:
+        if strip.number in seen:
+            raise MoveError(
+                f"Ch {strip.number} is used by both {_label(seen[strip.number])} and "
+                f"{_label(strip)}: give one of them another number first"
+            )
+        seen[strip.number] = strip
     for ident in selected:
         strip = by_id[ident]
         if strip.number <= 0:
@@ -222,11 +244,11 @@ def plan_move(
                     del sequence[later]
                 position += 1
                 continue
-            if pair_limit is not None and position + 1 > pair_limit:
+            if input_limit is not None and position + 1 > input_limit:
                 label = f"{_label(unit.strips[0])}/{_label(unit.strips[1])}"
                 raise MoveError(
                     f"{label} would land on Ch {position}-{position + 1}, beyond the console's "
-                    f"{pair_limit} mono inputs a stereo pair can use"
+                    f"{input_limit} mono inputs a stereo pair can use"
                 )
         if unit.strips and unit.strips[0].id in block_ids and not plan.start:
             plan.start = position
@@ -241,4 +263,27 @@ def plan_move(
                 plan.partners[right.id] = position
         position += unit.size
         index += 1
+    plan.moved = [s.id for u in sequence for s in u.strips if s.id in block_ids]
+
+    if input_limit is not None:
+        # Only a channel pushed *up* past the limit is refused: a list that already runs past it
+        # (made before the console was picked) can still be reordered below that point.
+        for strip in numbered:
+            new = plan.numbers.get(strip.id)
+            if new is not None and new > input_limit and new > strip.number:
+                raise MoveError(
+                    f"{_label(strip)} would be pushed to Ch {new}, past the console's last "
+                    f"input (Ch {input_limit}). Free a number further down the list first"
+                )
+
+    # A loose stereo pointer (not a pair the planner keeps together) follows its partner's number.
+    for strip in numbered:
+        if not (strip.stereo and strip.stereo_channel) or strip.id in plan.partners:
+            continue
+        other = by_number.get(strip.stereo_channel)
+        if other is None or other.id == strip.id:
+            continue
+        now = plan.numbers.get(other.id, other.number)
+        if now != strip.stereo_channel:
+            plan.partners[strip.id] = now
     return plan

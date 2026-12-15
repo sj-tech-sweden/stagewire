@@ -278,7 +278,7 @@ export default {
     moveWhich: "Channels to move",
     moveTo: "Move to channel #",
     movePreview: "{names} → Ch {range} · {others} other channels shift",
-    moveGap: "To stay on odd/even, {pairs} gets an empty channel in front of it.",
+    moveGap: "To keep its stereo pair on a pair of inputs the console allows, {pairs} gets an empty channel in front of it.",
     moveButton: "Move",
     moveDone: "Channels moved",
     bulkAdd: "Bulk add",

@@ -360,3 +360,60 @@ async def test_venue_device_and_edge_writes_are_published_to_the_venue_room(
     assert seen[2][2]["canvas_x_cm"] == 10
     # deleting a device also reports the edges that went with it, so clients drop them too
     assert seen[-1][2] == {"id": a["id"], "edge_ids": [edge_id]}
+
+
+async def test_venue_channel_delete_unlinks_it_from_plot_items_at_once(auth_headers, monkeypatch):
+    """Issue #322: deleting a base rig channel in the graph takes it off the plot item that owned
+    it straight away (the other channels stay) and tells the venue room, as on a job."""
+    seen: list[tuple[str, dict]] = []
+
+    async def spy(venue_id, event_type, payload):
+        seen.append((event_type, payload))
+
+    monkeypatch.setattr("app.domains.graph.router.publish_venue_event", spy)
+    async with _client() as client:
+        venue_id = await _make_venue(client, auth_headers)
+        g = f"{BASE}/venues/{venue_id}/graph"
+        list_id = (
+            await client.post(f"{g}/lists", json={"name": "Input List"}, headers=auth_headers)
+        ).json()["id"]
+        kick, snare = (
+            await client.post(
+                f"{g}/lists/{list_id}/channels/batch",
+                json=[
+                    {"source_label": "Kick", "channel_number": 1},
+                    {"source_label": "Snare", "channel_number": 2},
+                ],
+                headers=auth_headers,
+            )
+        ).json()
+        kit = await client.post(
+            f"{g}/devices",
+            json={
+                "domain": "audio",
+                "kind": "plot_element",
+                "name": "Drums",
+                "attributes": {
+                    "element_type": "drum_kit",
+                    "linked_channel_ids": [kick["id"], snare["id"]],
+                    "linked_channel_id": kick["id"],
+                },
+            },
+            headers=auth_headers,
+        )
+        assert kit.status_code == 201, kit.text
+        seen.clear()
+
+        gone = await client.delete(
+            f"{g}/devices/{kick['id']}",
+            params={"expected_revision": kick["revision"]},
+            headers=auth_headers,
+        )
+        assert gone.status_code == 204, gone.text
+        devices = (await client.get(g, headers=auth_headers)).json()["devices"]
+        element = next(d for d in devices if d["id"] == kit.json()["id"])
+        assert element["attributes"]["linked_channel_ids"] == [snare["id"]]
+        assert element["attributes"]["linked_channel_id"] == snare["id"]
+
+    assert [e for e, _ in seen] == ["graph.device.delete", "graph.device.upsert"]
+    assert seen[1][1]["attributes"]["linked_channel_ids"] == [snare["id"]]
