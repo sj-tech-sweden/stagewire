@@ -464,6 +464,31 @@
           {{ t("console.noBudget") }}
         </div>
 
+        <div
+          v-if="!venueId && buses.length"
+          class="row items-center q-gutter-sm q-mb-xs"
+        >
+          <q-btn
+            flat
+            dense
+            no-caps
+            :icon="pickingBuses ? 'check' : 'checklist'"
+            :label="pickingBuses ? t('bulkRows.selectDone') : t('bulkRows.select')"
+            data-testid="select-buses"
+            @click="togglePickingBuses"
+          />
+          <q-btn
+            v-if="pickingBuses"
+            color="primary"
+            dense
+            no-caps
+            icon="drive_file_rename_outline"
+            :label="t('bulkRows.open', { count: pickedBusIds.length })"
+            :disable="!pickedBusIds.length"
+            data-testid="bulk-buses-open"
+            @click="bulkBusesOpen = true"
+          />
+        </div>
         <q-list
           bordered
           separator
@@ -477,6 +502,17 @@
               data-testid="console-bus"
               :class="{ 'bus-item--stack': stackBusRows }"
             >
+              <q-item-section
+                v-if="pickingBuses"
+                side
+              >
+                <q-checkbox
+                  :model-value="pickedBuses.has(bus.id)"
+                  :aria-label="t('bulkRows.pick')"
+                  data-testid="bus-pick"
+                  @update:model-value="pickedBuses = togglePick(pickedBuses, bus.id)"
+                />
+              </q-item-section>
               <q-item-section>
                 <div class="row items-center q-gutter-xs">
                   <q-btn
@@ -2793,6 +2829,15 @@
       :busy="false"
       @create="bulkCreateBuses"
     />
+    <BulkRowsDialog
+      v-if="!venueId"
+      v-model="bulkBusesOpen"
+      :root="root"
+      :list-id="listId"
+      kind="bus"
+      :ids="pickedBusIds"
+      @done="changed"
+    />
     <RipplePatchDialog
       v-if="busRippleTemplate"
       v-model="busRippleOpen"
@@ -2872,6 +2917,8 @@ import { useLitChannels } from "@/composables/useLitChannels";
 import { isCancelled } from "@/utils/patching";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
 import RipplePatchDialog from "@/components/RipplePatchDialog.vue";
+import BulkRowsDialog from "@/components/BulkRowsDialog.vue";
+import { togglePick } from "@/utils/bulkRows";
 import { legacyId } from "@/utils/graphLegacy";
 import DsnakeChains from "@/components/DsnakeChains.vue";
 import { useGraphStore } from "@/stores/graph";
@@ -3352,6 +3399,25 @@ const busChainOpen = ref(false);
 const busChainNode = ref(null);
 const busChainInitial = ref([]);
 const busChainSockets = ref([]);
+// Select buses, then rename them from a pattern or set one column on all (#334); job only.
+const pickingBuses = ref(false);
+const pickedBuses = ref(new Set());
+const bulkBusesOpen = ref(false);
+function togglePickingBuses() {
+  pickingBuses.value = !pickingBuses.value;
+  pickedBuses.value = new Set();
+}
+// only buses still in the list
+const pickedBusIds = computed(() => buses.value.map((b) => b.id).filter((id) => pickedBuses.value.has(id)));
+// picks belong to one list
+watch(
+  () => props.listId,
+  () => {
+    pickingBuses.value = false;
+    pickedBuses.value = new Set();
+  },
+);
+
 // Ripple patch (#331) for buses: copy one bus's output chain onto the buses after it, in the
 // order the list shows them (the server numbers buses the same way). Job only; offered once the
 // bus's graph node has a chain.

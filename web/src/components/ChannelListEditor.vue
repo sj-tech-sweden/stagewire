@@ -187,6 +187,26 @@
                 </q-tooltip>
               </q-toggle>
               <q-btn
+                v-if="contextKind === 'job'"
+                flat
+                no-caps
+                :icon="picking ? 'check' : 'checklist'"
+                :label="picking ? t('bulkRows.selectDone') : t('bulkRows.select')"
+                :disable="!channels.length"
+                data-testid="select-rows"
+                @click="togglePicking"
+              />
+              <q-btn
+                v-if="picking"
+                color="primary"
+                no-caps
+                icon="drive_file_rename_outline"
+                :label="t('bulkRows.open', { count: pickedIds.length })"
+                :disable="!pickedIds.length"
+                data-testid="bulk-edit-open"
+                @click="bulkOpen = true"
+              />
+              <q-btn
                 v-if="contextKind === 'job' && stockwire.isEnabled"
                 flat
                 no-caps
@@ -237,6 +257,14 @@
                 <div class="col-12 col-sm-5">
                   <q-card-section class="q-pa-sm">
                     <div class="row items-center no-wrap">
+                      <q-checkbox
+                        v-if="picking"
+                        :model-value="picked.has(legacyId(ch))"
+                        class="tap-target"
+                        :aria-label="t('bulkRows.pick')"
+                        data-testid="row-pick"
+                        @update:model-value="pick(ch)"
+                      />
                       <!-- drag to another number (issue #322); a held finger on a phone, see
                            useRowDrag: scrolling the cards never moves one -->
                       <div
@@ -501,6 +529,14 @@
             <template #body-cell-number="slot">
               <q-td :props="slot">
                 <div class="row items-center no-wrap">
+                  <q-checkbox
+                    v-if="picking"
+                    :model-value="picked.has(legacyId(slot.row))"
+                    dense
+                    :aria-label="t('bulkRows.pick')"
+                    data-testid="row-pick"
+                    @update:model-value="pick(slot.row)"
+                  />
                   <div
                     class="channel-drag-handle"
                     role="button"
@@ -926,6 +962,15 @@
       </ConsolePanel>
     </template>
 
+    <BulkRowsDialog
+      v-if="list"
+      v-model="bulkOpen"
+      :root="scopeRoot"
+      :list-id="list.id"
+      kind="channel"
+      :ids="pickedIds"
+      @done="graph.fetchGraph(contextId, contextKind)"
+    />
     <RipplePatchDialog
       v-if="list && rippleTemplate"
       v-model="rippleOpen"
@@ -1097,6 +1142,8 @@ import AdaptiveTable from "@/components/AdaptiveTable.vue";
 import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import MoveChannelsDialog from "@/components/MoveChannelsDialog.vue";
 import RipplePatchDialog from "@/components/RipplePatchDialog.vue";
+import BulkRowsDialog from "@/components/BulkRowsDialog.vue";
+import { togglePick } from "@/utils/bulkRows";
 import { rowsAfter } from "@/utils/ripple";
 import { useRowDrag } from "@/composables/useRowDrag";
 import MixerDialog from "@/components/MixerDialog.vue";
@@ -1950,6 +1997,25 @@ function editFromFlow() {
   flowOpen.value = false;
   openChain(chainNode.value, chainKind.value);
 }
+
+// Select rows, then rename them from a pattern or set one column on all (#334). A job route
+// only, like ripple. Picks are public ids; leaving the mode, or switching list, drops them.
+const picking = ref(false);
+const picked = ref(new Set());
+const bulkOpen = ref(false);
+function togglePicking() {
+  picking.value = !picking.value;
+  picked.value = new Set();
+}
+const pick = (node) => {
+  picked.value = togglePick(picked.value, legacyId(node));
+};
+watch(listId, () => {
+  picking.value = false;
+  picked.value = new Set();
+});
+// only rows still in the list (one deleted meanwhile, by anyone, drops out)
+const pickedIds = computed(() => channels.value.map(legacyId).filter((id) => picked.value.has(id)));
 
 // Ripple patch (#331): copy a hand-patched channel's chain onto the channels after it. A job
 // route only (the venue rig has no ripple endpoint), offered once the channel has a chain.
