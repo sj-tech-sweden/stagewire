@@ -450,7 +450,10 @@ class ExportPluginInfo(BaseModel):
 
 class StagePlotElementBase(BaseModel):
     element_type: str
+    # the element's main channel; ``linked_channel_ids`` is its whole ordered channel list (a drum
+    # kit owns several, issue #322) and its first entry is always ``linked_channel_id``
     linked_channel_id: UUID | None = None
+    linked_channel_ids: list[UUID] | None = None
     linked_patch_point_id: UUID | None = None
     linked_device_id: UUID | None = None
     position_x: float = 0.0

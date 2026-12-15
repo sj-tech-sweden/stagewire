@@ -46,6 +46,15 @@ class LinkRequest(BaseModel):
     secondary_channel_id: UUID | None = None
 
 
+class ChannelMove(BaseModel):
+    """Move channels so they start at ``to`` as one block (issue #322); see ``channel_move``."""
+
+    channel_ids: list[UUID] = Field(min_length=1, max_length=512)
+    to: int = Field(ge=1, le=10000)
+    # plan only: report what would change (numbers, gaps) without writing it
+    dry_run: bool = False
+
+
 class SocketRef(BaseModel):
     device_id: UUID
     port_id: str
@@ -232,6 +241,35 @@ async def unlink_channels(
     await db.commit()
     await _publish_channels(db, job_id, nodes)
     return _summary(await service.get_channel_list(db, list_id, job_id))
+
+
+@router.post("/{job_id}/channel-lists/{list_id}/channels/move")
+async def move_channels(
+    job_id: UUID,
+    list_id: UUID,
+    payload: ChannelMove,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Move one or more channels to another number; the channels in between shift.
+
+    ``dry_run`` answers what the move would do, so the UI can warn about a gap a stereo pair
+    needs before anything changes. Every changed channel is published like any channel edit.
+    """
+    await _require_list(db, job_id, list_id)
+    plan, nodes = await console_service.move_channels(
+        db, job_id, list_id, payload.channel_ids, payload.to, dry_run=payload.dry_run
+    )
+    if not payload.dry_run:
+        await db.commit()
+        await _publish_channels(db, job_id, nodes)
+    return {
+        "numbers": plan.numbers,
+        "start": plan.start,
+        "gaps": plan.gaps,
+        # the moved block's ids in their new order (the other changed ids only shift)
+        "moved": plan.moved,
+        "applied": not payload.dry_run,
+    }
 
 
 @router.get("/{job_id}/channel-lists/{list_id}/fader-map")

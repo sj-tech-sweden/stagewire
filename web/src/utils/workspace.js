@@ -288,12 +288,15 @@ export const DUPLICATE_OFFSET_CM = 40;
 // placed `DUPLICATE_OFFSET_CM` down and right of the original. Nothing that identifies one physical
 // unit is carried over: the booked Stockwire unit, a scanned asset's code/tag/serial/barcode, the
 // old row id and NetBox link would otherwise make two objects claim the same real thing. Cables
-// are not copied either (a copy starts unconnected). Virtual nodes (channels, lists, buses) are
-// not placeable objects, so they are not duplicated here.
+// are not copied either (a copy starts unconnected), and neither are a plot item's channels: a
+// channel belongs to one item only (issue #322), and a second drum kit is a second set of inputs,
+// not the first kit's. Virtual nodes (channels, lists, buses) are not placeable objects, so they
+// are not duplicated here.
+const NOT_COPIED = ['legacy_id', 'legacy_ref', 'linked_channel_id', 'linked_channel_ids'];
 export function duplicateDevicePayload(device, name) {
   const attributes = Object.fromEntries(
     Object.entries(device.attributes || {}).filter(
-      ([key]) => !/^(stockwire_asset_|netbox_)/.test(key) && !['legacy_id', 'legacy_ref'].includes(key),
+      ([key]) => !/^(stockwire_asset_|netbox_)/.test(key) && !NOT_COPIED.includes(key),
     ),
   );
   const placed = device.canvas_x_cm != null && device.canvas_y_cm != null;

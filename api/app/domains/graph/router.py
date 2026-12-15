@@ -427,6 +427,8 @@ async def delete_device(
     ]
     removed_edges = [str(e.id) for e in touching]
     removed_nodes: list[str] = []
+    # plot elements that lose a channel link because the channel (or its list) goes away
+    unlinked: list[dict] = []
 
     async def remove() -> None:
         for edge in touching:
@@ -436,9 +438,17 @@ async def delete_device(
             await power_native.check_deletable(db, job_id, power_id_of(device))
         if audio_native.is_native(device) and device.kind == audio_native.LIST:
             # a list takes its channels and outputs with it
-            child_nodes, child_edges = await audio_native.delete_children(db, device)
+            children = await audio_native.delete_children(db, device)
+            child_nodes, child_edges = children
             removed_nodes.extend(child_nodes)
             removed_edges.extend(child_edges)
+            unlinked.extend(children.elements)
+        if audio_native.is_native(device) and device.kind == audio_native.CHANNEL:
+            elements = await plot_native.unlink_channels(
+                db, job_id, [audio_native.public_id(device)]
+            )
+            await db.flush()
+            unlinked.extend(audio_native.element_payloads(elements))
         if device.kind == "rigging_point":
             await rigging_native.clear_references(db, device)
         if device.kind in video_native.VIDEO_KINDS:
@@ -470,6 +480,8 @@ async def delete_device(
     await publish_job_event(
         job_id, "graph.device.delete", {"id": str(device_id), "edge_ids": removed_edges}
     )
+    for payload in unlinked:
+        await publish_job_event(job_id, "graph.device.upsert", payload)
 
 
 async def _dsnake_limits(
@@ -1804,6 +1816,8 @@ async def delete_device_venue(
         for e in await _venue_all_edges(db, venue_id)
         if device_id in (e.src_device_id, e.dst_device_id)
     ]
+    # base rig plot items that lose a channel link because the channel goes away
+    unlinked: list[dict] = []
 
     async def remove() -> None:
         for edge in touching:
@@ -1815,6 +1829,13 @@ async def delete_device_venue(
         # A rigging point's references (a device/element hanging on it) are cleared with it.
         if device.kind == "rigging_point":
             await rigging_native.clear_references(db, device, venue_id=venue_id)
+        if audio_native.is_native(device) and device.kind == audio_native.CHANNEL:
+            # a deleted channel leaves the base rig's plot items at once, as on a job (#322)
+            elements = await plot_native.unlink_channels(
+                db, None, [audio_native.public_id(device)], venue_id
+            )
+            await db.flush()
+            unlinked.extend(audio_native.element_payloads(elements))
         # Video/audio list children are job-coupled (legacy); the venue scope deletes the node and
         # its incident edges (below) — child lists are an extreme edge case on a base rig.
         await db.delete(device)
@@ -1837,6 +1858,8 @@ async def delete_device_venue(
         "graph.device.delete",
         {"id": str(device_id), "edge_ids": [str(e.id) for e in touching]},
     )
+    for payload in unlinked:
+        await publish_venue_event(venue_id, "graph.device.upsert", payload)
 
 
 @venue_router.post("/edges", response_model=schemas.ConnectionEdgeRead, status_code=201)

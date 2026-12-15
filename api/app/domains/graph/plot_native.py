@@ -16,7 +16,15 @@ Everything the old row held is on the node:
 - the six links to channel / device / patch point / output point / video input / lens are the
   *public ids* of their targets (``linked_*_id``). They are plain ids, not foreign keys, so a
   target that is deleted leaves a dangling id until the next sync, which clears it
-  (``sync_links``, the same effect the foreign keys' ``ON DELETE SET NULL`` had);
+  (``sync_links``, the same effect the foreign keys' ``ON DELETE SET NULL`` had). A deleted
+  *channel* is unlinked at once (``unlink_channels``, from ``audio_native.delete_node_tree``);
+- an element can own **several channels** (a drum kit: Kick, Snare, OH L/R, ...; issue #322):
+  ``linked_channel_ids`` is the ordered list and ``linked_channel_id`` mirrors its first entry,
+  so every reader written for one channel (reports, the mic plan, the inspector of older clients)
+  still sees the element's main channel. An element saved before the list existed has only
+  ``linked_channel_id``; ``channel_links`` reads it as a list of one, so no data migration is
+  needed (the attributes are JSON). A channel belongs to **at most one** element:
+  ``check_channels_free`` refuses a write that would put it on a second one;
 - the load links are the graph *node ids* of the rigging point and of the power host
   (``rigging_point_id`` / ``power_node_id``), the way fixtures and devices hold them; the views
   below turn them back into public ids for the power engine and the rigging summary.
@@ -29,6 +37,7 @@ attributes by ``sync_links``, called from the sync; a link set through the graph
 import uuid
 from types import SimpleNamespace
 
+from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -94,6 +103,103 @@ DEFAULTS = {
 CANVAS = {"position_x": "canvas_x_cm", "position_y": "canvas_y_cm", "rotation": "canvas_rotation"}
 # the order the source link of an element is chosen in (what its cable starts at)
 SOURCE_ORDER = ("channel", "video_input", "output_point", "patch_point")
+# The ordered channel list of an element (issue #322); ``linked_channel_id`` mirrors its first id.
+CHANNELS = "linked_channel_ids"
+
+
+def channel_links(attributes: dict | None) -> list[str]:
+    """The element's channel ids, in order (public ids as strings, no repeats).
+
+    The list wins when it is there; an element saved before it existed has only the single
+    ``linked_channel_id``, which is read as a list of one.
+    """
+    a = attributes or {}
+    raw = a.get(CHANNELS)
+    if isinstance(raw, list):
+        values = [str(v) for v in raw if v]
+    else:
+        values = [str(a["linked_channel_id"])] if a.get("linked_channel_id") else []
+    return list(dict.fromkeys(values))
+
+
+def with_channels(attributes: dict, ids: list) -> dict:
+    """``attributes`` holding exactly ``ids`` as its channels (the list and its first-id mirror)."""
+    ids = list(dict.fromkeys(str(i) for i in ids if i))
+    out = {k: v for k, v in attributes.items() if k not in (CHANNELS, "linked_channel_id")}
+    if ids:
+        out[CHANNELS] = ids
+        out["linked_channel_id"] = ids[0]
+    return out
+
+
+def channels_after(attributes: dict | None, data: dict) -> list[str] | None:
+    """The channel list a write leaves on an element, or None when it does not touch channels.
+
+    ``linked_channel_ids`` replaces the whole list. The single ``linked_channel_id`` (the old API,
+    and older clients) sets the element's *main* channel: a new id goes first and the others stay
+    behind it; None drops the main channel and the next one becomes main. Both sent: the list wins.
+    """
+    if CHANNELS in data:
+        return [str(v) for v in data[CHANNELS] or [] if v]
+    if "linked_channel_id" not in data:
+        return None
+    current = channel_links(attributes)
+    value = data["linked_channel_id"]
+    if value is None:
+        return current[1:]
+    return [str(value), *(c for c in current if c != str(value))]
+
+
+async def check_channels_free(
+    db: AsyncSession,
+    job_id: uuid.UUID | None,
+    node: GraphDevice | None,
+    ids: list,
+    venue_id: uuid.UUID | None = None,
+) -> None:
+    """Refuse (409) channels that are already on another element of the job / venue.
+
+    One channel is one source on stage, so it can only be drawn by one plot item; two items
+    claiming it would both start its cable and both rename it. ``node`` is the element being
+    written (None while it is being created); its own channels are of course allowed.
+    """
+    wanted = {str(i) for i in ids if i}
+    if not wanted:
+        return
+    for other in await element_nodes(db, job_id, venue_id):
+        if node is not None and other.id == node.id:
+            continue
+        taken = wanted & set(channel_links(other.attributes))
+        if taken:
+            name = (other.attributes or {}).get("label") or other.name
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"That channel is already on \u201c{name}\u201d. Unlink it there first.",
+            )
+
+
+async def unlink_channels(
+    db: AsyncSession,
+    job_id: uuid.UUID | None,
+    channel_ids: list,
+    venue_id: uuid.UUID | None = None,
+) -> list[GraphDevice]:
+    """Take deleted channels off every element at once; returns the elements that changed.
+
+    Without this an element kept the id of a deleted channel until the next sync cleared it, so a
+    client reading the element in between saw a link to nothing.
+    """
+    gone = {str(i) for i in channel_ids if i}
+    touched = []
+    if not gone:
+        return touched
+    for node in await element_nodes(db, job_id, venue_id):
+        current = channel_links(node.attributes)
+        kept = [c for c in current if c not in gone]
+        if kept != current:
+            node.attributes = with_channels(dict(node.attributes or {}), kept)
+            touched.append(node)
+    return touched
 
 
 def is_element(node: GraphDevice | None) -> bool:
@@ -162,7 +268,15 @@ def view(node: GraphDevice, points: dict, power: dict, link_edges: dict) -> Simp
     its device, and the first of channel / video input / output point / patch point linked).
     """
     a = node.attributes or {}
-    targets = link_edges.get(node.id, {})
+    channels = channel_links(a)
+    targets = dict(link_edges.get(node.id, {}))
+    # an element with several channels has one channel edge each (keyed "channel:<id>"); its
+    # cable starts at its main (first) channel
+    targets.pop("channel", None)
+    main = targets.get(f"channel:{channels[0]}") if channels else None
+    targets = {k: v for k, v in targets.items() if not k.startswith("channel:")}
+    if main is not None:
+        targets["channel"] = main
     source_role = next((r for r in SOURCE_ORDER if r in targets), None)
     return SimpleNamespace(
         id=public_id(node),
@@ -186,7 +300,9 @@ def view(node: GraphDevice, points: dict, power: dict, link_edges: dict) -> Simp
         # tilt and mount height live in the placement columns now, and the old height_cm is
         # depth_cm (graph/placement.py)
         **placement.legacy_view(node),
-        **{column: _uuid(a.get(column)) for column in LINKS},
+        **{column: _uuid(a.get(column)) for column in LINKS if column != "linked_channel_id"},
+        linked_channel_id=_uuid(channels[0]) if channels else None,
+        linked_channel_ids=[u for u in (_uuid(c) for c in channels) if u is not None],
         rigging_point_id=points.get(a.get("rigging_point_id")),
         power_node_id=power.get(a.get("power_node_id")),
         graph_device_id=targets.get("device"),
@@ -213,7 +329,10 @@ async def load_elements(
         )
     ).all():
         if edge.src_device_id in ids:
-            link_edges.setdefault(edge.src_device_id, {})[edge.dst_port] = edge.dst_device_id
+            role = edge.dst_port
+            if role == "channel":
+                role = f"channel:{(edge.attributes or {}).get('legacy_target')}"
+            link_edges.setdefault(edge.src_device_id, {})[role] = edge.dst_device_id
     return [view(n, points, power, link_edges) for n in nodes]
 
 
@@ -277,7 +396,12 @@ def _apply(node: GraphDevice, data: dict, graph_ids: dict) -> None:
                 attributes[key] = value
     if "label" in data:
         attributes["label"] = data["label"] or ""
+    channels = channels_after(attributes, data)
+    if channels is not None:
+        attributes = with_channels(attributes, channels)
     for column in LINKS:
+        if column == "linked_channel_id":
+            continue  # written above, with the channel list
         if column in data:
             if data[column] is None:
                 attributes.pop(column, None)
@@ -334,6 +458,9 @@ async def create_element(
         canvas_y_cm=0.0,
         canvas_rotation=0.0,
     )
+    channels = channels_after({}, data)
+    if channels:
+        await check_channels_free(db, job_id, None, channels, venue_id)
     _apply(node, data, await _graph_ids(db, job_id, data, venue_id))
     db.add(node)
     await db.flush()
@@ -352,6 +479,9 @@ async def update_element(
     node = await host_of(db, job_id, element_id, venue_id)
     if node is None:
         return None
+    channels = channels_after(node.attributes, data)
+    if channels:
+        await check_channels_free(db, job_id, node, channels, venue_id)
     _apply(node, data, await _graph_ids(db, job_id, data, venue_id))
     await db.flush()
     await performer_to_channel(db, job_id, node, venue_id)
@@ -414,16 +544,23 @@ async def clear_links(db: AsyncSession, job_id: uuid.UUID, column: str, value: u
 async def performer_to_channel(
     db: AsyncSession, job_id: uuid.UUID | None, node: GraphDevice, venue_id: uuid.UUID | None = None
 ) -> None:
-    """A performer element's label is the performer name of the channel it is linked to."""
+    """A performer element's label is the performer name of the channels it is linked to.
+
+    Every one of them: a singer with a vocal mic and a guitar DI is one performer on both.
+    """
     a = node.attributes or {}
-    channel_id = _uuid(a.get("linked_channel_id"))
-    if a.get("element_type") != "performer" or channel_id is None:
+    if a.get("element_type") != "performer":
         return
     from app.domains.graph import audio_native
 
-    channel = await audio_native.find_node(db, audio_native.CHANNEL, channel_id, job_id, venue_id)
-    if channel is not None:
-        channel.attributes = {**channel.attributes, "performer_name": a.get("label") or ""}
+    for channel_id in (_uuid(c) for c in channel_links(a)):
+        if channel_id is None:
+            continue
+        channel = await audio_native.find_node(
+            db, audio_native.CHANNEL, channel_id, job_id, venue_id
+        )
+        if channel is not None:
+            channel.attributes = {**channel.attributes, "performer_name": a.get("label") or ""}
 
 
 async def performer_from_channel(
@@ -436,7 +573,7 @@ async def performer_from_channel(
     """The reverse: a channel's performer name becomes the label of its performer elements."""
     for node in await element_nodes(db, job_id, venue_id):
         a = node.attributes or {}
-        if a.get("element_type") == "performer" and a.get("linked_channel_id") == str(channel_id):
+        if a.get("element_type") == "performer" and str(channel_id) in channel_links(a):
             node.attributes = {**a, "label": name}
             node.name = _name(node.attributes)
 
@@ -459,6 +596,14 @@ async def after_patch(
         return
     attributes = dict(node.attributes or {})
     sent = data.get("attributes") or {}
+    if CHANNELS in sent or "linked_channel_id" in sent:
+        # The PATCH merged the raw keys onto the node, so the list and its mirror may disagree.
+        # Rebuild both the way the element API does (``channels_after``); the list still on the
+        # node is the one from before this PATCH unless the client sent a new one.
+        before = {CHANNELS: attributes.get(CHANNELS)} if CHANNELS not in sent else {}
+        ids = channels_after(before, sent) or []
+        await check_channels_free(db, job_id, node, ids, venue_id)
+        attributes = with_channels(attributes, ids)
     if data.get("name") is not None:
         attributes["label"] = data["name"]
     elif "label" in sent:
@@ -513,16 +658,31 @@ async def sync_links(builder) -> None:
     for node in nodes:
         attributes = dict(node.attributes or {})
         pid = public_id(node)
+        channels = channel_links(attributes)
+        kept = [c for c in channels if _uuid(c) in targets["channels"]]
+        if kept != channels:  # a channel it pointed at was deleted: the link goes with it
+            attributes = with_channels(attributes, kept)
+        elif channels and attributes.get(CHANNELS) != channels:
+            attributes = with_channels(attributes, channels)  # an old single link: store the list
+        for channel_id in kept:
+            builder.edge(
+                f"stage_plot_elements.link:{pid}:channel:{channel_id}",
+                "link",
+                node,
+                "link",
+                targets["channels"][_uuid(channel_id)],
+                "channel",
+                attributes={"role": "channel", "legacy_target": channel_id},
+            )
         for column, role in LINKS.items():
+            if role == "channel":
+                continue  # drawn above, one edge per channel
             raw = attributes.get(column)
             if not raw:
                 continue
             value = _uuid(raw)
             if role == "video_input":
                 target = builder.video_inputs.get(value)
-                gone = target is None
-            elif role == "channel":
-                target = targets["channels"].get(value)
                 gone = target is None
             elif role in ("patch_point", "output_point"):
                 owners = targets[f"{role}_device"]

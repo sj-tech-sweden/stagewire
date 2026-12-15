@@ -260,7 +260,11 @@ async def delete_edge_twin(db: AsyncSession, job_id: UUID, edge: ConnectionEdge)
         return True
     ref = (edge.attributes or {}).get("legacy_ref") or ""
     if ref.startswith("stage_plot_elements.link:"):
-        _, element_id, role = ref.split(":")
+        # "...:<element>:<role>", or "...:<element>:channel:<channel>" for one of an element's
+        # channels (it can have several): deleting that edge unlinks only that channel
+        _, element_id, role, *rest = ref.split(":")
+        if role == "channel" and rest:
+            return await _drop_element_channel(db, job_id, UUID(element_id), rest[0])
         return await _clear_element_link(db, job_id, UUID(element_id), role)
     target = legacy_target(edge)
     if target is None:
@@ -304,6 +308,15 @@ async def _set_element_link(
     if node is None or column is None:
         return False
     attributes = dict(node.attributes or {})
+    if role == "channel":
+        # A channel link edge *adds* a channel: an element can own several (issue #322).
+        channels = plot_native.channel_links(attributes)
+        if value is not None and str(value) not in channels:
+            await plot_native.check_channels_free(db, job_id, node, [value])
+            channels.append(str(value))
+        node.attributes = plot_native.with_channels(attributes, [] if value is None else channels)
+        await db.commit()
+        return True
     if value is None:
         attributes.pop(column, None)
         if role == "power_node":
@@ -322,6 +335,19 @@ async def _set_element_link(
 
 async def _clear_element_link(db: AsyncSession, job_id: UUID, element_id: UUID, role: str) -> bool:
     return await _set_element_link(db, job_id, element_id, role, None)
+
+
+async def _drop_element_channel(
+    db: AsyncSession, job_id: UUID, element_id: UUID, channel_id: str
+) -> bool:
+    """Unlink one channel from an element and keep the rest."""
+    node = await plot_native.host_of(db, job_id, element_id)
+    if node is None:
+        return False
+    kept = [c for c in plot_native.channel_links(node.attributes) if c != channel_id]
+    node.attributes = plot_native.with_channels(dict(node.attributes or {}), kept)
+    await db.commit()
+    return True
 
 
 async def link_edge_to_legacy(
@@ -346,14 +372,20 @@ async def link_edge_to_legacy(
     if role == "video_input" and dst.kind == "video_input":
         # video inputs have no legacy row; the link holds the node's public id
         target = ("video_inputs", public_id(dst))
+    if role == "channel" and dst.kind == "channel" and not dst.legacy_ref:
+        # a channel made in Stagewire (no imported row) is linked by its public id, as the element
+        # API links it; before, only imported channels could be linked with an edge
+        target = ("audio_channel_patches", public_id(dst))
     if target is None or target[0] != LINK_ROLES[role]:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"A {role} link must point at a {LINK_ROLES[role]} node",
         )
     await _set_element_link(db, src.job_id, public_id(src), role, target[1])
+    # one edge per channel (plot_native.sync_links), the other roles one per element
+    suffix = f":{target[1]}" if role == "channel" else ""
     return {
-        "legacy_ref": f"stage_plot_elements.link:{public_id(src)}:{role}",
+        "legacy_ref": f"stage_plot_elements.link:{public_id(src)}:{role}{suffix}",
         "role": role,
         "legacy_target": str(target[1]),
     }

@@ -235,19 +235,24 @@
           :headroom-cm="headroomCm"
           @save="save"
         />
+        <!-- An item can own several channels (a drum kit's Kick, Snare, OH...; issue #322), in
+             order: the first is its main channel. A channel already on another item is shown
+             with that item's name and cannot be picked here (unlink it there first). -->
         <q-select
           v-if="hasPlotLinks"
-          :model-value="elementLinks.linked_channel_id"
+          :model-value="elementLinks.linked_channel_ids || []"
           dense
           outlined
           clearable
+          multiple
+          use-chips
           emit-value
           map-options
           class="q-mb-sm"
           :options="channelOptions"
-          :label="t('stagePlot.linkChannel')"
+          :label="t('stagePlot.linkChannels')"
           data-testid="element-channel"
-          @update:model-value="(v) => linkElement({ linked_channel_id: v || null })"
+          @update:model-value="(v) => linkElement({ linked_channel_ids: v || [] })"
         />
         <q-select
           v-if="hasPlotLinks"
@@ -1306,11 +1311,30 @@ const elementLinks = computed(() => {
   if (props.device?.kind !== 'plot_element') return {};
   return stagePlot.elements.find((e) => e.id === legacyId(props.device)) || {};
 });
+// Which other item owns each channel: a channel belongs to one item only (the server refuses a
+// second), so those are listed but disabled, with the owner's name.
+const channelOwners = computed(() => {
+  const mine = legacyId(props.device);
+  const owners = new Map();
+  for (const element of stagePlot.elements) {
+    if (element.id === mine) continue;
+    for (const id of element.linked_channel_ids || []) owners.set(id, element.label || element.element_type);
+  }
+  return owners;
+});
 const channelOptions = computed(() =>
   graphDevices.value
     .filter((d) => d.kind === 'channel')
     .sort((a, b) => (a.attributes.channel_number || 0) - (b.attributes.channel_number || 0))
-    .map((d) => ({ value: legacyId(d), label: `${d.attributes.channel_number || ''} ${d.name}`.trim() })),
+    .map((d) => {
+      const owner = channelOwners.value.get(legacyId(d));
+      const label = `${d.attributes.channel_number || ''} ${d.name}`.trim();
+      return {
+        value: legacyId(d),
+        label: owner ? `${label} (${t('stagePlot.channelOnItem', { item: owner })})` : label,
+        disable: Boolean(owner),
+      };
+    }),
 );
 const gearOptions = computed(() =>
   graphDevices.value

@@ -221,3 +221,102 @@ test('the second leg of a stereo pair cannot edit group or colour: it follows th
   await expect(page.getByTestId('channel-group').nth(1)).toBeDisabled();
   await expect(page.getByTestId('channel-group').nth(0)).toBeEnabled();
 });
+
+// Issue #322. One flow covering: the Move channels dialog previews a move (dry run) before it is
+// applied, the applied move shows up live in a second tab, a row dragged by its grip with the
+// mouse moves too, the same dialog works by tap on a phone-width viewport (where the channels are
+// cards), and on a touch screen a quick swipe on the grip moves nothing while a held finger
+// drags. The move rules (shifts, pairs, the console's stereo inputs) are pinned down in
+// api/tests/test_channel_move.py, the press rules in e2e/unit/rowDrag.spec.ts.
+test('channels are moved to another number from the Move channels dialog, live and on a phone', async ({ page, request }) => {
+  const jobId = await open(page, request);
+  const headers = await authedHeaders(page);
+  const numbers = async () => {
+    const lists = (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/channel-lists`, { headers })).json()) as Array<{
+      channels: Array<{ source_label: string; channel_number: number }>;
+    }>;
+    return Object.fromEntries(lists[0].channels.map((c) => [c.source_label, c.channel_number]));
+  };
+  const other = await page.context().newPage();
+  await other.setViewportSize({ width: 1400, height: 900 });
+  await other.goto(`/jobs/${jobId}/workspace?view=lists`);
+  await expect(other.getByTestId('channel-table')).toBeVisible();
+
+  await page.getByTestId('move-channels').click();
+  await page.getByTestId('move-channels-pick').click();
+  // role=option: on a phone the options open as a dialog rather than a menu
+  await page.getByRole('option', { name: /Lead vocal/ }).click();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('move-channels-target').fill('1');
+  await expect(page.getByTestId('move-channels-preview')).toContainText('Lead vocal → Ch 1');
+  await expect(page.getByTestId('move-channels-preview')).toContainText('2 other channels');
+  expect(await numbers()).toEqual({ Kick: 1, Snare: 2, 'Lead vocal': 3 }); // the preview wrote nothing
+  await page.getByTestId('move-channels-apply').click();
+  await expect.poll(numbers).toEqual({ 'Lead vocal': 1, Kick: 2, Snare: 3 });
+  // the dialog closes after the move (until it has, its backdrop would catch the drag below)
+  await expect(page.getByTestId('move-channels-dialog')).toBeHidden();
+  // the other tab follows without a reload
+  await expect(other.getByTestId('channel-label').first()).toHaveValue('Lead vocal');
+  await other.close();
+
+  // drag Snare (Ch 3) by its grip onto Ch 1 with the mouse: it takes Ch 1, the others shift down
+  const handles = page.getByTestId('channel-drag-handle');
+  const from = (await handles.nth(2).boundingBox())!;
+  const onto = (await handles.nth(0).boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(onto.x + onto.width / 2, onto.y + onto.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(numbers).toEqual({ Snare: 1, 'Lead vocal': 2, Kick: 3 });
+
+  // phone width: cards instead of the table, the same dialog by tap
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId('channel-cards')).toBeVisible();
+  await page.getByTestId('move-channels').click();
+  await page.getByTestId('move-channels-pick').click();
+  await page.getByRole('option', { name: /Kick/ }).click();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('move-channels-target').fill('1');
+  await expect(page.getByTestId('move-channels-preview')).toBeVisible();
+  await page.getByTestId('move-channels-apply').click();
+  await expect.poll(numbers).toEqual({ Kick: 1, Snare: 2, 'Lead vocal': 3 });
+  await expect(page.getByTestId('move-channels-dialog')).toBeHidden();
+  // the name on a card is an input (q-input puts the test id on the <input> itself), so its value,
+  // not the card's text, shows the new order
+  await expect(page.getByTestId('channel-card').first().getByTestId('channel-card-label')).toHaveValue('Kick');
+
+  // Touch on the grip. Playwright has no touch drag, so the pointer events a finger sends are
+  // dispatched at the point (as a browser would, on the element under the finger). A taller phone
+  // keeps all three cards on screen, so both ends of the drag have an element under them.
+  await page.setViewportSize({ width: 390, height: 1400 });
+  await expect(page.getByTestId('channel-drag-handle').nth(2)).toBeInViewport();
+  const touch = (type: string, x: number, y: number) =>
+    page.evaluate(
+      ([type, x, y]) => {
+        const at = document.elementFromPoint(x as number, y as number)!;
+        const init = { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true };
+        at.dispatchEvent(new PointerEvent(type as string, { ...init, clientX: x as number, clientY: y as number }));
+      },
+      [type, x, y],
+    );
+  const centre = async (i: number) => {
+    const box = (await page.getByTestId('channel-drag-handle').nth(i).boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  };
+  // a quick swipe that starts on Lead vocal's grip is a scroll: nothing is picked up or moved
+  const [lx, ly] = await centre(2);
+  const [kx, ky] = await centre(0);
+  await touch('pointerdown', lx, ly);
+  await touch('pointermove', lx, ly - 40);
+  await touch('pointermove', kx, ky);
+  await touch('pointerup', kx, ky);
+  await expect(page.locator('.row-drag-source')).toHaveCount(0);
+  expect(await numbers()).toEqual({ Kick: 1, Snare: 2, 'Lead vocal': 3 });
+  // held still, the finger picks the card up; dragged onto Ch 1 it takes that number
+  await touch('pointerdown', lx, ly);
+  await expect(page.getByTestId('channel-card').nth(2)).toHaveClass(/row-drag-source/);
+  await touch('pointermove', kx, ky);
+  await expect(page.getByTestId('channel-card').first()).toHaveClass(/row-drag-before/);
+  await touch('pointerup', kx, ky);
+  await expect.poll(numbers).toEqual({ 'Lead vocal': 1, Kick: 2, Snare: 3 });
+});

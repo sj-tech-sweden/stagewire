@@ -1,6 +1,7 @@
 from typing import Any
 from uuid import UUID
 
+from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -280,8 +281,25 @@ async def delete_channel_list(db: AsyncSession, channel_list):
     return removed
 
 
+async def _check_element_channels(db: AsyncSession, job_id: UUID, data: dict) -> None:
+    """422 when ``linked_channel_ids`` names a channel that is not in this job.
+
+    ``PUT plot-elements/{id}/links`` checks this too; without it this route would store a foreign
+    id that reports, the inspector and the performer sync read until the next sync drops it.
+    """
+    wanted = data.get("linked_channel_ids") or []
+    if not wanted:
+        return
+    channels = (await audio_native.plot_targets(db, job_id))["channels"]
+    if any(v not in channels for v in wanted):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "linked_channel_ids does not belong to this job"
+        )
+
+
 async def create_plot_element(db: AsyncSession, job_id: UUID, data: dict):
     """Plot elements are graph nodes (``graph/plot_native.py``); these return the old row shape."""
+    await _check_element_channels(db, job_id, data)
     element = await plot_native.create_element(db, job_id, data)
     await db.commit()
     return element
@@ -296,6 +314,7 @@ async def list_plot_elements(
 async def update_plot_element(db: AsyncSession, job_id: UUID, element_id: UUID, data: dict):
     # a null clears only the link and focal fields; elsewhere it means "not sent" (as before)
     data = {k: v for k, v in data.items() if v is not None or k in PLOT_CLEARABLE_KEYS}
+    await _check_element_channels(db, job_id, data)
     element = await plot_native.update_element(db, job_id, element_id, data)
     await db.commit()
     return element
