@@ -2872,6 +2872,7 @@ import { useLitChannels } from "@/composables/useLitChannels";
 import { isCancelled } from "@/utils/patching";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
 import RipplePatchDialog from "@/components/RipplePatchDialog.vue";
+import { legacyId } from "@/utils/graphLegacy";
 import DsnakeChains from "@/components/DsnakeChains.vue";
 import { useGraphStore } from "@/stores/graph";
 import LinkPanel from "@/components/LinkPanel.vue";
@@ -3357,8 +3358,12 @@ const busChainSockets = ref([]);
 const busRippleOpen = ref(false);
 const busRippleTemplate = ref(null);
 const busRippleRows = computed(() => buses.value.map((b, number) => ({ id: b.id, number, label: b.name || b.id })));
-const busNodeOf = (bus) => graph.devices.find((d) => d.id === bus.id);
-const canRippleBus = (bus) => !props.venueId && (busNodeOf(bus)?.attributes?.points || []).length > 0;
+// the console knows a bus by its public id, which for an imported bus is not its graph node id
+const busNodeOf = (bus) => graph.devices.find((d) => d.id === bus.id || legacyId(d) === bus.id);
+const canRippleBus = (bus) =>
+  !props.venueId &&
+  (busNodeOf(bus)?.attributes?.points || []).length > 0 &&
+  busRippleRows.value.findIndex((r) => r.id === bus.id) < busRippleRows.value.length - 1;
 function openBusRipple(bus) {
   busRippleTemplate.value = busRippleRows.value.find((r) => r.id === bus.id) || null;
   busRippleOpen.value = true;

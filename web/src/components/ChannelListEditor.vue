@@ -1082,6 +1082,7 @@ import AdaptiveTable from "@/components/AdaptiveTable.vue";
 import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import MoveChannelsDialog from "@/components/MoveChannelsDialog.vue";
 import RipplePatchDialog from "@/components/RipplePatchDialog.vue";
+import { rowsAfter } from "@/utils/ripple";
 import { useRowDrag } from "@/composables/useRowDrag";
 import MixerDialog from "@/components/MixerDialog.vue";
 import ConsolePanel from "@/components/ConsolePanel.vue";
@@ -1923,8 +1924,6 @@ function editFromFlow() {
   openChain(chainNode.value, chainKind.value);
 }
 
-// The chain is read from its own points, sockets included (issue #263). The soft-patched hop is an
-// ordinary step with a badge; the server keeps it at the strip end.
 // Ripple patch (#331): copy a hand-patched channel's chain onto the channels after it. A job
 // route only (the venue rig has no ripple endpoint), offered once the channel has a chain.
 const rippleOpen = ref(false);
@@ -1935,11 +1934,18 @@ const rippleRow = (node) => ({
   label: `${node.attributes?.channel_number ?? '–'} ${node.name || ''}`.trim(),
 });
 const rippleRows = computed(() => (channels.value || []).map(rippleRow));
-const canRipple = (node) => contextKind.value === "job" && (node.attributes?.points || []).length > 0;
+// offered once the channel has a chain and there is a numbered channel after it to step onto
+const canRipple = (node) =>
+  contextKind.value === "job" &&
+  (node.attributes?.points || []).length > 0 &&
+  rowsAfter(rippleRows.value, rippleRow(node)).length > 0;
 function openRipple(node) {
   rippleTemplate.value = rippleRow(node);
   rippleOpen.value = true;
 }
+
+// The chain is read from its own points, sockets included (issue #263). The soft-patched hop is an
+// ordinary step with a badge; the server keeps it at the strip end.
 
 function openChain(node, kind) {
   chainNode.value = node;

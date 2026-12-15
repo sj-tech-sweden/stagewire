@@ -22,7 +22,15 @@
         <div class="text-body2 text-grey-5">
           {{ t('ripple.intro') }}
         </div>
+        <div
+          v-if="!after.length"
+          class="text-body2"
+          data-testid="ripple-nothing-after"
+        >
+          {{ t('ripple.nothingAfter') }}
+        </div>
         <q-select
+          v-else
           v-model="last"
           dense
           outlined
@@ -65,10 +73,20 @@
             class="bg-warning text-dark"
             data-testid="ripple-overflow"
           >
-            {{ t('ripple.overflow', { port: o.label, missing: o.missing, fits: plan.fits, total: plan.rows.length }) }}
+            {{ t('ripple.overflow', { port: o.label, missing: o.missing }, o.missing) }}
+            {{ t('ripple.fitRows', { fits: plan.fits, total: plan.rows.length }, plan.rows.length) }}
           </q-banner>
           <q-banner
-            v-if="plan.taken.length"
+            v-if="selfClash.length"
+            dense
+            rounded
+            class="bg-negative text-white"
+            data-testid="ripple-self-clash"
+          >
+            {{ t('ripple.selfClash', { sockets: selfClash.join(', ') }) }}
+          </q-banner>
+          <q-banner
+            v-else-if="plan.taken.length"
             dense
             rounded
             class="bg-orange-9 text-white"
@@ -101,6 +119,7 @@
                   <span
                     :class="cellClass(row, row.cells[col.i])"
                     :title="cellTitle(row.cells[col.i])"
+                    data-testid="ripple-cell"
                   >{{ row.cells[col.i]?.text }}</span>
                 </div>
               </q-card-section>
@@ -153,7 +172,7 @@
             class="text-caption text-grey-5"
             data-testid="ripple-gaps"
           >
-            {{ t('ripple.gaps', { count: gapRows }) }}
+            {{ t('ripple.gaps', { count: gapRows }, gapRows) }}
           </div>
         </template>
       </q-card-section>
@@ -169,9 +188,9 @@
           v-if="plan?.overflow?.length"
           color="primary"
           no-caps
-          :label="t('ripple.applyFit', { count: plan.fits })"
+          :label="t('ripple.applyFit', { count: plan.fits }, plan.fits)"
           :loading="busy"
-          :disable="!plan.fits"
+          :disable="!plan.fits || blocked"
           data-testid="ripple-apply-fit"
           @click="apply(true)"
         />
@@ -179,9 +198,9 @@
           v-else
           color="primary"
           no-caps
-          :label="t('ripple.apply', { count: plan?.rows?.length || 0 })"
+          :label="t('ripple.apply', { count: plan?.rows?.length || 0 }, plan?.rows?.length || 0)"
           :loading="busy"
-          :disable="!plan || !!error || refused.length > 0"
+          :disable="!plan || blocked"
           data-testid="ripple-apply"
           @click="apply(false)"
         />
@@ -261,8 +280,10 @@ watch(
     plan.value = null;
     refused.value = [];
     error.value = '';
-    if (!open || !props.template || !chosen.value.length) return;
+    // bumped before any early return, so an answer still on its way for an earlier choice (or an
+    // earlier opening of the dialog) is dropped rather than shown under this one
     const mine = ++asked;
+    if (!open || !props.template || !chosen.value.length) return;
     try {
       const { data } = await api.post(url.value, body({ dry_run: true }));
       if (mine === asked) plan.value = data;
@@ -276,6 +297,16 @@ watch(
 const columns = computed(() => rippleColumns(plan.value));
 const table = computed(() => rippleTable(plan.value));
 const gapRows = computed(() => table.value.filter((r) => r.gaps && r.fits).length);
+// A taken socket held by one of the chosen rows is the write clashing with itself (a side the
+// template does not step, left where it was): the server refuses it even with move, so it is
+// shown as something to fix by hand, and nothing can be applied.
+const chosenSet = computed(() => new Set(chosen.value.map(String)));
+const selfClash = computed(() =>
+  (plan.value?.taken || [])
+    .filter((x) => chosenSet.value.has(String(x.occupant?.id)) || chosenSet.value.has(String(x.occupant?.node_id)))
+    .map((x) => `${x.label} (${x.occupant?.label || '?'})`),
+);
+const blocked = computed(() => !!error.value || refused.value.length > 0 || selfClash.value.length > 0);
 const takenText = computed(() =>
   (plan.value?.taken || []).map((x) => `${x.label} (${x.occupant?.label || '?'})`).join(', '),
 );
@@ -295,7 +326,7 @@ async function apply(fitOnly) {
       api.post(url.value, body({ fit_only: fitOnly }), move ? { params: { move: true } } : undefined),
     );
     if (isCancelled(res)) return;
-    $q.notify({ type: 'positive', message: t('ripple.done', { count: res.data.applied }) });
+    $q.notify({ type: 'positive', message: t('ripple.done', { count: res.data.applied }, res.data.applied) });
     emit('done');
     emit('update:modelValue', false);
   } catch (err) {
