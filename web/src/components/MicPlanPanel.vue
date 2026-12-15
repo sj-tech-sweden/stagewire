@@ -496,7 +496,7 @@ const saveMicPreference = (channelId, pref) =>
   run(async () => {
     const stored = plan.value.config;
     const next = { ...(stored.mic_preferences || {}) };
-    if (pref && (pref.person_key || pref.priority)) next[channelId] = pref;
+    if (pref && (pref.person_keys?.length || pref.person_key || pref.priority)) next[channelId] = pref;
     else delete next[channelId];
     keepFormEdits = true;
     try {
@@ -589,26 +589,6 @@ const setPin = (person, channelId) =>
     await refreshSuggestion();
   });
 
-// The manual plan: choose the people who share one mic (a group). Anyone chosen who was on
-// another mic by hand moves here; anyone dropped is released. The answer is a proposal, never an
-// applied change, so a toast offers the review (the select stays open for more picks, so the
-// dialog does not jump up on every click).
-const setMicPeople = (channel, keys) =>
-  run(async () => {
-    const assignments = {};
-    for (const [key, mic] of Object.entries(plan.value.config.manual || {})) {
-      if (mic !== channel.id) assignments[key] = mic;
-    }
-    for (const key of keys) assignments[key] = channel.id;
-    const data = await store.setManual(props.jobId, props.listId, assignments);
-    if (data?.proposal) {
-      $q.notify({
-        type: 'info',
-        message: t('micplan.manualProposed'),
-        actions: [{ label: t('micplan.review'), color: 'white', handler: () => (reviewOpen.value = true) }],
-      });
-    }
-  });
 const setLocked = (locked) =>
   run(async () => {
     await store.setLocked(props.jobId, props.listId, locked);
@@ -703,7 +683,6 @@ provide('micplan', {
     saveMicPreference,
     toggleIgnore,
     setPin,
-    setMicPeople,
     setLocked,
     saveVersion,
     deleteVersion,

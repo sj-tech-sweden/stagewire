@@ -381,8 +381,8 @@ async def test_mic_preferences_are_stored_cleaned_and_kept_when_a_save_omits_the
         },
     )
     expected = {
-        ids[0]: {"person_key": "dan", "priority": 3},
-        ids[2]: {"person_key": None, "priority": 4},
+        ids[0]: {"person_key": "dan", "person_keys": ["dan"], "priority": 3},
+        ids[2]: {"person_key": None, "person_keys": [], "priority": 4},
     }
     assert state["config"]["mic_preferences"] == expected
 

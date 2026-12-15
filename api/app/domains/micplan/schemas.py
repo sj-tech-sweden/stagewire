@@ -74,6 +74,9 @@ class MicPreference(BaseModel):
     """
 
     person_key: str | None = Field(None, max_length=200)
+    # Several people for one mic (they share it when they never sing together). ``person_key``
+    # is the older single form and is still accepted; both are folded into ``person_keys``.
+    person_keys: list[str] = Field(default_factory=list, max_length=50)
     priority: int = Field(0, ge=0, le=5)
 
 

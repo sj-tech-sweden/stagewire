@@ -62,7 +62,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # picks which channel is, say, the piano mic. More roles are just more rows.
     "roles": [{"field": "Pianist", "channel_id": None}],
     "ignored": [],
-    # Soft mic preferences, mic channel id -> {"person_key", "priority"} (see solver.MicPref).
+    # Soft mic preferences, mic channel id -> {"person_key", "person_keys", "priority"}
+    # (see solver.MicPref).
     "mic_preferences": {},
     # The manual plan: person key -> mic channel id, set by hand. Several persons on one mic is a
     # group that shares it. Hard for the solver (``solver.solve(forced=...)``) but, like every
@@ -245,7 +246,11 @@ def _plan_inputs(config: dict[str, Any], channels: list[ChannelInfo]):
     mics = [Mic(id=c.id, label=c.label) for c in channels if c.applicable]
     ignored = {person_key(n) for n in config.get("ignored") or []}
     mic_prefs = {
-        mic_id: MicPref(person_key=pref.get("person_key") or None, priority=pref.get("priority", 0))
+        mic_id: MicPref(
+            person_key=pref.get("person_key") or None,
+            person_keys=tuple(pref.get("person_keys") or ()),
+            priority=pref.get("priority", 0),
+        )
         for mic_id, pref in (config.get("mic_preferences") or {}).items()
         if isinstance(pref, dict)
     }
@@ -331,10 +336,19 @@ def clean_mic_preferences(
     """
     cleaned: dict[str, dict[str, Any]] = {}
     for channel_id, pref in preferences.items():
-        key = person_key(pref.person_key or "")
-        if channel_id not in channel_ids or not (key or pref.priority):
+        keys = list(
+            dict.fromkeys(
+                k for k in (person_key(n) for n in [*pref.person_keys, pref.person_key or ""]) if k
+            )
+        )
+        if channel_id not in channel_ids or not (keys or pref.priority):
             continue
-        cleaned[channel_id] = {"person_key": key or None, "priority": pref.priority}
+        # ``person_key`` (the first) stays for readers of the older single-person form.
+        cleaned[channel_id] = {
+            "person_key": keys[0] if keys else None,
+            "person_keys": keys,
+            "priority": pref.priority,
+        }
     return cleaned
 
 

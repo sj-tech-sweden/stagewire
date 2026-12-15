@@ -788,3 +788,20 @@ def test_a_lock_does_not_block_a_manual_group_that_takes_someones_mic():
         lock_previous=True,
     )
     assert plan.feasible and plan.assignments == {"b": "m2"}
+
+
+def test_a_mic_can_be_preferred_for_several_people_who_then_share_it():
+    # a and c never sing together, so both can have m3 as they wish; b is not named
+    songs = _songs(["a", "b"], ["c"])
+    prefs = {"m3": MicPref(person_keys=("a", "c"), priority=5)}
+    plan = solve(songs, _mics(3), mic_prefs=prefs)
+    assert plan.feasible
+    assert plan.assignments["a"] == plan.assignments["c"] == "m3"
+    assert plan.assignments["b"] != "m3"
+
+
+def test_a_preference_for_several_people_yields_where_they_sing_together():
+    # a and c do sing together: soft means they cannot both have m3, and the plan stays feasible
+    songs = _songs(["a", "c"])
+    plan = solve(songs, _mics(3), mic_prefs={"m3": MicPref(person_keys=("a", "c"), priority=5)})
+    assert plan.feasible and plan.assignments["a"] != plan.assignments["c"]

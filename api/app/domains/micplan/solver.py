@@ -51,11 +51,13 @@ class Mic:
 
 @dataclass(frozen=True)
 class MicPref:
-    """A soft preference on one mic. Two kinds, told apart by ``person_key``:
+    """A soft preference on one mic. Two kinds, told apart by whether anyone is named:
 
-    * **For a person** (``person_key`` set): that singer should get this mic if it is possible.
-      ``priority`` (1-5, a 0 counts as 1) is how much it matters against the other soft costs.
-    * **General** (``person_key`` None): this is one of the best mics, so use it first. Only the
+    * **For people** (``person_keys`` or the older single ``person_key`` set): those singers
+      should get this mic if it is possible. Several people may be named for one mic (they share
+      it when they never sing together); ``priority`` (1-5, a 0 counts as 1) is how much each
+      wish matters against the other soft costs.
+    * **General** (nobody named): this is one of the best mics, so use it first. Only the
       *difference* in priority between mics matters; ``priority`` 0 means "no particular rank".
 
     Neither kind overrides a hard rule: two co-singers never share a mic, a pinned (own) mic is
@@ -64,6 +66,13 @@ class MicPref:
 
     person_key: str | None = None
     priority: int = 0
+    person_keys: tuple[str, ...] = ()
+
+    @property
+    def people(self) -> tuple[str, ...]:
+        """Everyone this mic is preferred for (``person_key`` is the older single form)."""
+        keys = [*self.person_keys, *([self.person_key] if self.person_key else [])]
+        return tuple(dict.fromkeys(keys))
 
 
 @dataclass
@@ -315,10 +324,11 @@ def _search(
     wants: dict[str, tuple[str, int]] = {}
     general: dict[str, int] = {}
     for mic_id, pref in mic_prefs.items():
-        if pref.person_key:
+        if pref.people:
             weight = max(1, pref.priority)
-            if pref.person_key not in wants or weight > wants[pref.person_key][1]:
-                wants[pref.person_key] = (mic_id, weight)
+            for key in pref.people:
+                if key not in wants or weight > wants[key][1]:
+                    wants[key] = (mic_id, weight)
         elif pref.priority > 0:
             general[mic_id] = pref.priority
     best_rank = max((general.get(mic, 0) for mic in pool), default=0)

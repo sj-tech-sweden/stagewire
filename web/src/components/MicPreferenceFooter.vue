@@ -41,8 +41,10 @@
       >
         <div class="q-pa-sm column q-gutter-sm mic-pref-form">
           <q-select
-            :model-value="person"
+            :model-value="people_"
             :options="personOptions"
+            multiple
+            use-chips
             emit-value
             map-options
             clearable
@@ -50,7 +52,7 @@
             dense
             :label="t('micplan.pref.person')"
             :data-testid="`micplan-pref-person-${channel.number}`"
-            @update:model-value="setPerson"
+            @update:model-value="setPeople"
           />
           <q-select
             :model-value="priority"
@@ -88,22 +90,27 @@ import { useI18n } from 'vue-i18n';
 
 const props = defineProps({
   channel: { type: Object, required: true },
-  // {person_key, priority} or null/undefined when this mic has no preference.
+  // {person_keys, priority} (older: person_key) or null/undefined when this mic has no preference.
   pref: { type: Object, default: null },
   // The rundown's people: [{key, display}].
   people: { type: Array, default: () => [] },
   disabled: { type: Boolean, default: false },
 });
-// 'change' carries the new {person_key, priority}, or null to clear; the panel saves it.
+// 'change' carries the new {person_key, person_keys, priority}, or null to clear; the panel saves it.
 const emit = defineEmits(['change']);
 const { t } = useI18n();
 // Collapse is local UI state only: it hides the summary text but keeps the edit (tune) button
 // reachable, and it must survive a plan reload and behave identically in Plan and Show modes.
 const collapsed = ref(false);
 
-const person = computed(() => props.pref?.person_key || null);
+// Everyone this mic is preferred for. Several people can be named (they share the mic when
+// they never sing together); `person_key` is the older single form of the same thing.
+const people_ = computed(() => {
+  const keys = [...(props.pref?.person_keys || []), ...(props.pref?.person_key ? [props.pref.person_key] : [])];
+  return [...new Set(keys)];
+});
 const priority = computed(() => props.pref?.priority || 0);
-const isSet = computed(() => !!(person.value || priority.value));
+const isSet = computed(() => !!(people_.value.length || priority.value));
 const personOptions = computed(() =>
   props.people.filter((p) => !p.ignored).map((p) => ({ label: p.display, value: p.key })),
 );
@@ -111,26 +118,31 @@ const personOptions = computed(() =>
 // does the same), so offering 0 next to a person would only be confusing.
 const priorityOptions = computed(() =>
   [0, 1, 2, 3, 4, 5]
-    .filter((n) => n > 0 || !person.value)
+    .filter((n) => n > 0 || !people_.value.length)
     .map((n) => ({ label: n === 0 ? t('micplan.pref.none') : String(n), value: n })),
 );
 const displayOf = (key) => props.people.find((p) => p.key === key)?.display || key;
 const summary = computed(() => {
-  if (person.value) {
+  if (people_.value.length) {
     return t('micplan.pref.forPerson', {
-      person: displayOf(person.value),
+      person: people_.value.map(displayOf).join(', '),
       priority: Math.max(1, priority.value),
     });
   }
   return priority.value ? t('micplan.pref.rank', { priority: priority.value }) : t('micplan.pref.none');
 });
 
-function setPerson(key) {
-  // Picking someone with no priority yet starts at a middling 3; clearing the person keeps a rank.
-  emit('change', { person_key: key || null, priority: key ? Math.max(priority.value, 3) : priority.value });
+function setPeople(keys) {
+  const list = keys || [];
+  // Picking someone with no priority yet starts at a middling 3; clearing everyone keeps a rank.
+  emit('change', {
+    person_key: list[0] || null,
+    person_keys: list,
+    priority: list.length ? Math.max(priority.value, 3) : priority.value,
+  });
 }
 function setPriority(value) {
-  emit('change', { person_key: person.value, priority: value });
+  emit('change', { person_key: people_.value[0] || null, person_keys: people_.value, priority: value });
 }
 </script>
 
