@@ -20,6 +20,7 @@
       :template="placedPatch.template"
       :rows="placedPatch.rows"
       :row-ids="placedPatch.rowIds"
+      @done="graph.fetchGraph(jobId)"
     />
     <AcousticsDialog
       v-model="acousticsOpen"
@@ -2586,18 +2587,23 @@ const rippleRowOf = (node) => ({
   number: Number(node.attributes?.channel_number) || 0,
   label: `${node.attributes?.channel_number ?? '–'} ${node.name || ''}`.trim(),
 });
+const placedOffer = (placed) => {
+  const found = placedRipple(placed, graph.devices, legacyId);
+  return found
+    ? {
+        list: found.list,
+        template: rippleRowOf(found.template),
+        rows: found.channels.map(rippleRowOf),
+        rowIds: found.rowIds,
+      }
+    : null;
+};
 watch(
   () => graph.lastPlaced,
   (placed) => {
-    const found = placedRipple(placed, graph.devices, legacyId);
-    if (!found) return;
-    const offer = {
-      list: found.list,
-      template: rippleRowOf(found.template),
-      rows: found.channels.map(rippleRowOf),
-      rowIds: found.rowIds,
-    };
-    const count = found.rowIds.length;
+    const offer = placedOffer(placed);
+    if (!offer) return;
+    const count = offer.rowIds.length;
     $q.notify({
       message: t('ripple.placedOffer', { count, name: offer.template.label }, count),
       timeout: 15000,
@@ -2607,8 +2613,12 @@ watch(
           color: 'white',
           noCaps: true,
           'data-testid': 'ripple-placed-offer',
+          // worked out again on the graph as it is now: the item may have been deleted or its
+          // channels patched while the toast was up
           handler: () => {
-            placedPatch.value = offer;
+            const now = placedOffer(placed);
+            if (!now) return;
+            placedPatch.value = now;
             placedPatchOpen.value = true;
           },
         },

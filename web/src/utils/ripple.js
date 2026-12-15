@@ -69,9 +69,12 @@ export function rowsAfter(rows, template) {
 
 // After the add dialog made channels (#333): what to ripple-patch them from. `placed` is the place
 // endpoint's answer ({ list_id, channels: [{ numbers }] }); every leg counts, also one that filled
-// an empty row of a mixer import (`reused`): it is the item's channel now. The template is the nearest channel before them, in the same
-// list, that has a chain: its patch steps on to the new channels. Null when no channel was placed or
-// no earlier channel is patched yet (then there is nothing to copy).
+// an empty row of a mixer import (`reused`): it is the item's channel now. The template is the
+// nearest channel before them, in the same list, that has a chain: its patch steps on to the new
+// channels. Never offered over a patch someone made: a placed channel that already has a chain is
+// left out, and the offer stops at the first patched channel after the template (a later placed
+// channel would step onto the sockets of the patched ones in between). Null when there is nothing
+// to offer: no channel placed, or none patched before them to copy.
 export function placedRipple(placed, devices, legacyIdOf) {
   if (!placed?.list_id) return null;
   const made = new Set();
@@ -86,12 +89,17 @@ export function placedRipple(placed, devices, legacyIdOf) {
   const channels = (devices || [])
     .filter((d) => d.kind === 'channel' && d.attributes?.list_id === list.id)
     .sort((a, b) => (a.attributes.channel_number || 0) - (b.attributes.channel_number || 0));
-  const fresh = channels.filter((d) => made.has(Number(d.attributes.channel_number)));
-  if (!fresh.length) return null;
-  const first = Number(fresh[0].attributes.channel_number);
-  const template = channels
-    .filter((d) => Number(d.attributes.channel_number) < first && (d.attributes.points || []).length > 0)
-    .pop();
+  const numberOf = (d) => Number(d.attributes.channel_number);
+  const patched = (d) => (d.attributes.points || []).length > 0;
+  const firstMade = channels.find((d) => made.has(numberOf(d)));
+  if (!firstMade) return null;
+  const template = channels.filter((d) => numberOf(d) < numberOf(firstMade) && patched(d)).pop();
   if (!template) return null;
-  return { list, template, channels, rowIds: fresh.map(legacyIdOf) };
+  const rows = [];
+  for (const d of channels.filter((c) => numberOf(c) > numberOf(template))) {
+    if (patched(d)) break;
+    if (made.has(numberOf(d))) rows.push(d);
+  }
+  if (!rows.length) return null;
+  return { list, template, channels, rowIds: rows.map(legacyIdOf) };
 }

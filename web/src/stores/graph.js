@@ -87,6 +87,7 @@ export const useGraphStore = defineStore('graph', {
         this.devices = [];
         this.edges = [];
         this.issues = [];
+        this.lastPlaced = null;
         this.effective = {};
       }
       this.setScope(kind, id);
@@ -167,7 +168,8 @@ export const useGraphStore = defineStore('graph', {
       await this.fetchGraph(jobId);
       // what this client just placed (list, channel numbers, reused legs), after the graph has the
       // new channels: the workspace offers to ripple-patch them (#333). Local only, never synced.
-      this.lastPlaced = { ...data, at: Date.now() };
+      // (a job's only: the ripple route has no venue form)
+      if (this.scopeKind === 'job') this.lastPlaced = { ...data, at: Date.now() };
       return data.element;
     },
     async createDevices(jobId, payloads) {

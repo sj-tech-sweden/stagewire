@@ -97,4 +97,10 @@ test('channels just placed are patched on from the nearest patched channel befor
   expect(placedRipple({ ...placed, list_id: 'nope' }, devices, idOf)).toBeNull();
   expect(placedRipple({ list_id: 'L', channels: [{ numbers: [1] }] }, devices, idOf)).toBeNull();
   expect(placedRipple(null, devices, idOf)).toBeNull();
+  // a placed channel that is already patched is never offered (its patch is kept), and the offer
+  // stops at the first patched channel after the template: Ch 10 would step onto Ch 9's socket
+  const more = [...devices, ch('f', 7, 1), ch('g', 10)];
+  const kept = placedRipple({ list_id: 'L', channels: [{ numbers: [6, 7, 10] }] }, more, idOf)!;
+  expect(kept.template.id).toBe('b');
+  expect(kept.rowIds).toEqual(['pub-e']);
 });
