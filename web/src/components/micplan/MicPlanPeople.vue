@@ -98,6 +98,22 @@
           :data-testid="`micplan-pin-${person.key}`"
           @update:model-value="(v) => ctx.actions.setPin(person, v)"
         />
+        <!-- Set by hand: several people on the same mic share it (a group). It only builds a
+             proposal; nothing changes until it is accepted. -->
+        <q-select
+          :model-value="person.manual_channel_id"
+          :options="ctx.channelOptions.value"
+          emit-value
+          map-options
+          outlined
+          dense
+          clearable
+          class="q-mt-xs"
+          :disable="ctx.busy.value || person.ignored"
+          :label="t('micplan.manualMic')"
+          :data-testid="`micplan-manual-${person.key}`"
+          @update:model-value="(v) => ctx.actions.setManual(person, v)"
+        />
         <q-select
           :model-value="plan.config.person_types?.[person.key] || 'handheld'"
           :options="micTypeOptions"

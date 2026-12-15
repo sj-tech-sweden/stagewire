@@ -731,3 +731,60 @@ def test_the_search_stays_exact_with_preferences():
     assert plan.exact and plan.feasible
     _no_one_shares(plan, songs)
     assert plan.assignments["p3"] == "m1" and plan.assignments["p0"] == "m3"
+
+
+# --- manual plan and lock ----------------------------------------------------------------------
+
+
+def test_forced_persons_share_their_mic_and_it_leaves_the_pool():
+    # a and c never sing together, so a group of them on m1 is fine; b must not be put on m1
+    songs = _songs(["a", "b"], ["c"])
+    plan = solve(songs, _mics(2), forced={"a": "m1", "c": "m1"})
+    assert plan.feasible
+    by = {(u.song_id, u.person): u for u in plan.uses}
+    assert by[("s0", "a")].mic_id == "m1" and by[("s0", "a")].via == "manual"
+    assert by[("s1", "c")].mic_id == "m1" and by[("s1", "c")].via == "manual"
+    assert plan.assignments == {"b": "m2"}  # b gets the only mic left, never the group's
+
+
+def test_a_forced_group_that_sings_together_is_reported_not_hidden():
+    songs = _songs(["a", "c"])
+    plan = solve(songs, _mics(2), forced={"a": "m1", "c": "m1"})
+    assert any(w.kind == "mic_double_booked" for w in plan.warnings)
+
+
+def test_a_typed_name_wins_over_a_forced_entry():
+    songs = _songs(["a"])
+    plan = solve(songs, _mics(2), pins={"a": "m2"}, forced={"a": "m1"})
+    assert plan.uses[0].mic_id == "m2" and plan.uses[0].via == "pin"
+
+
+def test_lock_previous_never_moves_someone_but_an_unlocked_plan_may():
+    # a and c shared m1 earlier; a new song has them together. Unlocked, c moves; locked, nobody
+    # moves, so the plan cannot be made and is reported as such instead of changing a mic.
+    songs = _songs(["a"], ["c"], ["a", "c"])
+    previous = {"a": "m1", "c": "m1"}
+    assert solve(songs, _mics(2), previous=previous).feasible
+    locked = solve(songs, _mics(2), previous=previous, lock_previous=True)
+    assert not locked.feasible
+    assert all(mic == "m1" for mic in locked.assignments.values())
+
+
+def test_lock_previous_still_places_someone_new():
+    songs = _songs(["a"], ["b"])
+    plan = solve(songs, _mics(2), previous={"a": "m2"}, lock_previous=True)
+    assert plan.feasible and plan.assignments["a"] == "m2" and "b" in plan.assignments
+
+
+def test_a_lock_does_not_block_a_manual_group_that_takes_someones_mic():
+    # b holds m1 from an accepted plan; the user now puts a group on m1 by hand. The lock must not
+    # make that impossible: b's mic is no longer in the shared pool, so b is placed again.
+    songs = _songs(["a"], ["b"])
+    plan = solve(
+        songs,
+        _mics(2),
+        previous={"b": "m1"},
+        forced={"a": "m1"},
+        lock_previous=True,
+    )
+    assert plan.feasible and plan.assignments == {"b": "m2"}
