@@ -230,6 +230,24 @@ async def test_an_input_hears_one_source_but_may_be_split(auth_headers):
         assert not any(p.get("in_socket") == 3 for p in kick.get("points") or [])
         assert (await job.node(ch2["id"]))["attributes"]["dsp_source"] == job.ref(3)
 
+        # a native stereo strip on In 5 holds In 6 (its R) too, though its point names only In 5:
+        # another mic on In 6 is refused, naming the stereo strip, and the socket list shows it
+        keys, _ = await job.channel(5, "Keys")
+        node = await job.node(keys["id"])
+        res = await client.patch(
+            f"{job.api}/graph/devices/{keys['id']}",
+            json={"attributes": {"stereo": True}, "expected_revision": node["revision"]},
+            headers=job.h,
+        )
+        assert res.status_code < 300, res.text
+        assert (await job.soft(keys, job.ref(5))).status_code == 200
+        pad, _ = await job.channel(6, "Pad")
+        _in_use(await job.soft(pad, job.ref(6)), "Ch 5 Keys")
+        occupants = (await job.sockets(job.box))[("in-xlr3", 6)]["occupants"]
+        assert {o["label"] for o in occupants} == {"Ch 5 Keys"}
+        # In 7 is free
+        assert (await job.soft(pad, job.ref(7))).status_code == 200
+
 
 @pytest.mark.asyncio
 async def test_an_output_socket_is_driven_by_one_direct_out_or_bus(auth_headers):

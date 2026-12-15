@@ -15,7 +15,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
-from app.domains.audio import console, console_service, dsnake, place_service, schemas, service
+from app.domains.audio import (
+    console,
+    console_service,
+    dsnake,
+    place_service,
+    ripple,
+    schemas,
+    service,
+)
 from app.domains.auth.deps import get_current_user
 from app.domains.graph import audio_native, patching, scope
 from app.domains.graph import schemas as graph_schemas
@@ -608,6 +616,18 @@ class AutoPatch(BaseModel):
     append: bool = False
     # let input sockets that other strips already use be reused (a split source)
     allow_shared: bool = False
+
+
+class RipplePatch(BaseModel):
+    """Step a hand-patched chain onto the rows after it (``ripple``): channels or buses."""
+
+    template_channel_id: UUID | None = None
+    channel_ids: list[UUID] = Field(default_factory=list, max_length=256)
+    template_bus_id: UUID | None = None
+    bus_ids: list[UUID] = Field(default_factory=list, max_length=256)
+    dry_run: bool = False
+    # when a port runs out: patch the rows that fit (the rest stay as they are) instead of 409
+    fit_only: bool = False
 
 
 class ExpansionCard(BaseModel):
@@ -1272,6 +1292,173 @@ async def auto_soft_patch(
         await _publish_channels(db, job_id, nodes)
         await patching.publish(db, job_id, freed - {str(n.id) for n in nodes})
     return {"plan": plan, "applied": not payload.dry_run}
+
+
+def _ripple_row(node: Any, kind: str, order: dict[str, int]) -> ripple.Row:
+    """A channel or bus for the planner. A bus is numbered by its place in the list's outputs,
+    the order the list shows (bus positions are often all 0, so they cannot order on their own).
+    """
+    attrs = node.attributes or {}
+    if kind == ripple.CHANNEL:
+        return ripple.Row(
+            id=str(node.id),
+            label=patching.channel_label(node),
+            number=int(attrs.get("channel_number") or 0),
+            width=ripple.width_of_channel(attrs),
+            points=attrs.get("points") or [],
+            dsp_source=attrs.get("dsp_source"),
+        )
+    return ripple.Row(
+        id=str(node.id),
+        label=node.name or "",
+        number=order.get(str(audio_native.public_id(node)), 0),
+        width=ripple.width_of_bus(attrs),
+        points=attrs.get("points") or [],
+        out_endpoints=attrs.get("out_endpoints") or [],
+    )
+
+
+def _ripple_ports(occupancy: patching.Occupancy):
+    def lookup(device_id: str, port_id: str) -> ripple.Port | None:
+        device = occupancy.nodes.get(device_id)
+        port = patching._port(device, port_id) if patching._is_gear(device) else None
+        if port is None:
+            return None
+        return ripple.Port(
+            int(port.get("channels") or 1), device.name or "", patching.port_label(port, port_id)
+        )
+
+    return lookup
+
+
+def _plan_row(planned: dict) -> dict:
+    """A planned row as the preview shows it: what it takes, not the points written."""
+    return {k: v for k, v in planned.items() if k not in ("points", "dsp_source", "out_endpoints")}
+
+
+@router.post("/{job_id}/channel-lists/{list_id}/ripple-patch")
+async def ripple_patch(
+    job_id: UUID,
+    list_id: UUID,
+    payload: RipplePatch,
+    move: bool = Query(False, description="Free a taken socket instead of answering 409"),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Step the template row's chain onto the chosen rows, one socket per row (issue #331).
+
+    The rules are in ``ripple`` (refused with 422 ``ripple_refused`` and every reason). The
+    plan is written, flushed and checked against the one socket rule like any patch: ``dry_run``
+    then rolls it back and returns it with the sockets that are taken (``taken``, each with its
+    occupant); a write answers 409 ``socket_in_use`` for them, or frees them with ``move``. When a
+    port runs out, ``overflow`` names it and only the leading rows ``fit``: a write then needs
+    ``fit_only`` (patch the rows that fit) or answers 409 ``ripple_overflow``. Sockets are never
+    added to a device.
+    """
+    row = await _require_list(db, job_id, list_id)
+    if (payload.template_channel_id is None) == (payload.template_bus_id is None):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Give a template_channel_id or a template_bus_id",
+        )
+    kind = ripple.CHANNEL if payload.template_channel_id else ripple.BUS
+    template_id = payload.template_channel_id or payload.template_bus_id
+    ids = payload.channel_ids if kind == ripple.CHANNEL else payload.bus_ids
+    order = {
+        str(c.id): n for n, c in enumerate(row.channels if kind == ripple.CHANNEL else row.outputs)
+    }
+    members = set(order)
+    node_kind = audio_native.CHANNEL if kind == ripple.CHANNEL else audio_native.OUTPUT
+    nodes = []
+    for ident in [template_id, *ids]:
+        # by node id or imported id (find_node takes both); the list knows it by its public id
+        node = await audio_native.find_node(db, node_kind, ident, job_id)
+        if node is None or str(audio_native.public_id(node)) not in members:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"{ident} is not in this list")
+        nodes.append(node)
+    by_id = {str(n.id): n for n in nodes}
+    occupancy = await patching.load(db, job_id)
+    try:
+        plan = ripple.plan(
+            _ripple_row(nodes[0], kind, order),
+            [_ripple_row(n, kind, order) for n in nodes[1:]],
+            kind,
+            _ripple_ports(occupancy),
+            lambda device_id: getattr(occupancy.nodes.get(device_id), "name", None) or "A hop",
+        )
+    except ripple.Refused as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "ripple_refused", "message": str(exc), "reasons": exc.reasons},
+        ) from exc
+    if plan["overflow"] and not payload.dry_run and not payload.fit_only:
+        first = plan["overflow"][0]
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail={
+                "code": "ripple_overflow",
+                "message": f"{first['label']} is {first['missing']} sockets short",
+                "overflow": plan["overflow"],
+                "fits": plan["fits"],
+            },
+        )
+    writes = [r for r in plan["rows"] if r["fits"]]
+    touched = {r["id"] for r in writes}
+    before = {patching.pair_id(a, b) for a, b in occupancy.clashes()}
+    for r in writes:
+        node = by_id[r["id"]]
+        attrs = {**(node.attributes or {}), "points": r["points"]}
+        if "dsp_source" in r:
+            attrs["dsp_source"] = r["dsp_source"]
+        if "out_endpoints" in r:
+            if r["out_endpoints"]:
+                attrs["out_endpoints"] = r["out_endpoints"]
+            else:
+                attrs.pop("out_endpoints", None)
+        node.attributes = attrs
+    await db.flush()
+    after = await patching.load(db, job_id)
+    try:
+        blocking = patching.new_blocking(after, before, touched)
+    except HTTPException as exc:
+        # two of the rows on one socket (a side the template does not step, left where it was):
+        # a write answers 409, a dry run still shows its plan with that socket as taken
+        await db.rollback()
+        if not payload.dry_run or not patching.is_in_use(exc):
+            raise
+        return {
+            "rows": [_plan_row(r) for r in plan["rows"]],
+            "overflow": plan["overflow"],
+            "fits": plan["fits"],
+            "taken": exc.detail["sockets"],
+            "applied": 0,
+        }
+    taken = [
+        {
+            "socket": patching.key_dict(o.key),
+            "label": after.socket_text(o.key),
+            "occupant": patching.occupant_dict(o),
+        }
+        for o in blocking
+    ]
+    result = {
+        "rows": [_plan_row(r) for r in plan["rows"]],
+        "overflow": plan["overflow"],
+        "fits": plan["fits"],
+        "taken": taken,
+    }
+    if payload.dry_run:
+        await db.rollback()
+        return {**result, "applied": 0}
+    if blocking and not move:
+        exc = patching.in_use(after, blocking)
+        await db.rollback()
+        raise exc
+    freed = await patching.guard(db, job_id, before, touched, move=move)
+    await db.commit()
+    changed = [by_id[i] for i in touched]
+    await _publish_channels(db, job_id, changed)
+    await patching.publish(db, job_id, freed - touched)
+    return {**result, "applied": len(writes)}
 
 
 async def _bus_context(db: AsyncSession, job_id: Ctx, output_id: UUID):
