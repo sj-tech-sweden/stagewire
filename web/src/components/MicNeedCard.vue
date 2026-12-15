@@ -240,8 +240,11 @@ function seed() {
   capText.value = rules.max_people_per_mic ? String(rules.max_people_per_mic) : '';
 }
 seed();
-// pick up the server's copy (another client changed it, or our own save came back)
-watch(() => props.plan?.config?.need, seed);
+// Pick up the server's copy when it changed (another client, or our own save came back). Compared
+// by value: every reload of the plan (the realtime re-read after a rundown fetch, say) brings a new
+// but equal object, and re-seeding on that threw away a number the user was still typing, so its
+// change event never fired and the edit was lost.
+watch(() => JSON.stringify(props.plan?.config?.need || {}), seed);
 
 const num = (v, min, max) => Math.min(max, Math.max(min, Math.floor(Number(v) || 0)));
 function saveRules() {
