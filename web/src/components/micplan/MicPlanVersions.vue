@@ -22,25 +22,6 @@
       {{ t('micplan.versions.lockHint') }}
     </div>
 
-    <!-- Groups set by hand: one mic, several people. -->
-    <div
-      v-if="groups.length"
-      class="q-mb-sm"
-      data-testid="micplan-manual-groups"
-    >
-      <div class="text-caption text-grey-7">
-        {{ t('micplan.versions.groups') }}
-      </div>
-      <q-chip
-        v-for="g in groups"
-        :key="g.mic"
-        dense
-        icon="mic"
-        :label="`${g.mic}: ${g.people.join(', ')}`"
-        :data-testid="`micplan-manual-group-${g.id}`"
-      />
-    </div>
-
     <div class="row items-center q-gutter-sm q-mb-sm">
       <q-input
         v-model="name"
@@ -131,17 +112,6 @@ const versions = computed(() => plan.value?.config?.versions || []);
 // Only an accepted plan can be saved: a proposal is not a plan yet. A person on an accepted mic
 // is the sign that one exists.
 const canSave = computed(() => (plan.value?.people || []).some((p) => p.accepted_channel_id));
-
-// The groups set by hand, as "mic: people", for a quick overview of who shares what.
-const groups = computed(() => {
-  const byMic = new Map();
-  for (const p of plan.value?.people || []) {
-    if (!p.manual_channel_id) continue;
-    if (!byMic.has(p.manual_channel_id)) byMic.set(p.manual_channel_id, []);
-    byMic.get(p.manual_channel_id).push(p.display);
-  }
-  return [...byMic].map(([id, people]) => ({ id, mic: ctx.channelLabel(id), people }));
-});
 
 async function save() {
   const value = name.value.trim();

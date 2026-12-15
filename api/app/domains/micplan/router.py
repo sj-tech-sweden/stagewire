@@ -21,7 +21,6 @@ from app.domains.micplan.schemas import (
     DescribeRequest,
     FetchQueued,
     LockUpdate,
-    ManualPlanUpdate,
     MicPlanConfigUpdate,
     PresetEdit,
     ProposalDecision,
@@ -152,8 +151,8 @@ async def put_config(
             if payload.person_types is not None
             else before["person_types"]
         ),
-        # Owned by their own endpoints (manual plan, lock, saved plans): this form never
-        # sends them, so rebuilding the config here must not wipe them.
+        # Owned by their own endpoints (lock, saved plans, the pins of a pending restore): this
+        # form never sends them, so rebuilding the config here must not wipe them.
         "manual": before["manual"],
         "locked": before["locked"],
         "versions": before["versions"],
@@ -180,10 +179,19 @@ async def put_config(
     if reparse:
         row.snapshot = {}
         row.proposal = None
+        # A dropped restore proposal must not leave its pins behind (see restore_version).
+        config["manual"] = {}
+        row.config = config
         row.last_fetch = {}
         await db.commit()
     else:
-        await service.recompute(db, row, commit=False)
+        # Only a change to what the plan is built from counts as the user asking for a new
+        # plan (and lifts the lock). Saving the connection form or the live-names switch
+        # unchanged must not: a pending user-driven proposal keeps the lock lifted, so that
+        # would quietly switch the lock off.
+        plan_inputs = ("mic_preferences", "ignored", "person_types", "need", "roles")
+        asked = any(before[k] != config[k] for k in plan_inputs)
+        await service.recompute(db, row, commit=False, user_driven=asked)
         await db.commit()
     await db.refresh(row)
     # Mark the fetch as pending BEFORE anything is sent. A Link on the LAN can answer within
@@ -381,7 +389,7 @@ async def suggest(job_id: UUID, list_id: UUID, db: AsyncSession = Depends(get_db
     # An explicit request overrides an earlier "decline": the user wants to see it again.
     accepted.pop("dismissed", None)
     row.accepted = accepted
-    await service.recompute(db, row)
+    await service.recompute(db, row, user_driven=True)
     await service.publish_changed(row)
     return await _state(db, row)
 
@@ -417,25 +425,6 @@ async def accept(
                 row.last_write = {**(row.last_write or {}), "status": "queued"}
                 await db.commit()
                 await db.refresh(row)
-    await service.publish_changed(row)
-    return await _state(db, row)
-
-
-@router.put("/manual")
-async def put_manual(
-    job_id: UUID,
-    list_id: UUID,
-    payload: ManualPlanUpdate,
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    """Set who gets which mic by hand. Builds a proposal; accepting it applies it."""
-    row = await _row(db, job_id, list_id)
-    channel_ids = {c.id for c in await service.load_channels(db, job_id, list_id)}
-    for mic in payload.assignments.values():
-        if mic is not None and str(mic) not in channel_ids:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Mic is not in this list")
-    manual = service.clean_manual(payload.assignments, channel_ids)
-    row = await service.set_manual(db, row, manual)
     await service.publish_changed(row)
     return await _state(db, row)
 

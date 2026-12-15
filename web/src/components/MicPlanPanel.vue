@@ -93,13 +93,13 @@
         </q-card-section>
         <q-card-section class="scroll q-pt-none">
           <q-banner
-            v-if="proposal.reason === 'manual' || proposal.reason === 'restore'"
+            v-if="proposal.reason === 'restore'"
             dense
             rounded
             class="bg-info text-white q-mb-md"
             data-testid="micplan-review-origin"
           >
-            {{ proposal.reason === 'restore' ? t('micplan.reviewRestore') : t('micplan.reviewManual') }}
+            {{ t('micplan.reviewRestore') }}
           </q-banner>
           <q-banner
             v-if="!proposal.feasible"
@@ -496,7 +496,7 @@ const saveMicPreference = (channelId, pref) =>
   run(async () => {
     const stored = plan.value.config;
     const next = { ...(stored.mic_preferences || {}) };
-    if (pref && (pref.person_key || pref.priority)) next[channelId] = pref;
+    if (pref && (pref.person_keys?.length || pref.person_key || pref.priority)) next[channelId] = pref;
     else delete next[channelId];
     keepFormEdits = true;
     try {
@@ -589,16 +589,6 @@ const setPin = (person, channelId) =>
     await refreshSuggestion();
   });
 
-// The manual plan: put a person on a mic by hand (several people on one mic share it). The
-// answer is a proposal, never an applied change, so the review dialog opens to approve it.
-const setManual = (person, channelId) =>
-  run(async () => {
-    const assignments = { ...(plan.value.config.manual || {}) };
-    if (channelId) assignments[person.key] = channelId;
-    else delete assignments[person.key];
-    const data = await store.setManual(props.jobId, props.listId, assignments);
-    if (data?.proposal) reviewOpen.value = true;
-  });
 const setLocked = (locked) =>
   run(async () => {
     await store.setLocked(props.jobId, props.listId, locked);
@@ -693,7 +683,6 @@ provide('micplan', {
     saveMicPreference,
     toggleIgnore,
     setPin,
-    setManual,
     setLocked,
     saveVersion,
     deleteVersion,

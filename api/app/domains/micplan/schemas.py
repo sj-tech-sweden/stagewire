@@ -74,7 +74,15 @@ class MicPreference(BaseModel):
     """
 
     person_key: str | None = Field(None, max_length=200)
+    # Several people for one mic (they share it when they never sing together). ``person_key``
+    # is the older single form and is still accepted; both are folded into ``person_keys``.
+    person_keys: list[str] = Field(default_factory=list, max_length=50)
+    # The mic's rank ("use this one first"), independent of who is named. Older clients sent
+    # one ``priority`` for both; without ``strength`` and with people named it is read as the
+    # strength of the wish, as it always was.
     priority: int = Field(0, ge=0, le=5)
+    # How strongly the named people should get this mic (1-5); None = the older single form.
+    strength: int | None = Field(None, ge=0, le=5)
 
 
 MicType = Literal["handheld", "headset", "lavalier", "instrument"]
@@ -116,16 +124,6 @@ class MicPlanConfigUpdate(BaseModel):
     # None leaves the stored values alone, like the blocks above.
     need: MicNeedConfig | None = None
     person_types: dict[str, MicType] | None = Field(None, max_length=500)
-
-
-class ManualPlanUpdate(BaseModel):
-    """The manual plan: person (as typed in Ontime) -> the mic channel they get.
-
-    The whole map is replaced. Several persons naming one mic is a group sharing it; a person
-    mapped to ``None`` is released back to the solver.
-    """
-
-    assignments: dict[str, UUID | None] = Field(..., max_length=500)
 
 
 class LockUpdate(BaseModel):

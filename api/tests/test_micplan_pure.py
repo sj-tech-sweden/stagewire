@@ -788,3 +788,41 @@ def test_a_lock_does_not_block_a_manual_group_that_takes_someones_mic():
         lock_previous=True,
     )
     assert plan.feasible and plan.assignments == {"b": "m2"}
+
+
+def test_a_mic_can_be_preferred_for_several_people_who_then_share_it():
+    # a and c never sing together, so both can have m3 as they wish; b is not named
+    songs = _songs(["a", "b"], ["c"])
+    prefs = {"m3": MicPref(person_keys=("a", "c"), priority=5)}
+    plan = solve(songs, _mics(3), mic_prefs=prefs)
+    assert plan.feasible
+    assert plan.assignments["a"] == plan.assignments["c"] == "m3"
+    assert plan.assignments["b"] != "m3"
+
+
+def test_a_preference_for_several_people_yields_where_they_sing_together():
+    # a and c do sing together: soft means they cannot both have m3, and the plan stays feasible
+    songs = _songs(["a", "c"])
+    plan = solve(songs, _mics(3), mic_prefs={"m3": MicPref(person_keys=("a", "c"), priority=5)})
+    assert plan.feasible and plan.assignments["a"] != plan.assignments["c"]
+
+
+def test_a_mics_rank_and_a_wish_for_people_both_count():
+    # a wants m1 (strength 5); m3 is the best mic in general (rank 5). They no longer exclude each
+    # other: a gets the mic named for them, and b, who is named nowhere, gets the best one.
+    songs = _songs(["a", "b"])
+    prefs = {
+        "m1": MicPref(person_keys=("a",), strength=5),
+        "m3": MicPref(priority=5, strength=0),
+    }
+    plan = solve(songs, _mics(3), mic_prefs=prefs)
+    assert plan.assignments["a"] == "m1" and plan.assignments["b"] == "m3"
+
+
+def test_the_rank_of_a_mic_with_people_named_is_kept_apart_from_the_wish():
+    # the same mic is both named for a (strength 1) and the best in general (rank 5): b, who is not
+    # named, is still drawn to it by its rank, a is simply not pushed off it
+    songs = _songs(["a"], ["b"])
+    prefs = {"m2": MicPref(person_keys=("a",), strength=1, priority=5)}
+    plan = solve(songs, _mics(3), mic_prefs=prefs)
+    assert plan.assignments["a"] == "m2" and plan.assignments["b"] == "m2"

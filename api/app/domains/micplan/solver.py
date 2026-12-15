@@ -51,12 +51,18 @@ class Mic:
 
 @dataclass(frozen=True)
 class MicPref:
-    """A soft preference on one mic. Two kinds, told apart by ``person_key``:
+    """A soft preference on one mic, made of two independent parts:
 
-    * **For a person** (``person_key`` set): that singer should get this mic if it is possible.
-      ``priority`` (1-5, a 0 counts as 1) is how much it matters against the other soft costs.
-    * **General** (``person_key`` None): this is one of the best mics, so use it first. Only the
-      *difference* in priority between mics matters; ``priority`` 0 means "no particular rank".
+    * **Rank** (``priority``, 0-5): how good this mic is, so use it first. Only the *difference*
+      in rank between mics matters; 0 means "no particular rank".
+    * **Wish** (``person_keys`` or the older single ``person_key``, with ``strength`` 1-5): those
+      singers should get this mic if it is possible. Several people may be named for one mic (they
+      share it when they never sing together); ``strength`` is how much each wish matters against
+      the other soft costs (a 0 counts as 1).
+
+    ``strength=None`` is the older single-field form, where one ``priority`` was the rank of a mic
+    with nobody named and the strength of the wish when someone was named: it is read that way so
+    stored preferences and callers from before the split keep their meaning.
 
     Neither kind overrides a hard rule: two co-singers never share a mic, a pinned (own) mic is
     never lent, and a remembered mic still costs ``COST_CHANGED_MIC`` to leave.
@@ -64,6 +70,28 @@ class MicPref:
 
     person_key: str | None = None
     priority: int = 0
+    person_keys: tuple[str, ...] = ()
+    strength: int | None = None
+
+    @property
+    def people(self) -> tuple[str, ...]:
+        """Everyone this mic is preferred for (``person_key`` is the older single form)."""
+        keys = [*self.person_keys, *([self.person_key] if self.person_key else [])]
+        return tuple(dict.fromkeys(keys))
+
+    @property
+    def rank(self) -> int:
+        """How good the mic is in general (0 = no rank)."""
+        if self.people and self.strength is None:
+            return 0  # older form: with people named the single priority was the wish's strength
+        return self.priority
+
+    @property
+    def weight(self) -> int:
+        """How much each named person's wish matters (0 when nobody is named)."""
+        if not self.people:
+            return 0
+        return max(1, self.priority if self.strength is None else self.strength)
 
 
 @dataclass
@@ -315,12 +343,11 @@ def _search(
     wants: dict[str, tuple[str, int]] = {}
     general: dict[str, int] = {}
     for mic_id, pref in mic_prefs.items():
-        if pref.person_key:
-            weight = max(1, pref.priority)
-            if pref.person_key not in wants or weight > wants[pref.person_key][1]:
-                wants[pref.person_key] = (mic_id, weight)
-        elif pref.priority > 0:
-            general[mic_id] = pref.priority
+        for key in pref.people:
+            if key not in wants or pref.weight > wants[key][1]:
+                wants[key] = (mic_id, pref.weight)
+        if pref.rank > 0:
+            general[mic_id] = pref.rank
     best_rank = max((general.get(mic, 0) for mic in pool), default=0)
 
     def pref_cost(person: str, mic: str) -> int:
