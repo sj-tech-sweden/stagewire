@@ -1312,6 +1312,8 @@ class SyncEngine:
                     index = self.caps.strip_index(number)
                     if index is None:
                         continue  # the right leg of a native stereo input has no strip
+                    if self.caps.placeholder_on_stereo_input(index, name):
+                        continue  # keep the name typed on the desk for ST 1 / ST 2
                     path = f"ch.{index}.cfg.name"
                     name = await self._fit_name(console, path, name)
                     if not name:

@@ -2443,3 +2443,77 @@ test('one connector group with N channels gives N outputs, and any audio out cou
     'out-xlr:1', 'out-xlr:2', 'out-jack:1', 'out-jack:2', 'out-jack:3', 'out-jack:4',
   ]);
 });
+
+test('native stereo inputs go at their fixed numbers; empty rows in the way are removed, others block', async () => {
+  const { nativeStereoPlan, mixerImportPlan } = await import('../../src/utils/workspace');
+  const gld = { dsp_inputs: { mono: 44, stereo: 2 } };
+  const row = (id, n, extra = {}) => ({ id, name: extra.name || '', attributes: { channel_number: n, ...extra } });
+  const mono = (n) => Array.from({ length: n }, (_, i) => row(`m${i + 1}`, i + 1, { name: `Ch ${i + 1}` }));
+  const empty = (c) => !c.name && !c.attributes.source_label && !c.attributes.stereo;
+
+  // a list that already has 1..44: both inputs are created at 45 and 47
+  expect(nativeStereoPlan(mono(44), gld, empty)).toEqual({
+    create: [
+      { channel_number: 45, source_label: 'ST 1', stereo: true },
+      { channel_number: 47, source_label: 'ST 2', stereo: true },
+    ],
+    move: [],
+    remove: [],
+    blocked: [],
+  });
+
+  // an older 48-mono GLD list: empty 45..48 make room, a named 47 blocks ST 2 only
+  const old = [...mono(44), row('a', 45), row('b', 46), row('c', 47, { name: 'Vox' }), row('d', 48)];
+  const plan = nativeStereoPlan(old, gld, empty);
+  expect(plan.create).toEqual([{ channel_number: 45, source_label: 'ST 1', stereo: true }]);
+  expect(plan.remove).toEqual(['a', 'b']);
+  expect(plan.blocked.map((b) => [b.label, b.numbers, b.rows.map((r) => r.id)])).toEqual([['ST 2', [47, 48], ['c']]]);
+
+  // stereo rows an older import put after the last channel are moved, keeping the row
+  const late = [...mono(44), row('a', 45), row('b', 46), row('s1', 49, { stereo: true, source_label: 'Playback' }), row('s2', 51, { stereo: true })];
+  const moved = nativeStereoPlan(late, gld, empty);
+  expect(moved.move).toEqual([
+    { id: 's1', from: 49, to: 45, label: 'ST 1' },
+    { id: 's2', from: 51, to: 47, label: 'ST 2' },
+  ]);
+  expect(moved.remove).toEqual(['a', 'b']);
+  expect(moved.create).toEqual([]);
+
+  // already in place: nothing to do; a linked mono pair is not a native stereo input
+  const done = [...mono(44), row('s1', 45, { stereo: true }), row('s2', 47, { stereo: true })];
+  expect(nativeStereoPlan(done, gld, empty)).toEqual({ create: [], move: [], remove: [], blocked: [] });
+  const linked = [row('l', 45, { stereo: true, stereo_channel: 46 })];
+  expect(nativeStereoPlan(linked, gld, empty).blocked.map((b) => b.label)).toEqual(['ST 1']);
+  // no stereo inputs on the profile: nothing
+  expect(nativeStereoPlan([], { dsp_inputs: { mono: 32 } })).toEqual({ create: [], move: [], remove: [], blocked: [] });
+
+  // an import never removes or moves: taken numbers are skipped, and the mono padding ignores a
+  // native stereo row that is already there
+  const imported = mixerImportPlan(old, [], { inputs: 48, buses: 0 }, { profile: { ...gld, bus_pool: { total_slots: 30 } } });
+  expect(imported.channels).toEqual([]);
+  expect(imported.stereoSkipped).toBe(2); // told to the user, who uses "Add stereo inputs"
+  const onlySt1 = mixerImportPlan([row('s1', 45, { stereo: true })], [], { inputs: 48, buses: 0 }, { profile: { ...gld, bus_pool: { total_slots: 30 } } });
+  expect(onlySt1.channels).toHaveLength(45);
+  expect(onlySt1.channels.at(-1)).toEqual({ channel_number: 47, source_label: 'ST 2', stereo: true });
+  expect(onlySt1.channels.slice(0, 44).map((c) => c.channel_number)).toEqual(Array.from({ length: 44 }, (_, i) => i + 1));
+  expect(onlySt1.stereoSkipped).toBe(0);
+  // the mono padding stays inside 1..44: a channel 40 in a short list is not pushed past, and
+  // the padding never lands on the stereo inputs' numbers
+  const short = [...mono(10), row('x', 40, { name: 'Talkback' })];
+  const padded = mixerImportPlan(short, [], { inputs: 48, buses: 0 }, { profile: { ...gld, bus_pool: { total_slots: 30 } } });
+  const numbers = padded.channels.map((c) => c.channel_number);
+  expect(numbers.filter((n) => n <= 44)).toEqual([...Array.from({ length: 29 }, (_, i) => i + 11), 41, 42, 43, 44].filter((n) => n !== 40));
+  expect(padded.channels.filter((c) => c.stereo).map((c) => c.channel_number)).toEqual([45, 47]);
+  // a re-import onto a list from another console (CQ stereo rows at 17 / 19) never duplicates a number
+  const fromCq = [...mono(16), row('s1', 17, { stereo: true }), row('s2', 19, { stereo: true })];
+  const reimport = mixerImportPlan(fromCq, [], { inputs: 48, buses: 0 }, { profile: { ...gld, bus_pool: { total_slots: 30 } } });
+  const all = [...fromCq.map((c) => c.attributes.channel_number), ...reimport.channels.map((c) => c.channel_number)];
+  expect(new Set(all).size).toBe(all.length);
+
+  // a stray stereo row already on an input's numbers is the one moved there
+  const stray = [...mono(39), row('s40', 40, { stereo: true }), row('s46', 46, { stereo: true })];
+  expect(nativeStereoPlan(stray, gld, empty).move).toEqual([
+    { id: 's46', from: 46, to: 45, label: 'ST 1' },
+    { id: 's40', from: 40, to: 47, label: 'ST 2' },
+  ]);
+});

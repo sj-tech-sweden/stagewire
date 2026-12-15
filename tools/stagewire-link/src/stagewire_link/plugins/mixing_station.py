@@ -97,11 +97,25 @@ class StripAllocator:
 
 
 async def clear_stale(engine, console) -> int:
-    """Clear names on strips the current Stagewire plan does not own."""
-    alloc = StripAllocator(await console.console_layout())
+    """Clear names on strips the current Stagewire plan does not own.
+
+    A native stereo input strip (GLD ST 1 / ST 2) is never cleared: the engineer often names it on
+    the desk (a playback, a laptop) without it being in the channel list. Its name only changes
+    when the list names that input, and then ``apply`` writes it.
+    """
+    from ..console_caps import ConsoleCaps, _parse_inputs
+
+    layout = await console.console_layout()
+    alloc = StripAllocator(layout)
+    # Read from the layout itself when the caps have no stereo inputs: clear_stale can run before
+    # any apply has probed the console, and a name must not be judged by the plain N-1 mapping.
+    caps = engine.caps
+    if not caps.stereo_inputs and (parsed := _parse_inputs(layout)):
+        caps = ConsoleCaps(**parsed)
+    keep: set[int] = set(caps.stereo_inputs)
     owned: set[int] = {
         index
-        for index in (engine.caps.strip_index(int(number)) for number in engine.desired)
+        for index in (caps.strip_index(int(number)) for number in engine.desired)
         if index is not None
     }
     for bus in engine.buses:
@@ -119,7 +133,7 @@ async def clear_stale(engine, console) -> int:
 
     cleared = 0
     for index in range(alloc.total()):
-        if index in owned:
+        if index in owned or index in keep:
             continue
         path = f"ch.{index}.cfg.name"
         before = await console.get_value(path)
@@ -258,6 +272,8 @@ async def apply(engine, console, errors) -> bool:
         # Compare the name as the console will hold it (ASCII, max length), or one it truncates
         # would look different and be rewritten on every apply.
         raw_name = _strip_name(engine, number, wanted)
+        if engine.caps.placeholder_on_stereo_input(index, raw_name):
+            raw_name = ""  # "ST 1" from the list must not replace the name typed on the desk
         wanted_name = await engine._fit_name(console, f"ch.{index}.cfg.name", raw_name) if raw_name else ""
         if wanted_name and str(before.get("name") or "") != wanted_name:
             if await engine._set(console, f"ch.{index}.cfg.name", wanted_name, "string", f"ch {number} name", errors):
