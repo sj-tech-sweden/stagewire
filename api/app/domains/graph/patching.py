@@ -502,6 +502,26 @@ async def snapshot(db: AsyncSession, job_id: Ctx) -> set[tuple]:
     return {pair_id(a, b) for a, b in (await load(db, job_id)).clashes()}
 
 
+def new_blocking(
+    occupancy: Occupancy, before: set[tuple], touched: set[str], message: str | None = None
+) -> list[Occupant]:
+    """The other owners a pending write in ``touched`` now clashes with (``guard``'s test).
+
+    Clashes in ``before`` were already there and are not the write's fault. A write that clashes
+    with itself (two touched owners on one socket) cannot be moved out of the way: 409 at once.
+    """
+    blocking: list[Occupant] = []
+    for a, b in occupancy.clashes():
+        if pair_id(a, b) in before:
+            continue
+        mine_a, mine_b = a.owner.id in touched, b.owner.id in touched
+        if mine_a and mine_b:
+            raise in_use(occupancy, [b], message)  # the write clashes with itself
+        if mine_a or mine_b:
+            blocking.append(b if mine_a else a)
+    return blocking
+
+
 async def guard(
     db: AsyncSession,
     job_id: Ctx,
@@ -522,15 +542,7 @@ async def guard(
     freed: set[str] = set()
     for _ in range(4):
         occupancy = await load(db, job_id)
-        blocking: list[Occupant] = []
-        for a, b in occupancy.clashes():
-            if pair_id(a, b) in before:
-                continue
-            mine_a, mine_b = a.owner.id in touched, b.owner.id in touched
-            if mine_a and mine_b:
-                raise in_use(occupancy, [b], message)  # the write clashes with itself
-            if mine_a or mine_b:
-                blocking.append(b if mine_a else a)
+        blocking = new_blocking(occupancy, before, touched, message)
         if not blocking:
             return freed
         if not move:
