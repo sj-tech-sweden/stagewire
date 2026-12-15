@@ -55,6 +55,18 @@
             @update:model-value="setPeople"
           />
           <q-select
+            v-if="people_.length"
+            :model-value="strength"
+            :options="strengthOptions"
+            emit-value
+            map-options
+            outlined
+            dense
+            :label="t('micplan.pref.strength')"
+            :data-testid="`micplan-pref-strength-${channel.number}`"
+            @update:model-value="setStrength"
+          />
+          <q-select
             :model-value="priority"
             :options="priorityOptions"
             emit-value
@@ -90,13 +102,16 @@ import { useI18n } from 'vue-i18n';
 
 const props = defineProps({
   channel: { type: Object, required: true },
-  // {person_keys, priority} (older: person_key) or null/undefined when this mic has no preference.
+  // {person_keys, strength, priority} (older: person_key, and one priority for both) or
+  // null/undefined when this mic has no preference. `priority` is the mic's rank, `strength` how much
+  // the named people should get it.
   pref: { type: Object, default: null },
   // The rundown's people: [{key, display}].
   people: { type: Array, default: () => [] },
   disabled: { type: Boolean, default: false },
 });
-// 'change' carries the new {person_key, person_keys, priority}, or null to clear; the panel saves it.
+// 'change' carries the new {person_key, person_keys, strength, priority}, or null to clear; the
+// panel saves it.
 const emit = defineEmits(['change']);
 const { t } = useI18n();
 // Collapse is local UI state only: it hides the summary text but keeps the edit (tune) button
@@ -109,43 +124,56 @@ const people_ = computed(() => {
   const keys = [...(props.pref?.person_keys || []), ...(props.pref?.person_key ? [props.pref.person_key] : [])];
   return [...new Set(keys)];
 });
-const priority = computed(() => props.pref?.priority || 0);
+// Stored before the split there was one priority: with people named it was the strength of the
+// wish and the mic had no rank. Read it that way, as the server does.
+const legacy = computed(() => !!people_.value.length && props.pref?.strength == null);
+const priority = computed(() => (legacy.value ? 0 : props.pref?.priority || 0));
+const strength = computed(() => {
+  if (!people_.value.length) return 5;
+  return Math.max(1, (legacy.value ? props.pref?.priority : props.pref?.strength) || 5);
+});
 const isSet = computed(() => !!(people_.value.length || priority.value));
 const personOptions = computed(() =>
   props.people.filter((p) => !p.ignored).map((p) => ({ label: p.display, value: p.key })),
 );
-// 0 means "no rank" for a general preference; a person's wish counts as at least 1 (the server
-// does the same), so offering 0 next to a person would only be confusing.
-const priorityOptions = computed(() =>
-  [0, 1, 2, 3, 4, 5]
-    .filter((n) => n > 0 || !people_.value.length)
-    .map((n) => ({ label: n === 0 ? t('micplan.pref.none') : String(n), value: n })),
-);
+// The mic's rank: 0 means "no rank".
+const priorityOptions = [0, 1, 2, 3, 4, 5].map((n) => ({
+  label: n === 0 ? t('micplan.pref.none') : String(n),
+  value: n,
+}));
+// How strongly the named people should get the mic. Anyone who already has an accepted mic is only
+// moved off it by 5, so that is the default and the first thing to try.
+const strengthOptions = [1, 2, 3, 4, 5].map((n) => ({ label: String(n), value: n }));
 const displayOf = (key) => props.people.find((p) => p.key === key)?.display || key;
 const summary = computed(() => {
+  const parts = [];
   if (people_.value.length) {
-    return t('micplan.pref.forPerson', {
-      person: people_.value.map(displayOf).join(', '),
-      priority: Math.max(1, priority.value),
-    });
+    parts.push(
+      t('micplan.pref.forPerson', {
+        person: people_.value.map(displayOf).join(', '),
+        strength: strength.value,
+      }),
+    );
   }
-  return priority.value ? t('micplan.pref.rank', { priority: priority.value }) : t('micplan.pref.none');
+  if (priority.value) parts.push(t('micplan.pref.rank', { priority: priority.value }));
+  return parts.length ? parts.join(' · ') : t('micplan.pref.none');
 });
 
-function setPeople(keys) {
-  const list = keys || [];
-  // Picking someone with no priority yet starts at the strongest, 5: anyone who already has an
-  // accepted mic is only moved off it by a priority of 5 (a weaker wish never outweighs the
-  // habit), so a lower default would look like the preference was ignored.
+// The three parts are saved together: who, how strongly, and the mic's own rank.
+function emitPref(keys, strengthValue, rank) {
   emit('change', {
-    person_key: list[0] || null,
-    person_keys: list,
-    priority: list.length ? Math.max(priority.value, 5) : priority.value,
+    person_key: keys[0] || null,
+    person_keys: keys,
+    strength: keys.length ? strengthValue : 0,
+    priority: rank,
   });
 }
-function setPriority(value) {
-  emit('change', { person_key: people_.value[0] || null, person_keys: people_.value, priority: value });
-}
+// Naming someone starts at the strongest, 5: anyone who already has an accepted mic is only moved
+// off it by a strength of 5 (a weaker wish never outweighs the habit), so a lower default would
+// look like the preference was ignored.
+const setPeople = (keys) => emitPref(keys || [], keys?.length ? strength.value : 5, priority.value);
+const setStrength = (value) => emitPref(people_.value, value, priority.value);
+const setPriority = (value) => emitPref(people_.value, strength.value, value);
 </script>
 
 <style scoped>

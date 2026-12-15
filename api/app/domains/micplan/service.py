@@ -62,8 +62,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # picks which channel is, say, the piano mic. More roles are just more rows.
     "roles": [{"field": "Pianist", "channel_id": None}],
     "ignored": [],
-    # Soft mic preferences, mic channel id -> {"person_key", "person_keys", "priority"}
-    # (see solver.MicPref).
+    # Soft mic preferences, mic channel id -> {"person_key", "person_keys", "priority" (the
+    # mic's rank), "strength" (of the wish)} (see solver.MicPref).
     "mic_preferences": {},
     # The manual plan: person key -> mic channel id, set by hand. Several persons on one mic is a
     # group that shares it. Hard for the solver (``solver.solve(forced=...)``) but, like every
@@ -250,6 +250,7 @@ def _plan_inputs(config: dict[str, Any], channels: list[ChannelInfo]):
             person_key=pref.get("person_key") or None,
             person_keys=tuple(pref.get("person_keys") or ()),
             priority=pref.get("priority", 0),
+            strength=pref.get("strength"),
         )
         for mic_id, pref in (config.get("mic_preferences") or {}).items()
         if isinstance(pref, dict)
@@ -341,13 +342,20 @@ def clean_mic_preferences(
                 k for k in (person_key(n) for n in [*pref.person_keys, pref.person_key or ""]) if k
             )
         )
-        if channel_id not in channel_ids or not (keys or pref.priority):
+        # An older client sends one ``priority``: with people named it was the wish's strength.
+        # Store the two parts separately from now on.
+        if keys and pref.strength is None:
+            rank, strength = 0, pref.priority
+        else:
+            rank, strength = pref.priority, (pref.strength or 0) if keys else 0
+        if channel_id not in channel_ids or not (keys or rank):
             continue
         # ``person_key`` (the first) stays for readers of the older single-person form.
         cleaned[channel_id] = {
             "person_key": keys[0] if keys else None,
             "person_keys": keys,
-            "priority": pref.priority,
+            "priority": rank,
+            "strength": strength,
         }
     return cleaned
 

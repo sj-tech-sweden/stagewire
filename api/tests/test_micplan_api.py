@@ -381,8 +381,9 @@ async def test_mic_preferences_are_stored_cleaned_and_kept_when_a_save_omits_the
         },
     )
     expected = {
-        ids[0]: {"person_key": "dan", "person_keys": ["dan"], "priority": 3},
-        ids[2]: {"person_key": None, "person_keys": [], "priority": 4},
+        # one older-style ``priority`` with a person named was the strength of the wish
+        ids[0]: {"person_key": "dan", "person_keys": ["dan"], "priority": 0, "strength": 3},
+        ids[2]: {"person_key": None, "person_keys": [], "priority": 4, "strength": 0},
     }
     assert state["config"]["mic_preferences"] == expected
 
@@ -3083,3 +3084,19 @@ async def test_a_preference_changed_under_the_lock_is_proposed_and_survives_a_ru
         not after["channel_changes"]
         and {a["key"]: a["channel_id"] for a in after["assignments"]}["dan"] == other
     )
+
+
+async def test_a_mics_rank_and_the_wish_for_people_are_stored_as_two_fields(client):
+    job_id, list_id, ids, utility = await _setup(client, mics=2, tick=2)
+    state = await _configure(
+        client,
+        job_id,
+        list_id,
+        utility["id"],
+        mic_preferences={
+            ids[0]: {"person_keys": ["Dan", "Cia"], "strength": 4, "priority": 2},
+        },
+    )
+    assert state["config"]["mic_preferences"] == {
+        ids[0]: {"person_key": "dan", "person_keys": ["dan", "cia"], "priority": 2, "strength": 4},
+    }

@@ -77,7 +77,12 @@ class MicPreference(BaseModel):
     # Several people for one mic (they share it when they never sing together). ``person_key``
     # is the older single form and is still accepted; both are folded into ``person_keys``.
     person_keys: list[str] = Field(default_factory=list, max_length=50)
+    # The mic's rank ("use this one first"), independent of who is named. Older clients sent
+    # one ``priority`` for both; without ``strength`` and with people named it is read as the
+    # strength of the wish, as it always was.
     priority: int = Field(0, ge=0, le=5)
+    # How strongly the named people should get this mic (1-5); None = the older single form.
+    strength: int | None = Field(None, ge=0, le=5)
 
 
 MicType = Literal["handheld", "headset", "lavalier", "instrument"]

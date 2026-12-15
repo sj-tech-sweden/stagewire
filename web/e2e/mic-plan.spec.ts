@@ -1504,7 +1504,8 @@ test('a mic preference is saved with the plan, shown on the tile, and a co-edito
     // the select takes several people: Cia should get it too (they share it, never singing together)
     await page.getByRole('option', { name: 'Cia' }).click();
     await expect.poll(async () => (await stored()).mic_preferences).toEqual({
-      [channels[0]]: { person_key: 'dan', person_keys: ['dan', 'cia'], priority: 5 },
+      // the wish (who, how strongly) and the mic's own rank are separate fields
+      [channels[0]]: { person_key: 'dan', person_keys: ['dan', 'cia'], strength: 5, priority: 0 },
     });
     await expect(page.getByTestId('micplan-pref-summary-1')).toContainText('Dan, Cia');
     await expect(other.getByTestId('micplan-pref-summary-1')).toContainText('Dan, Cia');
