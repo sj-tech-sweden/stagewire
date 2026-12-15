@@ -2391,9 +2391,9 @@ test('several people can be given one mic, and a saved plan is only returned to 
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('micplan-pref-summary-2')).toContainText('Anna');
-    await expect(page.getByTestId('micplan-header-review')).toBeVisible();
+    await expect(page.getByTestId('micplan-review')).toBeVisible();
     expect(await names()).toEqual(['Anna', 'Cia']); // nothing applied before the accept
-    await page.getByTestId('micplan-header-review').click();
+    await page.getByTestId('micplan-review').click();
     await page.getByTestId('micplan-accept').click();
     await expect.poll(names).toEqual(['Cia']);
 
