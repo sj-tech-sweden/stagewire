@@ -245,6 +245,31 @@ test('the chain editor picks exact sockets on every hop, and a save keeps them',
   await expect(flow).toContainText(/XLR3 in 4/i);
   // each cable names both of its ends: AB168 Out 2 -> AR2412 In 4
   await expect(flow.getByTestId('flow-cable-ends').filter({ hasText: 'Out 2 → In 4' })).toHaveCount(1);
+
+  // Ripple patch (#331): Vox's chain steps onto the channels after it, one socket per row on every
+  // hop. AB168 has 8 inputs and Vox is on In 7, so only Gtr (In 8) fits: the preview says so and
+  // "patch the rows that fit" patches Gtr and leaves Bass as it was.
+  const { ch: gtr } = await s.channel(2, 'Gtr');
+  const { ch: bass } = await s.channel(3, 'Bass');
+  await page.reload();
+  await page.getByTestId('ripple-open').first().click();
+  const ripple = page.getByTestId('ripple-dialog');
+  await expect(ripple.getByTestId('ripple-row')).toHaveCount(2);
+  await expect(ripple.getByTestId('ripple-row').first().getByTestId('ripple-cell')).toHaveText(['8', '3', '5']);
+  await expect(ripple.getByTestId('ripple-overflow')).toHaveCount(1);
+  await expect(ripple.getByTestId('ripple-overflow')).toContainText(/AB168 .*1 .*1 .*2/);
+  await expect(ripple.getByTestId('ripple-apply')).toHaveCount(0);
+  await ripple.getByTestId('ripple-apply-fit').click();
+  await expect(ripple).toBeHidden();
+  const hops = async (id: string) =>
+    [...((await s.node(id))?.attributes?.points || [])]
+      .sort((a, b) => a.position - b.position)
+      .map((p: Record<string, unknown>) => [p.device_id, p.in_socket ?? null, p.out_socket ?? null]);
+  await expect.poll(() => hops(gtr.id)).toEqual([
+    [s.box2.id, 8, 3],
+    [s.box.id, 5, null],
+  ]);
+  expect(await hops(bass.id)).toEqual([]);
 });
 
 test('a step device can be cleared and a new local device typed in its place', async ({ page, request }) => {
