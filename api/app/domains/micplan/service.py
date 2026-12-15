@@ -69,8 +69,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # plan change, it only reaches the channel list and Ontime through an accepted proposal.
     "manual": {},
     # Locked: the solver never moves anyone who already has an accepted mic (a changed rundown
-    # can only add people), see ``solver.solve(lock_previous=...)``.
-    "locked": False,
+    # can only add people), see ``solver.solve(lock_previous=...)``. On by default so an accepted
+    # plan cannot drift without approval; it does nothing until a plan is accepted, and the user
+    # can switch it off per list (the choice is kept: ``config_of`` only fills in missing keys).
+    "locked": True,
     # Named saved plans to come back to: [{id, name, saved_at, assignments, manual, display}].
     # Restoring one only builds a proposal; see ``restore_version``.
     "versions": [],

@@ -2384,12 +2384,13 @@ test('people can be put on one mic by hand, and a saved plan is only returned to
     await page.getByTestId('micplan-accept').click();
     await expect.poll(names).toEqual(['Anna', 'Cia']);
 
-    // The lock is a plain switch that survives a reload
-    await page.getByTestId('micplan-lock').click();
+    // The lock is on by default; switching it off sticks, also after a reload
     await expect(page.getByTestId('micplan-lock')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('micplan-lock').click();
+    await expect(page.getByTestId('micplan-lock')).toHaveAttribute('aria-checked', 'false');
     await page.reload();
     await page.getByTestId('console-tab-micplan').click();
-    await expect(page.getByTestId('micplan-lock')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('micplan-lock')).toHaveAttribute('aria-checked', 'false');
   } finally {
     link.close();
   }

@@ -3016,6 +3016,15 @@ async def test_a_saved_plan_can_be_returned_to_but_only_through_an_accept(client
     ).status_code == 404
 
 
+async def test_a_plan_is_locked_by_default_and_the_lock_can_be_switched_off(client, sent):
+    job_id, list_id, _, _ = await _setup(client)
+    assert (await client.get(_plan(job_id, list_id))).json()["config"]["locked"] is True
+    off = await client.put(f"{_plan(job_id, list_id)}/lock", json={"locked": False})
+    assert off.json()["config"]["locked"] is False
+    # the choice is kept (a stored value is never replaced by the default)
+    assert (await client.get(_plan(job_id, list_id))).json()["config"]["locked"] is False
+
+
 async def test_a_locked_plan_does_not_move_anyone_when_the_rundown_changes(client, sent):
     job_id, list_id, ids, utility = await _accepted_plan(client, sent)
     before = {

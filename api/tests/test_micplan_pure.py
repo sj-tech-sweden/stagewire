@@ -774,3 +774,17 @@ def test_lock_previous_still_places_someone_new():
     songs = _songs(["a"], ["b"])
     plan = solve(songs, _mics(2), previous={"a": "m2"}, lock_previous=True)
     assert plan.feasible and plan.assignments["a"] == "m2" and "b" in plan.assignments
+
+
+def test_a_lock_does_not_block_a_manual_group_that_takes_someones_mic():
+    # b holds m1 from an accepted plan; the user now puts a group on m1 by hand. The lock must not
+    # make that impossible: b's mic is no longer in the shared pool, so b is placed again.
+    songs = _songs(["a"], ["b"])
+    plan = solve(
+        songs,
+        _mics(2),
+        previous={"b": "m1"},
+        forced={"a": "m1"},
+        lock_previous=True,
+    )
+    assert plan.feasible and plan.assignments == {"b": "m2"}
