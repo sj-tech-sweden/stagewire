@@ -66,3 +66,32 @@ export function rowsAfter(rows, template) {
     .filter((r) => r.id !== template?.id && (Number(r.number) || 0) > from)
     .sort((a, b) => (Number(a.number) || 0) - (Number(b.number) || 0));
 }
+
+// After the add dialog made channels (#333): what to ripple-patch them from. `placed` is the place
+// endpoint's answer ({ list_id, channels: [{ numbers }] }); every leg counts, also one that filled
+// an empty row of a mixer import (`reused`): it is the item's channel now. The template is the nearest channel before them, in the same
+// list, that has a chain: its patch steps on to the new channels. Null when no channel was placed or
+// no earlier channel is patched yet (then there is nothing to copy).
+export function placedRipple(placed, devices, legacyIdOf) {
+  if (!placed?.list_id) return null;
+  const made = new Set();
+  for (const c of placed.channels || []) {
+    (c.numbers || []).forEach((n) => made.add(Number(n)));
+  }
+  if (!made.size) return null;
+  const list = (devices || []).find(
+    (d) => d.kind === 'channel_list' && (d.id === placed.list_id || legacyIdOf(d) === placed.list_id),
+  );
+  if (!list) return null;
+  const channels = (devices || [])
+    .filter((d) => d.kind === 'channel' && d.attributes?.list_id === list.id)
+    .sort((a, b) => (a.attributes.channel_number || 0) - (b.attributes.channel_number || 0));
+  const fresh = channels.filter((d) => made.has(Number(d.attributes.channel_number)));
+  if (!fresh.length) return null;
+  const first = Number(fresh[0].attributes.channel_number);
+  const template = channels
+    .filter((d) => Number(d.attributes.channel_number) < first && (d.attributes.points || []).length > 0)
+    .pop();
+  if (!template) return null;
+  return { list, template, channels, rowIds: fresh.map(legacyIdOf) };
+}

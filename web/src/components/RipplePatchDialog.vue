@@ -23,7 +23,14 @@
           {{ t('ripple.intro') }}
         </div>
         <div
-          v-if="!after.length"
+          v-if="rowIds"
+          class="text-body2"
+          data-testid="ripple-fixed-rows"
+        >
+          {{ t('ripple.fixedRows', { names: fixedNames }) }}
+        </div>
+        <div
+          v-else-if="!after.length"
           class="text-body2"
           data-testid="ripple-nothing-after"
         >
@@ -229,6 +236,9 @@ const props = defineProps({
   template: { type: Object, default: null },
   // every row of the list (channels or buses): { id, label, number }
   rows: { type: Array, default: () => [] },
+  // a fixed set of rows to patch instead of "through" a picked last row (the channels the add
+  // dialog just made, #333): ids from `rows`, all after the template
+  rowIds: { type: Array, default: null },
 });
 const emit = defineEmits(['update:modelValue', 'done']);
 const { t } = useI18n();
@@ -257,8 +267,16 @@ watch(
 );
 
 const chosen = computed(() => {
+  if (props.rowIds) {
+    const wanted = new Set(props.rowIds.map(String));
+    return after.value.filter((r) => wanted.has(String(r.id))).map((r) => r.id);
+  }
   const end = after.value.findIndex((r) => r.id === last.value);
   return end < 0 ? [] : after.value.slice(0, end + 1).map((r) => r.id);
+});
+const fixedNames = computed(() => {
+  const wanted = new Set((props.rowIds || []).map(String));
+  return after.value.filter((r) => wanted.has(String(r.id))).map((r) => r.label).join(', ');
 });
 const url = computed(() => `${props.root}/channel-lists/${props.listId}/ripple-patch`);
 const body = (extra) =>
@@ -275,7 +293,7 @@ function showError(err) {
 // Ask for the plan whenever the last row changes; a newer answer always wins (`asked`).
 let asked = 0;
 watch(
-  [() => props.modelValue, last],
+  [() => props.modelValue, last, () => props.rowIds],
   async ([open]) => {
     plan.value = null;
     refused.value = [];

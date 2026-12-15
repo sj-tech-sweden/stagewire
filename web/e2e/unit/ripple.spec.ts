@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { rippleColumns, rippleTable, rowsAfter, takenBySocket } from '../../src/utils/ripple';
+import { placedRipple, rippleColumns, rippleTable, rowsAfter, takenBySocket } from '../../src/utils/ripple';
 
 // The ripple patch preview (issue #331): the server's dry-run plan laid out as rows × hops.
 
@@ -68,4 +68,33 @@ test('the rows to pick from come after the template, in order', () => {
   // buses are numbered from 0 by their place in the list: every later bus follows the first
   const buses = ['main', 'fill', 'mon'].map((id, number) => ({ id, number, label: id }));
   expect(rowsAfter(buses, buses[0]).map((r) => r.id)).toEqual(['fill', 'mon']);
+});
+
+test('channels just placed are patched on from the nearest patched channel before them', () => {
+  const ch = (id: string, n: number, points = 0) => ({
+    id,
+    kind: 'channel',
+    attributes: { list_id: 'L', channel_number: n, points: Array.from({ length: points }, () => ({})) },
+  });
+  const devices = [
+    { id: 'L', kind: 'channel_list', legacy: 'list-1' },
+    ch('a', 1, 2),
+    ch('b', 2, 1),
+    ch('c', 3),
+    ch('d', 5),
+    ch('e', 6),
+    ch('other', 9, 1),
+  ];
+  const idOf = (d: { id: string; legacy?: string }) => d.legacy || `pub-${d.id}`;
+  // OH L/R on 5/6 (a filled empty row counts too); Ch 2 is the nearest patched one before them
+  const placed = { list_id: 'list-1', channels: [{ numbers: [5, 6], reused: [true, false] }] };
+  const found = placedRipple(placed, devices, idOf)!;
+  expect(found.template.id).toBe('b');
+  expect(found.rowIds).toEqual(['pub-d', 'pub-e']);
+  expect(found.list.id).toBe('L');
+  // nothing placed, an unknown list, or nothing patched before the new channels: no offer
+  expect(placedRipple({ list_id: 'list-1', channels: [] }, devices, idOf)).toBeNull();
+  expect(placedRipple({ ...placed, list_id: 'nope' }, devices, idOf)).toBeNull();
+  expect(placedRipple({ list_id: 'L', channels: [{ numbers: [1] }] }, devices, idOf)).toBeNull();
+  expect(placedRipple(null, devices, idOf)).toBeNull();
 });

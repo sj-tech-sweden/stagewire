@@ -1336,6 +1336,9 @@ export default {
     nothing: 'Patch nothing',
     done: '{count} row patched | {count} rows patched',
     open: 'Ripple patch…',
+    placedOffer: '{count} new channel. Patch it the way {name} is patched? | {count} new channels. Patch them on from {name}?',
+    patchThese: 'Patch this channel… | Patch these {count} channels…',
+    fixedRows: 'Patch: {names}',
   },
   patching: {
     stepIn: "In: where the signal arrives at {name}",
