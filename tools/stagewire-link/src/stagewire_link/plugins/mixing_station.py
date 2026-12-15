@@ -244,6 +244,68 @@ def _strip_name(engine, number: int, wanted: dict) -> str:
     return str(partner.get("name") or "")
 
 
+def _drift(number: int, field: str, stagewire, console) -> dict:
+    return {"number": number, "field": field, "stagewire": stagewire, "console": console}
+
+
+async def drift(engine, console) -> list[dict]:
+    """Where the console differs from Stagewire's list, for names, 48V and patch (issue #345).
+
+    Read only: nothing is written, and fixing stays the explicit "Send to utility". Every field is
+    compared whatever the utility's sync switches say (a 48V mismatch matters most exactly when 48V
+    is not synced: a ribbon mic or a DI box). Each value is compared the way ``apply`` would write
+    it (a name as the console would hold it, a patch resolved to the console's own socket), so a
+    channel ``apply`` would leave alone is never reported. A channel Stagewire says nothing about
+    (no name, no patch) is not reported for that field; a value the console does not answer is
+    skipped rather than guessed.
+    """
+    items: list[dict] = []
+    routing = names = None
+    if engine.caps.patch == "matrix":
+        try:
+            routing = await console.routing_enums()
+            names = await console.routing_names()
+        except Exception as exc:  # noqa: BLE001 - names and 48V are still worth reporting
+            logger.debug("drift: routing definitions unavailable: %s", exc)
+    sources = {option_id: option for _group, option, option_id in engine.caps.sources}
+    for number in sorted(engine.desired):
+        wanted = engine.desired[number]
+        index = engine.caps.strip_index(number)
+        if index is None:
+            continue  # the right leg of a native stereo input: its strip is the left leg's
+        raw_name = _strip_name(engine, number, wanted)
+        if raw_name:
+            path = f"ch.{index}.cfg.name"
+            fitted = await engine._fit_name(console, path, raw_name)
+            current = await console.get_value(path)
+            if current is not None and str(current) != fitted:
+                items.append(_drift(number, "name", fitted, str(current)))
+        path = engine.caps.phantom_path(index)
+        if path:
+            current = await console.get_value(path)
+            if current is not None and bool(current) != bool(wanted.get("phantom_power")):
+                items.append(_drift(number, "phantom", bool(wanted.get("phantom_power")), bool(current)))
+        if wanted.get("patch") or wanted.get("patch_label"):
+            if engine.caps.patch == "source":
+                enum_id, labels = engine._source_id(wanted), sources
+            elif routing is not None:
+                enum_id, labels = engine._route_id(console, routing, wanted), names or {}
+            else:
+                enum_id, labels = None, {}
+            if enum_id is not None:
+                current = await console.get_value(f"ch.{index}.routing.srcCfg.0")
+                if current is not None and int(float(current)) != enum_id:
+                    items.append(
+                        _drift(
+                            number,
+                            "patch",
+                            labels.get(enum_id) or str(wanted.get("patch_label") or wanted.get("patch")),
+                            labels.get(int(float(current))) or str(int(float(current))),
+                        )
+                    )
+    return items
+
+
 async def apply(engine, console, errors) -> bool:
     """Write the snapshot to Mixing Station. Return True if writes must stop."""
     # Stereo first: linking can change the fields the steps below compare and write.

@@ -138,7 +138,9 @@ HEARTBEAT_SECONDS = 30
 # and stops when the demand runs out. An older Link ignores it, so those screens stay empty.
 # 25: a running line check (issue #344) holds a `mixer.demand` for up to 2 hours, and a shorter
 # demand never cuts a longer one; a protocol-24 Link capped every demand at 2 minutes.
-LINK_PROTOCOL = 25
+# 26: `sync.drift.request` / `sync.drift.result` (issue #345): Link reads names, 48V and patch from
+# the console and reports where they differ from the assigned list. Read only.
+LINK_PROTOCOL = 26
 
 # How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
 FREESHOW_LIVE_SECONDS = 2
@@ -313,6 +315,9 @@ class SyncEngine:
         self._name_limits: dict[str, tuple[int | None, bool]] = {}
         self._live_task: asyncio.Task | None = None
         self._ws = None  # the current Stagewire socket, only for best-effort reports
+        # Running drift reports, kept referenced until done (asyncio only holds weak references to
+        # tasks, and a second request must not drop the first one mid-read).
+        self._drift_tasks: set[asyncio.Task] = set()
 
     async def _send(self, websocket, event_type: str, payload: dict) -> None:
         await websocket.send(json.dumps({"type": event_type, "payload": payload}))
@@ -526,6 +531,13 @@ class SyncEngine:
             # Job edits (soft patch, DCA, channel changes) publish list.upsert;
             # ask Stagewire for fresh snapshots instead of going stale.
             await self._send(websocket, "sync.refresh", {})
+            return False
+        if event_type == "sync.drift.request":
+            # Read only and can take a few seconds on a big list: off the socket loop, so names
+            # and meters keep flowing meanwhile (issue #345).
+            task = asyncio.create_task(self._report_drift(websocket, payload))
+            self._drift_tasks.add(task)
+            task.add_done_callback(self._drift_tasks.discard)
             return False
         if event_type == "sync.clear_stale":
             cleared = 0
@@ -2681,6 +2693,34 @@ class SyncEngine:
                 return name
         max_len, ascii_only = self._name_limits[path]
         return fit_name(name, max_len, ascii_only)
+
+    async def _report_drift(self, websocket, payload: dict) -> None:
+        """Answer ``sync.drift.request``: where the console differs from the assigned list."""
+        from .plugins.mixing_station import drift
+
+        result: dict = {
+            "request_id": str(payload.get("request_id") or ""),
+            "list_id": self.assignment_list_id or "",
+            "items": [],
+            "error": "",
+        }
+        if not self.desired:
+            result["error"] = "no channel list is assigned to this Link"
+        else:
+            try:
+                async with MixingStationClient(
+                    self.config.ms_base_url,
+                    password=self.config.ms_api_password,
+                    user=self.config.ms_api_user,
+                ) as console:
+                    await console.check()
+                    result["items"] = await drift(self, console)
+            except Exception as exc:  # noqa: BLE001 - reported to the page instead
+                result["error"] = f"Could not read the console through Mixing Station: {exc}"
+        try:
+            await self._send(websocket, "sync.drift.result", result)
+        except Exception:  # noqa: BLE001 - the page times out and offers a retry
+            logger.debug("could not send the drift report", exc_info=True)
 
     async def clear_stale(self, console) -> int:
         from .plugins import get_plugin

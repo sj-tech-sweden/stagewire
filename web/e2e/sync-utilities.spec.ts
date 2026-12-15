@@ -67,7 +67,7 @@ test('register a utility, see live presence, and push a channel list', async ({
               version: '19',
               console_model: 'Allen&Heath Qu16',
               capabilities: {
-                protocol: 25,
+                protocol: 26,
                 console: {
                   model: 'Allen&Heath Qu16',
                   probed: true,
@@ -85,8 +85,30 @@ test('register a utility, see live presence, and push a channel list', async ({
         );
       // Keep what the utility receives, so the test can see a restart arrive.
       (window as unknown as { __syncMessages: string[] }).__syncMessages = [];
-      ws.onmessage = (event) =>
+      // The fake Link also answers a console drift request (issue #345): the first read finds a
+      // renamed channel and a 48V mismatch, a second ("Check again") finds the console clean.
+      let driftReads = 0;
+      ws.onmessage = (event) => {
         (window as unknown as { __syncMessages: string[] }).__syncMessages.push(String(event.data));
+        const message = JSON.parse(String(event.data));
+        if (message.type !== 'sync.drift.request') return;
+        driftReads += 1;
+        ws.send(
+          JSON.stringify({
+            type: 'sync.drift.result',
+            payload: {
+              request_id: message.payload.request_id,
+              items:
+                driftReads === 1
+                  ? [
+                      { number: 3, field: 'name', stagewire: 'Snare', console: 'Ch 3' },
+                      { number: 3, field: 'phantom', stagewire: false, console: true },
+                    ]
+                  : [],
+            },
+          }),
+        );
+      };
       // Keep the socket open for the rest of the test.
       (window as unknown as { __syncWs?: WebSocket }).__syncWs = ws;
     },
@@ -120,6 +142,20 @@ test('register a utility, see live presence, and push a channel list', async ({
     )
     .toBe(true);
 
+  // Console drift report: the Link's answer to this dialog's request lists what differs; reading
+  // again shows a clean console. Nothing is sent to the console from here.
+  await page.getByTestId(`sync-utility-menu-${registered!.id}`).click();
+  await page.getByTestId(`sync-drift-${registered!.id}`).click();
+  const driftRows = page.getByTestId('sync-drift-row');
+  await expect(driftRows).toHaveCount(2);
+  await expect(driftRows.first()).toContainText('Snare');
+  await expect(driftRows.first()).toContainText('Ch 3');
+  await expect(page.locator('[data-testid="sync-drift-row"][data-field="phantom"]')).toContainText('On');
+  await page.getByTestId('sync-drift-again').click();
+  await expect(page.getByTestId('sync-drift-clean')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('sync-drift-dialog')).toHaveCount(0);
+
   await page.getByTestId(`sync-utility-menu-${registered!.id}`).click();
   await page.getByTestId(`sync-settings-${registered!.id}`).click();
   await page.getByTestId('sync-settings-ms-url').fill('http://127.0.0.1:8080');
@@ -141,7 +177,7 @@ test('register a utility, see live presence, and push a channel list', async ({
           version: '20',
           console_model: 'Allen&Heath GLD-80',
           capabilities: {
-            protocol: 25,
+            protocol: 26,
             console: { model: 'Allen&Heath GLD-80', probed: true, colors: [], phantom: true, stereo: false, dca: 16, sends: 20, patch: 'none', sources: [] },
           },
         },

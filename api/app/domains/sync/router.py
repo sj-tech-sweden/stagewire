@@ -1,6 +1,7 @@
 """HTTP surface for registering utilities and pushing channel lists to them."""
 
 import time
+import uuid
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -22,6 +23,7 @@ from app.domains.sync.schemas import (
     SyncUtilitySettingsUpdate,
     SyncUtilityUpdate,
     UtilityTokenOut,
+    link_can_report_drift,
     link_can_restart,
 )
 from app.domains.sync.ws import manager, publish_utility_event
@@ -125,6 +127,31 @@ async def clear_stale_labels(utility_id: UUID, db: AsyncSession = Depends(get_db
         {"type": "sync.clear_stale", "payload": {"utility_id": str(utility_id)}},
     )
     return {"queued": True}
+
+
+@router.post("/utilities/{utility_id}/drift")
+async def request_drift(utility_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """Ask a connected Link where its console differs from its assigned list (issue #345).
+
+    Read only, and one-shot: Link reads names, 48V and patch once and answers with
+    ``sync.drift.result``, which reaches the Sync utilities page on its observer socket tagged
+    with the returned ``request_id``. Nothing is fixed: that stays the explicit "Send".
+    """
+    utility = await service.get_utility(db, utility_id)
+    if utility is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
+    if str(utility.id) not in manager.connections:
+        raise HTTPException(status.HTTP_409_CONFLICT, "The utility is not connected")
+    if not link_can_report_drift(utility.capabilities):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This Link is too old to check the console; update it"
+        )
+    request_id = uuid.uuid4().hex
+    await publish_utility_event(
+        utility_id,
+        {"type": "sync.drift.request", "utility_only": True, "payload": {"request_id": request_id}},
+    )
+    return {"request_id": request_id}
 
 
 @router.post("/utilities/{utility_id}/restart")

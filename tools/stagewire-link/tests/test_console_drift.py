@@ -1,0 +1,133 @@
+"""Console drift report (issue #345): where the console differs from Stagewire, read only."""
+
+import json
+
+from stagewire_link.config import Config
+from stagewire_link.console_caps import ConsoleCaps
+from stagewire_link.engine import SyncEngine
+from stagewire_link.plugins.mixing_station import drift
+
+
+class DriftConsole:
+    """A console holding values; it records any write so the test can prove there are none."""
+
+    def __init__(self, values: dict, routing: dict[int, str] | None = None) -> None:
+        self.values = values
+        self.routing = routing or {}
+        self.writes: list = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return None
+
+    async def check(self):
+        return {}
+
+    async def get_value(self, path):
+        return self.values.get(path)
+
+    async def set_value(self, *args):
+        self.writes.append(args)
+
+    async def name_constraints(self, path):
+        return 6, True  # six ASCII characters, as a small desk might allow
+
+    async def routing_enums(self):
+        return {self.normalise_socket(label): enum_id for enum_id, label in self.routing.items()}
+
+    async def routing_names(self):
+        return dict(self.routing)
+
+    @staticmethod
+    def normalise_socket(label):
+        return "".join(ch for ch in str(label).lower() if ch.isalnum())
+
+
+def _engine(caps: ConsoleCaps, channels: list[dict]) -> SyncEngine:
+    engine = SyncEngine(Config("ws://x", "t", "http://127.0.0.1:8080"))
+    engine.caps = caps
+    engine._ingest_assignment(
+        {"assignment_id": "a", "job_id": "j", "list_id": "L", "snapshot": {"channels": channels}}
+    )
+    return engine
+
+
+async def test_names_48v_and_patch_that_differ_are_reported_and_nothing_is_written():
+    caps = ConsoleCaps(patch="matrix", phantom="ch", probed=True)
+    engine = _engine(
+        caps,
+        [
+            # matches once fitted to the console's six characters: not reported
+            {"channel_number": 1, "name": "Kick In", "phantom_power": False, "patch": "dSnake 1"},
+            # a different name, 48V off on the desk, patched to another socket
+            {"channel_number": 2, "name": "Snare", "phantom_power": True, "patch": "dSnake 2"},
+            # Stagewire names nothing and patches nothing here: only 48V is compared
+            {"channel_number": 3, "name": "", "phantom_power": False},
+        ],
+    )
+    console = DriftConsole(
+        {
+            "ch.0.cfg.name": "Kick I",
+            "ch.0.headamp.%2B48v": False,
+            "ch.0.routing.srcCfg.0": 1,
+            "ch.1.cfg.name": "Tom",
+            "ch.1.headamp.%2B48v": False,
+            "ch.1.routing.srcCfg.0": 3.0,
+            "ch.2.cfg.name": "Old",
+            "ch.2.headamp.%2B48v": True,
+        },
+        routing={1: "dSnake 1", 2: "dSnake 2", 3: "Local 1"},
+    )
+    items = await drift(engine, console)
+    assert items == [
+        {"number": 2, "field": "name", "stagewire": "Snare", "console": "Tom"},
+        {"number": 2, "field": "phantom", "stagewire": True, "console": False},
+        {"number": 2, "field": "patch", "stagewire": "dSnake 2", "console": "Local 1"},
+        {"number": 3, "field": "phantom", "stagewire": False, "console": True},
+    ]
+    assert console.writes == []
+
+
+async def test_values_the_console_does_not_answer_are_skipped_not_guessed():
+    engine = _engine(ConsoleCaps(phantom="headamp", headamps=frozenset({0}), probed=True), [
+        {"channel_number": 1, "name": "Vox", "phantom_power": True},
+        {"channel_number": 2, "name": "Gtr", "phantom_power": True},  # strip 1 has no preamp
+    ])
+    console = DriftConsole({"headamp.0.%2B48v": True})  # names unreadable
+    assert await drift(engine, console) == []
+
+
+async def test_a_drift_request_is_answered_with_the_report_or_an_error(monkeypatch):
+    sent: list[dict] = []
+
+    class Socket:
+        async def send(self, text):
+            sent.append(json.loads(text))
+
+    engine = SyncEngine(Config("ws://x", "t", "http://127.0.0.1:8080"))
+    # no list assigned: said so, nothing read
+    await engine._report_drift(Socket(), {"request_id": "r1"})
+    assert sent[-1]["type"] == "sync.drift.result"
+    assert sent[-1]["payload"]["request_id"] == "r1"
+    assert "no channel list" in sent[-1]["payload"]["error"]
+
+    engine.caps = ConsoleCaps(phantom="ch", probed=True)
+    engine._ingest_assignment(
+        {
+            "assignment_id": "a",
+            "job_id": "j",
+            "list_id": "L",
+            "snapshot": {"channels": [{"channel_number": 1, "name": "Vox"}]},
+        }
+    )
+    console = DriftConsole({"ch.0.cfg.name": "Gtr", "ch.0.headamp.%2B48v": False})
+    monkeypatch.setattr("stagewire_link.engine.MixingStationClient", lambda *a, **k: console)
+    await engine._report_drift(Socket(), {"request_id": "r2"})
+    assert sent[-1]["payload"] == {
+        "request_id": "r2",
+        "list_id": "L",
+        "items": [{"number": 1, "field": "name", "stagewire": "Vox", "console": "Gtr"}],
+        "error": "",
+    }

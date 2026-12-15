@@ -231,6 +231,18 @@
                       <q-item
                         v-close-popup
                         clickable
+                        :disable="!utility.connected || !canReportDrift(utility)"
+                        :data-testid="`sync-drift-${utility.id}`"
+                        @click="openDrift(utility)"
+                      >
+                        <q-item-section>{{ t('syncUtilities.drift.menu') }}</q-item-section>
+                        <q-tooltip v-if="utility.connected && !canReportDrift(utility)">
+                          {{ t('syncUtilities.drift.needsUpdate') }}
+                        </q-tooltip>
+                      </q-item>
+                      <q-item
+                        v-close-popup
+                        clickable
                         :disable="!utility.connected || !utility.can_restart"
                         :data-testid="`sync-restart-${utility.id}`"
                         @click="restartUtility(utility)"
@@ -663,6 +675,12 @@
       :default-tab="settingsDefaultTab"
       @saved="store.load()"
     />
+
+    <ConsoleDriftDialog
+      ref="driftDialog"
+      v-model="driftOpen"
+      :utility="driftTarget"
+    />
   </q-page>
 </template>
 
@@ -675,6 +693,7 @@ import { useRoute } from 'vue-router';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useFreeshowStore } from '@/stores/freeshow';
 import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vue';
+import ConsoleDriftDialog from '@/components/ConsoleDriftDialog.vue';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import { api } from '@/boot/api';
 
@@ -748,7 +767,28 @@ const utilityOptions = computed(() =>
   store.utilities.map((utility) => ({ label: utility.name, value: utility.id }))
 );
 
+// Console drift report (issue #345). Link answers from protocol 26 (DRIFT_MIN_PROTOCOL in the
+// API's sync schemas); an older one would never answer, so the menu item is disabled for it.
+const DRIFT_MIN_PROTOCOL = 26;
+const driftOpen = ref(false);
+const driftTarget = ref(null);
+const driftDialog = ref(null);
+
+function canReportDrift(utility) {
+  const protocol = utility.capabilities?.protocol;
+  return Number.isInteger(protocol) && protocol >= DRIFT_MIN_PROTOCOL;
+}
+
+function openDrift(utility) {
+  driftTarget.value = utility;
+  driftOpen.value = true;
+}
+
 function onSyncEvent(event) {
+  if (event.type === 'sync.drift.report') {
+    driftDialog.value?.onEvent(event);
+    return;
+  }
   store.applyEvent(event);
   // Compact FreeShow health for the per-utility badge; the job-room readiness report is handled
   // by JobWorkspacePage instead, so this page only ever sees the observer event.
