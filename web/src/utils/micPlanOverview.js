@@ -62,11 +62,12 @@ export function buildMatrix(overview) {
 
 // The same table in the shape the crew's Mic plan view takes (GET /jobs/{id}/mic-plan entries), so
 // the Overview can show that exact component ("full view") next to the matrix instead of a copy.
-export function toCrewShape(overview, listName = '') {
+export function toCrewShape(overview, listName = '', listId = '') {
   const mics = overview?.mics || [];
   const label = new Map(mics.map((m) => [m.number, m.label]));
   return {
-    list_id: '',
+    // the list's id, so the crew component can match the list's live meters (issue #342)
+    list_id: listId,
     list_name: listName,
     mics,
     songs: (overview?.songs || []).map((song) => ({

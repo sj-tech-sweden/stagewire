@@ -486,6 +486,7 @@ import CrewSheets from '@/components/CrewSheets.vue';
 import ScanCapture from '@/components/ScanCapture.vue';
 import MultiDomainPatchDrawer from '@/components/MultiDomainPatchDrawer.vue';
 import { useJobSocket } from '@/composables/useJobSocket';
+import { useMixerLevelsStore } from '@/stores/mixerLevels';
 import { useThemeStore } from '@/stores/theme';
 import { applyLocale } from '@/i18n';
 
@@ -502,14 +503,17 @@ const token = route.query.token;
 // Live updates: the crew view only holds a view-scoped share token (no user session), so it opens
 // the job websocket with that token. The backend admits a `view`-scoped token read-only.
 const live = ref(false);
-const { connect: connectSocket } = useJobSocket(
+const mixerLevels = useMixerLevelsStore();
+const { connect: connectSocket, send: sendSocket } = useJobSocket(
   jobId,
   handleSocketEvent,
   token,
   (status) => {
     live.value = status === 'open';
+    if (status === 'open') mixerLevels.opened();
   },
 );
+mixerLevels.setSender(sendSocket);
 
 // The read-only sound / lights / video sheets (crew-sheets). They are derived server-side from several
 // places (lists, channels, soft patch, fixtures, video), so any event touching those refetches the
@@ -600,6 +604,11 @@ function scheduleView(withGraph = false) {
 
 function handleSocketEvent(event) {
   if (!event || !event.type) return;
+  if (event.type === 'mixer.levels') {
+    // live meters for the crew mic plan (issue #342); only sent to tabs that asked for them
+    mixerLevels.apply(event.payload);
+    return;
+  }
   if (event.type === 'job.delete') {
     jobGone.value = true;
     error.value = true;

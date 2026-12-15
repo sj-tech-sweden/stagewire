@@ -191,33 +191,42 @@ async def ingest_mixer(
     return await meter_lease(db, utility_id, job_id, list_id)
 
 
-# Meter levels (issue #341). Link reports ``mixer.status`` at least every few seconds; each accepted
-# report renews a lease that tells Link whether any online screen shows a meter, and remembers here
-# which screens those are. ``mixer.levels`` (up to five a second) then goes straight to those
-# screens: no database read and no cache write per frame. Levels are never cached, because a stale
+# Meter levels (issue #341, #342). Link reports ``mixer.status`` at least every few seconds; each
+# accepted report renews a lease that tells Link whether any online screen shows a meter or any mic
+# plan view is watching (``mixer.watch`` on the job socket), and remembers here where they go.
+# ``mixer.levels`` (up to five a second) then goes straight to those screens and views: no database
+# read and no cache write per frame. Levels are never cached, because a stale
 # meter is worse than none. The table lives on the worker that holds the Link's socket, which is the
 # worker that receives both messages; delivery to the screens still goes over the realtime bus.
 METER_LEASE_SECONDS = 15
 LEVEL_FLOOR_DB = -60
 LEVEL_CEILING_DB = 24
-_meter_targets: dict[tuple[str, str], tuple[str, list[str], float]] = {}
+# (utility id, list id) -> (job id, screen ids, mic plan views watching, lease end)
+_meter_targets: dict[tuple[str, str], tuple[str, list[str], bool, float]] = {}
 
 
 async def meter_lease(
     db: AsyncSession, utility_id: uuid.UUID, job_id: uuid.UUID, list_id: uuid.UUID
 ) -> dict[str, Any]:
+    from app.domains.audio.ws import meters_watch_key
     from app.domains.display import service
 
     screens = await service.meter_screen_ids(db, job_id)
+    watched = bool(await _realtime().cache_get(meters_watch_key(job_id)))
     key = (str(utility_id), str(list_id))
-    if screens:
-        _meter_targets[key] = (str(job_id), screens, time.monotonic() + METER_LEASE_SECONDS)
+    if screens or watched:
+        _meter_targets[key] = (
+            str(job_id),
+            screens,
+            watched,
+            time.monotonic() + METER_LEASE_SECONDS,
+        )
     else:
         _meter_targets.pop(key, None)
     return {
         "job_id": str(job_id),
         "list_id": str(list_id),
-        "want": bool(screens),
+        "want": bool(screens) or watched,
         "ttl_seconds": METER_LEASE_SECONDS,
     }
 
@@ -228,14 +237,16 @@ def _level(value: Any) -> int | None:
 
 
 async def ingest_levels(utility_id: uuid.UUID, payload: dict[str, Any]) -> None:
-    """Pass Link's meter levels to the screens that show meters, while the lease holds."""
+    """Pass Link's meter levels to the screens and mic plan views that want them, while the
+    lease holds."""
+    from app.domains.audio.ws import publish_meter_levels
     from app.domains.display.ws import publish_display_event
 
     key = (str(utility_id), str(payload.get("list_id")))
     target = _meter_targets.get(key)
     if target is None:
         return
-    job_id, screens, ends = target
+    job_id, screens, watched, ends = target
     if time.monotonic() > ends:
         _meter_targets.pop(key, None)
         return
@@ -261,6 +272,9 @@ async def ingest_levels(utility_id: uuid.UUID, payload: dict[str, Any]) -> None:
     }
     for screen_id in screens:
         await publish_display_event(screen_id, message)
+    if watched:
+        # The mic plan views tell lists apart by ``list_id`` (a job can have several plans).
+        await publish_meter_levels(job_id, {"list_id": key[1], **message["payload"]["data"]})
 
 
 def _bars(value: Any) -> int | None:

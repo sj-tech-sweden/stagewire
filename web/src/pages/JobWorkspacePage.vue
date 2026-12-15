@@ -1466,6 +1466,7 @@ import { useJobSocket } from '@/composables/useJobSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
 import LiveStatusChip from '@/components/LiveStatusChip.vue';
 import { useLiveStatus } from '@/composables/useLiveStatus';
+import { useMixerLevelsStore } from '@/stores/mixerLevels';
 import {
   PRODUCT_MIME,
   channelsOf,
@@ -1873,6 +1874,11 @@ const DATA_EVENTS = /^(graph\.|job\.|list\.|channel\.|device\.)/;
 const live = useLiveStatus(onHistoryRestore);
 const notifyGone = useGoneNotice();
 const socket = useJobSocket(jobId, (event) => {
+  if (event.type === 'mixer.levels') {
+    // live meters for the mic plan views (issue #342); only sent to tabs that asked for them
+    mixerLevels.apply(event.payload);
+    return;
+  }
   if (event.type === 'job.delete') {
     // deleted elsewhere: say so and lead back to the job list, instead of letting edits 404
     notifyGone('live.jobDeleted', '/', 'live.toJobs');
@@ -1943,7 +1949,12 @@ const socket = useJobSocket(jobId, (event) => {
   ) {
     scheduleUnsentCheck();
   }
-}, null, live.onStatus);
+}, null, (status) => {
+  live.onStatus(status);
+  if (status === 'open') mixerLevels.opened();
+});
+const mixerLevels = useMixerLevelsStore();
+mixerLevels.setSender(socket.send);
 
 // The user's own changes after a conflict are sent again; if that fails they are told why (the
 // dialog has already closed, so the draft is part of the message).

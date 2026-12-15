@@ -34,6 +34,14 @@ export function useJobSocket(jobId, onEvent, shareToken = null, onStatus = null)
     ws = null;
   }
 
+  // The job socket is receive-only except for `mixer.watch` / `mixer.unwatch` (issue #342: the mic
+  // plan views ask for live meters). False when the socket is not open; the caller re-sends on open.
+  function send(message) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify(message));
+    return true;
+  }
+
   onUnmounted(disconnect);
-  return { connect, disconnect };
+  return { connect, disconnect, send };
 }
