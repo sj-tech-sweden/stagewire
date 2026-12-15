@@ -1,18 +1,24 @@
 import re
 import secrets
 from pathlib import Path
+from typing import Literal
+from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.domains.audio.models import ProductionJob
 from app.domains.auth.deps import get_current_user, require_admin
-from app.domains.reports import schemas
+from app.domains.auth.security import create_share_token
+from app.domains.graph import patching, scope
+from app.domains.reports import labels, schemas
 from app.domains.reports.context import JobOrVenue
 from app.domains.reports.models import ReportLetterhead, ReportTemplate
 from app.domains.reports.registry import (
@@ -353,6 +359,95 @@ async def delete_letterhead(letterhead_id: UUID, db: AsyncSession = Depends(get_
     await db.delete(letterhead)
     await db.commit()
     (folder / letterhead.file_name).unlink(missing_ok=True)
+
+
+class LabelRequest(BaseModel):
+    """What to print for which boxes (``labels`` module doc)."""
+
+    device_ids: list[UUID] = Field(min_length=1, max_length=64)
+    roll_mm: Literal[62, 29] = 62
+    # the distance between two sockets on the box, so a strip's cells line up with them
+    pitch_mm: float = Field(20, ge=8, le=60)
+    box_label: bool = True
+    qr: bool = True
+    strips: bool = True
+    cables: bool = False
+    # the QR's crew link lifetime, as POST /jobs/{id}/share takes it (None: server default)
+    ttl_minutes: int | None = Field(None, ge=0, le=60 * 24 * 30)
+    locale: str | None = None
+
+
+async def _label_boxes(db: AsyncSession, job_id: UUID) -> list[labels.Box]:
+    await scope.require(db, job_id)
+    occupancy = await patching.load(db, job_id)
+    return labels.boxes(occupancy, list(occupancy.nodes.values()))
+
+
+@router.get("/jobs/{job_id}/labels")
+async def label_boxes(
+    job_id: UUID, db: AsyncSession = Depends(get_db), _user=Depends(get_current_user)
+) -> list[dict]:
+    """The boxes a label can be printed for: every device with an audio socket, how many of its
+    sockets are used, and its ports (the dialog's list; issue #335)."""
+    return [
+        {
+            "id": box.id,
+            "name": box.name,
+            "used": box.used,
+            "sockets": box.sockets,
+            "ports": [
+                {"id": s.port_id, "label": s.label, "direction": s.direction, "used": s.used}
+                for s in box.strips
+            ],
+        }
+        for box in await _label_boxes(db, job_id)
+    ]
+
+
+@router.post("/jobs/{job_id}/labels/pdf")
+async def label_pdf(
+    job_id: UUID,
+    payload: LabelRequest,
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
+) -> Response:
+    """Stagebox labels as a PDF for a QL roll, one label per page (``labels`` module doc).
+
+    The box QR opens the crew share view filtered to that box. It carries a view-only share token
+    (never asset binding), minted here once for all the boxes, as the Share dialog would.
+    """
+    found = {box.id: box for box in await _label_boxes(db, job_id)}
+    wanted = [str(i) for i in dict.fromkeys(payload.device_ids)]
+    missing = [i for i in wanted if i not in found]
+    if missing:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Some devices have no audio sockets here")
+    if not (payload.box_label or payload.strips or payload.cables):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose what to print")
+    job = await db.get(ProductionJob, job_id)
+    qr_url = None
+    if payload.box_label and payload.qr:
+        token = create_share_token(job_id, ttl_minutes=payload.ttl_minutes, locale=payload.locale)
+        base = get_settings().effective_frontend_base_url.rstrip("/")
+
+        def qr_url(box: labels.Box) -> str:
+            query = urlencode({"token": token, "device": box.id})
+            return f"{base}/jobs/{job_id}/view?{query}"
+
+    content = labels.render(
+        [found[i] for i in wanted],
+        roll_mm=payload.roll_mm,
+        pitch_mm=payload.pitch_mm,
+        job_title=job.title if job is not None else "",
+        box_label=payload.box_label,
+        strips=payload.strips,
+        cables=payload.cables,
+        qr_url=qr_url,
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="labels-{payload.roll_mm}mm.pdf"'},
+    )
 
 
 @router.get("/jobs/{job_id}/{domain}/{report_type}/pdf")

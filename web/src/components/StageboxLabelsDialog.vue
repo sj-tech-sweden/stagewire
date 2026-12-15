@@ -1,0 +1,270 @@
+<template>
+  <q-dialog
+    :model-value="modelValue"
+    :maximized="$q.screen.lt.sm"
+    @update:model-value="(v) => emit('update:modelValue', v)"
+  >
+    <q-card
+      style="width: 560px; max-width: 96vw"
+      data-testid="labels-dialog"
+    >
+      <q-card-section class="text-h6">
+        {{ t('labels.title') }}
+      </q-card-section>
+      <q-card-section class="q-pt-none column q-gutter-sm">
+        <div class="text-caption text-grey-6">
+          {{ t('labels.hint') }}
+        </div>
+
+        <div class="row items-center q-gutter-sm">
+          <span class="text-body2">{{ t('labels.roll') }}</span>
+          <q-btn-toggle
+            v-model="options.roll_mm"
+            dense
+            no-caps
+            toggle-color="primary"
+            :options="[
+              { label: '62 mm', value: 62 },
+              { label: '29 mm', value: 29 },
+            ]"
+            data-testid="labels-roll"
+          />
+        </div>
+        <q-toggle
+          v-model="options.box_label"
+          :label="t('labels.boxLabel')"
+          data-testid="labels-box"
+        />
+        <div
+          v-if="options.box_label"
+          class="row q-col-gutter-sm items-center q-pl-lg"
+        >
+          <q-toggle
+            v-model="options.qr"
+            class="col-12 col-sm-5"
+            :label="t('labels.qr')"
+            data-testid="labels-qr"
+          />
+          <q-select
+            v-if="options.qr"
+            v-model="options.ttl_minutes"
+            class="col-12 col-sm-7"
+            dense
+            outlined
+            emit-value
+            map-options
+            :options="lifetimeOptions"
+            :label="t('labels.lifetime')"
+            data-testid="labels-lifetime"
+          />
+        </div>
+        <q-toggle
+          v-model="options.strips"
+          :label="t('labels.strips')"
+          data-testid="labels-strips"
+        />
+        <q-input
+          v-if="options.strips"
+          v-model.number="options.pitch_mm"
+          class="q-pl-lg"
+          dense
+          outlined
+          type="number"
+          min="8"
+          max="60"
+          suffix="mm"
+          :label="t('labels.pitch')"
+          :hint="t('labels.pitchHint')"
+          data-testid="labels-pitch"
+        />
+        <q-toggle
+          v-model="options.cables"
+          :label="t('labels.cables')"
+          data-testid="labels-cables"
+        />
+
+        <div class="text-subtitle2 q-mt-md">
+          {{ t('labels.boxes') }}
+        </div>
+        <q-spinner
+          v-if="loading"
+          color="primary"
+        />
+        <div
+          v-else-if="!boxes.length"
+          class="text-grey-6"
+        >
+          {{ t('labels.noBoxes') }}
+        </div>
+        <q-list
+          v-else
+          dense
+          bordered
+          separator
+          class="labels-boxes rounded-borders"
+        >
+          <q-item
+            v-for="box in boxes"
+            :key="box.id"
+            v-ripple
+            tag="label"
+            data-testid="labels-box-row"
+          >
+            <q-item-section side>
+              <q-checkbox
+                :model-value="picked.has(box.id)"
+                data-testid="labels-box-pick"
+                @update:model-value="picked = togglePick(picked, box.id)"
+              />
+            </q-item-section>
+            <q-item-section>
+              <q-item-label>{{ box.name }}</q-item-label>
+              <q-item-label caption>
+                {{ t('labels.used', { used: box.used, sockets: box.sockets }) }}
+              </q-item-label>
+            </q-item-section>
+          </q-item>
+        </q-list>
+
+        <div
+          v-if="error"
+          class="text-negative text-body2"
+          data-testid="labels-error"
+        >
+          {{ error }}
+        </div>
+      </q-card-section>
+      <q-card-actions align="right">
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          :label="t('app.actions.cancel')"
+        />
+        <q-btn
+          color="primary"
+          no-caps
+          icon="print"
+          :label="t('labels.make', { count: picked.size }, picked.size)"
+          :loading="busy"
+          :disable="!ready"
+          data-testid="labels-make"
+          @click="make"
+        />
+      </q-card-actions>
+    </q-card>
+  </q-dialog>
+</template>
+
+<script setup>
+import { computed, reactive, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { useQuasar } from 'quasar';
+import { api } from '@/boot/api';
+import { apiErrorText } from '@/utils/errors';
+import { togglePick } from '@/utils/bulkRows';
+import { LINK_LIFETIMES, defaultPicks, sortBoxes } from '@/utils/labels';
+
+const props = defineProps({
+  modelValue: { type: Boolean, default: false },
+  jobId: { type: String, required: true },
+});
+const emit = defineEmits(['update:modelValue']);
+const { t, locale } = useI18n();
+const $q = useQuasar();
+
+const boxes = ref([]);
+const picked = ref(new Set());
+const loading = ref(false);
+const busy = ref(false);
+const error = ref('');
+// Remembered across opens on this device: a crew prints on the same roll every time.
+const OPTIONS_KEY = 'sw_label_options';
+const defaults = { roll_mm: 62, pitch_mm: 20, box_label: true, qr: true, strips: true, cables: false, ttl_minutes: null };
+const options = reactive({ ...defaults });
+
+const lifetimeOptions = computed(() =>
+  LINK_LIFETIMES.map((value) => ({
+    value,
+    label:
+      value === null
+        ? t('labels.lifetimeDefault')
+        : value === 0
+          ? t('labels.lifetimeNever')
+          : t('labels.lifetimeDays', { count: value / 1440 }, value / 1440),
+  })),
+);
+
+watch(
+  () => props.modelValue,
+  async (open) => {
+    if (!open) return;
+    error.value = '';
+    try {
+      Object.assign(options, defaults, JSON.parse(localStorage.getItem(OPTIONS_KEY) || '{}'));
+    } catch {
+      Object.assign(options, defaults);
+    }
+    loading.value = true;
+    try {
+      const { data } = await api.get(`/reports/jobs/${props.jobId}/labels`);
+      boxes.value = sortBoxes(data);
+      picked.value = defaultPicks(data);
+    } catch (err) {
+      error.value = apiErrorText(err);
+    } finally {
+      loading.value = false;
+    }
+  },
+);
+
+const pitchOk = computed(() => Number(options.pitch_mm) >= 8 && Number(options.pitch_mm) <= 60);
+const ready = computed(
+  () =>
+    picked.value.size > 0 &&
+    (options.box_label || options.strips || options.cables) &&
+    (!options.strips || pitchOk.value),
+);
+
+async function make() {
+  busy.value = true;
+  error.value = '';
+  try {
+    localStorage.setItem(OPTIONS_KEY, JSON.stringify(options));
+    const ids = boxes.value.map((b) => b.id).filter((id) => picked.value.has(id));
+    const { data, headers } = await api.post(
+      `/reports/jobs/${props.jobId}/labels/pdf`,
+      { ...options, pitch_mm: Number(options.pitch_mm), device_ids: ids, locale: locale.value },
+      { responseType: 'blob' },
+    );
+    const url = URL.createObjectURL(data);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = headers['content-disposition']?.match(/filename="([^"]+)"/)?.[1] || 'labels.pdf';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    $q.notify({ type: 'positive', message: t('labels.done') });
+    emit('update:modelValue', false);
+  } catch (err) {
+    // the request asked for a blob, so an error's JSON body arrives as one too
+    const body = err?.response?.data;
+    if (body instanceof Blob) {
+      try {
+        err.response.data = JSON.parse(await body.text());
+      } catch {
+        // not JSON: the error's own message below
+      }
+    }
+    error.value = apiErrorText(err);
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+
+<style scoped>
+.labels-boxes {
+  max-height: 36vh;
+  overflow: auto;
+}
+</style>

@@ -164,6 +164,7 @@
               class="q-pa-none"
             >
               <q-input
+                v-if="!boxDevice"
                 v-model="search"
                 dense
                 outlined
@@ -178,6 +179,33 @@
                 </template>
               </q-input>
 
+              <!-- A box's QR label (issue #335) opens the view on that box alone. -->
+              <q-banner
+                v-if="boxDevice"
+                dense
+                class="bg-grey-9 text-white q-mx-sm q-mb-sm rounded-borders"
+                data-testid="share-box-filter"
+              >
+                <template #avatar>
+                  <q-icon
+                    name="qr_code_2"
+                    color="primary"
+                  />
+                </template>
+                {{ t('workspace.share.boxFilter', { name: boxDevice.name }) }}
+                <template #action>
+                  <q-btn
+                    flat
+                    dense
+                    no-caps
+                    color="primary"
+                    :label="t('workspace.share.showAll')"
+                    data-testid="share-box-show-all"
+                    @click="showAll"
+                  />
+                </template>
+              </q-banner>
+
               <q-list
                 separator
                 data-testid="share-device-list"
@@ -186,6 +214,7 @@
                   v-for="device in filteredDevices"
                   :key="device.id"
                   group="devices"
+                  :default-opened="device.id === boxDevice?.id"
                   dense
                   :label="device.name"
                   :data-testid="`share-device-${device.id}`"
@@ -465,7 +494,7 @@
 import axios from 'axios';
 import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { getApiBaseUrl } from '@/utils/runtime-config';
 import {
   cableAnchorsFor,
@@ -492,6 +521,7 @@ import { applyLocale } from '@/i18n';
 
 const { t } = useI18n();
 const route = useRoute();
+const router = useRouter();
 
 // A separate client (no auth interceptors) so a bad/expired token shows a friendly
 // message here instead of the app's global "redirect to login" 401 handler.
@@ -680,7 +710,18 @@ const inspectDevice = computed(() => devices.value.find((d) => d.id === inspectI
 // Only real gear (not channels, buses, channel lists) belongs in the crew list and on the map.
 const gear = computed(() => devices.value.filter(isGear));
 
+// `?device=<id>`: the link on a box's QR label shows that box alone (issue #335). An id that is not
+// gear in this job (the box was deleted since printing) shows everything, with no banner.
+const boxId = ref(typeof route.query.device === 'string' ? route.query.device : null);
+const boxDevice = computed(() => (boxId.value ? gear.value.find((d) => d.id === boxId.value) || null : null));
+function showAll() {
+  boxId.value = null;
+  const { device: _device, ...query } = route.query;
+  router.replace({ query });
+}
+
 const filteredDevices = computed(() => {
+  if (boxDevice.value) return [boxDevice.value];
   const q = search.value.trim().toLowerCase();
   if (!q) return gear.value;
   return gear.value.filter((d) =>

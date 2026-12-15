@@ -419,7 +419,9 @@ test('the crew view receives new gear live over the websocket, without a reload'
   await expect(crew.getByText('Monitor Wedge')).toBeVisible({ timeout: 20000 });
 });
 
-test('the crew list shows only real gear, not channels, buses or channel lists', async ({ page, request }) => {
+// Also issue #335: a stagebox gets labels from the workspace (the PDF itself is pinned down in
+// api/tests/test_labels.py), and its QR link (?device=<id>) opens the crew list on that box alone.
+test('the crew list shows only real gear, and a box label link shows that box alone', async ({ page, request }) => {
   await login(page);
   const headers = await authedHeaders(page);
   const jobId = (await post(request, headers, '/jobs', { title: `Share filter ${Date.now()}` })).id;
@@ -455,6 +457,36 @@ test('the crew list shows only real gear, not channels, buses or channel lists',
   // Structural nodes are filtered out of the crew gear list.
   await expect(listPanel.getByText('FOH List')).toHaveCount(0);
   await expect(listPanel.getByText('Ch 1')).toHaveCount(0);
+
+  // labels: the box is listed (nothing patched on it yet, so not picked by default)
+  const box = await post(request, headers, `/jobs/${jobId}/devices`, {
+    name: 'AR2412',
+    device_type: 'analog_stagebox',
+    ports: [{ id: 'in-xlr3', direction: 'in', connector: 'xlr3', count: 24 }],
+  });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('open-labels').click();
+  const row = page.getByTestId('labels-box-row').filter({ hasText: 'AR2412' });
+  await expect(row).toContainText('0 of 24');
+  await expect(page.getByTestId('labels-make')).toBeDisabled();
+  await row.getByTestId('labels-box-pick').click();
+  const made = page.waitForResponse((r) => r.url().includes('/labels/pdf'));
+  await page.getByTestId('labels-make').click();
+  const res = await made;
+  expect(res.status()).toBe(200);
+  expect(res.headers()['content-type']).toBe('application/pdf');
+  await expect(page.getByTestId('labels-dialog')).toBeHidden();
+
+  // the box's QR link: that box alone, opened; "Show all" brings the rest back
+  await page.goto(`/jobs/${jobId}/view?token=${token}&device=${box.id}`);
+  await expect(page.getByTestId('share-box-filter')).toContainText('AR2412');
+  await expect(listPanel.getByText('AR2412')).toBeVisible();
+  await expect(listPanel.getByText('Lead Mic')).toHaveCount(0);
+  await page.getByTestId('share-box-show-all').click();
+  await expect(listPanel.getByText('Lead Mic')).toBeVisible();
+  await expect(page.getByTestId('share-box-filter')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/device=/);
 });
 
 test('the crew map reuses the workspace canvas and opens a read-only inspector on tap', async ({ page, request }) => {

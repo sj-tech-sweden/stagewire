@@ -54,6 +54,10 @@
       v-model="reportDialog"
       :job-id="jobId"
     />
+    <StageboxLabelsDialog
+      v-model="labelsDialog"
+      :job-id="jobId"
+    />
     <JobDetailsDialog
       v-model="jobDialog"
       :job-id="jobId"
@@ -349,6 +353,14 @@
           <q-btn
             flat
             no-caps
+            icon="label"
+            :label="t('labels.open')"
+            data-testid="open-labels"
+            @click="labelsDialog = true"
+          />
+          <q-btn
+            flat
+            no-caps
             icon="share"
             :label="t('workspace.share.openMobile')"
             data-testid="open-share"
@@ -460,6 +472,17 @@
                   <q-icon name="picture_as_pdf" />
                 </q-item-section>
                 <q-item-section>{{ t('workspace.pdfReports') }}</q-item-section>
+              </q-item>
+              <q-item
+                v-close-popup
+                clickable
+                data-testid="more-open-labels"
+                @click="labelsDialog = true"
+              >
+                <q-item-section avatar>
+                  <q-icon name="label" />
+                </q-item-section>
+                <q-item-section>{{ t('labels.open') }}</q-item-section>
               </q-item>
               <q-item
                 v-close-popup
@@ -1434,6 +1457,7 @@ import StockwireVenueQuestion from '@/components/StockwireVenueQuestion.vue';
 import StageVenueDialog from '@/components/StageVenueDialog.vue';
 import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ReportGenerationDialog from '@/components/ReportGenerationDialog.vue';
+import StageboxLabelsDialog from '@/components/StageboxLabelsDialog.vue';
 import AcousticsDialog from '@/components/AcousticsDialog.vue';
 import PlaceItemDialog from '@/components/PlaceItemDialog.vue';
 import RipplePatchDialog from '@/components/RipplePatchDialog.vue';
@@ -2297,6 +2321,7 @@ const wwbListId = ref(null);
 const wwbParseFile = ref(null);
 const wwbMapping = ref([]);
 const reportDialog = ref(false);
+const labelsDialog = ref(false);
 const shareOpen = ref(false);
 const stageVenueOpen = ref(false);
 
