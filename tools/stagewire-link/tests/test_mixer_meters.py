@@ -33,6 +33,7 @@ def test_both_frame_shapes_are_read_and_junk_is_not():
 
 def test_a_channel_lights_loud_and_holds_through_quiet_gaps():
     meters = MixerMeters("http://127.0.0.1:8080")
+    meters.watch([1])
 
     def frame(level: float, at: float) -> None:
         meters._take(
@@ -58,6 +59,7 @@ def test_a_channel_lights_loud_and_holds_through_quiet_gaps():
 
 def test_a_frame_for_another_subscription_or_a_wrong_count_is_ignored():
     meters = MixerMeters("http://127.0.0.1:8080")
+    meters.watch([1])
     meters._take(json.dumps({"path": "/console/metering2/9", "body": {"v": [-10.0]}}), [0])
     meters._take(json.dumps({"path": "/console/metering2/7", "body": {"v": [-10.0, -10.0]}}), [0])
     assert meters.signal(1) is None
@@ -95,3 +97,40 @@ async def test_the_session_subscribes_and_reads_the_levels_from_the_console():
     # 1-based channel numbers are 0-based strips on the console
     assert [p["index"] for p in subscribe["body"]["params"]] == [0, 1]
     assert all(p["type"] == 0 for p in subscribe["body"]["params"])
+
+
+def _gld80_caps():
+    from pathlib import Path
+
+    from stagewire_link.console_caps import ConsoleCaps, _parse_inputs
+
+    layout = json.loads((Path(__file__).parent / "fixtures" / "gld80_console_information.json").read_text())
+    return ConsoleCaps(**_parse_inputs(layout["channelTypes"]))
+
+
+def test_native_stereo_inputs_meter_their_own_strip_on_both_legs():
+    """Issue #337: on a GLD-80, 46 used to read ST 2's strip and 47/48 the first FX returns."""
+    caps = _gld80_caps()
+    meters = MixerMeters("http://127.0.0.1:8080")
+    meters.watch([1, 45, 46, 47, 48, 49], caps.input_strip)
+    # 49 is past the last stereo input: no strip, so it is not watched (strip 46 is FX return 1)
+    indices = sorted({strip for _n, strip in meters._wanted})
+    assert indices == [0, 44, 45]
+    # ST 1 silent, ST 2 loud: both legs of each follow their own stereo strip
+    meters._take(
+        json.dumps({"path": "/console/metering2/7", "body": {"v": [-90.0, -90.0, -10.0]}}),
+        indices,
+        now=10.0,
+    )
+    assert [meters.signal(n, now=10.0) for n in (1, 45, 46, 47, 48, 49)] == [
+        False, False, False, True, True, None
+    ]
+
+
+def test_a_frame_for_a_strip_no_longer_watched_is_dropped():
+    meters = MixerMeters("http://127.0.0.1:8080")
+    meters.watch([2])
+    # a frame still answering the old subscription (strip 0) must not light channel 1 or 2
+    meters._take(json.dumps({"path": "/console/metering2/7", "body": {"v": [-10.0]}}), [0], now=1.0)
+    assert meters.signal(1, now=1.0) is None
+    assert meters.signal(2, now=1.0) is None

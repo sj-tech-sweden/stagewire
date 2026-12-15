@@ -899,7 +899,7 @@ class SyncEngine:
             self._meters = MixerMeters(self.config.ms_base_url)
             self._meters_url = self.config.ms_base_url
             self._meters.start()
-        self._meters.watch(numbers)
+        self._meters.watch(numbers, self.caps.input_strip)
         if now - self._mixer_polled_at >= MIXER_POLL_SECONDS:
             self._mixer_polled_at = now
             try:
@@ -908,7 +908,7 @@ class SyncEngine:
                     password=self.config.ms_api_password,
                     user=self.config.ms_api_user,
                 ) as console:
-                    self._mutes = await read_mutes(console, numbers, self.caps.strip_index)
+                    self._mutes = await read_mutes(console, numbers, self.caps.input_strip)
             except Exception as exc:  # noqa: BLE001 - an unreachable console is not an error here
                 logger.debug("mixer status: console unavailable: %s", exc)
         for list_id, plan in list(self.live_plans.items()):

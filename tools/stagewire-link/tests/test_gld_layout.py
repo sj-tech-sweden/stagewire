@@ -235,6 +235,9 @@ def test_native_stereo_inputs_take_two_channel_numbers_but_one_strip() -> None:
     plain = ConsoleCaps(**_parse_inputs([{"name": "Input", "type": 0, "offset": 0, "count": 16}]))
     assert [plain.strip_index(n) for n in (1, 17, 18)] == [0, 16, 17]
     assert ConsoleCaps().strip_index(47) == 46
+    # meters and mutes: both legs of a stereo input read its strip; past the last one, nothing
+    assert [caps.input_strip(n) for n in (1, 44, 45, 46, 47, 48, 49)] == [0, 43, 44, 44, 45, 45, None]
+    assert [plain.input_strip(n) for n in (1, 17)] == [0, 16]
 
 
 async def test_apply_names_st1_and_st2_on_the_gld_stereo_input_strips(config, monkeypatch, tmp_path) -> None:
