@@ -253,6 +253,8 @@ test('channels are moved to another number from the Move channels dialog, live a
   expect(await numbers()).toEqual({ Kick: 1, Snare: 2, 'Lead vocal': 3 }); // the preview wrote nothing
   await page.getByTestId('move-channels-apply').click();
   await expect.poll(numbers).toEqual({ 'Lead vocal': 1, Kick: 2, Snare: 3 });
+  // the dialog closes after the move (until it has, its backdrop would catch the drag below)
+  await expect(page.getByTestId('move-channels-dialog')).toBeHidden();
   // the other tab follows without a reload
   await expect(other.getByTestId('channel-label').first()).toHaveValue('Lead vocal');
   await other.close();
@@ -278,12 +280,16 @@ test('channels are moved to another number from the Move channels dialog, live a
   await expect(page.getByTestId('move-channels-preview')).toBeVisible();
   await page.getByTestId('move-channels-apply').click();
   await expect.poll(numbers).toEqual({ Kick: 1, Snare: 2, 'Lead vocal': 3 });
+  await expect(page.getByTestId('move-channels-dialog')).toBeHidden();
   // the name on a card is an input (q-input puts the test id on the <input> itself), so its value,
   // not the card's text, shows the new order
   await expect(page.getByTestId('channel-card').first().getByTestId('channel-card-label')).toHaveValue('Kick');
 
   // Touch on the grip. Playwright has no touch drag, so the pointer events a finger sends are
-  // dispatched at the point (as a browser would, on the element under the finger).
+  // dispatched at the point (as a browser would, on the element under the finger). A taller phone
+  // keeps all three cards on screen, so both ends of the drag have an element under them.
+  await page.setViewportSize({ width: 390, height: 1400 });
+  await expect(page.getByTestId('channel-drag-handle').nth(2)).toBeInViewport();
   const touch = (type: string, x: number, y: number) =>
     page.evaluate(
       ([type, x, y]) => {

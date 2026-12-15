@@ -224,7 +224,7 @@
                       <!-- drag to another number (issue #322); a held finger on a phone, see
                            useRowDrag: scrolling the cards never moves one -->
                       <div
-                        class="channel-drag-handle tap-target"
+                        class="channel-drag-handle channel-drag-handle--card tap-target"
                         role="button"
                         :aria-label="t('workspace.dragChannel')"
                         :title="t('workspace.dragChannel')"
@@ -1914,6 +1914,11 @@ const removeList = () => removeNode(list.value);
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+/* on a card it is a full touch target, like the card's other buttons */
+.channel-drag-handle--card {
+  min-width: 40px;
+  min-height: 40px;
 }
 .channel-drag-handle:hover {
   opacity: 1;
