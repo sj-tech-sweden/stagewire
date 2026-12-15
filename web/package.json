@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@quasar/extras": "^2.0.0",
+    "@thermal-label/brother-ql-core": "^0.6.3",
+    "@thermal-label/brother-ql-web": "^0.6.3",
     "axios": "^1.7.7",
     "dompurify": "^3.1.6",
     "konva": "^10.0.0",

@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -375,6 +375,9 @@ class LabelRequest(BaseModel):
     # the QR's crew link lifetime, as POST /jobs/{id}/share takes it (None: server default)
     ttl_minutes: int | None = Field(None, ge=0, le=60 * 24 * 30)
     locale: str | None = None
+    # pdf: for the system printer; png: 300 dpi bitmaps for printing straight to a Brother QL
+    # over WebUSB from the browser (``labels.rasterize``)
+    format: Literal["pdf", "png"] = "pdf"
 
 
 async def _label_boxes(db: AsyncSession, job_id: UUID) -> list[labels.Box]:
@@ -411,7 +414,8 @@ async def label_pdf(
     db: AsyncSession = Depends(get_db),
     _user=Depends(get_current_user),
 ) -> Response:
-    """Stagebox labels as a PDF for a QL roll, one label per page (``labels`` module doc).
+    """Stagebox labels for a QL roll, one label per page (``labels`` module doc): a PDF, or with
+    ``format: png`` the same labels as 300 dpi bitmaps for printing over WebUSB.
 
     The box QR opens the crew share view filtered to that box. It carries a view-only share token
     (never asset binding), minted here once for all the boxes, as the Share dialog would.
@@ -443,6 +447,14 @@ async def label_pdf(
         cables=payload.cables,
         qr_url=qr_url,
     )
+    if payload.format == "png":
+        return JSONResponse(
+            {
+                "dpi": labels.PRINT_DPI,
+                "roll_mm": payload.roll_mm,
+                "labels": labels.rasterize(content),
+            }
+        )
     return Response(
         content=content,
         media_type="application/pdf",

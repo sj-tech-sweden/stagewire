@@ -16,6 +16,49 @@
           {{ t('labels.hint') }}
         </div>
 
+        <!-- Print to: a Brother QL straight over USB, or the PDF on any printer (stockwire-rental's
+             two ways, utils/brotherPrint.js). -->
+        <div class="text-body2">
+          {{ t('labels.printTo') }}
+        </div>
+        <q-btn-toggle
+          v-model="target"
+          spread
+          unelevated
+          no-caps
+          toggle-color="primary"
+          :options="targetOptions"
+          :disable="busy"
+          data-testid="labels-target"
+        />
+        <div
+          v-if="target === 'brother'"
+          class="row items-center q-gutter-sm"
+          data-testid="labels-printer"
+        >
+          <div
+            v-if="connected"
+            class="text-positive text-caption"
+          >
+            <q-icon name="check_circle" /> {{ t('labels.printerConnected') }}
+          </div>
+          <template v-else>
+            <div class="text-warning text-caption">
+              <q-icon name="warning" /> {{ t('labels.noPrinter') }}
+            </div>
+            <q-btn
+              dense
+              flat
+              no-caps
+              color="primary"
+              :label="t('labels.connectPrinter')"
+              :loading="connecting"
+              data-testid="labels-connect"
+              @click="connect"
+            />
+          </template>
+        </div>
+
         <div class="row items-center q-gutter-sm">
           <span class="text-body2">{{ t('labels.roll') }}</span>
           <q-btn-toggle
@@ -142,14 +185,24 @@
           :label="t('app.actions.cancel')"
         />
         <q-btn
+          flat
+          no-caps
+          icon="download"
+          :label="t('labels.download')"
+          :loading="busy === 'download'"
+          :disable="!ready || !!busy"
+          data-testid="labels-download"
+          @click="make('download')"
+        />
+        <q-btn
           color="primary"
           no-caps
           icon="print"
-          :label="t('labels.make', { count: picked.size }, picked.size)"
-          :loading="busy"
-          :disable="!ready"
-          data-testid="labels-make"
-          @click="make"
+          :label="t('labels.print', { count: picked.size }, picked.size)"
+          :loading="busy === 'print'"
+          :disable="!ready || !!busy || (target === 'brother' && !connected)"
+          data-testid="labels-print"
+          @click="make('print')"
         />
       </q-card-actions>
     </q-card>
@@ -164,6 +217,7 @@ import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { togglePick } from '@/utils/bulkRows';
 import { LINK_LIFETIMES, defaultPicks, sortBoxes } from '@/utils/labels';
+import { connectPrinter, isConnected, isWebUSBSupported, printBitmaps, readLoadedRoll } from '@/utils/brotherPrint';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -176,7 +230,17 @@ const $q = useQuasar();
 const boxes = ref([]);
 const picked = ref(new Set());
 const loading = ref(false);
-const busy = ref(false);
+const busy = ref(''); // '' | 'download' | 'print'
+// Where Print sends the labels. WebUSB (Chrome / Edge) can print straight to a Brother QL; the
+// system printer gets the PDF, opened in a new tab to print from the browser's viewer.
+const usb = isWebUSBSupported();
+const target = ref(usb ? 'brother' : 'system');
+const connected = ref(false); // a ref: the printer lives on a plain module object
+const connecting = ref(false);
+const targetOptions = computed(() => [
+  { label: t('labels.printerBrother'), value: 'brother', disable: !usb },
+  { label: t('labels.printerSystem'), value: 'system' },
+]);
 const error = ref('');
 // Remembered across opens on this device: a crew prints on the same roll every time.
 const OPTIONS_KEY = 'sw_label_options';
@@ -200,6 +264,7 @@ watch(
   async (open) => {
     if (!open) return;
     error.value = '';
+    connected.value = isConnected();
     try {
       Object.assign(options, defaults, JSON.parse(localStorage.getItem(OPTIONS_KEY) || '{}'));
     } catch {
@@ -226,29 +291,66 @@ const ready = computed(
     (!options.strips || pitchOk.value),
 );
 
-async function make() {
-  busy.value = true;
+// After connecting, the roll the printer reports picks the roll here (a mismatch would print
+// a 62 mm layout on 29 mm tape).
+async function syncRoll() {
+  const loaded = await readLoadedRoll();
+  if (loaded === 62 || loaded === 29) options.roll_mm = loaded;
+}
+
+async function connect() {
+  connecting.value = true;
+  try {
+    await connectPrinter();
+    connected.value = isConnected();
+    await syncRoll();
+  } catch {
+    connected.value = false;
+    $q.notify({ type: 'warning', message: t('labels.connectFailed') });
+  } finally {
+    connecting.value = false;
+  }
+}
+
+function openOrDownload(blob, filename, open) {
+  const url = URL.createObjectURL(blob);
+  // the system printer: the PDF in a new tab, printed from the browser's viewer (its page size is
+  // the label, so the driver prints one label per page); a blocked popup downloads it instead
+  const tab = open ? window.open(url, '_blank') : null;
+  if (!tab) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+async function make(action) {
+  busy.value = action;
   error.value = '';
   try {
+    const direct = action === 'print' && target.value === 'brother';
+    if (direct) await syncRoll();
     // a spacing left invalid while strips are off is not sent (or kept): it only shapes strips
     const chosen = { ...options, pitch_mm: pitchOk.value ? Number(options.pitch_mm) : defaults.pitch_mm };
     localStorage.setItem(OPTIONS_KEY, JSON.stringify(chosen));
     const ids = boxes.value.map((b) => b.id).filter((id) => picked.value.has(id));
-    const { data, headers } = await api.post(
-      `/reports/jobs/${props.jobId}/labels/pdf`,
-      { ...chosen, device_ids: ids, locale: locale.value },
-      { responseType: 'blob' },
-    );
-    const url = URL.createObjectURL(data);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = headers['content-disposition']?.match(/filename="([^"]+)"/)?.[1] || 'labels.pdf';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    $q.notify({ type: 'positive', message: t('labels.done') });
+    const body = { ...chosen, device_ids: ids, locale: locale.value };
+    const url = `/reports/jobs/${props.jobId}/labels/pdf`;
+    if (direct) {
+      const { data } = await api.post(url, { ...body, format: 'png' });
+      const count = await printBitmaps(data.labels, data.roll_mm);
+      $q.notify({ type: 'positive', message: t('labels.printed', { count }, count) });
+    } else {
+      const { data, headers } = await api.post(url, body, { responseType: 'blob' });
+      const filename = headers['content-disposition']?.match(/filename="([^"]+)"/)?.[1] || 'labels.pdf';
+      openOrDownload(data, filename, action === 'print');
+      $q.notify({ type: 'positive', message: t('labels.done') });
+    }
     emit('update:modelValue', false);
   } catch (err) {
-    // the request asked for a blob, so an error's JSON body arrives as one too
+    // a blob request's JSON error body arrives as a blob too
     const body = err?.response?.data;
     if (body instanceof Blob) {
       try {
@@ -259,7 +361,7 @@ async function make() {
     }
     error.value = apiErrorText(err);
   } finally {
-    busy.value = false;
+    busy.value = '';
   }
 }
 </script>

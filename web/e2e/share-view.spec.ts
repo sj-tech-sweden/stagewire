@@ -471,10 +471,12 @@ test('the crew list shows only real gear, and a box label link shows that box al
   await page.getByTestId('open-labels').click();
   const row = page.getByTestId('labels-box-row').filter({ hasText: 'AR2412' });
   await expect(row).toContainText('0 of 24');
-  await expect(page.getByTestId('labels-make')).toBeDisabled();
+  await expect(page.getByTestId('labels-download')).toBeDisabled();
+  // two ways to print, as in stockwire-rental: a Brother QL over USB, or the PDF
+  await expect(page.getByTestId('labels-target')).toContainText('System printer');
   await row.getByTestId('labels-box-pick').click();
   const made = page.waitForResponse((r) => r.url().includes('/labels/pdf'));
-  await page.getByTestId('labels-make').click();
+  await page.getByTestId('labels-download').click();
   const res = await made;
   expect(res.status()).toBe(200);
   expect(res.headers()['content-type']).toBe('application/pdf');

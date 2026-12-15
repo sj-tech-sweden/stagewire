@@ -16,14 +16,21 @@ Three kinds of label, each optional:
 - **port strip**: one strip per port that has a used socket, one cell per socket (socket number
   and what is plugged in), ``pitch`` mm apart so it can line up with the box's sockets;
 - **cable labels**: one per used socket, the channel (or bus) and where it plugs in.
+
+**Two ways to print**, as in stockwire-rental: the PDF for the system printer (any printer, its
+normal driver), or straight to a Brother QL over WebUSB from the browser. For the second the
+browser needs the labels as bitmaps at the print head's 300 dpi; ``rasterize`` renders them from
+the same PDF, so both ways print the very same labels.
 """
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from io import BytesIO
 
+import pypdfium2 as pdfium
 from reportlab.graphics import renderPDF
 from reportlab.graphics.barcode.qr import QrCodeWidget
 from reportlab.graphics.shapes import Drawing
@@ -280,3 +287,35 @@ def render(
                     if cell.text:
                         _cable(out, cell.text, f"{box.name} {strip.label} {cell.socket}")
     return out.finish()
+
+
+PRINT_DPI = 300  # the QL print head
+
+
+def rasterize(pdf: bytes, dpi: int = PRINT_DPI) -> list[dict]:
+    """Every page of a label PDF as a black-and-white PNG at the printer's resolution, in order:
+    ``{"png": base64, "width": px across the roll, "height": px along it}``.
+
+    The browser crops the width to the head's printable dots (the roll's unprintable edges fall in
+    the label margin, ``MARGIN_MM``) and sends each one as a raster job; the length is kept, so a
+    strip's socket pitch prints true to size. A hard threshold, not dithering: the labels are black
+    text and lines, which dithering would only fray.
+    """
+    out = []
+    document = pdfium.PdfDocument(pdf)
+    try:
+        for page in document:
+            image = page.render(scale=dpi / 72).to_pil().convert("L")
+            mono = image.point(lambda v: 255 if v >= 160 else 0).convert("1")
+            buffer = BytesIO()
+            mono.save(buffer, format="PNG", optimize=True)
+            out.append(
+                {
+                    "png": base64.b64encode(buffer.getvalue()).decode("ascii"),
+                    "width": mono.width,
+                    "height": mono.height,
+                }
+            )
+    finally:
+        document.close()
+    return out

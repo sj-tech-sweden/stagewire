@@ -1,10 +1,12 @@
 """Stagebox labels for QL label printers and the box QR code (issue #335)."""
 
+import base64
 from io import BytesIO
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from PIL import Image
 from pypdf import PdfReader
 from reportlab.lib.units import mm
 
@@ -89,6 +91,27 @@ async def test_labels_list_the_boxes_and_print_one_label_per_page_with_a_box_qr(
         # the strip is as long as its cells at the chosen pitch
         assert float(pages[0].mediabox.height) > 24 * 20 * mm
         assert drawn == []
+
+        # the same labels as 300 dpi bitmaps, for printing straight to a QL over WebUSB: one per
+        # page, as wide as the roll, the strip true to its length
+        res = await client.post(
+            f"{url}/pdf",
+            json={
+                "device_ids": [job.box["id"]],
+                "roll_mm": 29,
+                "box_label": False,
+                "format": "png",
+            },
+            headers=auth_headers,
+        )
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert (body["dpi"], body["roll_mm"], len(body["labels"])) == (300, 29, 1)
+        bitmap = body["labels"][0]
+        assert bitmap["width"] == round(29 / 25.4 * 300)
+        assert bitmap["height"] > 24 * 20 / 25.4 * 300
+        image = Image.open(BytesIO(base64.b64decode(bitmap["png"])))
+        assert (image.mode, image.size) == ("1", (bitmap["width"], bitmap["height"]))
 
         # refusals: a device without audio sockets here, nothing to print, an unknown roll
         for bad, code in (
