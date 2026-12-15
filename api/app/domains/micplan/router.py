@@ -183,7 +183,13 @@ async def put_config(
         row.last_fetch = {}
         await db.commit()
     else:
-        await service.recompute(db, row, commit=False, user_driven=True)
+        # Only a change to what the plan is built from counts as the user asking for a new
+        # plan (and lifts the lock). Saving the connection form or the live-names switch
+        # unchanged must not: a pending user-driven proposal keeps the lock lifted, so that
+        # would quietly switch the lock off.
+        plan_inputs = ("mic_preferences", "ignored", "person_types", "need", "roles")
+        asked = any(before[k] != config[k] for k in plan_inputs)
+        await service.recompute(db, row, commit=False, user_driven=asked)
         await db.commit()
     await db.refresh(row)
     # Mark the fetch as pending BEFORE anything is sent. A Link on the LAN can answer within

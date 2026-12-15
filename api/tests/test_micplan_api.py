@@ -3100,3 +3100,11 @@ async def test_a_mics_rank_and_the_wish_for_people_are_stored_as_two_fields(clie
     assert state["config"]["mic_preferences"] == {
         ids[0]: {"person_key": "dan", "person_keys": ["dan", "cia"], "priority": 2, "strength": 4},
     }
+
+
+async def test_saving_the_connection_form_unchanged_does_not_lift_the_lock(client, sent):
+    job_id, list_id, ids, utility = await _accepted_plan(client, sent)
+    state = await _configure(client, job_id, list_id, utility["id"])
+    # nothing the plan is built from changed, so any proposal is not "asked for" by the user and
+    # the lock keeps holding against the rundown
+    assert not (state["proposal"] or {}).get("user_driven")

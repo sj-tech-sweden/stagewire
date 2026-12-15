@@ -139,7 +139,6 @@ const ctx = inject('micplan');
 const plan = ctx.plan;
 const sourceInfo = ctx.sourceInfo;
 
-
 const visibleChannels = computed(() => {
   const channels = plan.value?.channels || [];
   return props.hideUnticked ? channels.filter((c) => c.applicable) : channels;

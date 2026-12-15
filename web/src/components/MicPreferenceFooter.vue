@@ -130,7 +130,8 @@ const legacy = computed(() => !!people_.value.length && props.pref?.strength == 
 const priority = computed(() => (legacy.value ? 0 : props.pref?.priority || 0));
 const strength = computed(() => {
   if (!people_.value.length) return 5;
-  return Math.max(1, (legacy.value ? props.pref?.priority : props.pref?.strength) || 5);
+  // a stored 0 counts as 1, like the solver; only a missing value shows the default 5
+  return Math.max(1, (legacy.value ? props.pref?.priority : props.pref?.strength) ?? 5);
 });
 const isSet = computed(() => !!(people_.value.length || priority.value));
 const personOptions = computed(() =>
