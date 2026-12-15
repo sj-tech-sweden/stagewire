@@ -208,7 +208,9 @@ test('a keyboard-wedge scan opens the matched inspector and signal-flow diagram'
   await expect(page.getByTestId('share-scan')).toBeVisible();
   const result = page.getByTestId('share-scan-result');
   const inspectorName = page.getByTestId('inspector-name');
-  const scanCodes = ['ASSET-123', 'SW-DEV-456', 'TAG-123', 'SN-123', 'BAR-123', 'QR-123', 'RFID-123'];
+  // the last one is a box label's QR (issue #335): a crew-view link naming the box
+  const labelLink = `http://localhost/jobs/${jobId}/view?token=x&device=${stagebox.id}`;
+  const scanCodes = ['ASSET-123', 'SW-DEV-456', 'TAG-123', 'SN-123', 'BAR-123', 'QR-123', 'RFID-123', labelLink];
   for (const [index, code] of scanCodes.entries()) {
     if (index > 0) {
       await page.keyboard.press('Escape');

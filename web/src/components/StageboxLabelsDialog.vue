@@ -230,11 +230,13 @@ async function make() {
   busy.value = true;
   error.value = '';
   try {
-    localStorage.setItem(OPTIONS_KEY, JSON.stringify(options));
+    // a spacing left invalid while strips are off is not sent (or kept): it only shapes strips
+    const chosen = { ...options, pitch_mm: pitchOk.value ? Number(options.pitch_mm) : defaults.pitch_mm };
+    localStorage.setItem(OPTIONS_KEY, JSON.stringify(chosen));
     const ids = boxes.value.map((b) => b.id).filter((id) => picked.value.has(id));
     const { data, headers } = await api.post(
       `/reports/jobs/${props.jobId}/labels/pdf`,
-      { ...options, pitch_mm: Number(options.pitch_mm), device_ids: ids, locale: locale.value },
+      { ...chosen, device_ids: ids, locale: locale.value },
       { responseType: 'blob' },
     );
     const url = URL.createObjectURL(data);

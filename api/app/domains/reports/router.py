@@ -364,7 +364,7 @@ async def delete_letterhead(letterhead_id: UUID, db: AsyncSession = Depends(get_
 class LabelRequest(BaseModel):
     """What to print for which boxes (``labels`` module doc)."""
 
-    device_ids: list[UUID] = Field(min_length=1, max_length=64)
+    device_ids: list[UUID] = Field(min_length=1, max_length=500)
     roll_mm: Literal[62, 29] = 62
     # the distance between two sockets on the box, so a strip's cells line up with them
     pitch_mm: float = Field(20, ge=8, le=60)

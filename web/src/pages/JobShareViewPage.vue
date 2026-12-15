@@ -507,6 +507,7 @@ import {
 } from '@/utils/workspace';
 import { frameFromJob } from '@/utils/plotFrame';
 import { emptyCablePlan } from '@/utils/cables';
+import { labelDeviceId } from '@/utils/labels';
 import { buildCableRowsFromGraph } from '@/utils/graphLegacy';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import DeviceInspector from '@/components/DeviceInspector.vue';
@@ -857,7 +858,10 @@ function onScanned(value) {
     matchedDevices.value = [];
     return;
   }
+  // a box label's QR (issue #335) is a link to this view naming the box
+  const labelled = labelDeviceId(value, jobId);
   const matches = gear.value.filter((d) => {
+    if (labelled) return d.id === labelled;
     const a = d.attributes || {};
     const identifiers = [
       d.stockwire_device_id,
