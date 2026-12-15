@@ -6,7 +6,9 @@ format comes from Mixing Station's own API documentation (``/console/metering2/s
 returned on ``/console/metering2/{id}`` as ``{"v": [...]}`` in dB, one value per requested index),
 and the live console answers in the flat form ``{"v": [-90.0, ...]}``, which is what is read here.
 
-Indices are 0-based strips, so channel number ``n`` is index ``n - 1``. Silence reads about -90 dB.
+Indices are 0-based strips. Channel number ``n`` is index ``n - 1`` unless the caller maps it
+(``ConsoleCaps.input_strip``: both legs of a native stereo input share one strip, and a number with
+no strip is not subscribed). Silence reads about -90 dB.
 A channel lights above ``SIGNAL_ON_DB`` and stays lit through quiet gaps (``HOLD_SECONDS``), and
 a reading only counts while it is fresh: a dropped connection must never leave a channel showing
 signal that stopped long ago.
@@ -18,7 +20,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 import websockets
 
@@ -71,7 +73,7 @@ class MixerMeters:
 
     def __init__(self, base_url: str) -> None:
         self._url = websocket_url(base_url)
-        self._wanted: tuple[int, ...] = ()
+        self._wanted: tuple[tuple[int, int], ...] = ()  # (channel number, strip index)
         self._resubscribe = asyncio.Event()
         self._levels: dict[int, tuple[float, float]] = {}  # channel number -> (dB, when)
         self._lit: dict[int, tuple[bool, float]] = {}  # channel number -> (has signal, last loud)
@@ -90,9 +92,22 @@ class MixerMeters:
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
 
-    def watch(self, numbers: Iterable[int]) -> None:
-        """Ask for these channel numbers from now on. Cheap when nothing changed."""
-        wanted = tuple(sorted({int(n) for n in numbers if int(n) >= 1}))
+    def watch(
+        self,
+        numbers: Iterable[int],
+        strip_index: Callable[[int], int | None] = lambda number: number - 1,
+    ) -> None:
+        """Ask for these channel numbers from now on. Cheap when nothing changed.
+
+        ``strip_index`` maps a channel number to its console strip (``ConsoleCaps.input_strip``).
+        A number without a strip is not watched, so it reads as unknown rather than another strip.
+        """
+        wanted = []
+        for number in sorted({int(n) for n in numbers if int(n) >= 1}):
+            strip = strip_index(number)
+            if strip is not None and strip >= 0:
+                wanted.append((number, strip))
+        wanted = tuple(wanted)
         if wanted != self._wanted:
             self._wanted = wanted
             self._resubscribe.set()
@@ -125,7 +140,7 @@ class MixerMeters:
             while True:
                 if self._resubscribe.is_set():
                     self._resubscribe.clear()
-                    indices = [n - 1 for n in self._wanted]
+                    indices = sorted({strip for _number, strip in self._wanted})
                     await self._subscribe(ws, indices)
                 try:
                     raw = await asyncio.wait_for(ws.recv(), timeout=0.5)
@@ -162,11 +177,18 @@ class MixerMeters:
         if levels is None or len(levels) != len(indices):
             return
         now = time.monotonic() if now is None else now
+        numbers_of: dict[int, list[int]] = {}
+        for number, strip in self._wanted:
+            numbers_of.setdefault(strip, []).append(number)
         for index, level in zip(indices, levels):
-            number = index + 1
-            self._levels[number] = (level, now)
-            lit, last_loud = self._lit.get(number, (False, 0.0))
-            if level > SIGNAL_ON_DB:
-                self._lit[number] = (True, now)
-            elif lit and level < SIGNAL_OFF_DB and now - last_loud > HOLD_SECONDS:
-                self._lit[number] = (False, last_loud)
+            # A strip nobody watches any more (the frame raced a resubscribe) is dropped.
+            for number in numbers_of.get(index, ()):
+                self._record(number, level, now)
+
+    def _record(self, number: int, level: float, now: float) -> None:
+        self._levels[number] = (level, now)
+        lit, last_loud = self._lit.get(number, (False, 0.0))
+        if level > SIGNAL_ON_DB:
+            self._lit[number] = (True, now)
+        elif lit and level < SIGNAL_OFF_DB and now - last_loud > HOLD_SECONDS:
+            self._lit[number] = (False, last_loud)

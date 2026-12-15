@@ -86,6 +86,21 @@ class ConsoleCaps:
             return None
         return self.stereo_inputs[offset // 2]
 
+    def input_strip(self, number: int) -> int | None:
+        """The strip whose meter and mute belong to input channel ``number``, or None.
+
+        Unlike ``strip_index`` (which says where a *name* is written), both legs of a native stereo
+        input answer with the stereo strip: on a GLD-80, 45 and 46 are strip 44, 47 and 48 strip 45.
+        Reading is safe on both legs; writing is not, which is why the two are separate. A number
+        past the last stereo input still has no strip (index 46 is an FX return there).
+        """
+        if not self.stereo_inputs or number <= self.mono_inputs:
+            return number - 1
+        offset = number - self.mono_inputs - 1
+        if offset // 2 >= len(self.stereo_inputs):
+            return None
+        return self.stereo_inputs[offset // 2]
+
     # -- colours ----------------------------------------------------------------------------
     def color_id(self, value: str | None) -> int | None:
         """Console colour id for a Stagewire colour, or None to leave the strip alone."""

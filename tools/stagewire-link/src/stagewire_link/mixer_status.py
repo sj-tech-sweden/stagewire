@@ -18,8 +18,8 @@ async def read_mutes(
 ) -> dict[int, bool]:
     """``{channel number: muted}`` for the channel numbers that could be read.
 
-    ``strip_index`` maps a Stagewire channel to its console strip (``ConsoleCaps.strip_index``:
-    a native stereo input's two numbers share one strip); a channel with no strip is skipped.
+    ``strip_index`` maps a Stagewire channel to its console strip (``ConsoleCaps.input_strip``:
+    both legs of a native stereo input read its one strip); a channel with no strip is skipped.
     """
     muted: dict[int, bool] = {}
     for number in sorted(set(numbers)):

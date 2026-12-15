@@ -50,5 +50,17 @@ async def test_duplicates_are_read_once_and_the_order_is_by_number():
     assert console.asked == [MUTE_PATH.format(index=0), MUTE_PATH.format(index=4)]
 
 
+async def test_both_legs_of_a_native_stereo_input_read_its_strip():
+    """Issue #337: a GLD-80's ST 1 is channels 45/46 on one strip (44); the right leg reads it too."""
+    from stagewire_link.console_caps import ConsoleCaps
+
+    caps = ConsoleCaps(mono_inputs=44, stereo_inputs=(44, 45))
+    console = FakeConsole({"ch.44.mix.on": False, "ch.45.mix.on": True})
+    assert await read_mutes(console, [45, 46, 47, 48, 49], caps.input_strip) == {
+        45: True, 46: True, 47: False, 48: False
+    }
+    assert "ch.46.mix.on" not in console.asked  # 49 has no strip: never read as FX return 1
+
+
 def test_link_protocol_is_19():
     assert LINK_PROTOCOL == 21
