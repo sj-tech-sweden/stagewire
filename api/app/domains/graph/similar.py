@@ -8,12 +8,14 @@ its own network or power cable), so its cables are copied too (Samuel's decision
 - **The device**: the same model (kind, ports, specs, Stockwire product), named "<name> (2)" (the
   next free number), placed next to the original. What identifies *one* unit is not copied: the
   Stockwire unit and asset binding, an imported id, network addresses, notes.
-- **Its cables**: every hand-made cable of the original (any signal; not the cables a chain or
-  an import derives, those follow from the patch) is drawn again with the new device in its place,
-  on the same port and socket of the new device.
+- **Its cables**: every hand-made cable that connects the original as a whole (a multicore or
+  snake, a network, AES or power link: any signal) is drawn again with the new device in its
+  place, on the same port of the new device. Not copied: the cables a chain, an import or the
+  power sync derives (they follow from the patch or the power plan), and per-channel cables on one
+  chosen socket of a multi-socket port (a mic into In 3, Out 3 into the desk's In 3). Those belong
+  to one row's patch, not to the device; the ripple patches the rows on the new device itself.
 - **The far end of a copied cable** must be free, or the copy would take another cable's place:
   - a port whose sockets are not chosen (a multicore into a multi-socket port) is copied as is;
-  - a chosen socket that is taken moves to the next free socket of the same port;
   - a single-socket port that is taken moves to the first free port of the same kind (same
     signal, direction and connector) on that device, in the device's port order;
   - with no free socket or port left, the whole add is refused (``Refused``) with the cable
@@ -60,9 +62,19 @@ def _sockets(port: dict) -> int:
 
 
 def is_derived(edge: ConnectionEdge) -> bool:
-    """A cable a chain or an import made: it follows the patch, so it is never copied."""
+    """A cable a chain, an import or the power sync made: it follows the patch or the power plan
+    (``sync_power_edges`` would delete a copy), so it is never copied."""
     attrs = edge.attributes or {}
-    return bool(attrs.get("legacy_ref") or attrs.get("chain") or attrs.get("channel_source"))
+    return any(
+        attrs.get(key)
+        for key in ("legacy_ref", "chain", "channel_source", "power_feed", "fixture_power")
+    )
+
+
+def per_channel(device: GraphDevice | None, port_id: str, socket: Any) -> bool:
+    """A cable on one chosen socket of a multi-socket port: one row's patch, not the device's."""
+    port = _port(device, port_id)
+    return port is not None and socket is not None and not _single(port)
 
 
 def next_name(name: str, taken: set[str]) -> str:
@@ -78,7 +90,10 @@ def next_name(name: str, taken: set[str]) -> str:
 
 class _Uses:
     """Which (device, port, socket) ends are taken: by the job's cables (any signal), and for
-    audio and video by anything the patching occupancy knows (a chain hop, a soft patch)."""
+    audio and video by anything the patching occupancy knows (a chain hop, a soft patch).
+
+    A single-socket port has one key, ``(device, port, None)``, whether a cable names socket 1 or
+    no socket (as ``Occupancy._cable`` reads both as socket 1)."""
 
     def __init__(
         self,
@@ -94,18 +109,24 @@ class _Uses:
             self.take(str(edge.src_device_id), edge.src_port, attrs.get("src_socket"))
             self.take(str(edge.dst_device_id), edge.dst_port, attrs.get("dst_socket"))
 
-    def take(self, device_id: str, port_id: str, socket: Any) -> None:
+    def _key(self, device_id: str, port_id: str, socket: Any) -> tuple | None:
         port = _port(self.nodes.get(device_id), port_id)
         if port is None:
+            return None
+        if _single(port):
+            return (device_id, port_id, None)
+        return (device_id, port_id, None if socket is None else int(socket))
+
+    def take(self, device_id: str, port_id: str, socket: Any) -> None:
+        key = self._key(device_id, port_id, socket)
+        if key is None:
             return
-        if socket is not None:
-            self.taken.add((device_id, port_id, int(socket)))
-        elif _single(port):
-            self.taken.add((device_id, port_id, None))
+        if key[2] is None and not _single(_port(self.nodes[device_id], port_id)):
+            return  # a multicore into a multi-socket port takes no one socket
+        self.taken.add(key)
 
     def free(self, device_id: str, port_id: str, socket: Any) -> bool:
-        key = (device_id, port_id, None if socket is None else int(socket))
-        if key in self.taken:
+        if self._key(device_id, port_id, socket) in self.taken:
             return False
         if self.occupancy is not None:
             here = self.occupancy.at((device_id, port_id, int(socket or 1)))
@@ -117,21 +138,20 @@ class _Uses:
 def _far_end(
     uses: _Uses, peer: GraphDevice, port_id: str, socket: Any
 ) -> tuple[str, int | None] | None:
-    """Where the copied cable lands on ``peer``: the same end if free, else the next free socket
-    of the port, else (a single-socket port) the first free port of the same kind; None: none."""
+    """Where the copied cable lands on ``peer``: the same end if free, else (a single-socket
+    port) the first free port of the same kind; None: nowhere (the add is refused)."""
     port = _port(peer, port_id)
     peer_id = str(peer.id)
     if port is None:
         return None
-    if socket is None and not _single(port):
-        return port_id, None  # a multicore into a multi-socket port: no socket is chosen
-    if uses.free(peer_id, port_id, socket):
-        return port_id, socket
-    if socket is not None:
-        for number in range(int(socket) + 1, _sockets(port) + 1):
-            if uses.free(peer_id, port_id, number):
-                return port_id, number
+    if not _single(port):
+        # a multicore into a multi-socket port (no socket chosen); per-channel cables never get
+        # here (``per_channel``), so a chosen socket is only kept when it is free
+        if socket is None or uses.free(peer_id, port_id, socket):
+            return port_id, socket
         return None
+    if uses.free(peer_id, port_id, None):
+        return port_id, socket
     kind = (port.get("signal"), port.get("direction"), str(port.get("connector") or "").lower())
     for other in peer.ports or []:
         same = (
@@ -207,6 +227,14 @@ async def add_similar(
         if is_derived(edge) or not (set(ends) & set(twins)):
             continue
         attrs = dict(edge.attributes or {})
+        if any(
+            device_id in twins and per_channel(nodes[device_id], port_id, attrs.get(key))
+            for device_id, port_id, key in (
+                (ends[0], edge.src_port, "src_socket"),
+                (ends[1], edge.dst_port, "dst_socket"),
+            )
+        ):
+            continue
         src_id, dst_id = ends
         src_port, dst_port = edge.src_port, edge.dst_port
         src_socket, dst_socket = attrs.get("src_socket"), attrs.get("dst_socket")

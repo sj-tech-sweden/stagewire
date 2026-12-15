@@ -191,6 +191,25 @@ def test_out_of_sockets_names_the_port_and_the_rows_that_fit():
         "Split A In",
         "Split A Out",
     }
+    # a row moving over with a side of its own the ripple does not step (an Out on the last hop
+    # that the template leaves unset) is refused: it would name a socket on the new split
+    short = kick(
+        points=[
+            hop("sb", 0, **{"in": ("in", 6), "out": ("out", 6)}),
+            hop("split", 1, **{"in": ("in", 6)}),
+        ],
+        dsp_source={"device_id": "split", "port_id": "in", "socket": 6},
+    )
+    own = [
+        hop("sb", 0, **{"in": ("in", 9), "out": ("out", 9)}),
+        hop("split", 1, **{"in": ("in", 9), "out": ("out", 5)}),
+    ]
+    plan = ripple.plan(short, [row(2), row(3), row(4)], CHANNEL, ports, names, {"split": "split2"})
+    assert sockets_of(plan["rows"][2])[-1] == ("split2", "in", 1)
+    with pytest.raises(Refused, match="Ch 4's out on hop 2 is not stepped"):
+        ripple.plan(
+            short, [row(2), row(3), row(4, points=own)], CHANNEL, ports, names, {"split": "split2"}
+        )
 
 
 @pytest.mark.parametrize(

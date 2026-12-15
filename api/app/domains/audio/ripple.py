@@ -361,6 +361,7 @@ def plan(
     device_of = {s: s.device_id for s in sides}
     out_rows: list[dict] = []
     fitting = True
+    moved_sides: list[str] = []  # rule 9: a row's own socket that would silently change device
 
     def place(side: Side, width: int) -> tuple[int, int, bool]:
         """Where the row lands on ``side`` from its cursor: (start, end, skipped a socket)."""
@@ -403,6 +404,7 @@ def plan(
                     "sockets": list(range(start, end + 1)),
                 }
             )
+        moved_sides.extend(_unstepped_on_twin(row, hops))
         fitting = fitting and fits
         out_rows.append(
             {
@@ -416,6 +418,8 @@ def plan(
                 **(_row_write(row, template_points, hops, soft, endpoint_hops, kind)),
             }
         )
+    if moved_sides:
+        raise Refused(moved_sides)
     overflow = []
     for side in sides:
         port = ports(device_of[side], side.port_id)
@@ -437,6 +441,25 @@ def plan(
         "overflow": overflow,
         "fits": sum(1 for r in out_rows if r["fits"]),
     }
+
+
+def _unstepped_on_twin(row: Row, hops: list[dict]) -> list[str]:
+    """Rule 9: a hop moving to the new device takes its whole point there. A side of that point
+    the ripple does not step (the row's own Out where the template has none) would then name a
+    socket on the new device the row was never patched to, so the row is refused instead."""
+    reasons = []
+    for index, point in enumerate(sorted_points(row.points)):
+        here = [h for h in hops if h["index"] == index]
+        if not here or here[0]["device_id"] == str(point.get("device_id")):
+            continue
+        stepped = {h["direction"] for h in here}
+        for direction in ("in", "out"):
+            if direction not in stepped and point.get(f"{direction}_socket") is not None:
+                reasons.append(
+                    f"{row.label}'s {direction} on hop {index + 1} is not stepped by the ripple "
+                    "and would move to the new device: clear it or patch it by hand"
+                )
+    return reasons
 
 
 def _row_write(

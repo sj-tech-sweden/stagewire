@@ -83,16 +83,6 @@
             {{ t('ripple.overflow', { port: o.label, missing: o.missing }, o.missing) }}
             {{ t('ripple.fitRows', { fits: plan.fits, total: plan.rows.length }, plan.rows.length) }}
           </q-banner>
-          <!-- #332: continue on another device like the one that runs out, wired like it -->
-          <q-checkbox
-            v-for="d in offerable"
-            :key="d.device_id"
-            :model-value="similar.includes(d.device_id)"
-            dense
-            :label="t('ripple.addSimilar', { device: d.device })"
-            data-testid="ripple-add-similar"
-            @update:model-value="toggleSimilar(d.device_id)"
-          />
           <q-banner
             v-for="d in plan.similar || []"
             :key="d.device_id"
@@ -215,6 +205,17 @@
             {{ t('ripple.gaps', { count: gapRows }, gapRows) }}
           </div>
         </template>
+        <!-- #332: continue on another device like the one that runs out, wired like it. Outside the
+             plan branch, so a refused add can be unticked again -->
+        <q-checkbox
+          v-for="d in offerable"
+          :key="d.device_id"
+          :model-value="similar.includes(d.device_id)"
+          dense
+          :label="t('ripple.addSimilar', { device: d.device })"
+          data-testid="ripple-add-similar"
+          @update:model-value="toggleSimilar(d.device_id)"
+        />
       </q-card-section>
       <q-card-actions align="right">
         <q-btn
