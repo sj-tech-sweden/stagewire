@@ -28,6 +28,10 @@ WIDGET_SOURCES: dict[str, str] = {
     "mic_plan": "planning",
 }
 
+# Widgets that draw live meter levels (issue #341). Link only sends levels while an online screen
+# shows one of them.
+METER_WIDGETS = frozenset({"mixer_status", "line_check"})
+
 MAX_SPAN = 4
 MAX_WIDGETS = 12
 

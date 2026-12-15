@@ -49,23 +49,38 @@ def websocket_url(http_base: str) -> str:
     return "ws://" + base + "/"
 
 
-def parse_levels(body: object) -> list[float] | None:
-    """The dB values of one metering frame, in subscription order; None if it is not one."""
+def _number(item: object) -> bool:
+    return isinstance(item, (int, float)) and not isinstance(item, bool)
+
+
+def parse_frame(body: object) -> list[list[float]] | None:
+    """Every dB value of one metering frame, one list per requested index; None if it is not one.
+
+    The docs describe nested arrays (one list per index) and Mixing Station sends them that way,
+    with two values (L, R) for a stereo strip: ``{"v": [[-90.0], [-12.0, -14.0]]}``. A live GLD
+    was also seen sending the value directly (``{"v": [-90.0]}``). Both are read, and anything
+    else makes the whole frame unusable.
+    """
     if not isinstance(body, dict):
         return None
     values = body.get("v")
     if not isinstance(values, list):
         return None
-    levels: list[float] = []
+    frame: list[list[float]] = []
     for item in values:
-        # The docs describe nested arrays (one list per index); the live console sends the value
-        # directly. Both are read, and anything else makes the whole frame unusable.
-        if isinstance(item, list) and item and isinstance(item[0], (int, float)):
-            item = item[0]
-        if isinstance(item, bool) or not isinstance(item, (int, float)):
+        if _number(item):
+            frame.append([float(item)])
+        elif isinstance(item, list) and item and all(_number(v) for v in item):
+            frame.append([float(v) for v in item])
+        else:
             return None
-        levels.append(float(item))
-    return levels
+    return frame
+
+
+def parse_levels(body: object) -> list[float] | None:
+    """The first dB value per index of one metering frame (the left side of a stereo strip)."""
+    frame = parse_frame(body)
+    return None if frame is None else [values[0] for values in frame]
 
 
 class MixerMeters:
@@ -77,6 +92,7 @@ class MixerMeters:
         self._resubscribe = asyncio.Event()
         self._levels: dict[int, tuple[float, float]] = {}  # channel number -> (dB, when)
         self._lit: dict[int, tuple[bool, float]] = {}  # channel number -> (has signal, last loud)
+        self._peaks: dict[int, float] = {}  # channel number -> loudest dB since ``levels`` last ran
         self._task: asyncio.Task | None = None
 
     def start(self) -> None:
@@ -122,6 +138,26 @@ class MixerMeters:
             return None
         return self._lit.get(number, (False, 0.0))[0]
 
+    def levels(
+        self, numbers: Iterable[int], now: float | None = None
+    ) -> dict[int, tuple[float, float] | None]:
+        """``{number: (dB now, loudest dB since the last call)}``, or None without a fresh reading.
+
+        The loudest value is reset for each number read, so a short peak between two reports is
+        still reported once (issue #341: the screens draw peak hold from it).
+        """
+        now = time.monotonic() if now is None else now
+        result: dict[int, tuple[float, float] | None] = {}
+        for number in numbers:
+            entry = self._levels.get(number)
+            if entry is None or now - entry[1] > FRESH_SECONDS:
+                result[number] = None
+                self._peaks.pop(number, None)
+                continue
+            level = entry[0]
+            result[number] = (level, max(level, self._peaks.pop(number, level)))
+        return result
+
     async def _run(self) -> None:
         while True:
             try:
@@ -131,6 +167,7 @@ class MixerMeters:
             except Exception as exc:  # noqa: BLE001 - the meters come back on their own
                 logger.debug("mixer meters: %s; reconnecting", exc)
             self._levels.clear()
+            self._peaks.clear()
             await asyncio.sleep(RECONNECT_SECONDS)
 
     async def _session(self) -> None:
@@ -173,20 +210,28 @@ class MixerMeters:
             return
         if not isinstance(message, dict) or message.get("path") != f"/console/metering2/{SUBSCRIPTION_ID}":
             return
-        levels = parse_levels(message.get("body"))
-        if levels is None or len(levels) != len(indices):
+        frame = parse_frame(message.get("body"))
+        if frame is None or len(frame) != len(indices):
             return
         now = time.monotonic() if now is None else now
         numbers_of: dict[int, list[int]] = {}
         for number, strip in self._wanted:
             numbers_of.setdefault(strip, []).append(number)
-        for index, level in zip(indices, levels):
+        for index, values in zip(indices, frame):
             # A strip nobody watches any more (the frame raced a resubscribe) is dropped.
-            for number in numbers_of.get(index, ()):
-                self._record(number, level, now)
+            numbers = numbers_of.get(index, [])
+            if len(numbers) == 2 and len(values) >= 2:
+                # Both legs of a native stereo input (GLD-80 45/46): each shows its own side.
+                self._record(numbers[0], values[0], now)
+                self._record(numbers[1], values[1], now)
+                continue
+            # A mono strip, or a stereo strip Stagewire treats as one channel: the louder side.
+            for number in numbers:
+                self._record(number, max(values), now)
 
     def _record(self, number: int, level: float, now: float) -> None:
         self._levels[number] = (level, now)
+        self._peaks[number] = max(level, self._peaks.get(number, level))
         lit, last_loud = self._lit.get(number, (False, 0.0))
         if level > SIGNAL_ON_DB:
             self._lit[number] = (True, now)

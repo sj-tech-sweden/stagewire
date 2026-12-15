@@ -240,6 +240,7 @@
       >
         <span class="display-board-number">{{ row.number }}</span>
         <span class="display-board-performer">{{ row.label }}</span>
+        <DisplayMeter v-bind="row.meter" />
         <span
           class="display-lc-cell"
           :class="row.mixerSignal ? 'is-lit' : ''"
@@ -273,6 +274,7 @@
       >
         <span class="display-board-number">{{ ch.number }}</span>
         <span class="display-board-performer">{{ labelFor(ch.number) }}</span>
+        <DisplayMeter v-bind="levelFor(live?.levels, ch.number, now)" />
         <span class="display-rf">{{ ch.muted ? t('display.live.muted') : t('display.live.open') }}</span>
       </div>
       <div
@@ -378,6 +380,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { micPlanWindow } from '@/utils/displayMicPlan';
+import { levelFor } from '@/utils/displayMeter';
+import DisplayMeter from './DisplayMeter.vue';
 
 // One widget of a screen's grid. Planning widgets read the channel lists sent with the config.
 // Link widgets read the latest live section for their kind (``live``). The clock counts down on
@@ -491,6 +495,7 @@ const lineCheckRows = computed(() => {
         number: ch.channel_number,
         label: ch.source_label || ch.performer_name || `${ch.channel_number}`,
         mixerSignal: mixer?.signal === true,
+        meter: levelFor(props.live?.levels, ch.channel_number, now.value),
         shureSignal: rx?.audio_lvl != null && rx.audio_lvl > 0,
       });
     }
@@ -583,7 +588,7 @@ const clockText = computed(() => {
 }
 .display-lc-row {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1.4fr) repeat(2, minmax(0, 0.8fr)) minmax(0, 1fr);
+  grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1.2fr) repeat(2, minmax(0, 0.8fr)) minmax(0, 1fr);
   gap: 6px;
   align-items: center;
   font-size: clamp(14px, 1.9vw, 22px);
@@ -731,6 +736,7 @@ const clockText = computed(() => {
   display: grid;
   grid-template-columns: 40px minmax(0, 1.2fr) minmax(0, 1fr) auto;
   gap: 8px;
+  align-items: center;
   font-size: clamp(16px, 2.2vw, 26px);
   padding: 4px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);

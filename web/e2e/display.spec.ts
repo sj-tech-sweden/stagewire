@@ -39,6 +39,12 @@ test('an unpaired screen shows a code and QR, is claimed by an operator, and the
   // the screen: a fresh browser context that has never logged in
   const screenContext = await browser.newContext();
   const screen = await screenContext.newPage();
+  // The paired socket stays connected to the server; the test only injects Link's live sections.
+  let screenSocket: { send: (message: string) => void } | null = null;
+  await screen.routeWebSocket(/\/ws\/display(\?|$)/, (ws) => {
+    screenSocket = ws;
+    ws.connectToServer();
+  });
   await screen.goto('/display');
   await expect(screen.getByTestId('display-code')).toHaveText(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
   await expect(screen.getByTestId('display-qr')).toBeVisible();
@@ -66,6 +72,27 @@ test('an unpaired screen shows a code and QR, is claimed by an operator, and the
   });
   expect(switched.status()).toBe(200);
   await expect(screen.getByTestId('display-widget-line_check')).toBeVisible();
+
+  // live meters (issue #341): a level section from Link draws a segmented bar with its peak; before
+  // any level arrives the meter is grey ("no reading"), never a silent channel
+  const meter = screen.getByTestId('display-widget-line_check').getByTestId('display-meter').first();
+  await expect(meter).toHaveClass(/is-stale/);
+  await expect.poll(() => Boolean(screenSocket)).toBe(true);
+  screenSocket!.send(
+    JSON.stringify({
+      type: 'display.live',
+      payload: {
+        section: 'mixer_levels',
+        data: { channels: [{ number: 1, level: -12, peak: -6 }], received_at: Date.now() },
+      },
+    }),
+  );
+  await expect(meter).not.toHaveClass(/is-stale/);
+  await expect(meter).toHaveAttribute('data-level', '-12');
+  await expect(meter).toHaveAttribute('data-peak', '-6');
+  // -12 lights the green segments up to -12 (8 of 13); the held -6 peak is the segment above
+  await expect(meter.locator('.display-meter-seg.is-lit')).toHaveCount(8);
+  await expect(meter.locator('.display-meter-seg.is-peak')).toHaveCount(1);
 
   // the per-screen language: set from the Displays page, it re-translates the screen live
   await expect(screen.getByTestId('display-grid')).toBeVisible();

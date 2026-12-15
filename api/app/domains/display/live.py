@@ -155,16 +155,22 @@ async def ingest_ontime(db: AsyncSession, utility_id: uuid.UUID, payload: dict[s
     await push(db, job_id, "custom", custom_section(customs, event_id, labels))
 
 
-async def ingest_mixer(db: AsyncSession, utility_id: uuid.UUID, payload: dict[str, Any]) -> None:
-    """Record which strips are muted, for a channel list the utility serves."""
+async def ingest_mixer(
+    db: AsyncSession, utility_id: uuid.UUID, payload: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Record which strips are muted, for a channel list the utility serves.
+
+    Returns the ``mixer.meters`` lease to send back to Link (issue #341), or None when the report
+    was not accepted.
+    """
     try:
         job_id = uuid.UUID(str(payload.get("job_id")))
         list_id = uuid.UUID(str(payload.get("list_id")))
     except ValueError:
-        return
+        return None
     row = await micplan_service.find_row(db, job_id, list_id)
     if row is None or row.utility_id != utility_id:
-        return
+        return None
     channels = []
     for item in (payload.get("channels") or [])[:128]:
         if not isinstance(item, dict):
@@ -182,6 +188,79 @@ async def ingest_mixer(db: AsyncSession, utility_id: uuid.UUID, payload: dict[st
             }
         )
     await push(db, job_id, "mixer", {"channels": channels})
+    return await meter_lease(db, utility_id, job_id, list_id)
+
+
+# Meter levels (issue #341). Link reports ``mixer.status`` at least every few seconds; each accepted
+# report renews a lease that tells Link whether any online screen shows a meter, and remembers here
+# which screens those are. ``mixer.levels`` (up to five a second) then goes straight to those
+# screens: no database read and no cache write per frame. Levels are never cached, because a stale
+# meter is worse than none. The table lives on the worker that holds the Link's socket, which is the
+# worker that receives both messages; delivery to the screens still goes over the realtime bus.
+METER_LEASE_SECONDS = 15
+LEVEL_FLOOR_DB = -60
+LEVEL_CEILING_DB = 24
+_meter_targets: dict[tuple[str, str], tuple[str, list[str], float]] = {}
+
+
+async def meter_lease(
+    db: AsyncSession, utility_id: uuid.UUID, job_id: uuid.UUID, list_id: uuid.UUID
+) -> dict[str, Any]:
+    from app.domains.display import service
+
+    screens = await service.meter_screen_ids(db, job_id)
+    key = (str(utility_id), str(list_id))
+    if screens:
+        _meter_targets[key] = (str(job_id), screens, time.monotonic() + METER_LEASE_SECONDS)
+    else:
+        _meter_targets.pop(key, None)
+    return {
+        "job_id": str(job_id),
+        "list_id": str(list_id),
+        "want": bool(screens),
+        "ttl_seconds": METER_LEASE_SECONDS,
+    }
+
+
+def _level(value: Any) -> int | None:
+    number = _ms(value)
+    return number if number is not None and LEVEL_FLOOR_DB <= number <= LEVEL_CEILING_DB else None
+
+
+async def ingest_levels(utility_id: uuid.UUID, payload: dict[str, Any]) -> None:
+    """Pass Link's meter levels to the screens that show meters, while the lease holds."""
+    from app.domains.display.ws import publish_display_event
+
+    key = (str(utility_id), str(payload.get("list_id")))
+    target = _meter_targets.get(key)
+    if target is None:
+        return
+    job_id, screens, ends = target
+    if time.monotonic() > ends:
+        _meter_targets.pop(key, None)
+        return
+    if str(payload.get("job_id")) != job_id:
+        return
+    channels = []
+    for item in (payload.get("channels") or [])[:128]:
+        if not isinstance(item, dict):
+            continue
+        number = _ms(item.get("number"))
+        if number is None or not 1 <= number <= 512:
+            continue
+        # None means no fresh reading: the screen greys the meter out rather than showing silence.
+        channels.append(
+            {"number": number, "level": _level(item.get("level")), "peak": _level(item.get("peak"))}
+        )
+    message = {
+        "type": "display.live",
+        "payload": {
+            "section": "mixer_levels",
+            "data": {"channels": channels, "received_at": _now_ms()},
+        },
+    }
+    for screen_id in screens:
+        await publish_display_event(screen_id, message)
 
 
 def _bars(value: Any) -> int | None:

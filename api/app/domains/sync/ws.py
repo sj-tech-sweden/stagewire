@@ -896,7 +896,18 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                 from app.domains.display import live as display_live
 
                 async with db_mod.SessionLocal() as fresh:
-                    await display_live.ingest_mixer(fresh, UUID(utility_id), payload)
+                    lease = await display_live.ingest_mixer(fresh, UUID(utility_id), payload)
+                if lease is not None:
+                    # Renewed on every report, so Link stops sending levels by itself if these
+                    # stop (issue #341). Only for this Link: no browser needs it.
+                    await websocket.send_text(
+                        json.dumps({"type": "mixer.meters", "utility_only": True, "payload": lease})
+                    )
+            elif event_type == "mixer.levels":
+                # Live meter levels (issue #341), up to five a second: no database read here.
+                from app.domains.display import live as display_live
+
+                await display_live.ingest_levels(UUID(utility_id), payload)
             elif event_type == "ontime.playback":
                 # Link's timer for a channel list (issue #199): cached for new screens and pushed to
                 # the job's display screens. Ignored unless this utility serves the list.

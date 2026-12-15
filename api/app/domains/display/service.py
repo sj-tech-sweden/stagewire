@@ -204,6 +204,27 @@ def _bounded(value: Any) -> int:
     return value if isinstance(value, int) and 0 <= value <= 20000 else 0
 
 
+async def meter_screen_ids(db: AsyncSession, job_id: uuid.UUID) -> list[str]:
+    """The job's online screens whose view shows live meters (issue #341).
+
+    Link only sends meter levels while this is non-empty, so a job whose screens show no meter
+    widget, or whose screens are all off, costs nothing. Online is read from ``last_seen_at``, which
+    every worker sees (a screen's socket can be on another worker than the Link's).
+    """
+    wanted: list[str] = []
+    for screen in await list_screens(db, job_id):
+        if status_of(screen, connected=False) != "online":
+            continue
+        grid = (
+            screen.custom_layout_json
+            or (await preset_for(db, job_id, screen.active_preset_id) or {}).get("grid")
+            or presets.BUILTIN_BY_ID[presets.DEFAULT_PRESET_ID]["grid"]
+        )
+        if any(w.get("type") in presets.METER_WIDGETS for w in grid.get("widgets") or []):
+            wanted.append(str(screen.id))
+    return wanted
+
+
 async def preset_for(
     db: AsyncSession, job_id: uuid.UUID | None, preset_id: str
 ) -> dict[str, Any] | None:

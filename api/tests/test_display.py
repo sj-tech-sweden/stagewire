@@ -12,6 +12,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
 
 from app.core import db as db_mod
+from app.domains.display import live as display_live
 from app.domains.display import presets
 from app.domains.display.models import DisplayScreen
 from app.domains.display.service import hash_token
@@ -589,11 +590,14 @@ def test_the_changeover_has_no_next_block_on_the_last_song_and_no_event_now():
 
 
 async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(auth_headers):
+    """Mutes, and (issue #341) the meter lease and levels: Link is told to send levels while an
+    online screen shows a meter widget, levels go to that screen without being cached, and they
+    stop when no screen shows a meter any more."""
     async with _client(auth_headers) as api:
         job_id = await _job(api)
         list_id, utility = await _plan_for_utility(api, job_id)
         token = "tok-" + uuid.uuid4().hex
-        await _paired_screen(api, token, job_id)
+        screen_id = await _paired_screen(api, token, job_id)
 
         screen = LiveSocket(token=token)
         screen.start(display_ws)
@@ -623,6 +627,36 @@ async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(a
             {"number": 2, "muted": True, "signal": None},
         ]
 
+        # the screen is online and its default preset has the mixer widget: Link gets a lease
+        lease = await link.wait_for("mixer.meters")
+        assert lease["payload"] == {
+            "job_id": job_id,
+            "list_id": list_id,
+            "want": True,
+            "ttl_seconds": 15,
+        }
+        await link.send(
+            "mixer.levels",
+            {
+                "job_id": job_id,
+                "list_id": list_id,
+                "channels": [
+                    {"number": 1, "level": -12, "peak": -6},
+                    {"number": 2, "level": None, "peak": None},
+                    {"number": 3, "level": 99, "peak": -200},  # out of range: no reading
+                    {"number": 0, "level": -10},
+                ],
+            },
+        )
+        levels = await _section(screen, "mixer_levels")
+        assert levels["payload"]["data"]["channels"] == [
+            {"number": 1, "level": -12, "peak": -6},
+            {"number": 2, "level": None, "peak": None},
+            {"number": 3, "level": None, "peak": None},
+        ]
+        # levels are never cached: a screen that reconnects starts with an empty meter
+        assert "mixer_levels" not in await display_live.snapshot(job_id)
+
         # the same mixer report from a list this utility does not serve goes nowhere
         await link.send(
             "mixer.status",
@@ -632,10 +666,37 @@ async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(a
                 "channels": [{"number": 4, "muted": True}],
             },
         )
+        await link.send(
+            "mixer.levels",
+            {"job_id": job_id, "list_id": str(uuid.uuid4()), "channels": [{"number": 4}]},
+        )
         await link.send("sync.hello", {"capabilities": {"ontime": True}})
         await link.wait_for("sync.ready")
         sections = [m["payload"]["section"] for m in screen.of_type("display.live")]
-        assert [x for x in sections if x != "link"] == ["mixer"]
+        assert [x for x in sections if x != "link"] == ["mixer", "mixer_levels"]
+        assert len(link.of_type("mixer.meters")) == 1  # no lease for a list it does not serve
+
+        # the screen switches to a view without meters: the lease ends and levels go nowhere
+        res = await api.patch(
+            f"{BASE}/display/screens/{screen_id}",
+            params={"job_id": job_id},
+            json={"preset_id": "foh_overview"},
+        )
+        assert res.status_code == 200, res.text
+        await link.send(
+            "mixer.status",
+            {"job_id": job_id, "list_id": list_id, "channels": [{"number": 1, "muted": True}]},
+        )
+        await _section(screen, "mixer")
+        assert (await link.wait_for("mixer.meters"))["payload"]["want"] is False
+        await link.send(
+            "mixer.levels",
+            {"job_id": job_id, "list_id": list_id, "channels": [{"number": 1, "level": -1}]},
+        )
+        await link.send("sync.hello", {"capabilities": {"ontime": True}})
+        await link.wait_for("sync.ready")
+        sections = [m["payload"]["section"] for m in screen.of_type("display.live")]
+        assert [x for x in sections if x != "link"] == ["mixer", "mixer_levels", "mixer"]
 
         await link.finish()
         await screen.finish()

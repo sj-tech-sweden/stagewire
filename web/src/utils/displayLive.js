@@ -5,9 +5,18 @@ export function liveForType(type, live) {
   const sections = live || {};
   if (type === 'ontime_clock') return sections.ontime || null;
   if (type === 'shure_health') return sections.shure || null;
-  if (type === 'mixer_status') return sections.mixer || null;
+  // Meter levels (issue #341) arrive as their own section, many times a second, and are never cached.
+  if (type === 'mixer_status') {
+    return sections.mixer ? { ...sections.mixer, levels: sections.mixer_levels || null } : null;
+  }
   if (type === 'freeshow_context') return sections.freeshow || null;
-  if (type === 'line_check') return { mixer: sections.mixer || null, shure: sections.shure || null };
+  if (type === 'line_check') {
+    return {
+      mixer: sections.mixer || null,
+      shure: sections.shure || null,
+      levels: sections.mixer_levels || null,
+    };
+  }
   if (type === 'changeover') return sections.changeover || null;
   if (type === 'custom_fields') return sections.custom || null;
   if (type === 'link_health') return sections.link || null;
