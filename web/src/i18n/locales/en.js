@@ -3374,7 +3374,7 @@ export default {
       person: "Give this mic to",
       anyone: "Nobody in particular",
       priority: "Priority",
-      hint: "Only a preference: the suggestion tries to follow it, but never at the cost of two people sharing a mic in the same song. With one or more people, they should get this mic if possible (they share it when they never sing together). Without, mics with a higher priority are used first.",
+      hint: "Only a preference: the suggestion tries to follow it, but never at the cost of two people sharing a mic in the same song. With one or more people, they should get this mic if possible (they share it when they never sing together). Without, mics with a higher priority are used first. Someone who already has an accepted mic is only moved by priority 5; a lower one is followed when the plan is first made or someone is new.",
       forPerson: "{person} · priority {priority}",
       rank: "Priority {priority}",
       clear: "Clear",

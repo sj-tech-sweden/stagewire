@@ -3382,7 +3382,7 @@ export default {
       person: "Ge den här miken till",
       anyone: "Ingen särskild",
       priority: "Prioritet",
-      hint: "Bara en preferens: förslaget försöker följa den, men aldrig så att två personer delar mik i samma låt. Med en eller flera personer ska de få miken om det går (de delar den när de aldrig sjunger tillsammans). Utan person används mikar med högre prioritet först.",
+      hint: "Bara en preferens: förslaget försöker följa den, men aldrig så att två personer delar mik i samma låt. Med en eller flera personer ska de få miken om det går (de delar den när de aldrig sjunger tillsammans). Utan person används mikar med högre prioritet först. Den som redan har en godkänd mik flyttas bara av prioritet 5; en lägre följs när planen görs första gången eller när någon är ny.",
       forPerson: "{person} · prioritet {priority}",
       rank: "Prioritet {priority}",
       clear: "Rensa",

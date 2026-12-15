@@ -134,11 +134,13 @@ const summary = computed(() => {
 
 function setPeople(keys) {
   const list = keys || [];
-  // Picking someone with no priority yet starts at a middling 3; clearing everyone keeps a rank.
+  // Picking someone with no priority yet starts at the strongest, 5: anyone who already has an
+  // accepted mic is only moved off it by a priority of 5 (a weaker wish never outweighs the
+  // habit), so a lower default would look like the preference was ignored.
   emit('change', {
     person_key: list[0] || null,
     person_keys: list,
-    priority: list.length ? Math.max(priority.value, 3) : priority.value,
+    priority: list.length ? Math.max(priority.value, 5) : priority.value,
   });
 }
 function setPriority(value) {
