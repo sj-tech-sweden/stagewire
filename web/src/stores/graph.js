@@ -154,6 +154,17 @@ export const useGraphStore = defineStore('graph', {
       this.applyRealtimeEvent({ type: 'graph.device.upsert', payload: data });
       return data;
     },
+    // Make a plot item with its template channels in one request (issue #323): `body` is the
+    // place endpoint's (element, list_id, channels, template). Empty channels of the list are taken
+    // over, the rest are added. Returns the element node. The channels (and a new list) come back
+    // as realtime events; the graph is also re-read here so this client never waits on them.
+    async placeItem(jobId, body) {
+      const root = this.scopeKind === 'venue' ? this.graphBase.replace(/\/graph$/, '') : `/jobs/${jobId}`;
+      const { data } = await api.post(`${root}/plot-items`, body);
+      if (data.element) this.applyRealtimeEvent({ type: 'graph.device.upsert', payload: data.element });
+      await this.fetchGraph(jobId);
+      return data.element;
+    },
     async createDevices(jobId, payloads) {
       const { data } = await api.post(`${baseFor(this, jobId)}/devices/batch`, payloads);
       data.forEach((payload) => this.applyRealtimeEvent({ type: 'graph.device.upsert', payload }));
@@ -223,11 +234,16 @@ export const useGraphStore = defineStore('graph', {
     clearConflict() {
       this.conflict = null;
     },
-    async deleteDevice(jobId, id) {
+    // `channels: 'delete'` (a plot item, issue #323) removes the item's channels in the same
+    // request, so it is one undo step; the default keeps them in the list, on no item.
+    async deleteDevice(jobId, id, { channels = 'keep' } = {}) {
       const row = this.devices.find((d) => d.id === id);
       await api.delete(`${baseFor(this, jobId)}/devices/${id}`, {
-        params: { expected_revision: row?.revision },
+        params: { expected_revision: row?.revision, ...(channels === 'delete' ? { channels } : {}) },
       });
+      // the channels' delete events reach every client through the socket; re-read here too so
+      // this list is right even if our own socket is reconnecting
+      if (channels === 'delete') this.fetchGraph(jobId).catch(() => {});
       this.applyRealtimeEvent({
         type: 'graph.device.delete',
         payload: {

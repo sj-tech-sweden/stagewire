@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
-import { ensureAdmin, login, API_BASE } from './helpers';
+import { ensureAdmin, login, API_BASE, placeWithoutChannels } from './helpers';
 
 test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
@@ -74,6 +74,7 @@ test('presets are grouped by category and a placed one keeps its own overrides',
     expect(bbox.h, id).toBeGreaterThan(0);
   }
   await page.getByTestId('add-preset-drum_kit').click();
+  await placeWithoutChannels(page);
 
   await expect
     .poll(async () => (await elements(request, headers, jobId))[0]?.attributes?.preset_id)
@@ -110,6 +111,7 @@ test('stacking is a visual z-order the user controls from the inspector', async 
   await expect.poll(async () => (await elements(request, headers, jobId)).length).toBe(1);
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-preset-laptop_tracks').click();
+  await placeWithoutChannels(page);
 
   await expect.poll(async () => (await elements(request, headers, jobId)).length).toBe(2);
   const rows = await elements(request, headers, jobId);

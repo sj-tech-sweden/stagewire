@@ -1,4 +1,4 @@
-import { APIRequestContext, Page } from '@playwright/test';
+import { APIRequestContext, Page, expect } from '@playwright/test';
 
 export const ADMIN = { email: 'admin@stagewire.test', password: 'Test1234!' };
 // Overridable so the suite can run against a stack on other ports (E2E_API_BASE / E2E_BASE_URL).
@@ -131,4 +131,16 @@ export async function loginWithForm(page: import('@playwright/test').Page): Prom
   // SPA navigates client-side (history mode), so the address bar does not
   // reliably end in "/" and waiting on it flakes.
   await page.getByRole('button', { name: /admin@stagewire\.test/i }).waitFor();
+}
+
+// Issue #323: adding a plot item that has a channel template (a drum kit, a mic, a performer ...)
+// asks which channels it brings. Tests that are not about channels add it with none, so they keep
+// checking only what they did before (no extra channels in the job).
+export async function placeWithoutChannels(page: Page): Promise<void> {
+  const dialog = page.getByTestId('place-item-dialog');
+  await expect(dialog).toBeVisible();
+  await page.getByTestId('place-item-variant').click();
+  await page.locator('.q-menu .q-item', { hasText: /^(No channels|Inga kanaler)$/ }).click();
+  await page.getByTestId('place-item-confirm').click();
+  await expect(dialog).toBeHidden();
 }

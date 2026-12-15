@@ -1157,6 +1157,7 @@
         icon="delete"
         class="q-mt-md"
         :label="t('workspace.remove')"
+        data-testid="device-remove"
         @click="emit('remove', device)"
       />
     </template>

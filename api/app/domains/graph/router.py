@@ -1,7 +1,7 @@
 import json
 import logging
 import xml.etree.ElementTree as ET
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
@@ -414,11 +414,56 @@ async def unbind_asset_for_job(
     return _device_payload(device)
 
 
+# What happens to a plot item's channels when the item is deleted (issue #323): the dialog asks,
+# and the answer comes as ``?channels=``. ``keep`` (the default, and what every older client
+# gets) unlinks them: they stay in the list with their names and patch. ``delete`` removes them in
+# the same request, so the whole delete is one undo step.
+ChannelsOnDelete = Literal["keep", "delete"]
+
+
+async def _delete_element_channels(
+    db: AsyncSession, element: GraphDevice, job_id: UUID | None, venue_id: UUID | None
+) -> tuple[list[str], list[str], list[dict]]:
+    """Delete the channels a plot element owns: (node ids, edges, other nodes changed).
+
+    A channel whose stereo partner the element does not own (Phase 1 lets a user link one leg of
+    a pair) first releases that partner, like the channel list's own delete does
+    (``console_service.release_partner``): the leg that stays becomes a plain mono channel instead
+    of pointing at a deleted one. The partner's new state is in the returned payloads.
+    """
+    from app.domains.audio import console_service
+
+    nodes: list[str] = []
+    edges: list[str] = []
+    touched: list[dict] = []
+    owned = set(plot_native.channel_links(element.attributes))
+    for channel_id in owned:
+        try:
+            ident = UUID(channel_id)
+        except ValueError:
+            continue
+        node = await audio_native.find_node(db, audio_native.CHANNEL, ident, job_id, venue_id)
+        if node is None:
+            continue
+        partner_id = str((node.attributes or {}).get("stereo_partner_id") or "")
+        if partner_id and partner_id not in owned:
+            partner = await console_service.release_partner(db, ident)
+            if partner is not None:
+                touched.extend(audio_native.element_payloads([partner]))
+        removed = await audio_native.delete_node_tree(db, node)
+        nodes.extend(removed[0])
+        edges.extend(removed[1])
+        # the element itself is going too: only *other* elements need an update
+        touched.extend(p for p in removed.elements if p["id"] != str(element.id))
+    return nodes, edges, touched
+
+
 @router.delete("/devices/{device_id}", status_code=204)
 async def delete_device(
     job_id: UUID,
     device_id: UUID,
     expected_revision: int = Query(ge=1),
+    channels: ChannelsOnDelete = Query(default="keep"),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     device = await _device(db, job_id, device_id)
@@ -449,6 +494,13 @@ async def delete_device(
             )
             await db.flush()
             unlinked.extend(audio_native.element_payloads(elements))
+        if device.kind == "plot_element" and channels == "delete":
+            gone_nodes, gone_edges, touched = await _delete_element_channels(
+                db, device, job_id, None
+            )
+            removed_nodes.extend(gone_nodes)
+            removed_edges.extend(gone_edges)
+            unlinked.extend(touched)
         if device.kind == "rigging_point":
             await rigging_native.clear_references(db, device)
         if device.kind in video_native.VIDEO_KINDS:
@@ -1808,6 +1860,7 @@ async def delete_device_venue(
     venue_id: UUID,
     device_id: UUID,
     expected_revision: int = Query(ge=1),
+    channels: ChannelsOnDelete = Query(default="keep"),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     device = await _venue_device(db, venue_id, device_id)
@@ -1818,6 +1871,9 @@ async def delete_device_venue(
     ]
     # base rig plot items that lose a channel link because the channel goes away
     unlinked: list[dict] = []
+    # the item's own channels, when the item is deleted with them
+    removed_children: list[str] = []
+    removed_edges = [str(e.id) for e in touching]
 
     async def remove() -> None:
         for edge in touching:
@@ -1836,6 +1892,13 @@ async def delete_device_venue(
             )
             await db.flush()
             unlinked.extend(audio_native.element_payloads(elements))
+        if device.kind == "plot_element" and channels == "delete":
+            gone_nodes, gone_edges, touched = await _delete_element_channels(
+                db, device, None, venue_id
+            )
+            removed_children.extend(gone_nodes)
+            removed_edges.extend(gone_edges)
+            unlinked.extend(touched)
         # Video/audio list children are job-coupled (legacy); the venue scope deletes the node and
         # its incident edges (below) — child lists are an extreme edge case on a base rig.
         await db.delete(device)
@@ -1853,10 +1916,12 @@ async def delete_device_venue(
         remove,
         lambda: db.get(GraphDevice, device_id),
     )
+    for child_id in removed_children:
+        await publish_venue_event(venue_id, "graph.device.delete", {"id": child_id, "edge_ids": []})
     await publish_venue_event(
         venue_id,
         "graph.device.delete",
-        {"id": str(device_id), "edge_ids": [str(e.id) for e in touching]},
+        {"id": str(device_id), "edge_ids": removed_edges},
     )
     for payload in unlinked:
         await publish_venue_event(venue_id, "graph.device.upsert", payload)

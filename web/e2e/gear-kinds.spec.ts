@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
-import { ensureAdmin, login, API_BASE } from './helpers';
+import { ensureAdmin, login, API_BASE, placeWithoutChannels } from './helpers';
 
 test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
@@ -47,6 +47,7 @@ test('the gear dropdown places the new kinds, and "Add object" no longer offers 
     .toBe(true);
   await page.getByTestId('add-gear-element').click();
   await page.getByTestId('add-gear-mic_condenser').click();
+  await placeWithoutChannels(page);
   await expect
     .poll(async () =>
       (await nodes(request, headers, jobId)).filter((n) => n.kind === 'plot_element').map((n) => n.attributes.element_type),
@@ -76,6 +77,7 @@ test('an object and a piece of gear can both be turned and brought to the front 
   // the object: a drum kit is selected right after it is added, so its inspector is open
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-preset-drum_kit').click();
+  await placeWithoutChannels(page);
   const drums = async () => (await nodes(request, headers, jobId)).find((n) => n.kind === 'plot_element');
   await page.getByTestId('element-rotate-right').click();
   await expect.poll(async () => (await drums())?.canvas_rotation).toBe(90);

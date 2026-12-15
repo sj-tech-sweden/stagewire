@@ -46,10 +46,12 @@ export const useStagePlotStore = defineStore('stageplot', {
         this.loading = false;
       }
     },
-    async createElement(jobId, payload) {
+    // `place` (issue #323): the channels the add dialog picked ({ list_id, channels, template }).
+    // With it the element and its channels are made by the place endpoint in one request.
+    async createElement(jobId, payload, place = null) {
       const graph = useGraphStore();
       const { node, links } = splitElementChanges(payload);
-      const created = await graph.createDevice(jobId, {
+      const body = {
         domain: 'other',
         kind: 'plot_element',
         name: payload.label || payload.element_type || 'element',
@@ -57,7 +59,10 @@ export const useStagePlotStore = defineStore('stageplot', {
         canvas_x_cm: node.canvas_x_cm ?? 0,
         canvas_y_cm: node.canvas_y_cm ?? 0,
         canvas_rotation: node.canvas_rotation ?? 0,
-      });
+      };
+      const created = place
+        ? await graph.placeItem(jobId, { ...place, element: body })
+        : await graph.createDevice(jobId, body);
       const set = Object.fromEntries(Object.entries(links).filter(([, value]) => value));
       if (Object.keys(set).length) await this.putLinks(jobId, created.id, set);
       return this.elementOf(jobId, created);

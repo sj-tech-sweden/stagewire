@@ -92,8 +92,8 @@ def _reset_realtime_managers():
     on these registries surviving between tests, so clear them unconditionally afterwards.
     """
     yield
+    from app.domains.audio.ws import instance_manager, venue_manager
     from app.domains.audio.ws import manager as job_manager
-    from app.domains.audio.ws import venue_manager
     from app.domains.display.ws import manager as display_manager
     from app.domains.sync.ws import manager as utility_manager
 
@@ -104,6 +104,7 @@ def _reset_realtime_managers():
     utility_manager.observers.clear()
     job_manager.rooms.clear()
     venue_manager.rooms.clear()
+    instance_manager.rooms.clear()
 
 
 @pytest.fixture

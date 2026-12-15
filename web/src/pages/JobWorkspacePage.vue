@@ -1,5 +1,16 @@
 <template>
   <q-page padding>
+    <PlaceItemDialog
+      v-model="placeAsk.open"
+      :root="`/jobs/${jobId}`"
+      :item-type="placeAsk.itemType"
+      :item-name="placeAsk.itemName"
+      :initial-variant="placeAsk.variant"
+      :initial-list-id="placeAsk.listId"
+      :lists="channelListOptions"
+      @confirm="placeAnswered"
+      @cancel="placeAnswered(null)"
+    />
     <AcousticsDialog
       v-model="acousticsOpen"
       v-model:ear-cm="plotFrame.earCm.value"
@@ -1408,6 +1419,8 @@ import StageVenueDialog from '@/components/StageVenueDialog.vue';
 import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ReportGenerationDialog from '@/components/ReportGenerationDialog.vue';
 import AcousticsDialog from '@/components/AcousticsDialog.vue';
+import PlaceItemDialog from '@/components/PlaceItemDialog.vue';
+import { useChannelTemplatesStore } from '@/stores/channelTemplates';
 import StagePlotIcon from '@/components/StagePlotIcon.vue';
 import { stagePlotIcon } from '@/utils/stagePlotIcons';
 import {
@@ -1416,7 +1429,7 @@ import {
   presetColor,
   addablePresetsByCategory,
 } from '@/utils/stagePlotPresets';
-import { elementsFromGraph, legacyId } from '@/utils/graphLegacy';
+import { elementChannelIds, elementsFromGraph, legacyId } from '@/utils/graphLegacy';
 import { opticalViews } from '@/utils/opticalViews';
 import { usePlotFrame } from '@/composables/usePlotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES, objectType } from '@/utils/plotObjects';
@@ -2432,6 +2445,54 @@ async function stageVenueSaved() {
   fitCanvas();
 }
 
+// Channel templates (issue #323). An item whose type has a template (a drum kit, a mic, a DI, a
+// performer ...) asks which channels it brings before it is made: `askChannels` opens the place
+// dialog and resolves with the place endpoint's `{ list_id, channels, template }`, with `null` for
+// "add it without channels" (no template, "No channels", or the templates could not be read), or
+// with CANCELLED when the user closed the dialog (then nothing is added).
+const CANCELLED = Symbol('cancelled');
+const templates = useChannelTemplatesStore();
+const placeAsk = ref({ open: false, itemType: '', itemName: '', variant: null, listId: null });
+// the list the last item went into, per job, so the next one defaults to it
+const placeListKey = `sw_place_list_${jobId}`;
+let placeResolve = null;
+async function askChannels(itemType, itemName, variant = null) {
+  try {
+    await templates.ensureLoaded();
+  } catch {
+    return null;
+  }
+  if (!templates.item(itemType)) return null;
+  let listId = null;
+  try {
+    listId = localStorage.getItem(placeListKey);
+  } catch {
+    /* storage unavailable */
+  }
+  placeResolve?.(CANCELLED);
+  const answer = await new Promise((resolve) => {
+    placeResolve = resolve;
+    placeAsk.value = { open: true, itemType, itemName, variant, listId };
+  });
+  if (answer === CANCELLED || answer === null) return CANCELLED;
+  if (!answer.channels.length) return null;
+  try {
+    if (answer.listId) localStorage.setItem(placeListKey, answer.listId);
+  } catch {
+    /* storage unavailable */
+  }
+  return {
+    list_id: answer.listId,
+    channels: answer.channels,
+    template: { item_type: itemType, variant_id: answer.variantId },
+  };
+}
+function placeAnswered(answer) {
+  const resolve = placeResolve;
+  placeResolve = null;
+  resolve?.(answer ?? CANCELLED);
+}
+
 // A plot object (performer, table, riser, ...) is a plot element: it has a position and size and
 // can be linked to a channel or device, but it is not gear. It is placed in the middle of the stage.
 // Gear on the plot (speakers, cameras, projectors, lights, mixers ...) is an element linked to a
@@ -2439,6 +2500,9 @@ async function stageVenueSaved() {
 // speaker also gets the coverage it throws, which feeds the sound coverage layer.
 async function addGearElement(gear) {
   const centre = stageCentre(plotFrame.frame.value, Math.max(gear.w, gear.h));
+  // a mic or DI asks for its channel(s) first; closing the dialog adds nothing
+  const place = await askChannels(gear.type, objectLabel(gear));
+  if (place === CANCELLED) return;
   try {
     const placed = new Set(stagePlot.elements.map((e) => e.linked_device_id).filter(Boolean));
     // `reuse: false` kinds (several share the generic `other` type) always get a device of their own
@@ -2463,7 +2527,7 @@ async function addGearElement(gear) {
       linked_device_id: device ? legacyId(device) : null,
       stack_order: nextStackOrder(),
       ...(gear.coverageAngle ? { coverage_angle_h: gear.coverageAngle, coverage_distance_m: gear.coverageDistance } : {}),
-    });
+    }, place);
     graph.selectedDeviceId = stagePlot.nodeOf(created.id)?.id || null;
   } catch (err) {
     $q.notify({ type: 'negative', message: errorText(err) });
@@ -2508,6 +2572,9 @@ async function convertSpeaker(payload) {
 
 async function addObject(object) {
   const centre = stageCentre(plotFrame.frame.value, Math.max(object.w, object.h));
+  // a performer brings a vocal channel by default (its template); other objects have none
+  const place = await askChannels(object.type, objectLabel(object));
+  if (place === CANCELLED) return;
   try {
     const created = await stagePlot.createElement(jobId, {
       element_type: object.type,
@@ -2517,7 +2584,7 @@ async function addObject(object) {
       width_cm: object.w,
       depth_cm: object.h,
       stack_order: nextStackOrder(),
-    });
+    }, place);
     graph.selectedDeviceId = stagePlot.nodeOf(created.id)?.id || null;
   } catch (err) {
     $q.notify({ type: 'negative', message: errorText(err) });
@@ -2536,6 +2603,8 @@ async function addPreset(p) {
   // the outlet is a real venue outlet (power management), not a plot item
   if (p.id === OUTLET_PRESET_ID) return addOutletOnMap();
   const centre = stageCentre(plotFrame.frame.value, Math.max(p.w, p.h));
+  const place = await askChannels(p.id, t(p.labelKey));
+  if (place === CANCELLED) return;
   try {
     const created = await stagePlot.createElement(jobId, {
       element_type: p.id,
@@ -2550,7 +2619,7 @@ async function addPreset(p) {
       directional: p.directional,
       scale: 1,
       stack_order: nextStackOrder(),
-    });
+    }, place);
     graph.selectedDeviceId = stagePlot.nodeOf(created.id)?.id || null;
   } catch (err) {
     $q.notify({ type: 'negative', message: errorText(err) });
@@ -2726,12 +2795,23 @@ async function requestBooking(device) {
 // Copy a placeable object (gear, stage plot element) next to the original and select the copy. The
 // create goes through the same batch route as adding gear, so the copy is realtime-synced to other
 // clients like any new device.
+// A plot item with a channel template asks like an add, starting on the original's variant: the copy
+// is a second set of inputs (its own new or empty channels), never the original's channels.
 async function duplicateDevice(device) {
   if (!device || isVirtual(device)) return;
+  const body = duplicateDevicePayload(device, t('workspace.duplicateName', { name: device.name }));
+  let place = null;
+  if (device.kind === 'plot_element') {
+    const itemType = device.attributes?.element_type || device.attributes?.preset_id;
+    place = await askChannels(itemType, device.name, device.attributes?.channel_template?.variant_id);
+    if (place === CANCELLED) return;
+    // a copy with no channels has no variant (the place endpoint sets it when channels are made)
+    if (!place) delete body.attributes.channel_template;
+  }
   try {
-    const [created] = await graph.createDevices(jobId, [
-      duplicateDevicePayload(device, t('workspace.duplicateName', { name: device.name })),
-    ]);
+    const created = place
+      ? await graph.placeItem(jobId, { ...place, element: body })
+      : (await graph.createDevices(jobId, [body]))[0];
     graph.selectedDeviceId = created.id;
     scheduleChecks();
   } catch (err) {
@@ -2739,15 +2819,33 @@ async function duplicateDevice(device) {
   }
 }
 
+// A plot item with channels asks what happens to them (issue #323): delete them too (the default:
+// the item brought them) or keep them in the list, on no item. Either way it is one request.
 function removeDevice(device) {
+  const owned = device.kind === 'plot_element' ? elementChannelIds(device.attributes) : [];
+  const count = owned.length
+    ? graph.devices.filter((d) => d.kind === 'channel' && owned.includes(legacyId(d))).length
+    : 0;
   $q.dialog({
     title: t('workspace.remove'),
-    message: device.name,
+    message: count ? t('placeItem.deleteQuestion', { name: device.name, n: count }) : device.name,
+    ...(count
+      ? {
+          options: {
+            type: 'radio',
+            model: 'delete',
+            items: [
+              { label: t('placeItem.deleteChannels'), value: 'delete' },
+              { label: t('placeItem.keepChannels'), value: 'keep' },
+            ],
+          },
+        }
+      : {}),
     cancel: true,
     persistent: true,
-  }).onOk(async () => {
+  }).onOk(async (choice) => {
     try {
-      await graph.deleteDevice(jobId, device.id);
+      await graph.deleteDevice(jobId, device.id, { channels: count ? choice : 'keep' });
       graph.selectedDeviceId = null;
       scheduleChecks();
     } catch (err) {

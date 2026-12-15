@@ -36,6 +36,7 @@ from app.domains.netbox.router import router as netbox_router
 from app.domains.reports.router import router as reports_router
 from app.domains.rigging.router import router as rigging_router
 from app.domains.rigging.router import venue_router as rigging_venue_router
+from app.domains.settings.channel_templates import router as channel_templates_router
 from app.domains.settings.router import router as settings_router
 from app.domains.share.router import router as share_router
 from app.domains.shure.router import router as shure_router
@@ -95,6 +96,7 @@ def create_app() -> FastAPI:
     app.include_router(rigging_router, prefix="/api/v1")
     app.include_router(rigging_venue_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
+    app.include_router(channel_templates_router, prefix="/api/v1")
     app.include_router(share_router, prefix="/api/v1")
     app.include_router(display_router, prefix="/api/v1")
     app.include_router(display_public_router, prefix="/api/v1")

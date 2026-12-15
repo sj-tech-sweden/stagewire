@@ -39,6 +39,11 @@
           :label="t('settings.netbox.title')"
           data-testid="settings-tab-netbox"
         />
+        <q-tab
+          name="templates"
+          :label="t('channelTemplates.title')"
+          data-testid="settings-tab-templates"
+        />
       </q-tabs>
       <q-separator />
 
@@ -567,6 +572,11 @@
           </q-dialog>
         </q-tab-panel>
 
+        <!-- CHANNEL TEMPLATES (issue #323): what a plot item brings to the channel list -->
+        <q-tab-panel name="templates">
+          <ChannelTemplatesEditor />
+        </q-tab-panel>
+
         <!-- COMPANY -->
         <q-tab-panel name="company">
           <div class="text-subtitle1 q-mb-sm">
@@ -978,6 +988,7 @@
 <script setup>
 import AsyncBtn from '@/components/AsyncBtn.vue'
 import AdaptiveTable from '@/components/AdaptiveTable.vue'
+import ChannelTemplatesEditor from '@/components/ChannelTemplatesEditor.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
