@@ -4,6 +4,7 @@ Screens are driven through ``LiveSocket`` on the test's own loop, like the utili
 suite never depends on TestClient's portal teardown.
 """
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -12,7 +13,8 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
 
 from app.core import db as db_mod
-from app.domains.audio.ws import job_ws
+from app.domains.audio.ws import job_ws, meters_room
+from app.domains.audio.ws import manager as job_manager
 from app.domains.display import live as display_live
 from app.domains.display import presets
 from app.domains.display.models import DisplayScreen
@@ -706,6 +708,9 @@ async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(a
         viewer.start(job_ws, job_id)
         bystander.start(job_ws, job_id)
         await viewer.send("mixer.watch", {})
+        # the viewer's socket and Link's are separate tasks: wait until the watch has landed
+        while viewer not in job_manager.rooms.get(meters_room(job_id), set()):
+            await asyncio.sleep(0.01)
         await link.send(
             "mixer.status",
             {"job_id": job_id, "list_id": list_id, "channels": [{"number": 1, "muted": False}]},

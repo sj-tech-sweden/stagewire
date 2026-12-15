@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 import uuid
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
@@ -106,6 +107,9 @@ async def publish_job_event(job_id, event_type: str, payload) -> None:
 # also holds Link itself and every editor. The meters room is an ordinary room of the same manager
 # under its own key, so cross-worker delivery is the usual "job" scope on the realtime bus.
 METER_WATCH_SECONDS = 20
+# A socket renews the watched mark at most this often, however often it sends ``mixer.watch``, so a
+# misbehaving tab cannot turn its socket into a stream of cache writes.
+METER_WATCH_RENEW_SECONDS = 5
 
 
 def meters_room(job_id) -> str:
@@ -123,12 +127,15 @@ async def publish_meter_levels(job_id, payload: dict) -> None:
     await realtime_bus.publish("job", meters_room(job_id), message)
 
 
-async def _handle_client_message(websocket: WebSocket, job_id: str, raw: str) -> None:
+async def _handle_client_message(
+    websocket: WebSocket, job_id: str, raw: str, state: dict[str, float]
+) -> None:
     """The only messages a job socket sends: ``mixer.watch`` / ``mixer.unwatch`` (issue #342).
 
     A mic plan view sends ``mixer.watch`` every few seconds while it is open. That keeps its socket
     in the meters room and marks the job as watched for ``METER_WATCH_SECONDS``, which is what lets
     Link send levels. Nothing here changes shared data, so a read-only crew socket may send it.
+    ``state`` is this socket's own (``watched_at``), kept by the socket's loop.
     """
     try:
         message = json.loads(raw)
@@ -137,9 +144,13 @@ async def _handle_client_message(websocket: WebSocket, job_id: str, raw: str) ->
     kind = message.get("type") if isinstance(message, dict) else None
     if kind == "mixer.watch":
         await manager.connect(websocket, meters_room(job_id))
-        await realtime_bus.cache_set(meters_watch_key(job_id), "1", METER_WATCH_SECONDS)
+        now = time.monotonic()
+        if now - state.get("watched_at", float("-inf")) >= METER_WATCH_RENEW_SECONDS:
+            state["watched_at"] = now
+            await realtime_bus.cache_set(meters_watch_key(job_id), "1", METER_WATCH_SECONDS)
     elif kind == "mixer.unwatch":
         manager.disconnect(websocket, meters_room(job_id))
+        state.pop("watched_at", None)
 
 
 async def publish_venue_event(venue_id, event_type: str, payload) -> None:
@@ -246,9 +257,10 @@ async def job_ws(websocket: WebSocket, job_id: str, db: AsyncSession = Depends(g
 
     await websocket.accept()
     await manager.connect(websocket, job_id)
+    state: dict[str, float] = {}
     try:
         while True:
-            await _handle_client_message(websocket, job_id, await websocket.receive_text())
+            await _handle_client_message(websocket, job_id, await websocket.receive_text(), state)
     except WebSocketDisconnect:
         pass
     finally:

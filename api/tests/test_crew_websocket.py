@@ -1,6 +1,8 @@
 """The read-only crew (share) view holds only a view-scoped share token, never a user session,
 so the job websocket must admit that token read-only and reject anything else."""
 
+import asyncio
+
 from app.domains.audio.ws import job_ws
 from app.domains.auth.security import create_share_token
 from tests.live_socket import LiveSocket
@@ -29,3 +31,30 @@ async def test_crew_websocket_accepts_view_token_and_rejects_garbage():
     wrong_job.start(job_ws, job_id)
     await wrong_job.connection_refused()
     assert wrong_job.closed_code == 1008
+
+
+async def test_a_crew_socket_may_ask_for_meters_and_cannot_flood_the_cache(monkeypatch):
+    """Issue #342: ``mixer.watch`` is the one message a job socket sends. A read-only crew socket
+    may send it (it changes no shared data). It joins the meters room and marks the job watched,
+    but renews that mark at most every few seconds however often it is sent."""
+    from app.domains.audio import ws as job_socket
+
+    job_id = "33333333-3333-3333-3333-333333333333"
+    writes: list[str] = []
+
+    async def cache_set(key: str, value: str, ttl: int) -> None:
+        writes.append(key)
+
+    monkeypatch.setattr(job_socket.realtime_bus, "cache_set", cache_set)
+    crew = LiveSocket(token=create_share_token(job_id))
+    crew.start(job_ws, job_id)
+    for _ in range(3):
+        await crew.send("mixer.watch")
+    await crew.send("not json at all")
+    while crew not in job_socket.manager.rooms.get(job_socket.meters_room(job_id), set()):
+        await asyncio.sleep(0.01)
+    await crew.send("mixer.watch")
+    await crew.finish()
+    assert writes == [job_socket.meters_watch_key(job_id)]
+    # leaving the socket leaves the meters room too
+    assert job_socket.meters_room(job_id) not in job_socket.manager.rooms
