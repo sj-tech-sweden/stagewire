@@ -22,7 +22,8 @@ A wrong automatic patch is worse than patching by hand, so the planner refuses r
    one port (they would step onto each other).
 3. **Rows have the same shape.** A row with no chain gets a copy of the template's. A row with a
    chain must run through the same devices in the same order (and, for a bus, branch the same
-   way); anything else, a partial chain included, is refused with the row named.
+   way); anything else, a partial chain included, is refused with the row named: the user
+   finishes or clears it by hand (a partial chain is never completed from the template).
 4. **Forward only, one socket per row.** Rows are taken in channel (bus) order and must come after
    the template. Each stepped side has a cursor that starts right after the template's sockets.
 5. **Stereo.** A native stereo channel (one strip, ``stereo`` without a partner) or a stereo bus
@@ -43,7 +44,8 @@ A wrong automatic patch is worse than patching by hand, so the planner refuses r
    label without a number is kept.
 
 What the planner does not decide: whether a socket is taken (the route checks the occupancy, with
-``move``), and whether to patch the rows that fit (the caller's ``fit_only``).
+``move``; it holds a wide row's R (and C) sockets too, see ``patching.Occupancy._add``), and
+whether to patch the rows that fit (the caller's ``fit_only``).
 """
 
 from __future__ import annotations

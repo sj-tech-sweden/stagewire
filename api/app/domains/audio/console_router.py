@@ -1331,44 +1331,6 @@ def _ripple_ports(occupancy: patching.Occupancy):
     return lookup
 
 
-def _wide_taken(occupancy: patching.Occupancy, rows: list[dict], touched: set[str]) -> list:
-    """Occupants on the extra sockets of a stereo / LCR row (R, C) that no point records.
-
-    A point stores one socket per side, so the occupancy only knows a wide row's first socket
-    (a bus's endpoints list every socket and are checked by the guard already). The others are
-    checked here by the guard's own rule (``patching.clash``), standing in for the row with its
-    occupant on the first socket: the same slot, and the other end on the same device (its socket
-    unknown) for a cable. So a split of the same source shares, an unknown other end shares, and
-    another owner's route (a direct out, a bus endpoint) is taken.
-    """
-    blocking = []
-    for row in rows:
-        for hop in row["hops"]:
-            if len(hop["sockets"]) < 2:
-                continue
-            first = (hop["device_id"], hop["port_id"], hop["socket"])
-            mine = [
-                o
-                for o in occupancy.at(first)
-                if o.owner.id == row["id"] and o.direction == hop["direction"]
-            ]
-            for socket in hop["sockets"][1:]:
-                key = (hop["device_id"], hop["port_id"], socket)
-                for own in mine:
-                    partner = own.partner
-                    if partner is not None and not partner[0].startswith("owner:"):
-                        partner = (partner[0], partner[1], None)
-                    stand_in = patching.Occupant(
-                        key, own.slot, own.direction, own.owner, partner, own.via, own.holder
-                    )
-                    for other in occupancy.at(key):
-                        if other.owner.id in touched or other in blocking:
-                            continue
-                        if patching.clash(stand_in, other):
-                            blocking.append(other)
-    return blocking
-
-
 def _plan_row(planned: dict) -> dict:
     """A planned row as the preview shows it: what it takes, not the points written."""
     return {k: v for k, v in planned.items() if k not in ("points", "dsp_source", "out_endpoints")}
@@ -1470,14 +1432,13 @@ async def ripple_patch(
             "taken": exc.detail["sockets"],
             "applied": 0,
         }
-    wide = [o for o in _wide_taken(after, writes, touched) if o not in blocking]
     taken = [
         {
             "socket": patching.key_dict(o.key),
             "label": after.socket_text(o.key),
             "occupant": patching.occupant_dict(o),
         }
-        for o in blocking + wide
+        for o in blocking
     ]
     result = {
         "rows": [_plan_row(r) for r in plan["rows"]],
@@ -1488,15 +1449,11 @@ async def ripple_patch(
     if payload.dry_run:
         await db.rollback()
         return {**result, "applied": 0}
-    if (blocking or wide) and not move:
-        exc = patching.in_use(after, blocking + wide)
+    if blocking and not move:
+        exc = patching.in_use(after, blocking)
         await db.rollback()
         raise exc
-    freed: set[str] = set()
-    for occupant in wide:
-        freed |= await patching.free(db, job_id, after, occupant)
-    await db.flush()
-    freed |= await patching.guard(db, job_id, before, touched, move=move)
+    freed = await patching.guard(db, job_id, before, touched, move=move)
     await db.commit()
     changed = [by_id[i] for i in touched]
     await _publish_channels(db, job_id, changed)

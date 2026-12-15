@@ -167,9 +167,35 @@ class Occupancy:
             return None
         return (str(device_id), port_id or None, _int(socket))
 
-    def _add(self, key: Key | None, slot: str, direction: str, owner: Owner, **kw: Any) -> None:
-        if key is not None:
-            self.occupants.append(Occupant(key, slot, direction, owner, **kw))
+    def _add(
+        self,
+        key: Key | None,
+        slot: str,
+        direction: str,
+        owner: Owner,
+        width: int = 1,
+        **kw: Any,
+    ) -> None:
+        """Occupy ``key``, and for a wide strip the ``width - 1`` sockets after it.
+
+        A point stores one socket per side, the first: a native stereo channel or a stereo / LCR
+        bus also holds the next one or two (R; C and R) on every side it names. They are
+        recorded here, so the R socket obeys the same rule as the L (a mono channel cannot be
+        patched onto it). Each extra socket's partner is the partner's socket shifted the same
+        way (L -> L, R -> R), so a split of a stereo source still shares.
+        """
+        if key is None:
+            return
+        partner = kw.pop("partner")
+        for offset in range(max(width, 1)):
+            shifted = partner
+            if offset and partner is not None and partner[2] is not None:
+                shifted = (partner[0], partner[1], partner[2] + offset)
+            self.occupants.append(
+                Occupant(
+                    (key[0], key[1], key[2] + offset), slot, direction, owner, partner=shifted, **kw
+                )
+            )
 
     def _points(self, node: GraphDevice) -> list[dict]:
         return [
@@ -181,6 +207,9 @@ class Occupancy:
     def _channel(self, node: GraphDevice) -> None:
         owner = owner_of(node)
         attrs = _attrs(node)
+        # a native stereo strip (one strip, no partner) takes L and R on every hop; each leg of a
+        # linked pair is its own strip with its own points
+        width = 2 if attrs.get("stereo") and not attrs.get("stereo_channel") else 1
         # the cable into the first hop comes from the receiver slot (a linked wireless channel) or
         # the source device; its port is picked by the sync, so only the device is compared
         upstream: Ref | None = None
@@ -202,6 +231,7 @@ class Occupancy:
                 owner,
                 partner=upstream,
                 via="point",
+                width=width,
                 holder=point.get("point_id"),
             )
             downstream = (
@@ -218,6 +248,7 @@ class Occupancy:
                 owner,
                 partner=downstream,
                 via="point",
+                width=width,
                 holder=point.get("point_id"),
             )
             upstream = (str(point["device_id"]), point.get("out_port"), point.get("out_socket"))
@@ -237,7 +268,10 @@ class Occupancy:
             )
 
     def _bus(self, node: GraphDevice) -> None:
+        from app.domains.audio import console
+
         owner = owner_of(node)
+        width = console.bus_width(_attrs(node).get("mode"))  # stereo L R, LCR L C R
         points = self._points(node)
         by_id = {p.get("point_id"): p for p in points}
         children: dict[str, list[dict]] = {}
@@ -262,6 +296,7 @@ class Occupancy:
                 owner,
                 partner=upstream,
                 via="point",
+                width=width,
                 holder=point.get("point_id"),
             )
         for index, point in enumerate(points):
@@ -278,13 +313,21 @@ class Occupancy:
                     owner,
                     partner=partner,
                     via="point",
+                    width=width,
                     holder=point.get("point_id"),
                 )
             if not below:
                 # a leaf's out socket is where the bus leaves the system: the route, like an
                 # endpoint (the soft patch writes both, so the same owner holds it twice)
                 self._add(
-                    key, "route", "out", owner, partner=_self(owner), via="point", holder=None
+                    key,
+                    "route",
+                    "out",
+                    owner,
+                    partner=_self(owner),
+                    via="point",
+                    width=width,
+                    holder=None,
                 )
         for endpoint in _attrs(node).get("out_endpoints") or []:
             for ref in endpoint.get("refs") or []:
