@@ -67,7 +67,7 @@ test('register a utility, see live presence, and push a channel list', async ({
               version: '19',
               console_model: 'Allen&Heath Qu16',
               capabilities: {
-                protocol: 20,
+                protocol: 21,
                 console: {
                   model: 'Allen&Heath Qu16',
                   probed: true,
@@ -125,6 +125,33 @@ test('register a utility, see live presence, and push a channel list', async ({
   await page.getByTestId('sync-settings-ms-url').fill('http://127.0.0.1:8080');
   await page.getByTestId('sync-settings-api-user').fill('admin');
   await page.getByTestId('sync-settings-api-password').fill('secret');
+
+  // The Qu-like console can link strips, so the pair setting is live. When the same Link then
+  // reports a GLD (no stereo-link switch: it is ganged on the desk) the setting is disabled and
+  // says why, instead of a toggle that would do nothing.
+  await expect(page.getByTestId('sync-settings-stereo-unsupported')).toHaveCount(0);
+  await expect(page.getByTestId('sync-settings-stereo')).not.toHaveAttribute('aria-disabled', 'true');
+  await page.evaluate(() => {
+    const ws = (window as unknown as { __syncWs: WebSocket }).__syncWs;
+    ws.send(
+      JSON.stringify({
+        type: 'sync.hello',
+        payload: {
+          platform: 'e2e',
+          version: '20',
+          console_model: 'Allen&Heath GLD-80',
+          capabilities: {
+            protocol: 21,
+            console: { model: 'Allen&Heath GLD-80', probed: true, colors: [], phantom: true, stereo: false, dca: 16, sends: 20, patch: 'none', sources: [] },
+          },
+        },
+      }),
+    );
+  });
+  await expect(page.getByTestId('sync-settings-stereo-unsupported')).toContainText('ganged on the desk');
+  await expect(page.getByTestId('sync-settings-stereo')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('sync-settings-stereo-copy')).toHaveAttribute('aria-disabled', 'true');
+
   await Promise.all([
     page.waitForResponse(
       (response) =>

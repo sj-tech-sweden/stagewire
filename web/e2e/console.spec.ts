@@ -106,6 +106,8 @@ test('choosing a preset enables the budget and fader map', async ({ page, reques
   await gld.click();
   await page.getByTestId('console-apply-preset').click();
   await expect(page.getByTestId('console-source')).toContainText('Preset');
+  // an Allen & Heath GLD gangs strips instead of linking them: the pair tab uses the desk's word
+  await expect(page.getByTestId('console-tab-links')).toContainText('Stereo gangs');
   await page.getByTestId('console-tab-buses').click();
   await expect(page.getByTestId('console-budget-text')).toContainText('0 / 30');
   await page.getByTestId('console-tab-faders').click();

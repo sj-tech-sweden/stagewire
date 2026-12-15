@@ -80,7 +80,7 @@
       <q-tab
         name="links"
         icon="link"
-        :label="t('console.tabLinks')"
+        :label="tp('console.tabLinks')"
         no-caps
         data-testid="console-tab-links"
       />
@@ -850,7 +850,7 @@
       <!-- Stereo links -------------------------------------------------------------------->
       <q-tab-panel name="links">
         <div class="text-caption text-grey-6 q-mb-sm">
-          {{ t("console.linksHelp") }}
+          {{ tp("console.linksHelp") }}
         </div>
         <!-- Pair tiles: link or unlink from here; the Inputs page's Stereo toggle does the same thing
              and both always show the same state (the server keeps one pair, two views of it). -->
@@ -872,7 +872,7 @@
             outline
             no-caps
             icon="link"
-            :label="t('console.linkRange')"
+            :label="tp('console.linkRange')"
             :disable="pairBusy || !pairRange"
             data-testid="console-pair-link-range"
             @click="linkRange"
@@ -882,7 +882,7 @@
             outline
             no-caps
             icon="link_off"
-            :label="t('console.unlinkRange')"
+            :label="tp('console.unlinkRange')"
             :disable="pairBusy || !pairRange"
             data-testid="console-pair-unlink-range"
             @click="unlinkRange"
@@ -892,7 +892,7 @@
         <div
           class="pair-grid q-mb-md"
           role="group"
-          :aria-label="t('console.tabLinks')"
+          :aria-label="tp('console.tabLinks')"
           data-testid="console-pair-grid"
         >
           <button
@@ -2916,8 +2916,18 @@ const props = defineProps({
   refreshKey: { type: String, default: "" },
 });
 const emit = defineEmits(["changed"]);
-const { t } = useI18n();
+const { t, te } = useI18n();
 const $q = useQuasar();
+
+// What this desk calls joining two strips into one stereo channel (profile.pairing_term): an
+// Allen & Heath GLD "gangs" them, every other console "links" them. A pair behaves the same in
+// Stagewire either way, so only the words change. `<key>Gang` is the GLD wording of `<key>`; a key
+// without one keeps the shared wording.
+const pairTerm = computed(() => (summary.value?.profile?.pairing_term === "gang" ? "gang" : "link"));
+function tp(key, params) {
+  const gang = `${key}Gang`;
+  return pairTerm.value === "gang" && te(gang) ? t(gang, params) : t(key, params);
+}
 
 const tab = ref("inputs");
 // The Mic plan tab shows a badge when the Ontime rundown changed under an accepted plan. Read the
@@ -3898,17 +3908,17 @@ async function linkOne(tile) {
 // same text is also shown inline below the pair name when the screen is small.
 function pairHint(tile) {
   return tile.state === "linked"
-    ? t("console.pairLinked")
+    ? tp("console.pairLinked")
     : tile.state === "blocked"
       ? t("console.pairBlocked")
       : tile.missing.length
-        ? t("console.pairCreates", { n: tile.missing.join(", ") })
-        : t("console.pairFree");
+        ? tp("console.pairCreates", { n: tile.missing.join(", ") })
+        : tp("console.pairFree");
 }
 async function onTile(tile) {
   if (pairBusy.value || tile.state === "blocked") return;
   if (tile.state === "linked") {
-    $q.dialog({ title: t("console.unlink"), message: t("console.unlinkConfirm", { pair: tile.label }), cancel: true }).onOk(() => unlinkTiles([tile]));
+    $q.dialog({ title: tp("console.unlink"), message: tp("console.unlinkConfirm", { pair: tile.label }), cancel: true }).onOk(() => unlinkTiles([tile]));
     return;
   }
   await linkTiles([tile]);
@@ -3949,9 +3959,9 @@ async function unlinkTiles(tiles) {
 }
 function reportPairs(done, failedPairs, key) {
   if (failedPairs.length) {
-    $q.notify({ type: "warning", multiLine: true, message: `${t(key, { n: done })} ${failedPairs.slice(0, 4).join("; ")}${failedPairs.length > 4 ? ` …(+${failedPairs.length - 4})` : ""}` });
+    $q.notify({ type: "warning", multiLine: true, message: `${tp(key, { n: done })} ${failedPairs.slice(0, 4).join("; ")}${failedPairs.length > 4 ? ` …(+${failedPairs.length - 4})` : ""}` });
   } else if (done) {
-    $q.notify({ type: "positive", message: t(key, { n: done }) });
+    $q.notify({ type: "positive", message: tp(key, { n: done }) });
   }
 }
 function linkRange() {
@@ -3962,7 +3972,7 @@ function linkRange() {
 function unlinkRange() {
   const tiles = tilesInRange(pairTiles.value, pairRange.value).filter((x) => x.state === "linked");
   if (!tiles.length) return $q.notify({ type: "info", message: t("console.pairNone") });
-  $q.dialog({ title: t("console.unlinkRange"), message: t("console.unlinkRangeConfirm", { n: tiles.length }), cancel: true }).onOk(() => unlinkTiles(tiles));
+  $q.dialog({ title: tp("console.unlinkRange"), message: tp("console.unlinkRangeConfirm", { n: tiles.length }), cancel: true }).onOk(() => unlinkTiles(tiles));
   return null;
 }
 // --- soft patch ------------------------------------------------------------------------------

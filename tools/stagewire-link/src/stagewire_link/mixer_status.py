@@ -6,17 +6,28 @@ is a boolean and reads ``true`` for an open channel. Only real booleans count as
 path makes the console answer with an error object, which is skipped rather than read as "muted".
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 MUTE_PATH = "ch.{index}.mix.on"
 
 
-async def read_mutes(console, numbers: Iterable[int]) -> dict[int, bool]:
-    """``{channel number: muted}`` for the channel numbers that could be read."""
+async def read_mutes(
+    console,
+    numbers: Iterable[int],
+    strip_index: Callable[[int], int | None] = lambda number: number - 1,
+) -> dict[int, bool]:
+    """``{channel number: muted}`` for the channel numbers that could be read.
+
+    ``strip_index`` maps a Stagewire channel to its console strip (``ConsoleCaps.strip_index``:
+    a native stereo input's two numbers share one strip); a channel with no strip is skipped.
+    """
     muted: dict[int, bool] = {}
     for number in sorted(set(numbers)):
+        index = strip_index(number)
+        if index is None:
+            continue
         try:
-            value = await console.get_value(MUTE_PATH.format(index=number - 1))
+            value = await console.get_value(MUTE_PATH.format(index=index))
         except Exception:  # noqa: BLE001 - one unreadable strip must not hide the others
             continue
         if isinstance(value, bool):

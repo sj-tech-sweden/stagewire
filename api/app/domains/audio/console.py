@@ -119,6 +119,11 @@ class MixerProfile(BaseModel):
     # Which input strips may be linked: ``odd_even`` (1-2, 3-4, ...) is how GLD/SQ/CL pair strips;
     # ``adjacent`` allows any N / N+1.
     input_pairing: Literal["odd_even", "adjacent"] = "odd_even"
+    # What the desk itself calls joining two strips into one stereo channel. Only the word differs:
+    # a pair behaves the same in Stagewire either way, but an Allen & Heath GLD *gangs* strips
+    # (it has no stereo-link switch, and Link cannot gang them through Mixing Station), while SQ,
+    # CL, CQ and the rest *link* them. The web UI uses it so a GLD user is not told to "link".
+    pairing_term: Literal["link", "gang"] = "link"
     source: Literal["stockwire", "preset", "manual"] = "manual"
     preset: str | None = None
     name: str | None = None
@@ -216,8 +221,14 @@ def parse_mixer_specs(product: dict | None) -> MixerProfile | None:
     # fixed_buses only applies to simple consoles.
     if architecture != "simple":
         fixed = None
+    # Stockwire products do not carry the term yet, so an explicit specs value wins and otherwise
+    # the product name decides (every Allen & Heath GLD gangs).
+    term = str(raw.get("pairing_term") or "").lower()
+    if term not in ("link", "gang"):
+        term = "gang" if "gld" in str((product or {}).get("name") or "").lower() else "link"
     return MixerProfile(
         architecture=architecture,  # type: ignore[arg-type]
+        pairing_term=term,  # type: ignore[arg-type]
         dsp_inputs=dsp,
         bus_pool=pool,
         fixed_buses=fixed,
@@ -239,6 +250,7 @@ PRESETS: dict[str, dict] = {
     "gld-80": {
         "name": "Allen & Heath GLD-80",
         "architecture": "digital_bus_pool",
+        "pairing_term": "gang",
         "dsp_inputs": {"mono": 44, "stereo": 2, "fx_returns": 8},
         "bus_pool": {"total_slots": 30, "max_mixes": 20, **_GLD_POOL},
         "dcas": 16,
@@ -254,6 +266,7 @@ PRESETS: dict[str, dict] = {
     "gld-112": {
         "name": "Allen & Heath GLD-112",
         "architecture": "digital_bus_pool",
+        "pairing_term": "gang",
         "dsp_inputs": {"mono": 44, "stereo": 2, "fx_returns": 8},
         "bus_pool": {"total_slots": 30, "max_mixes": 20, **_GLD_POOL},
         "dcas": 16,
@@ -977,13 +990,12 @@ def fit_mixer(need: dict, buses: list[dict], product: dict) -> dict:
     headroom: dict[str, int | None] = {"strips": None, "bus_slots": None}
 
     if profile is not None and profile.dsp_inputs.mono:
-        # Native stereo inputs are strips of their own, numbered after the mono ones (a CQ-18T
-        # list holds 16 mono + its ST strips). need["strips"] counts every channel, so the stereo
-        # inputs must count towards capacity too or a correctly filled list reads as too big.
-        # Bus-pool desks keep the mono-only contract: their import pads to the mono strips only.
-        capacity = profile.dsp_inputs.mono + (
-            profile.dsp_inputs.stereo if profile.bus_pool is None else 0
-        )
+        # Native stereo inputs are strips of their own, numbered after the mono ones and taking
+        # two channel numbers each, as the desk labels them (GLD-80: 44 mono, ST 1 = 45/46,
+        # ST 2 = 47/48; CQ-18T: 16 mono, ST 1 = 17/18, ...). need["strips"] is at least the
+        # highest channel number, so each stereo input counts twice towards capacity on every
+        # console, bus-pool desks included, or a correctly filled list reads as too big.
+        capacity = profile.dsp_inputs.mono + 2 * profile.dsp_inputs.stereo
     else:
         capacity = _flat(specs.get("inputs"))
     if capacity is None:

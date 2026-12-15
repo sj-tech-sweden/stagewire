@@ -59,8 +59,32 @@ class ConsoleCaps:
     # Whether strips have a stereo-link switch (``ch.N.link.linked``: CQ, Qu; not the GLD, whose
     # inputs are all mono and whose stereo strips are separate types).
     stereo_link: bool = False
+    # Native stereo inputs (GLD ST 1 / ST 2, a CQ's ST strips) from the console layout. Stagewire
+    # numbers each one as *two* channels after the mono strips (GLD-80: ST 1 = 45/46, ST 2 = 47/48),
+    # as the desk itself labels them, but Mixing Station exposes each as a single strip (GLD-80:
+    # indexes 44 and 45). ``mono_inputs`` is the mono Input count, ``stereo_inputs`` the strip index
+    # of each stereo input in order. Empty = none found: channel N is strip N-1 as before.
+    mono_inputs: int = 0
+    stereo_inputs: tuple[int, ...] = ()
     # Whether this came from the console (True) or is the legacy fallback (False).
     probed: bool = False
+
+    # -- input strips ------------------------------------------------------------------------
+    def strip_index(self, number: int) -> int | None:
+        """Console strip index of Stagewire input channel ``number``, or None when it has none.
+
+        Mono channels are strip ``number - 1``. Past the mono strips each native stereo input
+        takes two channel numbers: the first (45, 47 on a GLD-80) is its strip, the second (46,
+        48) is the right leg of the same strip and has no strip of its own, so None (nothing is
+        written there). A number past the last stereo input has no strip either: on a GLD index
+        46 is already an FX return, which a channel name must never land on.
+        """
+        if not self.stereo_inputs or number <= self.mono_inputs:
+            return number - 1
+        offset = number - self.mono_inputs - 1
+        if offset % 2 or offset // 2 >= len(self.stereo_inputs):
+            return None
+        return self.stereo_inputs[offset // 2]
 
     # -- colours ----------------------------------------------------------------------------
     def color_id(self, value: str | None) -> int | None:
@@ -231,4 +255,32 @@ async def probe(console, info: dict | None = None) -> ConsoleCaps:
     except Exception as exc:  # noqa: BLE001
         logger.warning("could not read the console routing sources: %s", exc)
 
+    try:
+        parts.update(_parse_inputs(await console.console_layout()))
+    except Exception as exc:  # noqa: BLE001 - no layout: every channel stays strip N-1
+        logger.warning("could not read the console layout: %s", exc)
+
     return ConsoleCaps(**parts)
+
+
+def _parse_inputs(layout: list[dict]) -> dict:
+    """``mono_inputs`` / ``stereo_inputs`` from Mixing Station's ``channelTypes``.
+
+    The mono inputs are type 0 ("Input"). Stereo inputs are the stereo types whose mono parent is
+    the Input type: on a GLD that type is named "Aux", so it is found by structure, never by name.
+    Empty when the layout lists no stereo input, which keeps the plain ``number - 1`` mapping.
+    """
+    mono = 0
+    stereo: list[int] = []
+    for item in sorted(layout, key=lambda entry: int(entry.get("offset", 0))):
+        if "offset" not in item:
+            continue
+        offset, count = int(item["offset"]), int(item.get("count", 0))
+        parent = item.get("monoParent") or {}
+        if int(item.get("type", -1)) == 0 and not parent:
+            mono += count
+        elif item.get("stereo") and int(parent.get("type", -1)) == 0:
+            stereo.extend(range(offset, offset + count))
+    if not stereo:
+        return {}
+    return {"mono_inputs": mono, "stereo_inputs": tuple(stereo)}

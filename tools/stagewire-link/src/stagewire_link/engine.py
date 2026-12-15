@@ -120,7 +120,12 @@ HEARTBEAT_SECONDS = 30
 # are listed by Mixing Station as the type "Aux", so older Links wrote stereo aux names onto them
 # (strips 45-48) and never named the stereo matrixes; a fixed Link is needed for correct names. A
 # console with no stereo-link switch (a GLD, which only gangs) also gets a pair's name on both legs.
-LINK_PROTOCOL = 20
+# 21: buses that find no strip on the console (more stereo auxes than a GLD has stereo mixes, a
+# mono matrix on a console with none) are reported in the error line Link sends as
+# sync.status.last_error; before they were only written to Link's own log. Native stereo inputs
+# take two Stagewire channel numbers (GLD-80 ST 1 = 45/46, ST 2 = 47/48) and are mapped onto the
+# console's one stereo strip each (ConsoleCaps.strip_index).
+LINK_PROTOCOL = 21
 
 # How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
 FREESHOW_LIVE_SECONDS = 2
@@ -903,7 +908,7 @@ class SyncEngine:
                     password=self.config.ms_api_password,
                     user=self.config.ms_api_user,
                 ) as console:
-                    self._mutes = await read_mutes(console, numbers)
+                    self._mutes = await read_mutes(console, numbers, self.caps.strip_index)
             except Exception as exc:  # noqa: BLE001 - an unreachable console is not an error here
                 logger.debug("mixer status: console unavailable: %s", exc)
         for list_id, plan in list(self.live_plans.items()):
@@ -1088,7 +1093,10 @@ class SyncEngine:
             ) as console:
                 await console.check()
                 for number, name in sorted(names.items()):
-                    path = f"ch.{number - 1}.cfg.name"
+                    index = self.caps.strip_index(number)
+                    if index is None:
+                        continue  # the right leg of a native stereo input has no strip
+                    path = f"ch.{index}.cfg.name"
                     name = await self._fit_name(console, path, name)
                     if not name:
                         # Nothing in it survives the console's rules (a Cyrillic name on an
@@ -2608,7 +2616,9 @@ class SyncEngine:
                     )
             current: dict[int, dict] = {}
             for number in sorted(self.desired):
-                current[number] = await console.get_channel(number - 1)
+                index = self.caps.strip_index(number)
+                if index is not None:
+                    current[number] = await console.get_channel(index)
             self.current = current
             self._snapshot(current)
             status.update(mixing_station="connected", last_error="")
