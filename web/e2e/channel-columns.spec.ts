@@ -266,5 +266,7 @@ test('channels are moved to another number from the Move channels dialog, live a
   await expect(page.getByTestId('move-channels-preview')).toBeVisible();
   await page.getByTestId('move-channels-apply').click();
   await expect.poll(numbers).toEqual({ Kick: 1, 'Lead vocal': 2, Snare: 3 });
-  await expect(page.getByTestId('channel-card').first()).toContainText('Kick');
+  // the name on a card is an input, so its value (not its text) is what shows the new order
+  const firstCard = page.getByTestId('channel-card').first();
+  await expect(firstCard.getByTestId('channel-card-label').locator('input')).toHaveValue('Kick');
 });
