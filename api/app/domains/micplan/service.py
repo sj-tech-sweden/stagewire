@@ -536,7 +536,8 @@ def build_proposal(
         "warnings": [{"kind": w.kind, "detail": names(w.detail)} for w in plan.warnings],
         "assignments": [
             {"person": shown(p), "key": p, "channel_id": cid, "mic": mic_label(cid)}
-            for p, cid in plan.assignments.items()
+            # the review lists the hand-set groups too, or they would apply without being shown
+            for p, cid in all_assignments.items()
         ],
         "songs": songs_preview,
         "channel_changes": channel_changes,

@@ -2937,6 +2937,9 @@ async def test_a_manual_group_is_only_a_proposal_until_accepted(client, sent):
     proposal = state["proposal"]
     after = {c["channel_id"]: c["plan_after"] for c in proposal["channel_changes"]}
     assert after[ids[1]] == ["Anna", "Cia"] and after[ids[0]] == ["Bo", "Dan"]
+    # the review lists the hand-set group too, not only what the solver decided
+    listed = {a["key"]: a["channel_id"] for a in proposal["assignments"]}
+    assert listed["anna"] == listed["cia"] == ids[1]
 
     accepted = await _accept(client, job_id, list_id)
     names = {c["id"]: c["plan_names"] for c in accepted["channels"]}
