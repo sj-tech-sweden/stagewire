@@ -11,6 +11,17 @@
       @confirm="placeAnswered"
       @cancel="placeAnswered(null)"
     />
+    <RipplePatchDialog
+      v-if="placedPatch"
+      v-model="placedPatchOpen"
+      :root="`/jobs/${jobId}`"
+      :list-id="placedPatch.list.id"
+      kind="channel"
+      :template="placedPatch.template"
+      :rows="placedPatch.rows"
+      :row-ids="placedPatch.rowIds"
+      @done="graph.fetchGraph(jobId)"
+    />
     <AcousticsDialog
       v-model="acousticsOpen"
       v-model:ear-cm="plotFrame.earCm.value"
@@ -1425,6 +1436,8 @@ import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ReportGenerationDialog from '@/components/ReportGenerationDialog.vue';
 import AcousticsDialog from '@/components/AcousticsDialog.vue';
 import PlaceItemDialog from '@/components/PlaceItemDialog.vue';
+import RipplePatchDialog from '@/components/RipplePatchDialog.vue';
+import { placedRipple } from '@/utils/ripple';
 import { useChannelTemplatesStore } from '@/stores/channelTemplates';
 import StagePlotIcon from '@/components/StagePlotIcon.vue';
 import { stagePlotIcon } from '@/utils/stagePlotIcons';
@@ -2564,6 +2577,56 @@ async function askChannels(itemType, itemName, variant = null) {
     template: { item_type: itemType, variant_id: answer.variantId },
   };
 }
+// "Patch these N channels…" (#333): once the add dialog has made channels, offer to ripple-patch
+// them from the nearest patched channel before them (see placedRipple). Offered in a toast with
+// one button, so adding an item is never held up by it; nothing is patched without the dialog.
+const placedPatch = ref(null);
+const placedPatchOpen = ref(false);
+const rippleRowOf = (node) => ({
+  id: legacyId(node),
+  number: Number(node.attributes?.channel_number) || 0,
+  label: `${node.attributes?.channel_number ?? '–'} ${node.name || ''}`.trim(),
+});
+const placedOffer = (placed) => {
+  const found = placedRipple(placed, graph.devices, legacyId);
+  return found
+    ? {
+        list: found.list,
+        template: rippleRowOf(found.template),
+        rows: found.channels.map(rippleRowOf),
+        rowIds: found.rowIds,
+      }
+    : null;
+};
+watch(
+  () => graph.lastPlaced,
+  (placed) => {
+    const offer = placedOffer(placed);
+    if (!offer) return;
+    const count = offer.rowIds.length;
+    $q.notify({
+      message: t('ripple.placedOffer', { count, name: offer.template.label }, count),
+      timeout: 15000,
+      actions: [
+        {
+          label: t('ripple.patchThese', { count }, count),
+          color: 'white',
+          noCaps: true,
+          'data-testid': 'ripple-placed-offer',
+          // worked out again on the graph as it is now: the item may have been deleted or its
+          // channels patched while the toast was up
+          handler: () => {
+            const now = placedOffer(placed);
+            if (!now) return;
+            placedPatch.value = now;
+            placedPatchOpen.value = true;
+          },
+        },
+      ],
+    });
+  },
+);
+
 function placeAnswered(answer) {
   const resolve = placeResolve;
   placeResolve = null;

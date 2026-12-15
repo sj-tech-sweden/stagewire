@@ -1336,6 +1336,9 @@ export default {
     nothing: 'Patcha inget',
     done: '{count} rad patchad | {count} rader patchade',
     open: 'Ripple-patch…',
+    placedOffer: '{count} ny kanal. Patcha den som {name}? | {count} nya kanaler. Patcha vidare från {name}?',
+    patchThese: 'Patcha den här kanalen… | Patcha de här {count} kanalerna…',
+    fixedRows: 'Patcha: {names}',
   },
   patching: {
     stepIn: "In: där signalen kommer in i {name}",
