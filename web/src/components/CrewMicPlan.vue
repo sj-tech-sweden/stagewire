@@ -145,6 +145,14 @@
                   data-testid="crew-micplan-plays-only"
                 >{{ t('workspace.share.micPlanPlaysOnly') }}</span>
               </q-item-section>
+              <!-- Live meter on the running song only: it is the same channel in every song. -->
+              <q-item-section
+                v-if="song.event_id === now && meterOf(m.number)"
+                side
+                class="crew-meter"
+              >
+                <DisplayMeter v-bind="meterOf(m.number)" />
+              </q-item-section>
             </q-item>
           </q-list>
           <q-card-section
@@ -171,12 +179,20 @@
           :data-testid="`crew-micplan-mic-${mic.number}`"
         >
           <q-card-section class="q-pb-xs">
-            <div class="crew-title">
-              <q-icon
-                name="mic"
-                size="sm"
-                class="q-mr-xs"
-              />{{ mic.label }}
+            <div class="row items-center no-wrap">
+              <div class="col crew-title">
+                <q-icon
+                  name="mic"
+                  size="sm"
+                  class="q-mr-xs"
+                />{{ mic.label }}
+              </div>
+              <div
+                v-if="meterOf(mic.number)"
+                class="crew-meter"
+              >
+                <DisplayMeter v-bind="meterOf(mic.number)" />
+              </div>
             </div>
           </q-card-section>
           <q-list
@@ -223,6 +239,9 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import DisplayMeter from '@/components/display/DisplayMeter.vue';
+import { useMixerLevelsStore } from '@/stores/mixerLevels';
+import { levelFor } from '@/utils/displayMeter';
 
 const props = defineProps({
   // one entry of GET /jobs/{id}/mic-plan: { list_id, list_name, mics, songs }, or null
@@ -234,6 +253,24 @@ const props = defineProps({
   next: { type: String, default: null },
 });
 const { t } = useI18n();
+
+// Live meters (issue #342): asked for while this view is open, shown only for a fresh reading of a
+// list a Link is serving. Without one nothing is drawn, so an empty meter never reads as a dead mic.
+const levels = useMixerLevelsStore();
+const tick = ref(Date.now());
+let ticker = null;
+onMounted(() => {
+  levels.watch();
+  ticker = setInterval(() => (tick.value = Date.now()), 500);
+});
+onBeforeUnmount(() => {
+  levels.unwatch();
+  clearInterval(ticker);
+});
+function meterOf(number) {
+  const reading = levelFor(levels.sections[props.plan?.list_id], number, tick.value);
+  return reading.stale ? null : reading;
+}
 
 // The chosen view is a per-viewer convenience: remembered when storage works, never required.
 const VIEW_KEY = 'stagewire.crew.micplan.view';
@@ -405,6 +442,10 @@ onBeforeUnmount(() => observer?.disconnect());
 }
 .crew-row {
   min-height: 48px;
+}
+.crew-meter {
+  width: 7.5em;
+  font-size: 1rem;
 }
 .crew-row-wrap {
   padding-top: 8px;

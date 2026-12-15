@@ -227,7 +227,9 @@ watch(view, (v) => {
     /* blocked storage: the choice just is not remembered */
   }
 });
-const crewPlan = computed(() => toCrewShape(plan.value?.overview, plan.value?.list_name || ''));
+const crewPlan = computed(() =>
+  toCrewShape(plan.value?.overview, plan.value?.list_name || '', ctx.listId || ''),
+);
 
 const source = computed(() => plan.value?.overview?.source || 'none');
 const matrix = computed(() => buildMatrix(plan.value?.overview));

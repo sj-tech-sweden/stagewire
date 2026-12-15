@@ -87,8 +87,9 @@ test('an empty or missing overview gives an empty matrix', () => {
 });
 
 test('the crew-shaped view carries the same cells with their mic labels', () => {
-  const crew = toCrewShape(overview, 'Main');
+  const crew = toCrewShape(overview, 'Main', 'list-1');
   expect(crew.list_name).toBe('Main');
+  expect(crew.list_id).toBe('list-1'); // matches the list's live meters (issue #342)
   expect(crew.songs[1].mics).toEqual([
     { number: 1, label: 'Mic 1', name: 'Bo', plays_only: false },
     { number: 2, label: 'Mic 2', name: 'Cia', plays_only: true },

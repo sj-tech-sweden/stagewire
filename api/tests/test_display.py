@@ -12,6 +12,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
 
 from app.core import db as db_mod
+from app.domains.audio.ws import job_ws
 from app.domains.display import live as display_live
 from app.domains.display import presets
 from app.domains.display.models import DisplayScreen
@@ -697,6 +698,36 @@ async def test_the_mixer_mutes_reach_the_screens_for_a_list_the_utility_serves(a
         await link.wait_for("sync.ready")
         sections = [m["payload"]["section"] for m in screen.of_type("display.live")]
         assert [x for x in sections if x != "link"] == ["mixer", "mixer_levels", "mixer"]
+
+        # a mic plan view (issue #342) asks for meters on its job socket: the lease comes back and
+        # levels reach that socket only, tagged with their list; the screen without meters gets none
+        viewer = LiveSocket(token=auth_headers["Authorization"].removeprefix("Bearer "))
+        bystander = LiveSocket(token=auth_headers["Authorization"].removeprefix("Bearer "))
+        viewer.start(job_ws, job_id)
+        bystander.start(job_ws, job_id)
+        await viewer.send("mixer.watch", {})
+        await link.send(
+            "mixer.status",
+            {"job_id": job_id, "list_id": list_id, "channels": [{"number": 1, "muted": False}]},
+        )
+        assert (await link.wait_for("mixer.meters"))["payload"]["want"] is True
+        await link.send(
+            "mixer.levels",
+            {"job_id": job_id, "list_id": list_id, "channels": [{"number": 1, "level": -20}]},
+        )
+        heard = await viewer.wait_for("mixer.levels")
+        assert heard["payload"]["list_id"] == list_id
+        assert heard["payload"]["channels"] == [{"number": 1, "level": -20, "peak": None}]
+        # the rest of the job room (other editors, Link itself) never gets the meter stream
+        await bystander.send("mixer.unwatch", {})
+        await link.send("sync.hello", {"capabilities": {"ontime": True}})
+        await link.wait_for("sync.ready")
+        assert bystander.of_type("mixer.levels") == []
+        assert link.of_type("mixer.levels") == []
+        sections = [m["payload"]["section"] for m in screen.of_type("display.live")]
+        assert sections.count("mixer_levels") == 1
+        await viewer.finish()
+        await bystander.finish()
 
         await link.finish()
         await screen.finish()

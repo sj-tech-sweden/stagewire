@@ -1290,6 +1290,9 @@ test('the crew mic plan has an always-visible jump-to-now button and a follow to
 });
 
 
+// Also covers the live meters on the crew mic plan (issue #342): the open view asks for meters on its
+// job socket, a level for a mic shows on that mic's card, a mic with no reading shows none, and
+// leaving the tab stops asking.
 test('the crew mic plan says who sits at an instrument mic and that they only play', async ({
   page,
   browser,
@@ -1337,6 +1340,18 @@ test('the crew mic plan says who sits at an instrument mic and that they only pl
       },
     }),
   );
+  // the job socket stays connected to the server; the test records what the page sends on it and
+  // injects the meter levels Link would cause
+  const sentOnSocket: string[] = [];
+  let crewSocket: { send: (message: string) => void } | null = null;
+  await crew.routeWebSocket(/\/ws\/jobs\//, (ws) => {
+    crewSocket = ws;
+    const server = ws.connectToServer();
+    ws.onMessage((message) => {
+      sentOnSocket.push(String(message));
+      server.send(message);
+    });
+  });
   await crew.goto(`/jobs/${jobId}/view?token=${token}`);
   await crew.getByTestId('share-tab-sound').click();
   await crew.getByTestId('crew-sound-tab-micplan').click();
@@ -1355,6 +1370,21 @@ test('the crew mic plan says who sits at an instrument mic and that they only pl
   await expect(piano).toContainText('Julia');
   await expect(piano.getByTestId('crew-micplan-plays-only')).toHaveCount(1);
   await expect(piano.locator('[data-testid="crew-micplan-mic-9-person"]')).toHaveCount(2);
+
+  // live meters: the open mic plan asks for them, and a fresh level shows on the piano mic only
+  await expect.poll(() => sentOnSocket.some((m) => m.includes('"mixer.watch"'))).toBe(true);
+  await expect(piano.getByTestId('display-meter')).toHaveCount(0);
+  crewSocket!.send(
+    JSON.stringify({
+      type: 'mixer.levels',
+      payload: { list_id: listId, channels: [{ number: 9, level: -12, peak: -6 }], received_at: Date.now() },
+    }),
+  );
+  await expect(piano.getByTestId('display-meter')).toHaveAttribute('data-level', '-12');
+  await expect(crew.getByTestId('crew-micplan-mic-1').getByTestId('display-meter')).toHaveCount(0);
+  // leaving the mic plan tab stops asking for meters
+  await crew.getByTestId('crew-sound-tab-inputs').click();
+  await expect.poll(() => sentOnSocket.some((m) => m.includes('"mixer.unwatch"'))).toBe(true);
   await crew.context().close();
 });
 
