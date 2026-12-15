@@ -106,6 +106,14 @@ test('choosing a preset enables the budget and fader map', async ({ page, reques
   await gld.click();
   await page.getByTestId('console-apply-preset').click();
   await expect(page.getByTestId('console-source')).toContainText('Preset');
+  // the GLD-80 has two native stereo inputs the list lacks: applying the preset offers them at
+  // their fixed numbers after the 44 mono strips (issue #312), and adding them hides the button
+  const offer = page.getByRole('dialog').filter({ hasText: 'Console stereo inputs' });
+  await expect(offer).toContainText('ST 1: new channel 45/46');
+  await expect(offer).toContainText('ST 2: new channel 47/48');
+  await offer.getByRole('button', { name: 'Add' }).click();
+  await expect(offer).toBeHidden();
+  await expect(page.getByTestId('add-stereo-inputs')).toBeHidden();
   // an Allen & Heath GLD gangs strips instead of linking them: the pair tab uses the desk's word
   await expect(page.getByTestId('console-tab-links')).toContainText('Stereo gangs');
   await page.getByTestId('console-tab-buses').click();
