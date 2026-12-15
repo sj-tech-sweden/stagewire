@@ -1108,6 +1108,7 @@ test('the power flow takes extension cords, editable breakouts, outlets as sourc
   await expect(page.getByTestId('plug-all')).toHaveCount(0);
 });
 
+// Also covers issue #322: an item owns several channels, picked in order in the inspector.
 test('the stage and venue are edited on the canvas, plot objects are added and a performer is linked to a channel', async ({
   page,
   request,
@@ -1119,6 +1120,7 @@ test('the stage and venue are edited on the canvas, plot objects are added and a
   const g = `/jobs/${jobId}/graph`;
   const list = await post(request, headers, `${g}/lists`, { name: 'FOH' });
   await post(request, headers, `${g}/lists/${list.id}/channels`, { source_label: 'Lead vocal' });
+  await post(request, headers, `${g}/lists/${list.id}/channels`, { source_label: 'Acoustic gtr' });
   await page.goto(`/jobs/${jobId}/workspace`);
 
   await page.getByTestId('edit-stage-venue').click();
@@ -1135,6 +1137,7 @@ test('the stage and venue are edited on the canvas, plot objects are added and a
     (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/plot-elements`, { headers })).json()) as {
       element_type: string;
       linked_channel_id: string | null;
+      linked_channel_ids: string[] | null;
       width_cm: number;
     }[];
   await expect.poll(async () => (await elements()).map((e) => e.element_type)).toEqual(['performer']);
@@ -1143,6 +1146,13 @@ test('the stage and venue are edited on the canvas, plot objects are added and a
   await page.getByTestId('element-channel').click();
   await page.locator('.q-menu .q-item', { hasText: 'Lead vocal' }).click();
   await expect.poll(async () => (await elements())[0]?.linked_channel_id).not.toBeNull();
+  // a second channel on the same performer: the first stays the main one
+  await page.locator('.q-menu .q-item', { hasText: 'Acoustic gtr' }).click();
+  await expect.poll(async () => (await elements())[0]?.linked_channel_ids?.length).toBe(2);
+  const [main, second] = (await elements())[0].linked_channel_ids as string[];
+  expect((await elements())[0].linked_channel_id).toBe(main);
+  expect(second).not.toBe(main);
+  await page.keyboard.press('Escape');
 
   // gear size is set per device and as a whole
   await page.getByTestId('inspector-width').fill('120');

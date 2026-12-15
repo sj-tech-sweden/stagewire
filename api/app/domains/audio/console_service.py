@@ -19,7 +19,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.audio import console
+from app.domains.audio import channel_move, console
 from app.domains.graph import audio_native, devices_native, patching, scope
 from app.domains.graph.ids import public_id
 from app.domains.graph.models import ConnectionEdge, GraphDevice
@@ -932,3 +932,73 @@ async def sync_output_to_chain(
                     revision=(root.get("revision") or 1) + 1,
                 )
     await audio_native._store_points(db, node, points)
+
+
+async def move_channels(
+    db: AsyncSession,
+    job_id: Ctx,
+    list_id: uuid.UUID,
+    channel_ids: list[uuid.UUID],
+    target: int,
+    *,
+    dry_run: bool = False,
+) -> tuple[channel_move.MovePlan, list[GraphDevice]]:
+    """Move channels of a list to ``target`` as one block; the rest shift (issue #322).
+
+    The rules are in ``channel_move``; this reads the list and its console profile, plans the move
+    and, unless ``dry_run``, writes the new numbers. A channel keeps its id, so everything attached
+    to it (plot links, patch chain, DCAs, sends, mic plan) moves with it. A moved stereo pair also
+    gets its ``stereo_channel`` partner numbers rewritten so the pair stays reciprocal.
+
+    Returns the plan and the channel nodes that changed (to publish). A refused move is a 409 with
+    the reason from the planner.
+    """
+    row = await _list_row(db, list_id, job_id)
+    profile = profile_of(row)
+    list_node = await audio_native.find_node(db, audio_native.LIST, list_id, job_id)
+    if list_node is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
+    nodes = [
+        n
+        for n in await audio_native.scope_nodes(db, list_node)
+        if n.kind == audio_native.CHANNEL and _attrs(n).get("list_id") == str(list_node.id)
+    ]
+    by_public = {str(audio_native.public_id(n)): n for n in nodes}
+    strips = [
+        channel_move.Strip(
+            id=key,
+            number=int(_attrs(n).get("channel_number") or 0),
+            name=str(_attrs(n).get("source_label") or ""),
+            stereo=bool(_attrs(n).get("stereo")),
+            stereo_channel=_attrs(n).get("stereo_channel") or None,
+        )
+        for key, n in by_public.items()
+    ]
+    mono = profile.dsp_inputs.mono if profile else None
+    stereo = profile.dsp_inputs.stereo if profile else None
+    limit = mono or row.mixer_inputs or None
+    try:
+        plan = channel_move.plan_move(
+            strips,
+            [str(i) for i in channel_ids],
+            target,
+            fixed=channel_move.fixed_numbers(strips, mono, stereo),
+            odd_even=(profile.input_pairing if profile else "odd_even") == "odd_even",
+            pair_limit=limit,
+        )
+    except channel_move.MoveError as exc:
+        raise HTTPException(CONFLICT, str(exc)) from exc
+    if dry_run:
+        return plan, []
+    changed = []
+    for key in {*plan.numbers, *plan.partners}:
+        node = by_public[key]
+        updates: dict = {}
+        if key in plan.numbers:
+            updates["channel_number"] = plan.numbers[key]
+        if key in plan.partners:
+            updates["stereo_channel"] = plan.partners[key]
+        audio_native.apply_channel(node, updates)
+        changed.append(node)
+    await db.flush()
+    return plan, sorted(changed, key=lambda n: _attrs(n).get("channel_number") or 0)

@@ -31,6 +31,20 @@ const LINK_COLUMNS = {
   power_node: 'power_node_id',
 };
 
+// The ordered channel ids of a plot element (issue #322): an element can own several channels (a
+// drum kit), stored as `linked_channel_ids` with `linked_channel_id` mirroring the first. An element
+// saved before the list existed has only the single id, read as a list of one. Mirrors
+// `channel_links` in api/app/domains/graph/plot_native.py.
+export function elementChannelIds(attributes) {
+  const attrs = attributes || {};
+  const raw = Array.isArray(attrs.linked_channel_ids)
+    ? attrs.linked_channel_ids
+    : attrs.linked_channel_id
+      ? [attrs.linked_channel_id]
+      : [];
+  return [...new Set(raw.filter(Boolean).map(String))];
+}
+
 // A plot element node as the plot page knows it: legacy element id, geometry, appearance and the
 // legacy ids of what it links to (a link edge carries them as ``legacy_target``).
 export function elementFromNode(node, links = {}, nodes = new Map()) {
@@ -71,7 +85,17 @@ export function elementFromNode(node, links = {}, nodes = new Map()) {
     power_connector: attrs.power_connector || '',
     rigging_point_id: hung ? legacyId(hung) : null,
     ...Object.fromEntries(Object.entries(LINK_COLUMNS).map(([role, column]) => [column, links[role] || null])),
+    // Channels come from the node itself, which keeps their order (it can own several, one link
+    // edge each). A node whose attributes carry no channel (an import that only drew the edges)
+    // falls back to the channel link edges.
+    ...channelColumns(attrs, links),
   };
+}
+
+function channelColumns(attrs, links) {
+  let ids = elementChannelIds(attrs);
+  if (!ids.length) ids = [...new Set((links.channels || (links.channel ? [links.channel] : [])).map(String))];
+  return { linked_channel_ids: ids, linked_channel_id: ids[0] || null };
 }
 
 export function elementLinks(edges) {
@@ -80,7 +104,10 @@ export function elementLinks(edges) {
     if (edge.signal !== 'link') continue;
     const attrs = edge.attributes || {};
     if (!links.has(edge.src_device_id)) links.set(edge.src_device_id, {});
-    links.get(edge.src_device_id)[attrs.role] = attrs.legacy_target;
+    const own = links.get(edge.src_device_id);
+    own[attrs.role] = attrs.legacy_target;
+    // an element can have one channel edge per channel: keep them all
+    if (attrs.role === 'channel' && attrs.legacy_target) (own.channels ||= []).push(attrs.legacy_target);
   }
   return links;
 }
@@ -353,6 +380,7 @@ const NODE_ATTRIBUTES = [
 const CANVAS = { position_x: 'canvas_x_cm', position_y: 'canvas_y_cm', rotation: 'canvas_rotation' };
 const LINKS = [
   'linked_channel_id',
+  'linked_channel_ids',
   'linked_device_id',
   'linked_patch_point_id',
   'linked_output_point_id',

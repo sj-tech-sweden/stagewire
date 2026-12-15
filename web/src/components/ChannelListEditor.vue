@@ -164,6 +164,15 @@
                 @click="bulkChannels = true"
               />
               <q-btn
+                flat
+                no-caps
+                icon="swap_vert"
+                :label="t('workspace.moveChannels')"
+                :disable="!channels.length"
+                data-testid="move-channels"
+                @click="moveOpen = true"
+              />
+              <q-btn
                 v-if="contextKind === 'job' && stockwire.isEnabled"
                 flat
                 no-caps
@@ -841,6 +850,14 @@
       </ConsolePanel>
     </template>
 
+    <MoveChannelsDialog
+      v-if="list"
+      v-model="moveOpen"
+      :channels="channels"
+      :root="scopeRoot"
+      :list-id="list.id"
+      @moved="graph.fetchGraph(contextId, contextKind)"
+    />
     <ListBulkDialog
       v-model="bulkChannels"
       :next-number="nextChannelNumber(channels)"
@@ -990,6 +1007,7 @@ import { INSTRUMENT_GROUP_KEYS } from "@/utils/instrumentGroups";
 import { PRESET_COLOURS, colourToHex, normalizeHex, readableTextColour } from "@/utils/colour";
 import AdaptiveTable from "@/components/AdaptiveTable.vue";
 import ListBulkDialog from "@/components/ListBulkDialog.vue";
+import MoveChannelsDialog from "@/components/MoveChannelsDialog.vue";
 import MixerDialog from "@/components/MixerDialog.vue";
 import ConsolePanel from "@/components/ConsolePanel.vue";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
@@ -1472,6 +1490,9 @@ async function saveMixerNow({ product, inputs, buses }) {
   }
 }
 
+// "Move channels" (issue #322): the dialog plans the move on the server and applies it
+const moveOpen = ref(false);
+const scopeRoot = computed(() => (props.venueId ? `/venues/${props.venueId}` : `/jobs/${props.jobId}`));
 const bulkChannels = ref(false);
 const bulkBusy = ref(false);
 

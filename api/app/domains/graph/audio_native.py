@@ -682,18 +682,36 @@ async def update_list(
     return await get_list(db, list_id, job_id)
 
 
-async def delete_children(db: AsyncSession, list_node: GraphDevice) -> tuple[list[str], list[str]]:
+class Removed(tuple):
+    """``(node ids, edge ids)`` a delete removed, as before, plus ``elements``: the payloads of the
+    plot elements whose channel links it took away (``plot_native.unlink_channels``), for
+    ``publish_removed`` to send as upserts. A tuple, so ``nodes, edges = removed`` still works."""
+
+    elements: list[dict]
+
+    def __new__(cls, nodes: list[str], edges: list[str], elements: list[dict] | None = None):
+        obj = super().__new__(cls, (nodes, edges))
+        obj.elements = list(elements or [])
+        return obj
+
+
+def element_payloads(nodes: list[GraphDevice]) -> list[dict]:
+    """The realtime payloads of plot elements, taken now (after a flush, before the commit)."""
+    from app.domains.graph import schemas
+
+    return [schemas.GraphDeviceRead.model_validate(n).model_dump(mode="json") for n in nodes]
+
+
+async def delete_children(db: AsyncSession, list_node: GraphDevice) -> Removed:
     """Delete the channels and outputs of a list (and their edges) before the list itself goes."""
-    nodes, edges = await delete_node_tree(db, list_node, keep_root=True)
-    return nodes, edges
+    return await delete_node_tree(db, list_node, keep_root=True)
 
 
-async def delete_node_tree(
-    db: AsyncSession, node: GraphDevice, keep_root: bool = False
-) -> tuple[list[str], list[str]]:
+async def delete_node_tree(db: AsyncSession, node: GraphDevice, keep_root: bool = False) -> Removed:
     """Delete a node with its edges (and, for a list, its channels and outputs).
 
-    Returns the ids of the nodes and of the edges removed, for the caller to publish.
+    Returns the ids of the nodes and of the edges removed, for the caller to publish, and the plot
+    elements that lost a channel link because one of the deleted nodes was their channel.
     """
     nodes = [node]
     if node.kind == LIST:
@@ -711,10 +729,14 @@ async def delete_node_tree(
     if node.kind == LIST:
         # a device's sound list was a foreign key with ON DELETE SET NULL
         await devices_native.clear_attribute(db, node.job_id, "sound_list_id", public_id(node))
-    for member in nodes[1:] if keep_root else nodes:
+    gone = nodes[1:] if keep_root else nodes
+    touched = await plot_native.unlink_channels(
+        db, node.job_id, [public_id(n) for n in gone if n.kind == CHANNEL], node.venue_id
+    )
+    for member in gone:
         await db.delete(member)
     await db.flush()
-    return [str(n.id) for n in (nodes[1:] if keep_root else nodes)], removed_edges
+    return Removed([str(n.id) for n in gone], removed_edges, element_payloads(touched))
 
 
 async def delete_list(db: AsyncSession, list_id: uuid.UUID, job_id: uuid.UUID | None = None):
@@ -1736,6 +1758,8 @@ async def publish_removed(job_id: Any, removed: tuple[list[str], list[str]] | No
         await publish_job_event(
             job_id, "graph.device.delete", {"id": node_id, "edge_ids": edges if index == 0 else []}
         )
+    for payload in getattr(removed, "elements", []):
+        await publish_job_event(job_id, "graph.device.upsert", payload)
 
 
 async def node_id_of(db: AsyncSession, kind: str, ident: uuid.UUID) -> uuid.UUID | None:

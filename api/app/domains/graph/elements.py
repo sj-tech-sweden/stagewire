@@ -28,7 +28,10 @@ router = APIRouter(
 
 
 class ElementLinks(BaseModel):
+    # the element's main channel (kept first in its channel list), and the whole ordered list of
+    # its channels (issue #322); see plot_native.channels_after for how the two combine
     linked_channel_id: UUID | None = None
+    linked_channel_ids: list[UUID] | None = None
     linked_device_id: UUID | None = None
     linked_patch_point_id: UUID | None = None
     linked_output_point_id: UUID | None = None
@@ -63,6 +66,14 @@ async def set_element_links(
     data = payload.model_dump(exclude_unset=True)
     for column, value in data.items():
         if value is None:
+            continue
+        if column == "linked_channel_ids":
+            targets = await audio_native.plot_targets(db, job_id)
+            if any(v not in targets["channels"] for v in value):
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    "linked_channel_ids does not belong to this job",
+                )
             continue
         if column == "power_node_id":
             # power nodes are graph nodes; the link holds the power node's public id

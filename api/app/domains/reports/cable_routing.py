@@ -53,7 +53,12 @@ def _ordered(points: Any) -> list[Any]:
 
 
 def _source_elements(channel_id: Any, elements: list[Any]) -> list[Any]:
-    linked = [element for element in elements if element.linked_channel_id == channel_id]
+    linked = [
+        element
+        for element in elements
+        if channel_id in (getattr(element, "linked_channel_ids", None) or [])
+        or element.linked_channel_id == channel_id
+    ]
     mics = [element for element in linked if element.element_type in MIC_TYPES]
     return mics or [element for element in linked if element.element_type == "performer"]
 

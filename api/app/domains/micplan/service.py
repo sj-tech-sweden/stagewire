@@ -1037,7 +1037,9 @@ async def accept(
     linked = {str(public_id(n)) for n in touched}
     for element in await plot_native.element_nodes(db, row.job_id, None):
         attrs = element.attributes or {}
-        if attrs.get("element_type") == "performer" and attrs.get("linked_channel_id") in linked:
+        if attrs.get("element_type") == "performer" and linked & set(
+            plot_native.channel_links(attrs)
+        ):
             await db.refresh(element)
             await publish_job_event(row.job_id, "graph.device.upsert", _device_payload(element))
     await db.refresh(row)

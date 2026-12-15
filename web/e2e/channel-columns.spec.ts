@@ -221,3 +221,50 @@ test('the second leg of a stereo pair cannot edit group or colour: it follows th
   await expect(page.getByTestId('channel-group').nth(1)).toBeDisabled();
   await expect(page.getByTestId('channel-group').nth(0)).toBeEnabled();
 });
+
+// Issue #322. One flow covering: the Move channels dialog previews a move (dry run) before it is
+// applied, the applied move shows up live in a second tab, and the same dialog works by tap on a
+// phone-width viewport (where the channels are cards). The move rules themselves (shifts, pairs,
+// the console's stereo inputs) are pinned down in api/tests/test_channel_move.py.
+test('channels are moved to another number from the Move channels dialog, live and on a phone', async ({ page, request }) => {
+  const jobId = await open(page, request);
+  const headers = await authedHeaders(page);
+  const numbers = async () => {
+    const lists = (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/channel-lists`, { headers })).json()) as Array<{
+      channels: Array<{ source_label: string; channel_number: number }>;
+    }>;
+    return Object.fromEntries(lists[0].channels.map((c) => [c.source_label, c.channel_number]));
+  };
+  const other = await page.context().newPage();
+  await other.setViewportSize({ width: 1400, height: 900 });
+  await other.goto(`/jobs/${jobId}/workspace?view=lists`);
+  await expect(other.getByTestId('channel-table')).toBeVisible();
+
+  await page.getByTestId('move-channels').click();
+  await page.getByTestId('move-channels-pick').click();
+  // role=option: on a phone the options open as a dialog rather than a menu
+  await page.getByRole('option', { name: /Lead vocal/ }).click();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('move-channels-target').fill('1');
+  await expect(page.getByTestId('move-channels-preview')).toContainText('Lead vocal → Ch 1');
+  await expect(page.getByTestId('move-channels-preview')).toContainText('2 other channels');
+  expect(await numbers()).toEqual({ Kick: 1, Snare: 2, 'Lead vocal': 3 }); // the preview wrote nothing
+  await page.getByTestId('move-channels-apply').click();
+  await expect.poll(numbers).toEqual({ 'Lead vocal': 1, Kick: 2, Snare: 3 });
+  // the other tab follows without a reload
+  await expect(other.getByTestId('channel-label').first()).toHaveValue('Lead vocal');
+  await other.close();
+
+  // phone width: cards instead of the table, the same dialog by tap
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId('channel-cards')).toBeVisible();
+  await page.getByTestId('move-channels').click();
+  await page.getByTestId('move-channels-pick').click();
+  await page.getByRole('option', { name: /Kick/ }).click();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('move-channels-target').fill('1');
+  await expect(page.getByTestId('move-channels-preview')).toBeVisible();
+  await page.getByTestId('move-channels-apply').click();
+  await expect.poll(numbers).toEqual({ Kick: 1, 'Lead vocal': 2, Snare: 3 });
+  await expect(page.getByTestId('channel-card').first()).toContainText('Kick');
+});

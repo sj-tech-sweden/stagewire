@@ -444,3 +444,155 @@ async def test_stageplot_preset_instance_fields_round_trip(auth_headers):
         assert legacy["preset_id"] == "" and legacy["color"] == ""
         assert legacy["stack_order"] == 0 and legacy["scale"] == 1
         assert legacy["directional"] is False
+
+
+@pytest.mark.asyncio
+async def test_an_element_owns_several_channels_and_a_channel_only_one_element(auth_headers):
+    """Issue #322. Covers, in one flow:
+
+    - the ordered channel list (PUT links) with the main channel mirrored in ``linked_channel_id``
+      and one link edge per channel;
+    - a channel link edge drawn on the canvas *adds* a channel, deleting it drops only that one;
+    - the one-element-per-channel rule on PUT links, on a new element and on a link edge (409);
+    - the old single ``linked_channel_id`` write sets the main channel and keeps the others;
+    - a performer names every channel it owns;
+    - deleting a channel takes it off its element at once, before any sync.
+    """
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        h = auth_headers
+        job_id, ch, _box, mic, _stage = await _setup(client, h)
+        g = f"{BASE}/jobs/{job_id}/graph"
+        list_id = (await client.get(f"{BASE}/jobs/{job_id}/channel-lists", headers=h)).json()[0][
+            "id"
+        ]
+        extra = [
+            (
+                await client.post(
+                    f"{BASE}/jobs/{job_id}/channel-lists/{list_id}/channels",
+                    json={"channel_number": n, "source_label": label},
+                    headers=h,
+                )
+            ).json()
+            for n, label in ((2, "Kick"), (3, "Snare"), (4, "OH"))
+        ]
+        kick, snare, oh = extra
+        kit = (
+            await client.post(
+                f"{BASE}/jobs/{job_id}/plot-elements",
+                json={
+                    "element_type": "performer",
+                    "label": "Drums",
+                    "linked_channel_ids": [kick["id"], snare["id"]],
+                },
+                headers=h,
+            )
+        ).json()
+        assert kit["linked_channel_ids"] == [kick["id"], snare["id"]]
+        assert kit["linked_channel_id"] == kick["id"]
+
+        def channel_edges(graph, element_id):
+            return sorted(
+                e["attributes"]["legacy_target"]
+                for e in graph["edges"]
+                if e["signal"] == "link"
+                and e["attributes"]["role"] == "channel"
+                and e["src_device_id"] == element_id
+            )
+
+        graph = await _graph(client, h, job_id)
+        assert channel_edges(graph, kit["id"]) == sorted([kick["id"], snare["id"]])
+        # the performer's name went onto both channels it owns
+        names = {
+            d["id"]: d["attributes"].get("performer_name")
+            for d in graph["devices"]
+            if d["kind"] == "channel"
+        }
+        assert names[kick["id"]] == names[snare["id"]] == "Drums"
+
+        # the Vox channel is the mic's: neither PUT links nor a new element may take it
+        taken = await client.put(
+            f"{g}/plot-elements/{kit['id']}/links",
+            json={"linked_channel_ids": [kick["id"], ch["id"]]},
+            headers=h,
+        )
+        assert taken.status_code == 409, taken.text
+        assert "Vox mic" in taken.json()["detail"]
+        second = await client.post(
+            f"{BASE}/jobs/{job_id}/plot-elements",
+            json={"element_type": "microphone", "label": "Spare", "linked_channel_id": ch["id"]},
+            headers=h,
+        )
+        assert second.status_code == 409
+
+        # a link edge drawn to the OH channel adds it after the others
+        edge = await client.post(
+            f"{g}/edges",
+            json={
+                "signal": "link",
+                "src_device_id": kit["id"],
+                "src_port": "link",
+                "dst_device_id": oh["id"],
+                "dst_port": "channel",
+            },
+            headers=h,
+        )
+        assert edge.status_code == 201, edge.text
+        assert (await _elements(client, h, job_id))[kit["id"]]["linked_channel_ids"] == [
+            kick["id"],
+            snare["id"],
+            oh["id"],
+        ]
+        stolen = await client.post(
+            f"{g}/edges",
+            json={
+                "signal": "link",
+                "src_device_id": mic["id"],
+                "src_port": "link",
+                "dst_device_id": oh["id"],
+                "dst_port": "channel",
+            },
+            headers=h,
+        )
+        assert stolen.status_code == 409
+
+        # deleting the snare's link edge unlinks the snare only
+        graph = await _graph(client, h, job_id)
+        snare_edge = next(
+            e
+            for e in graph["edges"]
+            if e["signal"] == "link" and e["attributes"].get("legacy_target") == snare["id"]
+        )
+        gone = await client.delete(
+            f"{g}/edges/{snare_edge['id']}",
+            params={"expected_revision": snare_edge["revision"]},
+            headers=h,
+        )
+        assert gone.status_code == 204
+        assert (await _elements(client, h, job_id))[kit["id"]]["linked_channel_ids"] == [
+            kick["id"],
+            oh["id"],
+        ]
+
+        # the old single field sets the main channel and keeps the rest behind it
+        main = await client.put(
+            f"{g}/plot-elements/{kit['id']}/links",
+            json={"linked_channel_id": snare["id"]},
+            headers=h,
+        )
+        assert main.status_code == 200, main.text
+        row = (await _elements(client, h, job_id))[kit["id"]]
+        assert row["linked_channel_ids"] == [snare["id"], kick["id"], oh["id"]]
+        assert row["linked_channel_id"] == snare["id"]
+
+        # deleting the kick channel takes it off the kit straight away (no sync in between)
+        lists = (await client.get(f"{BASE}/jobs/{job_id}/channel-lists", headers=h)).json()
+        revision = next(c for c in lists[0]["channels"] if c["id"] == kick["id"])["revision"]
+        deleted = await client.delete(
+            f"{BASE}/jobs/{job_id}/channels/{kick['id']}",
+            params={"expected_revision": revision},
+            headers=h,
+        )
+        assert deleted.status_code == 204, deleted.text
+        node = next(d for d in (await _graph(client, h, job_id))["devices"] if d["id"] == kit["id"])
+        assert node["attributes"]["linked_channel_ids"] == [snare["id"], oh["id"]]
+        assert node["attributes"]["linked_channel_id"] == snare["id"]

@@ -29,7 +29,10 @@ const MIC_TYPES = new Set(['microphone', 'mic_condenser', 'mic_lavalier', 'mic_b
 // Stage elements that start a channel's chain: its microphones/DIs, or else its
 // performers when there is no mic or DI.
 export function sourceElementsFor(channelId, elements) {
-  const linked = (elements || []).filter((e) => e.linked_channel_id === channelId);
+  // an element can own several channels (a drum kit's Kick and Snare both start at the kit)
+  const linked = (elements || []).filter(
+    (e) => (e.linked_channel_ids || []).includes(channelId) || e.linked_channel_id === channelId,
+  );
   const mics = linked.filter((e) => MIC_TYPES.has(e.element_type));
   return mics.length ? mics : linked.filter((e) => e.element_type === 'performer');
 }

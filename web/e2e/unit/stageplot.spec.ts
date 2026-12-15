@@ -33,6 +33,22 @@ test('a plot element node is shown with its legacy id, geometry and linked legac
   });
 });
 
+test('an element owns several channels: the node list wins, else every channel link edge', () => {
+  const kit = node({ attributes: { element_type: 'drum_kit', linked_channel_ids: ['kick', 'snare', 'kick'] } });
+  expect(elementFromNode(kit, { channel: 'other' })).toMatchObject({
+    linked_channel_ids: ['kick', 'snare'],
+    linked_channel_id: 'kick',
+  });
+  const edges = ['c1', 'c2'].map((target) => ({
+    signal: 'link',
+    src_device_id: 'n1',
+    attributes: { role: 'channel', legacy_target: target },
+  }));
+  const [fromEdges] = elementsFromGraph([node()], edges);
+  expect(fromEdges.linked_channel_ids).toEqual(['c1', 'c2']);
+  expect(fromEdges.linked_channel_id).toBe('c1');
+});
+
 test('a native element keeps an imported legacy id and otherwise uses its node id', () => {
   const imported = node({ legacy_ref: null, attributes: { legacy_id: 'e9', element_type: 'stage' } });
   expect(elementFromNode(imported).id).toBe('e9');
