@@ -1,5 +1,46 @@
 # Changelog
 
+## [1.24.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.23.0...stagewire-v1.24.0) (2026-12-15)
+
+
+### Features
+
+* GLD stereo inputs, gang wording, and report buses with no strip ([7166e98](https://github.com/sj-tech-sweden/stagewire/commit/7166e98e87d5da71bd6b81c2c6a98bd95f541f73))
+* GLD stereo inputs, gang wording, and report buses with no strip ([edaef1a](https://github.com/sj-tech-sweden/stagewire/commit/edaef1a8ba6d86fa7e5b72a84ba7f137517f09ca))
+* **micplan:** "Give this mic to" takes several people ([edc1ab1](https://github.com/sj-tech-sweden/stagewire/commit/edc1ab15aec06fdc6cc385d548d3b62cdf2eb7de))
+* **micplan:** "Give this mic to" takes several people ([e2fe04e](https://github.com/sj-tech-sweden/stagewire/commit/e2fe04ef368951baa33d80be33d291a9b99d398a))
+* **micplan:** choose the people who share a mic on the mic tile ([df52093](https://github.com/sj-tech-sweden/stagewire/commit/df52093817431c00672c7567c2662836447e4bb9))
+* **micplan:** lock the accepted plan by default ([f182a75](https://github.com/sj-tech-sweden/stagewire/commit/f182a75b041f589a5322bfd8a64d3307f25dee1a))
+* **micplan:** set the mic plan by hand, save plans, lock the accepted one ([626577b](https://github.com/sj-tech-sweden/stagewire/commit/626577bbbe379e80510ed19488fca39c7435d855))
+* **micplan:** set the mic plan by hand, save plans, lock the accepted one ([601f11b](https://github.com/sj-tech-sweden/stagewire/commit/601f11bdd935283a772a82bcc2dbae3d61d910fc))
+* **micplan:** split a mic's rank from the wish for people ([7739554](https://github.com/sj-tech-sweden/stagewire/commit/7739554f098308f1fca99b855fa847218ed678b5))
+
+
+### Bug Fixes
+
+* GLD-80 and GLD-112 have 44 mono + 2 stereo inputs ([1ef8366](https://github.com/sj-tech-sweden/stagewire/commit/1ef83661fa24b4badbe6cc2cc4974f0b40fbb9a2))
+* GLD-80 and GLD-112 have 44 mono + 2 stereo inputs, not 48 mono ([95c8d2e](https://github.com/sj-tech-sweden/stagewire/commit/95c8d2e482670e87ca038b68d13860792facc1bc))
+* **link:** name both legs of a stereo pair on consoles that cannot link strips ([ae59155](https://github.com/sj-tech-sweden/stagewire/commit/ae591551fac4b5ddc74f8209cb44c34759cb0691))
+* **link:** place bus names from the console's real layout, name both legs of a pair on a GLD ([faf2be5](https://github.com/sj-tech-sweden/stagewire/commit/faf2be5fea1a1aa852fd12bdc63619ed93bf518d))
+* **link:** place bus names from the console's real layout, never on a GLD's stereo inputs ([5af7bbc](https://github.com/sj-tech-sweden/stagewire/commit/5af7bbc1c72b4f6a76702aee8ebfe6d1a1d0a0f8))
+* **micplan:** a new "give this mic to" starts at priority 5 ([91b4a5a](https://github.com/sj-tech-sweden/stagewire/commit/91b4a5a6fc81fbb565ef26a924e14faa63c44a0a))
+* **micplan:** a second pick in "Give this mic to" no longer drops the first ([46036f5](https://github.com/sj-tech-sweden/stagewire/commit/46036f580902b51323ce6f207e028251381f6d0f))
+* **micplan:** list hand-set groups in the proposal's assignments ([7592539](https://github.com/sj-tech-sweden/stagewire/commit/7592539f95e547088b2809c18a3df51c9519a0c1))
+* **micplan:** only a change to the plan's inputs lifts the lock ([706fc5b](https://github.com/sj-tech-sweden/stagewire/commit/706fc5ba7906906e02a99e3f1e2747338cbd8544))
+* **micplan:** the lock holds against rundown changes, not the user's own ([8114d5b](https://github.com/sj-tech-sweden/stagewire/commit/8114d5be59f657f8e38dd90013d15ae16bb221b8))
+* native stereo inputs take two channel numbers ([589fe20](https://github.com/sj-tech-sweden/stagewire/commit/589fe20409f0989bcb73368fbcfab2311931f7ac))
+
+
+### Other
+
+* **deps:** update dependency marked to v18.4.2 ([9e54644](https://github.com/sj-tech-sweden/stagewire/commit/9e54644e342c1bf29c693f950d0787fb5d277791))
+* **deps:** update dependency marked to v18.4.2 ([e47d63f](https://github.com/sj-tech-sweden/stagewire/commit/e47d63f3c9ab880ffaf032eb567f1841286471b1))
+* **deps:** update dependency vue-i18n to v11.5.1 ([862ea59](https://github.com/sj-tech-sweden/stagewire/commit/862ea596d59724fa9c5236e73a93f7504bf45847))
+* **deps:** update dependency vue-i18n to v11.5.1 ([b2a7d73](https://github.com/sj-tech-sweden/stagewire/commit/b2a7d737db49e4f4c59dad8fbf1bf8785d86265d))
+* **micplan:** remove the manual plan endpoint; restore pins are temporary ([512b82a](https://github.com/sj-tech-sweden/stagewire/commit/512b82adbb1f3376f3dbc78e8017870cb0c86c1a))
+* **micplan:** use the Plan-mode review button in the saved-plan test ([32ec834](https://github.com/sj-tech-sweden/stagewire/commit/32ec8348b818a65702e5ae590189289087333859))
+* **micplan:** wait for each wish to be saved before the next edit ([00521fa](https://github.com/sj-tech-sweden/stagewire/commit/00521facf220232789c8e9b918d9493e7ec35fca))
+
 ## [1.23.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.22.0...stagewire-v1.23.0) (2026-12-14)
 
 
