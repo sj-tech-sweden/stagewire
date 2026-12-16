@@ -508,7 +508,7 @@ import {
 import { frameFromJob } from '@/utils/plotFrame';
 import { emptyCablePlan } from '@/utils/cables';
 import { labelDeviceId } from '@/utils/labels';
-import { buildCableRowsFromGraph } from '@/utils/graphLegacy';
+import { buildCableRowsFromGraph } from '@/utils/graphViews';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import DeviceInspector from '@/components/DeviceInspector.vue';
 import DeviceShareDetail from '@/components/DeviceShareDetail.vue';

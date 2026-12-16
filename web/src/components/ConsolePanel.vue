@@ -2949,7 +2949,7 @@ import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
 import RipplePatchDialog from "@/components/RipplePatchDialog.vue";
 import BulkRowsDialog from "@/components/BulkRowsDialog.vue";
 import { togglePick } from "@/utils/bulkRows";
-import { legacyId } from "@/utils/graphLegacy";
+import { legacyId } from "@/utils/graphViews";
 import DsnakeChains from "@/components/DsnakeChains.vue";
 import { useGraphStore } from "@/stores/graph";
 import LinkPanel from "@/components/LinkPanel.vue";

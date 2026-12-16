@@ -1,7 +1,7 @@
 import { computed } from 'vue';
 import { useGraphStore } from '@/stores/graph';
 import { useSelectionStore } from '@/stores/selection';
-import { legacyId } from '@/utils/graphLegacy';
+import { legacyId } from '@/utils/graphViews';
 
 // The channels lit by the plot/list selection (issue #324), for views that are not built on graph
 // nodes: the console panel (soft patch, faders) and the mic plan read the legacy channel API, whose

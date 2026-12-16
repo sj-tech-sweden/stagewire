@@ -3,7 +3,7 @@ import { ensureAdmin, login, API_BASE } from './helpers';
 import { buildCableRows } from '../src/utils/cables';
 import { gearPresetForDevice } from '../src/utils/plotObjects';
 import { boxFor, defaultBoxCm } from '../src/utils/workspace';
-import { buildCableRowsFromGraph, channelEndpoint, isCableEdge } from '../src/utils/graphLegacy';
+import { buildCableRowsFromGraph, channelEndpoint, isCableEdge } from '../src/utils/graphViews';
 
 test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);

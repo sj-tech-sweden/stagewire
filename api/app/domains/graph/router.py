@@ -32,7 +32,6 @@ from app.domains.graph import (
     devices_native,
     dmx_native,
     fixtures_native,
-    mirror,
     patching,
     plot_native,
     power_native,
@@ -43,6 +42,7 @@ from app.domains.graph import (
     stockwire_specs,
     topology,
     video_native,
+    write_rules,
 )
 from app.domains.graph.ids import power_id_of
 from app.domains.graph.models import ConnectionEdge, GraphDevice, belongs_to, scope_filter
@@ -258,7 +258,7 @@ async def update_device(
 
     async def apply() -> GraphDevice:
         before = await patching.snapshot(db, job_id) if widens else set()
-        for key, value in mirror.merged_attributes(device, data).items():
+        for key, value in write_rules.merged_attributes(device, data).items():
             setattr(device, key, value)
         await db.flush()  # the version check fails here, before the legacy row is touched
         if widens:
@@ -269,12 +269,12 @@ async def update_device(
         await plot_native.after_patch(db, job_id, device, data)
         await audio_native.after_patch(db, device, data)
         await devices_native.after_patch(device, data)
-        mirrored = await mirror.device_to_legacy(db, job_id, device, data) or (
+        needs_sync = await write_rules.announce_device_patch(db, job_id, device, data) or (
             # a channel's number and an output's order are on its edges: redraw them
             device.kind in audio_native.KINDS and not device.legacy_ref
         )
         await db.commit()
-        if mirrored:
+        if needs_sync:
             await backfill.backfill_job(db, job_id)
         # A generic PATCH can carry the Shure channel attributes; re-push the assignment so a
         # Link serving this job does not keep the old receiver binding / CHAN_NAME mode.
@@ -521,7 +521,7 @@ async def delete_device(
         if power_id_of(device) is not None:
             await power_native.rebuild_feeds(db, job_id)
         try:
-            await mirror.delete_device_twin(db, job_id, device)
+            await write_rules.check_device_delete(db, job_id, device)
         except HTTPException:
             await db.rollback()
             raise
@@ -718,7 +718,7 @@ async def create_edge(
     before = await patching.snapshot(db, job_id) if patched else set()
     link_attrs: dict | None = None
     if payload.signal == "link":
-        link_attrs = await mirror.link_edge_to_legacy(db, src, dst, payload.dst_port)
+        link_attrs = await write_rules.apply_link_edge(db, src, dst, payload.dst_port)
         for old in existing:
             if (old.attributes or {}).get("legacy_ref") == link_attrs["legacy_ref"]:
                 await db.delete(old)
@@ -1247,15 +1247,15 @@ async def update_edge(
     _check_cable_length(data.get("attributes"))
 
     async def apply() -> ConnectionEdge:
-        protect = mirror.edge_needs_protection(edge, data)
-        for key, value in mirror.merged_attributes(edge, data).items():
+        protect = write_rules.edge_needs_protection(edge, data)
+        for key, value in write_rules.merged_attributes(edge, data).items():
             setattr(edge, key, value)
         if protect:
             edge.graph_edited = True
         await db.flush()
-        mirrored = await mirror.edge_to_legacy(db, job_id, edge, data)
+        needs_sync = await write_rules.apply_edge_patch(db, job_id, edge, data)
         await db.commit()
-        if mirrored:
+        if needs_sync:
             await backfill.backfill_job(db, job_id)
         await db.refresh(edge)
         return edge
@@ -1288,9 +1288,9 @@ async def delete_edge(
     async def remove() -> None:
         await db.delete(edge)
         await db.flush()
-        mirrored = await mirror.delete_edge_twin(db, job_id, edge)
+        needs_sync = await write_rules.apply_edge_delete(db, job_id, edge)
         await db.commit()
-        if mirrored:
+        if needs_sync:
             await backfill.backfill_job(db, job_id)
 
     await run_versioned_delete(
@@ -1761,7 +1761,7 @@ async def import_wireless_workbench(
 # PowerPanel + patch drawer) so it gets the identical rigging/power treatment. The whole-graph GET
 # that the store reads lives on the venues router (`GET /venues/{venue_id}/graph`, which 404s for an
 # unknown venue); these routes provide the incremental device/edge edits (the same ones a job makes)
-# and skip the job-only machinery (mirror/backfill, job lock) because a venue has no legacy rows.
+# and skip the job-only machinery (write_rules, the job derive, job lock).
 # Device and edge writes DO publish to the venue room (`publish_venue_event`, the event types a job
 # uses), so a second person editing the same base rig follows live. Every write is scoped by
 # `venue_id` (job_id is always None), so a venue and a job never share rows, and the job path above
@@ -1848,7 +1848,7 @@ async def update_device_venue(
     )
 
     async def apply() -> GraphDevice:
-        for key, value in mirror.merged_attributes(device, data).items():
+        for key, value in write_rules.merged_attributes(device, data).items():
             setattr(device, key, value)
         await db.flush()
         await dmx_native.after_patch(db, device, data, venue_id=venue_id)
@@ -2136,10 +2136,10 @@ async def update_edge_venue(
     data = payload.model_dump(exclude={"expected_revision"}, exclude_unset=True)
 
     async def apply() -> ConnectionEdge:
-        for key, value in mirror.merged_attributes(edge, data).items():
+        for key, value in write_rules.merged_attributes(edge, data).items():
             setattr(edge, key, value)
         await db.flush()
-        # Venue edges skip the legacy mirror: only the graph-native power/fixture patches run.
+        # Venue edges skip the job write rules: only the power/fixture patches run.
         await power_native.edge_patch(db, None, edge, data, venue_id=venue_id)
         await fixtures_native.edge_patch(db, None, edge, data, venue_id=venue_id)
         await db.commit()

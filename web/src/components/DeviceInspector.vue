@@ -1361,7 +1361,7 @@ import { useStockwireStore } from '@/stores/stockwire';
 import { useNetboxStore } from '@/stores/netbox';
 import { useShureStatusStore } from '@/stores/shureStatus';
 import { getApiBaseUrl } from '@/utils/runtime-config';
-import { elementChannelIds, legacyId } from '@/utils/graphLegacy';
+import { elementChannelIds, legacyId } from '@/utils/graphViews';
 import { showsList } from '@/utils/channelBadge';
 import { useChannelTemplatesStore } from '@/stores/channelTemplates';
 import {

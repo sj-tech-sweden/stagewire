@@ -856,7 +856,7 @@ import {
   zoomOutStep,
 } from '@/utils/plotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '@/utils/plotObjects';
-import { buildCableRowsFromGraph, isCableEdge } from '@/utils/graphLegacy';
+import { buildCableRowsFromGraph, isCableEdge } from '@/utils/graphViews';
 import { emptyCablePlan } from '@/utils/cables';
 import { buildLevelCanvas, buildPressureCanvas } from '@/utils/acoustics';
 import { useGraphStore } from '@/stores/graph';

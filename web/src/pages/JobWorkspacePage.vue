@@ -1460,7 +1460,7 @@ import { formatDateTime } from '@/utils/datetime';
 import { isRevisionConflict } from '@/utils/graph';
 import OutletInspector from '@/components/OutletInspector.vue';
 import CableRoutingPanel from '@/components/CableRoutingPanel.vue';
-import { buildCableRowsFromGraph, channelEndpoint, isCableEdge } from '@/utils/graphLegacy';
+import { buildCableRowsFromGraph, channelEndpoint, isCableEdge } from '@/utils/graphViews';
 import JobDetailsDialog from '@/components/JobDetailsDialog.vue';
 import StockwireAvailabilityPanel from '@/components/StockwireAvailabilityPanel.vue';
 import { useStockwireStore } from '@/stores/stockwire';
@@ -1482,7 +1482,7 @@ import {
   presetColor,
   addablePresetsByCategory,
 } from '@/utils/stagePlotPresets';
-import { elementChannelIds, elementsFromGraph, legacyId } from '@/utils/graphLegacy';
+import { elementChannelIds, elementsFromGraph, legacyId } from '@/utils/graphViews';
 import { opticalViews } from '@/utils/opticalViews';
 import { usePlotFrame } from '@/composables/usePlotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES, objectType } from '@/utils/plotObjects';

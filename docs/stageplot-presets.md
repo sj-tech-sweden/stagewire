@@ -33,7 +33,7 @@ free-form `attributes` hold the *instance* fields:
 Editing an item changes only its own attributes. The catalogue is a module-level constant and is
 never written to. No Alembic migration is needed: `GraphDevice.attributes` is JSON/JSONB. The new
 keys do have to appear in four whitelists, or they are silently dropped:
-`web/src/utils/graphLegacy.js` (`NODE_ATTRIBUTES`, `elementFromNode`),
+`web/src/utils/graphViews.js` (`NODE_ATTRIBUTES`, `elementFromNode`),
 `api/app/domains/graph/plot_native.py` (`ELEMENT_FIELDS`, `DEFAULTS`) and
 `api/app/domains/audio/schemas.py` (`StagePlotElementBase`).
 
