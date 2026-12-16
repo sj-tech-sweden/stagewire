@@ -1,0 +1,305 @@
+"""Lighting network check (Link protocol 34): comparison rules, the request, the signed reply.
+
+The rules are tested on ``network.compare`` directly (no Link); one socket test walks the whole
+path: editor asks, Link gets ``lighting.scan``, Link answers, the job room gets the report, and a
+reply whose context was not signed for that Link is dropped.
+"""
+
+import asyncio
+import uuid
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete
+
+from app.core import db as db_mod
+from app.domains.lighting import network
+from app.domains.lighting.models import LightingSyncAssignment
+from app.domains.sync import service as sync_service
+from app.domains.sync.models import SyncAssignment, SyncUtility
+from app.domains.sync.schemas import LATEST_LINK_PROTOCOL
+from app.domains.sync.ws import manager as utility_manager
+from app.domains.sync.ws import sync_utility_ws
+from app.main import app
+from tests.live_socket import LiveSocket
+
+BASE = "/api/v1"
+
+
+@pytest.fixture(autouse=True)
+async def _clean_sync_rows():
+    async with db_mod.SessionLocal() as db:
+        await db.execute(delete(SyncAssignment))
+        await db.execute(delete(LightingSyncAssignment))
+        await db.execute(delete(SyncUtility))
+        await db.commit()
+    yield
+    utility_manager.connections.clear()
+
+
+def _src(ip: str, priority=None, fps=40.0, name="", preview=False) -> dict:
+    return {"ip": ip, "name": name, "priority": priority, "fps": fps, "preview": preview}
+
+
+def _planned() -> dict:
+    universes = {
+        n: {"number": n, "name": f"U{n}", "source": "", "source_port": ""} for n in (1, 2, 3, 4, 5)
+    }
+    fixtures = [
+        {"id": "a", "label": "Wash 1", "universe": 1, "address": 1, "footprint": 16},
+        {"id": "b", "label": "Wash 2", "universe": 1, "address": 17, "footprint": 16},
+        {"id": "c", "label": "Spot", "universe": 2, "address": 500, "footprint": 20},
+        {"id": "d", "label": "Bar", "universe": 4, "address": 1, "footprint": 8},
+    ]
+    return {"universes": universes, "fixtures": fixtures}
+
+
+def test_compare_statuses_nodes_and_unplanned() -> None:
+    """Covers, with Art-Net 0 = Universe 1:
+    U1 ok over Art-Net (port-address 0), fed by a node port, levels on the first fixture only;
+    U2 short: 510 slots heard but the Spot needs 519;
+    U3 conflict: two sACN senders tied at priority 100 (a preview stream does not count);
+    U4 conflict: heard on both Art-Net and sACN;
+    U5 not heard, with the reason naming what was listened to;
+    Art-Net port-address 9 (Universe 10) and sACN 7 are heard but not planned."""
+    scan = network.ScanResult.model_validate(
+        {
+            "nodes": [
+                {
+                    "ip": "10.0.0.50",
+                    "short_name": "Node A",
+                    "ports": [
+                        {"index": 1, "output": True, "out_address": 0, "transmitting": True},
+                        {"index": 2, "output": True, "out_address": 1},
+                    ],
+                }
+            ],
+            "artnet": [
+                {
+                    "port_address": 0,
+                    "slots": 512,
+                    "active": [[1, 4]],
+                    "sources": [_src("10.0.0.9")],
+                },
+                {"port_address": 1, "slots": 510, "active": [], "sources": [_src("10.0.0.9")]},
+                {"port_address": 3, "slots": 512, "active": [], "sources": [_src("10.0.0.9")]},
+                {"port_address": 9, "slots": 512, "active": [], "sources": [_src("10.0.0.8")]},
+            ],
+            "sacn": [
+                {
+                    "universe": 3,
+                    "slots": 512,
+                    "sources": [
+                        _src("10.0.0.9", 100),
+                        _src("10.0.0.7", 100),
+                        _src("10.0.0.6", 100, preview=True),
+                    ],
+                },
+                {"universe": 4, "slots": 512, "sources": [_src("10.0.0.7", 100)]},
+                {"universe": 7, "slots": 24, "sources": [_src("10.0.0.7", 100)]},
+            ],
+            "listened": {
+                "seconds": 3,
+                "artnet": True,
+                "sacn": True,
+                "sacn_universes": [1, 2, 3, 4, 5],
+            },
+        }
+    )
+    report = network.compare(_planned(), scan, artnet_base=1)
+    by = {u["number"]: u for u in report["universes"]}
+    assert {n: u["status"] for n, u in by.items()} == {
+        1: "ok",
+        2: "short",
+        3: "conflict",
+        4: "conflict",
+        5: "not_heard",
+    }
+    assert by[1]["artnet_port_address"] == 0
+    assert by[1]["nodes"] == [
+        {"ip": "10.0.0.50", "name": "Node A", "port": 1, "transmitting": True}
+    ]
+    assert [(f["id"], f["levels_seen"], f["beyond_slots"]) for f in by[1]["fixtures"]] == [
+        ("a", True, False),
+        ("b", False, False),
+    ]
+    assert by[2]["slots"] == 510 and by[2]["needed_slots"] == 519
+    assert by[2]["fixtures"][0]["beyond_slots"] is True
+    assert by[4]["protocols"] == ["artnet", "sacn"]
+    assert by[5]["reason"] == "no Art-Net broadcast, no sACN"
+    assert by[5]["fixtures"] == []
+    assert [(u["number"], u["protocol"]) for u in report["unplanned"]] == [
+        (7, "sacn"),
+        (10, "artnet"),
+    ]
+    assert report["nodes"][0]["ports"][1]["universe"] == 2
+
+    # The other numbering: Art-Net 1 is Universe 1, so port-address 0 is no planned universe.
+    shifted = network.compare(_planned(), scan, artnet_base=0)
+    shifted_by = {u["number"]: u for u in shifted["universes"]}
+    assert shifted_by[1]["slots"] == 510 and shifted_by[1]["artnet_port_address"] == 1
+    assert shifted_by[2]["status"] == "not_heard"
+    assert (0, "artnet") in [(u["number"], u["protocol"]) for u in shifted["unplanned"]]
+
+
+def test_a_single_higher_priority_sacn_sender_is_not_a_conflict() -> None:
+    scan = network.ScanResult.model_validate(
+        {
+            "sacn": [
+                {
+                    "universe": 1,
+                    "slots": 512,
+                    "sources": [_src("10.0.0.9", 120), _src("10.0.0.7", 100)],
+                }
+            ]
+        }
+    )
+    planned = {
+        "universes": {1: {"number": 1, "name": "", "source": "", "source_port": ""}},
+        "fixtures": [],
+    }
+    assert network.compare(planned, scan, 1)["universes"][0]["status"] == "ok"
+
+
+def test_context_is_only_valid_for_the_link_and_request_it_was_signed_for() -> None:
+    job_id, utility_id = uuid.uuid4(), uuid.uuid4()
+    context = network.sign_context("r1", job_id, utility_id, 1)
+    good = network.ScanResult(request_id="r1", context=context)
+    assert network.verified_context(good, str(utility_id)) == (job_id, 1)
+    assert network.verified_context(good, str(uuid.uuid4())) is None
+    assert (
+        network.verified_context(
+            network.ScanResult(request_id="r2", context=context), str(utility_id)
+        )
+        is None
+    )
+    forged = {**context, "job_id": str(uuid.uuid4())}
+    assert (
+        network.verified_context(
+            network.ScanResult(request_id="r1", context=forged), str(utility_id)
+        )
+        is None
+    )
+    assert network.verified_context(network.ScanResult(request_id="r1"), str(utility_id)) is None
+
+
+async def test_check_request_and_signed_report_reach_the_job_room(
+    auth_headers, monkeypatch
+) -> None:
+    """Editor asks; 404/409 for an unknown, offline or old Link; the Link gets the job's planned
+    universes (universe nodes and fixture universes); its answer becomes a report in the job room;
+    a reply with a context signed for another job is dropped."""
+    published: list[tuple[str, str, dict]] = []
+
+    async def capture(job_id, kind, payload):
+        published.append((str(job_id), kind, payload))
+
+    monkeypatch.setattr("app.domains.sync.ws.publish_job_event", capture)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as api:
+        job_id = (await api.post(f"{BASE}/jobs", json={"title": "Lights check"})).json()["id"]
+        made = await api.post(
+            f"{BASE}/jobs/{job_id}/graph/universes", json={"name": "Truss", "number": 2}
+        )
+        assert made.status_code == 201, made.text
+        fixture = await api.post(
+            f"{BASE}/jobs/{job_id}/fixtures",
+            json={"fixture_type": "LED bar", "universe": 1, "dmx_address": 1, "footprint": 8},
+        )
+        assert fixture.status_code == 201, fixture.text
+
+        async with db_mod.SessionLocal() as db:
+            utility, raw = await sync_service.create_utility(
+                db, name="FOH laptop", created_by_user_id=None
+            )
+            utility_id = str(utility.id)
+        url = f"{BASE}/jobs/{job_id}/lighting/network-check"
+        assert (await api.post(url, json={"utility_id": str(uuid.uuid4())})).status_code == 404
+        unlinked = await api.post(url, json={"utility_id": utility_id})
+        assert unlinked.status_code == 409 and "Link this job" in unlinked.json()["detail"]
+        linked = await api.post(
+            f"{BASE}/lighting/links", json={"utility_id": utility_id, "job_id": job_id}
+        )
+        assert linked.status_code == 200, linked.text
+        assert (await api.post(url, json={"utility_id": utility_id})).status_code == 409  # offline
+
+        link = LiveSocket(token=raw)
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        await link.send("sync.hello", {"capabilities": {"protocol": LATEST_LINK_PROTOCOL - 1}})
+        await link.wait_for("sync.ready")
+        too_old = await api.post(url, json={"utility_id": utility_id})
+        assert too_old.status_code == 409 and "update" in too_old.json()["detail"]
+
+        await link.send("sync.hello", {"capabilities": {"protocol": LATEST_LINK_PROTOCOL}})
+        await link.wait_for("sync.ready")
+        asked = await api.post(url, json={"utility_id": utility_id, "seconds": 2, "artnet_base": 1})
+        assert asked.status_code == 200, asked.text
+        scan = (await link.wait_for("lighting.scan"))["payload"]
+        assert scan["request_id"] == asked.json()["request_id"]
+        assert scan["universes"] == [1, 2] and scan["seconds"] == 2
+
+        answer = {
+            "request_id": scan["request_id"],
+            "job_id": job_id,
+            "context": scan["context"],
+            "artnet": [
+                {"port_address": 0, "slots": 512, "active": [[1, 8]], "sources": [_src("10.0.0.9")]}
+            ],
+            "listened": {"seconds": 2, "artnet": True, "sacn": True, "sacn_universes": [1, 2]},
+        }
+        other_job = str(uuid.uuid4())
+        forged = {**answer, "context": {**scan["context"], "job_id": other_job}}
+        await link.send("lighting.scan.result", forged)
+        await link.send("lighting.scan.result", answer)
+        for _ in range(500):
+            if published:
+                break
+            await asyncio.sleep(0.01)
+        await link.finish()
+
+    assert [(j, k) for j, k, _ in published if k == "lighting.network.result"] == [
+        (job_id, "lighting.network.result")
+    ]
+    report = next(p for _, k, p in published if k == "lighting.network.result")
+    assert report["utility_name"] == "FOH laptop"
+    by = {u["number"]: u for u in report["universes"]}
+    assert by[1]["status"] == "ok" and by[1]["fixtures"][0]["levels_seen"] is True
+    assert by[2]["name"] == "Truss" and by[2]["status"] == "not_heard"
+
+
+async def test_a_link_serves_one_jobs_lighting_at_a_time(auth_headers, monkeypatch) -> None:
+    """Like one sound list per Link: linking a second job moves the Link (the first job's room is
+    told), linking the same job again is a no-op, and unlinking tells the job room."""
+    events: list[tuple[str, str, dict]] = []
+
+    async def capture(job_id, kind, payload):
+        events.append((str(job_id), kind, payload))
+
+    monkeypatch.setattr("app.domains.lighting.network_router.publish_job_event", capture)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as api:
+        first = (await api.post(f"{BASE}/jobs", json={"title": "Gig A"})).json()["id"]
+        second = (await api.post(f"{BASE}/jobs", json={"title": "Gig B"})).json()["id"]
+        utility = (await api.post(f"{BASE}/sync/utilities", json={"name": "Light Link"})).json()
+        links = f"{BASE}/lighting/links"
+        a = (await api.post(links, json={"utility_id": utility["id"], "job_id": first})).json()
+        again = (await api.post(links, json={"utility_id": utility["id"], "job_id": first})).json()
+        assert again["id"] == a["id"]
+        b = (await api.post(links, json={"utility_id": utility["id"], "job_id": second})).json()
+        assert (await api.get(links, params={"job_id": first})).json() == []
+        assert [r["id"] for r in (await api.get(links, params={"job_id": second})).json()] == [
+            b["id"]
+        ]
+        bad = await api.post(links, json={"utility_id": str(uuid.uuid4()), "job_id": first})
+        assert bad.status_code == 404
+        assert (await api.delete(f"{links}/{b['id']}")).status_code == 204
+        assert (await api.get(links, params={"utility_id": utility["id"]})).json() == []
+    assert [(j, k) for j, k, _ in events] == [
+        (first, "lighting.link.upsert"),
+        (first, "lighting.link.delete"),
+        (second, "lighting.link.upsert"),
+        (second, "lighting.link.delete"),
+    ]

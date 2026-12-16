@@ -37,6 +37,8 @@ video devices.
 - [`docs/mixing-station-integration.md`](./docs/mixing-station-integration.md): how the
   Mixing Station integration works
 - [`docs/ontime-mic-plan.md`](./docs/ontime-mic-plan.md): the Ontime-driven mic plan
+- [`docs/lighting-network-check.md`](./docs/lighting-network-check.md): the read-only Art-Net / sACN
+  check on the Lights tab
 - [`docs/hardware-test-checklist.md`](./docs/hardware-test-checklist.md): what to check on real
   hardware
 

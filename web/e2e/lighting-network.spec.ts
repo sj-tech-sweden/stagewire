@@ -1,0 +1,133 @@
+import { test, expect, APIRequestContext, Page } from '@playwright/test';
+import { ensureAdmin, login, API_BASE } from './helpers';
+
+// The Lights tab's read-only network check (Link protocol 34). A fake Link in the page answers
+// `lighting.scan` with a canned scan, echoing the signed context the way Link does; the API turns
+// it into the report that reaches this page through the job room.
+
+test.beforeAll(async ({ request }) => {
+  await ensureAdmin(request);
+});
+
+async function authedHeaders(page: Page) {
+  const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  return { Authorization: `Bearer ${token}` };
+}
+
+async function post(request: APIRequestContext, headers: Record<string, string>, path: string, data: object) {
+  const res = await request.post(`${API_BASE}/api/v1${path}`, { headers, data });
+  expect(res.status(), `${path}: ${await res.text()}`).toBeLessThan(300);
+  return res.json();
+}
+
+const SCAN = {
+  nodes: [
+    {
+      ip: '10.0.0.50',
+      short_name: 'Truss node',
+      ports: [
+        { index: 1, output: true, out_address: 0, transmitting: true },
+        { index: 2, output: true, out_address: 1, transmitting: true },
+      ],
+    },
+  ],
+  artnet: [
+    { port_address: 0, slots: 512, active: [[1, 8]], sources: [{ ip: '10.0.0.9', name: '', priority: null, fps: 40 }] },
+    { port_address: 1, slots: 510, active: [], sources: [{ ip: '10.0.0.9', name: '', priority: null, fps: 40 }] },
+  ],
+  sacn: [{ universe: 7, slots: 24, active: [], sources: [{ ip: '10.0.0.7', name: 'Viz', priority: 100, fps: 30 }] }],
+  listened: { seconds: 1, artnet: true, sacn: true, sacn_universes: [1, 2, 3] },
+  warnings: [],
+  error: '',
+};
+
+async function fakeLightingLink(page: Page, token: string) {
+  await page.evaluate(
+    ({ url, token, scan }) => {
+      const w = window as unknown as { __lightWs?: WebSocket; __lightAsked?: number[][] };
+      const ws = new WebSocket(`${url}/api/v1/ws/sync-utilities?token=${encodeURIComponent(token)}`);
+      w.__lightWs = ws;
+      w.__lightAsked = [];
+      ws.onopen = () =>
+        ws.send(
+          JSON.stringify({
+            type: 'sync.hello',
+            payload: { platform: 'e2e', version: '34', console_model: '', capabilities: { protocol: 34, lighting_scan: true } },
+          }),
+        );
+      ws.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.type !== 'lighting.scan') return;
+        const p = message.payload;
+        w.__lightAsked!.push(p.universes);
+        ws.send(
+          JSON.stringify({
+            type: 'lighting.scan.result',
+            payload: { ...scan, request_id: p.request_id, job_id: p.job_id, context: p.context },
+          }),
+        );
+      };
+    },
+    { url: API_BASE.replace(/^http/, 'ws'), token, scan: SCAN },
+  );
+  await page.waitForFunction(
+    () => (window as unknown as { __lightWs?: WebSocket }).__lightWs?.readyState === WebSocket.OPEN,
+  );
+}
+
+test('the lighting network check shows what Link heard against the patch', async ({ page, request }) => {
+  // Covers: linking the job's lighting to a Link from the picker, the request reaching Link with the planned universes, and the report:
+  // a receiving universe fed by a node port, a universe with too few slots naming the fixture past
+  // them, a planned universe not heard (not a fault), a heard universe not in the patch, the nodes.
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const utility = await post(request, headers, '/sync/utilities', { name: `Light link ${Date.now()}` });
+  const job = await post(request, headers, '/jobs', { title: `Light check ${Date.now()}` });
+  await post(request, headers, `/jobs/${job.id}/fixtures`, {
+    fixture_type: 'LED bar',
+    universe: 1,
+    dmx_address: 1,
+    footprint: 8,
+  });
+  await post(request, headers, `/jobs/${job.id}/fixtures`, {
+    fixture_type: 'Spot',
+    universe: 2,
+    dmx_address: 500,
+    footprint: 20,
+  });
+  await post(request, headers, `/jobs/${job.id}/graph/universes`, { name: 'Floor', number: 3 });
+
+  await page.goto(`/jobs/${job.id}?view=lights`);
+  await fakeLightingLink(page, utility.token);
+  await expect(page.getByTestId('lighting-network')).toBeVisible();
+  await expect(page.getByTestId('lighting-network-not-linked')).toBeVisible();
+  await page.getByTestId('lighting-network-utility').click();
+  await page.getByTestId(`lighting-network-utility-option-${utility.id}`).click();
+  await page.getByTestId('lighting-network-link').click();
+  const linked = page.getByTestId(`lighting-network-linked-${utility.id}`);
+  await expect(linked).toContainText(utility.name);
+  await expect(linked).toContainText('Connected');
+  await page.getByTestId(`lighting-network-check-${utility.id}`).click();
+
+  await expect(page.getByTestId('lighting-network-status-1')).toHaveText('Receiving');
+  await expect(page.getByTestId('lighting-network-universe-1')).toContainText('Truss node port 1');
+  await expect(page.getByTestId('lighting-network-status-2')).toHaveText('Too few slots');
+  await expect(page.getByTestId('lighting-network-beyond-2')).toContainText('Spot 2/500-519');
+  await expect(page.getByTestId('lighting-network-status-3')).toHaveText('Not heard here');
+  await expect(page.getByTestId('lighting-network-unplanned')).toContainText('U7');
+  await expect(page.getByTestId('lighting-network-node-10.0.0.50')).toContainText('port 2 → U2');
+  await expect(page.getByTestId('lighting-network-summary')).toContainText(utility.name);
+  const asked = await page.evaluate(() => (window as unknown as { __lightAsked: number[][] }).__lightAsked);
+  expect(asked).toEqual([[1, 2, 3]]);
+
+  // One job's lighting per Link: linking the same Link to another job moves it, and this job's
+  // tab hears about it live.
+  const other = await post(request, headers, '/jobs', { title: `Light other ${Date.now()}` });
+  await post(request, headers, '/lighting/links', { utility_id: utility.id, job_id: other.id });
+  await expect(linked).toBeHidden();
+  await expect(page.getByTestId('lighting-network-not-linked')).toBeVisible();
+
+  await page.evaluate(() => (window as unknown as { __lightWs?: WebSocket }).__lightWs?.close());
+  await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
+});

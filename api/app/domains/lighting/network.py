@@ -1,0 +1,353 @@
+"""Lighting network check: compare what a Link heard on the lighting network with the job's plan.
+
+Flow (Link protocol 34):
+
+1. An editor asks for a check (``POST /jobs/{job_id}/lighting/network-check``). The API sends one
+   Link a ``lighting.scan`` with the job's planned universes and a signed ``context``
+   (job id, Art-Net numbering) and answers with the request id at once.
+2. Link listens for a few seconds (``tools/stagewire-link/.../lighting_net.py``): one ArtPoll for
+   the Art-Net nodes, Art-Net DMX on UDP 6454 and sACN on the planned universes' groups. It only
+   listens; it never sends DMX.
+3. Its ``lighting.scan.result`` comes back on the Link socket (any worker). ``sync/ws.py`` checks
+   the signature, so a Link can only answer for a job someone asked it about, and calls ``report``,
+   which reads the plan again and publishes ``lighting.network.result`` into the job room. Nothing
+   is stored: the check is a snapshot and is simply run again.
+
+Why the signature instead of a pending-request table: the result may reach a different API worker
+than the request did, and AGENTS.md section 2 keeps no in-process state. An HMAC over the request
+(with the server's JWT secret) is stateless and lets any worker trust the echoed job id.
+
+What the report must never do (Samuel, 2026-12-15: a wrong automation is worse than none): call
+something broken that the laptop simply could not hear. Art-Net DMX that a console unicasts to its
+nodes never reaches the laptop, so "nothing heard" is reported as ``not_heard`` with that reason,
+never as "no data". The numbers Link reports are raw (Art-Net port-address, sACN universe); the
+Art-Net mapping is the job's choice (``artnet_base``: 1 means Art-Net 0 is Universe 1, the common
+console default; 0 means Art-Net 1 is Universe 1), and the report shows both numbers.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import uuid
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.domains.graph import fixtures_native
+from app.domains.graph.models import GraphDevice
+
+DEFAULT_SECONDS = 3.0
+
+
+class NetworkCheckBody(BaseModel):
+    utility_id: uuid.UUID
+    seconds: float = Field(default=DEFAULT_SECONDS, ge=1, le=10)
+    # 1: Art-Net port-address 0 is Universe 1 (grandMA3, most consoles). 0: Art-Net 1 is Universe 1.
+    artnet_base: Literal[0, 1] = 1
+
+
+class ScanSource(BaseModel):
+    ip: str = ""
+    name: str = ""
+    priority: int | None = None
+    fps: float = 0
+    preview: bool = False
+
+
+class ScanUniverse(BaseModel):
+    port_address: int | None = None
+    universe: int | None = None
+    slots: int = Field(default=0, ge=0, le=512)
+    active: list[list[int]] = Field(default_factory=list)
+    sources: list[ScanSource] = Field(default_factory=list)
+
+
+class ScanPort(BaseModel):
+    index: int
+    output: bool = False
+    input: bool = False
+    out_address: int | None = None
+    in_address: int | None = None
+    transmitting: bool = False
+    sacn_output: bool = False
+
+
+class ScanNode(BaseModel):
+    ip: str
+    short_name: str = ""
+    long_name: str = ""
+    mac: str = ""
+    ports: list[ScanPort] = Field(default_factory=list)
+
+
+class ScanResult(BaseModel):
+    """``lighting.scan.result`` as Link sends it (unknown keys ignored)."""
+
+    request_id: str = ""
+    job_id: str = ""
+    context: dict = Field(default_factory=dict)
+    nodes: list[ScanNode] = Field(default_factory=list)
+    artnet: list[ScanUniverse] = Field(default_factory=list)
+    sacn: list[ScanUniverse] = Field(default_factory=list)
+    sacn_sources: list[dict] = Field(default_factory=list)
+    listened: dict = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
+    error: str = ""
+
+
+def _signature(request_id: str, job_id: str, utility_id: str, artnet_base: int) -> str:
+    key = get_settings().jwt_secret_key.encode()
+    message = f"lighting.scan|{request_id}|{job_id}|{utility_id}|{artnet_base}".encode()
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def sign_context(
+    request_id: str, job_id: uuid.UUID, utility_id: uuid.UUID, artnet_base: int
+) -> dict:
+    return {
+        "job_id": str(job_id),
+        "artnet_base": artnet_base,
+        "sig": _signature(request_id, str(job_id), str(utility_id), artnet_base),
+    }
+
+
+def verified_context(result: ScanResult, utility_id: str) -> tuple[uuid.UUID, int] | None:
+    """(job id, artnet_base) when the echoed context is one this server signed for this Link."""
+    context = result.context or {}
+    job_id = str(context.get("job_id") or "")
+    base = context.get("artnet_base")
+    sig = str(context.get("sig") or "")
+    if base not in (0, 1) or not job_id or not sig:
+        return None
+    expected = _signature(result.request_id, job_id, str(utility_id), base)
+    if not hmac.compare_digest(expected, sig):
+        return None
+    try:
+        return uuid.UUID(job_id), int(base)
+    except ValueError:
+        return None
+
+
+async def plan(db: AsyncSession, job_id: uuid.UUID) -> dict:
+    """The job's universes (nodes, with name and source) and fixtures with a patched address."""
+    nodes = (
+        await db.scalars(
+            select(GraphDevice).where(
+                GraphDevice.job_id == job_id, GraphDevice.kind == "dmx_universe"
+            )
+        )
+    ).all()
+    source_ids = {
+        uuid.UUID(str(n.attributes.get("source_device_id")))
+        for n in nodes
+        if (n.attributes or {}).get("source_device_id")
+    }
+    sources = (
+        {
+            d.id: d.name
+            for d in (
+                await db.scalars(select(GraphDevice).where(GraphDevice.id.in_(source_ids)))
+            ).all()
+        }
+        if source_ids
+        else {}
+    )
+    universes: dict[int, dict] = {}
+    for node in nodes:
+        attrs = node.attributes or {}
+        number = attrs.get("number")
+        if not isinstance(number, int):
+            continue
+        source_id = attrs.get("source_device_id")
+        universes[number] = {
+            "number": number,
+            "name": attrs.get("name") or "",
+            "source": sources.get(uuid.UUID(str(source_id)), "") if source_id else "",
+            "source_port": attrs.get("source_port") or "",
+        }
+    fixtures = []
+    for f in await fixtures_native.load_fixtures(db, job_id):
+        if not isinstance(f.universe, int) or not isinstance(f.dmx_address, int):
+            continue
+        footprint = f.footprint if isinstance(f.footprint, int) and f.footprint > 0 else 1
+        label = " ".join(p for p in (f.fixture_type, f.location or f.purpose) if p) or "Fixture"
+        fixtures.append(
+            {
+                "id": str(f.id),
+                "label": label,
+                "universe": f.universe,
+                "address": f.dmx_address,
+                "footprint": footprint,
+            }
+        )
+        universes.setdefault(
+            f.universe, {"number": f.universe, "name": "", "source": "", "source_port": ""}
+        )
+    return {"universes": universes, "fixtures": fixtures}
+
+
+def _overlaps(runs: list[list[int]], first: int, last: int) -> bool:
+    return any(len(r) == 2 and r[0] <= last and r[1] >= first for r in runs)
+
+
+def _contention(sources: list[dict]) -> bool:
+    """Two senders fight over one universe: two Art-Net senders, or two live sACN senders tied at
+    the highest priority (a receiver then merges or flickers between them)."""
+    art = [s for s in sources if s["protocol"] == "artnet"]
+    acn = [s for s in sources if s["protocol"] == "sacn" and not s["preview"]]
+    if len(art) > 1:
+        return True
+    if len(acn) > 1:
+        top = max(s["priority"] or 0 for s in acn)
+        return sum(1 for s in acn if (s["priority"] or 0) == top) > 1
+    return False
+
+
+def compare(planned: dict, scan: ScanResult, artnet_base: int) -> dict[str, Any]:
+    """The report the Lights tab shows. Pure, so the rules are tested without a Link.
+
+    Universe status, in order of precedence:
+    ``conflict`` two sources compete (see ``_contention``) or both Art-Net and sACN carry it;
+    ``short``    heard, but fewer slots than the last patched fixture needs;
+    ``ok``       heard;
+    ``not_heard`` nothing heard here (with ``reason`` saying what was listened to).
+    """
+    artnet = {u.port_address: u for u in scan.artnet if u.port_address is not None}
+    sacn = {u.universe: u for u in scan.sacn if u.universe is not None}
+    listened = scan.listened or {}
+    joined = set(listened.get("sacn_universes") or [])
+
+    def heard_on(number: int) -> tuple[list[dict], int, list[list[int]], set[str]]:
+        sources: list[dict] = []
+        slots = 0
+        active: list[list[int]] = []
+        protocols: set[str] = set()
+        for protocol, entry in (
+            ("artnet", artnet.get(number - artnet_base)),
+            ("sacn", sacn.get(number)),
+        ):
+            if entry is None:
+                continue
+            protocols.add(protocol)
+            slots = max(slots, entry.slots)
+            active += entry.active
+            sources += [{"protocol": protocol, **s.model_dump()} for s in entry.sources]
+        return sources, slots, active, protocols
+
+    nodes_out: dict[int, list[dict]] = {}
+    nodes = []
+    for node in scan.nodes:
+        ports = []
+        for port in node.ports:
+            row = port.model_dump()
+            row["universe"] = (
+                port.out_address + artnet_base if port.out_address is not None else None
+            )
+            ports.append(row)
+            if port.output and port.out_address is not None:
+                nodes_out.setdefault(port.out_address + artnet_base, []).append(
+                    {
+                        "ip": node.ip,
+                        "name": node.short_name or node.long_name or node.ip,
+                        "port": port.index,
+                        "transmitting": port.transmitting,
+                    }
+                )
+        nodes.append({**node.model_dump(), "ports": ports})
+
+    by_universe: dict[int, list[dict]] = {}
+    for fixture in planned["fixtures"]:
+        by_universe.setdefault(fixture["universe"], []).append(fixture)
+
+    universes = []
+    for number in sorted(planned["universes"]):
+        info = planned["universes"][number]
+        sources, slots, active, protocols = heard_on(number)
+        heard = bool(sources)
+        fixtures = []
+        for f in sorted(by_universe.get(number, []), key=lambda f: f["address"]):
+            last = f["address"] + f["footprint"] - 1
+            fixtures.append(
+                {
+                    **f,
+                    "last": last,
+                    "beyond_slots": heard and last > slots,
+                    "levels_seen": heard and _overlaps(active, f["address"], last),
+                }
+            )
+        needed = max((f["last"] for f in fixtures), default=0)
+        if heard and (_contention(sources) or len(protocols) > 1):
+            state = "conflict"
+        elif heard and needed > slots:
+            state = "short"
+        elif heard:
+            state = "ok"
+        else:
+            state = "not_heard"
+        reason = ""
+        if not heard:
+            parts = []
+            if listened.get("artnet"):
+                parts.append("no Art-Net broadcast")
+            if number in joined:
+                parts.append("no sACN")
+            reason = ", ".join(parts)
+        universes.append(
+            {
+                **info,
+                "artnet_port_address": number - artnet_base if number - artnet_base >= 0 else None,
+                "status": state,
+                "reason": reason,
+                "slots": slots,
+                "needed_slots": needed,
+                "protocols": sorted(protocols),
+                "sources": sources,
+                "nodes": nodes_out.get(number, []),
+                "fixtures": fixtures,
+            }
+        )
+
+    unplanned = []
+    for address, entry in artnet.items():
+        number = address + artnet_base
+        if number not in planned["universes"]:
+            unplanned.append(
+                {
+                    "number": number,
+                    "protocol": "artnet",
+                    "port_address": address,
+                    "slots": entry.slots,
+                    "sources": [s.model_dump() for s in entry.sources],
+                }
+            )
+    for number, entry in sacn.items():
+        if number not in planned["universes"]:
+            unplanned.append(
+                {
+                    "number": number,
+                    "protocol": "sacn",
+                    "port_address": None,
+                    "slots": entry.slots,
+                    "sources": [s.model_dump() for s in entry.sources],
+                }
+            )
+    unplanned.sort(key=lambda u: (u["number"], u["protocol"]))
+
+    return {
+        "artnet_base": artnet_base,
+        "universes": universes,
+        "unplanned": unplanned,
+        "nodes": nodes,
+        "sacn_sources": scan.sacn_sources,
+        "listened": listened,
+        "warnings": scan.warnings,
+        "error": scan.error,
+    }
+
+
+async def report(db: AsyncSession, job_id: uuid.UUID, scan: ScanResult, artnet_base: int) -> dict:
+    return compare(await plan(db, job_id), scan, artnet_base)

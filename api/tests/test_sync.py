@@ -163,6 +163,41 @@ async def test_push_assignment_builds_snapshot(auth_headers: dict, monkeypatch) 
         assert len(again.json()) == 1
 
 
+async def test_sending_a_second_list_replaces_the_first_on_that_utility(
+    auth_headers: dict, monkeypatch
+) -> None:
+    """One sound list per Link: the earlier list is unassigned before the new one is sent."""
+    published: list[dict] = []
+
+    async def capture(utility_id, message):
+        published.append(message)
+
+    monkeypatch.setattr("app.domains.sync.router.publish_utility_event", capture)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as c:
+        utility = (await c.post(f"{BASE}/sync/utilities", json={"name": "One list"})).json()
+        job_id, first_list = await _seed_job_list_channel(c)
+        second = (
+            await c.post(f"{BASE}/jobs/{job_id}/channel-lists", json={"name": "Second"})
+        ).json()["id"]
+        await c.post(
+            f"{BASE}/sync/assignments",
+            json={"utility_id": utility["id"], "job_id": job_id, "list_id": first_list},
+        )
+        published.clear()
+        await c.post(
+            f"{BASE}/sync/assignments",
+            json={"utility_id": utility["id"], "job_id": job_id, "list_id": second},
+        )
+        remaining = (
+            await c.get(f"{BASE}/sync/assignments", params={"utility_id": utility["id"]})
+        ).json()
+
+    assert [a["list_id"] for a in remaining] == [second]
+    assert [m["type"] for m in published] == ["sync.unassign", "sync.assignment"]
+    assert published[1]["payload"]["list_id"] == second
+
+
 async def test_snapshot_carries_the_stereo_link_with_the_partners_channel_number(
     auth_headers: dict, monkeypatch
 ) -> None:

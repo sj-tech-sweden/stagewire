@@ -160,7 +160,10 @@ HEARTBEAT_SECONDS = 30
 # 33: the console is written only by a Send to utility (a replayed list on reconnect is adopted for
 # the console check but not written), an edit in Stagewire is staged, and a mic plan's live names
 # are written only while the plan is running. Older Links write on every connect.
-LINK_PROTOCOL = 33
+# 34: `lighting.scan` / `lighting.scan.result`: a few seconds of read-only listening for Art-Net
+# nodes (one ArtPoll) and the DMX heard per universe (Art-Net and sACN), for the Lights tab's
+# network check. An older Link ignores the request, so Stagewire asks it to update instead.
+LINK_PROTOCOL = 34
 
 # A Shure scan's progress goes to Stagewire at most this often (plus its first and last update).
 SHURE_PROGRESS_SECONDS = 0.25
@@ -254,6 +257,8 @@ class SyncEngine:
         self._shure_poll_task: asyncio.Task | None = None
         # On-demand Shure scan (UDP broadcast + TCP sweep); at most one at a time.
         self._shure_discover_task: asyncio.Task | None = None
+        # On-demand lighting network check (lighting_net.scan); at most one at a time.
+        self._lighting_scan_task: asyncio.Task | None = None
         # Live mic names (see live_names.py). Everything here works without Stagewire: the plan
         # tables and the channel snapshot are cached on disk, and the running song is read from
         # Ontime on the LAN by a loop that outlives any one websocket.
@@ -457,6 +462,9 @@ class SyncEngine:
             "log_level_locked": log_level_locked(),
             # the saved values Stagewire shows in its Link dialog (protocol 30; never secrets)
             "settings": reported_settings(),
+            # protocol 34: the read-only Art-Net / sACN check (lighting_net.py). Always on: it only
+            # listens (plus one ArtPoll), so it needs no plugin to be enabled.
+            "lighting_scan": True,
         }
         # Shure (issue #198): only announce it when the plugin is enabled, so Stagewire does not
         # expect receiver names/status from a Link that cannot talk on TCP 2202.
@@ -707,6 +715,8 @@ class SyncEngine:
             return False
         if event_type == "shure.discover":
             return await self._handle_shure_discover(websocket, payload)
+        if event_type == "lighting.scan":
+            return self._handle_lighting_scan(websocket, payload)
         if event_type == "ontime.fetch":
             return await self._handle_ontime_fetch(websocket, payload)
         if event_type == "ontime.watch":
@@ -2514,6 +2524,71 @@ class SyncEngine:
         except Exception as exc:  # noqa: BLE001 - the socket closed mid-scan
             logger.info("Shure discovery result not sent: %s", exc)
 
+    def _handle_lighting_scan(self, websocket, payload: dict) -> bool:
+        """Start a lighting network check off the socket loop; a new request replaces a running one.
+
+        The scan listens for a few seconds, and names, meters and drift reports must keep flowing
+        meanwhile, so it runs as a task like the Shure scan.
+        """
+        previous = self._lighting_scan_task
+        if previous is not None and not previous.done():
+            previous.cancel()
+        self._lighting_scan_task = asyncio.create_task(self._run_lighting_scan(websocket, payload))
+        return False
+
+    async def _run_lighting_scan(self, websocket, payload: dict) -> None:
+        """Listen, then send ONE `lighting.scan.result` echoing request_id and job_id.
+
+        Always replies, also when the sockets could not be opened (the warnings say why), so the
+        requester matches request_id instead of timing out.
+        """
+        request_id = str(payload.get("request_id") or "")
+        job_id = str(payload.get("job_id") or "")
+        universes = []
+        for value in payload.get("universes") or []:
+            try:
+                universes.append(int(value))
+            except (TypeError, ValueError):
+                continue
+        try:
+            seconds = float(payload.get("seconds") or 3.0)
+        except (TypeError, ValueError):
+            seconds = 3.0
+        try:
+            result = await self.lighting_scan(universes, seconds)
+            result["error"] = ""
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - still send a well-formed result
+            logger.warning("lighting scan failed: %s", exc)
+            result = {
+                "nodes": [],
+                "artnet": [],
+                "sacn": [],
+                "sacn_sources": [],
+                "listened": {"seconds": 0, "artnet": False, "sacn": False, "sacn_universes": []},
+                "warnings": [],
+                "error": str(exc) or type(exc).__name__,
+            }
+        # `context` is Stagewire's own (signed) note about the request; echoed untouched so the
+        # server can tell which job asked without keeping state between workers.
+        context = payload.get("context")
+        result.update(
+            request_id=request_id,
+            job_id=job_id,
+            context=context if isinstance(context, dict) else {},
+        )
+        try:
+            await self._send(websocket, "lighting.scan.result", result)
+        except Exception as exc:  # noqa: BLE001 - the socket closed mid-scan
+            logger.info("lighting scan result not sent: %s", exc)
+
+    async def lighting_scan(self, universes: list[int], seconds: float) -> dict:
+        """The scan itself; a method so tests can replace it without a network."""
+        from .lighting_net import scan
+
+        return await scan(universes, seconds)
+
     async def _shure_tick(self, websocket, job_id: str) -> None:
         """Apply CHAN_NAME per mode and report lightweight receiver status for one job."""
         from .plugins import get_plugin
@@ -2565,11 +2640,12 @@ class SyncEngine:
 
     def _cancel_shure_poll(self) -> None:
         """Stop the in-flight Shure poll task (and any scan) before its socket goes away."""
-        for task in (self._shure_poll_task, self._shure_discover_task):
+        for task in (self._shure_poll_task, self._shure_discover_task, self._lighting_scan_task):
             if task is not None and not task.done():
                 task.cancel()
         self._shure_poll_task = None
         self._shure_discover_task = None
+        self._lighting_scan_task = None
 
     async def _set(self, console, path, value, value_format, label, errors) -> bool:
         """Write one parameter; return True if writes must stop (permission denied)."""

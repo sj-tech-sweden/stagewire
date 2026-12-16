@@ -694,6 +694,35 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                             "payload": result.model_dump(mode="json"),
                         },
                     )
+            elif event_type == "lighting.scan.result":
+                # The Lights tab's network check (protocol 34). The job comes from the context this
+                # server signed for this Link, never from the Link's own word, so a Link cannot
+                # post a report into a job nobody asked it about. The plan is read again now, so
+                # the report matches the universes as they are when the answer lands.
+                from app.domains.lighting import network as lighting_network
+
+                try:
+                    scan = lighting_network.ScanResult.model_validate(payload)
+                except (ValueError, TypeError) as exc:
+                    logger.warning("invalid lighting scan from %s: %s", utility_id, exc)
+                    continue
+                verified = lighting_network.verified_context(scan, utility_id)
+                if verified is None:
+                    logger.warning("unsigned lighting scan result from %s dropped", utility_id)
+                    continue
+                job_id, artnet_base = verified
+                report = await lighting_network.report(db, job_id, scan, artnet_base)
+                await publish_job_event(
+                    job_id,
+                    "lighting.network.result",
+                    {
+                        "request_id": scan.request_id,
+                        "utility_id": utility_id,
+                        "utility_name": utility.name,
+                        "checked_at": time.time(),
+                        **report,
+                    },
+                )
             elif event_type == "video.telemetry":
                 # Read-only device state. Proposals are surfaced to the job room
                 # so browser clients see a "sync back?" prompt without polling.
