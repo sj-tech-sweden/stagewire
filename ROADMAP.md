@@ -25,6 +25,9 @@
 - [ ] Rigging drawn on the stage plot itself (truss positions and hung loads).
 - [x] Stockwire fixture products: name, maker, channel modes and weight become a fixture type (spec §3.9).
 - [x] DMX chains per universe: a signal-flow editor on the Lights tab builds each universe's tree of steps (source → fixtures/devices, with branching) on top of the existing API.
+- [x] Lighting network check through Link (read-only): Art-Net nodes, and per universe who sends it, slot count and conflicts, compared with the patch.
+- [ ] RDM patch check: compare fixture address, mode and footprint found by RDM with the patch (read-only).
+- [ ] MVR export of the patch for grandMA3.
 
 # Test suite: merge candidates (2026-12-11)
 

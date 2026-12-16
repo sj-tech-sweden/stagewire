@@ -1,0 +1,71 @@
+import { defineStore } from 'pinia';
+import { api } from '@/boot/api';
+import { apiErrorText } from '@/utils/errors';
+
+// The Lights tab's network check (Link protocol 34). The report is REALTIME ONLY: Link listens
+// for a few seconds, the API compares what it heard with the plan and publishes
+// `lighting.network.result` into the job room, so everyone on the job sees the same latest report.
+// Nothing is stored server-side; a reload shows no report until the check is run again.
+//
+// How long past the requested listening time to wait for an answer before saying Link never
+// replied (a Link on a slow socket, or one that dropped while listening).
+export const CHECK_GRACE_MS = 10000;
+
+export const useLightingNetworkStore = defineStore('lightingNetwork', {
+  state: () => ({
+    // job id -> the latest report for that job
+    reports: {},
+    // job id -> { requestId, timer } while this browser waits for its own check
+    pending: {},
+    // job id -> error text of the last failed request ('timeout' when Link never answered)
+    errors: {},
+  }),
+  getters: {
+    reportFor: (state) => (jobId) => state.reports[String(jobId)] || null,
+    checking: (state) => (jobId) => !!state.pending[String(jobId)],
+    errorFor: (state) => (jobId) => state.errors[String(jobId)] || '',
+  },
+  actions: {
+    async check(jobId, { utilityId, seconds = 3, artnetBase = 1 }) {
+      const key = String(jobId);
+      this.stop(key);
+      this.errors[key] = '';
+      this.pending[key] = { requestId: null, timer: null };
+      try {
+        const { data } = await api.post(`/jobs/${key}/lighting/network-check`, {
+          utility_id: utilityId,
+          seconds,
+          artnet_base: artnetBase,
+        });
+        const pending = this.pending[key];
+        // The answer may already have landed while the POST was in flight.
+        if (!pending) return;
+        pending.requestId = data.request_id;
+        pending.timer = setTimeout(() => {
+          if (this.pending[key]?.requestId === data.request_id) {
+            delete this.pending[key];
+            this.errors[key] = 'timeout';
+          }
+        }, seconds * 1000 + CHECK_GRACE_MS);
+      } catch (err) {
+        delete this.pending[key];
+        this.errors[key] = apiErrorText(err);
+      }
+    },
+    apply(event, fallbackJobId = null) {
+      if (event?.type !== 'lighting.network.result') return;
+      const key = String(fallbackJobId ?? '');
+      if (!key) return;
+      this.reports[key] = event.payload || {};
+      // Any report for the job ends this browser's wait: it is the newest view of the network,
+      // whoever asked for it.
+      this.stop(key);
+      this.errors[key] = '';
+    },
+    stop(key) {
+      const pending = this.pending[key];
+      if (pending?.timer) clearTimeout(pending.timer);
+      delete this.pending[key];
+    },
+  },
+});
