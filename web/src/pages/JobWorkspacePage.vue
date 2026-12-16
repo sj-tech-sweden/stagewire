@@ -1994,6 +1994,9 @@ const socket = useJobSocket(jobId, (event) => {
     // The Lights tab's network check (Link protocol 34). Realtime only: the report is not stored,
     // so applying it to the store is the whole sync path.
     useLightingNetworkStore().apply(event, jobId);
+  } else if (event.type === 'lighting.rdm.progress' || event.type === 'lighting.rdm.result') {
+    // The RDM patch check (Link protocol 35), realtime only like the network report.
+    useLightingNetworkStore().applyRdm(event, jobId);
   } else if (event.type === 'lighting.link.upsert' || event.type === 'lighting.link.delete') {
     // Which Link serves this job's lighting (one job per Link), from a co-editor.
     useLightingNetworkStore().applyLink(event);

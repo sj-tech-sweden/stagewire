@@ -100,25 +100,17 @@ async def unlink_lighting(link_id: uuid.UUID, db: AsyncSession = Depends(get_db)
     await publish_job_event(job_id, "lighting.link.delete", {"id": str(link_id)})
 
 
-@router.post("/jobs/{job_id}/lighting/network-check", dependencies=[Depends(require_editor)])
-async def request_network_check(
-    job_id: uuid.UUID, body: network.NetworkCheckBody, db: AsyncSession = Depends(get_db)
-) -> dict:
-    """Send the job's linked Link a ``lighting.scan``; the report arrives as
-    ``lighting.network.result`` in the job room.
-
-    Only a Link linked to this job's lighting is asked (409 otherwise), so a check never runs on a
-    venue laptop that serves another job. Editors only: the request makes that laptop send an
-    ArtPoll on the lighting network, harmless but still an action on site.
-    """
+async def _linked_utility(
+    db: AsyncSession, job_id: uuid.UUID, utility_id: uuid.UUID, min_protocol: int, what: str
+):
+    """The utility, when it is linked to this job's lighting, connected and new enough; else
+    404 / 409. A check never runs on a venue laptop that serves another job."""
     from app.domains.sync import presence
     from app.domains.sync import service as sync_service
-    from app.domains.sync.schemas import LIGHTING_SCAN_MIN_PROTOCOL
-    from app.domains.sync.ws import publish_utility_event
 
     if await audio_service.get_job(db, job_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
-    utility = await sync_service.get_utility(db, body.utility_id)
+    utility = await sync_service.get_utility(db, utility_id)
     if utility is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
     linked = await db.scalar(
@@ -134,10 +126,29 @@ async def request_network_check(
     if not await presence.is_connected(utility.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "The utility is not connected")
     protocol = (utility.capabilities or {}).get("protocol")
-    if not isinstance(protocol, int) or protocol < LIGHTING_SCAN_MIN_PROTOCOL:
+    if not isinstance(protocol, int) or protocol < min_protocol:
         raise HTTPException(
-            status.HTTP_409_CONFLICT, "This Link is too old for the lighting check; update it"
+            status.HTTP_409_CONFLICT, f"This Link is too old for the {what}; update it"
         )
+    return utility
+
+
+@router.post("/jobs/{job_id}/lighting/network-check", dependencies=[Depends(require_editor)])
+async def request_network_check(
+    job_id: uuid.UUID, body: network.NetworkCheckBody, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Send the job's linked Link a ``lighting.scan``; the report arrives as
+    ``lighting.network.result`` in the job room.
+
+    Editors only: the request makes that laptop send an ArtPoll on the lighting network, harmless
+    but still an action on site.
+    """
+    from app.domains.sync.schemas import LIGHTING_SCAN_MIN_PROTOCOL
+    from app.domains.sync.ws import publish_utility_event
+
+    utility = await _linked_utility(
+        db, job_id, body.utility_id, LIGHTING_SCAN_MIN_PROTOCOL, "lighting check"
+    )
     planned = await network.plan(db, job_id)
     request_id = uuid.uuid4().hex
     await publish_utility_event(
@@ -158,5 +169,48 @@ async def request_network_check(
         "request_id": request_id,
         "utility_id": str(utility.id),
         "seconds": body.seconds,
+        "artnet_base": body.artnet_base,
+    }
+
+
+@router.post("/jobs/{job_id}/lighting/rdm-check", dependencies=[Depends(require_editor)])
+async def request_rdm_check(
+    job_id: uuid.UUID, body: network.RdmCheckBody, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Send the job's linked Link a ``lighting.rdm`` for the planned universes' port-addresses.
+
+    Progress arrives as ``lighting.rdm.progress`` and the report as ``lighting.rdm.result`` in the
+    job room. Link only GETs (it never sets an address or mode); the nodes answer from the RDM
+    discovery they run on their own.
+    """
+    from app.domains.sync.schemas import LIGHTING_RDM_MIN_PROTOCOL
+    from app.domains.sync.ws import publish_utility_event
+
+    utility = await _linked_utility(
+        db, job_id, body.utility_id, LIGHTING_RDM_MIN_PROTOCOL, "RDM check"
+    )
+    planned = await network.plan(db, job_id)
+    addresses = network.planned_port_addresses(planned, body.artnet_base)
+    if not addresses:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "The job has no universes to read"
+        )
+    request_id = uuid.uuid4().hex
+    await publish_utility_event(
+        utility.id,
+        {
+            "type": "lighting.rdm",
+            "utility_only": True,
+            "payload": {
+                "request_id": request_id,
+                "job_id": str(job_id),
+                "port_addresses": addresses,
+                "context": network.sign_context(request_id, job_id, utility.id, body.artnet_base),
+            },
+        },
+    )
+    return {
+        "request_id": request_id,
+        "utility_id": str(utility.id),
         "artnet_base": body.artnet_base,
     }

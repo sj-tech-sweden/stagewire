@@ -124,6 +124,22 @@
               @click="check(item.utility_id)"
             />
             <q-btn
+              color="primary"
+              no-caps
+              outline
+              icon="settings_remote"
+              data-edit
+              :label="rdmProgress ? rdmLabel : t('lightingRdm.read')"
+              :loading="!!rdmProgress"
+              :disable="!canEdit || !!rdmProgress || !utilityFor(item.utility_id)?.connected"
+              :data-testid="`lighting-rdm-read-${item.utility_id}`"
+              @click="readRdm(item.utility_id)"
+            >
+              <q-tooltip max-width="320px">
+                {{ t('lightingRdm.hint') }}
+              </q-tooltip>
+            </q-btn>
+            <q-btn
               v-if="canEdit"
               flat
               dense
@@ -167,6 +183,18 @@
     >
       {{ error === 'timeout' ? t('lightingNetwork.noAnswer') : error }}
     </div>
+
+    <div
+      v-if="rdmError"
+      class="text-caption text-negative q-mb-sm"
+      data-testid="lighting-rdm-error"
+    >
+      {{ rdmError === 'timeout' ? t('lightingNetwork.noAnswer') : rdmError }}
+    </div>
+    <LightingRdmReport
+      v-if="rdmReport"
+      :report="rdmReport"
+    />
 
     <template v-if="report">
       <div
@@ -318,6 +346,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useAuthStore } from '@/stores/auth';
 import { useLightingNetworkStore } from '@/stores/lightingNetwork';
+import LightingRdmReport from '@/components/LightingRdmReport.vue';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { apiErrorText } from '@/utils/errors';
 import {
@@ -388,6 +417,14 @@ function filterUtilities(value, update) {
 const report = computed(() => store.reportFor(props.jobId));
 const checking = computed(() => store.checking(props.jobId));
 const error = computed(() => store.errorFor(props.jobId));
+const rdmReport = computed(() => store.rdmReportFor(props.jobId));
+const rdmProgress = computed(() => store.rdmProgress(props.jobId));
+const rdmError = computed(() => store.rdmErrorFor(props.jobId));
+const rdmLabel = computed(() =>
+  rdmProgress.value?.total
+    ? t('lightingRdm.reading', { read: rdmProgress.value.read, total: rdmProgress.value.total })
+    : t('lightingRdm.asking'),
+);
 
 const summary = computed(() => {
   const r = report.value || {};
@@ -440,6 +477,11 @@ async function unlink(item) {
   } catch (err) {
     $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
+}
+
+async function readRdm(id) {
+  if (!id || !canEdit.value) return;
+  await store.checkRdm(props.jobId, { utilityId: id, artnetBase: artnetBase.value });
 }
 
 async function check(id) {

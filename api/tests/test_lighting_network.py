@@ -17,7 +17,11 @@ from app.domains.lighting import network
 from app.domains.lighting.models import LightingSyncAssignment
 from app.domains.sync import service as sync_service
 from app.domains.sync.models import SyncAssignment, SyncUtility
-from app.domains.sync.schemas import LATEST_LINK_PROTOCOL
+from app.domains.sync.schemas import (
+    LATEST_LINK_PROTOCOL,
+    LIGHTING_RDM_MIN_PROTOCOL,
+    LIGHTING_SCAN_MIN_PROTOCOL,
+)
 from app.domains.sync.ws import manager as utility_manager
 from app.domains.sync.ws import sync_utility_ws
 from app.main import app
@@ -227,10 +231,19 @@ async def test_check_request_and_signed_report_reach_the_job_room(
         link = LiveSocket(token=raw)
         link.start(sync_utility_ws)
         await link.wait_for("sync.settings")
-        await link.send("sync.hello", {"capabilities": {"protocol": LATEST_LINK_PROTOCOL - 1}})
+        await link.send(
+            "sync.hello", {"capabilities": {"protocol": LIGHTING_SCAN_MIN_PROTOCOL - 1}}
+        )
         await link.wait_for("sync.ready")
         too_old = await api.post(url, json={"utility_id": utility_id})
         assert too_old.status_code == 409 and "update" in too_old.json()["detail"]
+        # A protocol-34 Link can run the network check but not the RDM read.
+        await link.send("sync.hello", {"capabilities": {"protocol": LIGHTING_RDM_MIN_PROTOCOL - 1}})
+        await link.wait_for("sync.ready")
+        no_rdm = await api.post(
+            f"{BASE}/jobs/{job_id}/lighting/rdm-check", json={"utility_id": utility_id}
+        )
+        assert no_rdm.status_code == 409 and "RDM" in no_rdm.json()["detail"]
 
         await link.send("sync.hello", {"capabilities": {"protocol": LATEST_LINK_PROTOCOL}})
         await link.wait_for("sync.ready")
@@ -249,20 +262,48 @@ async def test_check_request_and_signed_report_reach_the_job_room(
             ],
             "listened": {"seconds": 2, "artnet": True, "sacn": True, "sacn_universes": [1, 2]},
         }
+        rdm_url = f"{BASE}/jobs/{job_id}/lighting/rdm-check"
+        rdm_asked = await api.post(rdm_url, json={"utility_id": utility_id})
+        assert rdm_asked.status_code == 200, rdm_asked.text
+        rdm_scan = (await link.wait_for("lighting.rdm"))["payload"]
+        assert rdm_scan["port_addresses"] == [0, 1]
+        await link.send(
+            "lighting.rdm.progress",
+            {
+                "request_id": rdm_scan["request_id"],
+                "context": rdm_scan["context"],
+                "read": 1,
+                "total": 2,
+            },
+        )
+        await link.send(
+            "lighting.rdm.result",
+            {
+                "request_id": rdm_scan["request_id"],
+                "context": rdm_scan["context"],
+                "devices": [_dev("u1", 0, 1, 8, model="Bar")],
+            },
+        )
         other_job = str(uuid.uuid4())
         forged = {**answer, "context": {**scan["context"], "job_id": other_job}}
         await link.send("lighting.scan.result", forged)
         await link.send("lighting.scan.result", answer)
         for _ in range(500):
-            if published:
+            if any(k == "lighting.network.result" for _, k, _ in published):
                 break
             await asyncio.sleep(0.01)
         await link.finish()
 
-    assert [(j, k) for j, k, _ in published if k == "lighting.network.result"] == [
-        (job_id, "lighting.network.result")
+    assert [(j, k) for j, k, _ in published] == [
+        (job_id, "lighting.rdm.progress"),
+        (job_id, "lighting.rdm.result"),
+        (job_id, "lighting.network.result"),
     ]
     report = next(p for _, k, p in published if k == "lighting.network.result")
+    progress = next(p for _, k, p in published if k == "lighting.rdm.progress")
+    assert (progress["read"], progress["total"]) == (1, 2)
+    rdm = next(p for _, k, p in published if k == "lighting.rdm.result")
+    assert {u["number"]: u for u in rdm["universes"]}[1]["fixtures"][0]["status"] == "match"
     assert report["utility_name"] == "FOH laptop"
     by = {u["number"]: u for u in report["universes"]}
     assert by[1]["status"] == "ok" and by[1]["fixtures"][0]["levels_seen"] is True
@@ -303,3 +344,49 @@ async def test_a_link_serves_one_jobs_lighting_at_a_time(auth_headers, monkeypat
         (second, "lighting.link.upsert"),
         (second, "lighting.link.delete"),
     ]
+
+
+def _dev(uid, port, address, footprint, **extra) -> dict:
+    return {
+        "uid": uid,
+        "node_ip": "10.0.0.50",
+        "port_address": port,
+        "address": address,
+        "footprint": footprint,
+        **extra,
+    }
+
+
+def test_rdm_compare_ties_devices_to_fixtures_only_by_exact_address() -> None:
+    """Covers (Art-Net 0 = U1): Wash 1 matches; Wash 2 has a device at its address in another
+    footprint; the Spot has no RDM device at 2/500 while a device sits at 2/480 (unpatched, and it
+    runs into the Spot, but is never guessed to be it); two devices share 4/1 (duplicate); a device
+    that did not answer is listed as unread; U3 has no fixtures and no devices."""
+    rdm = network.RdmResult.model_validate(
+        {
+            "devices": [
+                _dev("a", 0, 1, 16, model="Aura"),
+                _dev("b", 0, 17, 14, personality_name="Basic"),
+                _dev("c", 1, 480, 24),
+                _dev("d", 3, 1, 8),
+                _dev("e", 3, 1, 8),
+                _dev("f", 3, None, None, error="no answer"),
+            ],
+            "ports": [{"node_ip": "10.0.0.50", "port_address": 0, "devices": 2}],
+        }
+    )
+    report = network.compare_rdm(_planned(), rdm, artnet_base=1)
+    by = {u["number"]: u for u in report["universes"]}
+    assert [(f["id"], f["status"]) for f in by[1]["fixtures"]] == [
+        ("a", "match"),
+        ("b", "footprint"),
+    ]
+    assert by[1]["fixtures"][0]["device"]["model"] == "Aura"
+    assert by[1]["ports"][0]["devices"] == 2
+    assert [(f["id"], f["status"]) for f in by[2]["fixtures"]] == [("c", "missing")]
+    [stray] = by[2]["devices"]
+    assert stray["status"] == "unpatched" and stray["overlaps"] == ["Spot"]
+    assert [(f["id"], f["status"]) for f in by[4]["fixtures"]] == [("d", "duplicate")]
+    assert sorted(d["status"] for d in by[4]["devices"]) == ["duplicate", "duplicate", "unread"]
+    assert by[3]["fixtures"] == [] and by[3]["devices"] == []
+    assert network.planned_port_addresses(_planned(), 1) == [0, 1, 2, 3, 4]

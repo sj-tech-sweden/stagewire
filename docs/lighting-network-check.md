@@ -59,3 +59,44 @@ universes map one to one.
   into a job it was asked about.
 - Link to server: `lighting.scan.result`. Server to the job room: `lighting.network.result` (realtime
   only; nothing is stored, the check is simply run again).
+
+# RDM patch check (Link protocol 35)
+
+**Read RDM** on the linked Link (Lights tab) asks the Art-Net nodes which RDM fixtures are on each of
+the job's universes and reads how each one is set. It is read-only: Link builds RDM GET requests and
+nothing else, so no address or mode is ever changed.
+
+## What Link does
+
+`tools/stagewire-link/src/stagewire_link/lighting_rdm.py`, on a `lighting.rdm` request with the
+universes' Art-Net port-addresses:
+
+1. one **ArtTodRequest** (broadcast) for those port-addresses; each node answers with **ArtTodData**,
+   the RDM UIDs on that port from the discovery it runs itself (Link never flushes a node's table);
+2. for every UID, RDM GETs inside **ArtRdm**, sent to the node that reported it: `DEVICE_INFO` (start
+   address, footprint, personality), `MANUFACTURER_LABEL`, `DEVICE_MODEL_DESCRIPTION`, `DEVICE_LABEL`
+   and `DMX_PERSONALITY_DESCRIPTION`. One request at a time per node port (an RDM line is half
+   duplex), ports in parallel, 1 s per answer, at most 512 devices and 90 s;
+3. `lighting.rdm.progress` (`read`/`total`, throttled) while it reads, then one `lighting.rdm.result`.
+
+Link's controller UID uses the E1.20 prototyping manufacturer range (0x7FF0) with a random device id.
+
+## What Stagewire reports
+
+`network.compare_rdm`: a device is tied to a fixture **only** when it starts at the fixture's exact
+universe and address. Nothing is guessed.
+
+| Fixture | Meaning |
+| --- | --- |
+| RDM match | A device starts at its address with the same footprint. |
+| Other mode | A device starts there with another footprint (its current personality is shown). |
+| Two devices | Two devices start at that address. |
+| No RDM answer | No RDM device starts there (grey: many fixtures have no RDM or have it off). |
+
+Devices that are not cleanly matched are listed under the universe: **Not in patch** (starts where no
+fixture starts), **Same address**, **Overlaps** (its channels run into another fixture), **Did not
+answer**. A universe with no node port answering says so.
+
+`POST /api/v1/jobs/{job_id}/lighting/rdm-check` `{utility_id, artnet_base}` (editors, the same
+linking/connected rules as the network check; 409 for a Link older than 35). Events in the job room:
+`lighting.rdm.progress`, `lighting.rdm.result` (realtime only).

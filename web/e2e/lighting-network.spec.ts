@@ -52,11 +52,27 @@ async function fakeLightingLink(page: Page, token: string) {
         ws.send(
           JSON.stringify({
             type: 'sync.hello',
-            payload: { platform: 'e2e', version: '34', console_model: '', capabilities: { protocol: 34, lighting_scan: true } },
+            payload: { platform: 'e2e', version: '34', console_model: '', capabilities: { protocol: 35, lighting_scan: true, lighting_rdm: true } },
           }),
         );
       ws.onmessage = (event) => {
         const message = JSON.parse(event.data);
+        if (message.type === 'lighting.rdm') {
+          // RDM: progress, then the devices on Art-Net 0:0:0 (Universe 1) and 0:0:1 (Universe 2).
+          const p = message.payload;
+          const send = (type: string, body: object) =>
+            ws.send(JSON.stringify({ type, payload: { request_id: p.request_id, job_id: p.job_id, context: p.context, ...body } }));
+          send('lighting.rdm.progress', { read: 1, total: 3 });
+          send('lighting.rdm.result', {
+            ports: [{ node_ip: '10.0.0.50', port_address: 0, devices: 1 }, { node_ip: '10.0.0.50', port_address: 1, devices: 2 }],
+            devices: [
+              { uid: '4d50:00000001', node_ip: '10.0.0.50', port_address: 0, address: 1, footprint: 8, manufacturer: 'Acme', model: 'Bar 8', personality_name: '8ch' },
+              { uid: '4d50:00000002', node_ip: '10.0.0.50', port_address: 1, address: 500, footprint: 16, model: 'Spot' },
+              { uid: '4d50:00000003', node_ip: '10.0.0.50', port_address: 1, address: 300, footprint: 20, model: 'Spot' },
+            ],
+          });
+          return;
+        }
         if (message.type !== 'lighting.scan') return;
         const p = message.payload;
         w.__lightAsked!.push(p.universes);
@@ -76,7 +92,7 @@ async function fakeLightingLink(page: Page, token: string) {
 }
 
 test('the lighting network check shows what Link heard against the patch', async ({ page, request }) => {
-  // Covers: linking the job's lighting to a Link from the picker, the request reaching Link with the planned universes, and the report:
+  // Covers (with the RDM read further down): linking the job's lighting to a Link from the picker, the request reaching Link with the planned universes, and the report:
   // a receiving universe fed by a node port, a universe with too few slots naming the fixture past
   // them, a planned universe not heard (not a fault), a heard universe not in the patch, the nodes.
   await page.setViewportSize({ width: 1400, height: 900 });
@@ -120,6 +136,17 @@ test('the lighting network check shows what Link heard against the patch', async
   await expect(page.getByTestId('lighting-network-summary')).toContainText(utility.name);
   const asked = await page.evaluate(() => (window as unknown as { __lightAsked: number[][] }).__lightAsked);
   expect(asked).toEqual([[1, 2, 3]]);
+
+  // RDM: the bar matches, the Spot at 2/500 is set to another footprint, and a device at 2/300 is
+  // not in the patch (listed, never guessed to be a fixture).
+  await page.getByTestId(`lighting-rdm-read-${utility.id}`).click();
+  await expect(page.getByTestId('lighting-rdm-summary')).toContainText('3 RDM devices');
+  const fixtures = await request.get(`${API_BASE}/api/v1/jobs/${job.id}/fixtures`, { headers });
+  const [bar, spot] = await fixtures.json();
+  await expect(page.getByTestId(`lighting-rdm-fixture-${bar.id}`)).toContainText('RDM match');
+  await expect(page.getByTestId(`lighting-rdm-fixture-${bar.id}`)).toContainText('Acme Bar 8');
+  await expect(page.getByTestId(`lighting-rdm-fixture-${spot.id}`)).toContainText('Other mode');
+  await expect(page.getByTestId('lighting-rdm-device-4d50:00000003')).toContainText('Not in patch');
 
   // One job's lighting per Link: linking the same Link to another job moves it, and this job's
   // tab hears about it live.
