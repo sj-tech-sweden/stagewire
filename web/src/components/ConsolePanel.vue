@@ -161,253 +161,7 @@
     >
       <!-- Profile ------------------------------------------------------------------------->
       <q-tab-panel name="profile">
-        <div class="row items-center q-gutter-sm q-mb-sm">
-          <q-chip
-            square
-            :color="simple ? 'grey-7' : 'primary'"
-            text-color="white"
-            data-testid="console-source"
-          >
-            {{ simple ? t("console.sourceNone") : t(`console.source.${summary?.source}`) }}
-          </q-chip>
-          <span
-            v-if="summary?.profile?.name"
-            class="text-subtitle2"
-          >{{ summary.profile.name }}</span>
-        </div>
-        <div
-          v-if="simple"
-          class="text-grey-6 q-mb-sm"
-          data-testid="console-simple-note"
-        >
-          {{ t("console.simpleNote") }}
-        </div>
-        <div
-          v-else
-          class="text-caption text-grey-6 q-mb-sm"
-        >
-          {{ profileFacts }}
-        </div>
-
-        <div class="row q-col-gutter-sm items-center q-mb-md">
-          <div class="col-12 col-sm-5">
-            <q-select
-              v-model="presetKey"
-              :options="presets"
-              option-value="key"
-              option-label="name"
-              emit-value
-              map-options
-              dense
-              outlined
-              :label="t('console.preset')"
-              data-testid="console-preset"
-            />
-          </div>
-          <div class="col-auto">
-            <q-btn
-              color="primary"
-              no-caps
-              :label="t('console.applyPreset')"
-              :disable="!presetKey"
-              data-testid="console-apply-preset"
-              @click="setProfile({ preset: presetKey })"
-            />
-          </div>
-          <div class="col-auto">
-            <q-btn
-              outline
-              no-caps
-              icon="cloud_download"
-              :label="t('console.fromStockwire')"
-              data-testid="console-from-stockwire"
-              @click="setProfile({ from_stockwire: true })"
-            />
-          </div>
-          <div class="col-auto">
-            <q-btn
-              outline
-              no-caps
-              icon="edit"
-              :label="t('console.manual')"
-              data-testid="console-manual"
-              @click="openManual"
-            />
-          </div>
-          <div class="col-auto">
-            <q-btn
-              flat
-              no-caps
-              color="negative"
-              icon="close"
-              :label="t('console.clear')"
-              :disable="simple"
-              data-testid="console-clear"
-              @click="setProfile({ clear: true })"
-            />
-          </div>
-        </div>
-
-        <div class="text-subtitle2">
-          {{ t("console.accessories") }}
-        </div>
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ t("console.accessoriesHelp") }}
-        </div>
-        <q-btn
-          v-if="!accLoaded"
-          flat
-          no-caps
-          icon="search"
-          :label="t('console.loadSuggestions')"
-          data-testid="console-load-accessories"
-          @click="loadAccessories"
-        />
-        <div
-          v-else-if="!accessoryRows.length"
-          class="text-grey-6"
-        >
-          {{ t("console.noSuggestions") }}
-        </div>
-        <q-list
-          v-else
-          dense
-          separator
-          bordered
-          data-testid="console-accessories"
-        >
-          <q-item
-            v-for="row in accessoryRows"
-            :key="row.product_id"
-          >
-            <q-item-section side>
-              <q-checkbox
-                v-model="row.picked"
-                dense
-                @update:model-value="accSaver.flush()"
-              />
-            </q-item-section>
-            <q-item-section>
-              {{ row.name || row.product_id }}
-              <q-item-label
-                v-if="row.required"
-                caption
-                class="text-warning"
-              >
-                {{ t("console.required") }}
-              </q-item-label>
-            </q-item-section>
-            <q-item-section
-              side
-              style="width: 90px"
-            >
-              <q-input
-                v-model.number="row.quantity"
-                type="number"
-                min="1"
-                dense
-                outlined
-                :disable="!row.picked"
-                @update:model-value="accSaver.schedule()"
-              />
-            </q-item-section>
-          </q-item>
-        </q-list>
-
-        <!-- Expansion cards / ports ---------------------------------------------------------->
-        <q-separator class="q-my-md" />
-        <div class="text-subtitle2">
-          {{ t("console.expansion") }}
-        </div>
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ t("console.expansionHelp") }}
-        </div>
-        <div
-          v-if="!expansion.available.length"
-          class="text-grey-6"
-          data-testid="console-expansion-none"
-        >
-          {{ t("console.expansionNone") }}
-        </div>
-        <template v-else>
-          <q-card
-            v-for="port in expansion.available"
-            :key="port.protocol"
-            flat
-            bordered
-            class="q-pa-sm q-mb-sm"
-            data-testid="console-expansion-port"
-          >
-            <div class="row items-center q-gutter-sm">
-              <b>{{ port.protocol }}</b>
-              <span class="text-caption text-grey-6">{{ expansionFacts(port) }}</span>
-              <q-space />
-              <q-btn
-                dense
-                outline
-                no-caps
-                icon="add"
-                data-edit
-                :label="t('console.expansionFit')"
-                :disable="cardsOf(port).length >= (port.slots || 1)"
-                data-testid="console-expansion-fit"
-                @click="fitCard(port)"
-              />
-            </div>
-            <div
-              v-for="card in cardsOf(port)"
-              :key="card.key"
-              class="row q-col-gutter-sm items-start q-mt-xs"
-              data-testid="console-expansion-card"
-            >
-              <div class="col-5 col-sm-3">
-                <q-input
-                  v-model.number="card.channels_in"
-                  type="number"
-                  min="0"
-                  :max="expansionLimit(port, 'in') ?? undefined"
-                  dense
-                  outlined
-                  :label="t('console.channelsIn')"
-                  :hint="limitHint(port, 'in')"
-                  data-testid="console-expansion-in"
-                  @update:model-value="expSaver.schedule()"
-                />
-              </div>
-              <div class="col-5 col-sm-3">
-                <q-input
-                  v-model.number="card.channels_out"
-                  type="number"
-                  min="0"
-                  :max="expansionLimit(port, 'out') ?? undefined"
-                  dense
-                  outlined
-                  :label="t('console.channelsOut')"
-                  :hint="limitHint(port, 'out')"
-                  data-testid="console-expansion-out"
-                  @update:model-value="expSaver.schedule()"
-                />
-              </div>
-              <div class="col-auto text-caption q-pt-sm">
-                {{ t("console.expansionSockets", { n: (Number(card.channels_in) || 0) + (Number(card.channels_out) || 0) }) }}
-              </div>
-              <div class="col-auto">
-                <q-btn
-                  flat
-                  round
-                  dense
-                  color="negative"
-                  icon="delete"
-                  data-edit
-                  :aria-label="t('workspace.remove')"
-                  class="tap-target"
-                  data-testid="console-expansion-remove"
-                  @click="removeCard(card)"
-                />
-              </div>
-            </div>
-          </q-card>
-        </template>
+        <ConsoleProfileTab />
       </q-tab-panel>
 
       <!-- Inputs (the channel list editor, slotted in from ChannelListEditor) ------------------>
@@ -1560,329 +1314,7 @@
 
       <!-- Fader map ----------------------------------------------------------------------->
       <q-tab-panel name="faders">
-        <div
-          v-if="!fader?.enabled"
-          class="text-grey-6"
-          data-testid="console-no-faders"
-        >
-          {{ t("console.noSurface") }}
-        </div>
-        <template v-else>
-          <div class="text-caption text-grey-6 q-mb-sm">
-            {{ t("console.faderNote") }} {{ t("console.faderAutoFill") }}
-          </div>
-          <div class="row items-center q-gutter-sm q-mb-sm">
-            <!-- starting point (follows the console) until the first edit; then it is the engineer's -->
-            <q-chip
-              dense
-              :color="fader.custom ? 'primary' : undefined"
-              :text-color="fader.custom ? 'white' : undefined"
-              :outline="!fader.custom"
-              :icon="fader.custom ? 'push_pin' : 'auto_awesome'"
-              :data-testid="fader.custom ? 'console-fader-custom' : 'console-fader-start'"
-            >
-              {{ fader.custom ? t("console.faderCustom") : t("console.faderStart") }}
-            </q-chip>
-            <q-chip
-              v-if="unplacedCount > 0"
-              dense
-              clickable
-              color="warning"
-              text-color="black"
-              icon="inventory_2"
-              data-testid="console-fader-unplaced"
-              @click="showUnplaced"
-            >
-              {{ t("console.faderUnplacedN", { n: unplacedCount }) }}
-            </q-chip>
-            <!-- edits save the moment they are made; this only turns dragging / choosing on -->
-            <q-btn
-              :outline="!editingFaders"
-              :color="editingFaders ? 'primary' : undefined"
-              no-caps
-              dense
-              :icon="editingFaders ? 'check' : 'edit'"
-              :label="editingFaders ? t('console.faderDone') : t('console.faderEdit')"
-              data-testid="console-fader-edit"
-              @click="editingFaders ? (editingFaders = false) : startFaderEdit()"
-            />
-            <span
-              v-if="editingFaders"
-              class="text-caption text-grey-6"
-            >{{ t("console.faderAutosaveNote") }}</span>
-            <q-btn
-              flat
-              no-caps
-              dense
-              icon="auto_fix_high"
-              data-edit
-              :label="t('console.faderAutoFillBtn')"
-              data-testid="console-fader-autofill"
-              @click="autoFillFaders"
-            />
-            <q-btn
-              flat
-              no-caps
-              dense
-              icon="playlist_add"
-              data-edit
-              :disable="!(unplacedCount > 0)"
-              :label="t('console.faderPlaceUnplaced', { n: unplacedCount })"
-              data-testid="console-fader-place-unplaced"
-              @click="placeUnplaced"
-            />
-          </div>
-          <q-banner
-            v-if="fader.overflow"
-            dense
-            rounded
-            class="bg-warning text-black q-mb-sm"
-          >
-            {{ t("console.faderOverflow", { n: fader.overflow }) }}
-          </q-banner>
-          <!-- built-in FX nobody has set up are not on the faders by default; add them here -->
-          <div
-            v-if="hiddenFx.length"
-            class="q-mb-sm q-pa-sm hidden-fx"
-            data-testid="console-hidden-fx"
-          >
-            <div class="row items-center q-gutter-sm q-mb-xs">
-              <q-icon
-                name="visibility_off"
-                size="18px"
-              />
-              <span class="text-subtitle2">{{ t("console.hiddenFx") }} ({{ hiddenFx.length }})</span>
-              <q-space />
-              <q-btn
-                dense
-                outline
-                no-caps
-                icon="playlist_add"
-                data-edit
-                :label="t('console.addAllFx')"
-                data-testid="console-add-all-fx"
-                @click="addToFaders(hiddenFx.map((x) => x.id))"
-              />
-            </div>
-            <div class="row q-gutter-xs">
-              <q-chip
-                v-for="st in hiddenFx"
-                :key="st.id"
-                dense
-                square
-                clickable
-                :class="`kind-${st.kind}`"
-                :icon="stripKindIcon(st.kind)"
-                :aria-label="`${st.label} — ${t('console.addToFaders')}`"
-                :data-testid="`console-hidden-fx-strip`"
-                @click="addToFaders([st.id])"
-              >
-                {{ st.label }}
-                <span
-                  v-if="$q.screen.lt.sm"
-                  class="q-ml-xs text-caption"
-                >{{ t("console.addToFaders") }}</span>
-                <q-tooltip v-if="!$q.screen.lt.sm">
-                  {{ t("console.addToFaders") }}
-                </q-tooltip>
-                <q-icon
-                  name="add"
-                  size="14px"
-                  class="q-ml-xs"
-                />
-              </q-chip>
-            </div>
-          </div>
-          <q-tabs
-            v-model="layerNo"
-            dense
-            align="left"
-            active-color="primary"
-            indicator-color="primary"
-            no-caps
-            mobile-arrows
-          >
-            <q-tab
-              v-for="l in fader.layers"
-              :key="l.layer"
-              :name="l.layer"
-              :label="t('console.layer', { n: l.layer })"
-            />
-          </q-tabs>
-          <div
-            class="row q-col-gutter-md q-mt-xs"
-            data-testid="console-fader-grid"
-          >
-            <div
-              v-for="bank in currentLayer?.banks || []"
-              :key="bank.id"
-              class="col-12 col-md"
-            >
-              <div class="text-subtitle2 q-mb-xs">
-                {{ bank.label || bank.id }}
-              </div>
-              <div class="fader-bank">
-                <div
-                  v-for="s in bank.strips"
-                  :key="s.fader"
-                  class="fader-strip"
-                  :class="[
-                    `kind-${s.kind}`,
-                    {
-                      'fader-editable': editingFaders,
-                      'fader-over': overSlot === s.slot,
-                      'console-lit': s.kind === 'input' && !!s.id && litChannels.has(s.id),
-                    },
-                  ]"
-                  :draggable="editingFaders && !!s.id"
-                  data-testid="console-fader"
-                  @click="onCellTap(s)"
-                  @dragstart="editingFaders && onDragStart($event, { slot: s.slot })"
-                  @dragend="onDragEnd"
-                  @dragover.prevent="editingFaders && (overSlot = s.slot)"
-                  @dragleave="overSlot === s.slot && (overSlot = null)"
-                  @drop.prevent="editingFaders && onDropCell(s.slot, $event)"
-                >
-                  <div class="text-caption text-grey-5 row items-center no-wrap">
-                    {{ s.fader }}
-                    <q-icon
-                      v-if="s.kind !== 'empty'"
-                      :name="stripKindIcon(s.kind)"
-                      size="12px"
-                      class="q-ml-xs"
-                    />
-                    <q-icon
-                      v-if="draftPinned(s)"
-                      name="push_pin"
-                      size="12px"
-                      class="q-ml-xs"
-                      data-testid="console-fader-pin"
-                    />
-                    <q-badge
-                      v-if="s.id && placementCount(s) > 1"
-                      color="primary"
-                      class="q-ml-xs"
-                      data-testid="console-fader-dup"
-                    >
-                      ×{{ placementCount(s) }}
-                    </q-badge>
-                  </div>
-                  <div class="ellipsis text-weight-medium">
-                    {{ s.label || "—" }}
-                  </div>
-                  <div class="text-caption">
-                    {{ s.kind === "empty" ? "" : s.number }}<span v-if="s.stereo"> · ST</span>
-                    <span v-if="s.kind === 'dca' && s.members"> · {{ s.members }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Strip tray: drag a strip onto a fader to pin it there, drop a strip here to unpin it.
-               Tapping a fader still opens the chooser, which is the touch / keyboard path. -->
-          <div
-            v-if="editingFaders"
-            class="fader-tray q-mt-md"
-            :class="{ 'fader-over': overTray }"
-            data-testid="console-fader-tray"
-            @dragover.prevent="overTray = true"
-            @dragleave="overTray = false"
-            @drop.prevent="onDropTray"
-          >
-            <div class="text-caption text-grey-6 q-mb-xs">
-              {{ t("console.faderTray") }}
-            </div>
-            <div
-              v-if="$q.screen.lt.sm"
-              class="text-caption text-primary q-mb-xs"
-              data-testid="console-fader-tray-tap-hint"
-            >
-              {{ pendingStrip ? t("console.faderTrayTapPending") : t("console.faderTrayTap") }}
-            </div>
-            <div class="row items-center q-gutter-xs q-mb-xs">
-              <q-chip
-                dense
-                clickable
-                :outline="!trayUnplacedOnly"
-                color="warning"
-                text-color="black"
-                icon="inventory_2"
-                data-testid="console-fader-tray-unplaced"
-                @click="trayUnplacedOnly = !trayUnplacedOnly"
-              >
-                {{ t("console.faderTrayUnplaced") }}
-              </q-chip>
-              <q-input
-                v-model="trayQuery"
-                data-view-ok
-                dense
-                outlined
-                clearable
-                class="col"
-                :label="t('common.search')"
-                data-testid="console-fader-tray-search"
-              />
-              <q-chip
-                v-for="k in trayKinds"
-                :key="k.kind"
-                dense
-                clickable
-                :outline="!trayKindsOn.includes(k.kind)"
-                color="primary"
-                text-color="white"
-                :icon="stripKindIcon(k.kind)"
-                :data-testid="`console-fader-tray-kind-${k.kind}`"
-                @click="toggleTrayKind(k.kind)"
-              >
-                {{ t(`console.stripKind.${k.kind}`) }} {{ k.n }}
-              </q-chip>
-            </div>
-            <div class="row q-gutter-xs">
-              <q-chip
-                v-for="st in trayStrips"
-                :key="st.id"
-                dense
-                square
-                clickable
-                draggable="true"
-                :class="[
-                  `kind-${st.kind}`,
-                  { 'fader-tray-chip--armed': pendingStrip === st.id },
-                ]"
-                :icon="stripKindIcon(st.kind)"
-                :outline="stripState(st.id) === 'unplaced'"
-                :color="stripState(st.id) === 'unplaced' ? 'warning' : undefined"
-                data-testid="console-fader-tray-strip"
-                @click="onTrayStripTap(st)"
-                @dragstart="onDragStart($event, { strip: st.id })"
-                @dragend="onDragEnd"
-              >
-                {{ st.number }} {{ st.label }}
-                <q-badge
-                  v-if="trayPlacements(st.id) > 0"
-                  class="q-ml-xs"
-                  color="grey-7"
-                  data-testid="console-fader-tray-placed"
-                >
-                  {{ t("console.placedN", { n: trayPlacements(st.id) }) }}
-                </q-badge>
-                <!-- tap equivalent of dropping a placed strip back on the tray -->
-                <q-btn
-                  v-if="$q.screen.lt.sm && trayPlacements(st.id) > 0"
-                  flat
-                  dense
-                  round
-                  icon="close"
-                  class="tap-target q-ml-xs"
-                  :aria-label="t('console.faderUnpin')"
-                  data-testid="console-fader-tray-unpin"
-                  @click.stop="confirmUnpin(st)"
-                />
-              </q-chip>
-            </div>
-          </div>
-        </template>
+        <ConsoleFadersTab />
       </q-tab-panel>
 
       <!-- DCAs ---------------------------------------------------------------------------->
@@ -2594,6 +2026,8 @@ import StripPicker from "@/components/StripPicker.vue";
 import ConsoleDcaTab from "@/components/console/ConsoleDcaTab.vue";
 import ConsoleFxTab from "@/components/console/ConsoleFxTab.vue";
 import ConsoleLinksTab from "@/components/console/ConsoleLinksTab.vue";
+import ConsoleFadersTab from "@/components/console/ConsoleFadersTab.vue";
+import ConsoleProfileTab from "@/components/console/ConsoleProfileTab.vue";
 import { CONSOLE_PANEL } from "@/components/console/context";
 import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import ChainDialog from "@/components/ChainDialog.vue";
@@ -4423,15 +3857,30 @@ defineExpose({ settle: settleAll, openTab: (name) => (tab.value = name) });
 // listed here.
 provide(CONSOLE_PANEL, {
   PRESET_COLOURS,
+  accLoaded,
+  accSaver,
+  accessoryRows,
   addFx,
+  addToFaders,
+  autoFillFaders,
   busSwatchStyle,
+  cardsOf,
   commitDcaColour,
+  confirmUnpin,
+  currentLayer,
   dcaColourDraft,
   dcaDraft,
   dcaItems,
   dcaNumbers,
   dcaSaver,
+  draftPinned,
+  editingFaders,
+  expSaver,
+  expansion,
+  expansionFacts,
+  expansionLimit,
   fader,
+  fitCard,
   fxBuiltIn,
   fxConfigured,
   fxDraft,
@@ -4439,23 +3888,58 @@ provide(CONSOLE_PANEL, {
   fxOnFaders,
   fxSaver,
   fxTypes,
+  hiddenFx,
+  layerNo,
+  limitHint,
   linkRange,
+  litChannels,
+  loadAccessories,
+  onCellTap,
+  onDragEnd,
+  onDragStart,
+  onDropCell,
+  onDropTray,
   onTile,
+  onTrayStripTap,
   openDcaNotes,
+  openManual,
+  overSlot,
+  overTray,
   pairBusy,
   pairHint,
   pairRange,
   pairTiles,
   pendingDcaColour,
+  pendingStrip,
+  placeUnplaced,
+  placementCount,
+  presetKey,
+  presets,
+  profileFacts,
+  removeCard,
   removeFx,
   resetFx,
   sendItems,
   setDcaColour,
   setFxOnFaders,
+  setProfile,
+  showUnplaced,
+  simple,
+  startFaderEdit,
+  stripKindIcon,
+  stripState,
   summary,
   t,
+  toggleTrayKind,
   tp,
+  trayKinds,
+  trayKindsOn,
+  trayPlacements,
+  trayQuery,
+  trayStrips,
+  trayUnplacedOnly,
   unlinkRange,
+  unplacedCount,
 });
 </script>
 
@@ -4529,11 +4013,6 @@ provide(CONSOLE_PANEL, {
 .console-btn-toggle-wrap :deep(.q-btn) {
   min-height: 36px;
 }
-/* The tray chip a phone user tapped is waiting for a fader tap; make that state unmistakable. */
-.fader-tray-chip--armed {
-  outline: 2px solid var(--q-primary);
-  outline-offset: 1px;
-}
 /* A bus endpoint list can be much longer than the phone is wide; wrap instead of widening the row. */
 .patch-endpoint-text {
   display: block;
@@ -4542,18 +4021,6 @@ provide(CONSOLE_PANEL, {
   word-break: break-word;
   white-space: normal;
   text-align: right;
-}
-.fader-bank {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-  gap: 6px;
-}
-.fader-strip {
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 6px;
-  padding: 4px 6px;
-  min-height: 62px;
-  min-width: 0;
 }
 .kind-input { background: rgba(63, 135, 63, 0.25); }
 .kind-mix { background: rgba(38, 166, 154, 0.25); }
@@ -4568,12 +4035,7 @@ provide(CONSOLE_PANEL, {
 .socket-btn { min-height: 40px; }
 /* the routed strip's name under its number: one truncated line, the full text in the button tooltip */
 .socket-name { max-width: 7.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.85; }
-.fader-over { outline: 2px solid var(--q-primary); }
 /* the item selected on the stage plot: a ring that leaves the strip's own fill and kind colour */
 .console-lit { outline: 3px solid var(--q-secondary); outline-offset: -3px; }
-.fader-tray { border: 1px dashed rgba(255, 255, 255, 0.35); border-radius: 6px; padding: 8px; }
-.fader-strip[draggable="true"] { cursor: grab; }
 .kind-empty { opacity: 0.4; }
-.hidden-fx { border: 1px dashed rgba(255, 255, 255, 0.3); border-radius: 6px; }
-.fader-editable { cursor: pointer; outline: 1px dashed rgba(255, 255, 255, 0.35); }
 </style>
