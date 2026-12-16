@@ -234,6 +234,18 @@ class MixingStationClient:
             if item.get("name") != "None - None"
         }
 
+    async def routing_names(self) -> dict[int, str]:
+        """Routing enum id -> the socket label as the console shows it ("dSnake 12")."""
+        await self._authenticate()
+        response = await self._client.get(
+            "/console/data/definitions2/ch.0.routing.srcCfg.0", headers=self._headers
+        )
+        response.raise_for_status()
+        return {
+            int(item["id"]): str(item.get("name") or "").split(" - ", 1)[-1]
+            for item in response.json()["value"]["enums"]
+        }
+
     @staticmethod
     def normalise_socket(label: str) -> str:
         return "".join(ch for ch in str(label).lower() if ch.isalnum())

@@ -33,6 +33,8 @@ from app.domains.shure import service as shure_service
 from app.domains.shure.schemas import ShureDiscoveryResult, ShureStatusIngest
 from app.domains.sync import service
 from app.domains.sync.schemas import (
+    DriftFixResult,
+    DriftResult,
     FreeShowBinding,
     FreeShowStatusIngest,
     link_can_restart,
@@ -735,6 +737,35 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                                 "receiver_count": len(ingest.receivers),
                                 "reachable": any(r.reachable for r in ingest.receivers),
                             },
+                        },
+                    )
+            elif event_type == "sync.drift.result":
+                # Console drift report (issue #345): names, 48V and patch that differ. Shown on the
+                # Sync utilities page (observer sockets of this utility); never stored.
+                try:
+                    drift = DriftResult.model_validate(payload)
+                except (ValueError, TypeError) as exc:
+                    logger.warning("invalid drift report from %s: %s", utility_id, exc)
+                else:
+                    await publish_utility_event(
+                        utility_id,
+                        {
+                            "type": "sync.drift.report",
+                            "payload": {"utility_id": utility_id, **drift.model_dump(mode="json")},
+                        },
+                    )
+            elif event_type == "sync.drift.fixed":
+                # One drift row written to the console (or why not): back to the observers.
+                try:
+                    fixed = DriftFixResult.model_validate(payload)
+                except (ValueError, TypeError) as exc:
+                    logger.warning("invalid drift fix result from %s: %s", utility_id, exc)
+                else:
+                    await publish_utility_event(
+                        utility_id,
+                        {
+                            "type": "sync.drift.fixed",
+                            "payload": {"utility_id": utility_id, **fixed.model_dump(mode="json")},
                         },
                     )
             elif event_type == "shure.discover.result":

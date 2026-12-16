@@ -522,6 +522,33 @@ async def test_observer_sees_presence_and_pushed_assignment() -> None:
         assert resp.status_code == 200, resp.text
         pushed = await observer.wait_for("sync.assignment")
         assert pushed["payload"]["snapshot"]["channels"][0]["name"] == "Kick"
+
+        # Console drift report (issue #345): a malformed answer is dropped, a valid one reaches
+        # the observer as sync.drift.report tagged with the utility and the request id.
+        await link.send("sync.drift.result", {"request_id": "bad", "items": [{"number": 0}]})
+        await link.send(
+            "sync.drift.result",
+            {
+                "request_id": "r1",
+                "list_id": list_id,
+                "items": [
+                    {"number": 1, "field": "name", "stagewire": "Kick", "console": "Kik"},
+                    {"number": 1, "field": "phantom", "stagewire": False, "console": True},
+                ],
+            },
+        )
+        drift = await observer.wait_for("sync.drift.report")
+        assert drift["payload"]["request_id"] == "r1"
+        assert drift["payload"]["utility_id"] == utility_id
+        assert [i["field"] for i in drift["payload"]["items"]] == ["name", "phantom"]
+        assert not [m for m in observer.sent if m.get("payload", {}).get("request_id") == "bad"]
+        # ... and the answer to a one-row write ("use Stagewire") reaches it too
+        await link.send(
+            "sync.drift.fixed", {"request_id": "f1", "number": 1, "field": "name", "error": ""}
+        )
+        fixed = await observer.wait_for("sync.drift.fixed")
+        assert fixed["payload"]["request_id"] == "f1"
+        assert fixed["payload"]["utility_id"] == utility_id
         await link.finish()
         await observer.finish()
 
@@ -630,6 +657,55 @@ async def test_restart_endpoint_publishes_event_only_for_a_connected_new_enough_
         )
         assert (await client.post(url)).json() == {"queued": True}
     assert [m["type"] for _, m in published] == ["sync.restart"]
+
+
+async def test_drift_endpoint_asks_only_a_connected_new_enough_link(
+    auth_headers: dict, monkeypatch
+) -> None:
+    from app.domains.sync import router as sync_router
+    from app.domains.sync.schemas import DRIFT_MIN_PROTOCOL
+
+    published: list[tuple[str, dict]] = []
+
+    async def capture(utility_id, message):
+        published.append((str(utility_id), message))
+
+    monkeypatch.setattr("app.domains.sync.router.publish_utility_event", capture)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as client:
+        utility = (await client.post(f"{BASE}/sync/utilities", json={"name": "Drift"})).json()
+        url = f"{BASE}/sync/utilities/{utility['id']}/drift"
+        assert (await client.post(f"{BASE}/sync/utilities/{uuid.uuid4()}/drift")).status_code == 404
+        assert (await client.post(url)).status_code == 409  # offline
+        monkeypatch.setitem(sync_router.manager.connections, utility["id"], object())
+        for caps in (None, {"protocol": DRIFT_MIN_PROTOCOL - 1}):
+            monkeypatch.setattr(
+                sync_router.service, "get_utility", _utility_with(caps, utility["id"])
+            )
+            too_old = await client.post(url)
+            assert too_old.status_code == 409 and "update" in too_old.json()["detail"]
+        monkeypatch.setattr(
+            sync_router.service,
+            "get_utility",
+            _utility_with({"protocol": DRIFT_MIN_PROTOCOL}, utility["id"]),
+        )
+        first = (await client.post(url)).json()["request_id"]
+        second = (await client.post(url)).json()["request_id"]
+        # "Use Stagewire" on one row: Link is asked to write that field; bad rows are rejected
+        for bad in ({"number": 0, "field": "name"}, {"number": 3, "field": "colour"}):
+            assert (await client.post(f"{url}/fix", json=bad)).status_code == 422
+        fix = (await client.post(f"{url}/fix", json={"number": 3, "field": "phantom"})).json()
+    assert first != second
+    assert [m["type"] for _, m in published] == ["sync.drift.request"] * 2 + ["sync.drift.fix"]
+    assert published[0][1]["utility_only"] is True
+    assert published[0][1]["payload"] == {"request_id": first}
+    assert published[2][1]["utility_only"] is True
+    assert published[2][1]["payload"] == {
+        "request_id": fix["request_id"],
+        "number": 3,
+        "field": "phantom",
+    }
 
 
 def _utility_with(capabilities, utility_id):

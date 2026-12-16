@@ -96,7 +96,7 @@ class FakeLink {
     private opts: { capabilities?: object; silent?: boolean } = {
       capabilities: {
         ontime: true,
-        protocol: 25, // keep equal to LATEST_LINK_PROTOCOL, or this Link reads as out of date
+        protocol: 26, // keep equal to LATEST_LINK_PROTOCOL, or this Link reads as out of date
         // what a GLD reports for the parts of a channel a preset can cover
         preset_scopes: [
           { name: 'EQ', bit: 16 },

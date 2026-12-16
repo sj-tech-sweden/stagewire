@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
@@ -91,7 +92,10 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     a screen with a mixer widget is online. An older Link ignores it and sends nothing.
 # 25: a running line check (issue #344) asks for mixer data for up to 2 hours; a protocol-24 Link
 #     stops after 2 minutes, so the check would stop ticking.
-LATEST_LINK_PROTOCOL = 25
+# 26: console drift report (issue #345): `sync.drift.request` / `sync.drift.result`. Only a Link
+#     this new is asked (DRIFT_MIN_PROTOCOL); an older one is told to update instead of waiting.
+LATEST_LINK_PROTOCOL = 26
+DRIFT_MIN_PROTOCOL = 26
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
 RESTART_MIN_PROTOCOL = 7
@@ -106,6 +110,47 @@ def link_is_outdated(capabilities: dict | None) -> bool:
         return False
     protocol = capabilities.get("protocol")
     return not isinstance(protocol, int) or protocol < LATEST_LINK_PROTOCOL
+
+
+def link_can_report_drift(capabilities: dict | None) -> bool:
+    """True when a connected Link answers ``sync.drift.request`` (issue #345)."""
+    protocol = (capabilities or {}).get("protocol")
+    return isinstance(protocol, int) and protocol >= DRIFT_MIN_PROTOCOL
+
+
+class DriftItem(BaseModel):
+    """One place the console differs from Stagewire's list."""
+
+    number: int = Field(ge=1, le=512)
+    field: Literal["name", "phantom", "patch"]
+    stagewire: str | bool
+    console: str | bool
+
+
+class DriftResult(BaseModel):
+    """Link's answer to ``sync.drift.request``. Read only: nothing was changed on the console."""
+
+    request_id: str = Field(max_length=64)
+    job_id: str = Field(default="", max_length=64)
+    list_id: str = Field(default="", max_length=64)
+    items: list[DriftItem] = Field(default_factory=list, max_length=2048)
+    error: str = Field(default="", max_length=1024)
+
+
+class DriftFix(BaseModel):
+    """One drift row resolved as "use Stagewire": Link writes that field to the console."""
+
+    number: int = Field(ge=1, le=512)
+    field: Literal["name", "phantom", "patch"]
+
+
+class DriftFixResult(BaseModel):
+    """Link's answer to ``sync.drift.fix``: an empty error means the console was written."""
+
+    request_id: str = Field(max_length=64)
+    number: int = Field(ge=0, le=512)
+    field: str = Field(max_length=16)
+    error: str = Field(default="", max_length=1024)
 
 
 def link_can_restart(capabilities: dict | None) -> bool:
