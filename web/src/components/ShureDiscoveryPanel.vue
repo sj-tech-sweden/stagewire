@@ -19,7 +19,7 @@
         icon="search"
         :label="discovery.scanning ? t('shure.scanning') : t('shure.scanNetwork')"
         :loading="discovery.scanning"
-        :disable="!effectiveUtilityId || discovery.scanning"
+        :disable="!canEdit || !effectiveUtilityId || discovery.scanning"
         data-testid="shure-discovery-scan"
         @click="scan"
       />
@@ -128,6 +128,7 @@ import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import { useShureDiscoveryStore } from '@/stores/shureDiscovery';
+import { useAuthStore } from '@/stores/auth';
 
 const props = defineProps({
   // Known in the utility settings dialog; resolved from /sync/utilities elsewhere.
@@ -152,6 +153,9 @@ const utilityOptions = computed(() =>
     value: u.id,
   }))
 );
+// A scan sends a discovery request through the Link: editors only (the API refuses others).
+const auth = useAuthStore();
+const canEdit = computed(() => ['admin', 'manager'].includes(auth.user?.role));
 const effectiveUtilityId = computed(() => props.utilityId || selectedUtilityId.value);
 const canAdd = computed(() => !!props.jobId && !!props.listId);
 

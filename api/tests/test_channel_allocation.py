@@ -42,6 +42,14 @@ def test_stereo_prefers_native_strip_then_linked_pair_then_adjacent_odd_then_new
     # the mono takes the one left (2), not a pair leg or the native strip
     assert got[4] == ("mono", [2], ["m2"])
 
+    # an empty old pair on an even start (2/3) can never be linked on an odd/even console: it is
+    # not reused, so a place that previewed fine cannot fail when it is applied (release review)
+    odd = [Slot("e2", 2, empty=True, partner=3), Slot("e3", 3, empty=True, partner=2)]
+    got, _ = _plan(odd, [ST])
+    assert got == [("pair", [5, 6], [None, None])]
+    got, _ = _plan(odd, [ST], odd_even=False)
+    assert got == [("pair", [2, 3], ["e2", "e3"])]
+
     # without odd/even pairing, 2+3 is a pair
     got, _ = _plan(monos, [ST], odd_even=False)
     assert got == [("pair", [2, 3], ["m2", "m3"])]

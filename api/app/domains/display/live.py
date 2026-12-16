@@ -571,10 +571,10 @@ async def refresh_link_health(db: AsyncSession, utility_id: uuid.UUID) -> None:
     Called on connect, on hello, and on disconnect, so an offline Link shows on the screens without
     waiting for its next message.
     """
+    from app.domains.sync import presence
     from app.domains.sync import service as sync_service
     from app.domains.sync.models import SyncUtility
     from app.domains.sync.schemas import link_is_outdated
-    from app.domains.sync.ws import manager as sync_manager
     from app.domains.video import sync_service as video_sync
 
     utility = await db.get(SyncUtility, utility_id)
@@ -595,7 +595,7 @@ async def refresh_link_health(db: AsyncSession, utility_id: uuid.UUID) -> None:
     )
     section = {
         "name": utility.name,
-        "connected": str(utility_id) in sync_manager.connections,
+        "connected": await presence.is_connected(utility_id),
         "outdated": link_is_outdated(utility.capabilities or {}),
         "version": utility.version,
         "last_seen_at": utility.last_seen_at.isoformat() if utility.last_seen_at else None,

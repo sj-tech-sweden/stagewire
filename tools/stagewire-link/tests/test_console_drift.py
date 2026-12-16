@@ -94,6 +94,18 @@ async def test_names_48v_and_patch_that_differ_are_reported_and_nothing_is_writt
     assert console.writes == []
 
 
+async def test_a_placeholder_on_a_native_stereo_input_is_not_drift_and_is_never_written():
+    # GLD-80: ST 1 is strip 44 (channels 45/46); the engineer named it "Playback" on the desk
+    caps = ConsoleCaps(mono_inputs=44, stereo_inputs=(44, 45), phantom=None, probed=True)
+    engine = _engine(caps, [{"channel_number": 45, "name": "ST 1"}])
+    console = DriftConsole({"ch.44.cfg.name": "Playbk"})
+    assert await drift(engine, console) == []
+    from stagewire_link.plugins.mixing_station import fix_drift
+
+    assert "no name" in await fix_drift(engine, console, 45, "name")
+    assert console.writes == []
+
+
 async def test_values_the_console_does_not_answer_are_skipped_not_guessed():
     engine = _engine(ConsoleCaps(phantom="headamp", headamps=frozenset({0}), probed=True), [
         {"channel_number": 1, "name": "Vox", "phantom_power": True},

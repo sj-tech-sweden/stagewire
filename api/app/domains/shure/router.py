@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_db
 from app.domains.audio.models import ProductionJob
 from app.domains.audio.ws import publish_job_event
-from app.domains.auth.deps import get_current_user
+from app.domains.auth.deps import get_current_user, require_editor
 from app.domains.graph import backfill
 from app.domains.graph.models import GraphDevice
 from app.domains.shure import schemas, service
@@ -173,7 +173,7 @@ async def set_shure_name_config(
     return service.device_payload(channel)
 
 
-@router.post("/sync/shure/discover")
+@router.post("/sync/shure/discover", dependencies=[Depends(require_editor)])
 async def request_shure_discovery(
     payload: schemas.ShureDiscoverBody, db: AsyncSession = Depends(get_db)
 ) -> dict:

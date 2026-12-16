@@ -110,7 +110,11 @@ test('an unpaired screen shows a code and QR, is claimed by an operator, and the
       type: 'display.live',
       payload: {
         section: 'line_check',
-        data: { ...(await started.json()), seen: { '1': Date.now() }, received_at: Date.now() },
+        data: {
+          running: true,
+          checks: { [list.id]: { ...(await started.json()), seen: { '1': Date.now() } } },
+          received_at: Date.now(),
+        },
       },
     }),
   );

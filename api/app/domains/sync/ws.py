@@ -31,7 +31,7 @@ from app.domains.auth.security import decode_token
 from app.domains.graph.models import GraphDevice
 from app.domains.shure import service as shure_service
 from app.domains.shure.schemas import ShureDiscoveryResult, ShureStatusIngest
-from app.domains.sync import service
+from app.domains.sync import presence, service
 from app.domains.sync.schemas import (
     DriftFixResult,
     DriftResult,
@@ -353,6 +353,7 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
 
     utility_id = str(utility.id)
     await manager.connect(utility_id, websocket)
+    await presence.mark(utility_id)  # seen as connected by every API worker
     try:
         # Push stored settings on every connect: a restarted utility must not keep
         # stale local configuration after someone changed it in Stagewire.
@@ -450,6 +451,7 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
         # connection would stay registered and the utility would look connected until it
         # reconnects and replaces the stale entry.
         manager.disconnect(utility_id, websocket)
+        await presence.clear(utility_id)
         raise
     try:
         while True:
@@ -459,6 +461,7 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
             # Ending it here releases the connection for the wait; the next query starts a new one.
             await db.commit()
             raw = await websocket.receive_text()
+            await presence.refresh(utility_id)
             try:
                 message = json.loads(raw)
             except (TypeError, ValueError):
@@ -966,6 +969,7 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
         pass
     finally:
         manager.disconnect(utility_id, websocket)
+        await presence.clear(utility_id)
         await _refresh_link_health(UUID(utility_id))
         # Publish the disconnect presence on THIS handler's loop. A detached
         # asyncio.create_task() outlives the handler and, on Python 3.15, keeps

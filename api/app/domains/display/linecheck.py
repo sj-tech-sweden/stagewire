@@ -73,7 +73,23 @@ async def _store(db: AsyncSession, job_id: uuid.UUID | str, value: dict[str, Any
     ttl = max(1, (int(value.get("ends_at") or 0) - _now_ms()) // 1000) if value["running"] else 1
     await _realtime().cache_set(_key(job_id, value["list_id"]), json.dumps(value), ttl)
     await publish_job_event(job_id, "line_check.update", value)
-    await push(db, job_id, "line_check", value)
+    await push(db, job_id, "line_check", await _section(db, job_id))
+
+
+async def _section(db: AsyncSession, job_id: uuid.UUID | str) -> dict[str, Any]:
+    """The screens' ``line_check`` section: every running check of the job, by list.
+
+    One section per job holds all lists, so a check on the monitor list never replaces (or, when
+    it ends, blanks) the FOH check the screens are showing. ``running`` is whether any runs.
+    """
+    from app.domains.audio import service as audio_service
+
+    checks: dict[str, dict[str, Any]] = {}
+    for channel_list in await audio_service.list_channel_lists(db, uuid.UUID(str(job_id))):
+        value = await state(job_id, channel_list.id)
+        if value["running"]:
+            checks[str(channel_list.id)] = value
+    return {"running": bool(checks), "checks": checks}
 
 
 async def start(db: AsyncSession, job_id: uuid.UUID, list_id: uuid.UUID) -> dict[str, Any]:
@@ -119,8 +135,12 @@ async def _demand(db: AsyncSession, job_id: uuid.UUID, list_id: uuid.UUID, *, wa
 async def end(db: AsyncSession, job_id: uuid.UUID, list_id: uuid.UUID) -> dict[str, Any]:
     value = _idle(list_id)
     await _store(db, job_id, value)
-    # A screen with a mixer widget asks again on its next heartbeat, so this never starves one.
     await _demand(db, job_id, list_id, want=False)
+    # That also ended a demand the screens held for the list (Link keeps one per list): ask again
+    # now for screens that show mixer data, instead of leaving them empty until their heartbeat.
+    from app.domains.display import live as display_live
+
+    await display_live.demand_job_mixer(db, job_id)
     return value
 
 

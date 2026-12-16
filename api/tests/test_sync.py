@@ -641,7 +641,7 @@ async def test_restart_endpoint_publishes_event_only_for_a_connected_new_enough_
         ).status_code == 404
         # offline: nobody would receive it
         assert (await client.post(url)).status_code == 409
-        monkeypatch.setitem(sync_router.manager.connections, utility["id"], object())
+        monkeypatch.setitem(utility_manager.connections, utility["id"], object())
         # connected but older than protocol 7 (or silent): it would ignore the message
         for caps in (None, {"protocol": RESTART_MIN_PROTOCOL - 1}):
             monkeypatch.setattr(
@@ -678,7 +678,7 @@ async def test_drift_endpoint_asks_only_a_connected_new_enough_link(
         url = f"{BASE}/sync/utilities/{utility['id']}/drift"
         assert (await client.post(f"{BASE}/sync/utilities/{uuid.uuid4()}/drift")).status_code == 404
         assert (await client.post(url)).status_code == 409  # offline
-        monkeypatch.setitem(sync_router.manager.connections, utility["id"], object())
+        monkeypatch.setitem(utility_manager.connections, utility["id"], object())
         for caps in (None, {"protocol": DRIFT_MIN_PROTOCOL - 1}):
             monkeypatch.setattr(
                 sync_router.service, "get_utility", _utility_with(caps, utility["id"])
@@ -835,3 +835,124 @@ async def test_an_assignment_pushed_before_scopes_were_stored_is_not_nagged(
             await db.commit()
         await _edit_channel(c, job_id, source_label="Changed")
         assert [row["changed"] for row in await _stale(c, job_id)] == [[]]
+
+
+async def test_link_utility_actions_need_an_editor_but_a_viewer_can_look(auth_headers) -> None:
+    """Restart, push, clear stale, settings, tokens, the mixer switch, the per-row console write,
+    video pushes and device discovery change what reaches a venue: editor only. Listing and the
+    read-only console check stay open to every user (release review 2026-12-16)."""
+    from app.domains.auth.security import create_access_token
+
+    async with db_mod.SessionLocal() as db:
+        await db.execute(delete(User).where(User.email == "sync-viewer@test.local"))
+        viewer = User(
+            email="sync-viewer@test.local",
+            password_hash=hash_password("viewerpass"),
+            full_name="Sync Viewer",
+            role="viewer",
+            is_active=True,
+            is_admin=False,
+            auth_source="local",
+        )
+        db.add(viewer)
+        await db.commit()
+        await db.refresh(viewer)
+    headers = {"Authorization": f"Bearer {create_access_token(viewer.id, viewer.email, 'viewer')}"}
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as editor:
+        utility = (await editor.post(f"{BASE}/sync/utilities", json={"name": "Viewer"})).json()
+    u = f"{BASE}/sync/utilities/{utility['id']}"
+    some = uuid.uuid4()
+    refused = [
+        ("post", f"{BASE}/sync/utilities", {"name": "x"}),
+        ("patch", u, {"name": "y"}),
+        ("delete", u, None),
+        ("patch", f"{u}/settings", {}),
+        ("post", f"{u}/clear-stale", None),
+        ("post", f"{u}/restart", None),
+        ("post", f"{u}/token", None),
+        ("post", f"{u}/drift/fix", {"number": 1, "field": "name"}),
+        ("post", f"{BASE}/sync/assignments", {"utility_id": str(some)}),
+        ("patch", f"{BASE}/sync/assignments/{some}", {"mixer_without_plan": True}),
+        ("delete", f"{BASE}/sync/assignments/{some}", None),
+        ("post", f"{BASE}/sync/video/assignments", {}),
+        ("delete", f"{BASE}/sync/video/assignments/{some}", None),
+        ("post", f"{BASE}/sync/video/proposals/{some}/approve", None),
+        ("post", f"{BASE}/sync/video/proposals/{some}/reject", None),
+        ("post", f"{BASE}/sync/video/discover", {}),
+        ("post", f"{BASE}/sync/shure/discover", {}),
+    ]
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=headers
+    ) as client:
+        for method, url, body in refused:
+            kwargs = {} if body is None else {"json": body}
+            response = await client.request(method.upper(), url, **kwargs)
+            assert response.status_code == 403, (method, url, response.status_code)
+        assert (await client.get(f"{BASE}/sync/utilities")).status_code == 200
+        # the console check only reads: a viewer gets the normal answer (offline here), not 403
+        assert (await client.post(f"{u}/drift")).status_code == 409
+
+
+async def test_a_link_connected_to_another_worker_counts_as_connected(auth_headers, monkeypatch):
+    """With several API workers the socket lives on one of them: the others learn it from the
+    shared presence key, so restart and the console check do not answer "not connected" and the
+    list shows it online (release review 2026-12-16). Closing the socket clears the key."""
+    from app.domains.sync import presence
+    from app.domains.sync import router as sync_router
+    from app.domains.sync.schemas import DRIFT_MIN_PROTOCOL
+
+    async def ignore(utility_id, message):
+        return None
+
+    monkeypatch.setattr("app.domains.sync.router.publish_utility_event", ignore)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as client:
+        utility = (await client.post(f"{BASE}/sync/utilities", json={"name": "Far"})).json()
+        monkeypatch.setattr(
+            sync_router.service,
+            "get_utility",
+            _utility_with({"protocol": DRIFT_MIN_PROTOCOL}, utility["id"]),
+        )
+        url = f"{BASE}/sync/utilities/{utility['id']}"
+
+        def listed():
+            return client.get(f"{BASE}/sync/utilities")
+
+        assert (await client.post(f"{url}/drift")).status_code == 409
+        # the socket is on "another worker": only the shared key says so
+        await presence.mark(utility["id"])
+        assert utility["id"] not in utility_manager.connections
+        assert (await client.post(f"{url}/drift")).status_code == 200
+        assert (await client.post(f"{url}/restart")).status_code == 200
+        rows = (await listed()).json()
+        assert next(r for r in rows if r["id"] == utility["id"])["connected"] is True
+        # a late close on this worker must not delete the key another worker's socket holds
+        from app.domains.audio.ws import realtime_bus
+
+        key = f"stagewire:link:online:{utility['id']}"
+        await realtime_bus.cache_set(key, "another-worker", 60)
+        await presence.clear(utility["id"])
+        assert (await client.post(f"{url}/drift")).status_code == 200
+        await realtime_bus.cache_delete(key)
+        assert (await client.post(f"{url}/drift")).status_code == 409
+
+
+async def test_the_presence_key_follows_a_real_socket() -> None:
+    from app.domains.sync import presence
+
+    raw, _ = await _seed_token()
+    async with db_mod.SessionLocal() as db:
+        utility_id = str(list(await service.list_utilities(db))[0].id)
+    socket = LiveSocket(token=raw)
+    socket.start(sync_utility_ws)
+    await socket.send("sync.hello", {"platform": "linux"})
+    await socket.wait_for("sync.ready")
+    assert await presence.is_connected(utility_id)
+    await socket.finish()
+    await _eventually(lambda: utility_id not in utility_manager.connections)
+    from app.domains.audio.ws import realtime_bus
+
+    assert await realtime_bus.cache_get(f"stagewire:link:online:{utility_id}") is None

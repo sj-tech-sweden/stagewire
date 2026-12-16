@@ -894,7 +894,8 @@ async def test_a_line_check_ticks_each_channel_the_first_time_it_is_heard(auth_h
         assert started.status_code == 200, started.text
         assert started.json()["running"] is True and started.json()["seen"] == {}
         assert (await viewer.wait_for("line_check.update"))["payload"]["running"] is True
-        assert (await _section(screen, "line_check"))["payload"]["data"]["seen"] == {}
+        section = (await _section(screen, "line_check"))["payload"]["data"]
+        assert section["running"] is True and section["checks"][list_id]["seen"] == {}
         demand = await foh.wait_for("mixer.demand")
         assert demand["payload"] == {
             "job_id": job_id,
@@ -916,7 +917,9 @@ async def test_a_line_check_ticks_each_channel_the_first_time_it_is_heard(auth_h
         )
         ticked = await viewer.wait_for("line_check.update")
         assert sorted(ticked["payload"]["seen"]) == ["1"]
-        assert sorted((await _section(screen, "line_check"))["payload"]["data"]["seen"]) == ["1"]
+        assert sorted(
+            (await _section(screen, "line_check"))["payload"]["data"]["checks"][list_id]["seen"]
+        ) == ["1"]
         # 1 goes quiet and 3 is heard: 1 stays ticked
         await link.send(
             "mixer.status",
@@ -929,6 +932,13 @@ async def test_a_line_check_ticks_each_channel_the_first_time_it_is_heard(auth_h
             },
         )
         assert sorted((await viewer.wait_for("line_check.update"))["payload"]["seen"]) == ["1", "3"]
+        # switching the pushed-to Link's "mixer data without a mic plan" off while the check runs
+        # must not stop it reading: Link keeps one demand per list (release review)
+        switched_off = await api.patch(
+            f"{BASE}/sync/assignments/{pushed.json()['id']}", json={"mixer_without_plan": False}
+        )
+        assert switched_off.status_code == 200, switched_off.text
+        assert not [m for m in foh.of_type("mixer.demand") if m["payload"]["want"] is False]
         # the pushed-to Link's report counts while the check runs
         await foh.send(
             "mixer.status", {**report, "channels": [{"number": 4, "muted": False, "signal": True}]}
@@ -942,7 +952,24 @@ async def test_a_line_check_ticks_each_channel_the_first_time_it_is_heard(auth_h
         assert sorted(state["seen"]) == ["1", "3", "4"]
         # a new screen gets the running check with the rest of the live state
         snap = await display_live.snapshot(job_id)
-        assert sorted(snap["line_check"]["seen"]) == ["1", "3", "4"]
+        assert sorted(snap["line_check"]["checks"][list_id]["seen"]) == ["1", "3", "4"]
+        # a check on a second list of the job sits beside this one on the screens, and ending it
+        # leaves this one showing (release review: one list's check used to replace the other's)
+        other = (
+            await api.post(f"{BASE}/jobs/{job_id}/channel-lists", json={"name": "MON"})
+        ).json()["id"]
+        other_params = {"job_id": job_id, "list_id": other}
+        assert (
+            await api.post(f"{BASE}/display/line-check", params=other_params)
+        ).status_code == 200
+        both = (await display_live.snapshot(job_id))["line_check"]
+        assert sorted(both["checks"]) == sorted([list_id, other])
+        assert (
+            await api.delete(f"{BASE}/display/line-check", params=other_params)
+        ).status_code == 200
+        left = (await display_live.snapshot(job_id))["line_check"]
+        assert left["running"] is True and list(left["checks"]) == [list_id]
+        assert sorted(left["checks"][list_id]["seen"]) == ["1", "3", "4"]
 
         # start over: nothing ticked; end: not running
         reset = (await api.post(f"{BASE}/display/line-check", params=params)).json()

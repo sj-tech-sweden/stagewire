@@ -80,6 +80,12 @@ def test_a_stereo_pair_moves_together_and_stays_on_odd_even():
     gap = plan_move(strips, ["c3"], 6)
     assert (gap.numbers["c3"], gap.numbers["c4"]) == (7, 8)
     assert gap.gaps == ["In 3/In 4"] and gap.start == 7
+    # dropped onto the right leg of a pair that stays (6 onto Ch 4): it lands after the pair,
+    # never on top of its right leg (release review)
+    after = plan_move(strips, ["c6"], 4)
+    numbers = {s.id: after.numbers.get(s.id, s.number) for s in strips}
+    assert (numbers["c3"], numbers["c4"], numbers["c6"], numbers["c5"]) == (3, 4, 5, 6)
+    assert len(set(numbers.values())) == len(numbers)
 
 
 def test_a_mono_move_past_a_pair_keeps_the_pair_on_odd_even():

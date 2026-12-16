@@ -11,7 +11,7 @@ from app.core.db import get_db
 from app.domains.audio.models import ProductionJob
 from app.domains.auth.deps import get_current_user, require_editor
 from app.domains.graph import audio_native
-from app.domains.sync import service
+from app.domains.sync import presence, service
 from app.domains.sync.schemas import (
     AssignmentStaleness,
     DriftFix,
@@ -27,7 +27,7 @@ from app.domains.sync.schemas import (
     link_can_report_drift,
     link_can_restart,
 )
-from app.domains.sync.ws import manager, publish_utility_event
+from app.domains.sync.ws import publish_utility_event
 
 router = APIRouter(prefix="/sync", tags=["sync"], dependencies=[Depends(get_current_user)])
 
@@ -42,7 +42,12 @@ def _utility_out(utility, connected: bool) -> SyncUtilityOut:
     )
 
 
-@router.post("/utilities", response_model=SyncUtilityCreated, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/utilities",
+    response_model=SyncUtilityCreated,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_editor)],
+)
 async def register_utility(
     payload: SyncUtilityCreate,
     db: AsyncSession = Depends(get_db),
@@ -56,10 +61,13 @@ async def register_utility(
 @router.get("/utilities", response_model=list[SyncUtilityOut])
 async def list_utilities(db: AsyncSession = Depends(get_db)) -> list[SyncUtilityOut]:
     utilities = await service.list_utilities(db)
-    return [_utility_out(utility, str(utility.id) in manager.connections) for utility in utilities]
+    online = await presence.connected_ids(u.id for u in utilities)
+    return [_utility_out(utility, str(utility.id) in online) for utility in utilities]
 
 
-@router.patch("/utilities/{utility_id}", response_model=SyncUtilityOut)
+@router.patch(
+    "/utilities/{utility_id}", response_model=SyncUtilityOut, dependencies=[Depends(require_editor)]
+)
 async def update_utility(
     utility_id: UUID, payload: SyncUtilityUpdate, db: AsyncSession = Depends(get_db)
 ) -> SyncUtilityOut:
@@ -67,10 +75,14 @@ async def update_utility(
     if utility is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
     updated = await service.update_utility(db, utility, payload)
-    return _utility_out(updated, str(updated.id) in manager.connections)
+    return _utility_out(updated, await presence.is_connected(updated.id))
 
 
-@router.delete("/utilities/{utility_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/utilities/{utility_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_editor)],
+)
 async def revoke_utility(utility_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
     utility = await service.get_utility(db, utility_id)
     if utility is None:
@@ -82,7 +94,11 @@ async def revoke_utility(utility_id: UUID, db: AsyncSession = Depends(get_db)) -
     )
 
 
-@router.patch("/utilities/{utility_id}/settings", response_model=SyncUtilityOut)
+@router.patch(
+    "/utilities/{utility_id}/settings",
+    response_model=SyncUtilityOut,
+    dependencies=[Depends(require_editor)],
+)
 async def update_utility_settings(
     utility_id: UUID,
     payload: SyncUtilitySettingsUpdate,
@@ -111,10 +127,10 @@ async def update_utility_settings(
             "payload": service.settings_payload(updated),
         },
     )
-    return _utility_out(updated, str(updated.id) in manager.connections)
+    return _utility_out(updated, await presence.is_connected(updated.id))
 
 
-@router.post("/utilities/{utility_id}/clear-stale")
+@router.post("/utilities/{utility_id}/clear-stale", dependencies=[Depends(require_editor)])
 async def clear_stale_labels(utility_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
     """Ask a connected utility to clear console names it does not currently own.
 
@@ -135,7 +151,7 @@ async def _drift_link(db: AsyncSession, utility_id: UUID):
     utility = await service.get_utility(db, utility_id)
     if utility is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
-    if str(utility.id) not in manager.connections:
+    if not await presence.is_connected(utility.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "The utility is not connected")
     if not link_can_report_drift(utility.capabilities):
         raise HTTPException(
@@ -184,7 +200,7 @@ async def fix_drift(
     return {"request_id": request_id}
 
 
-@router.post("/utilities/{utility_id}/restart")
+@router.post("/utilities/{utility_id}/restart", dependencies=[Depends(require_editor)])
 async def restart_utility(utility_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
     """Ask a connected Link to restart itself (it starts a fresh copy and exits).
 
@@ -195,7 +211,7 @@ async def restart_utility(utility_id: UUID, db: AsyncSession = Depends(get_db)) 
     utility = await service.get_utility(db, utility_id)
     if utility is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
-    if str(utility.id) not in manager.connections:
+    if not await presence.is_connected(utility.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "The utility is not connected")
     if not link_can_restart(utility.capabilities):
         raise HTTPException(
@@ -208,7 +224,11 @@ async def restart_utility(utility_id: UUID, db: AsyncSession = Depends(get_db)) 
     return {"queued": True}
 
 
-@router.post("/utilities/{utility_id}/token", response_model=UtilityTokenOut)
+@router.post(
+    "/utilities/{utility_id}/token",
+    response_model=UtilityTokenOut,
+    dependencies=[Depends(require_editor)],
+)
 async def regenerate_token(utility_id: UUID, db: AsyncSession = Depends(get_db)) -> UtilityTokenOut:
     utility = await service.get_utility(db, utility_id)
     if utility is None:
@@ -216,7 +236,9 @@ async def regenerate_token(utility_id: UUID, db: AsyncSession = Depends(get_db))
     return UtilityTokenOut(token=await service.regenerate_token(db, utility))
 
 
-@router.post("/assignments", response_model=SyncAssignmentOut)
+@router.post(
+    "/assignments", response_model=SyncAssignmentOut, dependencies=[Depends(require_editor)]
+)
 async def push_assignment(
     payload: SyncAssignmentCreate, db: AsyncSession = Depends(get_db)
 ) -> SyncAssignmentOut:
@@ -277,7 +299,11 @@ async def list_assignments(
     return [SyncAssignmentOut.model_validate(row) for row in rows]
 
 
-@router.patch("/assignments/{assignment_id}", response_model=SyncAssignmentOut)
+@router.patch(
+    "/assignments/{assignment_id}",
+    response_model=SyncAssignmentOut,
+    dependencies=[Depends(require_editor)],
+)
 async def update_assignment(
     assignment_id: UUID, payload: SyncAssignmentUpdate, db: AsyncSession = Depends(get_db)
 ) -> SyncAssignmentOut:
@@ -296,12 +322,15 @@ async def update_assignment(
     await db.refresh(assignment)
     out = SyncAssignmentOut.model_validate(assignment)
     await publish_job_event(assignment.job_id, "sync.assignment.update", out)
+    from app.domains.display import linecheck
+    from app.domains.display import live as display_live
+
     if assignment.mixer_without_plan:
         # Screens with a mixer widget that are on now need not wait for their next heartbeat.
-        from app.domains.display import live as display_live
-
         await display_live.demand_job_mixer(db, assignment.job_id)
-    else:
+    elif not (await linecheck.state(assignment.job_id, assignment.list_id))["running"]:
+        # Link keeps one demand per list, so this would also end a running line check's 2-hour
+        # demand: while a check runs, leave it be (the check's end stops the Link).
         await publish_utility_event(
             assignment.utility_id,
             {
@@ -350,7 +379,11 @@ async def stale_assignments(
     return result
 
 
-@router.delete("/assignments/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/assignments/{assignment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_editor)],
+)
 async def unassign(assignment_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
     assignment = await service.get_assignment(db, assignment_id)
     if assignment is None:
