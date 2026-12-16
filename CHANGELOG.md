@@ -1,5 +1,76 @@
 # Changelog
 
+## [1.25.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.24.0...stagewire-v1.25.0) (2026-12-16)
+
+
+### Features
+
+* a wide strip's R socket is occupied too ([#331](https://github.com/sj-tech-sweden/stagewire/issues/331)) ([63429c9](https://github.com/sj-tech-sweden/stagewire/commit/63429c902f64bfc0039774f1b912928c144f8b92))
+* add a console's stereo inputs to a channel list, keep their desk names ([#312](https://github.com/sj-tech-sweden/stagewire/issues/312)) ([a57afff](https://github.com/sj-tech-sweden/stagewire/commit/a57afff7ec7e9f3bb9baf6927aecb7b9bb4fa944))
+* add a console's stereo inputs to a channel list, keep their desk names ([#312](https://github.com/sj-tech-sweden/stagewire/issues/312)) ([bbf2a90](https://github.com/sj-tech-sweden/stagewire/commit/bbf2a908a1521665ae5252e1042af28fe68f87d9))
+* add a similar device, wired like it, when a ripple runs out ([#332](https://github.com/sj-tech-sweden/stagewire/issues/332)) ([9cf43b0](https://github.com/sj-tech-sweden/stagewire/commit/9cf43b0dcd95a720154d2f97b073a99c32b12079))
+* add a similar device, wired like it, when a ripple runs out ([#332](https://github.com/sj-tech-sweden/stagewire/issues/332)) ([b8b13c2](https://github.com/sj-tech-sweden/stagewire/commit/b8b13c27a040fee804b851dd8fa79e059433e121))
+* channel templates for plot items ([#323](https://github.com/sj-tech-sweden/stagewire/issues/323)) ([#329](https://github.com/sj-tech-sweden/stagewire/issues/329)) ([bf23302](https://github.com/sj-tech-sweden/stagewire/commit/bf23302b54ac369932e58cb51d879298588660e6))
+* channels on the plot item: inspector section, badge and list ([#325](https://github.com/sj-tech-sweden/stagewire/issues/325)) ([#349](https://github.com/sj-tech-sweden/stagewire/issues/349)) ([48a8f44](https://github.com/sj-tech-sweden/stagewire/commit/48a8f44cdfbd58056c696eac079d9c5a14afd783))
+* clip warning on the display screens ([#347](https://github.com/sj-tech-sweden/stagewire/issues/347)) ([3f71112](https://github.com/sj-tech-sweden/stagewire/commit/3f711125ec267df57572f123950864db298fdca5))
+* clip warning on the display screens ([#347](https://github.com/sj-tech-sweden/stagewire/issues/347)) ([cc2a6d7](https://github.com/sj-tech-sweden/stagewire/commit/cc2a6d7735671fd9941c53ae55be65d428b8c5bb))
+* console drift report from Link ([#345](https://github.com/sj-tech-sweden/stagewire/issues/345)) ([9a58f46](https://github.com/sj-tech-sweden/stagewire/commit/9a58f4659b823ef8e362044000283c97c39ae4cb))
+* console drift report from Link ([#345](https://github.com/sj-tech-sweden/stagewire/issues/345)) ([65cdbf6](https://github.com/sj-tech-sweden/stagewire/commit/65cdbf6a73d34003302a6f5c00c578a87df77b23))
+* follow the console's PAFL in the channel list ([#339](https://github.com/sj-tech-sweden/stagewire/issues/339)) ([77361f3](https://github.com/sj-tech-sweden/stagewire/commit/77361f3ba07575737bb93d1ca2eef0e906443200))
+* follow the console's PAFL in the channel list ([#339](https://github.com/sj-tech-sweden/stagewire/issues/339)) ([dc03670](https://github.com/sj-tech-sweden/stagewire/commit/dc03670449b4de3130dc9bb558940d43395e7fb6))
+* line-check checklist ([#344](https://github.com/sj-tech-sweden/stagewire/issues/344)) ([85d118f](https://github.com/sj-tech-sweden/stagewire/commit/85d118f4c362561d6fdf31aa9355076d283e1f93))
+* line-check checklist ([#344](https://github.com/sj-tech-sweden/stagewire/issues/344)) ([45e2df7](https://github.com/sj-tech-sweden/stagewire/commit/45e2df7c187d9fb4bf33cb054f056e28527dbb39))
+* **link:** add Shure receivers by hand and show what a scan covers ([#372](https://github.com/sj-tech-sweden/stagewire/issues/372)) ([8e3a6c1](https://github.com/sj-tech-sweden/stagewire/commit/8e3a6c1e90941ee1e007f07671d2e31e2988332e))
+* **link:** live mute updates from Mixing Station ([#346](https://github.com/sj-tech-sweden/stagewire/issues/346)) ([629b5d6](https://github.com/sj-tech-sweden/stagewire/commit/629b5d63ac2f1022219ffacd5a28b36313319643))
+* **link:** live mute updates from Mixing Station ([#346](https://github.com/sj-tech-sweden/stagewire/issues/346)) ([029e5e8](https://github.com/sj-tech-sweden/stagewire/commit/029e5e8c3c4c2b8a5fbd16ce56007d57d028ce33))
+* live level meters on the display screens ([#341](https://github.com/sj-tech-sweden/stagewire/issues/341)) ([2ea8e80](https://github.com/sj-tech-sweden/stagewire/commit/2ea8e80245caa3e93849fdf4d4c8baeab654d513))
+* live level meters on the display screens ([#341](https://github.com/sj-tech-sweden/stagewire/issues/341)) ([7c954b1](https://github.com/sj-tech-sweden/stagewire/commit/7c954b169fb1045b23db55f2728c8ed548b3f526))
+* live meters in the mic plan views ([#342](https://github.com/sj-tech-sweden/stagewire/issues/342)) ([a348666](https://github.com/sj-tech-sweden/stagewire/commit/a3486669156196ad9ca81dde173e614ed79253ce))
+* live meters in the mic plan views ([#342](https://github.com/sj-tech-sweden/stagewire/issues/342)) ([ca8ceb8](https://github.com/sj-tech-sweden/stagewire/commit/ca8ceb8a9da7d8dd9d123b79a6669d1db063d4bc))
+* mixer data for screens without a mic plan ([#343](https://github.com/sj-tech-sweden/stagewire/issues/343)) ([092ccdf](https://github.com/sj-tech-sweden/stagewire/commit/092ccdf6da7924b5e5ecc6c5b0bf28aaf1bf5b40))
+* mixer data for screens without a mic plan ([#343](https://github.com/sj-tech-sweden/stagewire/issues/343)) ([86270b8](https://github.com/sj-tech-sweden/stagewire/commit/86270b832d232bf3f4bcb11d9408e28d67739d19))
+* offer the console's stereo inputs when a preset or Stockwire profile is applied ([#312](https://github.com/sj-tech-sweden/stagewire/issues/312)) ([761f324](https://github.com/sj-tech-sweden/stagewire/commit/761f324dcc3104d395e4d5081016c1ee66e0d6ba))
+* offer to ripple-patch channels the add dialog made ([#333](https://github.com/sj-tech-sweden/stagewire/issues/333)) ([1ed2cec](https://github.com/sj-tech-sweden/stagewire/commit/1ed2cec537af7a12e263c51c56580a62f308b58b))
+* patch the channels an added item made ([#333](https://github.com/sj-tech-sweden/stagewire/issues/333)) ([ac08c8d](https://github.com/sj-tech-sweden/stagewire/commit/ac08c8dd38c4243a054c0a67adf73c4634081578))
+* pick Stagewire or console per drift row ([#345](https://github.com/sj-tech-sweden/stagewire/issues/345)) ([831d675](https://github.com/sj-tech-sweden/stagewire/commit/831d675aa0b6d5247ddb10f6b015d9daaec7bc7a))
+* plot items own several channels; move and bulk-move channels ([#327](https://github.com/sj-tech-sweden/stagewire/issues/327)) ([be19668](https://github.com/sj-tech-sweden/stagewire/commit/be196689df5a76998b96d3b3e1d081400b0be4af))
+* print labels straight to a Brother QL over WebUSB, as stockwire-rental does ([#335](https://github.com/sj-tech-sweden/stagewire/issues/335)) ([6151d01](https://github.com/sj-tech-sweden/stagewire/commit/6151d01cbc5ea2d7baf46fd15974f5014982c2bb))
+* rename and set a column on selected rows ([#334](https://github.com/sj-tech-sweden/stagewire/issues/334)) ([9a16b24](https://github.com/sj-tech-sweden/stagewire/commit/9a16b2473c80f7e69ab8693812ccf4d2c2a2576d))
+* rename and set a column on selected rows ([#334](https://github.com/sj-tech-sweden/stagewire/issues/334)) ([8b92cd6](https://github.com/sj-tech-sweden/stagewire/commit/8b92cd661c52c78ce0fa22aa24e82f77a614f42f))
+* ripple patch dialog ([#331](https://github.com/sj-tech-sweden/stagewire/issues/331)) ([13c4d5d](https://github.com/sj-tech-sweden/stagewire/commit/13c4d5d5e44c9cf0307208cdf57bba1ff4e7b739))
+* ripple patch dialog for channels and buses ([#331](https://github.com/sj-tech-sweden/stagewire/issues/331)) ([6f0ccb5](https://github.com/sj-tech-sweden/stagewire/commit/6f0ccb594948d01a7b47941da04c8f91f5d3462f))
+* ripple patch rules and endpoint ([#331](https://github.com/sj-tech-sweden/stagewire/issues/331)) ([f6101fc](https://github.com/sj-tech-sweden/stagewire/commit/f6101fc92227016b265c60974972723d9697ff81))
+* ripple patch rules and endpoint ([#331](https://github.com/sj-tech-sweden/stagewire/issues/331)) ([9b282c5](https://github.com/sj-tech-sweden/stagewire/commit/9b282c53f01196b6ee8d3d7c78e1cdba64b1e7c4))
+* shared selection between the stage plot and the channel list ([#324](https://github.com/sj-tech-sweden/stagewire/issues/324)) ([#330](https://github.com/sj-tech-sweden/stagewire/issues/330)) ([3037839](https://github.com/sj-tech-sweden/stagewire/commit/3037839212fb40153d14c64f82cda69d58c019c7))
+* stagebox labels for QL printers and a box QR to the crew view ([#335](https://github.com/sj-tech-sweden/stagewire/issues/335)) ([2b2895c](https://github.com/sj-tech-sweden/stagewire/commit/2b2895c3c17df3bfe079d990b1a7afba6c51ea09))
+* stagebox labels for QL printers and a box QR to the crew view ([#335](https://github.com/sj-tech-sweden/stagewire/issues/335)) ([eb489a9](https://github.com/sj-tech-sweden/stagewire/commit/eb489a9568437a1a6388b7b47103c5ed537295e8))
+* viewers see the editors with every field disabled ([#369](https://github.com/sj-tech-sweden/stagewire/issues/369)) ([6c9ac38](https://github.com/sj-tech-sweden/stagewire/commit/6c9ac3891b1425f06d08d9dce922661cf1a1378f))
+
+
+### Bug Fixes
+
+* a plan reload no longer resets a mic need rule being typed ([bbbdeb4](https://github.com/sj-tech-sweden/stagewire/commit/bbbdeb49bcaa33be89b8e15bc84e1400968ebaec))
+* bulk rows review findings ([#334](https://github.com/sj-tech-sweden/stagewire/issues/334)) ([9f08321](https://github.com/sj-tech-sweden/stagewire/commit/9f0832117b3b7f2ada03023981d84fcdaec17920))
+* direct label printing review findings ([#335](https://github.com/sj-tech-sweden/stagewire/issues/335)) ([66e2bb6](https://github.com/sj-tech-sweden/stagewire/commit/66e2bb676e54d9a4e604b8113bfd2fa39c2fff8f))
+* follow console PAFL and live mutes on a GLD; Link log level ([#371](https://github.com/sj-tech-sweden/stagewire/issues/371)) ([3dd9b6c](https://github.com/sj-tech-sweden/stagewire/commit/3dd9b6c30700f554297c65bdfdad3f45dec3c0e0))
+* labels review findings ([#335](https://github.com/sj-tech-sweden/stagewire/issues/335)) ([276b3c0](https://github.com/sj-tech-sweden/stagewire/commit/276b3c040b3146225a043f24fabc984e49c5df6c))
+* **link:** meter and mute native stereo inputs on their own strip ([#337](https://github.com/sj-tech-sweden/stagewire/issues/337)) ([#348](https://github.com/sj-tech-sweden/stagewire/issues/348)) ([40f6f5b](https://github.com/sj-tech-sweden/stagewire/commit/40f6f5b24c8947662e7dbecf2bf568b2e0e62c3d))
+* placed-channel ripple review findings ([#333](https://github.com/sj-tech-sweden/stagewire/issues/333)) ([514c621](https://github.com/sj-tech-sweden/stagewire/commit/514c621dea9186fcbc784f2b0c0164e746024d0b))
+* release review fixes, editor-only Link actions, multi-worker Link presence ([#365](https://github.com/sj-tech-sweden/stagewire/issues/365)) ([9134a16](https://github.com/sj-tech-sweden/stagewire/commit/9134a16c6b27ae27bcb6eeb46138b2917f8e67d9))
+* review round for adding a similar device ([#332](https://github.com/sj-tech-sweden/stagewire/issues/332)) ([e120e50](https://github.com/sj-tech-sweden/stagewire/commit/e120e50bb56559f48b6e5764d686431b9a03d3cb))
+* ripple dialog review findings ([#331](https://github.com/sj-tech-sweden/stagewire/issues/331)) ([264e775](https://github.com/sj-tech-sweden/stagewire/commit/264e7752749dddd358a9b1c856b42493a76a8240))
+* ripple review findings ([#331](https://github.com/sj-tech-sweden/stagewire/issues/331)) ([a67068f](https://github.com/sj-tech-sweden/stagewire/commit/a67068f7a868e039debeb430bc55983060fb1587))
+* security review: viewers read-only, sandboxed uploads, sign-in and SSO fixes ([#367](https://github.com/sj-tech-sweden/stagewire/issues/367)) ([8c737b9](https://github.com/sj-tech-sweden/stagewire/commit/8c737b9169299961aafa55469bca8f6e234babdc))
+* stereo soft patch takes L and R, move dialog label, bulk column pickers ([#370](https://github.com/sj-tech-sweden/stagewire/issues/370)) ([2074226](https://github.com/sj-tech-sweden/stagewire/commit/2074226183962040f0bfc56526e58ec6c1777e58))
+* stop the PWA from signing out after every break ([#368](https://github.com/sj-tech-sweden/stagewire/issues/368)) ([6069f39](https://github.com/sj-tech-sweden/stagewire/commit/6069f39a50a49dad27908c905b93ea40417ce9a5))
+* throttle the meters watch mark per socket, and fix a test race ([#342](https://github.com/sj-tech-sweden/stagewire/issues/342)) ([dbcc748](https://github.com/sj-tech-sweden/stagewire/commit/dbcc748b8da3f2568979030c7123b78a24793324))
+
+
+### Other
+
+* applying the GLD preset offers its stereo inputs ([#312](https://github.com/sj-tech-sweden/stagewire/issues/312)) ([1884d8e](https://github.com/sj-tech-sweden/stagewire/commit/1884d8e23398ba0cefa2ec05a48d0020718a0d39))
+* **deps:** update dependency vue-i18n to v11.5.2 ([#366](https://github.com/sj-tech-sweden/stagewire/issues/366)) ([a93f59d](https://github.com/sj-tech-sweden/stagewire/commit/a93f59d02d997fa4dfbc700d3f185530efe19681))
+
 ## [1.24.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.23.0...stagewire-v1.24.0) (2026-12-15)
 
 
