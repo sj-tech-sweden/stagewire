@@ -30,7 +30,11 @@ from app.domains.auth.models import User
 from app.domains.auth.security import decode_token
 from app.domains.graph.models import GraphDevice
 from app.domains.shure import service as shure_service
-from app.domains.shure.schemas import ShureDiscoveryResult, ShureStatusIngest
+from app.domains.shure.schemas import (
+    ShureDiscoveryProgress,
+    ShureDiscoveryResult,
+    ShureStatusIngest,
+)
 from app.domains.sync import presence, service
 from app.domains.sync.schemas import (
     DriftFixResult,
@@ -249,21 +253,24 @@ async def broadcast_shure_assignments(db: AsyncSession, job_id: UUID) -> None:
         )
 
 
-async def broadcast_shure_discover(request_id: str, utility_id: UUID | str) -> None:
+async def broadcast_shure_discover(
+    request_id: str, utility_id: UUID | str, ranges: str = ""
+) -> None:
     """Ask ONE Link (addressed by id) to scan its LAN for Shure receivers.
 
     The id comes from the DB-validated request, never from ``manager.connections``: that registry
     only holds sockets local to this worker. ``publish_utility_event`` emits a Valkey
     ``sync_utility`` envelope for the id even when the Link is connected to another worker, so
     discovery reaches it (AGENTS.md section 11). Scoping to one utility also stops an arbitrary
-    user from triggering a UDP scan on every venue laptop.
+    user from triggering a UDP scan on every venue laptop. ``ranges`` (protocol 27+) is the
+    operator's IP range text; an older Link ignores it and only broadcasts.
     """
     await publish_utility_event(
         str(utility_id),
         {
             "type": "shure.discover",
             "utility_only": True,
-            "payload": {"request_id": request_id, "kind": "shure"},
+            "payload": {"request_id": request_id, "kind": "shure", "ranges": ranges},
         },
     )
 
@@ -771,6 +778,20 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                             "payload": {"utility_id": utility_id, **fixed.model_dump(mode="json")},
                         },
                     )
+            elif event_type == "shure.discover.progress":
+                # How far Link's scan has come (protocol 27+). Cosmetic, so an invalid frame is
+                # dropped quietly; the result that follows is what matters.
+                try:
+                    progress = ShureDiscoveryProgress.model_validate(payload)
+                except (ValueError, TypeError):
+                    continue
+                await publish_utility_event(
+                    utility_id,
+                    {
+                        "type": "shure.discovery.progress",
+                        "payload": progress.model_dump(mode="json"),
+                    },
+                )
             elif event_type == "shure.discover.result":
                 # Plain LAN metadata from Link's UDP discovery. Safe for the setup UI observer.
                 try:

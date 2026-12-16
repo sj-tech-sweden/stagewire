@@ -141,7 +141,13 @@ HEARTBEAT_SECONDS = 30
 # 26: `sync.drift.request` / `sync.drift.result` (issue #345): Link reads names, 48V and patch from
 # the console and reports where they differ from the assigned list. `sync.drift.fix` /
 # `sync.drift.fixed` writes one reported field as Stagewire has it (the user's pick per row).
-LINK_PROTOCOL = 26
+# 27: Shure discovery also sweeps TCP 2202 over an IP range (the laptop's own /24s, or the
+# `ranges` text in `shure.discover`) and sends `shure.discover.progress` while it runs, so a
+# receiver on another network card can be found and the operator sees what is being scanned.
+LINK_PROTOCOL = 27
+
+# A Shure scan's progress goes to Stagewire at most this often (plus its first and last update).
+SHURE_PROGRESS_SECONDS = 0.25
 
 # How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
 FREESHOW_LIVE_SECONDS = 2
@@ -241,6 +247,8 @@ class SyncEngine:
         # mappings; the engine owns ONE cancellable poll task that applies CHAN_NAME and reports
         # lightweight status for every assignment (mirrors the FreeShow loop).
         self._shure_poll_task: asyncio.Task | None = None
+        # On-demand Shure scan (UDP broadcast + TCP sweep); at most one at a time.
+        self._shure_discover_task: asyncio.Task | None = None
         # Live mic names (see live_names.py). Everything here works without Stagewire: the plan
         # tables and the channel snapshot are cached on disk, and the running song is read from
         # Ontime on the LAN by a loop that outlives any one websocket.
@@ -2653,26 +2661,61 @@ class SyncEngine:
         return False
 
     async def _handle_shure_discover(self, websocket, payload: dict) -> bool:
-        """Answer an on-demand LAN discovery request on the socket that asked.
+        """Start an on-demand Shure scan off the socket loop and return at once.
+
+        A sweep of a /24 takes a few seconds (a typed range up to ~15 s), and names, meters
+        and drift reports must keep flowing meanwhile, so it runs as a task, like drift
+        reports. Only one scan runs at a time: a new request cancels the previous one (the
+        operator re-scanning with a corrected range does not want the old results).
+        """
+        previous = self._shure_discover_task
+        if previous is not None and not previous.done():
+            previous.cancel()
+        self._shure_discover_task = asyncio.create_task(self._run_shure_discover(websocket, payload))
+        return False
+
+    async def _run_shure_discover(self, websocket, payload: dict) -> None:
+        """Scan, sending throttled `shure.discover.progress` and ONE `shure.discover.result`.
 
         Always reply (even with an empty device list) so the requester can match request_id
-        instead of timing out, exactly like `video.discover` / ATEM discovery.
+        instead of timing out, exactly like `video.discover` / ATEM discovery. Progress goes out
+        at most every SHURE_PROGRESS_SECONDS plus the first and the last update, so a fast sweep
+        does not flood the socket with one frame per probed host.
         """
         from .plugins import get_plugin
 
         request_id = str(payload.get("request_id") or "")
+        ranges = str(payload.get("ranges") or "")[:256]
         result = {"request_id": request_id, "kind": "shure", "devices": []}
         plugin = get_plugin("shure")
+        loop = asyncio.get_running_loop()
+        last_sent = 0.0
+
+        async def on_progress(update: dict) -> None:
+            nonlocal last_sent
+            now = loop.time()
+            done = update.get("scanned") == update.get("total")
+            if update.get("scanned") and not done and now - last_sent < SHURE_PROGRESS_SECONDS:
+                return
+            last_sent = now
+            await self._send(websocket, "shure.discover.progress", update)
+
         if plugin is not None:
             try:
                 result = await plugin.discover(
                     request_id,
                     timeout=float(getattr(self.config, "shure_discovery_timeout", 2.0) or 2.0),
+                    ranges=ranges,
+                    on_progress=on_progress,
                 )
+            except asyncio.CancelledError:
+                raise
             except Exception as exc:  # noqa: BLE001 - still send a well-formed result
                 logger.warning("Shure discovery failed: %s", exc)
-        await self._send(websocket, "shure.discover.result", result)
-        return False
+        try:
+            await self._send(websocket, "shure.discover.result", result)
+        except Exception as exc:  # noqa: BLE001 - the socket closed mid-scan
+            logger.info("Shure discovery result not sent: %s", exc)
 
     async def _shure_tick(self, websocket, job_id: str) -> None:
         """Apply CHAN_NAME per mode and report lightweight receiver status for one job."""
@@ -2724,11 +2767,12 @@ class SyncEngine:
                 logger.warning("shure telemetry poll failed: %s", exc)
 
     def _cancel_shure_poll(self) -> None:
-        """Stop the in-flight Shure poll task before its socket goes away."""
-        task = self._shure_poll_task
+        """Stop the in-flight Shure poll task (and any scan) before its socket goes away."""
+        for task in (self._shure_poll_task, self._shure_discover_task):
+            if task is not None and not task.done():
+                task.cancel()
         self._shure_poll_task = None
-        if task is not None and not task.done():
-            task.cancel()
+        self._shure_discover_task = None
 
     async def _set(self, console, path, value, value_format, label, errors) -> bool:
         """Write one parameter; return True if writes must stop (permission denied)."""

@@ -251,12 +251,40 @@ class ShureDiscoveredDevice(BaseModel):
 
 
 class ShureDiscoveryResult(BaseModel):
-    request_id: str = ""
+    """Link's answer to ``shure.discover``.
+
+    ``ranges`` / ``scanned`` / ``total`` say what was swept (Link protocol 27+), so the setup UI
+    can say "Scanned 192.168.1.0/24 (254 addresses)". ``error`` explains a range Link could not
+    parse. An older Link sends only ``devices``; the defaults keep that valid.
+    """
+
+    request_id: str = Field(default="", max_length=64)
     kind: str = "shure"
-    devices: list[ShureDiscoveredDevice] = Field(default_factory=list)
+    devices: list[ShureDiscoveredDevice] = Field(default_factory=list, max_length=1024)
+    ranges: list[str] = Field(default_factory=list, max_length=64)
+    scanned: int = Field(default=0, ge=0)
+    total: int = Field(default=0, ge=0)
+    error: str = Field(default="", max_length=512)
+
+
+class ShureDiscoveryProgress(BaseModel):
+    """``shure.discover.progress`` from Link (protocol 27+): how far a scan has come."""
+
+    request_id: str = Field(default="", max_length=64)
+    kind: str = "shure"
+    ranges: list[str] = Field(default_factory=list, max_length=64)
+    scanned: int = Field(default=0, ge=0)
+    total: int = Field(default=0, ge=0)
+    found: int = Field(default=0, ge=0)
 
 
 class ShureDiscoverBody(BaseModel):
-    """A discovery request targets ONE utility, mirroring video.discover (§11)."""
+    """A discovery request targets ONE utility, mirroring video.discover (§11).
+
+    ``ranges`` is the operator's optional IP range text (``192.168.1.0/24``, ``10.0.0.5-40``, one
+    IP, several separated by commas). Empty means "this Link's own networks". Link parses and
+    bounds it; the API only caps its length, so a Link with newer syntax needs no API change.
+    """
 
     utility_id: UUID
+    ranges: str = Field(default="", max_length=256)

@@ -189,11 +189,13 @@ async def request_shure_discovery(
     if utility is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Utility not found")
     request_id = uuid.uuid4().hex
-    await sync_ws.broadcast_shure_discover(request_id, utility.id)
+    ranges = payload.ranges.strip()
+    await sync_ws.broadcast_shure_discover(request_id, utility.id, ranges)
     return {
         "request_id": request_id,
         "kind": "shure",
         "utility_id": str(utility.id),
+        "ranges": ranges,
     }
 
 
