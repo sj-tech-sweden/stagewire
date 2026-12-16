@@ -387,6 +387,13 @@
       :job-id="jobId"
     />
 
+    <!-- The patch as a console file (MVR for grandMA3, a QLC+ 5 workspace). Job only: a venue's
+         base rig is not what a show is programmed from. -->
+    <LightingConsoleExport
+      v-if="jobId && !venueId"
+      :job-id="jobId"
+    />
+
     <FixtureBulkDialog
       v-model="bulkOpen"
       :job-id="jobId"
@@ -423,6 +430,7 @@ import DmxFlowDiagram from '@/components/DmxFlowDiagram.vue';
 import FixtureBulkDialog from '@/components/FixtureBulkDialog.vue';
 import FixtureLibraryDialog from '@/components/FixtureLibraryDialog.vue';
 import LightingNetworkCheck from '@/components/LightingNetworkCheck.vue';
+import LightingConsoleExport from '@/components/LightingConsoleExport.vue';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { dmxFlags } from '@/utils/dmx';
 import {

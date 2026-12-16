@@ -155,6 +155,20 @@ test('the lighting network check shows what Link heard against the patch', async
   await expect(linked).toBeHidden();
   await expect(page.getByTestId('lighting-network-not-linked')).toBeVisible();
 
+  // Console export on the same tab: neither fixture is in the QLC+ library, so the summary says
+  // 0 of 2 matched and lists them as generic dimmers; the download is a .qxw. MA3 gets an MVR.
+  await page.getByTestId('lighting-export-qlc').click();
+  await expect(page.getByTestId('lighting-export-matched')).toContainText('0 of 2');
+  await expect(page.getByTestId('lighting-export-notes')).toContainText('generic dimmer');
+  let download = page.waitForEvent('download');
+  await page.getByTestId('lighting-export-download').click();
+  expect((await download).suggestedFilename()).toMatch(/^Light_check_\d+\.qxw$/);
+  await page.getByTestId('lighting-export-mvr').click();
+  await page.getByTestId('lighting-export-first-id').fill('101');
+  download = page.waitForEvent('download');
+  await page.getByTestId('lighting-export-download').click();
+  expect((await download).suggestedFilename()).toMatch(/\.mvr$/);
+
   await page.evaluate(() => (window as unknown as { __lightWs?: WebSocket }).__lightWs?.close());
   await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
 });
