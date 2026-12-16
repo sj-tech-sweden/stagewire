@@ -3703,6 +3703,7 @@ export default {
       hint: "Läser namn, 48V och patch från mixern en gång och visar var de skiljer sig från den tilldelade listan. Inget ändras förrän du väljer vilken sida som ska behållas för en rad.",
       reading: "Läser mixern…",
       clean: "Mixern stämmer med listan.",
+      comparedWith: "Jämfört med listan {name} ({n} kanaler).",
       unchecked: "Inte kontrollerat, mixern svarade inte: {list}. Kontrollera dem för hand.",
       timeout: "Link svarade inte. Kontrollera att det körs och är anslutet till Mixing Station.",
       channel: "Kanal",

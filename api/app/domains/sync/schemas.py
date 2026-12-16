@@ -150,6 +150,9 @@ class DriftResult(BaseModel):
     request_id: str = Field(max_length=64)
     job_id: str = Field(default="", max_length=64)
     list_id: str = Field(default="", max_length=64)
+    # The list the console was compared with, and how many channels it has (protocol 33).
+    list_name: str = Field(default="", max_length=255)
+    channels: int = Field(default=0, ge=0, le=2048)
     items: list[DriftItem] = Field(default_factory=list, max_length=2048)
     # Values the console did not answer: shown as "not checked", never as a match (protocol 32).
     unchecked: list[DriftUnchecked] = Field(default_factory=list, max_length=2048)

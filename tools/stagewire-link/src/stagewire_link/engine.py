@@ -2859,6 +2859,9 @@ class SyncEngine:
             # The page resolves a row as "use the console" on this job's channel, by number.
             "job_id": str((self._cached_assignment or {}).get("job_id") or ""),
             "list_id": self.assignment_list_id or "",
+            # Which list the console was compared with, so a list that is not the one on screen shows.
+            "list_name": str(((self._cached_assignment or {}).get("snapshot") or {}).get("list_name") or ""),
+            "channels": len(self.desired),
             "items": [],
             "unchecked": [],
             "error": "",

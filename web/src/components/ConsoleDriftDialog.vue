@@ -152,6 +152,14 @@
       </q-card-section>
 
       <q-card-section
+        v-if="state === 'done' && listName"
+        class="text-caption text-grey-7"
+        data-testid="sync-drift-compared"
+      >
+        {{ t('syncUtilities.drift.comparedWith', { name: listName, n: channelCount }) }}
+      </q-card-section>
+
+      <q-card-section
         v-if="state === 'done' && unchecked.length"
         class="text-warning"
         data-testid="sync-drift-unchecked"
@@ -209,6 +217,9 @@ const state = ref('idle');
 const items = ref([]);
 // Values the console did not answer: they were not compared, so they are never shown as matching.
 const unchecked = ref([]);
+// The list the Link compared with (protocol 33), so a list other than the one on screen is visible.
+const listName = ref('');
+const channelCount = ref(0);
 const uncheckedLabel = computed(() =>
   unchecked.value.map((entry) => `${t('syncUtilities.drift.channel')} ${entry.number} ${t(`syncUtilities.drift.field.${entry.field}`)}`).join(', ')
 );
@@ -240,6 +251,8 @@ async function start() {
   state.value = 'waiting';
   items.value = [];
   unchecked.value = [];
+  listName.value = '';
+  channelCount.value = 0;
   error.value = '';
   // A row write still pending from the previous report must not mark a row of this one.
   clearFixes();
@@ -293,6 +306,8 @@ function apply(payload) {
   }
   items.value = Array.isArray(payload.items) ? payload.items : [];
   unchecked.value = Array.isArray(payload.unchecked) ? payload.unchecked : [];
+  listName.value = payload.list_name || '';
+  channelCount.value = Number(payload.channels) || 0;
   source.value = { job_id: payload.job_id || '', list_id: payload.list_id || '' };
   state.value = 'done';
 }

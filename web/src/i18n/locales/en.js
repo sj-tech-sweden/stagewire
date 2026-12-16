@@ -3696,6 +3696,7 @@ export default {
       hint: "Reads names, 48V and patch from the console once and lists where they differ from the assigned list. Nothing changes until you pick which side to keep for a row.",
       reading: "Reading the console…",
       clean: "The console matches the list.",
+      comparedWith: "Compared with list {name} ({n} channels).",
       unchecked: "Not checked, the console did not answer: {list}. Check those by hand.",
       timeout: "Link did not answer. Check that it is running and connected to Mixing Station.",
       channel: "Channel",

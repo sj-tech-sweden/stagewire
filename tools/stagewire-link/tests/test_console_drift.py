@@ -139,7 +139,7 @@ async def test_a_drift_request_is_answered_with_the_report_or_an_error(monkeypat
             "assignment_id": "a",
             "job_id": "j",
             "list_id": "L",
-            "snapshot": {"channels": [{"channel_number": 1, "name": "Vox"}]},
+            "snapshot": {"list_name": "FOH", "channels": [{"channel_number": 1, "name": "Vox"}]},
         }
     )
     console = DriftConsole({"ch.0.cfg.name": "Gtr", "ch.0.headamp.%2B48v": False})
@@ -150,6 +150,8 @@ async def test_a_drift_request_is_answered_with_the_report_or_an_error(monkeypat
         "job_id": "j",
         "list_id": "L",
         "items": [{"number": 1, "field": "name", "stagewire": "Vox", "console": "Gtr"}],
+        "list_name": "FOH",
+        "channels": 1,
         "unchecked": [],
         "error": "",
     }
