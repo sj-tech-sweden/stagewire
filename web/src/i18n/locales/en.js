@@ -14,6 +14,8 @@ export default {
     calcInvalid: "Not a number or calculation",
     calcHint: "Accepts a calculation, e.g. 1200-350 or (420+60)/2 or 2m+35",
     name: 'Stagewire',
+    viewOnly: "View only",
+    viewOnlyHint: "Your account can look at everything but not change it. Ask an admin for editor access.",
     tagline: 'Stage plots, patch sheets & input lists',
     menu: 'Menu',
     navigation: 'Navigation',

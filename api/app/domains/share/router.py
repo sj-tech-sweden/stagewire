@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_db
 from app.domains.audio.models import ProductionJob
 from app.domains.audio.schemas import ProductionJobRead
-from app.domains.auth.deps import get_current_user
+from app.domains.auth.deps import can_edit, get_current_user, viewer_allowed
 from app.domains.auth.security import create_share_token, verify_share_token
 from app.domains.graph import schemas as graph_schemas
 from app.domains.graph.models import GraphDevice
@@ -41,6 +41,7 @@ SHARED_ASSET_FIELDS = (
 
 
 @router.post("/share", status_code=200)
+@viewer_allowed
 async def create_share_link(
     job_id: UUID,
     db: AsyncSession = Depends(get_db),
@@ -67,7 +68,13 @@ async def create_share_link(
 
     Requires a normal user session. Links remain view-only unless asset binding is explicitly
     enabled; the creator's current UI locale is embedded so the link carries its own language.
+    A viewer may share a view-only link (it shows nothing they cannot already see), but not one
+    that binds assets: that would hand anyone with the link a write a viewer does not have.
     """
+    if allow_asset_binding and not can_edit(_user):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Only editors can share a link that assigns assets"
+        )
     if await db.get(ProductionJob, job_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
     token = create_share_token(

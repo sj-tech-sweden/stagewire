@@ -114,3 +114,67 @@ test('an unknown address shows the not-found page', async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
   expect((await page.request.get('/env-config.js')).status()).toBe(200);
 });
+
+// Security review 2026-12-16. Covers: a job link opened while signed out comes back to that job
+// after signing in; an expired session lands on /login with a notice (it used to go to "/#/login",
+// which in history mode loaded "/" and lost both); a crafted redirect to another site is ignored.
+test('signing in returns to the page you were sent away from', async ({ page, request }) => {
+  const token = (
+    await (await request.post(`${API_BASE}/api/v1/auth/login`, { data: ADMIN })).json()
+  ).access_token as string;
+  const job = await (
+    await request.post(`${API_BASE}/api/v1/jobs`, {
+      data: { title: `Return here ${Date.now()}` },
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  ).json();
+
+  await page.goto(`/jobs/${job.id}`);
+  await expect(page).toHaveURL(/\/login\?redirect=/);
+  await page.locator('input[type="email"]').fill(ADMIN.email);
+  await page.locator('input[type="password"]').fill(ADMIN.password);
+  await page.getByRole('button', { name: /sign in/i }).click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${job.id}`));
+
+  await page.goto('/login?reason=expired&redirect=%2F%2Fevil.example');
+  await expect(page.getByTestId('session-expired')).toBeVisible();
+  await page.locator('input[type="email"]').fill(ADMIN.email);
+  await page.locator('input[type="password"]').fill(ADMIN.password);
+  await page.getByRole('button', { name: /sign in/i }).click();
+  await page.getByRole('button', { name: /admin@stagewire\.test/i }).waitFor();
+  await expect(page).not.toHaveURL(/evil\.example/);
+});
+
+// A viewer is read-only across the app (security review 2026-12-16): the header says so and the
+// jobs and venues pages offer no create button. The API refuses the write either way.
+test('a viewer sees a view-only badge and no create buttons', async ({ page, request }) => {
+  const adminToken = (
+    await (await request.post(`${API_BASE}/api/v1/auth/login`, { data: ADMIN })).json()
+  ).access_token as string;
+  const viewer = { email: `viewer-${Date.now()}@stagewire.test`, password: 'Viewer1234!' };
+  const created = await request.post(`${API_BASE}/api/v1/auth/users`, {
+    data: { ...viewer, first_name: 'View', last_name: 'Only', role: 'viewer' },
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  expect(created.ok()).toBeTruthy();
+
+  await page.goto('/login');
+  await page.locator('input[type="email"]').fill(viewer.email);
+  await page.locator('input[type="password"]').fill(viewer.password);
+  await page.getByRole('button', { name: /sign in/i }).click();
+  await expect(page.getByTestId('view-only-badge')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Production jobs', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('new-job')).toHaveCount(0);
+  await page.goto('/venues');
+  await expect(page.getByRole('main').getByText(/venues/i).first()).toBeVisible();
+  await expect(page.getByTestId('new-venue')).toHaveCount(0);
+
+  const viewerToken = (
+    await (await request.post(`${API_BASE}/api/v1/auth/login`, { data: viewer })).json()
+  ).access_token as string;
+  const refused = await request.post(`${API_BASE}/api/v1/jobs`, {
+    data: { title: 'nope' },
+    headers: { Authorization: `Bearer ${viewerToken}` },
+  });
+  expect(refused.status()).toBe(403);
+});

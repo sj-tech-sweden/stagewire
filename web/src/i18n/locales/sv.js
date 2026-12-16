@@ -14,6 +14,8 @@ export default {
     calcInvalid: "Inte ett tal eller en beräkning",
     calcHint: "Du kan skriva en uträkning, t.ex. 1200-350 eller (420+60)/2 eller 2m+35",
     name: 'Stagewire',
+    viewOnly: "Endast läsning",
+    viewOnlyHint: "Ditt konto kan se allt men inte ändra något. Be en administratör om redigeringsbehörighet.",
     tagline: 'Scengrafik, patchlistor & inputlistor',
     menu: 'Meny',
     navigation: 'Navigation',

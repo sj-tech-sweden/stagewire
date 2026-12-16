@@ -6,9 +6,11 @@
       </div>
       <q-space />
       <q-btn
+        v-if="auth.canEdit"
         color="primary"
         icon="add"
         :label="t('jobs.newJob')"
+        data-testid="new-job"
         @click="dialog = true"
       />
     </div>
@@ -177,12 +179,14 @@ import { useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
 import { apiErrorText } from '@/utils/errors';
 import { useJobsStore } from '@/stores/jobs';
+import { useAuthStore } from '@/stores/auth';
 import { useVenuesStore } from '@/stores/venues';
 import { useStockwireStore } from '@/stores/stockwire';
 import DateTimePicker from '@/components/DateTimePicker.vue';
 import { formatDateTime } from '@/utils/datetime';
 
 const { t } = useI18n({ useScope: "global" })
+const auth = useAuthStore()
 const router = useRouter()
 const $q = useQuasar()
 const store = useJobsStore();

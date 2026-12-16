@@ -334,7 +334,7 @@ const props = defineProps({
 });
 // Read-only users see the Link status here but no actions: the API refuses them (require_editor).
 const auth = useAuthStore();
-const canEdit = computed(() => ['admin', 'manager'].includes(auth.user?.role));
+const canEdit = computed(() => auth.canEdit);
 const { t } = useI18n();
 const $q = useQuasar();
 const store = useSyncUtilitiesStore();

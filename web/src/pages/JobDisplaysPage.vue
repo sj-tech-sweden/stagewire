@@ -386,7 +386,7 @@ const $q = useQuasar();
 const route = useRoute();
 const auth = useAuthStore();
 const jobId = computed(() => route.params.jobId);
-const canEdit = computed(() => ['admin', 'manager'].includes(auth.user?.role));
+const canEdit = computed(() => auth.canEdit);
 
 const screens = ref([]);
 const presets = ref([]);

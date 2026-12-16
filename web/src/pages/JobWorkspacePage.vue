@@ -161,7 +161,9 @@
         data-testid="job-header-actions"
       >
         <LiveStatusChip :state="live.state.value" />
+        <!-- undo/redo rewrites the job: hidden for a view-only account -->
         <HistoryControls
+          v-if="auth.canEdit"
           kind="job"
           :scope-id="jobId"
           @restored="onHistoryRestore"
@@ -1052,6 +1054,7 @@
             <WorkspaceCanvas
               ref="workspaceCanvas"
               class="full-width"
+              :readonly="!auth.canEdit"
               :devices="canvasDevices"
               :anchors="cableAnchors"
               :edges="canvasEdges"
@@ -1498,6 +1501,7 @@ import { elementChannelInfo } from '@/utils/channelBadge';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useMicPlanStore } from '@/stores/micplan';
 import { useHistoryStore } from '@/stores/history';
+import { useAuthStore } from '@/stores/auth';
 import { useFreeshowStore } from '@/stores/freeshow';
 import { useShureReceiverPresetsStore } from '@/stores/shureReceiverPresets';
 import { useShureStatusStore } from '@/stores/shureStatus';
@@ -1542,6 +1546,7 @@ import WorkspaceTable from '@/components/WorkspaceTable.vue';
 import { powerChanged } from '@/composables/usePowerRealtime';
 import { useGoneNotice } from '@/composables/useGoneNotice';
 
+const auth = useAuthStore();
 const LAYERS = [
   { key: 'audio', label: 'workspace.layerAudio' },
   { key: 'lighting', label: 'workspace.layerLighting' },

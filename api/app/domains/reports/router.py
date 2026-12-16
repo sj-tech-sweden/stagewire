@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.domains.audio.models import ProductionJob
-from app.domains.auth.deps import get_current_user, require_admin
+from app.domains.auth.deps import get_current_user, require_admin, viewer_allowed
 from app.domains.auth.security import create_share_token
 from app.domains.graph import patching, scope
 from app.domains.reports import labels, schemas
@@ -409,6 +409,7 @@ async def label_boxes(
 
 
 @router.post("/jobs/{job_id}/labels/pdf")
+@viewer_allowed
 async def label_pdf(
     job_id: UUID,
     payload: LabelRequest,

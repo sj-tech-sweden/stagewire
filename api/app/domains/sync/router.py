@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.domains.audio.models import ProductionJob
-from app.domains.auth.deps import get_current_user, require_editor
+from app.domains.auth.deps import get_current_user, require_editor, viewer_allowed
 from app.domains.graph import audio_native
 from app.domains.sync import presence, service
 from app.domains.sync.schemas import (
@@ -161,6 +161,7 @@ async def _drift_link(db: AsyncSession, utility_id: UUID):
 
 
 @router.post("/utilities/{utility_id}/drift")
+@viewer_allowed
 async def request_drift(utility_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
     """Ask a connected Link where its console differs from its assigned list (issue #345).
 

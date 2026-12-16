@@ -155,7 +155,7 @@ const utilityOptions = computed(() =>
 );
 // A scan sends a discovery request through the Link: editors only (the API refuses others).
 const auth = useAuthStore();
-const canEdit = computed(() => ['admin', 'manager'].includes(auth.user?.role));
+const canEdit = computed(() => auth.canEdit);
 const effectiveUtilityId = computed(() => props.utilityId || selectedUtilityId.value);
 const canAdd = computed(() => !!props.jobId && !!props.listId);
 

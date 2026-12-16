@@ -829,7 +829,7 @@ function freeshowBadge(utilityId) {
 // Read-only users see every utility, its status and the read-only console check, but none of the
 // actions: the API refuses them (require_editor), so the controls are not offered either.
 const auth = useAuthStore();
-const canEdit = computed(() => ['admin', 'manager'].includes(auth.user?.role));
+const canEdit = computed(() => auth.canEdit);
 
 const socket = useSyncUtilitiesSocket(onSyncEvent, (state) => {
   socketState.value = state;

@@ -35,7 +35,7 @@ from app.core.db import get_db
 from app.domains.audio import wwb_store
 from app.domains.audio.exports import get_exporter
 from app.domains.audio.wwb import match_wireless_rows, parse_wwb_show_file
-from app.domains.auth.deps import get_current_user
+from app.domains.auth.deps import get_current_user, viewer_allowed
 from app.domains.graph import audio_native, patching, readers, schemas
 from app.domains.graph.backfill import backfill_venue
 from app.domains.graph.lists import (
@@ -255,6 +255,7 @@ async def export_list(
 
 
 @router.post("/lists/{list_id}/wireless-workbench/parse")
+@viewer_allowed
 async def parse_wireless_workbench(
     venue_id: UUID,
     list_id: UUID,
