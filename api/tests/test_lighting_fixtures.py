@@ -239,6 +239,47 @@ async def test_import_rejects_unknown_formats_and_broken_mvr(auth_headers, monke
             headers=auth_headers,
         )
         assert broken.status_code == 422
+        # The import has its own size limit (MVRs carry 3D models), far above the 5 MB image
+        # one: a 6 MB MVR goes through, a file past MAX_FIXTURE_IMPORT_BYTES is refused.
+        padded = io.BytesIO(_mvr_bytes())
+        with zipfile.ZipFile(padded, "a", compression=zipfile.ZIP_STORED) as archive:
+            archive.writestr("models/big.3ds", b"\0" * (6 * 1024 * 1024))
+        big = await client.post(
+            f"{BASE}/jobs/{job_id}/fixtures/import",
+            files={"file": ("show.mvr", padded.getvalue(), "application/octet-stream")},
+            headers=auth_headers,
+        )
+        assert big.status_code == 200, big.text
+        assert big.json()["created"] == 2
+        from app.core.config import get_settings
+
+        monkeypatch.setattr(get_settings(), "max_fixture_import_bytes", 1024)
+        refused = await client.post(
+            f"{BASE}/jobs/{job_id}/fixtures/import",
+            files={"file": ("show.mvr", padded.getvalue(), "application/octet-stream")},
+            headers=auth_headers,
+        )
+        assert refused.status_code == 413
+
+
+def test_mvr_decompression_limits(monkeypatch):
+    """A crafted MVR (a zip bomb) cannot make the reader unpack without bound (security review
+    2026-12-16): an oversize GDTF is skipped and reported, an oversize scene is refused."""
+    rows, errors = importers.parse_mvr(_mvr_bytes())
+    assert rows[0]["footprint"] == 3 and errors == []
+
+    monkeypatch.setattr(importers, "MAX_GDTF_BYTES", 10)
+    rows, errors = importers.parse_mvr(_mvr_bytes())
+    assert "footprint" not in rows[0]  # imported, just without the GDTF's modes
+    assert len(errors) == 1 and "Custom@Robin.gdtf" in errors[0]
+
+    monkeypatch.setattr(importers, "MAX_XML_BYTES", 10)
+    try:
+        importers.parse_mvr(_mvr_bytes())
+    except ValueError as exc:
+        assert "GeneralSceneDescription.xml" in str(exc)
+    else:
+        raise AssertionError("an oversize scene must be refused")
 
 
 def test_address_forms_and_csv_errors():

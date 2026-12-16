@@ -90,6 +90,35 @@ async def test_login_and_own_profile(auth_headers) -> None:
         assert (await c.post(f"{BASE}/auth/login", json=login)).status_code == 401
 
 
+async def test_failed_sign_ins_are_rate_limited_per_account(auth_headers) -> None:
+    """After LOGIN_MAX_FAILURES wrong passwords the account answers 429 (even to the right
+    password) until the window ends; another account is not affected, and a success resets."""
+    from app.domains.auth import ratelimit
+
+    await _add_user("guessed@test.local")
+    await _add_user("bystander@test.local")
+    async with _client() as c:
+        ok = {"email": "guessed@test.local", "password": "oldpassword"}
+        wrong = {"email": "Guessed@test.local ", "password": "nope"}  # same account, any spelling
+        for _ in range(ratelimit.LOGIN_MAX_FAILURES - 1):
+            assert (await c.post(f"{BASE}/auth/login", json=wrong)).status_code == 401
+        assert (await c.post(f"{BASE}/auth/login", json=ok)).status_code == 200  # resets
+        for _ in range(ratelimit.LOGIN_MAX_FAILURES):
+            assert (await c.post(f"{BASE}/auth/login", json=wrong)).status_code == 401
+        locked = await c.post(f"{BASE}/auth/login", json=ok)
+        assert locked.status_code == 429
+        assert locked.headers["retry-after"] == str(ratelimit.LOGIN_WINDOW_SECONDS)
+        other = {"email": "bystander@test.local", "password": "oldpassword"}
+        assert (await c.post(f"{BASE}/auth/login", json=other)).status_code == 200
+        # unknown accounts count too, so probing for addresses is limited the same way
+        for _ in range(ratelimit.LOGIN_MAX_FAILURES):
+            await c.post(f"{BASE}/auth/login", json={"email": "ghost@test.local", "password": "x"})
+        ghost = await c.post(
+            f"{BASE}/auth/login", json={"email": "ghost@test.local", "password": "x"}
+        )
+        assert ghost.status_code == 429
+
+
 async def test_the_last_admin_stays(auth_headers) -> None:
     async with _client(auth_headers) as c:
         me = (await c.get(f"{BASE}/auth/me")).json()

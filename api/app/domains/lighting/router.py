@@ -1,3 +1,5 @@
+import asyncio
+import os
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -177,11 +179,23 @@ async def import_fixtures(
     ext = next((e for e in IMPORT_FORMATS if name.endswith(e)), None)
     if ext is None:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Import a .csv or .mvr file")
-    data = await file.read()
-    if len(data) > get_settings().max_upload_bytes:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "The file is too large")
+    # Its own limit, not the 5 MB image one: an MVR carries every GDTF of the rig, 3D models
+    # included, and real ones run to hundreds of MB. Starlette has already spooled the upload to a
+    # temp file, so the size is read from there and an MVR is parsed straight from that file
+    # instead of being copied into memory first.
+    limit = get_settings().max_fixture_import_bytes
+    spool = file.file
+    spool.seek(0, os.SEEK_END)
+    size = spool.tell()
+    spool.seek(0)
+    if size > limit:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            f"The file is larger than {limit // (1024 * 1024)} MB",
+        )
     try:
-        rows, errors = IMPORT_FORMATS[ext](data)
+        source = spool if ext == ".mvr" else spool.read()
+        rows, errors = await asyncio.to_thread(IMPORT_FORMATS[ext], source)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     created, devices_created, cleared = await service.import_rows(db, job_id, rows, clear_imported)

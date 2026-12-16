@@ -1,8 +1,10 @@
+import asyncio
 import os
 from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
 from app.core.db import init_db
@@ -128,8 +130,34 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     @app.get("/api/v1/health/ready")
-    async def health_ready() -> dict:
-        return {"status": "ok"}
+    async def health_ready() -> JSONResponse:
+        """Ready only when PostgreSQL answers and, where Valkey is in use, Valkey does too.
+
+        A worker that cannot reach the database cannot serve a request, and one that cannot reach
+        Valkey misses other workers' realtime events and Link presence, so the orchestrator should
+        route around it (503). ``live`` stays a plain "the process runs" check, so a database outage
+        makes pods unready rather than restarting them all. In the test environment the Valkey bus
+        is off and reported as ``disabled``.
+        """
+        from sqlalchemy import text
+
+        from app.core import db as db_mod
+        from app.domains.audio.ws import realtime_bus
+
+        checks: dict[str, str] = {}
+        try:
+            async with db_mod.engine.connect() as conn:
+                await asyncio.wait_for(conn.execute(text("SELECT 1")), timeout=3)
+            checks["database"] = "ok"
+        except Exception:  # noqa: BLE001 - any failure is "not ready", reported, never raised
+            checks["database"] = "unavailable"
+        valkey = await realtime_bus.ping()
+        checks["valkey"] = "disabled" if valkey is None else ("ok" if valkey else "unavailable")
+        ready = "unavailable" not in checks.values()
+        return JSONResponse(
+            {"status": "ok" if ready else "unavailable", "checks": checks},
+            status_code=200 if ready else 503,
+        )
 
     return app
 

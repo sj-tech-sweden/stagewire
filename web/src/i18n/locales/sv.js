@@ -4015,6 +4015,8 @@ export default {
       builtin: "Inbyggd",
       custom: "Egen",
       deletePreset: "Ta bort vy",
+      deletePresetMessage: "Ta bort vyn {name}?",
+      deletePresetInUse: "Ta bort vyn {name}? Skärmen som visar den byter till standardvyn. | Ta bort vyn {name}? De {count} skärmar som visar den byter till standardvyn.",
       bannerTitle: "Skicka en banner",
       bannerText: "Meddelande",
       tone: "Ton",

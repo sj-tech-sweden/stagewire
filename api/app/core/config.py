@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     upload_dir: str = "/app/uploads"
     # Max upload size in bytes (default 5 MB).
     max_upload_bytes: int = 5 * 1024 * 1024
+    # Max fixture import (CSV or MVR) in bytes. MVR files carry every GDTF of the rig, 3D models
+    # included, so this is far above the image limit (default 512 MB).
+    max_fixture_import_bytes: int = 512 * 1024 * 1024
     # Allowed image extensions (used for the generated filename only).
     upload_extensions: list[str] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"]
 

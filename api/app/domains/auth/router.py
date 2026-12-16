@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.domains.auth import ratelimit as login_limit
 from app.domains.auth.deps import get_current_user, require_admin, viewer_allowed
 from app.domains.auth.models import APIKey, AppSetting, Role, User, UserRole, UserSession
 from app.domains.auth.schemas import (
@@ -379,12 +380,14 @@ async def login(
     payload: UserLogin, response: Response, db: AsyncSession = Depends(get_db)
 ) -> Token:
     identifier = str(payload.email or "").strip().lower()
+    # Checked before the password, so guesses made while locked out learn nothing (ratelimit.py).
+    await login_limit.check(identifier)
     result = await db.execute(select(User).where(func.lower(User.email) == identifier))
     user = result.scalar_one_or_none()
-    if user is None:
+    if user is None or not verify_password(payload.password, user.password_hash or ""):
+        await login_limit.record_failure(identifier)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
-    if not verify_password(payload.password, user.password_hash or ""):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    await login_limit.clear(identifier)
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
     return await _make_token_response(user, response, db)

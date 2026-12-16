@@ -211,4 +211,14 @@ test('a mic plan card shows the current and next song with the chosen custom fie
   const saved = presets.find((p: { name: string }) => p.name === 'Songs now and next').grid.widgets[0];
   expect(saved.follow).toBe(false);
   expect(saved.max_songs).toBe(3);
+
+  // deleting a custom view asks first (security/usability review 2026-12-16): cancel keeps it
+  const row = page.locator('.q-item', { hasText: 'Songs now and next' });
+  await row.getByTestId('preset-delete').click();
+  await expect(page.locator('.q-dialog')).toContainText('Songs now and next');
+  await page.locator('.q-dialog').getByRole('button', { name: /cancel/i }).click();
+  await expect(row).toHaveCount(1);
+  await row.getByTestId('preset-delete').click();
+  await page.getByTestId('preset-delete-confirm').click();
+  await expect(row).toHaveCount(0);
 });

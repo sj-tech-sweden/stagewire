@@ -14,6 +14,7 @@ The event-type vocabulary follows the existing convention:
 - stockwire.gear_request.upsert, stockwire.job.upsert
 """
 
+import io
 import json
 import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -64,8 +65,8 @@ async def test_lighting_fixture_delete_emits_job_event():
 
 
 async def test_lighting_fixture_imported_emits_job_event():
-    fake_file = MagicMock(filename="x.csv")
-    fake_file.read = AsyncMock(return_value=b"")
+    # the router reads the spooled upload (size by seeking, then the bytes)
+    fake_file = MagicMock(filename="x.csv", file=io.BytesIO(b""))
     db = _fake_db()
     with (
         patch.object(lighting_rtr, "publish_job_event", new=AsyncMock()) as pub,
@@ -75,7 +76,7 @@ async def test_lighting_fixture_imported_emits_job_event():
         patch.object(lighting_rtr, "get_settings") as gs,
         patch.object(lighting_rtr, "schemas", new=MagicMock()),
     ):
-        gs.return_value.max_upload_bytes = 10_000_000
+        gs.return_value.max_fixture_import_bytes = 10_000_000
         svc.import_rows.return_value = (2, 0, 0)
         await lighting_rtr.import_fixtures(JOB_ID, fake_file, True, db)
     assert pub.await_count == 1
