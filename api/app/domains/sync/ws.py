@@ -620,7 +620,13 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     revision = int(payload.get("revision", -1))
                 except (TypeError, ValueError):
                     revision = -1
-                await service.record_settings_ack(db, utility, revision)
+                log_level = payload.get("log_level")
+                await service.record_settings_ack(
+                    db,
+                    utility,
+                    revision,
+                    log_level=log_level if isinstance(log_level, str) else None,
+                )
                 await publish_utility_event(
                     utility_id,
                     {
@@ -628,6 +634,19 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                         "payload": {"utility_id": utility_id, "revision": revision},
                     },
                 )
+                if isinstance(log_level, str) and utility.capabilities is not None:
+                    # presence carries the whole capabilities dict: an open dialog takes it in
+                    await publish_utility_event(
+                        utility_id,
+                        {
+                            "type": "sync.presence",
+                            "payload": {
+                                "utility_id": utility_id,
+                                "connected": True,
+                                "capabilities": utility.capabilities,
+                            },
+                        },
+                    )
             elif event_type == "video.status":
                 # Mirrors sync.status but for the video assignment: a utility may
                 # only report on an assignment that belongs to it.

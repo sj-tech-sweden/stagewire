@@ -366,6 +366,21 @@ async def test_settings_keep_shure_and_freeshow_domains(auth_headers: dict) -> N
         assert res.json()["settings"]["domains"] == ["audio", "shure", "video", "freeshow"]
 
 
+async def test_log_level_is_stored_and_pushed_to_link(auth_headers: dict) -> None:
+    """The Link log level rides the settings push (protocol 27): stored on the utility."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(
+        transport=transport, base_url="http://test", headers=auth_headers
+    ) as client:
+        utility = (await client.post(f"{BASE}/sync/utilities", json={"name": "Log level"})).json()
+        res = await client.patch(
+            f"{BASE}/sync/utilities/{utility['id']}/settings",
+            json={"extra": {"log_level": "DEBUG"}},
+        )
+        assert res.status_code == 200
+        assert res.json()["settings"]["log_level"] == "DEBUG"
+
+
 async def test_two_utilities_can_be_revoked(auth_headers: dict) -> None:
     transport = ASGITransport(app=app)
     async with AsyncClient(
@@ -414,13 +429,45 @@ async def test_utility_receives_settings_and_can_ack() -> None:
     assert "ms_base_url" in message["payload"]["settings"]
     assert message["payload"]["settings"]["ms_api_password"] == "secret"
     assert message["payload"]["settings"]["utility_name"]
-    await socket.send("sync.settings.ack", {"revision": revision})
+    await socket.send("sync.settings.ack", {"revision": revision, "log_level": "DEBUG"})
     assert (await socket.wait_for("sync.settings.status"))["payload"]["revision"] == revision
     await socket.finish()
 
+    # The level the Link runs at is kept in capabilities (protocol 29), so the dialog shows it.
     async with db_mod.SessionLocal() as db:
         found = await service.get_utility(db, UUID(utility_id))
     assert found.settings_acked_revision == revision
+    assert found.capabilities["log_level"] == "DEBUG"
+
+
+async def test_hello_keeps_the_settings_link_reports(auth_headers: dict) -> None:
+    """Protocol 30: the saved values the Link reports are kept in capabilities, so the Link dialog
+    shows what Link has. Only the reported values are stored; the hello itself is not rewritten."""
+    raw, _ = await _seed_token()
+    async with db_mod.SessionLocal() as db:
+        utility_id = str(list(await service.list_utilities(db))[0].id)
+    socket = LiveSocket(token=raw)
+    socket.start(sync_utility_ws)
+    await socket.send(
+        "sync.hello",
+        {
+            "platform": "python",
+            "version": "30",
+            "console_model": "GLD",
+            "capabilities": {
+                "protocol": 30,
+                "settings": {"sync_stereo": True, "ms_base_url": "http://127.0.0.1:8080"},
+            },
+        },
+    )
+    await socket.wait_for("sync.presence")
+    await socket.finish()
+    async with db_mod.SessionLocal() as db:
+        found = await service.get_utility(db, UUID(utility_id))
+    assert found.capabilities["settings"] == {
+        "sync_stereo": True,
+        "ms_base_url": "http://127.0.0.1:8080",
+    }
 
 
 async def test_assignment_is_replayed_to_a_reconnecting_utility() -> None:

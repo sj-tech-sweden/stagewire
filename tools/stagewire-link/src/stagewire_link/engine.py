@@ -16,7 +16,7 @@ from websockets.exceptions import InvalidURI
 from . import status
 from .atem_discovery import DEFAULT_TIMEOUT as DISCOVERY_TIMEOUT
 from .atem_discovery import discover as discover_atem
-from .config import Config
+from .config import LOG_LEVELS, Config, log_level_locked, resolve_log_level, running_log_level
 from .console_caps import ConsoleCaps
 from .console_caps import probe as probe_console
 from .console_names import fit_name
@@ -39,7 +39,7 @@ from .presets import (
     plan_definitions,
     retarget,
 )
-from .settings_ui import load_settings, save_settings
+from .settings_ui import load_settings, reported_settings, save_settings
 from .state import load_state, save_state
 from .video_client import VideoClient
 
@@ -144,7 +144,14 @@ HEARTBEAT_SECONDS = 30
 # 27: Shure discovery also sweeps TCP 2202 over an IP range (the laptop's own /24s, or the
 # `ranges` text in `shure.discover`) and sends `shure.discover.progress` while it runs, so a
 # receiver on another network card can be found and the operator sees what is being scanned.
-LINK_PROTOCOL = 27
+# 28: `log_level` in the settings Stagewire pushes, applied at once (the env var still overrides it).
+# 29: PAFL and live mute messages from Mixing Station are read when they come without ``/val`` in
+# their path (a GLD answers that way). Before, `mixer.selection` (follow console) never fired.
+# 30: `log_level` (the running level) in the hello capabilities and the settings ack, so Stagewire
+# shows the level this Link is actually logging at.
+# 31: `settings` in the hello capabilities: the saved values of the settings the Stagewire dialog edits,
+# so the dialog shows what Link has (the last one reported). Reported on connect and after a save.
+LINK_PROTOCOL = 31
 
 # A Shure scan's progress goes to Stagewire at most this often (plus its first and last update).
 SHURE_PROGRESS_SECONDS = 0.25
@@ -448,6 +455,11 @@ class SyncEngine:
             "preset_scopes": self._preset_scopes,
             # what the connected mixer supports; Stagewire shows it on the utilities page
             "console": self.caps.summary(),
+            # the level this Link logs at now (env override or saved, as applied); Stagewire shows it
+            "log_level": running_log_level(),
+            "log_level_locked": log_level_locked(),
+            # the saved values Stagewire shows in its Link dialog (protocol 30; never secrets)
+            "settings": reported_settings(),
         }
         # Only announce the FreeShow capability when the operator enabled the
         # plugin, so Stagewire offers the readiness UI solely to utilities that
@@ -472,6 +484,15 @@ class SyncEngine:
             "console_model": console_model,
             "capabilities": capabilities,
         }
+
+    async def announce(self) -> None:
+        """Re-send the hello after settings were saved, so Stagewire shows what Link runs at now."""
+        if self._ws is None:
+            return
+        try:
+            await self._send(self._ws, "sync.hello", self._hello_payload(self.caps.model))
+        except Exception:  # noqa: BLE001 - the next connect announces it again
+            logger.debug("could not re-announce settings", exc_info=True)
 
     async def _ensure_caps(self, console, info: dict | None = None) -> bool:
         """Probe the connected mixer unless this model+firmware is already known.
@@ -610,6 +631,9 @@ class SyncEngine:
                 "shure_meter_rate_ms",
             }
             for key, value in remote.items():
+                # An unset level (Stagewire's "not set") leaves the Link's own choice alone.
+                if key == "log_level" and str(value or "").upper() not in LOG_LEVELS:
+                    continue
                 if key not in local_keys:
                     local[key] = value
             # A utility may serve audio, video, both (same machine) or neither.
@@ -629,11 +653,18 @@ class SyncEngine:
                     plugins.append("shure")
                 local["plugins"] = plugins
             save_settings(local)
+            # Applied now, not at the next start: an environment override still wins (resolve_log_level).
+            logging.getLogger().setLevel(resolve_log_level(local))
             if remote.get("utility_name"):
                 status.update(utility_name=str(remote["utility_name"]))
             self.config = Config.load()
             logger.info("applied Stagewire settings revision %s", revision)
-            await self._send(websocket, "sync.settings.ack", {"revision": revision})
+            await self._send(
+                websocket,
+                "sync.settings.ack",
+                {"revision": revision, "log_level": running_log_level()},
+            )
+            await self.announce()
             return False
         if event_type == "sync.unassign":
             # Strips the live names renamed go back to their default BEFORE the defaults are
@@ -1232,6 +1263,7 @@ class SyncEngine:
             numbers = tuple(n for n in selected if n in own)
             if self._selection_sent.get(list_id) == numbers:
                 continue
+            logger.info("PAFL selection for list %s: %s", list_id, list(numbers) or "none")
             self._selection_sent[list_id] = numbers
             try:
                 await self._send(

@@ -17,7 +17,8 @@ hears, which is why selecting from Stagewire was dropped (#340).
 
 The wire format is Mixing Station's websocket API: ``POST /console/data/subscribe`` with
 ``{"path": "ch.N.solo", "format": "val"}`` per path (wildcards get no reply), after which the
-current value and every change arrive on ``/console/data/get/ch.N.solo/val`` as ``{"value": ...}``.
+current value and every change arrive on ``/console/data/get/ch.N.solo`` (the live messages; the
+GET answers come on the same path with ``/val``, see ``_VALUE_PATH``) as ``{"body": {"value": ...}}``.
 Mixing Station closes a websocket after 30 s without a client message, so ``GET /app/state`` goes
 out every ``KEEPALIVE_SECONDS``. Each new subscription is followed by a plain GET of the same path,
 whose answer comes on that same path: the state is then known at once even if a console does not
@@ -48,7 +49,10 @@ RECONNECT_SECONDS = 2.0
 SOLO = "solo"
 MIX_ON = "mix.on"
 FIELDS = (SOLO, MIX_ON)
-_VALUE_PATH = re.compile(r"^/console/data/get/ch\.(\d+)\.(solo|mix\.on)/val$")
+# Mixing Station answers a subscription on the path with a trailing ``/val`` (the GET we send), but
+# the live value messages come back without it (seen on a GLD, debug log of protocol 27): both forms
+# must match or every PAFL and mute change is dropped as an unread message.
+_VALUE_PATH = re.compile(r"^/console/data/get/ch\.(\d+)\.(solo|mix\.on)(?:/val)?$")
 
 
 def switch_path(strip: int, field: str) -> str:
@@ -191,6 +195,7 @@ class MixerSwitches:
 
     async def _session(self) -> None:
         async with websockets.connect(self._url, open_timeout=5, max_size=2**20) as ws:
+            logger.info("mixer switches: connected to %s", self._url)
             self._connected = True
             self._changed.set()
             subscribed: set[int] = set()
@@ -253,6 +258,8 @@ class MixerSwitches:
             return
         parsed = parse_switch(message)
         if parsed is None:
+            # Logged so a console's answer that is not understood shows up in the debug log.
+            logger.debug("mixer switches: unread message %s", raw[:300])
             return
         field, strip, value = parsed
         # A late value for a strip nobody watches any more is dropped.
@@ -264,6 +271,10 @@ class MixerSwitches:
                 self.mute_version += 1
             return
         if self._values.get(key) != value:
+            if field == SOLO:
+                logger.info(
+                    "mixer switches: %s %s", switch_path(strip, SOLO), "in PAFL" if value else "off"
+                )
             self._values[key] = value
             if field == MIX_ON:
                 self.mute_version += 1

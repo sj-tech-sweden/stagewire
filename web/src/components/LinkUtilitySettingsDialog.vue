@@ -300,6 +300,20 @@
           </div>
         </div>
 
+        <q-select
+          v-model="settingsForm.log_level"
+          :options="logLevelOptions"
+          emit-value
+          map-options
+          clearable
+          :disable="logLevelLocked"
+          outlined
+          dense
+          :label="t('syncUtilities.logLevel')"
+          :hint="logLevelLocked ? t('syncUtilities.logLevelLocked') : t('syncUtilities.logLevelHint')"
+          data-testid="sync-settings-log-level"
+          class="q-mt-sm"
+        />
         <q-input
           v-model="settingsForm.extra"
           outlined
@@ -380,8 +394,15 @@ const settingsForm = ref({
   video_base_url: '',
   video_token: '',
   ontime_base_url: '',
+  log_level: null,
   extra: '',
 });
+
+// The Link reports when STAGEWIRE_LOG_LEVEL fixes its level; the dropdown then shows that and is locked.
+const logLevelLocked = computed(() => !!props.utility?.capabilities?.log_level_locked);
+
+// Link's log levels (config.LOG_LEVELS). DEBUG is for diagnosing a Link on a console, not day-to-day.
+const logLevelOptions = ['DEBUG', 'INFO', 'WARNING', 'ERROR'].map((level) => ({ label: level, value: level }));
 
 // The old deep-link tab names still select which category opens by default. Ontime is the
 // General section now, so `?tab=ontime` must keep working.
@@ -514,6 +535,37 @@ function chooseDiscovery(device) {
   settingsAtemModel.value = device.payload?.model || device.payload?.hostname || '';
 }
 
+// Form values for a utility: what the Link last reported wins over what Stagewire stored.
+function settingsFormFor(item) {
+  // The values the Link last reported (on connect and after a save) win over what Stagewire
+  // stored: whichever side changed a setting last is what is shown. Stored values are the fallback.
+  const reported = item.capabilities?.settings || {};
+  const pick = (key, stored) => (key in reported ? reported[key] : stored);
+  return {
+    ms_base_url: pick('ms_base_url', item.ms_base_url || ''),
+    ms_api_user: pick('ms_api_user', item.has_api_password ? 'admin' : ''),
+    ms_api_password: '',
+    sync_48v: !!pick('sync_48v', item.settings?.sync_48v),
+    sync_dca: !!pick('sync_dca', item.settings?.sync_dca),
+    sync_patch: !!pick('sync_patch', item.settings?.sync_patch),
+    sync_buses: pick('sync_buses', item.settings?.sync_buses !== false),
+    sync_sends: !!pick('sync_sends', item.settings?.sync_sends),
+    sync_stereo: !!pick('sync_stereo', item.settings?.sync_stereo),
+    sync_stereo_copy: !!pick('sync_stereo_copy', item.settings?.sync_stereo_copy),
+    routing_prefix: pick('routing_prefix', item.settings?.routing_prefix || 'dSnake'),
+    routing_local_offset: Number(pick('routing_local_offset', item.settings?.routing_local_offset ?? 40)),
+    domains: item.settings?.domains || ['audio'],
+    video_base_url: pick('video_base_url', item.settings?.video_base_url || ''),
+    video_token: '',
+    ontime_base_url: pick('ontime_base_url', item.settings?.ontime_base_url || ''),
+    // what the Link runs at (reported on connect and after a save), else the level saved here
+    log_level: [item.capabilities?.log_level, item.settings?.log_level].find((level) =>
+      logLevelOptions.some((o) => o.value === level)
+    ) ?? null,
+    extra: '',
+  };
+}
+
 watch(
   () => [props.modelValue, props.utility?.id],
   async ([open]) => {
@@ -525,30 +577,31 @@ watch(
     settingsAtemModel.value = '';
     settingsDiscoveryResults.value = [];
     settingsRequestId.value = null;
-    settingsForm.value = {
-      ms_base_url: item.ms_base_url || '',
-      ms_api_user: item.has_api_password ? 'admin' : '',
-      ms_api_password: '',
-      sync_48v: !!item.settings?.sync_48v,
-      sync_dca: !!item.settings?.sync_dca,
-      sync_patch: !!item.settings?.sync_patch,
-      sync_buses: item.settings?.sync_buses !== false,
-      sync_sends: !!item.settings?.sync_sends,
-      sync_stereo: !!item.settings?.sync_stereo,
-      sync_stereo_copy: !!item.settings?.sync_stereo_copy,
-      routing_prefix: item.settings?.routing_prefix || 'dSnake',
-      routing_local_offset: Number(item.settings?.routing_local_offset ?? 40),
-      domains: item.settings?.domains || ['audio'],
-      video_base_url: item.settings?.video_base_url || '',
-      video_token: '',
-      ontime_base_url: item.settings?.ontime_base_url || '',
-      extra: '',
-    };
+    settingsForm.value = settingsFormFor(item);
     await store.loadVideoSetupDevices(item.id);
     if (videoDeviceOptions.value.length) onVideoDeviceChange(videoDeviceOptions.value[0].value);
     await loadShureReceivers();
   },
   { immediate: true }
+);
+
+// The Link reports its saved values on connect and after a save; an open dialog takes in only what
+// it reported, so a report that says nothing about a field never overwrites what was typed there.
+watch(
+  () => (props.modelValue && props.utility
+    ? JSON.stringify([props.utility.capabilities?.settings ?? null, props.utility.capabilities?.log_level ?? null])
+    : ''),
+  (signature, previous) => {
+    if (!signature || signature === previous || !props.utility) return;
+    const reported = props.utility.capabilities?.settings || {};
+    for (const [key, value] of Object.entries(reported)) {
+      if (key in settingsForm.value && key !== 'extra') {
+        settingsForm.value[key] = key === 'routing_local_offset' ? Number(value) : value;
+      }
+    }
+    const level = props.utility.capabilities?.log_level;
+    if (logLevelOptions.some((o) => o.value === level)) settingsForm.value.log_level = level;
+  }
 );
 
 async function saveSettings() {
@@ -583,6 +636,8 @@ async function saveSettings() {
         sync_stereo_copy: settingsForm.value.sync_stereo && settingsForm.value.sync_stereo_copy,
         routing_prefix: settingsForm.value.routing_prefix,
         routing_local_offset: settingsForm.value.routing_local_offset,
+        // null = leave the Link's level alone (a locked one is the environment's, not ours to save)
+        log_level: logLevelLocked.value ? null : settingsForm.value.log_level,
       },
     });
     if (settingsVideoDeviceId.value) {
