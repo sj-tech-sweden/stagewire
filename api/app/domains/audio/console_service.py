@@ -393,6 +393,13 @@ async def assign_socket(
     hardware = await job_hardware(db, job_id)
     sockets = {s["key"]: s for s in console.audio_sockets(hardware)}
     keys = occupied(ref, node)
+    if len(keys) == 2 and ref["socket"] % 2 == 0:
+        # L on an odd socket, as ripple rule 5 and the move planner keep a stereo pair
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"A stereo channel starts on an odd socket (L on {ref['socket'] - 1} or "
+            f"{ref['socket'] + 1}, R on the next one)",
+        )
     for index, key in enumerate(keys):
         socket = sockets.get(key)
         if socket is None and index:

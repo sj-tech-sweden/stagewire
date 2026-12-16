@@ -1413,7 +1413,8 @@ def soft_patch_plan(
     ``[3, 4]``, reported in ``sockets``; ``socket`` is its first. Starts at ``start``. A socket
     already ``taken`` is skipped when ``skip_taken`` (a stereo pair needs a free adjacent run),
     else it is an error. ``ValueError`` when the port runs out, so the engineer sees what fits
-    instead of a half-applied patch.
+    instead of a half-applied patch. An item with ``odd`` (a native stereo channel) starts on an
+    odd socket, so its L/R pair is one the console and the ripple patch accept.
     """
     ordered = sorted(
         (
@@ -1435,6 +1436,9 @@ def soft_patch_plan(
     for item in channels:
         width = max(int(item.get("width") or 1), 1)
         while True:
+            if item.get("odd") and cursor % 2 == 0:
+                cursor += 1  # a native stereo strip's L sits on an odd socket (as ripple rule 5)
+                continue
             run = [cursor + i for i in range(width)]
             if run[-1] > last or any(n not in by_number for n in run):
                 if run[-1] > last:

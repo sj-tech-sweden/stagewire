@@ -2026,11 +2026,14 @@ const sourceOf = (node) => {
 };
 // The bulk dialog's mic / device column: the same pick on every chosen row, one row at a time as
 // the Mic / device picker does it (each channel gets its own device from a product or a typed name).
+// Returns how many rows got it (a row that failed has already shown its error).
 async function setSourceOn(ids, pick) {
+  let done = 0;
   for (const id of ids) {
     const node = channels.value.find((c) => legacyId(c) === id);
-    if (node) await setSource(node, pick);
+    if (node && (await setSource(node, pick))) done += 1;
   }
+  return done;
 }
 async function setSource(node, pick) {
   const previous = sourceDevice(node);
@@ -2071,12 +2074,13 @@ async function setSource(node, pick) {
     }
   } catch (err) {
     if (!isRevisionConflict(err)) failed(err);
-    return;
+    return false;
   }
   if (previous && previous.id !== nextId) {
     await clearSourceEdge(node, previous);
   }
   await removeOrphanedSource(node, previous, nextId);
+  return true;
 }
 
 // Remove only a legacy frontend-owned source edge; current source edges are mirrored from the

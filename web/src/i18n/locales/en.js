@@ -1387,6 +1387,7 @@ export default {
     selectDone: 'Done selecting',
     open: 'Rename / set… ({count})',
     pick: 'Select this row',
+    sourcePartial: '{done} of {count} channels got the device; the others are unchanged',
     sourceHint: 'Each channel gets its own device, as when it is picked on one row',
     fields: {
       instrument_group: 'Group',

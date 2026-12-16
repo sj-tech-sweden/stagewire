@@ -1387,6 +1387,7 @@ export default {
     selectDone: 'Klar med markering',
     open: 'Byt namn / sätt… ({count})',
     pick: 'Markera raden',
+    sourcePartial: '{done} av {count} kanaler fick enheten; de andra är oförändrade',
     sourceHint: 'Varje kanal får en egen enhet, som när den väljs på en rad',
     fields: {
       instrument_group: 'Grupp',

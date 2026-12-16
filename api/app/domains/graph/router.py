@@ -251,10 +251,20 @@ async def update_device(
     ):
         _require_physical_asset_target(device)
 
+    # a channel made native stereo (or back) takes the socket after each of its sockets too (its
+    # R, ``patching.strip_width``): that socket may be another strip's, so the write is checked
+    # like any patch (409 ``socket_in_use``) rather than double-booking it
+    widens = device.kind == audio_native.CHANNEL and bool(
+        {"stereo", "stereo_channel"} & set((data.get("attributes") or {}).keys())
+    )
+
     async def apply() -> GraphDevice:
+        before = await patching.snapshot(db, job_id) if widens else set()
         for key, value in mirror.merged_attributes(device, data).items():
             setattr(device, key, value)
         await db.flush()  # the version check fails here, before the legacy row is touched
+        if widens:
+            await patching.guard(db, job_id, before, {str(device.id)})
         await dmx_native.after_patch(db, device, data)
         await power_native.after_patch(db, job_id, device, data)
         await fixtures_native.after_patch(db, job_id, device, data)

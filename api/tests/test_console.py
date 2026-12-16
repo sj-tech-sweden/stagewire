@@ -820,8 +820,9 @@ async def test_soft_patch_and_direct_outs_target_connected_stagebox_and_never_do
             headers=h,
         )
         assert res.status_code < 300, res.text
-        res = await client.put(f"{api}/channels/{keys['id']}/soft-patch", json=src(24), headers=h)
-        assert res.status_code == 422 and "two sockets" in res.text
+        # L on an odd socket, as the ripple patch and the move keep a stereo pair
+        res = await client.put(f"{api}/channels/{keys['id']}/soft-patch", json=src(8), headers=h)
+        assert res.status_code == 422 and "odd socket" in res.text
         res = await client.put(f"{api}/channels/{keys['id']}/soft-patch", json=src(7), headers=h)
         assert res.status_code == 200, res.text
         view = (await client.get(patch, headers=h)).json()
@@ -849,6 +850,15 @@ async def test_soft_patch_and_direct_outs_target_connected_stagebox_and_never_do
             )
         ).json()["plan"]
         assert [p["socket"] for p in plan] == [9]
+        # ... and auto patch moves a stereo strip from an even start to the next odd socket
+        plan = (
+            await client.post(
+                f"{patch}/auto",
+                json={**auto, "channel_ids": [keys["id"]], "start_socket": 10},
+                headers=h,
+            )
+        ).json()["plan"]
+        assert [p["sockets"] for p in plan] == [[11, 12]]
         res = await client.put(
             f"{api}/channels/{keys['id']}/direct-out", json=src(3, "out-xlr3"), headers=h
         )
@@ -858,6 +868,27 @@ async def test_soft_patch_and_direct_outs_target_connected_stagebox_and_never_do
             f"{api}/channels/{ch[1]['id']}/direct-out", json=src(4, "out-xlr3"), headers=h
         )
         assert taken.status_code == 409
+        # a patched channel made native stereo takes its R too: refused when that is taken
+        await client.put(
+            f"{api}/channels/{ch[1]['id']}/direct-out", json=src(6, "out-xlr3"), headers=h
+        )
+        pad = await post(
+            f"channel-lists/{lst['id']}/channels", {"channel_number": 6, "source_label": "Pad"}
+        )
+        res = await client.put(
+            f"{api}/channels/{pad['id']}/direct-out", json=src(5, "out-xlr3"), headers=h
+        )
+        assert res.status_code == 200, res.text
+        graph = (await client.get(f"{api}/graph", headers=h)).json()
+        node = next(d for d in graph["devices"] if d["id"] == pad["id"])
+        res = await client.patch(
+            f"{api}/graph/devices/{pad['id']}",
+            json={"attributes": {"stereo": True}, "expected_revision": node["revision"]},
+            headers=h,
+        )
+        assert res.status_code == 409, res.text
+        await client.put(f"{api}/channels/{pad['id']}/direct-out", json=None, headers=h)
+        await client.put(f"{api}/channels/{ch[1]['id']}/direct-out", json=None, headers=h)
         await client.put(f"{api}/channels/{keys['id']}/direct-out", json=None, headers=h)
         await client.put(f"{api}/channels/{keys['id']}/soft-patch", json=None, headers=h)
 

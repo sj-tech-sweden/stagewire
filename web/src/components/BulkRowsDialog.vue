@@ -277,8 +277,10 @@ const props = defineProps({
   kind: { type: String, default: 'channel' }, // channel | bus
   // the picked rows' public ids, in any order (the server takes them in list order)
   ids: { type: Array, default: () => [] },
-  // (ids, pick) => Promise: sets the Mic / device column on those rows the way its picker does on
-  // one row (a device per channel). Without it the column is not offered.
+  // (ids, pick) => Promise<number>: sets the Mic / device column on those rows the way its picker
+  // does on one row (a device per channel), resolving to how many rows got it. Without it the
+  // column is not offered. Devices already in the job are not offered: one device cannot be the
+  // source of several channels.
   setSource: { type: Function, default: null },
 });
 const emit = defineEmits(['update:modelValue', 'done']);
@@ -389,8 +391,15 @@ async function apply() {
     let applied = 0;
     if (naming.value || serverSet.value) applied = (await api.post(url.value, body())).data.applied;
     if (settingSource.value) {
-      await props.setSource(props.ids, value.value);
-      applied = Math.max(applied, props.ids.length);
+      // the editor sets each row as its picker does and says how many it managed (a row that
+      // failed has shown its own error); the dialog stays open when any row failed
+      const done = await props.setSource(props.ids, value.value);
+      applied = Math.max(applied, done);
+      if (done < props.ids.length) {
+        error.value = t('bulkRows.sourcePartial', { done, count: props.ids.length });
+        emit('done');
+        return;
+      }
     }
     $q.notify({ type: 'positive', message: t('bulkRows.done', { count: applied }, applied) });
     emit('done');

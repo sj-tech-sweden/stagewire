@@ -684,7 +684,8 @@ async def get_soft_patch(job_id: UUID, list_id: UUID, db: AsyncSession = Depends
             ref = getattr(channel, field)
             entry[field] = ref
             keys = console_service.occupied(ref, node) if (ref and node) else []
-            entry[f"{field}_orphaned"] = bool(ref) and any(k not in by_key for k in keys)
+            # orphaned: the stored (L) socket is gone; a missing R alone does not hide the patch
+            entry[f"{field}_orphaned"] = bool(ref) and bool(keys) and keys[0] not in by_key
             for index, key in enumerate(keys):
                 if key in by_key:
                     by_key[key].setdefault(f"{field}_channel_ids", []).append(str(channel.id))
@@ -1243,7 +1244,8 @@ async def auto_soft_patch(
             )
         else:
             # a native stereo strip takes L and R: two adjacent sockets, like a stereo bus
-            chosen.append({**_channel_dict(item), "width": _strip_width(item)})
+            width = _strip_width(item)
+            chosen.append({**_channel_dict(item), "width": width, "odd": width == 2})
     hardware = await console_service.job_hardware(db, job_id)
     sockets = console.audio_sockets(hardware)
     selected = {str(i) for i in ids}
