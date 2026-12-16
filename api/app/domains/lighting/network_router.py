@@ -1,0 +1,162 @@
+"""Which Link serves a job's lighting, and the network check that runs through it.
+
+Its own router (not ``lighting/router.py``): that one mirrors every job write into the graph, and
+nothing here touches the graph. See ``network.py`` for the check itself.
+
+Linking follows the sound side (one list per Link, #375): a Link serves one job's lighting at a
+time, so linking it to this job removes its link to any other job. Every change is published to the
+job rooms it touches (``lighting.link.upsert`` / ``lighting.link.delete``, AGENTS.md section 11).
+"""
+
+import uuid
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_db
+from app.domains.audio import service as audio_service
+from app.domains.audio.ws import publish_job_event
+from app.domains.auth.deps import get_current_user, require_editor
+from app.domains.lighting import network
+from app.domains.lighting.models import LightingSyncAssignment
+
+router = APIRouter(tags=["lighting"], dependencies=[Depends(get_current_user)])
+
+
+class LightingLinkBody(BaseModel):
+    utility_id: uuid.UUID
+    job_id: uuid.UUID
+
+
+class LightingLinkOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    utility_id: uuid.UUID
+    job_id: uuid.UUID
+    created_at: datetime
+
+
+def _out(row: LightingSyncAssignment) -> dict:
+    return LightingLinkOut.model_validate(row).model_dump(mode="json")
+
+
+@router.get("/lighting/links", response_model=list[LightingLinkOut])
+async def list_lighting_links(
+    job_id: uuid.UUID | None = Query(None),
+    utility_id: uuid.UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> list[LightingSyncAssignment]:
+    query = select(LightingSyncAssignment).order_by(LightingSyncAssignment.created_at)
+    if job_id is not None:
+        query = query.where(LightingSyncAssignment.job_id == job_id)
+    if utility_id is not None:
+        query = query.where(LightingSyncAssignment.utility_id == utility_id)
+    return list((await db.scalars(query)).all())
+
+
+@router.post("/lighting/links", response_model=LightingLinkOut)
+async def link_lighting(
+    body: LightingLinkBody, db: AsyncSession = Depends(get_db)
+) -> LightingSyncAssignment:
+    """Link the job's lighting to a Link, replacing whatever that Link served before."""
+    from app.domains.sync import service as sync_service
+
+    if await audio_service.get_job(db, body.job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    if await sync_service.get_utility(db, body.utility_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
+    row = await db.scalar(
+        select(LightingSyncAssignment).where(LightingSyncAssignment.utility_id == body.utility_id)
+    )
+    if row is not None and row.job_id == body.job_id:
+        return row
+    replaced = None
+    if row is not None:
+        replaced = (str(row.id), row.job_id)
+        await db.delete(row)
+        await db.flush()
+    row = LightingSyncAssignment(utility_id=body.utility_id, job_id=body.job_id)
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    if replaced is not None:
+        await publish_job_event(replaced[1], "lighting.link.delete", {"id": replaced[0]})
+    await publish_job_event(body.job_id, "lighting.link.upsert", _out(row))
+    return row
+
+
+@router.delete("/lighting/links/{link_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def unlink_lighting(link_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> None:
+    row = await db.get(LightingSyncAssignment, link_id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Lighting link not found")
+    job_id = row.job_id
+    await db.delete(row)
+    await db.commit()
+    await publish_job_event(job_id, "lighting.link.delete", {"id": str(link_id)})
+
+
+@router.post("/jobs/{job_id}/lighting/network-check", dependencies=[Depends(require_editor)])
+async def request_network_check(
+    job_id: uuid.UUID, body: network.NetworkCheckBody, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Send the job's linked Link a ``lighting.scan``; the report arrives as
+    ``lighting.network.result`` in the job room.
+
+    Only a Link linked to this job's lighting is asked (409 otherwise), so a check never runs on a
+    venue laptop that serves another job. Editors only: the request makes that laptop send an
+    ArtPoll on the lighting network, harmless but still an action on site.
+    """
+    from app.domains.sync import presence
+    from app.domains.sync import service as sync_service
+    from app.domains.sync.schemas import LIGHTING_SCAN_MIN_PROTOCOL
+    from app.domains.sync.ws import publish_utility_event
+
+    if await audio_service.get_job(db, job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    utility = await sync_service.get_utility(db, body.utility_id)
+    if utility is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sync utility not found")
+    linked = await db.scalar(
+        select(LightingSyncAssignment).where(
+            LightingSyncAssignment.utility_id == utility.id,
+            LightingSyncAssignment.job_id == job_id,
+        )
+    )
+    if linked is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Link this job's lighting to the utility first"
+        )
+    if not await presence.is_connected(utility.id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The utility is not connected")
+    protocol = (utility.capabilities or {}).get("protocol")
+    if not isinstance(protocol, int) or protocol < LIGHTING_SCAN_MIN_PROTOCOL:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This Link is too old for the lighting check; update it"
+        )
+    planned = await network.plan(db, job_id)
+    request_id = uuid.uuid4().hex
+    await publish_utility_event(
+        utility.id,
+        {
+            "type": "lighting.scan",
+            "utility_only": True,
+            "payload": {
+                "request_id": request_id,
+                "job_id": str(job_id),
+                "universes": sorted(planned["universes"]),
+                "seconds": body.seconds,
+                "context": network.sign_context(request_id, job_id, utility.id, body.artnet_base),
+            },
+        },
+    )
+    return {
+        "request_id": request_id,
+        "utility_id": str(utility.id),
+        "seconds": body.seconds,
+        "artnet_base": body.artnet_base,
+    }

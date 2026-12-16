@@ -381,6 +381,12 @@
       </q-item>
     </q-list>
 
+    <!-- Only on a job: a venue's base rig has no Link on site to listen with. -->
+    <LightingNetworkCheck
+      v-if="jobId && !venueId"
+      :job-id="jobId"
+    />
+
     <FixtureBulkDialog
       v-model="bulkOpen"
       :job-id="jobId"
@@ -416,6 +422,7 @@ import ChainDialog from '@/components/ChainDialog.vue';
 import DmxFlowDiagram from '@/components/DmxFlowDiagram.vue';
 import FixtureBulkDialog from '@/components/FixtureBulkDialog.vue';
 import FixtureLibraryDialog from '@/components/FixtureLibraryDialog.vue';
+import LightingNetworkCheck from '@/components/LightingNetworkCheck.vue';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { dmxFlags } from '@/utils/dmx';
 import {

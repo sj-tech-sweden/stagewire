@@ -1513,6 +1513,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useFreeshowStore } from '@/stores/freeshow';
 import { useShureReceiverPresetsStore } from '@/stores/shureReceiverPresets';
 import { useShureStatusStore } from '@/stores/shureStatus';
+import { useLightingNetworkStore } from '@/stores/lightingNetwork';
 import { useJobSocket } from '@/composables/useJobSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
 import LiveStatusChip from '@/components/LiveStatusChip.vue';
@@ -1989,6 +1990,13 @@ const socket = useJobSocket(jobId, (event) => {
     // Transient receiver telemetry from Link (issue #198, phase 4). Realtime only: there is
     // no persisted REST form, so applying it to the store is the whole sync path.
     useShureStatusStore().apply(event, jobId);
+  } else if (event.type === 'lighting.network.result') {
+    // The Lights tab's network check (Link protocol 34). Realtime only: the report is not stored,
+    // so applying it to the store is the whole sync path.
+    useLightingNetworkStore().apply(event, jobId);
+  } else if (event.type === 'lighting.link.upsert' || event.type === 'lighting.link.delete') {
+    // Which Link serves this job's lighting (one job per Link), from a co-editor.
+    useLightingNetworkStore().applyLink(event);
   } else if (event.type === 'shure.preset.upsert' || event.type === 'shure.preset.delete') {
     // A co-editor added/removed a global receiver preset. The catalog is global but the room is
     // job-scoped (§11): keeping this job's Add-receiver picker live is the exact acceptance case;

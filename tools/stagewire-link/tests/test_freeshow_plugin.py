@@ -461,13 +461,13 @@ async def test_apply_cue_errors_never_contain_the_api_key() -> None:
 
 
 def test_link_protocol_is_19() -> None:
-    assert LINK_PROTOCOL == 33
+    assert LINK_PROTOCOL == 34
 
 
 def test_hello_capabilities_include_freeshow_only_when_enabled(config: Config) -> None:
     hello = SyncEngine(config)._hello_payload("GLD")
     assert hello["capabilities"]["freeshow"] is True
-    assert hello["capabilities"]["protocol"] == 33
+    assert hello["capabilities"]["protocol"] == 34
     off = SyncEngine(replace(config, freeshow_enabled=False))._hello_payload("GLD")
     assert "freeshow" not in off["capabilities"]
 

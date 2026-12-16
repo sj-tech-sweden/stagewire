@@ -1,6 +1,7 @@
 import uuid
+from datetime import UTC, datetime
 
-from sqlalchemy import Float, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
@@ -50,3 +51,24 @@ class FixtureMode(Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     fixture_type: Mapped[FixtureType] = relationship(back_populates="modes")
+
+
+class LightingSyncAssignment(Base):
+    """The Link that serves a job's lighting (the network check runs through it).
+
+    ``utility_id`` is unique: a Link serves one job's lighting at a time, like one sound list per
+    Link. Linking it to another job replaces this row (see ``network_router.link_lighting``).
+    """
+
+    __tablename__ = "lighting_sync_assignments"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    utility_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sync_utilities.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("production_jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
+    )

@@ -37,6 +37,13 @@ plugin uses the v4 rundown endpoints that 4.16 provides). Update Ontime on the L
 HyperDeck tooling, etc. — can be added as new plugin modules and enabled per
 utility without changing the WebSocket session engine, tray, or settings UI.
 
+## Lighting network check
+
+Since protocol 34 Link can check the lighting network for the **Lights** tab: it sends one ArtPoll,
+listens to Art-Net (UDP 6454) and sACN (UDP 5568) for a few seconds and reports the nodes and the DMX
+it heard. It never sends DMX. It needs no plugin or setting, only a network card on the lighting
+network. See [`docs/lighting-network-check.md`](../../docs/lighting-network-check.md).
+
 ## Install
 
 Download the unsigned binary for your platform from the GitHub release:
