@@ -1420,6 +1420,9 @@ export default {
     placedOffer: '{count} new channel. Patch it the way {name} is patched? | {count} new channels. Patch them on from {name}?',
     patchThese: 'Patch this channel… | Patch these {count} channels…',
     fixedRows: 'Patch: {names}',
+    addSimilar: 'Add another {device}, wired like it, and continue there',
+    similarAdded: 'New: {name}, with the same cables:',
+    similarNoCables: 'It has no cables to copy (neither has the first one).',
   },
   patching: {
     stepIn: "In: where the signal arrives at {name}",

@@ -1420,6 +1420,9 @@ export default {
     placedOffer: '{count} ny kanal. Patcha den som {name}? | {count} nya kanaler. Patcha vidare från {name}?',
     patchThese: 'Patcha den här kanalen… | Patcha de här {count} kanalerna…',
     fixedRows: 'Patcha: {names}',
+    addSimilar: 'Lägg till en {device} till, kopplad likadant, och fortsätt där',
+    similarAdded: 'Ny: {name}, med samma kablar:',
+    similarNoCables: 'Den har inga kablar att kopiera (det har inte den första heller).',
   },
   patching: {
     stepIn: "In: där signalen kommer in i {name}",

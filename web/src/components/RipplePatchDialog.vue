@@ -84,6 +84,29 @@
             {{ t('ripple.fitRows', { fits: plan.fits, total: plan.rows.length }, plan.rows.length) }}
           </q-banner>
           <q-banner
+            v-for="d in plan.similar || []"
+            :key="d.device_id"
+            dense
+            rounded
+            class="bg-blue-grey-9 text-white"
+            data-testid="ripple-similar"
+          >
+            {{ t('ripple.similarAdded', { name: d.name }) }}
+            <div
+              v-for="(c, i) in d.cables"
+              :key="i"
+              class="text-caption"
+            >
+              {{ c.from }} → {{ c.to }}
+            </div>
+            <div
+              v-if="!d.cables.length"
+              class="text-caption"
+            >
+              {{ t('ripple.similarNoCables') }}
+            </div>
+          </q-banner>
+          <q-banner
             v-if="selfClash.length"
             dense
             rounded
@@ -182,6 +205,17 @@
             {{ t('ripple.gaps', { count: gapRows }, gapRows) }}
           </div>
         </template>
+        <!-- #332: continue on another device like the one that runs out, wired like it. Outside the
+             plan branch, so a refused add can be unticked again -->
+        <q-checkbox
+          v-for="d in offerable"
+          :key="d.device_id"
+          :model-value="similar.includes(d.device_id)"
+          dense
+          :label="t('ripple.addSimilar', { device: d.device })"
+          data-testid="ripple-add-similar"
+          @update:model-value="toggleSimilar(d.device_id)"
+        />
       </q-card-section>
       <q-card-actions align="right">
         <q-btn
@@ -223,7 +257,7 @@ import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { isCancelled } from '@/utils/patching';
-import { rippleColumns, rippleTable, rowsAfter } from '@/utils/ripple';
+import { rippleColumns, rippleTable, rowsAfter, similarOffers } from '@/utils/ripple';
 import { usePatch } from '@/composables/usePatch';
 
 const props = defineProps({
@@ -252,6 +286,13 @@ const plan = ref(null);
 const refused = ref([]);
 const error = ref('');
 const busy = ref(false);
+// #332: the devices this ripple runs out on (from the plan without added devices), and those the
+// user chose to add another of
+const offerable = ref([]);
+const similar = ref([]);
+function toggleSimilar(id) {
+  similar.value = similar.value.includes(id) ? similar.value.filter((x) => x !== id) : [...similar.value, id];
+}
 
 watch(
   () => props.modelValue,
@@ -260,6 +301,8 @@ watch(
     plan.value = null;
     refused.value = [];
     error.value = '';
+    offerable.value = [];
+    similar.value = [];
     // default: every row after the template ("select the last channel")
     last.value = after.value.length ? after.value[after.value.length - 1].id : null;
   },
@@ -279,10 +322,13 @@ const fixedNames = computed(() => {
   return after.value.filter((r) => wanted.has(String(r.id))).map((r) => r.label).join(', ');
 });
 const url = computed(() => `${props.root}/channel-lists/${props.listId}/ripple-patch`);
-const body = (extra) =>
-  props.kind === 'bus'
-    ? { template_bus_id: props.template?.id, bus_ids: chosen.value, ...extra }
-    : { template_channel_id: props.template?.id, channel_ids: chosen.value, ...extra };
+const body = (extra) => {
+  const rows =
+    props.kind === 'bus'
+      ? { template_bus_id: props.template?.id, bus_ids: chosen.value }
+      : { template_channel_id: props.template?.id, channel_ids: chosen.value };
+  return { ...rows, similar_device_ids: similar.value, ...extra };
+};
 
 function showError(err) {
   const detail = err?.response?.data?.detail;
@@ -293,18 +339,26 @@ function showError(err) {
 // Ask for the plan whenever the last row changes; a newer answer always wins (`asked`).
 let asked = 0;
 watch(
-  [() => props.modelValue, last, () => props.rowIds],
-  async ([open]) => {
+  [() => props.modelValue, last, () => props.rowIds, similar],
+  async ([open], old) => {
     plan.value = null;
     refused.value = [];
     error.value = '';
+    // other rows run out elsewhere: the offer is asked again, without added devices
+    const rowsChanged = !old || old[1] !== last.value || old[2] !== props.rowIds;
+    if (rowsChanged && similar.value.length) {
+      similar.value = [];
+      return; // the watch runs again for the cleared choice
+    }
     // bumped before any early return, so an answer still on its way for an earlier choice (or an
     // earlier opening of the dialog) is dropped rather than shown under this one
     const mine = ++asked;
     if (!open || !props.template || !chosen.value.length) return;
     try {
       const { data } = await api.post(url.value, body({ dry_run: true }));
-      if (mine === asked) plan.value = data;
+      if (mine !== asked) return;
+      plan.value = data;
+      if (!similar.value.length) offerable.value = similarOffers(data.overflow);
     } catch (err) {
       if (mine === asked) showError(err);
     }

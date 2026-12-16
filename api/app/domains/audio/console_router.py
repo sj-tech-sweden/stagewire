@@ -25,7 +25,7 @@ from app.domains.audio import (
     service,
 )
 from app.domains.auth.deps import get_current_user
-from app.domains.graph import audio_native, patching, scope
+from app.domains.graph import audio_native, patching, scope, similar
 from app.domains.graph import schemas as graph_schemas
 from app.domains.graph.mirror import MirrorToGraphRoute
 from app.domains.graph.scope import Ctx
@@ -628,6 +628,9 @@ class RipplePatch(BaseModel):
     dry_run: bool = False
     # when a port runs out: patch the rows that fit (the rest stay as they are) instead of 409
     fit_only: bool = False
+    # when a device runs out: add one like it, wired like it, and continue there (#332,
+    # ``graph.similar``); each must be a device the plan without it overflows on
+    similar_device_ids: list[UUID] = Field(default_factory=list, max_length=8)
 
 
 class ExpansionCard(BaseModel):
@@ -1331,6 +1334,13 @@ def _ripple_ports(occupancy: patching.Occupancy):
     return lookup
 
 
+def _refused(exc: ripple.Refused) -> HTTPException:
+    return HTTPException(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail={"code": "ripple_refused", "message": str(exc), "reasons": exc.reasons},
+    )
+
+
 def _plan_row(planned: dict) -> dict:
     """A planned row as the preview shows it: what it takes, not the points written."""
     return {k: v for k, v in planned.items() if k not in ("points", "dsp_source", "out_endpoints")}
@@ -1377,19 +1387,52 @@ async def ripple_patch(
         nodes.append(node)
     by_id = {str(n.id): n for n in nodes}
     occupancy = await patching.load(db, job_id)
-    try:
-        plan = ripple.plan(
-            _ripple_row(nodes[0], kind, order),
-            [_ripple_row(n, kind, order) for n in nodes[1:]],
-            kind,
-            _ripple_ports(occupancy),
-            lambda device_id: getattr(occupancy.nodes.get(device_id), "name", None) or "A hop",
-        )
-    except ripple.Refused as exc:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "ripple_refused", "message": str(exc), "reasons": exc.reasons},
-        ) from exc
+    before = {patching.pair_id(a, b) for a, b in occupancy.clashes()}
+
+    def planned(occ: patching.Occupancy, twins: dict[str, str] | None = None) -> dict:
+        try:
+            return ripple.plan(
+                _ripple_row(nodes[0], kind, order),
+                [_ripple_row(n, kind, order) for n in nodes[1:]],
+                kind,
+                _ripple_ports(occ),
+                lambda device_id: getattr(occ.nodes.get(device_id), "name", None) or "A hop",
+                twins,
+            )
+        except ripple.Refused as exc:
+            raise _refused(exc) from exc
+
+    plan = planned(occupancy)
+    similar_made: list[dict] = []
+    new_cables: list = []
+    new_devices: list = []
+    if payload.similar_device_ids:
+        # #332: only a device this ripple runs out on gets a copy
+        running_out = {o["device_id"] for o in plan["overflow"]}
+        wanted = [str(i) for i in dict.fromkeys(payload.similar_device_ids)]
+        if not set(wanted) <= running_out:
+            raise _refused(
+                ripple.Refused(["Add a device only where the ripple runs out of sockets"])
+            )
+        try:
+            twins, new_cables, shown = await similar.add_similar(
+                db, job_id, [occupancy.nodes[i] for i in wanted], occupancy
+            )
+        except ripple.Refused as exc:
+            await db.rollback()
+            raise _refused(exc) from exc
+        new_devices = list(twins.values())
+        similar_made = [
+            {
+                "original_id": original,
+                "device_id": str(twin.id),
+                "name": twin.name,
+                "cables": [c for c in shown if twin.name in (c["from"] + c["to"])],
+            }
+            for original, twin in twins.items()
+        ]
+        occupancy = await patching.load(db, job_id)
+        plan = planned(occupancy, {o: str(t.id) for o, t in twins.items()})
     if plan["overflow"] and not payload.dry_run and not payload.fit_only:
         first = plan["overflow"][0]
         raise HTTPException(
@@ -1402,8 +1445,8 @@ async def ripple_patch(
             },
         )
     writes = [r for r in plan["rows"] if r["fits"]]
-    touched = {r["id"] for r in writes}
-    before = {patching.pair_id(a, b) for a, b in occupancy.clashes()}
+    # the copied cables are this write's too: a clash of theirs is not someone else's
+    touched = {r["id"] for r in writes} | {str(c.id) for c in new_cables}
     for r in writes:
         node = by_id[r["id"]]
         attrs = {**(node.attributes or {}), "points": r["points"]}
@@ -1429,6 +1472,7 @@ async def ripple_patch(
             "rows": [_plan_row(r) for r in plan["rows"]],
             "overflow": plan["overflow"],
             "fits": plan["fits"],
+            "similar": similar_made,
             "taken": exc.detail["sockets"],
             "applied": 0,
         }
@@ -1444,6 +1488,7 @@ async def ripple_patch(
         "rows": [_plan_row(r) for r in plan["rows"]],
         "overflow": plan["overflow"],
         "fits": plan["fits"],
+        "similar": similar_made,
         "taken": taken,
     }
     if payload.dry_run:
@@ -1455,9 +1500,18 @@ async def ripple_patch(
         raise exc
     freed = await patching.guard(db, job_id, before, touched, move=move)
     await db.commit()
-    changed = [by_id[i] for i in touched]
+    changed = [by_id[r["id"]] for r in writes]
     await _publish_channels(db, job_id, changed)
     await patching.publish(db, job_id, freed - touched)
+    # the added devices and their cables (#332)
+    await audio_native.publish_nodes(db, job_id, [d.id for d in new_devices])
+    for cable in new_cables:
+        await db.refresh(cable)
+        await publish_job_event(
+            job_id,
+            "graph.edge.upsert",
+            graph_schemas.ConnectionEdgeRead.model_validate(cable).model_dump(mode="json"),
+        )
     return {**result, "applied": len(writes)}
 
 

@@ -103,3 +103,13 @@ export function placedRipple(placed, devices, legacyIdOf) {
   if (!rows.length) return null;
   return { list, template, channels, rowIds: rows.map(legacyIdOf) };
 }
+
+// The devices a ripple runs out on, once each (a device runs out on its in and out side at once),
+// for "Add another <device> and continue there" (#332): [{ device_id, device }].
+export function similarOffers(overflow) {
+  const seen = new Map();
+  for (const o of overflow || []) {
+    if (o?.device_id && !seen.has(o.device_id)) seen.set(o.device_id, { device_id: o.device_id, device: o.device || o.label });
+  }
+  return [...seen.values()];
+}
