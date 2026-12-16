@@ -5,9 +5,10 @@ import {
   createWebHashHistory,
   createWebHistory,
 } from 'vue-router';
-import { api } from '@/boot/api';
+import { api, trySilentRefresh } from '@/boot/api';
 import { isShareViewPath } from '@/utils/shareView';
 import routes from './routes';
+import { useAuthStore } from '@/stores/auth';
 
 export default route(function (/* ctx */) {
   const createHistory = import.meta.env.QUASAR_SERVER
@@ -41,6 +42,12 @@ export default route(function (/* ctx */) {
         }
       } catch {
         /* backend unreachable; send to login */
+      }
+      // The refresh cookie may still hold a session (the access token was lost, or the app was
+      // closed long enough for it to be dropped): use it rather than asking to sign in again.
+      if (await trySilentRefresh()) {
+        await useAuthStore().fetchMe();
+        return true;
       }
       // come back here after signing in (a shared job link opened while signed out)
       return to.fullPath && to.fullPath !== '/'

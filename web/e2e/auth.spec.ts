@@ -48,6 +48,42 @@ test('httpOnly refresh cookie re-establishes the session when the access token i
   const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
   expect(token).not.toBe('garbage.invalid.token');
   expect(token).toBeTruthy();
+
+  // With no access token at all, opening the app still uses the cookie instead of the login page.
+  await page.evaluate(() => localStorage.removeItem('sw_access_token'));
+  await page.goto('/');
+  await expect(
+    page.getByRole('main').getByText('Production jobs', { exact: true }),
+    'a lost access token is replaced from the cookie without signing in',
+  ).toBeVisible({ timeout: 15000 });
+  expect(page.url()).not.toMatch(/login/);
+});
+
+// A phone PWA resumed from the background, or a laptop waking from sleep, refreshes before its
+// network is back. That failure must not sign out (it used to clear the session and revoke the
+// refresh cookie on the server); the refresh is retried once the device is online again.
+test('a refresh that fails while offline keeps the session and retries when back online', async ({
+  page,
+}) => {
+  await login(page);
+  await page.route('**/api/v1/auth/refresh', (route) => route.abort('internetdisconnected'));
+  await page.evaluate(() => localStorage.setItem('sw_access_token', 'garbage.invalid.token'));
+  await page.reload();
+  await page.waitForTimeout(1500);
+  expect(page.url(), 'a network failure does not send you to sign in').not.toMatch(/login/);
+  expect(await page.evaluate(() => localStorage.getItem('sw_access_token'))).toBe(
+    'garbage.invalid.token',
+  );
+
+  await page.unroute('**/api/v1/auth/refresh');
+  const refreshed = page.waitForResponse(
+    (r) => r.url().includes('/api/v1/auth/refresh') && r.status() === 200,
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await refreshed;
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('sw_access_token')))
+    .not.toBe('garbage.invalid.token');
 });
 
 test('SAML ACS fragment tokens establish a session and are cleared from the URL', async ({

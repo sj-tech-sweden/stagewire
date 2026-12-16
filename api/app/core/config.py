@@ -57,7 +57,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_access_expire_minutes: int = 60
     jwt_refresh_expire_days: int = 30
-    jwt_refresh_reuse_grace_seconds: int = 30
+    # How long a rotated refresh token keeps working: covers a phone suspended mid-refresh that
+    # never stored the new cookie, and two tabs refreshing at once.
+    jwt_refresh_reuse_grace_seconds: int = 120
     # Day-of-show share tokens (minted by a logged-in user, consumed without login).
     # Default 1 day; 0 means the token never expires.
     share_token_ttl_minutes: int = 1440

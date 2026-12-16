@@ -116,13 +116,23 @@ export const useAuthStore = defineStore('auth', {
       if (data.user) this.user = data.user
       this.persist()
     },
-    logout() {
-      // Revoke the server-side refresh session and clear the httpOnly cookie so a
-      // logout actually ends the session (otherwise the cookie would re-auth later).
-      api.post('/auth/logout').catch(() => {})
+    // Forget the session in this browser only. Used when the server has already refused the
+    // refresh session; a failed refresh must never revoke a session that may still be valid.
+    clearLocalSession() {
       this.token = null
       this.user = null
       this.persist()
+    },
+    // The Sign out button. Revoke the server-side refresh session and clear the httpOnly cookie
+    // so a logout actually ends the session (otherwise the cookie would re-auth later). Awaited
+    // so the next page cannot refresh the session again before it is revoked.
+    async logout() {
+      this.clearLocalSession()
+      try {
+        await api.post('/auth/logout')
+      } catch {
+        /* offline: the local session is gone; the server one expires on its own */
+      }
     },
   },
 })
