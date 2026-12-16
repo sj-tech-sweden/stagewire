@@ -369,7 +369,9 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
         )
         # A reconnecting utility must also get its current channel lists: assignments
         # are only broadcast at push time, so without this replay a client that was
-        # offline when the user pushed stays stale forever.
+        # offline when the user pushed stays stale forever. They are marked "replay": the
+        # utility adopts them for the console check but writes nothing until the next Send
+        # (protocol 33), so a reconnect never overwrites a change made on the console.
         for assignment in await service.list_assignments(db, utility_id=utility.id):
             snapshot = await service.build_snapshot(
                 db,
@@ -384,6 +386,7 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     {
                         "type": "sync.assignment",
                         "payload": {
+                            "replay": True,
                             "assignment_id": str(assignment.id),
                             "job_id": str(assignment.job_id),
                             "list_id": str(assignment.list_id),
@@ -590,6 +593,7 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                             {
                                 "type": "sync.assignment",
                                 "payload": {
+                                    "replay": True,
                                     "assignment_id": str(current.id),
                                     "job_id": str(current.job_id),
                                     "list_id": str(current.list_id),

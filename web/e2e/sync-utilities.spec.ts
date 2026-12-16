@@ -72,7 +72,7 @@ test('register a utility, see live presence, and push a channel list', async ({
               version: '19',
               console_model: 'Allen&Heath Qu16',
               capabilities: {
-                protocol: 31,
+                protocol: 33,
                 console: {
                   model: 'Allen&Heath Qu16',
                   probed: true,
@@ -91,7 +91,8 @@ test('register a utility, see live presence, and push a channel list', async ({
       // Keep what the utility receives, so the test can see a restart arrive.
       (window as unknown as { __syncMessages: string[] }).__syncMessages = [];
       // The fake Link also answers a console drift request (issue #345): the first read finds a
-      // renamed channel and a 48V mismatch, a second ("Check again") finds the console clean.
+      // renamed channel and a 48V mismatch, a second ("Check again") finds the console clean except
+      // for a name it could not read, which must be shown as not checked, never as matching.
       let driftReads = 0;
       ws.onmessage = (event) => {
         (window as unknown as { __syncMessages: string[] }).__syncMessages.push(String(event.data));
@@ -121,6 +122,7 @@ test('register a utility, see live presence, and push a channel list', async ({
                       { number: 3, field: 'phantom', stagewire: false, console: true },
                     ]
                   : [],
+              unchecked: driftReads === 1 ? [] : [{ number: 7, field: 'name' }],
             },
           }),
         );
@@ -187,7 +189,9 @@ test('register a utility, see live presence, and push a channel list', async ({
   expect(((await renamed.json()) as Array<{ channel_number: number; source_label: string }>)
     .find((channel) => channel.channel_number === 3)!.source_label).toBe('Ch 3');
   await page.getByTestId('sync-drift-again').click();
-  await expect(page.getByTestId('sync-drift-clean')).toBeVisible();
+  // an unreadable name is not a match: the dialog says it was not checked
+  await expect(page.getByTestId('sync-drift-clean')).toHaveCount(0);
+  await expect(page.getByTestId('sync-drift-unchecked')).toContainText('Channel 7');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('sync-drift-dialog')).toHaveCount(0);
 
@@ -212,7 +216,7 @@ test('register a utility, see live presence, and push a channel list', async ({
           version: '20',
           console_model: 'Allen&Heath GLD-80',
           capabilities: {
-            protocol: 31,
+            protocol: 33,
             console: { model: 'Allen&Heath GLD-80', probed: true, colors: [], phantom: true, stereo: false, dca: 16, sends: 20, patch: 'none', sources: [] },
           },
         },

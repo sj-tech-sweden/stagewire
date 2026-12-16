@@ -262,7 +262,12 @@ def _drift(number: int, field: str, stagewire, console) -> dict:
     return {"number": number, "field": field, "stagewire": stagewire, "console": console}
 
 
-async def drift(engine, console) -> list[dict]:
+def _unchecked(unchecked: list[dict] | None, number: int, field: str) -> None:
+    if unchecked is not None:
+        unchecked.append({"number": number, "field": field})
+
+
+async def drift(engine, console, unchecked: list[dict] | None = None) -> list[dict]:
     """Where the console differs from Stagewire's list, for names, 48V and patch (issue #345).
 
     Read only: nothing is written, and fixing stays the explicit "Send to utility". Every field is
@@ -270,8 +275,9 @@ async def drift(engine, console) -> list[dict]:
     is not synced: a ribbon mic or a DI box). Each value is compared the way ``apply`` would write
     it (a name as the console would hold it, a patch resolved to the console's own socket), so a
     channel ``apply`` would leave alone is never reported. A channel Stagewire says nothing about
-    (no name, no patch) is not reported for that field; a value the console does not answer is
-    skipped rather than guessed.
+    (no name, no patch) is not reported for that field. A value the console does not answer is
+    not guessed: it is listed in ``unchecked`` instead, so the page can say it was not checked
+    rather than report the console as matching.
     """
     items: list[dict] = []
     routing = names = None
@@ -294,12 +300,17 @@ async def drift(engine, console) -> list[dict]:
             path = f"ch.{index}.cfg.name"
             fitted = await engine._fit_name(console, path, raw_name)
             current = await console.get_value(path)
-            if current is not None and str(current) != fitted:
+            logger.info("console check ch %s name: list %r, console %r", number, fitted, current)
+            if current is None:
+                _unchecked(unchecked, number, "name")
+            elif str(current) != fitted:
                 items.append(_drift(number, "name", fitted, str(current)))
         path = engine.caps.phantom_path(index)
         if path:
             current = await console.get_value(path)
-            if current is not None and bool(current) != bool(wanted.get("phantom_power")):
+            if current is None:
+                _unchecked(unchecked, number, "phantom")
+            elif bool(current) != bool(wanted.get("phantom_power")):
                 items.append(_drift(number, "phantom", bool(wanted.get("phantom_power")), bool(current)))
         if wanted.get("patch") or wanted.get("patch_label"):
             if engine.caps.patch == "source":
@@ -310,7 +321,9 @@ async def drift(engine, console) -> list[dict]:
                 enum_id, labels = None, {}
             if enum_id is not None:
                 current = await console.get_value(f"ch.{index}.routing.srcCfg.0")
-                if current is not None and int(float(current)) != enum_id:
+                if current is None:
+                    _unchecked(unchecked, number, "patch")
+                elif int(float(current)) != enum_id:
                     items.append(
                         _drift(
                             number,

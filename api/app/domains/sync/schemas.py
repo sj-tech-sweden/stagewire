@@ -101,7 +101,10 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # 29: PAFL (follow console) and live mutes read Mixing Station's messages without a `/val` path.
 # 30: `log_level` (the level Link runs at) in the hello capabilities and the settings ack.
 # 31: `settings` in the hello capabilities: the saved values the Link dialog shows (last reported).
-LATEST_LINK_PROTOCOL = 31
+# 32: the console check lists values the console did not answer (`unchecked`).
+# 33: the console is written only by Send to utility (and a running mic plan). A reconnect
+#     replays the list without writing it.
+LATEST_LINK_PROTOCOL = 33
 DRIFT_MIN_PROTOCOL = 26
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
@@ -134,13 +137,25 @@ class DriftItem(BaseModel):
     console: str | bool
 
 
+class DriftUnchecked(BaseModel):
+    """A value Link could not read from the console, so it was not compared (protocol 32)."""
+
+    number: int = Field(ge=1, le=512)
+    field: Literal["name", "phantom", "patch"]
+
+
 class DriftResult(BaseModel):
     """Link's answer to ``sync.drift.request``. Read only: nothing was changed on the console."""
 
     request_id: str = Field(max_length=64)
     job_id: str = Field(default="", max_length=64)
     list_id: str = Field(default="", max_length=64)
+    # The list the console was compared with, and how many channels it has (protocol 33).
+    list_name: str = Field(default="", max_length=255)
+    channels: int = Field(default=0, ge=0, le=2048)
     items: list[DriftItem] = Field(default_factory=list, max_length=2048)
+    # Values the console did not answer: shown as "not checked", never as a match (protocol 32).
+    unchecked: list[DriftUnchecked] = Field(default_factory=list, max_length=2048)
     error: str = Field(default="", max_length=1024)
 
 

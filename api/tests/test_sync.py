@@ -496,6 +496,8 @@ async def test_assignment_is_replayed_to_a_reconnecting_utility() -> None:
         assert assignment["payload"]["job_id"] == job_id
         assert assignment["payload"]["list_id"] == list_id
         assert assignment["payload"]["snapshot"]["channels"][0]["name"] == "Kick"
+        # a connect replay is marked: the Link adopts it without writing the console (protocol 33)
+        assert assignment["payload"]["replay"] is True
         assert "phantom_power" in assignment["payload"]["snapshot"]["channels"][0]
         assert assignment["payload"]["snapshot"]["outputs"][0]["role"] == ""
 
