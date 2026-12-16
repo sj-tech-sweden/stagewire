@@ -820,9 +820,11 @@ async def test_soft_patch_and_direct_outs_target_connected_stagebox_and_never_do
             headers=h,
         )
         assert res.status_code < 300, res.text
-        # L on an odd socket, as the ripple patch and the move keep a stereo pair
-        res = await client.put(f"{api}/channels/{keys['id']}/soft-patch", json=src(8), headers=h)
-        assert res.status_code == 422 and "odd socket" in res.text
+        # by hand L may start on any socket (even here), as long as R exists after it
+        res = await client.put(f"{api}/channels/{keys['id']}/soft-patch", json=src(24), headers=h)
+        assert res.status_code == 422 and "two sockets" in res.text
+        res = await client.put(f"{api}/channels/{keys['id']}/soft-patch", json=src(22), headers=h)
+        assert res.status_code == 200, res.text
         res = await client.put(f"{api}/channels/{keys['id']}/soft-patch", json=src(7), headers=h)
         assert res.status_code == 200, res.text
         view = (await client.get(patch, headers=h)).json()
