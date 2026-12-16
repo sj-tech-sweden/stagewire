@@ -97,7 +97,9 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # 27: Shure discovery sweeps TCP 2202 over an IP range (the Link's own /24s, or the operator's
 #     `ranges`) and sends `shure.discover.progress` while it runs. An older Link only broadcasts
 #     and sends no progress, so the UI shows an indeterminate "Scanning..." instead.
-LATEST_LINK_PROTOCOL = 27
+# 28: `log_level` in the settings Stagewire pushes. An older Link ignores it, logging at INFO.
+# 29: PAFL (follow console) and live mutes read Mixing Station's messages without a `/val` path.
+LATEST_LINK_PROTOCOL = 29
 DRIFT_MIN_PROTOCOL = 26
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.

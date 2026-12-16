@@ -72,7 +72,7 @@ test('register a utility, see live presence, and push a channel list', async ({
               version: '19',
               console_model: 'Allen&Heath Qu16',
               capabilities: {
-                protocol: 27,
+                protocol: 29,
                 console: {
                   model: 'Allen&Heath Qu16',
                   probed: true,
@@ -212,7 +212,7 @@ test('register a utility, see live presence, and push a channel list', async ({
           version: '20',
           console_model: 'Allen&Heath GLD-80',
           capabilities: {
-            protocol: 27,
+            protocol: 29,
             console: { model: 'Allen&Heath GLD-80', probed: true, colors: [], phantom: true, stereo: false, dca: 16, sends: 20, patch: 'none', sources: [] },
           },
         },
@@ -324,6 +324,9 @@ test('settings are grouped by domain and Shure/FreeShow toggles persist', async 
     .getByTestId('sync-settings-domains-video')
     .getByText('FreeShow', { exact: true })
     .click();
+  // Link log level (protocol 27) is saved with the rest and pushed to the utility.
+  await page.getByTestId('sync-settings-log-level').click();
+  await page.getByRole('option', { name: 'DEBUG', exact: true }).click();
   await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -335,9 +338,10 @@ test('settings are grouped by domain and Shure/FreeShow toggles persist', async 
 
   const rows = await request.get(`${API_BASE}/api/v1/sync/utilities`, { headers });
   const stored = (
-    (await rows.json()) as Array<{ id: string; settings: { domains: string[] } }>
+    (await rows.json()) as Array<{ id: string; settings: { domains: string[]; log_level: string } }>
   ).find((candidate) => candidate.id === utility.id);
   expect(stored!.settings.domains).toEqual(expect.arrayContaining(['shure', 'freeshow']));
+  expect(stored!.settings.log_level).toBe('DEBUG');
   await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
 });
 

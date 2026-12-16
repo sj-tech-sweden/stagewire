@@ -300,6 +300,19 @@
           </div>
         </div>
 
+        <q-select
+          v-model="settingsForm.log_level"
+          :options="logLevelOptions"
+          emit-value
+          map-options
+          clearable
+          outlined
+          dense
+          :label="t('syncUtilities.logLevel')"
+          :hint="t('syncUtilities.logLevelHint')"
+          data-testid="sync-settings-log-level"
+          class="q-mt-sm"
+        />
         <q-input
           v-model="settingsForm.extra"
           outlined
@@ -380,8 +393,12 @@ const settingsForm = ref({
   video_base_url: '',
   video_token: '',
   ontime_base_url: '',
+  log_level: null,
   extra: '',
 });
+
+// Link's log levels (config.LOG_LEVELS). DEBUG is for diagnosing a Link on a console, not day-to-day.
+const logLevelOptions = ['DEBUG', 'INFO', 'WARNING', 'ERROR'].map((level) => ({ label: level, value: level }));
 
 // The old deep-link tab names still select which category opens by default. Ontime is the
 // General section now, so `?tab=ontime` must keep working.
@@ -542,6 +559,7 @@ watch(
       video_base_url: item.settings?.video_base_url || '',
       video_token: '',
       ontime_base_url: item.settings?.ontime_base_url || '',
+      log_level: logLevelOptions.some((o) => o.value === item.settings?.log_level) ? item.settings.log_level : null,
       extra: '',
     };
     await store.loadVideoSetupDevices(item.id);
@@ -583,6 +601,8 @@ async function saveSettings() {
         sync_stereo_copy: settingsForm.value.sync_stereo && settingsForm.value.sync_stereo_copy,
         routing_prefix: settingsForm.value.routing_prefix,
         routing_local_offset: settingsForm.value.routing_local_offset,
+        // null = not set here: the Link keeps the level it already has (see engine.py sync.settings)
+        log_level: settingsForm.value.log_level,
       },
     });
     if (settingsVideoDeviceId.value) {

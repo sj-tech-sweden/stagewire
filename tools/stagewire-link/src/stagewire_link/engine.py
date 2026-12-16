@@ -16,7 +16,7 @@ from websockets.exceptions import InvalidURI
 from . import status
 from .atem_discovery import DEFAULT_TIMEOUT as DISCOVERY_TIMEOUT
 from .atem_discovery import discover as discover_atem
-from .config import Config
+from .config import LOG_LEVELS, Config, resolve_log_level
 from .console_caps import ConsoleCaps
 from .console_caps import probe as probe_console
 from .console_names import fit_name
@@ -144,7 +144,10 @@ HEARTBEAT_SECONDS = 30
 # 27: Shure discovery also sweeps TCP 2202 over an IP range (the laptop's own /24s, or the
 # `ranges` text in `shure.discover`) and sends `shure.discover.progress` while it runs, so a
 # receiver on another network card can be found and the operator sees what is being scanned.
-LINK_PROTOCOL = 27
+# 28: `log_level` in the settings Stagewire pushes, applied at once (the env var still overrides it).
+# 29: PAFL and live mute messages from Mixing Station are read when they come without ``/val`` in
+# their path (a GLD answers that way). Before, `mixer.selection` (follow console) never fired.
+LINK_PROTOCOL = 29
 
 # A Shure scan's progress goes to Stagewire at most this often (plus its first and last update).
 SHURE_PROGRESS_SECONDS = 0.25
@@ -610,6 +613,9 @@ class SyncEngine:
                 "shure_meter_rate_ms",
             }
             for key, value in remote.items():
+                # An unset level (Stagewire's "not set") leaves the Link's own choice alone.
+                if key == "log_level" and str(value or "").upper() not in LOG_LEVELS:
+                    continue
                 if key not in local_keys:
                     local[key] = value
             # A utility may serve audio, video, both (same machine) or neither.
@@ -629,6 +635,8 @@ class SyncEngine:
                     plugins.append("shure")
                 local["plugins"] = plugins
             save_settings(local)
+            # Applied now, not at the next start: an environment override still wins (resolve_log_level).
+            logging.getLogger().setLevel(resolve_log_level(local))
             if remote.get("utility_name"):
                 status.update(utility_name=str(remote["utility_name"]))
             self.config = Config.load()
@@ -1232,6 +1240,7 @@ class SyncEngine:
             numbers = tuple(n for n in selected if n in own)
             if self._selection_sent.get(list_id) == numbers:
                 continue
+            logger.info("PAFL selection for list %s: %s", list_id, list(numbers) or "none")
             self._selection_sent[list_id] = numbers
             try:
                 await self._send(

@@ -296,3 +296,33 @@ async def test_the_1s_round_uses_live_mutes_and_polls_only_while_the_socket_is_d
         "signal": False,
         "clip": None,
     }
+
+
+def test_a_pafl_change_is_logged_once_at_info(caplog):
+    """PAFL presses show in Link's log (the DEBUG-level diagnosis of issue #339 depends on it)."""
+    pafl = _pafl([1, 2])
+    subscribed = {0, 1}
+    with caplog.at_level("INFO", logger="stagewire_link.mixer_switches"):
+        pafl._take(_solo(1, True), subscribed)
+        pafl._take(_solo(1, True), subscribed)  # same value again: not a change
+        pafl._take(_solo(1, False), subscribed)
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages == ["mixer switches: ch.1.solo in PAFL", "mixer switches: ch.1.solo off"]
+
+
+def test_live_solo_and_mute_messages_without_val_are_read():
+    """Regression: a GLD answers the live value on ``/console/data/get/ch.6.solo`` (no ``/val``),
+    and the parser dropped it, so PAFL never reached the channel list (protocol 27 debug log)."""
+    live_solo = {
+        "path": "/console/data/get/ch.6.solo",
+        "method": "GET",
+        "body": {"format": "val", "value": True},
+    }
+    live_mute = {
+        "path": "/console/data/get/ch.6.mix.on",
+        "method": "GET",
+        "body": {"format": "val", "value": False},
+    }
+    assert parse_switch(live_solo) == ("solo", 6, True)
+    assert parse_switch(live_mute) == ("mix.on", 6, False)
+    assert parse_solo(live_solo) == (6, True)

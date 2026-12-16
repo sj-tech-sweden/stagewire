@@ -366,6 +366,21 @@ async def test_settings_keep_shure_and_freeshow_domains(auth_headers: dict) -> N
         assert res.json()["settings"]["domains"] == ["audio", "shure", "video", "freeshow"]
 
 
+async def test_log_level_is_stored_and_pushed_to_link(auth_headers: dict) -> None:
+    """The Link log level rides the settings push (protocol 27): stored on the utility."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(
+        transport=transport, base_url="http://test", headers=auth_headers
+    ) as client:
+        utility = (await client.post(f"{BASE}/sync/utilities", json={"name": "Log level"})).json()
+        res = await client.patch(
+            f"{BASE}/sync/utilities/{utility['id']}/settings",
+            json={"extra": {"log_level": "DEBUG"}},
+        )
+        assert res.status_code == 200
+        assert res.json()["settings"]["log_level"] == "DEBUG"
+
+
 async def test_two_utilities_can_be_revoked(auth_headers: dict) -> None:
     transport = ASGITransport(app=app)
     async with AsyncClient(

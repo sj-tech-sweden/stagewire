@@ -3739,6 +3739,8 @@ export default {
     syncDca: "Länka DCA-tilldelningar",
     syncPatch: "Synka mjukpatch/routning",
     extraSettings: "Ytterligare inställningar (JSON)",
+    logLevel: "Loggnivå för Link",
+    logLevelHint: "Tom: Link behåller sin egen nivå. STAGEWIRE_LOG_LEVEL på den datorn åsidosätter båda",
     invalidJson: "Ytterligare inställningar måste vara ett JSON-objekt",
     regenerate: "Ny token",
     revoke: "Återkalla",

@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from .config import Config
+from .config import Config, resolve_log_level
 from .engine import SyncEngine
 from .ms_client import MixingStationClient
 
@@ -139,14 +139,19 @@ def main() -> None:
             pass  # unwritable folder: logging to the console (if any) still works
     if sys.stderr is not None:
         handlers.append(logging.StreamHandler())
+    from .settings_ui import load_settings as load_local_settings
+
     logging.basicConfig(
-        level=logging.INFO,
+        level=getattr(logging, resolve_log_level(load_local_settings())),
         format="%(asctime)s %(levelname)s %(message)s",
         handlers=handlers or None,
     )
     # httpx logs one INFO line per request; the utility reads every channel on
     # each sync, which would drown out its own status messages.
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    # httpcore logs every send/receive step at DEBUG, and websockets every frame: under
+    # STAGEWIRE_LOG_LEVEL=DEBUG they would bury Link's own lines, so they stay at WARNING.
+    for noisy in ("httpx", "httpcore", "websockets"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
     if arguments.command == "settings":
         from .settings_ui import serve

@@ -15,6 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
+from .config import LOG_LEVELS
+
 # The checkbox settings: an unticked box is absent from the submitted form, so each is read as
 # "present or not" (see do_POST) and drawn as "checked" (see the page template).
 SYNC_FLAGS = (
@@ -51,6 +53,7 @@ DEFAULTS = {
     "video_poll_seconds": 10,
     "ontime_base_url": "",
     "ontime_poll_seconds": 10,
+    "log_level": "INFO",
     # FreeShow (presentation) bridge -- operator-local, see engine.py local_keys.
     "freeshow_base_url": "http://localhost:5505",
     "freeshow_api_key": "",
@@ -133,6 +136,8 @@ small{color:#9ab}
 <label><input type="checkbox" name="sync_stereo_copy" value="true" @@sync_stereo_copy_checked@@> When unlinking, first copy the primary's EQ / dynamics / gate / delay to the secondary so it keeps its sound</label>
 <label>Enabled plugins (comma-separated)</label>
 <input name="plugins" value="@@plugins@@">
+<label>Log level <small>(STAGEWIRE_LOG_LEVEL overrides this; Stagewire can also set it)</small></label>
+<select name="log_level">@@log_level_options@@</select>
 <label>Routing socket family (dSnake, Local, I/O)</label>
 <input name="routing_prefix" value="@@routing_prefix@@">
 <label>Local socket number offset (fallback; Link normally detects it from the console)</label>
@@ -286,6 +291,18 @@ def build_server(
                 .replace("@@msg@@", state["message"])
                 .replace("@@status@@", initial)
             )
+            # The saved value, not the effective one: an environment override is shown as its own hint.
+            saved_level = str(values.get("log_level") or "").upper()
+            selected_level = saved_level if saved_level in LOG_LEVELS else "INFO"
+            page = page.replace(
+                "@@log_level_options@@",
+                "".join(
+                    f'<option value="{level}"'
+                    + (" selected" if level == selected_level else "")
+                    + f">{level}</option>"
+                    for level in LOG_LEVELS
+                ),
+            )
             page_values = dict(values)
             # The field map is a JSON object, not a plain string. Render valid
             # JSON and escape quotes so it survives inside value="..." (the
@@ -362,6 +379,9 @@ def build_server(
                 )
             except (ValueError, TypeError):
                 values["freeshow_field_map"] = {}
+            values["log_level"] = str(values["log_level"] or "").upper()
+            if values["log_level"] not in LOG_LEVELS:
+                values["log_level"] = "INFO"
             if not values["stagewire_ws_url"] or not values["utility_token"]:
                 state["message"] = '<div class="msg">URL and token are required.</div>'
                 self._send(self._page(), 400)

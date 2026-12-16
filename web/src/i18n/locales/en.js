@@ -3732,6 +3732,8 @@ export default {
     syncDca: "Link DCA assignments",
     syncPatch: "Link soft patch / routing",
     extraSettings: "Additional settings (JSON)",
+    logLevel: "Link log level",
+    logLevelHint: "Empty: the Link keeps its own level. STAGEWIRE_LOG_LEVEL on that machine overrides both",
     invalidJson: "Additional settings must be a JSON object",
     regenerate: "Regenerate token",
     revoke: "Revoke",

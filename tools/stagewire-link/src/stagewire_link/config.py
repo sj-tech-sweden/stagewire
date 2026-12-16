@@ -4,6 +4,21 @@ import json
 import os
 from dataclasses import dataclass, field
 
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+
+
+def resolve_log_level(settings: dict | None = None) -> str:
+    """The level Link logs at: ``STAGEWIRE_LOG_LEVEL``, then the saved ``log_level``, then INFO.
+
+    The environment wins so a developer can force DEBUG on one machine even when Stagewire pushes
+    a different level. An unknown name is skipped, not an error: a typo must not stop Link.
+    """
+    for raw in (os.getenv("STAGEWIRE_LOG_LEVEL"), (settings or {}).get("log_level")):
+        name = str(raw or "").strip().upper()
+        if name in LOG_LEVELS:
+            return name
+    return "INFO"
+
 
 @dataclass(frozen=True)
 class Config:
