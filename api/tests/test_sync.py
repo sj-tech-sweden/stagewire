@@ -429,13 +429,15 @@ async def test_utility_receives_settings_and_can_ack() -> None:
     assert "ms_base_url" in message["payload"]["settings"]
     assert message["payload"]["settings"]["ms_api_password"] == "secret"
     assert message["payload"]["settings"]["utility_name"]
-    await socket.send("sync.settings.ack", {"revision": revision})
+    await socket.send("sync.settings.ack", {"revision": revision, "log_level": "DEBUG"})
     assert (await socket.wait_for("sync.settings.status"))["payload"]["revision"] == revision
     await socket.finish()
 
+    # The level the Link runs at is kept in capabilities (protocol 29), so the dialog shows it.
     async with db_mod.SessionLocal() as db:
         found = await service.get_utility(db, UUID(utility_id))
     assert found.settings_acked_revision == revision
+    assert found.capabilities["log_level"] == "DEBUG"
 
 
 async def test_assignment_is_replayed_to_a_reconnecting_utility() -> None:

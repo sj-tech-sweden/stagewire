@@ -192,7 +192,12 @@ def main() -> None:
         # local settings server run on daemon threads.
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-        server = build_server(on_restart=restart_link)
+        def on_settings_saved() -> None:
+            # Same rule as a Stagewire push: apply the level now and tell Stagewire what Link runs at.
+            logging.getLogger().setLevel(resolve_log_level(load_local_settings()))
+            asyncio.run_coroutine_threadsafe(engine.announce(), loop)
+
+        server = build_server(on_restart=restart_link, on_saved=on_settings_saved)
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
         def run_sync_loop() -> None:

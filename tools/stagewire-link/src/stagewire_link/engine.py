@@ -16,7 +16,7 @@ from websockets.exceptions import InvalidURI
 from . import status
 from .atem_discovery import DEFAULT_TIMEOUT as DISCOVERY_TIMEOUT
 from .atem_discovery import discover as discover_atem
-from .config import LOG_LEVELS, Config, resolve_log_level
+from .config import LOG_LEVELS, Config, log_level_locked, resolve_log_level, running_log_level
 from .console_caps import ConsoleCaps
 from .console_caps import probe as probe_console
 from .console_names import fit_name
@@ -147,7 +147,9 @@ HEARTBEAT_SECONDS = 30
 # 28: `log_level` in the settings Stagewire pushes, applied at once (the env var still overrides it).
 # 29: PAFL and live mute messages from Mixing Station are read when they come without ``/val`` in
 # their path (a GLD answers that way). Before, `mixer.selection` (follow console) never fired.
-LINK_PROTOCOL = 29
+# 30: `log_level` (the running level) in the hello capabilities and the settings ack, so Stagewire
+# shows the level this Link is actually logging at.
+LINK_PROTOCOL = 30
 
 # A Shure scan's progress goes to Stagewire at most this often (plus its first and last update).
 SHURE_PROGRESS_SECONDS = 0.25
@@ -451,6 +453,9 @@ class SyncEngine:
             "preset_scopes": self._preset_scopes,
             # what the connected mixer supports; Stagewire shows it on the utilities page
             "console": self.caps.summary(),
+            # the level this Link logs at now (env override or saved, as applied); Stagewire shows it
+            "log_level": running_log_level(),
+            "log_level_locked": log_level_locked(),
         }
         # Only announce the FreeShow capability when the operator enabled the
         # plugin, so Stagewire offers the readiness UI solely to utilities that
@@ -475,6 +480,15 @@ class SyncEngine:
             "console_model": console_model,
             "capabilities": capabilities,
         }
+
+    async def announce(self) -> None:
+        """Re-send the hello after settings were saved, so Stagewire shows what Link runs at now."""
+        if self._ws is None:
+            return
+        try:
+            await self._send(self._ws, "sync.hello", self._hello_payload(self.caps.model))
+        except Exception:  # noqa: BLE001 - the next connect announces it again
+            logger.debug("could not re-announce settings", exc_info=True)
 
     async def _ensure_caps(self, console, info: dict | None = None) -> bool:
         """Probe the connected mixer unless this model+firmware is already known.
@@ -641,7 +655,12 @@ class SyncEngine:
                 status.update(utility_name=str(remote["utility_name"]))
             self.config = Config.load()
             logger.info("applied Stagewire settings revision %s", revision)
-            await self._send(websocket, "sync.settings.ack", {"revision": revision})
+            await self._send(
+                websocket,
+                "sync.settings.ack",
+                {"revision": revision, "log_level": running_log_level()},
+            )
+            await self.announce()
             return False
         if event_type == "sync.unassign":
             # Strips the live names renamed go back to their default BEFORE the defaults are

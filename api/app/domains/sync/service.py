@@ -156,8 +156,14 @@ def settings_payload(utility: SyncUtility) -> dict:
     }
 
 
-async def record_settings_ack(db: AsyncSession, utility: SyncUtility, revision: int) -> None:
+async def record_settings_ack(
+    db: AsyncSession, utility: SyncUtility, revision: int, log_level: str | None = None
+) -> None:
     utility.settings_acked_revision = revision
+    # The level Link now runs at (protocol 29). Kept in capabilities, where the hello stores it, so
+    # both sides show the same current value whichever one was changed last.
+    if log_level in {"DEBUG", "INFO", "WARNING", "ERROR"}:
+        utility.capabilities = {**(utility.capabilities or {}), "log_level": log_level}
     await db.commit()
 
 

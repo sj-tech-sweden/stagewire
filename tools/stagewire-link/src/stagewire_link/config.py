@@ -1,6 +1,7 @@
 """Environment-only configuration, mirroring the 12-factor rule used by the API."""
 
 import json
+import logging
 import os
 from dataclasses import dataclass, field
 
@@ -18,6 +19,21 @@ def resolve_log_level(settings: dict | None = None) -> str:
         if name in LOG_LEVELS:
             return name
     return "INFO"
+
+
+def log_level_locked() -> bool:
+    """True when ``STAGEWIRE_LOG_LEVEL`` names a valid level: then no saved or pushed level applies."""
+    return str(os.getenv("STAGEWIRE_LOG_LEVEL") or "").strip().upper() in LOG_LEVELS
+
+
+def running_log_level() -> str:
+    """The level the root logger is at right now: what Link reports to Stagewire.
+
+    Read from the logger, not the settings file, because a saved change only takes effect on the
+    next start (or when Stagewire pushes one); reporting the file would show a level Link is not using.
+    """
+    name = logging.getLevelName(logging.getLogger().level)
+    return name if name in LOG_LEVELS else "INFO"
 
 
 @dataclass(frozen=True)

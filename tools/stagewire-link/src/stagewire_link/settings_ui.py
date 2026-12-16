@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from .config import LOG_LEVELS
+from .config import LOG_LEVELS, log_level_locked, running_log_level
 
 # The checkbox settings: an unticked box is absent from the submitted form, so each is read as
 # "present or not" (see do_POST) and drawn as "checked" (see the page template).
@@ -137,7 +137,8 @@ small{color:#9ab}
 <label>Enabled plugins (comma-separated)</label>
 <input name="plugins" value="@@plugins@@">
 <label>Log level <small>(STAGEWIRE_LOG_LEVEL overrides this; Stagewire can also set it)</small></label>
-<select name="log_level">@@log_level_options@@</select>
+<select name="log_level" @@log_level_disabled@@>@@log_level_options@@</select>
+<small>@@log_level_note@@</small>
 <label>Routing socket family (dSnake, Local, I/O)</label>
 <input name="routing_prefix" value="@@routing_prefix@@">
 <label>Local socket number offset (fallback; Link normally detects it from the console)</label>
@@ -229,13 +230,18 @@ def save_settings(values: dict, path: Path | None = None) -> None:
 
 
 def build_server(
-    port: int | None = None, on_restart: Callable[[], None] | None = None
+    port: int | None = None,
+    on_restart: Callable[[], None] | None = None,
+    on_saved: Callable[[], None] | None = None,
 ) -> ThreadingHTTPServer:
     """Create the local settings server without starting it (used by the tray app).
 
     ``on_restart`` is only given by the long-running ``run`` mode. It enables the page's Restart
     button and ``POST /restart``: the standalone ``settings`` command has no running sync to
     restart, so there the button is absent and the route answers 404.
+
+    ``on_saved`` is also only given by ``run``: after a save the running Link applies the level and
+    tells Stagewire what it runs at now. Without it the saved values apply on the next start.
     """
     if port is None:
         port = settings_port()
@@ -291,9 +297,22 @@ def build_server(
                 .replace("@@msg@@", state["message"])
                 .replace("@@status@@", initial)
             )
-            # The saved value, not the effective one: an environment override is shown as its own hint.
-            saved_level = str(values.get("log_level") or "").upper()
-            selected_level = saved_level if saved_level in LOG_LEVELS else "INFO"
+            # With STAGEWIRE_LOG_LEVEL set, the dropdown shows that level and is locked: it is what
+            # Link runs at, whatever is saved here or pushed from Stagewire.
+            if log_level_locked():
+                selected_level = running_log_level()
+                page = page.replace("@@log_level_disabled@@", "disabled").replace(
+                    "@@log_level_note@@",
+                    "Set by the STAGEWIRE_LOG_LEVEL environment variable on this machine; "
+                    "remove it to choose a level here.",
+                )
+            else:
+                saved_level = str(values.get("log_level") or "").upper()
+                selected_level = saved_level if saved_level in LOG_LEVELS else "INFO"
+                page = page.replace("@@log_level_disabled@@", "").replace(
+                    "@@log_level_note@@",
+                    "Applies at once in a running Link, otherwise on the next start.",
+                )
             page = page.replace(
                 "@@log_level_options@@",
                 "".join(
@@ -379,14 +398,20 @@ def build_server(
                 )
             except (ValueError, TypeError):
                 values["freeshow_field_map"] = {}
-            values["log_level"] = str(values["log_level"] or "").upper()
-            if values["log_level"] not in LOG_LEVELS:
-                values["log_level"] = "INFO"
+            # A disabled dropdown (STAGEWIRE_LOG_LEVEL set) is not submitted: keep the saved level.
+            if "log_level" in fields:
+                values["log_level"] = str(values["log_level"] or "").upper()
+                if values["log_level"] not in LOG_LEVELS:
+                    values["log_level"] = "INFO"
+            else:
+                values["log_level"] = load_settings(path).get("log_level", "INFO")
             if not values["stagewire_ws_url"] or not values["utility_token"]:
                 state["message"] = '<div class="msg">URL and token are required.</div>'
                 self._send(self._page(), 400)
                 return
             save_settings(values, path)
+            if on_saved is not None:
+                on_saved()
             state["message"] = (
                 '<div class="msg">Settings saved. '
                 + (

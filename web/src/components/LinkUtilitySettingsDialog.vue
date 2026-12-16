@@ -306,10 +306,11 @@
           emit-value
           map-options
           clearable
+          :disable="logLevelLocked"
           outlined
           dense
           :label="t('syncUtilities.logLevel')"
-          :hint="t('syncUtilities.logLevelHint')"
+          :hint="logLevelLocked ? t('syncUtilities.logLevelLocked') : t('syncUtilities.logLevelHint')"
           data-testid="sync-settings-log-level"
           class="q-mt-sm"
         />
@@ -396,6 +397,9 @@ const settingsForm = ref({
   log_level: null,
   extra: '',
 });
+
+// The Link reports when STAGEWIRE_LOG_LEVEL fixes its level; the dropdown then shows that and is locked.
+const logLevelLocked = computed(() => !!props.utility?.capabilities?.log_level_locked);
 
 // Link's log levels (config.LOG_LEVELS). DEBUG is for diagnosing a Link on a console, not day-to-day.
 const logLevelOptions = ['DEBUG', 'INFO', 'WARNING', 'ERROR'].map((level) => ({ label: level, value: level }));
@@ -559,7 +563,10 @@ watch(
       video_base_url: item.settings?.video_base_url || '',
       video_token: '',
       ontime_base_url: item.settings?.ontime_base_url || '',
-      log_level: logLevelOptions.some((o) => o.value === item.settings?.log_level) ? item.settings.log_level : null,
+      // what the Link runs at (reported on connect and after a save), else the level saved here
+      log_level: [item.capabilities?.log_level, item.settings?.log_level].find((level) =>
+        logLevelOptions.some((o) => o.value === level)
+      ) ?? null,
       extra: '',
     };
     await store.loadVideoSetupDevices(item.id);
@@ -601,8 +608,8 @@ async function saveSettings() {
         sync_stereo_copy: settingsForm.value.sync_stereo && settingsForm.value.sync_stereo_copy,
         routing_prefix: settingsForm.value.routing_prefix,
         routing_local_offset: settingsForm.value.routing_local_offset,
-        // null = not set here: the Link keeps the level it already has (see engine.py sync.settings)
-        log_level: settingsForm.value.log_level,
+        // null = leave the Link's level alone (a locked one is the environment's, not ours to save)
+        log_level: logLevelLocked.value ? null : settingsForm.value.log_level,
       },
     });
     if (settingsVideoDeviceId.value) {

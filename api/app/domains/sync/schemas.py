@@ -99,7 +99,8 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     and sends no progress, so the UI shows an indeterminate "Scanning..." instead.
 # 28: `log_level` in the settings Stagewire pushes. An older Link ignores it, logging at INFO.
 # 29: PAFL (follow console) and live mutes read Mixing Station's messages without a `/val` path.
-LATEST_LINK_PROTOCOL = 29
+# 30: `log_level` (the level Link runs at) in the hello capabilities and the settings ack.
+LATEST_LINK_PROTOCOL = 30
 DRIFT_MIN_PROTOCOL = 26
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.
