@@ -10,6 +10,7 @@ import json
 import threading
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -64,7 +65,7 @@ class State:
         variables: list | None = None,
         write_error: bool = False,
         fail_names: set[str] | None = None,
-        mutate: callable | None = None,
+        mutate: Callable | None = None,
     ) -> None:
         self.offline = offline
         self.auth_required = auth_required
