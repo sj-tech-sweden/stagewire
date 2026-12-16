@@ -5,9 +5,15 @@ import { isShareViewLocation } from '../utils/shareView'
 
 const baseURL = getApiBaseUrl() + '/api/v1'
 
+// withCredentials: the API usually sits on another origin than the app, and a browser ignores the
+// refresh cookie a cross-origin response sets (sign-in, setup, SSO exchange) and leaves it off a
+// cross-origin request (refresh, sign-out) unless credentials are on. Without it the cookie was
+// never stored, so every expired access token meant signing in again. The cookie is scoped to
+// /api/v1/auth, and every other route authenticates by bearer token only.
 const api = axios.create({
   baseURL,
   headers: { Accept: 'application/json' },
+  withCredentials: true,
 })
 
 let isRefreshing = false
@@ -42,9 +48,45 @@ function msUntilExpiry(expiryMs) {
   return expiryMs - Date.now()
 }
 
+// Auth endpoints where a 401 means bad credentials or no session at all, never a stale access
+// token, so a refresh must not be tried. Every other /auth/ route (/auth/me, /auth/users, the SSO
+// config) is an ordinary authenticated call and refreshes like the rest of the API.
+const NO_REFRESH_PATHS = [
+  '/auth/login',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/setup',
+  '/auth/bootstrap-status',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/auth/sso/providers',
+  '/auth/sso/oidc/',
+  '/auth/sso/saml/',
+]
+
+function skipsRefresh(url) {
+  const path = url.split('?')[0]
+  return NO_REFRESH_PATHS.some((p) => (p.endsWith('/') ? path.startsWith(p) : path === p))
+}
+
+// Retry a refresh that failed for a reason other than the server refusing the session (offline,
+// a 5xx while the API restarts, a timeout) this long after the failure, or as soon as the
+// device reports it is back online.
+const RETRY_AFTER_FAILURE_MS = 30_000
+let retryTimer = null
+
 function clearSession() {
+  // Local only: the server has already refused this refresh session, so there is nothing left to
+  // revoke. Calling /auth/logout here used to delete a still-valid session after a mere network
+  // blip, which is what signed people out of the PWA after every sleep or background.
   const auth = useAuthStore()
-  auth.logout()
+  auth.clearLocalSession()
+}
+
+// True when the refresh endpoint answered and refused the session. Anything else (no response,
+// a 5xx, a 429) says nothing about the session, which stays.
+function isSessionRejected(error) {
+  return error?.response?.status === 401
 }
 
 function redirectToLogin() {
@@ -60,7 +102,16 @@ function redirectToLogin() {
   window.location.assign(`/login?reason=expired&redirect=${encodeURIComponent(currentPath)}`)
 }
 
-async function refreshAccessToken() {
+function scheduleRetry() {
+  if (typeof window === 'undefined' || retryTimer) return
+  retryTimer = setTimeout(() => {
+    retryTimer = null
+    refreshIfStale()
+  }, RETRY_AFTER_FAILURE_MS)
+}
+
+// `redirect: false` is for a caller that decides where to go itself (the router guard).
+async function refreshAccessToken({ redirect = true } = {}) {
   // The refresh token lives in the httpOnly cookie the backend sets (path
   // /api/v1/auth). We just send the request with credentials so the browser
   // attaches it; it is never read from JS or localStorage.
@@ -69,16 +120,26 @@ async function refreshAccessToken() {
   }
   isRefreshing = true
   refreshPromise = api
-    .post('/auth/refresh', null, { withCredentials: true })
+    .post('/auth/refresh')
     .then(({ data }) => {
       const auth = useAuthStore()
       auth.setRefreshedTokens(data)
       api.defaults.headers.common['Authorization'] = `Bearer ${data.access_token}`
+      if (retryTimer) {
+        clearTimeout(retryTimer)
+        retryTimer = null
+      }
+      scheduleProactiveRefresh()
       return data.access_token
     })
     .catch((refreshError) => {
-      clearSession()
-      if (typeof window !== 'undefined') redirectToLogin()
+      if (isSessionRejected(refreshError)) {
+        clearSession()
+        if (redirect && typeof window !== 'undefined') redirectToLogin()
+      } else {
+        // Offline or the API is briefly down: keep the session and try again shortly.
+        scheduleRetry()
+      }
       throw refreshError
     })
     .finally(() => {
@@ -86,6 +147,32 @@ async function refreshAccessToken() {
       refreshPromise = null
     })
   return refreshPromise
+}
+
+// Refresh when the stored access token is missing an expiry, expired or about to expire.
+function refreshIfStale() {
+  const t = localStorage.getItem('sw_access_token')
+  if (!t) return
+  const msLeft = msUntilExpiry(getAccessTokenExpiry(t))
+  if (msLeft == null || msLeft <= REFRESH_BUFFER_SECONDS * 1000) {
+    refreshAccessToken().catch(() => {})
+  } else {
+    scheduleProactiveRefresh()
+  }
+}
+
+// The app was opened without an access token (never signed in, or the token was lost while the
+// refresh cookie survived): try the cookie once per page load before showing the login page.
+let silentRefreshTried = false
+async function trySilentRefresh() {
+  if (silentRefreshTried) return false
+  silentRefreshTried = true
+  try {
+    await refreshAccessToken({ redirect: false })
+    return true
+  } catch {
+    return false
+  }
 }
 
 function scheduleProactiveRefresh() {
@@ -109,29 +196,16 @@ function setupProactiveRefresh() {
 
   // On startup, refresh immediately if the access token is already expired or
   // about to be; otherwise schedule a proactive refresh before it lapses.
-  const token = localStorage.getItem('sw_access_token')
-  if (token) {
-    const msLeft = msUntilExpiry(getAccessTokenExpiry(token))
-    if (msLeft == null || msLeft <= REFRESH_BUFFER_SECONDS * 1000) {
-      refreshAccessToken().catch(() => {})
-    } else {
-      scheduleProactiveRefresh()
-    }
-  }
+  refreshIfStale()
 
-  // When the PWA/tab is brought back to the foreground after being backgrounded
-  // (common on mobile), the access token may have expired silently — refresh it
-  // then too, which is what keeps users from having to log in all the time.
-  const onVisible = () => {
-    if (document.visibilityState !== 'visible') return
-    const t = localStorage.getItem('sw_access_token')
-    if (!t) return
-    const msLeft = msUntilExpiry(getAccessTokenExpiry(t))
-    if (msLeft == null || msLeft <= REFRESH_BUFFER_SECONDS * 1000) {
-      refreshAccessToken().catch(() => {})
-    }
-  }
-  document.addEventListener('visibilitychange', onVisible)
+  // A phone PWA brought back from the background, or a laptop waking from sleep, may hold an
+  // expired token, and its network is often not up yet. Check again on each of these, so a
+  // refresh that failed while offline is retried as soon as it can work.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refreshIfStale()
+  })
+  window.addEventListener('online', refreshIfStale)
+  window.addEventListener('pageshow', refreshIfStale)
 }
 
 api.interceptors.request.use((config) => {
@@ -148,9 +222,7 @@ api.interceptors.response.use(
   async (error) => {
     const status = error.response?.status
     const url = String(error?.config?.url || '')
-    // Never auto-refresh on auth endpoints: a 401 there means bad credentials or
-    // an already-expired session, not a stale access token we can refresh.
-    if (status === 401 && !url.startsWith('/auth/')) {
+    if (status === 401 && !skipsRefresh(url)) {
       const original = error.config
       if (original._retry) {
         clearSession()
@@ -170,7 +242,7 @@ api.interceptors.response.use(
   },
 )
 
-export { api, refreshAccessToken, scheduleProactiveRefresh }
+export { api, refreshAccessToken, scheduleProactiveRefresh, trySilentRefresh }
 
 export default ({ app }) => {
   setupProactiveRefresh()

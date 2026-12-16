@@ -326,8 +326,8 @@ async function switchLocale(l) {
   await authStore.setLanguage(l)
 }
 
-function logout() {
-  authStore.logout()
+async function logout() {
+  await authStore.logout()
   router.replace('/login')
 }
 </script>

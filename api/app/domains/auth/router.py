@@ -460,8 +460,9 @@ async def refresh_token(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive"
         )
-    session.expires_at = datetime.now(UTC) + timedelta(
-        seconds=settings.jwt_refresh_reuse_grace_seconds
+    # The old token keeps a short grace window; reusing it inside that window must not extend it.
+    session.expires_at = min(
+        expires_at, now + timedelta(seconds=settings.jwt_refresh_reuse_grace_seconds)
     )
     db.add(session)
     await db.commit()
