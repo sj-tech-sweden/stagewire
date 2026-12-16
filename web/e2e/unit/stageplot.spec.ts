@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { elementFromNode, elementsFromGraph, splitElementChanges } from '../../src/utils/graphLegacy';
+import { elementFromNode, elementsFromGraph, splitElementChanges } from '../../src/utils/graphViews';
 
 const node = (over = {}) => ({
   id: 'n1',

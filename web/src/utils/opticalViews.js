@@ -1,7 +1,7 @@
 // The cameras and projectors on the plot and what their 3D views need (#269 phase 4). Kept apart
 // from utils/scene3d.js so the pages can build this list without pulling three.js into the main
 // bundle (the 3D view is a lazy chunk).
-import { elementsFromGraph, legacyId } from './graphLegacy';
+import { elementsFromGraph, legacyId } from './graphViews';
 import { missingCameraSpecs, missingProjectorSpecs } from './opticsPresets';
 
 const CAMERA_ELEMENTS = new Set(['camera', 'ptz_camera']);

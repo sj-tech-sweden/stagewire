@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { legacyId } from '../../src/utils/graphLegacy';
+import { legacyId } from '../../src/utils/graphViews';
 import { applyGraphEvent, isRevisionConflict, threeWayMerge, upsertVersioned } from '../../src/utils/graph';
 
 test('an older revision never overwrites a newer row', () => {

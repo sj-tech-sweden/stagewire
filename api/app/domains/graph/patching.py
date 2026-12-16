@@ -1080,7 +1080,7 @@ async def publish(db: AsyncSession, job_id: Ctx, changed: set[str]) -> None:
     Channels and buses also get their legacy event (``channel.upsert`` / ``list.upsert``), as a
     chain edit does, so the channel list and the soft patch grid update live. Run after commit.
     """
-    from app.domains.graph import mirror
+    from app.domains.graph import write_rules
 
     nodes = []
     for item in sorted(changed):
@@ -1095,7 +1095,7 @@ async def publish(db: AsyncSession, job_id: Ctx, changed: set[str]) -> None:
         return  # a venue page reads its lists from the graph store: the node events are enough
     for node in nodes:
         if node.kind in (CHANNEL, OUTPUT):
-            await mirror._publish_owner(db, job_id, node)
+            await write_rules._publish_owner(db, job_id, node)
 
 
 # --- existing data (section 4) ----------------------------------------------------------------

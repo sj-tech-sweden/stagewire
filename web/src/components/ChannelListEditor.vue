@@ -1219,7 +1219,7 @@ import {
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useQuasar } from "quasar";
-import { legacyId } from '@/utils/graphLegacy';
+import { legacyId } from '@/utils/graphViews';
 import { useGraphStore } from "@/stores/graph";
 import { useSelectionStore } from "@/stores/selection";
 import { useConsoleFollowStore } from "@/stores/consoleFollow";

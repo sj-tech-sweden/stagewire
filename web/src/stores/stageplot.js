@@ -1,13 +1,13 @@
 import { defineStore } from 'pinia';
 import { api } from '@/boot/api';
 import { useGraphStore } from '@/stores/graph';
-import { legacyId } from '@/utils/graphLegacy';
+import { legacyId } from '@/utils/graphViews';
 import {
   elementFromNode,
   elementLinks,
   elementsFromGraph,
   splitElementChanges,
-} from '@/utils/graphLegacy';
+} from '@/utils/graphViews';
 
 // The plot's elements are the graph's plot_element nodes, shown in the shape the plot was
 // written for (legacy element id, position_x, linked_*_id).

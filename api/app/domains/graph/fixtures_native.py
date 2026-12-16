@@ -454,7 +454,7 @@ async def after_patch(
     The PATCH is already on the node; the fixture service re-applies it through the type/mode rules
     (a chosen mode sets the footprint) and the device defaults, as an edit of the fixture would.
     """
-    from app.domains.graph.mirror import _fixture_changes
+    from app.domains.graph.write_rules import _fixture_changes
     from app.domains.lighting import service as lighting_service
 
     fid = fixture_id_of(node)

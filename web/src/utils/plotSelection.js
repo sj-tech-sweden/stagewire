@@ -1,17 +1,17 @@
-import { elementChannelIds, elementLinks, legacyId } from './graphLegacy';
+import { elementChannelIds, elementLinks, legacyId } from './graphViews';
 
 // Shared selection between the stage plot and the channel list (issue #324). Pure helpers over the
 // graph store's devices/edges so they can be unit tested (e2e/unit/plotSelection.spec.ts); the
 // state itself lives in stores/selection.js.
 //
 // Ids: a plot element stores its channels by *legacy* id (`linked_channel_ids`, see
-// graphLegacy.elementChannelIds), while the list editor and the canvas work with graph node ids.
+// graphViews.elementChannelIds), while the list editor and the canvas work with graph node ids.
 // Everything returned here is a node id, so callers never have to think about legacy ids.
 
 // Which channels each plot element owns, and the element that owns each channel, by node id.
 // The element's own attributes keep the channel order (the first is the main one); an element whose
 // attributes carry none (an import that only drew link edges) falls back to its channel link edges,
-// the same rule as graphLegacy.elementFromNode. A channel belongs to one element at most (the server
+// the same rule as graphViews.elementFromNode. A channel belongs to one element at most (the server
 // refuses a second link), so `ownerOf` is a plain map.
 export function channelLinkIndex(devices, edges) {
   const channelByLegacy = new Map();

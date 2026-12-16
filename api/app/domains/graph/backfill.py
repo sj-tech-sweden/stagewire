@@ -110,14 +110,21 @@ class Backfill:
         self.video_inputs: dict[uuid.UUID, GraphDevice] = {}
         self.rigging_points: dict[uuid.UUID, GraphDevice] = {}
         self.power_nodes: dict[uuid.UUID, GraphDevice] = {}
+        # Every node of the scope, read once by ``load_existing`` and shared by the domain syncs
+        # (they used to read the same rows again, ~6 times a run). Nodes the run adds (a derived
+        # transmitter) are not in it, as they were not in those reads (no autoflush).
+        self.nodes: list[GraphDevice] = []
         self.result = BackfillResult()
 
     async def load_existing(self) -> None:
-        for device in (
-            await self.db.scalars(
-                select(GraphDevice).where(scope_filter(GraphDevice, self.job_id, self.venue_id))
-            )
-        ).all():
+        self.nodes = list(
+            (
+                await self.db.scalars(
+                    select(GraphDevice).where(scope_filter(GraphDevice, self.job_id, self.venue_id))
+                )
+            ).all()
+        )
+        for device in self.nodes:
             if device.legacy_ref:
                 self.devices[device.legacy_ref] = device  # a device's ref is its identity
                 self.loaded_revisions[device.id] = device.revision
@@ -255,7 +262,8 @@ class Backfill:
             for key, value in values.items():
                 if key == "attributes" and edge.graph_edited:
                     value = {**edge.attributes, **value}
-                setattr(edge, key, value)
+                if getattr(edge, key) != value:  # untouched edges cost the flush nothing
+                    setattr(edge, key, value)
         self.db.add_all(self.new_edges)
         await self.db.flush()
         for edge in self.new_edges:

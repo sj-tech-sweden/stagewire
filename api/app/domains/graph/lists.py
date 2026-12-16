@@ -30,12 +30,12 @@ from app.domains.graph import (
 )
 from app.domains.graph.backfill import backfill_job, job_lock
 from app.domains.graph.ids import power_id_of, public_id
-from app.domains.graph.mirror import (
+from app.domains.graph.models import ConnectionEdge, GraphDevice, belongs_to, scope_filter
+from app.domains.graph.write_rules import (
     KNOWN_DEVICE_TYPES,
     _publish_list,
     legacy_target,
 )
-from app.domains.graph.models import ConnectionEdge, GraphDevice, belongs_to, scope_filter
 from app.domains.lighting import schemas as lighting_schemas
 from app.domains.lighting import service as lighting_service
 

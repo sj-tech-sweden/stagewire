@@ -95,7 +95,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
-import { legacyId } from '@/utils/graphLegacy';
+import { legacyId } from '@/utils/graphViews';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

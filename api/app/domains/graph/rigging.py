@@ -20,8 +20,8 @@ from app.domains.graph import fixtures_native, plot_native, power_native, riggin
 from app.domains.graph.backfill import backfill_job, job_lock
 from app.domains.graph.ids import power_id_of, public_id
 from app.domains.graph.lists import _device_twin
-from app.domains.graph.mirror import _fixtures_on_device, legacy_target
 from app.domains.graph.models import GraphDevice, belongs_to, scope_filter
+from app.domains.graph.write_rules import _fixtures_on_device, legacy_target
 from app.domains.rigging import connectors
 from app.domains.rigging import router as rigging_router
 from app.domains.rigging import schemas as rigging_schemas

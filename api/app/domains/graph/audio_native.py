@@ -1125,7 +1125,7 @@ async def sync_edges(builder) -> None:
     console-outward direction. A point whose device has no node is skipped (as a missing device
     always was).
     """
-    nodes = await job_nodes(builder.db, builder.job_id, builder.venue_id)
+    nodes = builder.nodes
     by_id = {n.id: n for n in (*nodes, *builder.devices.values())}
     channels = _of_kind(nodes, CHANNEL)
     before = {n.id: n.attributes for n in channels}
@@ -1702,10 +1702,15 @@ def _ns(point: dict) -> SimpleNamespace:
     )
 
 
-async def plot_targets(db: AsyncSession, job_id: uuid.UUID) -> dict[str, Any]:
+async def plot_targets(
+    db: AsyncSession, job_id: uuid.UUID, nodes: list[GraphDevice] | None = None
+) -> dict[str, Any]:
     """What a plot element can link to: the public ids of the channels and the patch points
-    (with the public id of the device each is on), for ``plot_native`` to resolve and validate."""
-    nodes = await job_nodes(db, job_id)
+    (with the public id of the device each is on), for ``plot_native`` to resolve and validate.
+
+    ``nodes``: the job's nodes when the caller already read them (the sync)."""
+    if nodes is None:
+        nodes = await job_nodes(db, job_id)
     devices = _device_public(nodes)
     channels: dict[uuid.UUID, GraphDevice] = {}
     inputs: dict[uuid.UUID, uuid.UUID | None] = {}

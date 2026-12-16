@@ -626,7 +626,7 @@ async def after_patch(
 # --- the sync -------------------------------------------------------------------------------
 
 
-async def _existing_devices(db: AsyncSession, job_id: uuid.UUID) -> dict[str, GraphDevice]:
+def _existing_devices(nodes: list[GraphDevice]) -> dict[str, GraphDevice]:
     """The job's real gear keyed by public id, to resolve and validate device links.
 
     Gear imported from the Stockwire catalog has no ``device:`` legacy ref, so the old
@@ -636,10 +636,9 @@ async def _existing_devices(db: AsyncSession, job_id: uuid.UUID) -> dict[str, Gr
     """
     from app.domains.graph import devices_native
 
-    rows = await db.scalars(select(GraphDevice).where(scope_filter(GraphDevice, job_id)))
     # is_physical_gear also excludes standalone power nodes (source/distro/...), which have no
     # legacy ref and are not real gear a plot element may link to.
-    return {str(public_id(n)): n for n in rows.all() if devices_native.is_physical_gear(n)}
+    return {str(public_id(n)): n for n in nodes if devices_native.is_physical_gear(n)}
 
 
 async def sync_links(builder) -> None:
@@ -648,13 +647,13 @@ async def sync_links(builder) -> None:
     ``builder`` is the running ``Backfill``: the edges go through its ``edge()`` so they are
     diffed, kept stable (same legacy_ref, same edge id) and pruned like every mirrored edge.
     """
-    nodes = await element_nodes(builder.db, builder.job_id)
+    nodes = sorted((n for n in builder.nodes if n.kind == "plot_element"), key=_age)
     if not nodes:
         return
     from app.domains.graph import audio_native
 
-    devices = await _existing_devices(builder.db, builder.job_id)
-    targets = await audio_native.plot_targets(builder.db, builder.job_id)
+    devices = _existing_devices(builder.nodes)
+    targets = await audio_native.plot_targets(builder.db, builder.job_id, builder.nodes)
     power_hosts = {str(h.id): (pid, h) for pid, h in builder.power_nodes.items()}
     point_nodes = {str(n.id) for n in builder.rigging_points.values()}
 

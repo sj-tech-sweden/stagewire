@@ -1,3 +1,16 @@
+"""The rules a graph-API write of a node or edge must follow, and the events it publishes.
+
+A graph PATCH/DELETE/POST of a device, a patch edge, a power edge or a plot link changes the node
+data the edge was derived from (the point on a channel, the element's link attribute, the
+device's feeder) through the same domain services the list editors use, so both editors agree on
+409/422 rules and realtime events. The edges themselves are then re-derived from the nodes
+(``backfill.derive_job_edges``).
+
+This module was ``mirror.py`` while the graph mirrored the old tables (#377/#401); the old tables
+are gone, so nothing here mirrors any more. Names that are stored in data (``legacy_ref`` prefixes
+on edges, ``legacy_target`` on link edges) keep their names.
+"""
+
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -66,7 +79,9 @@ async def _fixtures_on_device(
     ]
 
 
-async def device_to_legacy(db: AsyncSession, job_id: UUID, device: GraphDevice, data: dict) -> bool:
+async def announce_device_patch(
+    db: AsyncSession, job_id: UUID, device: GraphDevice, data: dict
+) -> bool:
     """After a graph PATCH of a device node: tell the open workspaces (the node is the device).
 
     Returns False: there is no legacy row to write, so nothing needs a sync.
@@ -103,7 +118,7 @@ async def _publish_owner(db: AsyncSession, job_id: UUID, owner: GraphDevice) -> 
         await _publish_list(db, job_id, UUID(owner.attributes["channel_list_id"]))
 
 
-async def delete_device_twin(db: AsyncSession, job_id: UUID, device: GraphDevice) -> bool:
+async def check_device_delete(db: AsyncSession, job_id: UUID, device: GraphDevice) -> bool:
     """The rules for removing a device node (checked first, so the caller can abort).
 
     A device with patch points cannot be removed (409); a fixture on it goes with it.
@@ -124,16 +139,12 @@ async def delete_device_twin(db: AsyncSession, job_id: UUID, device: GraphDevice
     return True
 
 
-def _point_changes(attrs: dict) -> dict:
-    return {key: attrs[key] for key in POINT_KEYS if key in attrs}
-
-
 POWER_EDGE_TABLES = {
     "device.power",
 }
 
 
-async def _power_edge_to_legacy(
+async def _power_edge_patch(
     db: AsyncSession, job_id: UUID, edge: ConnectionEdge, target: tuple[str, UUID], data: dict
 ) -> bool:
 
@@ -174,7 +185,9 @@ async def _assign_fixture_load(
         )
 
 
-async def edge_to_legacy(db: AsyncSession, job_id: UUID, edge: ConnectionEdge, data: dict) -> bool:
+async def apply_edge_patch(
+    db: AsyncSession, job_id: UUID, edge: ConnectionEdge, data: dict
+) -> bool:
     """Write patch-point fields of an edge PATCH (connector, label, notes) to the legacy point."""
     if await video_native.point_from_edge(db, edge, data):
         return False
@@ -191,14 +204,14 @@ async def edge_to_legacy(db: AsyncSession, job_id: UUID, edge: ConnectionEdge, d
     target = legacy_target(edge)
     attrs = data.get("attributes") or {}
     if target is not None and target[0] in POWER_EDGE_TABLES:
-        return await _power_edge_to_legacy(db, job_id, edge, target, data)
+        return await _power_edge_patch(db, job_id, edge, target, data)
     if target is None or not attrs:
         return False
     table, legacy_id = target
     return False
 
 
-async def delete_edge_twin(db: AsyncSession, job_id: UUID, edge: ConnectionEdge) -> bool:
+async def apply_edge_delete(db: AsyncSession, job_id: UUID, edge: ConnectionEdge) -> bool:
     if await video_native.delete_edge_point(db, edge):
         return False
     if await dmx_native.delete_step_edge(db, edge):
@@ -303,9 +316,7 @@ async def _drop_element_channel(
     return True
 
 
-async def link_edge_to_legacy(
-    db: AsyncSession, src: GraphDevice, dst: GraphDevice, role: str
-) -> dict:
+async def apply_link_edge(db: AsyncSession, src: GraphDevice, dst: GraphDevice, role: str) -> dict:
     """Validate a new ``link`` edge and write the element's link attribute.
 
     Returns the edge attributes that tie the edge to its element link (the sync keeps them).
