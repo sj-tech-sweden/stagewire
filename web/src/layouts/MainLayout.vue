@@ -23,6 +23,22 @@
           <span class="ellipsis">{{ t('app.name') }}</span>
         </q-toolbar-title>
 
+        <!-- A viewer is read-only everywhere: say so up front instead of letting edits fail -->
+        <q-chip
+          v-if="authStore.user && !authStore.canEdit"
+          dense
+          square
+          color="white"
+          text-color="primary"
+          icon="visibility"
+          data-testid="view-only-badge"
+        >
+          {{ t('app.viewOnly') }}
+          <q-tooltip max-width="280px">
+            {{ t('app.viewOnlyHint') }}
+          </q-tooltip>
+        </q-chip>
+
         <q-space />
 
         <!-- Desktop: inline actions -->
@@ -289,7 +305,7 @@ const themeStore = useThemeStore()
 
 const locales = SUPPORTED_LOCALES
 const leftDrawerOpen = ref(false)
-const isAdmin = computed(() => authStore.user?.role === 'admin')
+const isAdmin = computed(() => authStore.isAdmin)
 const userLabel = computed(() => authStore.user?.email || t('app.actions.login'))
 
 const modes = computed(() => themeStore.modes)

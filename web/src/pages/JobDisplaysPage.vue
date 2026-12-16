@@ -386,7 +386,7 @@ const $q = useQuasar();
 const route = useRoute();
 const auth = useAuthStore();
 const jobId = computed(() => route.params.jobId);
-const canEdit = computed(() => ['admin', 'manager'].includes(auth.user?.role));
+const canEdit = computed(() => auth.canEdit);
 
 const screens = ref([]);
 const presets = ref([]);
@@ -586,13 +586,25 @@ async function onViewSaved() {
   await load();
 }
 
-async function deletePreset(preset) {
-  try {
-    await api.delete(`/display/presets/${preset.id}`, { params: { job_id: jobId.value } });
-    presets.value = presets.value.filter((p) => p.id !== preset.id);
-  } catch (error) {
-    fail(error);
-  }
+// Asks first, like removing a screen, a list or a venue: a custom view is someone's layout work,
+// and the screens showing it switch to the default view at once.
+function deletePreset(preset) {
+  const inUse = screens.value.filter((s) => s.active_preset_id === preset.id).length;
+  $q.dialog({
+    title: t('display.manage.deletePreset'),
+    message: inUse
+      ? t('display.manage.deletePresetInUse', { name: preset.name, count: inUse }, inUse)
+      : t('display.manage.deletePresetMessage', { name: preset.name }),
+    cancel: true,
+    ok: { label: t('common.delete'), color: 'negative', flat: true, 'data-testid': 'preset-delete-confirm' },
+  }).onOk(async () => {
+    try {
+      await api.delete(`/display/presets/${preset.id}`, { params: { job_id: jobId.value } });
+      presets.value = presets.value.filter((p) => p.id !== preset.id);
+    } catch (error) {
+      fail(error);
+    }
+  });
 }
 
 onMounted(() => {

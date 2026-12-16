@@ -14,8 +14,10 @@ import csv
 import io
 import os
 import re
+import shutil
+import tempfile
 import zipfile
-from typing import Any
+from typing import IO, Any
 from xml.etree import ElementTree
 
 CSV_HEADERS = {
@@ -136,6 +138,29 @@ def _translation_m(matrix: str) -> tuple[float, float, float] | None:
     return x / 1000, y / 1000, z / 1000
 
 
+# Decompression limits, so a crafted MVR (a "zip bomb") cannot fill the API's memory or disk.
+# They are sized for real rigs: a GDTF with detailed 3D models and wheel images is usually a few MB
+# to some tens of MB, rarely more than 100 MB, so 1 GiB per GDTF and 4 GiB in all leave a wide
+# margin. Only the XML is ever parsed, and those files are small (a scene with thousands of
+# fixtures is a few MB). The *upload* size is its own setting, MAX_FIXTURE_IMPORT_BYTES.
+MAX_XML_BYTES = 128 * 1024 * 1024
+MAX_GDTF_BYTES = 1024 * 1024 * 1024
+MAX_TOTAL_GDTF_BYTES = 4 * 1024 * 1024 * 1024
+# a nested GDTF is unpacked to a temp file; up to this size it stays in memory
+_SPOOL_IN_MEMORY = 32 * 1024 * 1024
+
+
+def _read_xml(archive: zipfile.ZipFile, member: str) -> bytes:
+    """Read an XML member, refusing one whose (declared) size is past MAX_XML_BYTES.
+
+    zipfile never returns more than the size the member declares (it stops there and checks the
+    CRC), so checking the declared size bounds what is decompressed.
+    """
+    if archive.getinfo(member).file_size > MAX_XML_BYTES:
+        raise ValueError(f"{os.path.basename(member)} is too large to read")
+    return archive.read(member)
+
+
 class _GdtfLookup:
     """Fixture type name and every DMX mode (name to channel footprint) of a GDTF file,
     read from the MVR archive."""
@@ -144,6 +169,9 @@ class _GdtfLookup:
         self._archive = archive
         self._members = {os.path.basename(n).lower(): n for n in archive.namelist()}
         self._cache: dict[str, tuple[str | None, dict[str, int]]] = {}
+        self._unpacked = 0
+        # GDTF files that were skipped for their size: the import reports them
+        self.too_large: list[str] = []
 
     def _member(self, spec: str) -> str | None:
         base = spec.lower()
@@ -158,14 +186,28 @@ class _GdtfLookup:
         member = self._member(spec) if spec else None
         if member is None:
             return None, {}
+        size = self._archive.getinfo(member).file_size
+        if size > MAX_GDTF_BYTES or self._unpacked + size > MAX_TOTAL_GDTF_BYTES:
+            self.too_large.append(os.path.basename(member))
+            return None, {}
+        self._unpacked += size
         try:
-            with zipfile.ZipFile(io.BytesIO(self._archive.read(member))) as gdtf:
-                description = next(
-                    (n for n in gdtf.namelist() if n.lower() == "description.xml"), None
-                )
-                if description is None:
-                    return None, {}
-                root = ElementTree.fromstring(gdtf.read(description))
+            # Streamed to a spooled temp file rather than read whole: a big GDTF then costs disk
+            # for a moment, not RAM. The nested zip needs a seekable file to read its directory.
+            with tempfile.SpooledTemporaryFile(max_size=_SPOOL_IN_MEMORY) as spool:
+                with self._archive.open(member) as source:
+                    shutil.copyfileobj(source, spool, 1024 * 1024)
+                spool.seek(0)
+                with zipfile.ZipFile(spool) as gdtf:
+                    description = next(
+                        (n for n in gdtf.namelist() if n.lower() == "description.xml"), None
+                    )
+                    if description is None:
+                        return None, {}
+                    root = ElementTree.fromstring(_read_xml(gdtf, description))
+        except ValueError:
+            self.too_large.append(os.path.basename(member))
+            return None, {}
         except (zipfile.BadZipFile, ElementTree.ParseError, KeyError):
             return None, {}
         fixture_type = None
@@ -181,9 +223,10 @@ class _GdtfLookup:
         return fixture_type, modes
 
 
-def parse_mvr(data: bytes) -> tuple[list[dict], list[str]]:
+def parse_mvr(data: bytes | IO[bytes]) -> tuple[list[dict], list[str]]:
+    """``data`` is the archive's bytes or a seekable file holding it (the spooled upload)."""
     try:
-        archive = zipfile.ZipFile(io.BytesIO(data))
+        archive = zipfile.ZipFile(io.BytesIO(data) if isinstance(data, bytes | bytearray) else data)
     except zipfile.BadZipFile as exc:
         raise ValueError("The file is not an MVR archive") from exc
     with archive:
@@ -194,7 +237,7 @@ def parse_mvr(data: bytes) -> tuple[list[dict], list[str]]:
         if scene is None:
             raise ValueError("The MVR archive has no GeneralSceneDescription.xml")
         try:
-            root = ElementTree.fromstring(archive.read(scene))
+            root = ElementTree.fromstring(_read_xml(archive, scene))
         except ElementTree.ParseError as exc:
             raise ValueError("GeneralSceneDescription.xml is not valid XML") from exc
         positions = {
@@ -208,7 +251,11 @@ def parse_mvr(data: bytes) -> tuple[list[dict], list[str]]:
             for node in root.iter()
             if _local(node.tag) == "Fixture"
         ]
-    return rows, []
+    errors = [
+        f"{name}: the GDTF file is too large to read, so its fixtures have no mode footprint"
+        for name in dict.fromkeys(gdtf.too_large)
+    ]
+    return rows, errors
 
 
 def _fixture_row(node: ElementTree.Element, positions: dict[str, str], gdtf: _GdtfLookup) -> dict:

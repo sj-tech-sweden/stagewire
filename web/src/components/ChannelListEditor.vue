@@ -201,7 +201,7 @@
               <!-- Line-check checklist (issue #344): shared by everyone on the job, live -->
               <template v-if="contextKind === 'job'">
                 <q-btn
-                  v-if="!checkRunning"
+                  v-if="!checkRunning && auth.canEdit"
                   flat
                   no-caps
                   icon="checklist"
@@ -224,6 +224,7 @@
                     {{ t("workspace.lineCheckProgress", { heard: heardCount, total: channels.length }) }}
                   </q-chip>
                   <q-btn
+                    v-if="auth.canEdit"
                     flat
                     dense
                     no-caps
@@ -233,6 +234,7 @@
                     @click="runLineCheck('start')"
                   />
                   <q-btn
+                    v-if="auth.canEdit"
                     flat
                     dense
                     no-caps
@@ -1207,6 +1209,7 @@ import { useGraphStore } from "@/stores/graph";
 import { useSelectionStore } from "@/stores/selection";
 import { useConsoleFollowStore } from "@/stores/consoleFollow";
 import { useLineCheckStore } from "@/stores/lineCheck";
+import { useAuthStore } from "@/stores/auth";
 import { useStockwireStore } from "@/stores/stockwire";
 import ChainDialog from "@/components/ChainDialog.vue";
 import { usePatch } from "@/composables/usePatch";
@@ -1251,6 +1254,7 @@ import {
   stereoView,
 } from "@/utils/workspace";
 
+const auth = useAuthStore();
 const props = defineProps({
   // A job owns its own graph; a venue's Standard Base Rig reuses the same editor. When `venueId`
   // is set the editor talks to the venue graph routes instead of the job ones (see graph store

@@ -13,6 +13,26 @@ async def test_health_live() -> None:
     assert response.json() == {"status": "ok"}
 
 
+async def test_health_ready_reflects_the_database_and_valkey(monkeypatch) -> None:
+    """``ready`` checks PostgreSQL and Valkey (AGENTS.md section 2); it was a constant "ok"."""
+    from app.domains.audio.ws import realtime_bus
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        ok = await client.get(f"{BASE}/health/ready")
+        assert ok.status_code == 200
+        # the test environment runs without Valkey: reported, not a failure
+        assert ok.json() == {"status": "ok", "checks": {"database": "ok", "valkey": "disabled"}}
+
+        async def valkey_down() -> bool:
+            return False
+
+        monkeypatch.setattr(realtime_bus, "ping", valkey_down)
+        down = await client.get(f"{BASE}/health/ready")
+        assert down.status_code == 503
+        assert down.json()["checks"] == {"database": "ok", "valkey": "unavailable"}
+
+
 async def test_auth_flow() -> None:
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:

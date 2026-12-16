@@ -5,9 +5,11 @@
         {{ t('venues.title') }}
       </div>
       <q-btn
+        v-if="auth.canEdit"
         color="primary"
         icon="add"
         :label="t('venues.newVenue')"
+        data-testid="new-venue"
         @click="openCreate"
       />
     </div>
@@ -107,6 +109,7 @@
                 @click.stop="openBaseRig(v)"
               />
               <q-btn
+                v-if="auth.canEdit"
                 flat
                 round
                 dense
@@ -639,6 +642,7 @@
             @click="dialog = false"
           />
           <q-btn
+            v-if="auth.canEdit"
             color="primary"
             :label="t('common.save')"
             :disable="!form.name.trim()"
@@ -668,6 +672,7 @@ import { api } from '@/boot/api';
 import { getApiBaseUrl } from '@/utils/runtime-config';
 import { frameFromVenue, polygonBounds, stageAreas } from '@/utils/plotFrame';
 import { useVenuesStore } from '@/stores/venues';
+import { useAuthStore } from '@/stores/auth';
 import VenueGeometryCanvas from '@/components/VenueGeometryCanvas.vue';
 import SurfaceSectionCanvas from '@/components/SurfaceSectionCanvas.vue';
 import VenueSurfacesPanel from '@/components/VenueSurfacesPanel.vue';
@@ -689,6 +694,7 @@ import { formatDateTime } from '@/utils/datetime';
 import { apiErrorText } from '@/utils/errors';
 
 const { t } = useI18n({ useScope: 'global' });
+const auth = useAuthStore();
 const $q = useQuasar();
 const router = useRouter();
 const venues = useVenuesStore();

@@ -1002,7 +1002,7 @@ import { SUPPORTED_LOCALES } from '../i18n'
 const { t } = useI18n({ useScope: "global" })
 const $q = useQuasar()
 const authStore = useAuthStore()
-const isAdmin = computed(() => authStore.user?.role === 'admin')
+const isAdmin = computed(() => authStore.isAdmin)
 
 const roleOptions = [
   { label: 'Admin', value: 'admin' },

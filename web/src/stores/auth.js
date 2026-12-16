@@ -24,6 +24,10 @@ export const useAuthStore = defineStore('auth', {
   }),
   getters: {
     isAuthenticated: (state) => !!state.token,
+    // A viewer is read-only across the app: the API refuses every change from one (see
+    // api/app/domains/auth/deps.py). This is the single place the UI asks "may I edit?".
+    canEdit: (state) => ['admin', 'manager'].includes(state.user?.role),
+    isAdmin: (state) => state.user?.role === 'admin',
   },
   actions: {
     persist() {
@@ -81,9 +85,8 @@ export const useAuthStore = defineStore('auth', {
       if (this.user) this.user.preferred_language = normalized
       if (this.user?.id) {
         try {
-          await api.put(`/auth/users/${this.user.id}`, {
-            preferred_language: normalized,
-          })
+          // the user's own profile: the admin-only user endpoint refused everyone else
+          await api.put('/auth/me', { preferred_language: normalized })
         } catch {
           /* ignore */
         }

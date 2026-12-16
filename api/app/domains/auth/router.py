@@ -7,13 +7,14 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.db import get_db
-from app.domains.auth.deps import get_current_user, require_admin
+from app.domains.auth import ratelimit as login_limit
+from app.domains.auth.deps import get_current_user, require_admin, viewer_allowed
 from app.domains.auth.models import APIKey, AppSetting, Role, User, UserRole, UserSession
 from app.domains.auth.schemas import (
     APIKeyCreate,
@@ -262,6 +263,7 @@ async def oidc_exchange(
         groups=identity["groups"],
         allow_auto_create=oidc.allow_auto_create,
         runtime=config,
+        email_verified=identity["email_verified"],
     )
     return await _make_token_response(user, response, db)
 
@@ -363,16 +365,13 @@ async def setup_admin(
         db.add(user)
         await db.commit()
         await db.refresh(user)
-    except IntegrityError:
-        # Concurrent first-time setup: another request already created the
-        # initial admin. Roll back and authenticate against the existing user.
+    except IntegrityError as exc:
+        # Concurrent first-time setup: another request created the first admin first. Do not
+        # sign this caller in as that account (it never proved the password); setup is done.
         await db.rollback()
-        existing = (
-            await db.execute(select(User).where(User.email == user.email))
-        ).scalar_one_or_none()
-        if existing is None:
-            raise
-        user = existing
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Setup already complete"
+        ) from exc
     return await _make_token_response(user, response, db)
 
 
@@ -381,14 +380,16 @@ async def login(
     payload: UserLogin, response: Response, db: AsyncSession = Depends(get_db)
 ) -> Token:
     identifier = str(payload.email or "").strip().lower()
+    # Checked before the password, so guesses made while locked out learn nothing (ratelimit.py).
+    await login_limit.check(identifier)
     result = await db.execute(select(User).where(func.lower(User.email) == identifier))
     user = result.scalar_one_or_none()
-    if user is None:
+    if user is None or not verify_password(payload.password, user.password_hash or ""):
+        await login_limit.record_failure(identifier)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
-    if not verify_password(payload.password, user.password_hash or ""):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    await login_limit.clear(identifier)
     if not user.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBANNED, detail="Account disabled")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
     return await _make_token_response(user, response, db)
 
 
@@ -495,35 +496,82 @@ async def me(current_user: User = Depends(get_current_user)) -> User:
 
 
 @router.put("/me", response_model=UserSummary)
+@viewer_allowed
 async def update_me(
     payload: UserSelfUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> User:
-    if str(current_user.auth_source or "local").strip().lower() in {"oidc", "saml"}:
+    sso = str(current_user.auth_source or "local").strip().lower() in {"oidc", "saml"}
+    new_password = str(payload.password or "").strip()
+    normalized_email = None if payload.email is None else str(payload.email or "").strip().lower()
+    changes_email = normalized_email is not None and normalized_email != current_user.email
+    changes_name = bool(payload.first_name or payload.last_name or payload.full_name)
+    if sso and (new_password or changes_email or changes_name):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Profile managed by your SSO provider"
         )
-    normalized_email = str(payload.email or "").strip().lower()
-    if not normalized_email:
+    if normalized_email is not None and not normalized_email:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email is required")
-    result = await db.execute(select(User).where(func.lower(User.email) == normalized_email))
-    existing = result.scalar_one_or_none()
-    if existing and existing.id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
-    current_user.email = normalized_email
-    current_user.first_name = str(payload.first_name or "").strip() or current_user.first_name
-    current_user.last_name = str(payload.last_name or "").strip() or current_user.last_name
-    current_user.full_name = (
-        payload.full_name or f"{current_user.first_name} {current_user.last_name}".strip()
-    )
-    new_password = str(payload.password or "").strip()
+    if (new_password or changes_email) and not verify_password(
+        str(payload.current_password or ""), current_user.password_hash or ""
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Current password is incorrect"
+        )
+    if changes_email:
+        result = await db.execute(select(User).where(func.lower(User.email) == normalized_email))
+        existing = result.scalar_one_or_none()
+        if existing and existing.id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
+            )
+        current_user.email = normalized_email
+    if changes_name:
+        current_user.first_name = str(payload.first_name or "").strip() or current_user.first_name
+        current_user.last_name = str(payload.last_name or "").strip() or current_user.last_name
+        current_user.full_name = (
+            payload.full_name or f"{current_user.first_name} {current_user.last_name}".strip()
+        )
+    if payload.preferred_language is not None:
+        current_user.preferred_language = str(payload.preferred_language).strip().lower() or "en"
     if new_password:
         current_user.password_hash = hash_password(new_password)
+        # Sign out every other device: whoever knew the old password may hold a refresh token.
+        # The caller keeps working until its access token runs out, then signs in again.
+        await _revoke_sessions(db, current_user.id)
     db.add(current_user)
     await db.commit()
     await db.refresh(current_user)
     return current_user
+
+
+async def _revoke_sessions(db: AsyncSession, user_id: int) -> None:
+    """End every refresh session of a user (a password change, a role or access change)."""
+    await db.execute(delete(UserSession).where(UserSession.user_id == user_id))
+
+
+async def _active_admins(db: AsyncSession) -> int:
+    return (
+        await db.scalar(
+            select(func.count())
+            .select_from(User)
+            .where(User.role == "admin", User.is_active.is_(True))
+        )
+    ) or 0
+
+
+async def _keep_an_admin(db: AsyncSession, user: User, *, role: str | None, active: bool) -> None:
+    """Refuse a change that would leave no active admin (nobody could manage users again)."""
+    if user.role != "admin" or not user.is_active:
+        return
+    if role == "admin" and active:
+        return
+    if await _active_admins(db) <= 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This is the last admin. Make someone else admin first.",
+        )
 
 
 @router.get("/users", response_model=list[UserSummary])
@@ -593,8 +641,17 @@ async def update_user(
                 status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
             )
         user.email = normalized
+    await _keep_an_admin(
+        db,
+        user,
+        role=payload.role if payload.role is not None else user.role,
+        active=payload.is_active if payload.is_active is not None else user.is_active,
+    )
     if payload.password is not None and payload.password:
         user.password_hash = hash_password(payload.password)
+        await _revoke_sessions(db, user.id)
+    if payload.is_active is False:
+        await _revoke_sessions(db, user.id)
     if payload.first_name is not None:
         user.first_name = payload.first_name.strip()
     if payload.last_name is not None:
@@ -621,6 +678,7 @@ async def delete_user(
     user = await db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    await _keep_an_admin(db, user, role=None, active=False)
     await db.delete(user)
     await db.commit()
 

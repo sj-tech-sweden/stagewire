@@ -23,7 +23,7 @@ from app.domains.audio.exports import get_exporter, list_exporters
 from app.domains.audio.models import ProductionJob, StockwireRequirementLink
 from app.domains.audio.ws import publish_job_event, publish_venue_event
 from app.domains.audio.wwb import match_wireless_rows, parse_wwb_show_file
-from app.domains.auth.deps import get_current_user
+from app.domains.auth.deps import get_current_user, viewer_allowed
 from app.domains.connectors.service import refresh_power_connectors
 from app.domains.graph import (
     audio_native,
@@ -1605,6 +1605,7 @@ _WWB_WIRELESS_FIELDS = ("wireless_frequency_mhz", "wireless_group", "wireless_ch
 
 
 @router.post("/lists/{list_id}/wireless-workbench/parse")
+@viewer_allowed
 async def parse_wireless_workbench(
     job_id: UUID,
     list_id: UUID,

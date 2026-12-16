@@ -53,11 +53,19 @@ class UserLogin(BaseModel):
 
 
 class UserSelfUpdate(BaseModel):
-    email: str
+    """A user's own profile. Every field is optional: what is left out stays as it is.
+
+    Changing the password or the email (the login name) needs ``current_password``, so a stolen
+    access token (valid up to an hour) cannot be turned into a permanent takeover.
+    """
+
+    email: str | None = None
     first_name: str = ""
     last_name: str = ""
     full_name: str = ""
     password: str | None = None
+    current_password: str | None = None
+    preferred_language: str | None = None
     notification_channel: str = "both"
 
 

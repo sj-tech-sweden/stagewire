@@ -1,7 +1,10 @@
 from functools import lru_cache
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# The development default. Anyone who knows it can mint an admin token, so production refuses it.
+DEV_JWT_SECRET = "dev-insecure-jwt-secret-change-me-please-rotate-in-prod-8f3a"
 
 
 class Settings(BaseSettings):
@@ -41,11 +44,16 @@ class Settings(BaseSettings):
     upload_dir: str = "/app/uploads"
     # Max upload size in bytes (default 5 MB).
     max_upload_bytes: int = 5 * 1024 * 1024
+    # Max fixture import (CSV or MVR) in bytes. MVR files carry every GDTF of the rig, 3D models
+    # included, so this is far above the image limit (default 512 MB).
+    max_fixture_import_bytes: int = 512 * 1024 * 1024
     # Allowed image extensions (used for the generated filename only).
     upload_extensions: list[str] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"]
 
     # --- Auth / JWT ---
-    jwt_secret_key: str = "dev-insecure-jwt-secret-change-me-please-rotate-in-prod-8f3a"
+    # Signs every login, crew share link and SSO state, and derives the key the stored integration
+    # secrets are encrypted with. Production refuses to start on the default (see below).
+    jwt_secret_key: str = DEV_JWT_SECRET
     jwt_algorithm: str = "HS256"
     jwt_access_expire_minutes: int = 60
     jwt_refresh_expire_days: int = 30
@@ -144,6 +152,20 @@ class Settings(BaseSettings):
         elif scheme == "postgresql+psycopg2":
             v = v.replace("postgresql+psycopg2", "postgresql+psycopg", 1)
         return v
+
+    @model_validator(mode="after")
+    def _refuse_dev_secret_in_production(self) -> "Settings":
+        # Like PASSWORD_PEPPER / API_KEY_PEPPER, which already refuse to run without a value in
+        # production: a forgotten JWT_SECRET_KEY must stop the deploy, not quietly let anyone who
+        # has read this file sign in as admin.
+        if self.is_production and (
+            self.jwt_secret_key == DEV_JWT_SECRET or len(self.jwt_secret_key) < 32
+        ):
+            raise ValueError(
+                "JWT_SECRET_KEY must be set to a random value of at least 32 characters "
+                "when APP_ENV=production"
+            )
+        return self
 
 
 @lru_cache

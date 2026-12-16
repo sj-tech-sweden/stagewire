@@ -69,6 +69,33 @@ class RealtimeBus:
         except Exception:  # noqa: BLE001 - fan-out must not fail the originating write
             logger.warning("realtime publish failed", exc_info=True)
 
+    async def ping(self) -> bool | None:
+        """Is Valkey answering? ``None`` when the bus is off (tests, no client)."""
+        if self._client is None:
+            return None
+        try:
+            return bool(await asyncio.wait_for(self._client.ping(), timeout=2))
+        except Exception:  # noqa: BLE001 - any failure means "not ready", never a crash
+            return False
+
+    async def incr(self, key: str, ttl: int) -> int | None:
+        """Count one more under ``key``; the window starts with the first hit and lasts ``ttl``.
+
+        Returns the new count, or ``None`` when Valkey is off or unreachable so the caller can
+        fall back to counting in-process.
+        """
+        if self._client is None:
+            return None
+        try:
+            async with self._client.pipeline(transaction=True) as pipe:
+                pipe.incr(key)
+                pipe.expire(key, ttl, nx=True)
+                count, _ = await pipe.execute()
+            return int(count)
+        except Exception:  # noqa: BLE001
+            logger.warning("valkey incr failed; counting in-process", exc_info=True)
+            return None
+
     async def cache_set(self, key: str, value: str, ttl: int) -> None:
         """Store a short-lived value every worker can read. Best-effort, never raises."""
         if self._client is None:
