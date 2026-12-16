@@ -1,8 +1,8 @@
-// Quick-add video device templates for issue #195 (the FreeShow bridge).
+// Quick-add video device templates (issue #195; the FreeShow bridge they came with was removed in
+// #385, the templates stay).
 //
-// These are frontend constants. The graph `Port` schema already accepts the typed fields below
-// (protocol / resolution / frame_rate / video_role / freeshow_output_id / stage_layout) and the
-// device-level binding lives in `attributes.freeshow` (free-form JSON), so no migration is needed.
+// These are frontend constants. The graph `Port` schema accepts the typed fields below
+// (protocol / resolution / frame_rate / video_role), so no migration is needed.
 // A template is posted verbatim as a `GraphDeviceCreate` through /graph/devices/batch; that route
 // publishes `graph.device.upsert`, so the live graph store follows the quick-add without a refetch.
 
@@ -14,8 +14,6 @@ export const VIDEO_PORT_FIELDS = [
   'resolution',
   'frame_rate',
   'video_role',
-  'freeshow_output_id',
-  'stage_layout',
 ];
 
 // A single physical connector. `id` is stable and unique so the graph can address the port before
@@ -33,29 +31,24 @@ const p = (id, direction, connector, label, extra = {}) => ({
 
 export const VIDEO_DEVICE_TEMPLATES = [
   {
-    id: 'freeshow-playback',
-    nameKey: 'video.templates.freeshowPlayback',
+    id: 'playback-computer',
+    nameKey: 'video.templates.playbackComputer',
     icon: 'play_circle',
     kind: 'computer',
-    // The planned endpoint Link verifies against the venue's FreeShow instance (get_output /
-    // get_shows). output_id + stage_layout are the two bindings the bridge checks on showday.
-    freeshow: { output_id: 'PGM', stage_layout: 'Stage' },
     ports: [
-      p('freeshow-playback-ndi', 'out', 'ndi', 'PGM over NDI', {
+      p('playback-computer-ndi', 'out', 'ndi', 'PGM over NDI', {
         protocol: 'NDI',
         resolution: '1080p',
         frame_rate: '50',
         video_role: 'playback',
-        freeshow_output_id: 'PGM',
-        stage_layout: 'Stage',
       }),
-      p('freeshow-playback-hdmi', 'out', 'hdmi', 'Program HDMI', {
+      p('playback-computer-hdmi', 'out', 'hdmi', 'Program HDMI', {
         protocol: 'HDMI',
         resolution: '1080p',
         frame_rate: '50',
         video_role: 'pgm',
       }),
-      p('freeshow-playback-srt', 'in', 'srt', 'Return feed (SRT)', {
+      p('playback-computer-srt', 'in', 'srt', 'Return feed (SRT)', {
         protocol: 'SRT',
         resolution: '1080p',
         video_role: 'aux',
@@ -179,8 +172,7 @@ export function templatePorts(template) {
 }
 
 // The `GraphDeviceCreate` body the batch endpoint accepts. `video_template` records which preset
-// minted the device (handy when reading the graph back); `freeshow` is only present for templates
-// that plan a FreeShow endpoint.
+// minted the device (handy when reading the graph back).
 export function instantiateTemplate(template, name) {
   return {
     domain: 'video',
@@ -188,7 +180,6 @@ export function instantiateTemplate(template, name) {
     name: name || template.id,
     ports: templatePorts(template),
     attributes: {
-      ...(template.freeshow ? { freeshow: { ...template.freeshow } } : {}),
       video_template: template.id,
     },
   };

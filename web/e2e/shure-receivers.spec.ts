@@ -41,7 +41,7 @@ type Routing = {
 };
 
 // Holds a Playwright-intercepted job socket so a test can inject a server->page frame
-// (the freeshow-bridge.spec.ts pattern). Structural type only.
+// Structural type only.
 type InjectableSocket = { send: (message: string) => void } | null;
 
 async function getRouting(
@@ -789,7 +789,7 @@ test('a wide signal flow grows with the viewport instead of scrolling in a 900px
 
 // Phase 4 (issue #198): the read-only Receivers panel is fed by Link's transient
 // shure.status job-room event. There is no polling fallback, so inject the frame on the
-// page's own job socket (freeshow-bridge.spec.ts pattern) and verify GROUP_CHAN splitting
+// page's own job socket and verify GROUP_CHAN splitting
 // plus the explicit snapshot into attributes.shure.observed.
 test('the Receivers panel shows live Link telemetry and can save a reading', async ({
   page,

@@ -1068,98 +1068,6 @@
           </q-tab-panel>
 
           <q-tab-panel name="link">
-            <!-- FreeShow readiness is REALTIME ONLY (issue #195): Link reports it on the job socket
-                 and the store holds it; there is no REST endpoint and nothing to refetch. A page
-                 opened before the first report shows "waiting for Link" until that event arrives. -->
-            <q-card
-              flat
-              bordered
-              class="q-mb-md"
-              data-testid="freeshow-readiness"
-            >
-              <q-card-section>
-                <div class="text-subtitle1">
-                  {{ t('video.freeshow.title') }}
-                </div>
-                <div class="text-caption text-grey-6 q-mb-sm">
-                  {{ t('video.freeshow.hint') }}
-                </div>
-                <div
-                  v-if="!readiness"
-                  class="row items-center q-gutter-xs"
-                  data-testid="freeshow-waiting"
-                >
-                  <q-icon
-                    name="hourglass_empty"
-                    color="grey-6"
-                    size="sm"
-                  />
-                  <span class="text-caption">{{ t('video.freeshow.waiting') }}</span>
-                </div>
-                <template v-else>
-                  <div class="row items-center q-gutter-sm q-mb-xs">
-                    <q-chip
-                      v-if="readiness.reachable"
-                      dense
-                      color="positive"
-                      text-color="white"
-                      icon="cloud_done"
-                      :label="t('video.freeshow.connected')"
-                      data-testid="freeshow-status-connected"
-                    />
-                    <q-chip
-                      v-else
-                      dense
-                      color="negative"
-                      text-color="white"
-                      icon="cloud_off"
-                      :label="t('video.freeshow.offline')"
-                      data-testid="freeshow-status-offline"
-                    />
-                    <span class="text-caption">
-                      {{ t('video.freeshow.counts', { shows: readiness.shows?.length || 0, outputs: readiness.outputs?.length || 0, variables: readiness.variables || 0 }) }}
-                    </span>
-                  </div>
-                  <div
-                    v-if="readiness.error"
-                    class="text-caption text-negative"
-                  >
-                    {{ readiness.error }}
-                  </div>
-                  <q-list
-                    v-if="readinessWarnings.length"
-                    bordered
-                    separator
-                    class="q-mt-sm"
-                  >
-                    <q-item
-                      v-for="(warning, index) in readinessWarnings"
-                      :key="`${warning.code}-${index}`"
-                      data-testid="freeshow-warning"
-                    >
-                      <q-item-section avatar>
-                        <q-icon
-                          name="warning"
-                          color="warning"
-                        />
-                      </q-item-section>
-                      <q-item-section>
-                        <q-item-label>{{ freeshowWarningText(warning) }}</q-item-label>
-                        <q-item-label caption>
-                          {{ warning.code }}<span v-if="warning.device_id"> · {{ warning.device_id }}</span>
-                        </q-item-label>
-                      </q-item-section>
-                    </q-item>
-                  </q-list>
-                  <div
-                    v-else
-                    class="text-caption text-positive q-mt-xs"
-                  >
-                    {{ t('video.freeshow.noWarnings') }}
-                  </div>
-                </template>
-              </q-card-section>
-            </q-card>
             <LinkPanel
               mode="video"
               :job-id="props.jobId"
@@ -1422,7 +1330,6 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useGraphStore } from '@/stores/graph';
-import { useFreeshowStore } from '@/stores/freeshow';
 import { videoIoSummary } from '@/utils/videoDeviceTemplates';
 import LinkPanel from '@/components/LinkPanel.vue';
 import ChainDialog from '@/components/ChainDialog.vue';
@@ -1455,35 +1362,11 @@ const { t } = useI18n();
 const $q = useQuasar();
 const graph = useGraphStore();
 const patcher = usePatch();
-const freeshow = useFreeshowStore();
 const listId = ref(null);
 
 // Graph-derived (see videoIoSummary): the store is already realtime, so this recomputes whenever
 // a graph.device.upsert / graph.edge.* event lands — no endpoint, no polling.
 const ioRows = computed(() => videoIoSummary(graph.devices, graph.edges));
-// Realtime-only readiness: no persisted state, so `null` is the honest "waiting for Link" state
-// until the first freeshow.readiness report arrives on the job socket.
-const readiness = computed(() => freeshow.readinessFor(props.jobId));
-const readinessWarnings = computed(() => readiness.value?.warnings || []);
-
-// Link warning codes are a plain string, not a fixed union: a newer Link may report a code this
-// build does not know yet. Translate the ones we know, and fall back to the raw message + code for
-// anything else so the report always renders something useful instead of dropping the warning.
-const KNOWN_FREESHOW_WARNINGS = new Set([
-  'plugin_offline',
-  'missing_output',
-  'missing_show',
-  'no_binding',
-  'error',
-]);
-function freeshowWarningText(warning) {
-  const code = String(warning?.code || '');
-  if (KNOWN_FREESHOW_WARNINGS.has(code)) return t(`video.freeshow.warnings.${code}`);
-  const message = String(warning?.message || '').trim();
-  return message
-    ? `${message}${code ? ` (${code})` : ''}`
-    : code || t('video.freeshow.unknownWarning');
-}
 // Inputs and outputs live on their own tabs (like the sound channel list), so only the active
 // section's rows are in the DOM — the bulk/add controls for each live in that tab's header.
 const videoTab = ref('video_input');

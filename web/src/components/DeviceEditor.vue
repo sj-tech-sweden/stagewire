@@ -247,7 +247,7 @@ import { useQuasar } from 'quasar';
 import { useGraphStore } from '@/stores/graph';
 import { useStockwireStore } from '@/stores/stockwire';
 import DeviceDialog from '@/components/DeviceDialog.vue';
-import { POWER_INLETS, connectorLabel, deviceCreateBody, devicePatch, freeshowBinding, isGear, portGroups, shureReceiverConfig, shureReceiverPorts } from '@/utils/workspace';
+import { POWER_INLETS, connectorLabel, deviceCreateBody, devicePatch, isGear, portGroups, shureReceiverConfig, shureReceiverPorts } from '@/utils/workspace';
 import { VIDEO_DEVICE_TEMPLATES, instantiateTemplate } from '@/utils/videoDeviceTemplates';
 
 // A venue's Standard Base Rig reuses this editor, so it accepts an optional `venueId`; store calls
@@ -360,13 +360,6 @@ async function saveNow(form) {
       await graph.updateDevice(scopeId.value, editing.value.id, devicePatch(editing.value, form));
     } else {
       const created = await graph.createAudioDevice(scopeId.value, deviceCreateBody(form));
-      // The legacy create route ignores the free-form `attributes` bag, so a FreeShow binding
-      // typed on a brand-new device is written with a follow-up graph PATCH (which merges
-      // attributes) instead of being silently dropped.
-      const freeshow = freeshowBinding(form);
-      if (created?.id && freeshow) {
-        await graph.updateDevice(scopeId.value, created.id, { attributes: { freeshow } });
-      }
       // The legacy create endpoint ignores the free-form attributes bag. Write the Shure
       // receiver config and its derived out{n}/rf{n} ports with a follow-up PATCH so a
       // receiver created from the Device Editor is a *valid* Shure row (not half-valid).

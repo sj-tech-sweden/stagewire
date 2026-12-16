@@ -3,8 +3,7 @@ import { normalizeShureStatus } from '@/utils/shureStatus';
 
 // Shure receiver telemetry is REALTIME ONLY (issue #198, phase 4): Link reports it on the job
 // socket as `shure.status`, and nothing is persisted by that event. A freshly opened workspace
-// therefore shows "waiting for Link" until the first report arrives (the freeshow store's
-// pattern). An operator can explicitly snapshot a reading into attributes.shure.observed via
+// therefore shows "waiting for Link" until the first report arrives. An operator can explicitly snapshot a reading into attributes.shure.observed via
 // POST .../shure-observed; that persisted copy is read from the graph device, not here.
 export const useShureStatusStore = defineStore('shureStatus', {
   state: () => ({

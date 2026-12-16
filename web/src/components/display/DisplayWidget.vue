@@ -202,35 +202,6 @@
       </div>
     </template>
 
-    <template v-else-if="type === 'freeshow_context'">
-      <div
-        v-if="live"
-        class="display-fs"
-        data-testid="display-freeshow"
-      >
-        <div
-          v-if="live.cleared"
-          class="display-fs-clear"
-        >
-          {{ t('display.live.outputClear') }}
-        </div>
-        <template v-else>
-          <div class="display-fs-group">
-            {{ live.show_name ? `${live.show_name} · ` : '' }}{{ live.group || '—' }}
-          </div>
-          <div class="display-fs-text">
-            {{ live.slide_text || t('display.live.outputNoText') }}
-          </div>
-        </template>
-      </div>
-      <div
-        v-else
-        class="display-widget-empty"
-      >
-        {{ t('display.live.noFreeShow') }}
-      </div>
-    </template>
-
     <template v-else-if="type === 'line_check'">
       <div
         v-if="live?.checks"
@@ -677,20 +648,6 @@ const clockText = computed(() => {
   font-size: clamp(16px, 2.2vw, 26px);
   display: grid;
   gap: 4px;
-}
-.display-fs-group {
-  opacity: 0.7;
-  font-size: clamp(13px, 1.6vw, 18px);
-}
-.display-fs-text {
-  font-size: clamp(22px, 3.4vw, 42px);
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: pre-line;
-}
-.display-fs-clear {
-  font-size: clamp(18px, 2.4vw, 28px);
-  opacity: 0.6;
 }
 /* Clip warning (issue #347): Link flags a channel that came near the console's full scale and
    holds it for a few seconds, so even a short peak is seen. Red like the meter's top segments. */

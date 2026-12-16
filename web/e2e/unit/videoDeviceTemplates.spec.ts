@@ -1,5 +1,4 @@
 import { test, expect } from '@playwright/test';
-import { createPinia, setActivePinia } from 'pinia';
 import {
   VIDEO_DEVICE_TEMPLATES,
   instantiateTemplate,
@@ -14,7 +13,6 @@ import {
   portGroups,
   portsFromGroups,
 } from '../../src/utils/workspace';
-import { useFreeshowStore } from '../../src/stores/freeshow';
 
 test('the video template catalogue has six typed templates with unique, stable port ids', () => {
   expect(VIDEO_DEVICE_TEMPLATES).toHaveLength(6);
@@ -42,8 +40,6 @@ test('the video template catalogue has six typed templates with unique, stable p
     'resolution',
     'frame_rate',
     'video_role',
-    'freeshow_output_id',
-    'stage_layout',
   ]) {
     expect(allPorts.some((port) => (port as unknown as Record<string, unknown>)[key])).toBe(true);
   }
@@ -54,27 +50,22 @@ test('the video template catalogue has six typed templates with unique, stable p
   expect(allPorts.some((port) => port.direction === 'both')).toBe(true);
 });
 
-test('instantiateTemplate builds a GraphDeviceCreate with typed ports and a FreeShow binding', () => {
-  const playback = VIDEO_DEVICE_TEMPLATES.find((template) => template.id === 'freeshow-playback')!;
-  const body = instantiateTemplate(playback, 'Freeshow Machine');
+test('instantiateTemplate builds a GraphDeviceCreate with typed ports', () => {
+  const playback = VIDEO_DEVICE_TEMPLATES.find((template) => template.id === 'playback-computer')!;
+  const body = instantiateTemplate(playback, 'Playback 1');
   expect(body.domain).toBe('video');
   expect(body.kind).toBe(playback.kind);
-  expect(body.name).toBe('Freeshow Machine');
+  expect(body.name).toBe('Playback 1');
   expect(body.ports).toHaveLength(playback.ports.length);
   expect(body.ports[0]).toMatchObject({
     signal: 'video',
     connector: 'ndi',
     protocol: 'NDI',
     video_role: 'playback',
-    freeshow_output_id: 'PGM',
-    stage_layout: 'Stage',
   });
-  expect(body.attributes.video_template).toBe('freeshow-playback');
-  expect(body.attributes.freeshow).toMatchObject({ output_id: 'PGM', stage_layout: 'Stage' });
-
-  // A template without a binding must not emit an empty one (Link would plan a bogus endpoint).
-  const camera = VIDEO_DEVICE_TEMPLATES.find((template) => template.id === 'camera')!;
-  expect(instantiateTemplate(camera, 'Cam 1').attributes.freeshow).toBeUndefined();
+  // The FreeShow bridge was removed (#385): no template plans a FreeShow binding any more.
+  expect(body.attributes).toEqual({ video_template: 'playback-computer' });
+  expect(body.ports.some((port) => 'freeshow_output_id' in port || 'stage_layout' in port)).toBe(false);
 
   // Fresh copies: editing a created device's ports never mutates the shared catalogue.
   body.ports[0].label = 'edited by the dialog';
@@ -82,7 +73,7 @@ test('instantiateTemplate builds a GraphDeviceCreate with typed ports and a Free
 });
 
 test('the connector-group round-trip preserves every typed video port field', () => {
-  const playback = VIDEO_DEVICE_TEMPLATES.find((template) => template.id === 'freeshow-playback')!;
+  const playback = VIDEO_DEVICE_TEMPLATES.find((template) => template.id === 'playback-computer')!;
   const groups = portGroups(templatePorts(playback));
   const roundTripped = portsFromGroups(groups, [], playback.kind);
   const ndi = roundTripped.find((port) => port.connector === 'ndi');
@@ -91,14 +82,11 @@ test('the connector-group round-trip preserves every typed video port field', ()
     resolution: '1080p',
     frame_rate: '50',
     video_role: 'playback',
-    freeshow_output_id: 'PGM',
-    stage_layout: 'Stage',
   });
   // Legacy ports must not gain null keys for the new fields when saved back.
   const legacy = portsFromGroups([{ direction: 'out', connector: 'SDI', count: 2 }], [], 'camera');
   expect(legacy[0]).not.toHaveProperty('protocol');
   expect(legacy[0]).not.toHaveProperty('video_role');
-  expect(legacy[0]).not.toHaveProperty('freeshow_output_id');
 });
 
 test('portGroups does not fold ports that differ only in video metadata', () => {
@@ -118,36 +106,14 @@ test('the new video transports are selectable connectors', () => {
   }
 });
 
-test('the FreeShow binding editor seeds, merges and saves attributes.freeshow', () => {
-  const node = {
-    name: 'Freeshow Machine',
-    kind: 'computer',
-    notes: '',
-    ports: [],
-    freeshow: { output_id: 'PGM', stage_layout: 'Stage', show_name: 'Sunday' },
-    attributes: { custom: 'keep', weight_kg: 2 },
-  };
+test('the device form no longer edits a FreeShow binding', () => {
+  // #385 removed the bridge: the form has no freeshow sub-form, and neither a patch nor a create
+  // body writes attributes.freeshow (the migration stripped stored bindings).
+  const node = { name: 'Playback', kind: 'computer', notes: '', ports: [], attributes: { custom: 'keep' } };
   const form = deviceForm(node);
-  expect(form.freeshow).toEqual({ output_id: 'PGM', stage_layout: 'Stage', show_name: 'Sunday' });
-  form.freeshow.show_name = 'Christmas';
-  const patch = devicePatch(node, form);
-  expect(patch.attributes.freeshow).toEqual({
-    output_id: 'PGM',
-    stage_layout: 'Stage',
-    show_name: 'Christmas',
-  });
-  // Merge, not replace: unknown existing attributes are left for the server to keep.
-  expect(patch.attributes).not.toHaveProperty('custom');
-  expect(deviceCreateBody(form).attributes.freeshow).toMatchObject({ output_id: 'PGM', stage_layout: 'Stage' });
-
-  // A device with no binding and an untouched form emits no freeshow key at all.
-  const plainForm = deviceForm({ name: 'Mic', kind: 'other', ports: [], attributes: {} });
-  expect(devicePatch({ attributes: {}, ports: [] }, plainForm).attributes).not.toHaveProperty('freeshow');
-  expect(deviceCreateBody(plainForm)).not.toHaveProperty('attributes');
-  // The raw attributes.freeshow path (no top-level projection) is seeded too.
-  expect(
-    deviceForm({ name: 'Cam', kind: 'camera', ports: [], attributes: { freeshow: { output_id: 'out-1' } } }).freeshow,
-  ).toMatchObject({ output_id: 'out-1' });
+  expect(form).not.toHaveProperty('freeshow');
+  expect(devicePatch(node, form).attributes).not.toHaveProperty('freeshow');
+  expect(deviceCreateBody(form)).not.toHaveProperty('attributes');
 });
 
 test('videoIoSummary derives per-port rows from the live graph and counts video edges', () => {
@@ -172,37 +138,4 @@ test('videoIoSummary derives per-port rows from the live graph and counts video 
   expect(rows).toHaveLength(2);
   expect(rows[0]).toMatchObject({ deviceId: 'd1', portId: 'p1', protocol: 'SDI', videoRole: 'camera', connections: 1 });
   expect(rows[1]).toMatchObject({ portId: 'p2', connections: 0 });
-});
-
-test('the freeshow store applies realtime readiness and compact observer status', () => {
-  setActivePinia(createPinia());
-  const store = useFreeshowStore();
-  expect(store.readinessFor('job-1')).toBeNull();
-  // A warning code can be any string (a newer Link may invent one); the store keeps it verbatim.
-  const payload = {
-    job_id: 'job-1',
-    utility_id: 'util-1',
-    reachable: false,
-    shows: [{ id: 's1', name: 'Sunday' }],
-    outputs: [{ id: 'out-1', present: true }],
-    variables: 12,
-    warnings: [{ code: 'brand_new_code', message: 'Something new', device_id: null }],
-    error: '',
-    updated_at: 123,
-  };
-  store.apply({ type: 'freeshow.readiness', payload });
-  expect(store.readinessFor('job-1')).toMatchObject({ reachable: false, variables: 12 });
-  expect(store.readinessFor('job-1').warnings[0].code).toBe('brand_new_code');
-  expect(store.utilityStatusFor('util-1')).toMatchObject({ reachable: false, warnings: 1 });
-
-  // The observer event carries a warning_count, not the full list.
-  store.apply({
-    type: 'freeshow.status',
-    payload: { utility_id: 'util-1', job_id: 'job-1', reachable: true, warning_count: 3 },
-  });
-  expect(store.utilityStatusFor('util-1')).toMatchObject({ reachable: true, warnings: 3 });
-
-  store.reset('job-1');
-  expect(store.readinessFor('job-1')).toBeNull();
-  expect(store.utilityStatusFor('util-1')).toMatchObject({ reachable: true });
 });

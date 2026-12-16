@@ -19,7 +19,7 @@
              and its settings fields, so Audio / Video / Lighting / General are the single
              organising idea instead of a flat checkbox row plus a separate tab strip.
              Ontime is general (it feeds every domain), Shure sits under Audio and
-             ATEM / HyperDeck / FreeShow sit under Video. -->
+             ATEM / HyperDeck sit under Video. -->
         <div data-testid="sync-settings-domains">
           <div
             v-for="section in sections"
@@ -437,7 +437,6 @@ const sections = computed(() => [
     label: t('syncUtilities.categoryVideo'),
     domains: [
       { label: t('syncUtilities.pluginVideo'), value: 'video' },
-      { label: t('syncUtilities.domainFreeshow'), value: 'freeshow' },
     ],
   },
   {

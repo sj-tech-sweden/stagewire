@@ -1510,7 +1510,6 @@ import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useMicPlanStore } from '@/stores/micplan';
 import { useHistoryStore } from '@/stores/history';
 import { useAuthStore } from '@/stores/auth';
-import { useFreeshowStore } from '@/stores/freeshow';
 import { useShureReceiverPresetsStore } from '@/stores/shureReceiverPresets';
 import { useShureStatusStore } from '@/stores/shureStatus';
 import { useJobSocket } from '@/composables/useJobSocket';
@@ -1893,9 +1892,6 @@ function onJobChanged(payload) {
 // utility writes (names and colours always; 48V, patch, DCA, sends, stereo only when switched on).
 // Debounced so a burst of edits is one check, and toasted once per newly unsent kind of change.
 const syncStore = useSyncUtilitiesStore();
-// FreeShow readiness is delivered on the job socket only (no REST); route it into the store that
-// the Video tab's readiness card reads.
-const freeshowStore = useFreeshowStore();
 let unsentTimer = null;
 function scheduleUnsentCheck(delay = 1500) {
   clearTimeout(unsentTimer);
@@ -1981,10 +1977,6 @@ const socket = useJobSocket(jobId, (event) => {
   } else if (event.type === 'video.sync.proposal') {
     // The video Link tab reads the shared store; keep its approval prompts live.
     useSyncUtilitiesStore().loadVideo(jobId);
-  } else if (event.type === 'freeshow.readiness') {
-    // Realtime only (issue #195): Link's readiness report has no persisted/REST form. Applying it
-    // straight to the store is the whole sync path — never schedule a graph refetch for it.
-    freeshowStore.apply(event);
   } else if (event.type === 'shure.status') {
     // Transient receiver telemetry from Link (issue #198, phase 4). Realtime only: there is
     // no persisted REST form, so applying it to the store is the whole sync path.

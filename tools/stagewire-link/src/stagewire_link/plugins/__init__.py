@@ -1,7 +1,6 @@
 """Registry of local integrations. Add new plugins here."""
 
 from .base import PluginContext, UtilityPlugin
-from .freeshow import FreeShowPlugin
 from .mixing_station import MixingStationPlugin
 from .ontime import OntimePlugin
 from .shure import ShurePlugin
@@ -13,7 +12,6 @@ PLUGINS: dict[str, UtilityPlugin] = {
         MixingStationPlugin(),
         VideoPlugin(),
         OntimePlugin(),
-        FreeShowPlugin(),
         ShurePlugin(),
     )
 }
@@ -29,7 +27,6 @@ def available_plugins() -> list[UtilityPlugin]:
 
 __all__ = [
     "PLUGINS",
-    "FreeShowPlugin",
     "MixingStationPlugin",
     "OntimePlugin",
     "PluginContext",

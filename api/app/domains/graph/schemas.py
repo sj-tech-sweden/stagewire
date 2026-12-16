@@ -13,7 +13,7 @@ class Port(BaseModel):
     # "both" is a bidirectional connector. topology.validate_edge already accepts "both" on either
     # end of an edge, and the legacy connector-group editor splits such a group into an in/out
     # pair on write; the schema used to be the only place that rejected it. Template-made video
-    # devices keep a single "both" port (see docs/freeshow-bridge.md).
+    # devices keep a single "both" port.
     direction: Literal["in", "out", "both"]
     signal: Signal | None = None
     connector: str | None = None
@@ -37,10 +37,6 @@ class Port(BaseModel):
     resolution: str | None = Field(default=None, max_length=32)
     frame_rate: str | None = Field(default=None, max_length=32)
     video_role: Literal["pgm", "aux", "confidence", "camera", "playback"] | None = None
-    # Optional per-connector FreeShow target. The device-level binding (what a Link correlates
-    # against its local FreeShow instance) lives in attributes.freeshow and is surfaced below.
-    freeshow_output_id: str | None = Field(default=None, max_length=128)
-    stage_layout: str | None = Field(default=None, max_length=128)
 
     @model_serializer(mode="wrap")
     def _omit_unset_optionals(self, handler):
@@ -56,8 +52,6 @@ class Port(BaseModel):
             "resolution",
             "frame_rate",
             "video_role",
-            "freeshow_output_id",
-            "stage_layout",
         ):
             if data.get(key) is None:
                 data.pop(key, None)
@@ -158,10 +152,6 @@ class GraphDeviceRead(GraphDeviceBase):
     # find the gear a channel/video list auto-minted (e.g. a mixer) and avoid creating duplicates.
     sound_list_id: UUID | None = None
     video_list_id: UUID | None = None
-    # The optional FreeShow endpoint binding, copied out of ``attributes`` by ``_device_payload``.
-    # Declared here (not just added to the dict) because Pydantic's response_model would otherwise
-    # drop it as an unknown extra on every read — exactly the reason sound_list_id lives here too.
-    freeshow: dict | None = None
     created_at: datetime
     revision: int
 

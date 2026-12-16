@@ -347,11 +347,12 @@ async def test_settings_are_stored_and_pushed_to_utility(auth_headers: dict) -> 
         assert second.json()["ms_base_url"] == "http://127.0.0.1:8080"
 
 
-async def test_settings_keep_shure_and_freeshow_domains(auth_headers: dict) -> None:
+async def test_settings_keep_the_shure_domain(auth_headers: dict) -> None:
     """The grouped Audio/Video toggles must survive the settings round trip (issue #198).
 
-    The web dialog offers `shure` (Audio) and `freeshow` (Video); the allowlist used to
-    drop `shure` silently, so the Shure plugin never started. Unknown values stay filtered.
+    The web dialog offers `shure` (Audio); the allowlist used to drop it silently, so the Shure
+    plugin never started. Unknown values stay filtered, and `freeshow` is unknown since the bridge
+    was removed (#385).
     """
     transport = ASGITransport(app=app)
     async with AsyncClient(
@@ -363,7 +364,7 @@ async def test_settings_keep_shure_and_freeshow_domains(auth_headers: dict) -> N
             json={"domains": ["audio", "shure", "video", "freeshow", "bogus"]},
         )
         assert res.status_code == 200
-        assert res.json()["settings"]["domains"] == ["audio", "shure", "video", "freeshow"]
+        assert res.json()["settings"]["domains"] == ["audio", "shure", "video"]
 
 
 async def test_log_level_is_stored_and_pushed_to_link(auth_headers: dict) -> None:

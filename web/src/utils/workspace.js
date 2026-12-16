@@ -1338,7 +1338,7 @@ export const CONNECTOR_CHOICES = [
   { value: 'sdi', label: 'SDI' },
   { value: 'hdmi', label: 'HDMI' },
   { value: 'displayport', label: 'DisplayPort' },
-  // Video transports the FreeShow-bridge templates use (issue #195). `displayport`/`fiber` are
+  // Video transports the quick-add templates use (issue #195). `displayport`/`fiber` are
   // physical/alt-mode links; NDI, USB-C and SRT are the ones a template port actually names.
   { value: 'ndi', label: 'NDI' },
   { value: 'usb-c', label: 'USB-C' },
@@ -1521,8 +1521,7 @@ export function portGroups(ports) {
         o.count === g.count &&
         (o.name || null) === (g.name || null) &&
         (o.role || null) === (g.role || null) &&
-        // Two video ports can share a connector/count but differ in protocol, role or FreeShow
-        // target. Folding them into one 'both' group would keep only one port's metadata, so the
+        // Two video ports can share a connector/count but differ in protocol or role. Folding them into one 'both' group would keep only one port's metadata, so the
         // whole video field set is part of the mate key.
         VIDEO_PORT_FIELDS.every((key) => (o[key] ?? null) === (g[key] ?? null)),
     );
@@ -1565,8 +1564,8 @@ export function foldDsnakeLinks(groups) {
 
 // Groups as plain in/out groups (a 'both' group becomes two), the form the create endpoint takes.
 // The interface `name` is carried as `label` so the resulting ports/soft-patch sockets are named.
-// Spreading `...g` on every branch is what keeps the video-only port fields (protocol, role,
-// FreeShow target, ...) alive through the round-trip: a 'both' group simply gives both halves the
+// Spreading `...g` on every branch is what keeps the video-only port fields (protocol, role, ...)
+// alive through the round-trip: a 'both' group simply gives both halves the
 // same metadata. See withVideoPortFields in portGroups for where they enter the group.
 export const expandGroups = (groups) =>
   groups.flatMap((g) =>
@@ -1725,20 +1724,6 @@ export const POWER_INLETS = [
 
 export const TEXT_FIELDS = ['fixture_type', 'channel_mode', 'default_gel', 'power_inlet'];
 
-// The FreeShow endpoint editor owns exactly three fields (issue #195). Normalise them into the
-// `attributes.freeshow` shape, and return null when none is filled: an untouched form must not
-// write an empty binding over a device that never had one, or Link would see a spurious planned
-// endpoint for every video device that gets edited.
-export function freeshowBinding(form) {
-  const raw = form?.freeshow || {};
-  const binding = {
-    output_id: String(raw.output_id ?? '').trim(),
-    stage_layout: String(raw.stage_layout ?? '').trim(),
-    show_name: String(raw.show_name ?? '').trim(),
-  };
-  return Object.values(binding).some(Boolean) ? binding : null;
-}
-
 // Shure receiver settings (issue #198, phase 6). Kept in attributes.shure so a receiver created
 // from the Device Editor is a *valid* Shure row (the Shure endpoints, shure-routing and Link's
 // assignment all read that bag). channel_count also drives the out{n}/rf{n} port template.
@@ -1775,20 +1760,11 @@ export function shureReceiverPorts(channelCount) {
 
 export function deviceForm(node) {
   const attrs = node?.attributes || {};
-  // The binding is surfaced either as the read payload's top-level `freeshow` or as the raw
-  // `attributes.freeshow`. Always seed a writable object with the three editable keys so the
-  // DeviceDialog q-inputs have a target even on a device with no binding.
-  const binding = node?.freeshow || attrs.freeshow || {};
   const form = {
     name: node?.name || '',
     device_type: node?.kind || 'other',
     notes: node?.notes || '',
     ports: portGroups(node?.ports).map((g) => ({ ...g })),
-    freeshow: {
-      output_id: binding.output_id || '',
-      stage_layout: binding.stage_layout || '',
-      show_name: binding.show_name || '',
-    },
     // Seed the Shure receiver sub-form from attributes.shure (with create defaults when absent).
     shure: shureReceiverConfig({ shure: attrs.shure }),
     stockwire_product_id: node?.stockwire_product_id ?? null,
@@ -1807,13 +1783,6 @@ export function devicePatch(node, form) {
     attributes[key] = form[key] === '' || form[key] == null ? null : Number(form[key]);
   }
   for (const key of TEXT_FIELDS) attributes[key] = form[key] || null;
-  // Merge the FreeShow binding into the attributes we emit (the server keeps every other key via
-  // mirror.merged_attributes, so this neither replaces nor drops unknown attributes). A device
-  // that had a binding but whose form is now empty gets `null` to clear it; one that never had a
-  // binding and still has an empty form emits no `freeshow` key at all.
-  const freeshow = freeshowBinding(form);
-  const hadFreeshow = Boolean(node?.freeshow || node?.attributes?.freeshow);
-  if (freeshow || hadFreeshow) attributes.freeshow = freeshow;
   // A wireless_receiver's ports are derived from its channel count, not the generic connector
   // groups; write the whole shure bag so the Shure endpoints keep seeing a valid receiver.
   const shure = form.device_type === 'wireless_receiver' ? shureReceiverConfig(form) : null;
@@ -1863,11 +1832,6 @@ export function deviceCreateBody(form) {
   if (form.sound_list_id) body.sound_list_id = form.sound_list_id;
   if (Number(form.size_z_cm) > 0) body.size_z_cm = Number(form.size_z_cm);
   if (form.video_list_id) body.video_list_id = form.video_list_id;
-  // The FreeShow binding travels in `attributes` (mirroring devicePatch). The legacy audio-devices
-  // endpoint ignores unknown keys, but the same shape is what the graph create/batch routes accept,
-  // so a binding typed on a new device is never silently missing from the body.
-  const freeshow = freeshowBinding(form);
-  if (freeshow) body.attributes = { ...(body.attributes || {}), freeshow };
   if (form.device_type === 'wireless_receiver') {
     body.attributes = { ...(body.attributes || {}), shure: shureReceiverConfig(form) };
   }

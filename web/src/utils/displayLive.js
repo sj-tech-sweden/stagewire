@@ -9,7 +9,6 @@ export function liveForType(type, live) {
   if (type === 'mixer_status') {
     return sections.mixer ? { ...sections.mixer, levels: sections.mixer_levels || null } : null;
   }
-  if (type === 'freeshow_context') return sections.freeshow || null;
   if (type === 'line_check') {
     return {
       mixer: sections.mixer || null,

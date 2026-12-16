@@ -1004,52 +1004,6 @@ async def test_a_line_check_ticks_each_channel_the_first_time_it_is_heard(auth_h
         await screen.finish()
 
 
-async def test_freeshow_output_reaches_the_screens_for_a_job_the_utility_serves(auth_headers):
-    async with _client(auth_headers) as api:
-        job_id = await _job(api)
-        utility = (await api.post(f"{BASE}/sync/utilities", json={"name": "FreeShow Link"})).json()
-        await api.post(
-            f"{BASE}/jobs/{job_id}/graph/devices",
-            json={
-                "domain": "video",
-                "kind": "freeshow_playback",
-                "name": "Playback",
-                "attributes": {"freeshow": {"output_id": "PGM"}},
-            },
-        )
-        pushed = await api.post(
-            f"{BASE}/sync/video/assignments", json={"utility_id": utility["id"], "job_id": job_id}
-        )
-        assert pushed.status_code == 200, pushed.text
-        token = "tok-" + uuid.uuid4().hex
-        await _paired_screen(api, token, job_id)
-
-        screen = LiveSocket(token=token)
-        screen.start(display_ws)
-        await screen.wait_for("display.config")
-
-        link = LiveSocket(token=utility["token"])
-        link.start(sync_utility_ws)
-        await link.wait_for("sync.settings")
-        await link.send(
-            "freeshow.live",
-            {"job_id": job_id, "cleared": False, "slide_text": "Hallelujah", "group": "Chorus"},
-        )
-        live = await _section(screen, "freeshow")
-        assert live["payload"]["data"]["slide_text"] == "Hallelujah"
-        assert live["payload"]["data"]["cleared"] is False
-
-        # a job this utility does not serve is ignored
-        await link.send("freeshow.live", {"job_id": str(uuid.uuid4()), "cleared": True})
-        await link.send("sync.hello", {"capabilities": {"ontime": True}})
-        await link.wait_for("sync.ready")
-        sections = [m["payload"]["section"] for m in screen.of_type("display.live")]
-        assert [x for x in sections if x != "link"] == ["freeshow"]
-
-        await link.finish()
-        await screen.finish()
-
-
 def test_the_run_of_show_starts_at_the_running_entry():
     from app.domains.display.live import rundown_section
 
