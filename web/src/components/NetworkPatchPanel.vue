@@ -64,6 +64,7 @@
               no-caps
               dense
               icon="add_link"
+              data-edit
               :label="t('networkPatch.addToNetwork')"
               :disable="!canConnect"
               data-testid="network-add-to-network"
@@ -159,6 +160,7 @@
                 round
                 dense
                 icon="delete"
+                data-edit
                 color="negative"
                 :aria-label="t('networkPatch.deleteLink')"
                 data-testid="network-link-delete"

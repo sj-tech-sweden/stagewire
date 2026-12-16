@@ -3,7 +3,10 @@
     v-model="open"
     :maximized="$q.screen.lt.sm"
   >
-    <q-card class="report-dialog ec-card">
+    <q-card
+      class="report-dialog ec-card"
+      data-view-ok
+    >
       <q-card-section class="row items-center">
         <div class="text-h6">
           {{ t('reports.openReports') }}

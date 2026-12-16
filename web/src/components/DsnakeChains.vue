@@ -170,6 +170,7 @@
                 round
                 dense
                 icon="link_off"
+                data-edit
                 :aria-label="t('console.dsnake.disconnect', { name: hop.name })"
                 :data-testid="`dsnake-disconnect-${hop.name}`"
                 @click="disconnect(hop.edge_id, hop.name)"
@@ -196,6 +197,7 @@
                 round
                 dense
                 icon="link_off"
+                data-edit
                 :aria-label="t('console.dsnake.disconnect', { name: m.name })"
                 @click="disconnect(m.edge_id, m.name)"
               />

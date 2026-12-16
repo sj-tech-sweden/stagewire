@@ -184,6 +184,7 @@
         dense
         no-caps
         icon="add"
+        data-edit
         :label="t('micplan.addRole')"
         data-testid="micplan-add-role"
         @click="form.roles.push({ field: '', channel_id: null })"
@@ -194,6 +195,7 @@
           color="primary"
           no-caps
           icon="save"
+          data-edit
           :label="t('micplan.save')"
           :disable="ctx.busy.value"
           data-testid="micplan-save"

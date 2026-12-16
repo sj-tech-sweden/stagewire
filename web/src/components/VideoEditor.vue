@@ -24,6 +24,7 @@
         flat
         no-caps
         icon="playlist_add"
+        data-edit
         :label="t('workspace.addVideoList')"
         data-testid="add-video-list"
         @click="addList"
@@ -177,6 +178,7 @@
           flat
           no-caps
           icon="auto_fix_high"
+          data-edit
           :label="t('workspace.fillFromSwitcher')"
           data-testid="fill-from-switcher"
           @click="fill"
@@ -188,6 +190,7 @@
           no-caps
           color="negative"
           icon="delete"
+          data-edit
           :label="t('workspace.deleteList')"
           @click="removeNode(list)"
         />
@@ -286,6 +289,7 @@
                 dense
                 no-caps
                 icon="add"
+                data-edit
                 :label="section.kind === 'video_input' ? t('workspace.addVideoInput') : t('workspace.addVideoOutput')"
                 :data-testid="section.kind === 'video_input' ? 'add-video-input' : 'add-video-output'"
                 @click="addRows(section.kind === 'video_input' ? 'inputs' : 'outputs', 1)"
@@ -295,6 +299,7 @@
                 dense
                 no-caps
                 icon="playlist_add"
+                data-edit
                 :label="section.kind === 'video_input' ? t('video.bulkInputs') : t('video.bulkOutputs')"
                 :data-testid="`bulk-${section.kind === 'video_input' ? 'inputs' : 'outputs'}`"
                 @click="openBulk(section.kind)"
@@ -359,6 +364,7 @@
                       round
                       color="negative"
                       icon="delete"
+                      data-edit
                       :aria-label="t('workspace.remove')"
                       @click="removeNode(row)"
                     />
@@ -591,6 +597,7 @@
                     round
                     color="negative"
                     icon="delete"
+                    data-edit
                     :aria-label="t('workspace.remove')"
                     @click="removeNode(slot.row)"
                   />
@@ -648,6 +655,7 @@
                   color="primary"
                   no-caps
                   icon="save"
+                  data-edit
                   :label="t('workspace.save')"
                   :disable="!configDeviceId"
                   data-testid="video-config-save"
@@ -724,6 +732,7 @@
                   flat
                   no-caps
                   icon="add"
+                  data-edit
                   :label="t('video.addMultiview')"
                   :disable="!configDeviceId"
                   data-testid="video-multiview-add"
@@ -733,6 +742,7 @@
                   color="primary"
                   no-caps
                   icon="save"
+                  data-edit
                   :label="t('workspace.save')"
                   :disable="!configDeviceId"
                   data-testid="video-multiview-save"
@@ -794,6 +804,7 @@
                     dense
                     round
                     icon="auto_fix_high"
+                    data-edit
                     :aria-label="t('video.autofillSources')"
                     :data-testid="`video-multiview-autofill-${vi}`"
                     @click="autofillSources(view)"
@@ -804,6 +815,7 @@
                     round
                     color="negative"
                     icon="delete"
+                    data-edit
                     :aria-label="t('workspace.remove')"
                     :data-testid="`video-multiview-delete-${vi}`"
                     @click="removeMultiview(vi)"
@@ -908,6 +920,7 @@
                 flat
                 no-caps
                 icon="add"
+                data-edit
                 :label="t('video.addProfile')"
                 :disable="!configDeviceId"
                 data-testid="video-add-profile"
@@ -992,6 +1005,7 @@
                     flat
                     color="negative"
                     icon="delete"
+                    data-edit
                     :aria-label="t('workspace.remove')"
                     :data-testid="`video-profile-delete-${pi}`"
                     @click="deleteProfile(profile)"
@@ -1232,6 +1246,7 @@
         <q-card-section class="q-pt-none">
           <q-input
             v-model="sourceSearch"
+            data-view-ok
             dense
             outlined
             clearable

@@ -143,6 +143,7 @@
                 no-caps
                 color="primary"
                 icon="add"
+                data-edit
                 :label="t('stockwire.createNew')"
                 :loading="busy"
                 data-testid="job-create-stockwire"
@@ -166,6 +167,7 @@
               no-caps
               color="primary"
               icon="playlist_add"
+              data-edit
               :label="t('workspace.syncStockwire')"
               :loading="pushing"
               :disable="!job?.stockwire_job_id"

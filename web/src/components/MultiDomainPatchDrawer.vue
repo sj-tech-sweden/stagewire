@@ -95,6 +95,7 @@
                 dense
                 color="negative"
                 icon="link_off"
+                data-edit
                 @click="remove(item)"
               />
             </q-card-actions>
@@ -197,6 +198,7 @@
               round
               color="negative"
               icon="link_off"
+              data-edit
               :aria-label="t('workspace.remove')"
               @click="remove(slot.row)"
             />

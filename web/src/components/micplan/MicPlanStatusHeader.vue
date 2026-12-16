@@ -46,6 +46,7 @@
       no-caps
       dense
       icon="auto_fix_high"
+      data-edit
       :label="t('micplan.suggest')"
       :disable="!canSuggest"
       data-testid="micplan-header-suggest"

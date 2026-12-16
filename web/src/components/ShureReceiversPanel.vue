@@ -206,6 +206,7 @@
               dense
               no-caps
               icon="save"
+              data-edit
               :label="t('shure.saveReading')"
               :loading="saving === device.id"
               :data-testid="`shure-receiver-save-${device.id}`"

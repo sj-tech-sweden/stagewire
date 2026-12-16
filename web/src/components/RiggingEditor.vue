@@ -46,6 +46,7 @@
             flat
             no-caps
             icon="add"
+            data-edit
             :label="t('workspace.addTruss')"
             data-testid="add-truss"
             @click="addPoint"
@@ -121,6 +122,7 @@
                 round
                 color="negative"
                 icon="delete"
+                data-edit
                 :aria-label="t('workspace.remove')"
                 @click="removeNode(point)"
               />
@@ -138,6 +140,7 @@
             flat
             no-caps
             icon="add"
+            data-edit
             :label="t('workspace.addPowerNode')"
             data-testid="add-power-node"
             @click="openCreate"
@@ -228,6 +231,7 @@
                   round
                   color="negative"
                   icon="delete"
+                  data-edit
                   :aria-label="t('workspace.remove')"
                   @click="removeById(node.id, node.name)"
                 />
@@ -673,6 +677,7 @@
                 no-caps
                 color="negative"
                 icon="link_off"
+                data-edit
                 :label="t('workspace.disconnect')"
                 data-testid="feed-disconnect"
                 @click="disconnect(feed)"

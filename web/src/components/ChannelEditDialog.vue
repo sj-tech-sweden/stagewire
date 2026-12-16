@@ -169,6 +169,7 @@
                   dense
                   no-caps
                   icon="format_color_reset"
+                  data-edit
                   :label="t('workspace.colourClear')"
                   :disable="!form.color_code"
                   @click="form.color_code = null"
@@ -253,6 +254,7 @@
                 no-caps
                 color="primary"
                 icon="add"
+                data-edit
                 :label="t('shure.addReceiver')"
                 data-testid="shure-receiver-add"
                 @click="openNewReceiver"
@@ -442,6 +444,7 @@
                 round
                 dense
                 icon="add"
+                data-edit
                 :aria-label="t('shure.addModel')"
                 data-testid="shure-receiver-add-model-preset"
                 @click="openNewPreset('model')"
@@ -470,6 +473,7 @@
                 round
                 dense
                 icon="add"
+                data-edit
                 :aria-label="t('shure.addBand')"
                 data-testid="shure-receiver-add-band-preset"
                 @click="openNewPreset('band')"

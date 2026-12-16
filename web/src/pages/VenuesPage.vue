@@ -28,6 +28,7 @@
       <div class="row q-gutter-sm q-mb-md items-center">
         <q-input
           v-model="venueSearch"
+          data-view-ok
           :placeholder="t('venues.searchPlaceholder')"
           dense
           outlined
@@ -40,6 +41,7 @@
         </q-input>
         <q-select
           v-model="venueFootprintFilter"
+          data-view-ok
           :options="footprintFilterOptions"
           emit-value
           map-options
@@ -51,6 +53,7 @@
         />
         <q-select
           v-model="venueStageFilter"
+          data-view-ok
           :options="stageFilterOptions"
           emit-value
           map-options

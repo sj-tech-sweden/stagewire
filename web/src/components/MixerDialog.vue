@@ -52,6 +52,7 @@
           <q-btn
             flat
             icon="auto_fix_high"
+            data-edit
             :label="t('stockwire.suggestMixer')"
             :loading="suggesting"
             @click="suggest"

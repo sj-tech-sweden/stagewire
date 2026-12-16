@@ -290,6 +290,7 @@
                     round
                     size="sm"
                     icon="arrow_upward"
+                    data-edit
                     class="tap-target"
                     :disable="i === 0 || linkBusy"
                     :aria-label="t('stagePlot.channelUp')"
@@ -302,6 +303,7 @@
                     round
                     size="sm"
                     icon="arrow_downward"
+                    data-edit
                     class="tap-target"
                     :disable="i === ownChannels.length - 1 || linkBusy"
                     :aria-label="t('stagePlot.channelDown')"
@@ -314,6 +316,7 @@
                     round
                     size="sm"
                     icon="link_off"
+                    data-edit
                     class="tap-target"
                     :disable="linkBusy"
                     :aria-label="t('stagePlot.channelUnlink')"
@@ -327,6 +330,7 @@
                     size="sm"
                     color="negative"
                     icon="delete"
+                    data-edit
                     class="tap-target"
                     :aria-label="t('stagePlot.channelDelete')"
                     data-testid="element-channel-delete"
@@ -365,6 +369,7 @@
                 flat
                 no-caps
                 icon="add"
+                data-edit
                 :label="t('stagePlot.addChannels')"
                 :loading="adding"
                 data-testid="element-add-channels"
@@ -380,6 +385,7 @@
                 flat
                 no-caps
                 icon="playlist_add"
+                data-edit
                 :label="t('stagePlot.addFromTemplate')"
                 data-testid="element-add-from-template"
                 @click="emit('add-from-template', device)"
@@ -555,6 +561,7 @@
             flat
             no-caps
             icon="add"
+            data-edit
             :label="t('workspace.createDeviceFor')"
             data-testid="element-create-device"
             @click="createDeviceForElement"
@@ -767,6 +774,7 @@
           text-color="black"
           no-caps
           icon="add_shopping_cart"
+          data-edit
           :label="t('workspace.requestAdd')"
           data-testid="request-add"
           @click="emit('request-booking', device)"
@@ -804,6 +812,7 @@
             color="negative"
             no-caps
             icon="link_off"
+            data-edit
             :label="t('workspace.bind.unbind')"
             data-testid="bind-unbind"
             data-readonly-allowed
@@ -1032,6 +1041,7 @@
                     dense
                     round
                     icon="link_off"
+                    data-edit
                     color="negative"
                     :aria-label="t('workspace.removeConnection')"
                     data-testid="remove-connection"
@@ -1295,6 +1305,7 @@
         flat
         no-caps
         icon="content_copy"
+        data-edit
         class="q-mt-md q-mr-sm"
         :label="t('workspace.duplicate')"
         data-testid="device-duplicate"
@@ -1305,6 +1316,7 @@
         color="negative"
         no-caps
         icon="delete"
+        data-edit
         class="q-mt-md"
         :label="t('workspace.remove')"
         data-testid="device-remove"

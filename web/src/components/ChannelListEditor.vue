@@ -24,6 +24,7 @@
         flat
         no-caps
         icon="playlist_add"
+        data-edit
         :label="t('workspace.addList')"
         data-testid="add-list"
         @click="addList"
@@ -152,6 +153,7 @@
                 color="primary"
                 no-caps
                 icon="add"
+                data-edit
                 :label="t('workspace.addChannel')"
                 data-testid="add-channel"
                 @click="addChannels(1)"
@@ -163,6 +165,7 @@
                 flat
                 no-caps
                 icon="settings_input_component"
+                data-edit
                 :label="t('workspace.addStereoInputs', { n: stereoInputs.missing })"
                 data-testid="add-stereo-inputs"
                 @click="addStereoInputs"
@@ -171,6 +174,7 @@
                 flat
                 no-caps
                 icon="playlist_add"
+                data-edit
                 :label="t('workspace.bulkAdd')"
                 data-testid="bulk-channels"
                 @click="bulkChannels = true"
@@ -179,6 +183,7 @@
                 flat
                 no-caps
                 icon="swap_vert"
+                data-edit
                 :label="t('workspace.moveChannels')"
                 :disable="!channels.length"
                 data-testid="move-channels"
@@ -188,6 +193,7 @@
               <q-toggle
                 v-if="contextKind === 'job'"
                 :model-value="consoleFollow.listId === list.id"
+                data-view-ok
                 dense
                 icon="headphones"
                 :label="t('workspace.followConsole')"
@@ -260,6 +266,7 @@
                 color="primary"
                 no-caps
                 icon="drive_file_rename_outline"
+                data-edit
                 :label="t('bulkRows.open', { count: pickedIds.length })"
                 :disable="!pickedIds.length"
                 data-testid="bulk-edit-open"
@@ -270,6 +277,7 @@
                 flat
                 no-caps
                 icon="cloud_upload"
+                data-edit
                 :loading="syncing"
                 :label="t('workspace.syncStockwire')"
                 data-testid="sync-stockwire"
@@ -283,6 +291,7 @@
               no-caps
               color="negative"
               icon="delete"
+              data-edit
               :label="t('workspace.deleteList')"
               class="q-ml-auto"
               @click="removeList"
@@ -379,6 +388,7 @@
                         round
                         class="tap-target"
                         icon="keyboard_double_arrow_down"
+                        data-edit
                         :aria-label="t('ripple.open')"
                         data-testid="ripple-open"
                         @click="openRipple(ch)"
@@ -408,6 +418,7 @@
                         round
                         color="negative"
                         icon="delete"
+                        data-edit
                         :aria-label="t('workspace.remove')"
                         class="tap-target"
                         @click="removeNode(ch)"
@@ -910,6 +921,7 @@
                         dense
                         no-caps
                         icon="format_color_reset"
+                        data-edit
                         :label="t('workspace.colourClear')"
                         :disable="!slot.row.attributes.color_code"
                         data-testid="channel-colour-clear"
@@ -1000,6 +1012,7 @@
                   dense
                   round
                   icon="keyboard_double_arrow_down"
+                  data-edit
                   :aria-label="t('ripple.open')"
                   :title="t('ripple.open')"
                   data-testid="ripple-open"
@@ -1033,6 +1046,7 @@
                   round
                   color="negative"
                   icon="delete"
+                  data-edit
                   :aria-label="t('workspace.remove')"
                   @click="removeNode(slot.row)"
                 />

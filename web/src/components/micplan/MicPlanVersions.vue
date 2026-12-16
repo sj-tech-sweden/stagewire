@@ -84,6 +84,7 @@
               round
               dense
               icon="delete"
+              data-edit
               :aria-label="t('micplan.versions.delete')"
               :disable="ctx.busy.value"
               :data-testid="`micplan-version-delete-${v.id}`"

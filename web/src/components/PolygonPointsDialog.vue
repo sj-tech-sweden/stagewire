@@ -44,6 +44,7 @@
             dense
             round
             icon="delete"
+            data-edit
             color="negative"
             :aria-label="t('stagePlot.removePoint')"
             @click="rows.splice(i, 1)"
@@ -54,6 +55,7 @@
           no-caps
           outline
           icon="add"
+          data-edit
           :label="t('stagePlot.addPoint')"
           data-testid="polygon-add-point"
           @click="addPoint"

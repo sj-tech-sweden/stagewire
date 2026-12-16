@@ -75,6 +75,7 @@
             flat
             round
             icon="delete"
+            data-edit
             :disable="current.variants.length < 2"
             :aria-label="t('channelTemplates.removeVariant')"
             data-testid="channel-template-variant-remove"
@@ -137,6 +138,7 @@
                   flat
                   round
                   icon="arrow_upward"
+                  data-edit
                   :disable="cIndex === 0"
                   :aria-label="t('channelTemplates.up')"
                   @click="moveChannel(variant, cIndex, -1)"
@@ -145,6 +147,7 @@
                   flat
                   round
                   icon="arrow_downward"
+                  data-edit
                   :disable="cIndex === variant.channels.length - 1"
                   :aria-label="t('channelTemplates.down')"
                   @click="moveChannel(variant, cIndex, 1)"
@@ -166,6 +169,7 @@
             flat
             no-caps
             icon="add"
+            data-edit
             :label="t('channelTemplates.addChannel')"
             data-testid="channel-template-add-channel"
             @click="addChannel(variant)"
@@ -176,6 +180,7 @@
         outline
         no-caps
         icon="add"
+        data-edit
         :label="t('channelTemplates.addVariant')"
         data-testid="channel-template-add-variant"
         @click="addVariant"

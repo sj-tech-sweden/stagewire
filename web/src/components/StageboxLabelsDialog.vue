@@ -7,6 +7,7 @@
     <q-card
       style="width: 560px; max-width: 96vw"
       data-testid="labels-dialog"
+      data-view-ok
     >
       <q-card-section class="text-h6">
         {{ t('labels.title') }}

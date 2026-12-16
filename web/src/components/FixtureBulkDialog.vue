@@ -107,6 +107,7 @@
           flat
           no-caps
           icon="add"
+          data-edit
           :label="t('workspace.bulkAddKind')"
           data-testid="bulk-add-kind"
           @click="rows.push(blank())"

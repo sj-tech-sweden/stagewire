@@ -137,6 +137,7 @@
             round
             color="negative"
             icon="delete"
+            data-edit
             :aria-label="t('cables.deleteWay')"
             :disable="drawing"
             @click="emit('delete-way', way.id)"
@@ -239,6 +240,7 @@
                     dense
                     round
                     icon="auto_fix_high"
+                    data-edit
                     :aria-label="t('cables.autoRouteAction')"
                     data-testid="cable-auto-route"
                     @click="emit('reset-route', bp.row)"

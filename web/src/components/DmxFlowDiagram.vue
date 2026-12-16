@@ -76,6 +76,7 @@
           dense
           size="sm"
           icon="add"
+          data-edit
           color="primary"
           :aria-label="t('dmxChain.addChild')"
           @click.stop="$emit('add-child', n.node.id)"

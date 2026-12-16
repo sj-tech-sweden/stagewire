@@ -181,6 +181,7 @@
         no-caps
         color="primary"
         icon="save"
+        data-edit
         :label="t('presets.saveScope')"
         :disable="busy || scopeMask === cfg.scope || scopeMask === 0"
         class="q-mb-md"
@@ -297,6 +298,7 @@
               round
               color="negative"
               icon="delete"
+              data-edit
               class="q-ml-xs"
               :aria-label="t('presets.remove')"
               :disable="busy"
@@ -337,6 +339,7 @@
           no-caps
           color="primary"
           icon="save"
+          data-edit
           class="q-mt-sm"
           :label="t('presets.saveCommon')"
           :disable="busy || !commonDirty"

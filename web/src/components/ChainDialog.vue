@@ -140,6 +140,7 @@
                     dense
                     round
                     icon="arrow_upward"
+                    data-edit
                     :disable="i === 0 || branching"
                     :aria-label="t('workspace.stepUp')"
                     @click="move(i, -1)"
@@ -149,6 +150,7 @@
                     dense
                     round
                     icon="arrow_downward"
+                    data-edit
                     :disable="i === steps.length - 1 || branching"
                     :aria-label="t('workspace.stepDown')"
                     @click="move(i, 1)"
@@ -297,6 +299,7 @@
             flat
             no-caps
             icon="add"
+            data-edit
             :label="t('workspace.addStep')"
             data-testid="chain-add-step"
             @click="addStep"
