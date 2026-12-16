@@ -39,7 +39,7 @@ from .presets import (
     plan_definitions,
     retarget,
 )
-from .settings_ui import load_settings, save_settings
+from .settings_ui import load_settings, reported_settings, save_settings
 from .state import load_state, save_state
 from .video_client import VideoClient
 
@@ -149,7 +149,9 @@ HEARTBEAT_SECONDS = 30
 # their path (a GLD answers that way). Before, `mixer.selection` (follow console) never fired.
 # 30: `log_level` (the running level) in the hello capabilities and the settings ack, so Stagewire
 # shows the level this Link is actually logging at.
-LINK_PROTOCOL = 30
+# 31: `settings` in the hello capabilities: the saved values of the settings the Stagewire dialog edits,
+# so the dialog shows what Link has (the last one reported). Reported on connect and after a save.
+LINK_PROTOCOL = 31
 
 # A Shure scan's progress goes to Stagewire at most this often (plus its first and last update).
 SHURE_PROGRESS_SECONDS = 0.25
@@ -456,6 +458,8 @@ class SyncEngine:
             # the level this Link logs at now (env override or saved, as applied); Stagewire shows it
             "log_level": running_log_level(),
             "log_level_locked": log_level_locked(),
+            # the saved values Stagewire shows in its Link dialog (protocol 30; never secrets)
+            "settings": reported_settings(),
         }
         # Only announce the FreeShow capability when the operator enabled the
         # plugin, so Stagewire offers the readiness UI solely to utilities that

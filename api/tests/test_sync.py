@@ -440,6 +440,36 @@ async def test_utility_receives_settings_and_can_ack() -> None:
     assert found.capabilities["log_level"] == "DEBUG"
 
 
+async def test_hello_keeps_the_settings_link_reports(auth_headers: dict) -> None:
+    """Protocol 30: the saved values the Link reports are kept in capabilities, so the Link dialog
+    shows what Link has. Only the reported values are stored; the hello itself is not rewritten."""
+    raw, _ = await _seed_token()
+    async with db_mod.SessionLocal() as db:
+        utility_id = str(list(await service.list_utilities(db))[0].id)
+    socket = LiveSocket(token=raw)
+    socket.start(sync_utility_ws)
+    await socket.send(
+        "sync.hello",
+        {
+            "platform": "python",
+            "version": "30",
+            "console_model": "GLD",
+            "capabilities": {
+                "protocol": 30,
+                "settings": {"sync_stereo": True, "ms_base_url": "http://127.0.0.1:8080"},
+            },
+        },
+    )
+    await socket.wait_for("sync.presence")
+    await socket.finish()
+    async with db_mod.SessionLocal() as db:
+        found = await service.get_utility(db, UUID(utility_id))
+    assert found.capabilities["settings"] == {
+        "sync_stereo": True,
+        "ms_base_url": "http://127.0.0.1:8080",
+    }
+
+
 async def test_assignment_is_replayed_to_a_reconnecting_utility() -> None:
     raw, headers = await _seed_token()
     async with AsyncClient(

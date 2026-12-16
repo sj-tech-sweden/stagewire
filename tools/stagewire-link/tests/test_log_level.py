@@ -1,7 +1,6 @@
 import json
 import logging
 
-
 from stagewire_link.config import Config, resolve_log_level
 from stagewire_link.engine import SyncEngine
 

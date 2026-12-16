@@ -635,7 +635,7 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     },
                 )
                 if isinstance(log_level, str) and utility.capabilities is not None:
-                    # the presence event carries the whole capabilities dict, so the open dialog updates
+                    # presence carries the whole capabilities dict: an open dialog takes it in
                     await publish_utility_event(
                         utility_id,
                         {

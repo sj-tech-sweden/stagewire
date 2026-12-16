@@ -209,6 +209,33 @@ def settings_path() -> Path:
     return Path(override) if override else Path("stagewire-sync-settings.json")
 
 
+# The settings Link reports to Stagewire on connect and after a save (protocol 30), so the Stagewire
+# dialog shows the values Link actually has. Only these: never a secret (passwords, tokens, FreeShow
+# key) and never a connection detail that is local to this machine. log_level is reported apart
+# (the running level, see config.running_log_level).
+REPORTED_SETTINGS = (
+    "ms_base_url",
+    "ms_api_user",
+    "sync_48v",
+    "sync_dca",
+    "sync_patch",
+    "sync_buses",
+    "sync_sends",
+    "sync_stereo",
+    "sync_stereo_copy",
+    "routing_prefix",
+    "routing_local_offset",
+    "video_base_url",
+    "ontime_base_url",
+)
+
+
+def reported_settings(path: Path | None = None) -> dict:
+    """The saved values of REPORTED_SETTINGS, with the defaults where a key was never saved."""
+    saved = load_settings(path)
+    return {key: saved.get(key, DEFAULTS[key]) for key in REPORTED_SETTINGS}
+
+
 def load_settings(path: Path | None = None) -> dict:
     path = path or settings_path()
     data = dict(DEFAULTS)
