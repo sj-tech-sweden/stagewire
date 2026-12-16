@@ -289,8 +289,9 @@ test('register a utility, see live presence, and push a channel list', async ({
 
 // The settings dialog is organised by plugin category (Audio / Video / Lighting /
 // General), and every enable toggle must survive the save round trip. The backend
-// allowlist used to silently drop "shure" and there was no "freeshow" toggle at all.
-test('settings are grouped by domain and Shure/FreeShow toggles persist', async ({
+// allowlist used to silently drop "shure". FreeShow was removed (#385), so Video only offers
+// ATEM / HyperDeck.
+test('settings are grouped by domain and the Shure/video toggles persist', async ({
   page,
   request,
 }) => {
@@ -317,16 +318,19 @@ test('settings are grouped by domain and Shure/FreeShow toggles persist', async 
   // Ontime is general, not an Audio toggle.
   await expect(page.getByTestId('sync-settings-domain-ontime')).toHaveCount(0);
 
-  // Shure wireless lives under Audio, FreeShow under Video. Click the toggle labels
+  // Shure wireless lives under Audio, ATEM / HyperDeck under Video. Click the toggle labels
   // (the same proven pattern as the Ontime domain checkbox in mic-plan.spec.ts).
   await page
     .getByTestId('sync-settings-domains-audio')
     .getByText('Shure wireless', { exact: true })
     .click();
   await page.getByTestId('sync-settings-section-video-toggle').click();
+  await expect(
+    page.getByTestId('sync-settings-domains-video').getByText('FreeShow', { exact: true })
+  ).toHaveCount(0);
   await page
     .getByTestId('sync-settings-domains-video')
-    .getByText('FreeShow', { exact: true })
+    .getByText('ATEM / HyperDeck', { exact: true })
     .click();
   // Link log level (protocol 27) is saved with the rest and pushed to the utility.
   await page.getByTestId('sync-settings-log-level').click();
@@ -344,7 +348,7 @@ test('settings are grouped by domain and Shure/FreeShow toggles persist', async 
   const stored = (
     (await rows.json()) as Array<{ id: string; settings: { domains: string[]; log_level: string } }>
   ).find((candidate) => candidate.id === utility.id);
-  expect(stored!.settings.domains).toEqual(expect.arrayContaining(['shure', 'freeshow']));
+  expect(stored!.settings.domains).toEqual(expect.arrayContaining(['shure', 'video']));
   expect(stored!.settings.log_level).toBe('DEBUG');
   await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
 });

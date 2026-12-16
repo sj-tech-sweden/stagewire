@@ -5,7 +5,7 @@ their own per job as ``ScreenPreset`` rows, and both kinds use the same grid sha
 
 Each widget names its data source. ``planning`` widgets read stagewire's own plan (channel lists,
 performer-to-mic assignments) and work today. ``link`` widgets need live telemetry from the Link
-plugins (Ontime, Shure, Mixing Station, FreeShow). They render a "waiting for Link" state until
+plugins (Ontime, Shure, Mixing Station). They render a "waiting for Link" state until
 that telemetry lands in phase 2, so the layout is already usable.
 """
 
@@ -20,7 +20,6 @@ WIDGET_SOURCES: dict[str, str] = {
     "custom_fields": "link",
     "shure_health": "link",
     "mixer_status": "link",
-    "freeshow_context": "link",
     "link_health": "link",
     "line_check": "link",
     "changeover": "link",
@@ -55,9 +54,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
     {
         "id": "foh_overview",
         "name": "FOH / booth overview",
-        "grid": _widgets(
-            ("ontime_clock", 1), ("ontime_rundown", 2), ("freeshow_context", 1), ("link_health", 2)
-        ),
+        "grid": _widgets(("ontime_clock", 1), ("ontime_rundown", 2), ("link_health", 1)),
     },
     {
         "id": "green_room",

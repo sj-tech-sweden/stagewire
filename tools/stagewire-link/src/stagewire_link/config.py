@@ -1,6 +1,5 @@
 """Environment-only configuration, mirroring the 12-factor rule used by the API."""
 
-import json
 import logging
 import os
 from dataclasses import dataclass, field
@@ -72,20 +71,6 @@ class Config:
     # How often the running song is read from Ontime (live mic names). Local network only, so it
     # can be quick; operator-local like the other poll intervals.
     ontime_now_poll_seconds: int = 1
-    # FreeShow (presentation) bridge, issue #195. ALL of these are operator-local:
-    # a Stagewire ``sync.settings`` push must never overwrite or read them back.
-    # The engine protects them via its ``local_keys`` allowlist.
-    freeshow_base_url: str = "http://localhost:5505"
-    freeshow_api_key: str = ""
-    freeshow_enabled: bool = False
-    freeshow_poll_seconds: int = 10
-    # Zero-config convention: mirror every Ontime custom field to a same-named
-    # FreeShow variable (``freeshow_field_map`` overrides the target name).
-    freeshow_mirror_variables: bool = True
-    freeshow_show_field: str = ""
-    freeshow_layout_field: str = ""
-    freeshow_action_field: str = ""
-    freeshow_field_map: dict = field(default_factory=dict)
     # Shure wireless integration (issue #198). ALL of these are operator-local: a Stagewire
     # ``sync.settings`` push must never overwrite or read them back (engine.py's local_keys
     # allowlist). Kept separate from the per-job ``shure.assignment``.
@@ -115,17 +100,6 @@ class Config:
         except (TypeError, ValueError):
             return 10
 
-    @staticmethod
-    def _field_map(raw) -> dict:
-        """FREESHOW_FIELD_MAP arrives as JSON (env) or a dict (settings file)."""
-        if isinstance(raw, dict):
-            return dict(raw)
-        try:
-            parsed = json.loads(raw or "{}")
-        except (TypeError, ValueError):
-            return {}
-        return dict(parsed) if isinstance(parsed, dict) else {}
-
     @classmethod
     def load(cls) -> "Config":
         """Settings file first; environment variables override individual fields."""
@@ -154,15 +128,6 @@ class Config:
             "ontime_base_url": "ONTIME_BASE_URL",
             "ontime_poll_seconds": "ONTIME_POLL_SECONDS",
             "ontime_now_poll_seconds": "ONTIME_NOW_POLL_SECONDS",
-            "freeshow_base_url": "FREESHOW_BASE_URL",
-            "freeshow_api_key": "FREESHOW_API_KEY",
-            "freeshow_enabled": "FREESHOW_ENABLED",
-            "freeshow_poll_seconds": "FREESHOW_POLL_SECONDS",
-            "freeshow_mirror_variables": "FREESHOW_MIRROR_VARIABLES",
-            "freeshow_show_field": "FREESHOW_SHOW_FIELD",
-            "freeshow_layout_field": "FREESHOW_LAYOUT_FIELD",
-            "freeshow_action_field": "FREESHOW_ACTION_FIELD",
-            "freeshow_field_map": "FREESHOW_FIELD_MAP",
             "shure_enabled": "SHURE_ENABLED",
             "shure_poll_seconds": "SHURE_POLL_SECONDS",
             "shure_discovery_timeout": "SHURE_DISCOVERY_TIMEOUT",
@@ -174,6 +139,9 @@ class Config:
                 values[field] = env_value
         if isinstance(values.get("plugins"), str):
             values["plugins"] = [p.strip() for p in values["plugins"].split(",") if p.strip()]
+        # The FreeShow plugin was removed (#385). An old PLUGINS env var may still name it; left
+        # in, every send would report "unknown plugin: freeshow".
+        values["plugins"] = [p for p in values.get("plugins") or [] if p != "freeshow"]
         for field in (
             "sync_48v",
             "sync_dca",
@@ -182,8 +150,6 @@ class Config:
             "sync_sends",
             "sync_stereo",
             "sync_stereo_copy",
-            "freeshow_enabled",
-            "freeshow_mirror_variables",
             "shure_enabled",
         ):
             value = values.get(field, False)
@@ -197,23 +163,6 @@ class Config:
             values.get("ontime_now_poll_seconds") or 1
         )
         values["ontime_base_url"] = str(values.get("ontime_base_url") or "").rstrip("/")
-        # FreeShow settings: keep a usable URL, an int interval, plain strings
-        # and a parsed dict for the field map regardless of source (file/env).
-        values["freeshow_base_url"] = (
-            str(values.get("freeshow_base_url") or "http://localhost:5505").rstrip("/")
-            or "http://localhost:5505"
-        )
-        values["freeshow_api_key"] = str(values.get("freeshow_api_key") or "")
-        values["freeshow_poll_seconds"] = cls._poll_seconds(
-            values.get("freeshow_poll_seconds")
-        )
-        for field in (
-            "freeshow_show_field",
-            "freeshow_layout_field",
-            "freeshow_action_field",
-        ):
-            values[field] = str(values.get(field) or "")
-        values["freeshow_field_map"] = cls._field_map(values.get("freeshow_field_map"))
         # Shure settings may be missing from older settings files. Seed every dataclass field
         # here so the final cls(**{...}) never KeyErrors on an absent shure_* key.
         values["shure_poll_seconds"] = cls._poll_seconds(values.get("shure_poll_seconds", 5))
@@ -269,7 +218,11 @@ class Config:
             sync_stereo=os.getenv("SYNC_STEREO", "false").lower() in ("1", "true", "yes", "on"),
             sync_stereo_copy=os.getenv("SYNC_STEREO_COPY", "false").lower()
             in ("1", "true", "yes", "on"),
-            plugins=[p.strip() for p in os.getenv("PLUGINS", "mixing_station").split(",") if p.strip()],
+            plugins=[
+                p.strip()
+                for p in os.getenv("PLUGINS", "mixing_station").split(",")
+                if p.strip() and p.strip() != "freeshow"  # removed in #385, see load()
+            ],
             routing_prefix=os.getenv("ROUTING_PREFIX", "dSnake"),
             routing_local_offset=int(os.getenv("ROUTING_LOCAL_OFFSET", "40") or 40),
             video_base_url=os.getenv("VIDEO_BASE_URL", "").rstrip("/"),
@@ -278,24 +231,6 @@ class Config:
             ontime_base_url=os.getenv("ONTIME_BASE_URL", "").rstrip("/"),
             ontime_poll_seconds=cls._poll_seconds(os.getenv("ONTIME_POLL_SECONDS", "10")),
             ontime_now_poll_seconds=cls._poll_seconds(os.getenv("ONTIME_NOW_POLL_SECONDS", "1")),
-            freeshow_base_url=(
-                os.getenv("FREESHOW_BASE_URL", "http://localhost:5505").rstrip("/")
-                or "http://localhost:5505"
-            ),
-            freeshow_api_key=os.getenv("FREESHOW_API_KEY", ""),
-            freeshow_enabled=os.getenv("FREESHOW_ENABLED", "false").lower()
-            in ("1", "true", "yes", "on"),
-            freeshow_poll_seconds=cls._poll_seconds(
-                os.getenv("FREESHOW_POLL_SECONDS", "10")
-            ),
-            freeshow_mirror_variables=os.getenv(
-                "FREESHOW_MIRROR_VARIABLES", "true"
-            ).lower()
-            in ("1", "true", "yes", "on"),
-            freeshow_show_field=os.getenv("FREESHOW_SHOW_FIELD", ""),
-            freeshow_layout_field=os.getenv("FREESHOW_LAYOUT_FIELD", ""),
-            freeshow_action_field=os.getenv("FREESHOW_ACTION_FIELD", ""),
-            freeshow_field_map=cls._field_map(os.getenv("FREESHOW_FIELD_MAP", "")),
             shure_enabled=os.getenv("SHURE_ENABLED", "false").lower()
             in ("1", "true", "yes", "on"),
             shure_poll_seconds=cls._poll_seconds(os.getenv("SHURE_POLL_SECONDS", "5")),

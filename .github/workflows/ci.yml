@@ -130,8 +130,8 @@ jobs:
         #
         # TestClient runs the app on an anyio portal thread. Its teardown can intermittently hang
         # at thread.join() when an aiosqlite connection rollback is cancelled as the loop closes
-        # (documented in tests/conftest.py; seen as a random single-test freeze in test_sync.py,
-        # test_micplan_api.py and test_freeshow_bridge.py across runs). pytest-timeout turns that
+        # (documented in tests/conftest.py; seen as a random single-test freeze in test_sync.py
+        # and test_micplan_api.py across runs). pytest-timeout turns that
         # into a normal failure, so retry the whole suite a bounded number of times: a real,
         # deterministic failure fails every attempt; only the flaky teardown recovers.
         run: |

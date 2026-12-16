@@ -166,9 +166,6 @@ def _device_payload(device: GraphDevice) -> dict:
     # object has no top-level column to read them from; copy them across for the frontend.
     payload["sound_list_id"] = device.attributes.get("sound_list_id")
     payload["video_list_id"] = device.attributes.get("video_list_id")
-    # Planned FreeShow endpoint binding (issue #195). It lives in the free-form attributes dict,
-    # so surface it as a typed read field; Link's readiness check reads the same values here.
-    payload["freeshow"] = (device.attributes or {}).get("freeshow")
     # Channels are fixed-shape nodes: guarantee the `in`/`out` ports exist even on nodes stored
     # before the `in` port was introduced, so the frontend shows channels as valid endpoints.
     if device.kind == "channel" and isinstance(payload.get("ports"), list):
@@ -202,8 +199,8 @@ async def create_device(
     await db.refresh(device)
     await publish_job_event(job_id, "graph.device.upsert", _device_payload(device))
     # Return the same projection the realtime event carries. The ORM object has no column for
-    # attributes-derived fields (freeshow, sound_list_id, ...), so validating it directly would
-    # hand the client a device whose just-saved FreeShow binding reads as null.
+    # attributes-derived fields (sound_list_id, video_list_id), so validating it directly would
+    # hand the client a device whose list ids read as null.
     return _device_payload(device)
 
 

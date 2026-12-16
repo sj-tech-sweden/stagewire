@@ -422,7 +422,6 @@ const widgetKinds = [
   'mic_plan',
   'shure_health',
   'mixer_status',
-  'freeshow_context',
   'link_health',
   'line_check',
 ];

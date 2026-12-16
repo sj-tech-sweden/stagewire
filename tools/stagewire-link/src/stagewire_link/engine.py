@@ -27,7 +27,6 @@ from .console_caps import ConsoleCaps
 from .console_caps import probe as probe_console
 from .console_names import fit_name
 from .fade import is_fadeable, lerp, quantize
-from .freeshow_client import FreeShowClient
 from .live_names import effective_names, managed_channels
 from .mixer_meters import MixerMeters
 from .mixer_status import read_mutes
@@ -109,7 +108,7 @@ HEARTBEAT_SECONDS = 30
 # in the channel snapshot, acted on by the sync_stereo setting). 11: person presets can fade between two
 # presets (ramp chosen sections over a duration instead of snapping everything at once); the
 # `ontime.presets` payload carries `fade_enabled` / `fade_ms` / `fade_sections`.
-# 12: FreeShow bridge — freeshow.* messages + the freeshow plugin capability.
+# 12: FreeShow bridge (removed again in #385; the protocol number stays).
 # 13: Shure wireless integration (issue #198) — shure.assignment / shure.status / shure.discover
 # messages, the capabilities.shure flag and per-channel CHAN_NAME modes over TCP 2202.
 # 14: showday display screens (issue #199) — ontime.playback: the running event and its timer, so
@@ -117,8 +116,7 @@ HEARTBEAT_SECONDS = 30
 # 15: transmitter battery bars per Shure channel (`battery_bars` in shure.status), for the screens'
 # wireless health widget.
 # 16: channel mute state (`mixer.status`) for the screens' mixer widget, read from Mixing Station.
-# 17: `freeshow.live`: what FreeShow's output shows now (cleared or not, the slide text and its group),
-# for the screens' cue context. Sent when it changes.
+# 17: `freeshow.live` for the screens (FreeShow bridge, removed in #385).
 # 18: `ontime.playback` carries the running order (`schedule`) and the custom field labels, so the
 # screens' run of show and custom fields do not depend on the mic plan having read the rundown.
 # 19: Ontime is followed for any watched plan. Before, a Link whose assigned list did not match the
@@ -172,9 +170,6 @@ LINK_PROTOCOL = 35
 
 # A Shure scan's progress goes to Stagewire at most this often (plus its first and last update).
 SHURE_PROGRESS_SECONDS = 0.25
-
-# How often FreeShow's live output is read for the screens. Readiness keeps its own interval.
-FREESHOW_LIVE_SECONDS = 2
 
 # How often the console's mute state is read for the display screens while the switches
 # subscription (live mutes, issue #346) is down. Signal is live from the metering subscription.
@@ -259,17 +254,9 @@ class SyncEngine:
         self.ontime_watches: list[dict] = []
         self.ontime_revisions: dict[str, object] = {}
         self._ontime_poll: asyncio.Task | None = None
-        # FreeShow (issue #195): planned bindings keyed by job id, the last
-        # plugin errors, and ONE poll task that serves every assignment. The
-        # task is cancelled when its socket goes away (see _run_socket).
-        self.freeshow_assignments: dict[str, list[dict]] = {}
-        self.freeshow_errors: list[str] = []
-        self._freeshow_poll_task: asyncio.Task | None = None
-        self._freeshow_live_sent: dict[str, tuple[dict, float]] = {}  # job -> (state, when)
-        self._freeshow_show_names: dict[str, str] = {}  # FreeShow show id -> name
         # Shure wireless integration (issue #198): the plugin owns the per-job receiver
         # mappings; the engine owns ONE cancellable poll task that applies CHAN_NAME and reports
-        # lightweight status for every assignment (mirrors the FreeShow loop).
+        # lightweight status for every assignment.
         self._shure_poll_task: asyncio.Task | None = None
         # On-demand Shure scan (UDP broadcast + TCP sweep); at most one at a time.
         self._shure_discover_task: asyncio.Task | None = None
@@ -448,7 +435,6 @@ class SyncEngine:
                         # after a disconnect or keep running after a revoked token.
                         self._cancel_video_poll()
                         self._cancel_ontime_poll()
-                        self._cancel_freeshow_poll()
                         self._cancel_shure_poll()
             except asyncio.CancelledError:
                 raise
@@ -487,12 +473,6 @@ class SyncEngine:
             # protocol 35: the read-only RDM patch check (lighting_rdm.py).
             "lighting_rdm": True,
         }
-        # Only announce the FreeShow capability when the operator enabled the
-        # plugin, so Stagewire offers the readiness UI solely to utilities that
-        # can actually produce freeshow.status. getattr keeps older Config
-        # objects (tests, cached configs) safe.
-        if getattr(self.config, "freeshow_enabled", False):
-            capabilities["freeshow"] = True
         # Shure (issue #198): only announce it when the plugin is enabled, so Stagewire does not
         # expect receiver names/status from a Link that cannot talk on TCP 2202.
         if self._shure_active():
@@ -569,7 +549,6 @@ class SyncEngine:
             logger.error("utility revoked by Stagewire; stopping")
             self._cancel_video_poll()
             self._cancel_ontime_poll()
-            self._cancel_freeshow_poll()
             self._cancel_shure_poll()
             return True
         if event_type == "sync.assignment" and payload.get("replay"):
@@ -645,17 +624,6 @@ class SyncEngine:
                 "video_poll_seconds",
                 "ontime_poll_seconds",
                 "ontime_now_poll_seconds",
-                # FreeShow settings are operator-local secrets/flags: Stagewire
-                # must never push or read them back (docs/freeshow-bridge.md).
-                "freeshow_base_url",
-                "freeshow_api_key",
-                "freeshow_enabled",
-                "freeshow_poll_seconds",
-                "freeshow_mirror_variables",
-                "freeshow_show_field",
-                "freeshow_layout_field",
-                "freeshow_action_field",
-                "freeshow_field_map",
                 # Shure (issue #198): the poll/discovery/meter settings and the enable flag are
                 # operator-local. Stagewire only pushes the `shure` domain -> plugin mapping.
                 "shure_enabled",
@@ -680,8 +648,6 @@ class SyncEngine:
                     plugins.append("video")
                 if "ontime" in domains:
                     plugins.append("ontime")
-                if "freeshow" in domains:
-                    plugins.append("freeshow")
                 if "shure" in domains:
                     plugins.append("shure")
                 local["plugins"] = plugins
@@ -745,21 +711,6 @@ class SyncEngine:
             return False
         if event_type == "video.discover":
             return await self._handle_video_discover(websocket, payload)
-        if event_type == "freeshow.assignment":
-            # Stagewire replays this for the same job on connect, sync.hello and
-            # sync.refresh. It must be IDEMPOTENT: overwrite the bindings (never
-            # append) and start at most ONE poll task. A live task reads the
-            # latest dict on every tick, so replays just refresh its inputs.
-            job_id = str(payload.get("job_id") or "")
-            bindings = [
-                b for b in payload.get("bindings") or [] if isinstance(b, dict)
-            ]
-            self.freeshow_assignments[job_id] = bindings
-            if self._freeshow_poll_task is None or self._freeshow_poll_task.done():
-                self._freeshow_poll_task = asyncio.create_task(
-                    self._freeshow_telemetry_loop(websocket)
-                )
-            return False
         if event_type == "shure.assignment":
             return await self._handle_shure_assignment(websocket, payload)
         if event_type == "shure.unassign":
@@ -1382,10 +1333,6 @@ class SyncEngine:
                     self._live_dirty = True
                     self._preset_dirty = True  # a new cue: apply / restore presets
                     await self._report_now()
-                    # Ontime -> FreeShow cue hook (issue #195). No-op when the
-                    # plugin is off and it never raises, so a FreeShow outage
-                    # cannot break or delay live mic names.
-                    await self._apply_freeshow_cue()
             except OntimeClientError as exc:
                 # Ontime unreachable is not "show stopped": keep the names as they are.
                 status.update(ontime="disconnected")
@@ -2481,200 +2428,6 @@ class SyncEngine:
         """Stop any in-flight telemetry task before its socket goes away."""
         task = self._video_poll
         self._video_poll = None
-        if task is not None and not task.done():
-            task.cancel()
-
-    # --- FreeShow (issue #195) ---------------------------------------------------------------
-
-    async def _apply_freeshow_cue(self) -> None:
-        """Mirror the new Ontime cue's ``custom`` fields into FreeShow.
-
-        Called from ``_live_tick`` on the active-block-change hook. Runs only
-        when FreeShow is enabled. Every failure (FreeShow down, an unreadable
-        rundown, a rejected write) is recorded in ``freeshow_errors`` and
-        swallowed, and the whole pass is time-bounded, so the live mic-name tick
-        that awaits this can never be broken or stalled by FreeShow.
-        """
-        if not getattr(self.config, "freeshow_enabled", False):
-            return
-        event_id = str(self.live_event_id or "")
-        if not event_id or not self.config.ontime_base_url:
-            return
-        errors: list[str] = []
-        try:
-            await asyncio.wait_for(
-                self._freeshow_cue_pass(event_id, errors), timeout=3.0
-            )
-        except TimeoutError:
-            errors.append("freeshow cue: timed out")
-        except Exception as exc:  # noqa: BLE001 - a cue must never break live names
-            errors.append(f"freeshow cue: {type(exc).__name__}")
-        self.freeshow_errors = errors
-
-    async def _freeshow_cue_pass(self, event_id: str, errors: list[str]) -> None:
-        """Read the running event's ``custom`` dict and push it to FreeShow."""
-        from .plugins import get_plugin
-
-        plugin = get_plugin("freeshow")
-        if plugin is None:
-            return
-        # Link does not cache rundowns, so read the loaded one from Ontime and
-        # look the running event up by id for its custom fields.
-        async with self._ontime_client() as ontime:
-            rundown = await ontime.rundown()
-        entries = rundown.get("entries") or {}
-        if isinstance(entries, dict):
-            entry = entries.get(event_id) or {}
-        else:
-            entry = next(
-                (
-                    e
-                    for e in entries
-                    if isinstance(e, dict) and str(e.get("id")) == event_id
-                ),
-                {},
-            )
-        custom = (entry or {}).get("custom") or {}
-        if not isinstance(custom, dict):
-            custom = {}
-        async with FreeShowClient(
-            getattr(self.config, "freeshow_base_url", "http://localhost:5505"),
-            getattr(self.config, "freeshow_api_key", ""),
-        ) as client:
-            await plugin.apply_cue(client, custom, self.config, errors)
-
-    async def _freeshow_telemetry_loop(self, websocket) -> None:
-        """Report FreeShow readiness on the same socket while assigned.
-
-        One task serves every job in ``freeshow_assignments``; that dict is
-        overwritten by replayed ``freeshow.assignment`` messages (connect /
-        hello / refresh) while this runs, so each tick snapshots it with
-        ``list(...items())`` instead of iterating a live view.
-        """
-        from .plugins import get_plugin
-
-        plugin = get_plugin("freeshow")
-        if plugin is None:
-            return
-        readiness_every = max(1, int(getattr(self.config, "freeshow_poll_seconds", 10) or 10))
-        last_readiness = 0.0
-        while True:
-            try:
-                await asyncio.sleep(min(FREESHOW_LIVE_SECONDS, readiness_every))
-                if not getattr(self.config, "freeshow_enabled", False):
-                    continue
-                # Snapshot both the mapping and each binding list so a replay
-                # landing mid-pass cannot mutate what we are reporting.
-                assignments = [
-                    (job_id, list(bindings))
-                    for job_id, bindings in list(self.freeshow_assignments.items())
-                ]
-                for job_id, _bindings in assignments:
-                    await self._freeshow_live_for_job(websocket, job_id)
-                if time.monotonic() - last_readiness < readiness_every:
-                    continue
-                last_readiness = time.monotonic()
-                for job_id, bindings in assignments:
-                    errors: list[str] = []
-                    try:
-                        async with FreeShowClient(
-                            getattr(
-                                self.config,
-                                "freeshow_base_url",
-                                "http://localhost:5505",
-                            ),
-                            getattr(self.config, "freeshow_api_key", ""),
-                        ) as client:
-                            payload = await plugin.collect_status(
-                                client, job_id, bindings, self.config, errors
-                            )
-                    except Exception as exc:  # noqa: BLE001 - report offline, keep polling
-                        errors.append(f"freeshow poll: {type(exc).__name__}")
-                        payload = {
-                            "job_id": job_id,
-                            "reachable": False,
-                            "transport": "http",
-                            "shows": [],
-                            "outputs": [],
-                            "variables": 0,
-                            "warnings": [
-                                {
-                                    "code": "plugin_offline",
-                                    "message": "FreeShow is not reachable over HTTP",
-                                }
-                            ],
-                            "error": errors[-1],
-                        }
-                    await self._send(websocket, "freeshow.status", payload)
-                    self.freeshow_errors = errors
-                    status.update(
-                        freeshow="connected"
-                        if payload.get("reachable")
-                        else "disconnected"
-                    )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001 - the next tick can recover
-                status.update(freeshow="disconnected")
-                logger.warning("freeshow telemetry poll failed: %s", exc)
-
-    async def _freeshow_live_for_job(self, websocket, job_id: str) -> None:
-        """Report what FreeShow's output shows now, when it changes (issue #199, phase 2e).
-
-        Three documented getters, all reads: ``get_cleared`` (is the output clear), and the slide
-        text and group of the output. A FreeShow that is down is skipped: the screens keep the last
-        state they were sent rather than being told the output went blank.
-        """
-        base = getattr(self.config, "freeshow_base_url", "http://localhost:5505")
-        key = getattr(self.config, "freeshow_api_key", "")
-        try:
-            async with FreeShowClient(base, key) as client:
-                cleared = await client.call("get_cleared")
-                text = await client.call("get_output_slide_text")
-                group = await client.call("get_output_group_name")
-                output = await client.call("get_output")
-                show_name = await self._freeshow_show_name(client, output)
-        except Exception:  # noqa: BLE001 - FreeShow unreachable: keep what the screens have
-            return
-        slide = output.get("slide") if isinstance(output, dict) else None
-        state = {
-            "cleared": isinstance(cleared, dict) and bool(cleared.get("all")),
-            "slide_text": str(text or "")[:500],
-            "group": str(group or "")[:120],
-            "show_name": show_name[:120],
-            "slide_index": slide.get("index") if isinstance(slide, dict) else None,
-        }
-        now = time.monotonic()
-        previous = self._freeshow_live_sent.get(job_id)
-        if previous is not None and previous[0] == state and now - previous[1] < PLAYBACK_RESYNC_SECONDS:
-            return
-        self._freeshow_live_sent[job_id] = (state, now)
-        await self._send(websocket, "freeshow.live", {"job_id": job_id, **state})
-
-    async def _freeshow_show_name(self, client, output) -> str:
-        """The name of the show on the output, from ``get_show``, cached by show id.
-
-        Show names do not change while a show runs, so each id is looked up once per process.
-        """
-        slide = output.get("slide") if isinstance(output, dict) else None
-        show_id = str(slide.get("id") or "") if isinstance(slide, dict) else ""
-        if not show_id:
-            return ""
-        if show_id not in self._freeshow_show_names:
-            data = await client.call("get_show", id=show_id)
-            name = data.get("name") if isinstance(data, dict) else ""
-            self._freeshow_show_names[show_id] = str(name or "")
-        return self._freeshow_show_names[show_id]
-
-    def _cancel_freeshow_poll(self) -> None:
-        """Stop the in-flight FreeShow poll task before its socket goes away.
-
-        Mirrors ``_cancel_video_poll``: clear the handle and cancel the task;
-        the loop's ``asyncio.CancelledError`` handler unwinds it on the next
-        tick. Safe to call repeatedly and with no task at all.
-        """
-        task = self._freeshow_poll_task
-        self._freeshow_poll_task = None
         if task is not None and not task.done():
             task.cancel()
 

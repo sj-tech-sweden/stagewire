@@ -74,7 +74,6 @@ Values are cached for 60 s, never written to the database.
 | `custom` | Custom fields of the running event, the field keys the show uses and their labels (`custom_labels`) | `ontime.playback` | 18 |
 | `shure` | Shure receivers: levels, frequency, reachable, battery bars | `shure.status` | 13 (battery 15) |
 | `mixer` | Mixing Station: mute (`ch.N-1.mix.on`) and signal (metering subscription) | `mixer.status` | 16 |
-| `freeshow` | FreeShow output: cleared, slide text, group, show name, slide index | `freeshow.live` | 17 |
 | `changeover` | Derived from the mic plan's written blocks, against the running event | none (uses `ontime.playback`) | - |
 | `link` | Utility presence: connected, out of date, version | none (refreshed on connect, hello, disconnect) | - |
 
@@ -91,9 +90,6 @@ Verified on the running services on this machine:
 
 - Ontime: a test event started and stopped. `timer.current` counts down in ms, `playback` is `play`
   while running, `eventNow` carries the id and title.
-- FreeShow: the output was started and cleared. `get_output_slide_text`, `get_output_group_name`,
-  `get_cleared` and `get_output` (no id, giving the slide and show) return the values the parser
-  reads.
 - Mixing Station (Allen & Heath CQ-18, 192.168.8.208): mute reads are booleans, the metering
   subscription returns levels for all 32 strips, and the fed strips light (3 Spotify, 10, 25
   Teams bus). Strip = channel number - 1.

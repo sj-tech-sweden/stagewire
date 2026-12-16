@@ -30,7 +30,6 @@ SECTIONS = (
     "shure",
     "changeover",
     "mixer",
-    "freeshow",
     "rundown",
     "custom",
     "link",
