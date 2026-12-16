@@ -26,6 +26,13 @@
           >
             {{ authStore.error }}
           </q-banner>
+          <q-banner
+            v-else-if="route.query.reason === 'expired'"
+            class="bg-warning text-dark q-mb-md"
+            data-testid="session-expired"
+          >
+            {{ t('auth.login.sessionExpired') }}
+          </q-banner>
 
           <q-form
             class="q-gutter-md"
@@ -87,6 +94,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from '@/boot/api'
 import { useAuthStore } from '@/stores/auth'
 import { getApiBaseUrl } from '../utils/runtime-config'
+import { safeRedirect } from '../utils/loginRedirect'
 
 const { t } = useI18n({ useScope: "global" })
 const route = useRoute()
@@ -98,6 +106,10 @@ const password = ref('')
 const providers = ref([])
 
 const apiBase = getApiBaseUrl()
+// SSO leaves the app and comes back to /login without the query, so the page to return to
+// is kept in sessionStorage across that round trip.
+const SSO_REDIRECT_KEY = 'sso_redirect'
+const afterLogin = () => router.replace(safeRedirect(route.query.redirect) || '/')
 const frontendRedirect = `${window.location.origin}/login`
 
 async function loadProviders() {
@@ -111,6 +123,9 @@ async function loadProviders() {
 
 function startSso(provider) {
   sessionStorage.setItem('sso_provider', provider.provider)
+  const back = safeRedirect(route.query.redirect)
+  if (back) sessionStorage.setItem(SSO_REDIRECT_KEY, back)
+  else sessionStorage.removeItem(SSO_REDIRECT_KEY)
   if (provider.kind === 'oidc') {
     window.location.assign(
       `${apiBase}/api/v1/auth/sso/oidc/authorize/${provider.provider}?redirect_uri=${encodeURIComponent(frontendRedirect)}`,
@@ -130,7 +145,9 @@ async function exchangeOidc(code, state, providerKey) {
     })
     authStore.setSession(data)
     sessionStorage.removeItem('sso_provider')
-    await router.replace('/')
+    const back = safeRedirect(sessionStorage.getItem(SSO_REDIRECT_KEY))
+    sessionStorage.removeItem(SSO_REDIRECT_KEY)
+    await router.replace(back || '/')
   } catch (err) {
     authStore.error = err.response?.data?.detail || t('auth.login.loginFailed')
   }
@@ -139,7 +156,7 @@ async function exchangeOidc(code, state, providerKey) {
 async function onSubmit() {
   try {
     await authStore.login(email.value, password.value)
-    await router.replace('/')
+    await afterLogin()
   } catch {
     /* error already set in store */
   }

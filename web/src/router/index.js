@@ -42,7 +42,10 @@ export default route(function (/* ctx */) {
       } catch {
         /* backend unreachable; send to login */
       }
-      return { path: '/login' }
+      // come back here after signing in (a shared job link opened while signed out)
+      return to.fullPath && to.fullPath !== '/'
+        ? { path: '/login', query: { redirect: to.fullPath } }
+        : { path: '/login' }
     }
 
     if (to.path === '/') {

@@ -84,7 +84,7 @@ test('the jobs list renders the event date as YYYY-MM-DD HH:mm (locale-independe
     // Wait for the save to land: the switcher's PUT is fire-and-forget, so without this the restore
     // below could race it and leave Swedish stored on the shared account.
     const saved = page.waitForResponse(
-      (r) => r.request().method() === 'PUT' && /\/auth\/users\//.test(r.url()),
+      (r) => r.request().method() === 'PUT' && /\/auth\/me$/.test(r.url()),
     );
     await page.getByTestId('language-switcher').click();
     await page.getByTestId('lang-sv').click();
@@ -103,8 +103,7 @@ test('the jobs list renders the event date as YYYY-MM-DD HH:mm (locale-independe
     // A 12-hour marker must never appear (fixed 24h format).
     await expect(item).not.toContainText(/AM|PM/i);
   } finally {
-    const me = await (await request.get(`${API_BASE}/api/v1/auth/me`, { headers })).json();
-    await request.put(`${API_BASE}/api/v1/auth/users/${me.id}`, { headers, data: { preferred_language: 'en' } });
+    await request.put(`${API_BASE}/api/v1/auth/me`, { headers, data: { preferred_language: 'en' } });
   }
 });
 

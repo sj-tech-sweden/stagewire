@@ -3,11 +3,10 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
 
 from app.core.config import get_settings
 from app.core.db import init_db
-from app.core.security import add_cors
+from app.core.security import UploadStaticFiles, add_cors
 from app.domains.audio.console_router import router as console_router
 from app.domains.audio.router import router as audio_router
 from app.domains.audio.venue_console import router as venue_console_router
@@ -117,7 +116,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     try:
         os.makedirs(settings.upload_dir, exist_ok=True)
-        app.mount("/static", StaticFiles(directory=settings.upload_dir), name="static")
+        app.mount("/static", UploadStaticFiles(directory=settings.upload_dir), name="static")
     except OSError:
         # Non-fatal: the upload directory is not writable (e.g. a read-only
         # filesystem in some environments). The upload endpoint still validates

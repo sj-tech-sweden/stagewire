@@ -409,13 +409,11 @@ def _jwk_to_key(jwk: dict[str, Any]):
     raise ValueError(f"Unsupported JWK type: {kty}")
 
 
-def resolve_role_from_groups(groups: list[str], runtime: SSORuntimeConfig) -> str:
-    mapping = runtime.group_role_map
-    if not mapping:
-        return runtime.default_role
-    best_role = runtime.default_role
-    best_score = _ROLE_PRIORITY.get(best_role, 0)
-    lower_map = {k.lower(): v.lower() for k, v in mapping.items()}
+def mapped_role_from_groups(groups: list[str], runtime: SSORuntimeConfig) -> str | None:
+    """The highest role the IdP groups map to, or ``None`` when no group is mapped."""
+    lower_map = {k.lower(): v.lower() for k, v in (runtime.group_role_map or {}).items()}
+    best_role: str | None = None
+    best_score = -1
     for raw in groups:
         role = lower_map.get(str(raw).strip().lower())
         if not role or role not in VALID_ROLES:
@@ -425,6 +423,15 @@ def resolve_role_from_groups(groups: list[str], runtime: SSORuntimeConfig) -> st
             best_score = score
             best_role = role
     return best_role
+
+
+def resolve_role_from_groups(groups: list[str], runtime: SSORuntimeConfig) -> str:
+    """The role a *new* SSO account gets: the mapped one, else the default role."""
+    mapped = mapped_role_from_groups(groups, runtime)
+    default = runtime.default_role
+    if mapped is None or _ROLE_PRIORITY.get(mapped, 0) < _ROLE_PRIORITY.get(default, 0):
+        return default
+    return mapped
 
 
 def _normalize_groups(groups: Any) -> list[str]:
@@ -450,7 +457,14 @@ def claims_to_identity(provider: OIDCProvider, claims: dict[str, Any]) -> dict[s
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Missing OIDC email claim"
         )
-    return {"subject": subject, "email": email, "full_name": full_name, "groups": groups}
+    return {
+        "subject": subject,
+        "email": email,
+        "full_name": full_name,
+        "groups": groups,
+        # Only an explicit ``false`` counts: many IdPs only send verified addresses and omit it.
+        "email_verified": claims.get("email_verified") is not False,
+    }
 
 
 def parse_saml_response(provider: SAMLProvider, saml_response: str) -> dict[str, Any]:
@@ -536,10 +550,16 @@ async def upsert_external_user(
     groups: list[str],
     allow_auto_create: bool,
     runtime: SSORuntimeConfig,
+    email_verified: bool = True,
 ) -> User:
-
     desired_role = resolve_role_from_groups(groups, runtime)
-    existing = await _find_existing_user(db, provider_key, subject, email)
+    # Role sync follows the IdP groups only when one of them is mapped. Without a match the
+    # default role is for *new* accounts: applying it on every login would demote an existing
+    # admin (say the first, local one, linked by email) to viewer, which is now read-only.
+    synced_role = mapped_role_from_groups(groups, runtime)
+    existing = await _find_existing_user(
+        db, provider_key, subject, email, link_by_email=email_verified
+    )
     if existing is None and not allow_auto_create:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -574,22 +594,27 @@ async def upsert_external_user(
             existing.last_name = last_name
             existing.full_name = full_name
 
-    if runtime.sync_roles_on_login and desired_role in VALID_ROLES:
-        existing.role = desired_role
-        existing.is_admin = desired_role == "admin"
+    if runtime.sync_roles_on_login and synced_role is not None:
+        existing.role = synced_role
+        existing.is_admin = synced_role == "admin"
 
     await db.commit()
     await db.refresh(existing)
 
     if not existing.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
-    await _ensure_mapped_role_exists(db, existing, desired_role)
+    await _ensure_mapped_role_exists(db, existing, existing.role)
     return existing
 
 
 async def _find_existing_user(
-    db: AsyncSession, provider_key: str, subject: str, email: str
+    db: AsyncSession, provider_key: str, subject: str, email: str, *, link_by_email: bool = True
 ) -> User | None:
+    """The account an SSO identity signs in as: its own (provider + subject), else by email.
+
+    Linking by email lets a local account move to SSO. It is refused when the IdP says the email
+    is unverified: otherwise whoever can set that address at the IdP takes over the account.
+    """
     if provider_key and subject:
         result = await db.execute(
             select(User).where(
@@ -602,7 +627,13 @@ async def _find_existing_user(
             return existing
     if email:
         result = await db.execute(select(User).where(func.lower(User.email) == email.lower()))
-        return result.scalar_one_or_none()
+        by_email = result.scalar_one_or_none()
+        if by_email is not None and not link_by_email:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your SSO email address is not verified",
+            )
+        return by_email
     return None
 
 

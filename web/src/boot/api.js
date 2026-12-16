@@ -48,14 +48,16 @@ function clearSession() {
 }
 
 function redirectToLogin() {
-  const hash = window.location.hash || ''
+  // The router runs in history mode: the login page is /login (a "/#/login" URL would load "/"
+  // and drop both the reason and the page to come back to).
+  const path = window.location.pathname || ''
   // Avoid bouncing if we are already on an auth screen.
-  if (hash.startsWith('#/login') || hash.startsWith('#/setup')) return
+  if (path.startsWith('/login') || path.startsWith('/setup')) return
   // The crew share view needs no session; a failed background refresh of a stale user token
   // must not hijack it (the caller has already cleared the stale session).
   if (isShareViewLocation(window.location)) return
-  const currentPath = window.location.pathname + window.location.search + hash
-  window.location.assign(`/#/login?reason=expired&redirect=${encodeURIComponent(currentPath)}`)
+  const currentPath = path + window.location.search + (window.location.hash || '')
+  window.location.assign(`/login?reason=expired&redirect=${encodeURIComponent(currentPath)}`)
 }
 
 async function refreshAccessToken() {
