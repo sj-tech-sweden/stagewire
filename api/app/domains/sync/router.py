@@ -259,6 +259,21 @@ async def push_assignment(
     if snapshot is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Channel list not found")
 
+    # One sound list per Link: it holds a single list, so an earlier list on this utility is
+    # unassigned first. Otherwise a reconnect replays both and the later one wins.
+    for other in await service.list_assignments(db, utility_id=payload.utility_id):
+        if other.job_id == payload.job_id and other.list_id == payload.list_id:
+            continue
+        other_id, other_job = str(other.id), str(other.job_id)
+        await service.delete_assignment(db, other)
+        await publish_utility_event(
+            payload.utility_id,
+            {
+                "type": "sync.unassign",
+                "payload": {"assignment_id": other_id, "job_id": other_job},
+            },
+        )
+
     # What this send covers, so later edits can be compared against it (see service.scope_digests).
     scopes = service.scope_digests(snapshot, utility.settings)
     assignment = await service.find_assignment(

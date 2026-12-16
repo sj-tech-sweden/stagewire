@@ -1103,6 +1103,8 @@ export default {
       "Send this channel list to a connected Mixing Station helper. Names and colours are applied to its console; levels are never touched.",
     syncUtility: "Utility",
     syncSend: "Send to utility",
+    syncNotLinked: "Not linked to a list",
+    syncOn: "On",
     syncNoUtilities: "No utilities registered yet — add one on the Sync utilities page.",
     syncAssignments: "Pushed to this list",
     syncNoAssignments: "This list has not been pushed to a utility yet.",
