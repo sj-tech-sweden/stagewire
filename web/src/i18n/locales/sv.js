@@ -3085,6 +3085,26 @@ export default {
     // Snabbval av typade videoenheter (issue #195).
     videoTemplates: "Videomallar",
   },
+  lightingExport: {
+    title: "Patch till ljusbordet",
+    hint: "Ladda ner fixture-patchen som en fil bordet kan importera. grandMA3 läser MVR; QLC+ 5 öppnar sin egen workspace-fil.",
+    ma3: "grandMA3 (MVR)",
+    qlc: "QLC+ 5 (workspace)",
+    firstId: "Första fixture-ID",
+    firstIdHint: "Fixturerna numreras i listans ordning härifrån.",
+    ma3Types: "Filen har inga fixture-profiler (GDTF). Välj varje fixturetyp ur grandMA3-biblioteket i Import MVR.",
+    qlcMatched: "{matched} av {total} fixturer matchar QLC+-biblioteket exakt.",
+    empty: "Jobbet har inga fixturer än.",
+    download: "Ladda ner",
+    failed: "Kunde inte exportera patchen",
+    issue: {
+      generic: "Ingen exakt träff i QLC+-biblioteket (tillverkare, modell, mode och kanalantal): lagd som generisk dimmer. Byt den i QLC+.",
+      generic_no_footprint: "Saknar mode eller kanalantal: lagd som generisk dimmer med 1 kanal. Byt den i QLC+.",
+      unpatched: "Saknar universe eller adress, så den patchas inte i filen.",
+      no_mode: "Inget mode satt: välj det vid importen.",
+      past_512: "Går förbi kanal 512 i sitt universe: QLC+ flyttar den till adress 1.",
+    },
+  },
   lightingRdm: {
     title: "RDM-kontroll av patchen",
     read: "Läs RDM",

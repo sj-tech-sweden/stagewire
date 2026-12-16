@@ -11,7 +11,7 @@ job rooms it touches (``lighting.link.upsert`` / ``lighting.link.delete``, AGENT
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -214,3 +214,51 @@ async def request_rdm_check(
         "utility_id": str(utility.id),
         "artnet_base": body.artnet_base,
     }
+
+
+async def _export(db: AsyncSession, job_id: uuid.UUID, fmt: str, first_id: int):
+    from app.domains.lighting import console_export
+
+    if fmt not in console_export.FORMATS:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown export format")
+    job = await audio_service.get_job(db, job_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    rows = await console_export.export_rows(db, job_id)
+    return console_export.build(fmt, rows, job.title or "", first_id)
+
+
+@router.get("/jobs/{job_id}/lighting/export/{fmt}/summary")
+async def lighting_export_summary(
+    job_id: uuid.UUID,
+    fmt: str,
+    first_id: int = Query(1, ge=1, le=99999),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """What the console file will hold: how many fixtures matched (QLC+'s library, for QLC+)
+    and one note per fixture the user should look at. Shown before the download."""
+    result = await _export(db, job_id, fmt, first_id)
+    return {
+        "format": fmt,
+        "filename": result.filename,
+        "total": result.total,
+        "matched": result.matched,
+        "notes": result.notes,
+    }
+
+
+@router.get("/jobs/{job_id}/lighting/export/{fmt}")
+async def lighting_export(
+    job_id: uuid.UUID,
+    fmt: str,
+    first_id: int = Query(1, ge=1, le=99999),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """The patch as a console file: ``mvr`` (grandMA3) or ``qlcplus`` (a QLC+ 5 .qxw).
+    Read-only, so viewers may download it too."""
+    result = await _export(db, job_id, fmt, first_id)
+    return Response(
+        content=result.content,
+        media_type=result.media_type,
+        headers={"Content-Disposition": f'attachment; filename="{result.filename}"'},
+    )
