@@ -213,15 +213,23 @@ def load_settings(path: Path | None = None) -> dict:
             data.update(json.loads(path.read_text(encoding="utf-8")))
         except (ValueError, OSError):
             pass
-    return _without_removed(data)
+    clean = _without_removed(data)
+    if clean != data:
+        # Write the cleaned file now, not at the next save: an operator may never save again,
+        # and the old FreeShow API key must not stay on disk.
+        try:
+            save_settings(clean, path)
+        except OSError:
+            pass
+    return clean
 
 
 def _without_removed(data: dict) -> dict:
     """Drop the settings of the FreeShow bridge, removed in #385.
 
     A settings file saved by an older Link still has its ``freeshow_*`` keys (one of them an API
-    key) and may list ``freeshow`` in ``plugins``. Dropping them here means the next save writes a
-    file without them, so a removed feature leaves no secret behind.
+    key) and may list ``freeshow`` in ``plugins``. ``load_settings`` drops them and rewrites the
+    file, so a removed feature leaves no secret behind.
     """
     clean = {key: value for key, value in data.items() if not key.startswith("freeshow_")}
     if isinstance(clean.get("plugins"), list):

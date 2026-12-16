@@ -64,7 +64,7 @@ def test_an_older_settings_file_loses_the_freeshow_settings(monkeypatch, tmp_pat
     loaded = load_settings()
     assert not [key for key in loaded if key.startswith("freeshow")]
     assert loaded["plugins"] == ["mixing_station", "shure"]
-    save_settings(loaded)
+    # the file itself is cleaned on load, without waiting for a save
     assert "fs-secret" not in path.read_text(encoding="utf-8")
     config = Config.load()
     assert config.plugins == ["mixing_station", "shure"]
