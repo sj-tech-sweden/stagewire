@@ -4,6 +4,17 @@ A read-only check on the **Lights** tab: Stagewire Link listens to the venue's l
 few seconds and Stagewire compares what it heard with the job's universes and fixture patch. Link
 never sends DMX for this, so running the check cannot change what any fixture does.
 
+## Linking a job's lighting to a Link
+
+Like a sound list (one list per Link, #375), a Link serves the lighting of **one job at a time**. On
+the Lights tab you pick the Link (connected first, with its status and the job it is already on) and
+press **Link lighting**. Linking moves the Link off any other job (`lighting_sync_assignments`, unique
+per Link). The check only runs through a Link linked to the job.
+
+- `GET /api/v1/lighting/links?job_id=&utility_id=`, `POST /api/v1/lighting/links` `{utility_id, job_id}`,
+  `DELETE /api/v1/lighting/links/{id}`. Changes are published as `lighting.link.upsert` /
+  `lighting.link.delete` to every job room they touch.
+
 ## What Link does
 
 `tools/stagewire-link/src/stagewire_link/lighting_net.py`, on a `lighting.scan` request:
@@ -41,7 +52,7 @@ universes map one to one.
 ## Messages
 
 - `POST /api/v1/jobs/{job_id}/lighting/network-check` `{utility_id, seconds, artnet_base}` (editors).
-  404 for an unknown Link, 409 when it is offline or older than protocol 34.
+  404 for an unknown Link, 409 when it is not linked to the job, offline, or older than protocol 34.
 - Server to Link: `lighting.scan` `{request_id, job_id, universes, seconds, context}`. `context` is
   signed (HMAC with the server's JWT secret over request, job, Link and numbering) and Link echoes it,
   so any API worker can trust the job id in the reply without shared state, and a Link can only report

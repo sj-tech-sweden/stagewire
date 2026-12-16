@@ -14,6 +14,7 @@ from sqlalchemy import delete
 
 from app.core import db as db_mod
 from app.domains.lighting import network
+from app.domains.lighting.models import LightingSyncAssignment
 from app.domains.sync import service as sync_service
 from app.domains.sync.models import SyncAssignment, SyncUtility
 from app.domains.sync.schemas import LATEST_LINK_PROTOCOL
@@ -29,6 +30,7 @@ BASE = "/api/v1"
 async def _clean_sync_rows():
     async with db_mod.SessionLocal() as db:
         await db.execute(delete(SyncAssignment))
+        await db.execute(delete(LightingSyncAssignment))
         await db.execute(delete(SyncUtility))
         await db.commit()
     yield
@@ -214,6 +216,12 @@ async def test_check_request_and_signed_report_reach_the_job_room(
             utility_id = str(utility.id)
         url = f"{BASE}/jobs/{job_id}/lighting/network-check"
         assert (await api.post(url, json={"utility_id": str(uuid.uuid4())})).status_code == 404
+        unlinked = await api.post(url, json={"utility_id": utility_id})
+        assert unlinked.status_code == 409 and "Link this job" in unlinked.json()["detail"]
+        linked = await api.post(
+            f"{BASE}/lighting/links", json={"utility_id": utility_id, "job_id": job_id}
+        )
+        assert linked.status_code == 200, linked.text
         assert (await api.post(url, json={"utility_id": utility_id})).status_code == 409  # offline
 
         link = LiveSocket(token=raw)
@@ -251,9 +259,47 @@ async def test_check_request_and_signed_report_reach_the_job_room(
             await asyncio.sleep(0.01)
         await link.finish()
 
-    assert [(j, k) for j, k, _ in published] == [(job_id, "lighting.network.result")]
-    report = published[0][2]
+    assert [(j, k) for j, k, _ in published if k == "lighting.network.result"] == [
+        (job_id, "lighting.network.result")
+    ]
+    report = next(p for _, k, p in published if k == "lighting.network.result")
     assert report["utility_name"] == "FOH laptop"
     by = {u["number"]: u for u in report["universes"]}
     assert by[1]["status"] == "ok" and by[1]["fixtures"][0]["levels_seen"] is True
     assert by[2]["name"] == "Truss" and by[2]["status"] == "not_heard"
+
+
+async def test_a_link_serves_one_jobs_lighting_at_a_time(auth_headers, monkeypatch) -> None:
+    """Like one sound list per Link: linking a second job moves the Link (the first job's room is
+    told), linking the same job again is a no-op, and unlinking tells the job room."""
+    events: list[tuple[str, str, dict]] = []
+
+    async def capture(job_id, kind, payload):
+        events.append((str(job_id), kind, payload))
+
+    monkeypatch.setattr("app.domains.lighting.network_router.publish_job_event", capture)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as api:
+        first = (await api.post(f"{BASE}/jobs", json={"title": "Gig A"})).json()["id"]
+        second = (await api.post(f"{BASE}/jobs", json={"title": "Gig B"})).json()["id"]
+        utility = (await api.post(f"{BASE}/sync/utilities", json={"name": "Light Link"})).json()
+        links = f"{BASE}/lighting/links"
+        a = (await api.post(links, json={"utility_id": utility["id"], "job_id": first})).json()
+        again = (await api.post(links, json={"utility_id": utility["id"], "job_id": first})).json()
+        assert again["id"] == a["id"]
+        b = (await api.post(links, json={"utility_id": utility["id"], "job_id": second})).json()
+        assert (await api.get(links, params={"job_id": first})).json() == []
+        assert [r["id"] for r in (await api.get(links, params={"job_id": second})).json()] == [
+            b["id"]
+        ]
+        bad = await api.post(links, json={"utility_id": str(uuid.uuid4()), "job_id": first})
+        assert bad.status_code == 404
+        assert (await api.delete(f"{links}/{b['id']}")).status_code == 204
+        assert (await api.get(links, params={"utility_id": utility["id"]})).json() == []
+    assert [(j, k) for j, k, _ in events] == [
+        (first, "lighting.link.upsert"),
+        (first, "lighting.link.delete"),
+        (second, "lighting.link.upsert"),
+        (second, "lighting.link.delete"),
+    ]

@@ -13,44 +13,152 @@
       {{ t('lightingNetwork.hint') }}
     </div>
 
+    <!-- Link this job's lighting to a Link, the same way a sound list is sent (one per Link):
+         linking moves the Link off whatever job it served before. Same picker as the Sound panel:
+         connected Links first, with their status and what they are already on. -->
     <div class="row items-start q-col-gutter-sm q-mb-sm">
       <q-select
         v-model="utilityId"
-        class="col-12 col-sm-4"
-        :options="utilityOptions"
+        class="col-12 col-sm"
+        :options="visibleUtilities"
         emit-value
         map-options
+        use-input
+        fill-input
+        hide-selected
+        input-debounce="0"
         outlined
         dense
+        clearable
         :label="t('lightingNetwork.utility')"
         data-testid="lighting-network-utility"
-      />
-      <q-select
-        v-model="artnetBase"
-        class="col-12 col-sm-4"
-        :options="baseOptions"
-        emit-value
-        map-options
-        outlined
-        dense
-        :label="t('lightingNetwork.numbering')"
-        data-testid="lighting-network-base"
-      />
+        @filter="filterUtilities"
+        @popup-hide="utilityFilter = ''"
+      >
+        <template #option="scope">
+          <q-item
+            v-bind="scope.itemProps"
+            :data-testid="`lighting-network-utility-option-${scope.opt.value}`"
+          >
+            <q-item-section>
+              <q-item-label>{{ scope.opt.label }}</q-item-label>
+              <q-item-label caption>
+                {{ scope.opt.caption }}
+              </q-item-label>
+              <q-item-label
+                caption
+                class="text-grey-8"
+              >
+                {{ scope.opt.linkedText }}
+              </q-item-label>
+            </q-item-section>
+            <q-item-section side>
+              <q-badge
+                :color="scope.opt.connected ? 'positive' : 'grey'"
+                :label="scope.opt.connected ? t('syncUtilities.connected') : t('syncUtilities.disconnected')"
+              />
+              <q-badge
+                v-if="scope.opt.outdated"
+                color="warning"
+                text-color="black"
+                :label="t('syncUtilities.outdated')"
+              />
+            </q-item-section>
+          </q-item>
+        </template>
+      </q-select>
       <div class="col-12 col-sm-auto">
         <q-btn
           color="primary"
           no-caps
           unelevated
-          icon="wifi_tethering"
+          icon="link"
           data-edit
-          :label="checking ? t('lightingNetwork.checking') : t('lightingNetwork.check')"
-          :loading="checking"
-          :disable="!canEdit || !utilityId || checking"
-          data-testid="lighting-network-check"
-          @click="check"
+          :label="t('lightingNetwork.link')"
+          :disable="!canEdit || !utilityId || linking"
+          :loading="linking"
+          data-testid="lighting-network-link"
+          @click="link"
         />
       </div>
     </div>
+
+    <q-list
+      v-if="jobLinks.length"
+      bordered
+      separator
+      class="q-mb-sm"
+    >
+      <q-item
+        v-for="item in jobLinks"
+        :key="item.id"
+        :data-testid="`lighting-network-linked-${item.utility_id}`"
+      >
+        <q-item-section>
+          <q-item-label class="row items-center q-gutter-sm">
+            <span>{{ utilityFor(item.utility_id)?.name || item.utility_id }}</span>
+            <q-badge
+              :color="utilityFor(item.utility_id)?.connected ? 'positive' : 'grey'"
+              :label="utilityFor(item.utility_id)?.connected ? t('syncUtilities.connected') : t('syncUtilities.disconnected')"
+            />
+            <q-badge
+              v-if="utilityFor(item.utility_id)?.outdated"
+              color="warning"
+              text-color="black"
+              :label="t('syncUtilities.outdated')"
+            />
+          </q-item-label>
+        </q-item-section>
+        <q-item-section side>
+          <div class="row items-center q-gutter-sm">
+            <q-btn
+              color="primary"
+              no-caps
+              outline
+              icon="wifi_tethering"
+              data-edit
+              :label="checking ? t('lightingNetwork.checking') : t('lightingNetwork.check')"
+              :loading="checking"
+              :disable="!canEdit || checking || !utilityFor(item.utility_id)?.connected"
+              :data-testid="`lighting-network-check-${item.utility_id}`"
+              @click="check(item.utility_id)"
+            />
+            <q-btn
+              v-if="canEdit"
+              flat
+              dense
+              round
+              color="negative"
+              icon="link_off"
+              data-edit
+              :aria-label="t('lightingNetwork.unlink')"
+              :data-testid="`lighting-network-unlink-${item.utility_id}`"
+              @click="unlink(item)"
+            />
+          </div>
+        </q-item-section>
+      </q-item>
+    </q-list>
+    <div
+      v-else
+      class="text-caption text-grey-7 q-mb-sm"
+      data-testid="lighting-network-not-linked"
+    >
+      {{ t('lightingNetwork.notLinked') }}
+    </div>
+
+    <q-select
+      v-model="artnetBase"
+      class="q-mb-sm"
+      style="max-width: 460px"
+      :options="baseOptions"
+      emit-value
+      map-options
+      outlined
+      dense
+      :label="t('lightingNetwork.numbering')"
+      data-testid="lighting-network-base"
+    />
 
     <div
       v-if="error"
@@ -207,9 +315,11 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { api } from '@/boot/api';
+import { useQuasar } from 'quasar';
 import { useAuthStore } from '@/stores/auth';
 import { useLightingNetworkStore } from '@/stores/lightingNetwork';
+import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
+import { apiErrorText } from '@/utils/errors';
 import {
   STATUS_COLOR,
   artnetLabel,
@@ -222,25 +332,58 @@ const props = defineProps({
   jobId: { type: String, required: true },
 });
 const { t } = useI18n();
+const $q = useQuasar();
 const auth = useAuthStore();
 const store = useLightingNetworkStore();
 // Asking makes a venue laptop act on the network: editors only (the API refuses viewers too).
 const canEdit = computed(() => auth.canEdit);
 
-const utilities = ref([]);
-const utilityId = ref('');
+const syncStore = useSyncUtilitiesStore();
+const utilityId = ref(null);
+const linking = ref(false);
 // 1: Art-Net 0 is Universe 1 (grandMA3 and most consoles). 0: Art-Net 1 is Universe 1.
 const artnetBase = ref(1);
 const baseOptions = computed(() => [
   { label: t('lightingNetwork.base1'), value: 1 },
   { label: t('lightingNetwork.base0'), value: 0 },
 ]);
+const utilityFor = (id) => syncStore.utilities.find((u) => u.id === id) || null;
+const jobLinks = computed(() => store.links.filter((item) => item.job_id === props.jobId));
+const jobTitle = (id) => syncStore.jobs.find((job) => job.id === id)?.title || id;
+
+// The same picker as the Sound panel (#375): connected first, status, platform, and the job whose
+// lighting each Link already serves. Typing filters on any of it.
+const utilityFilter = ref('');
 const utilityOptions = computed(() =>
-  utilities.value.map((u) => ({
-    label: `${u.name} ${u.connected ? '●' : '○'}`,
-    value: u.id,
-  })),
+  [...syncStore.utilities]
+    .sort((a, b) => Number(b.connected) - Number(a.connected) || a.name.localeCompare(b.name))
+    .map((utility) => {
+      const on = store.links.find((item) => item.utility_id === utility.id);
+      const linkedText = on
+        ? `${t('lightingNetwork.on')}: ${jobTitle(on.job_id)}`
+        : t('lightingNetwork.notOnAny');
+      const caption = [utility.platform, utility.version].filter(Boolean).join(' ');
+      return {
+        label: utility.name,
+        value: utility.id,
+        connected: !!utility.connected,
+        outdated: !!utility.outdated,
+        caption,
+        linkedText,
+        search: [utility.name, utility.platform, utility.version, linkedText].join(' ').toLowerCase(),
+      };
+    }),
 );
+const visibleUtilities = computed(() =>
+  utilityOptions.value.filter(
+    (option) => !utilityFilter.value || option.search.includes(utilityFilter.value),
+  ),
+);
+function filterUtilities(value, update) {
+  update(() => {
+    utilityFilter.value = String(value || '').trim().toLowerCase();
+  });
+}
 
 const report = computed(() => store.reportFor(props.jobId));
 const checking = computed(() => store.checking(props.jobId));
@@ -279,24 +422,42 @@ function outputs(node) {
     .map((p) => `${t('lightingNetwork.port')} ${p.index} → U${p.universe}`);
 }
 
-async function check() {
+async function link() {
   if (!utilityId.value || !canEdit.value) return;
-  await store.check(props.jobId, { utilityId: utilityId.value, artnetBase: artnetBase.value });
+  linking.value = true;
+  try {
+    await store.link(props.jobId, utilityId.value);
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  } finally {
+    linking.value = false;
+  }
+}
+
+async function unlink(item) {
+  try {
+    await store.unlink(item);
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+  }
+}
+
+async function check(id) {
+  if (!id || !canEdit.value) return;
+  await store.check(props.jobId, { utilityId: id, artnetBase: artnetBase.value });
 }
 
 onMounted(async () => {
   try {
-    const { data } = await api.get('/sync/utilities');
-    utilities.value = data || [];
-    // Prefer a connected Link that serves lighting, then any connected one.
-    const lighting = utilities.value.find(
-      (u) => u.connected && (u.settings?.domains || []).includes('lighting'),
-    );
-    const connected = utilities.value.find((u) => u.connected);
-    utilityId.value = String((lighting || connected || utilities.value[0])?.id || '');
+    await Promise.all([syncStore.load(), store.loadLinks()]);
+    if (!syncStore.jobs.length) await syncStore.loadJobs();
   } catch {
-    /* no utilities yet: the button stays disabled */
+    /* no utilities yet: nothing to link */
   }
+  // Start the picker on the Link already serving this job, else the first connected one.
+  const linked = jobLinks.value[0]?.utility_id;
+  const connected = syncStore.utilities.find((u) => u.connected)?.id;
+  utilityId.value = linked || connected || null;
   if (report.value?.artnet_base != null) artnetBase.value = report.value.artnet_base;
 });
 </script>

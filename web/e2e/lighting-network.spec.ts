@@ -76,7 +76,7 @@ async function fakeLightingLink(page: Page, token: string) {
 }
 
 test('the lighting network check shows what Link heard against the patch', async ({ page, request }) => {
-  // Covers: the Link picker, the request reaching Link with the planned universes, and the report:
+  // Covers: linking the job's lighting to a Link from the picker, the request reaching Link with the planned universes, and the report:
   // a receiving universe fed by a node port, a universe with too few slots naming the fixture past
   // them, a planned universe not heard (not a fault), a heard universe not in the patch, the nodes.
   await page.setViewportSize({ width: 1400, height: 900 });
@@ -101,9 +101,14 @@ test('the lighting network check shows what Link heard against the patch', async
   await page.goto(`/jobs/${job.id}?view=lights`);
   await fakeLightingLink(page, utility.token);
   await expect(page.getByTestId('lighting-network')).toBeVisible();
+  await expect(page.getByTestId('lighting-network-not-linked')).toBeVisible();
   await page.getByTestId('lighting-network-utility').click();
-  await page.getByRole('option', { name: new RegExp(utility.name) }).click();
-  await page.getByTestId('lighting-network-check').click();
+  await page.getByTestId(`lighting-network-utility-option-${utility.id}`).click();
+  await page.getByTestId('lighting-network-link').click();
+  const linked = page.getByTestId(`lighting-network-linked-${utility.id}`);
+  await expect(linked).toContainText(utility.name);
+  await expect(linked).toContainText('Connected');
+  await page.getByTestId(`lighting-network-check-${utility.id}`).click();
 
   await expect(page.getByTestId('lighting-network-status-1')).toHaveText('Receiving');
   await expect(page.getByTestId('lighting-network-universe-1')).toContainText('Truss node port 1');
@@ -115,6 +120,13 @@ test('the lighting network check shows what Link heard against the patch', async
   await expect(page.getByTestId('lighting-network-summary')).toContainText(utility.name);
   const asked = await page.evaluate(() => (window as unknown as { __lightAsked: number[][] }).__lightAsked);
   expect(asked).toEqual([[1, 2, 3]]);
+
+  // One job's lighting per Link: linking the same Link to another job moves it, and this job's
+  // tab hears about it live.
+  const other = await post(request, headers, '/jobs', { title: `Light other ${Date.now()}` });
+  await post(request, headers, '/lighting/links', { utility_id: utility.id, job_id: other.id });
+  await expect(linked).toBeHidden();
+  await expect(page.getByTestId('lighting-network-not-linked')).toBeVisible();
 
   await page.evaluate(() => (window as unknown as { __lightWs?: WebSocket }).__lightWs?.close());
   await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });

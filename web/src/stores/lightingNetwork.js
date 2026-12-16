@@ -19,6 +19,9 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     pending: {},
     // job id -> error text of the last failed request ('timeout' when Link never answered)
     errors: {},
+    // Every lighting link (which Link serves which job's lighting; one job per Link). All of them,
+    // not only this job's, so the Link picker can say what each Link is already on.
+    links: [],
   }),
   getters: {
     reportFor: (state) => (jobId) => state.reports[String(jobId)] || null,
@@ -26,6 +29,32 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     errorFor: (state) => (jobId) => state.errors[String(jobId)] || '',
   },
   actions: {
+    async loadLinks() {
+      const { data } = await api.get('/lighting/links');
+      this.links = data || [];
+    },
+    // Linking moves the Link off any other job (the API replaces its row), so drop that row here.
+    async link(jobId, utilityId) {
+      const { data } = await api.post('/lighting/links', { utility_id: utilityId, job_id: jobId });
+      this.applyLink({ type: 'lighting.link.upsert', payload: data });
+      return data;
+    },
+    async unlink(link) {
+      await api.delete(`/lighting/links/${link.id}`);
+      this.applyLink({ type: 'lighting.link.delete', payload: { id: link.id } });
+    },
+    // `lighting.link.upsert` / `lighting.link.delete` from the job room (AGENTS.md section 11).
+    applyLink(event) {
+      const payload = event?.payload || {};
+      if (event?.type === 'lighting.link.delete') {
+        this.links = this.links.filter((link) => link.id !== payload.id);
+      } else if (event?.type === 'lighting.link.upsert' && payload.id) {
+        this.links = [
+          ...this.links.filter((link) => link.id !== payload.id && link.utility_id !== payload.utility_id),
+          payload,
+        ];
+      }
+    },
     async check(jobId, { utilityId, seconds = 3, artnetBase = 1 }) {
       const key = String(jobId);
       this.stop(key);

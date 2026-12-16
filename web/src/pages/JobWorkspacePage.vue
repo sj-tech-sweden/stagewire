@@ -1994,6 +1994,9 @@ const socket = useJobSocket(jobId, (event) => {
     // The Lights tab's network check (Link protocol 34). Realtime only: the report is not stored,
     // so applying it to the store is the whole sync path.
     useLightingNetworkStore().apply(event, jobId);
+  } else if (event.type === 'lighting.link.upsert' || event.type === 'lighting.link.delete') {
+    // Which Link serves this job's lighting (one job per Link), from a co-editor.
+    useLightingNetworkStore().applyLink(event);
   } else if (event.type === 'shure.preset.upsert' || event.type === 'shure.preset.delete') {
     // A co-editor added/removed a global receiver preset. The catalog is global but the room is
     // job-scoped (§11): keeping this job's Add-receiver picker live is the exact acceptance case;
