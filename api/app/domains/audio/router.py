@@ -652,6 +652,8 @@ def _bulk_error(message: str) -> HTTPException:
 def _column(kind: str, column: SetColumn) -> dict:
     """The one column as a validated update (the same schema as editing one row)."""
     allowed = bulk_rows.CHANNEL_FIELDS if kind == "channel" else bulk_rows.BUS_FIELDS
+    if kind == "channel" and column.field == "stand":
+        return bulk_rows.stand_columns(column.value)
     if column.field not in allowed:
         raise _bulk_error(f"{column.field!r} cannot be set on several rows at once")
     value = column.value

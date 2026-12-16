@@ -806,6 +806,94 @@ async def test_soft_patch_and_direct_outs_target_connected_stagebox_and_never_do
         shared = await client.put(f"{api}/channels/{ch4['id']}/soft-patch", json=src(5), headers=h)
         assert shared.status_code == 200 and shared.json()["shared_with"][0]["channel_number"] == 1
 
+        # a native stereo strip (one strip, stereo, no partner) reads L and R: its soft patch
+        # takes the socket and the next one, both shown as its own; a socket with no R after it is
+        # refused; its direct out claims two outputs too
+        keys = await post(
+            f"channel-lists/{lst['id']}/channels", {"channel_number": 5, "source_label": "Keys"}
+        )
+        graph = (await client.get(f"{api}/graph", headers=h)).json()
+        node = next(d for d in graph["devices"] if d["id"] == keys["id"])
+        res = await client.patch(
+            f"{api}/graph/devices/{keys['id']}",
+            json={"attributes": {"stereo": True}, "expected_revision": node["revision"]},
+            headers=h,
+        )
+        assert res.status_code < 300, res.text
+        # by hand L may start on any socket (even here), as long as R exists after it
+        res = await client.put(f"{api}/channels/{keys['id']}/soft-patch", json=src(24), headers=h)
+        assert res.status_code == 422 and "two sockets" in res.text
+        res = await client.put(f"{api}/channels/{keys['id']}/soft-patch", json=src(22), headers=h)
+        assert res.status_code == 200, res.text
+        res = await client.put(f"{api}/channels/{keys['id']}/soft-patch", json=src(7), headers=h)
+        assert res.status_code == 200, res.text
+        view = (await client.get(patch, headers=h)).json()
+        held = {
+            s["socket"]: s.get("dsp_source_side")
+            for s in view["sockets"]
+            if s["direction"] == "in" and s.get("dsp_source_channel_id") == keys["id"]
+        }
+        assert held == {7: "L", 8: "R"}
+        # auto patch: Keys takes two sockets in a run, and another strip skips Keys' R
+        auto = {
+            "channel_ids": [keys["id"], ch[1]["id"]],
+            "device_id": box["id"],
+            "port_id": "in-xlr3",
+            "start_socket": 9,
+            "dry_run": True,
+        }
+        plan = (await client.post(f"{patch}/auto", json=auto, headers=h)).json()["plan"]
+        assert [p["socket"] for p in plan] == [9, 11]
+        plan = (
+            await client.post(
+                f"{patch}/auto",
+                json={**auto, "channel_ids": [ch[1]["id"]], "start_socket": 8},
+                headers=h,
+            )
+        ).json()["plan"]
+        assert [p["socket"] for p in plan] == [9]
+        # ... and auto patch moves a stereo strip from an even start to the next odd socket
+        plan = (
+            await client.post(
+                f"{patch}/auto",
+                json={**auto, "channel_ids": [keys["id"]], "start_socket": 10},
+                headers=h,
+            )
+        ).json()["plan"]
+        assert [p["sockets"] for p in plan] == [[11, 12]]
+        res = await client.put(
+            f"{api}/channels/{keys['id']}/direct-out", json=src(3, "out-xlr3"), headers=h
+        )
+        assert res.status_code == 200, res.text
+        # Out 4 is Keys' R now: another direct out onto it is a taken socket
+        taken = await client.put(
+            f"{api}/channels/{ch[1]['id']}/direct-out", json=src(4, "out-xlr3"), headers=h
+        )
+        assert taken.status_code == 409
+        # a patched channel made native stereo takes its R too: refused when that is taken
+        await client.put(
+            f"{api}/channels/{ch[1]['id']}/direct-out", json=src(6, "out-xlr3"), headers=h
+        )
+        pad = await post(
+            f"channel-lists/{lst['id']}/channels", {"channel_number": 6, "source_label": "Pad"}
+        )
+        res = await client.put(
+            f"{api}/channels/{pad['id']}/direct-out", json=src(5, "out-xlr3"), headers=h
+        )
+        assert res.status_code == 200, res.text
+        graph = (await client.get(f"{api}/graph", headers=h)).json()
+        node = next(d for d in graph["devices"] if d["id"] == pad["id"])
+        res = await client.patch(
+            f"{api}/graph/devices/{pad['id']}",
+            json={"attributes": {"stereo": True}, "expected_revision": node["revision"]},
+            headers=h,
+        )
+        assert res.status_code == 409, res.text
+        await client.put(f"{api}/channels/{pad['id']}/direct-out", json=None, headers=h)
+        await client.put(f"{api}/channels/{ch[1]['id']}/direct-out", json=None, headers=h)
+        await client.put(f"{api}/channels/{keys['id']}/direct-out", json=None, headers=h)
+        await client.put(f"{api}/channels/{keys['id']}/soft-patch", json=None, headers=h)
+
         # a stagebox with strips patched through it is "in use" like any patched device: the soft
         # patch is a real hop in the patch chain, so it cannot be deleted from under the strips
         assert (await client.delete(f"{api}/devices/{box['id']}", headers=h)).status_code == 409

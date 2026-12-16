@@ -8,7 +8,7 @@ test('the settable columns follow the row kind', () => {
   expect(bulkFields('channel').map((f) => f.field)).toEqual([
     'instrument_group',
     'phantom_power',
-    'stand_type',
+    'stand',
     'device',
     'input_type',
     'color_code',
@@ -16,6 +16,11 @@ test('the settable columns follow the row kind', () => {
   ]);
   expect(bulkFields('bus').map((f) => f.field)).toEqual(['color_code', 'tap_point', 'connector']);
   expect(bulkFields('channel').find((f) => f.field === 'phantom_power')?.kind).toBe('bool');
+  // the same pickers as one row of the table: a type list, the colour swatches, the stand and
+  // mic / device pickers
+  const kinds = Object.fromEntries(bulkFields('channel').map((f) => [f.field, f.kind]));
+  expect(kinds).toMatchObject({ input_type: 'choice', color_code: 'colour', stand: 'stand', device: 'source' });
+  expect(bulkFields('bus').find((f) => f.field === 'color_code')?.kind).toBe('colour');
 });
 
 test('an alternation is split on commas or slashes, blanks dropped', () => {

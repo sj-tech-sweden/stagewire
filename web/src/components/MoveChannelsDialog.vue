@@ -39,7 +39,8 @@
           outlined
           type="number"
           min="1"
-          :label="t('workspace.moveTo')"
+          :label="t('workspace.moveToChannel')"
+          :hint="t('workspace.moveToChannelHint')"
           data-testid="move-channels-target"
         />
         <div

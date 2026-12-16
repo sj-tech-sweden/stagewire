@@ -339,9 +339,15 @@ async def job_edges(db: AsyncSession, job_id: Ctx) -> list[ConnectionEdge]:
 
 
 def occupied(socket: dict, node: GraphDevice | None = None) -> list[str]:
-    """Keys a strip occupies at ``socket``: always one (each leg of a pair is patched alone)."""
+    """Keys a strip occupies from ``socket``: one for a mono strip (each leg of a linked pair is
+    patched alone), L and R (the socket and the next one) for a native stereo strip, as the
+    patching occupancy holds them (``patching.strip_width``)."""
     key = console.socket_key(socket)
-    return [key] if key else []
+    if not key:
+        return []
+    width = patching.strip_width(_attrs(node)) if node is not None else 1
+    first = int(socket.get("socket") or 1)
+    return [console.socket_key({**socket, "socket": first + offset}) for offset in range(width)]
 
 
 async def assign_socket(
@@ -386,8 +392,18 @@ async def assign_socket(
     want = "in" if field == "dsp_source" else "out"
     hardware = await job_hardware(db, job_id)
     sockets = {s["key"]: s for s in console.audio_sockets(hardware)}
-    for key in occupied(ref, node):
+    keys = occupied(ref, node)
+    # a stereo strip patched by hand may start on any socket (the engineer decides); only auto
+    # patch keeps L on an odd one
+    for index, key in enumerate(keys):
         socket = sockets.get(key)
+        if socket is None and index:
+            # a native stereo strip takes L and R: the R socket after the last one is missing
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"A stereo channel takes two sockets (L and R): there is no socket "
+                f"{ref['socket'] + index} after {ref['socket']}",
+            )
         if socket is None:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "No such audio socket on this job"
@@ -399,7 +415,8 @@ async def assign_socket(
     if field == "direct_out":
         # A physical *output* socket carries one thing: one direct out or one bus endpoint. (An
         # *input* socket may feed several strips; see above.)
-        freed |= await claim_outputs(db, job_id, node, [ref], move)
+        refs = [{**ref, "socket": ref["socket"] + n} for n in range(len(keys))]  # L (and R)
+        freed |= await claim_outputs(db, job_id, node, refs, move)
     before = await patching.snapshot(db, job_id) if field == "dsp_source" else set()
     attrs[field] = ref
     node.attributes = attrs

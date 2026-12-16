@@ -1938,6 +1938,18 @@ test('a split source shows every owner of the socket and builds the hint names',
   );
   expect(rows.map((r) => [r.shared, r.owners.length])).toEqual([[true, 2], [false, 1], [false, 0]]);
   expect(rows[0].ownerLabel).toBe('Ch 1');
+  // a native stereo strip holds L and R: each of its two sockets says which side it is
+  const stereo = portSockets(
+    [
+      { device_id: 'd', port_id: 'in', socket: 7, dsp_source_channel_id: 'k', dsp_source_side: 'L' },
+      { device_id: 'd', port_id: 'in', socket: 8, dsp_source_channel_id: 'k', dsp_source_side: 'R' },
+    ],
+    { device_id: 'd', port_id: 'in' },
+    'dsp_source',
+    new Map([['k', 5]]),
+    new Map([['k', 'Keys']]),
+  );
+  expect(stereo.map((r) => r.ownerName)).toEqual(['Keys L', 'Keys R']);
   expect(sharedChannelsText([{ channel_number: 3 }, { channel_number: 4 }])).toBe('Ch 3, Ch 4');
   expect(sharedChannelsText([])).toBe('');
   // "Ch 1 L" must not become "Ch 1 Ch 1 L"

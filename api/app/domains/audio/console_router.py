@@ -684,11 +684,18 @@ async def get_soft_patch(job_id: UUID, list_id: UUID, db: AsyncSession = Depends
             ref = getattr(channel, field)
             entry[field] = ref
             keys = console_service.occupied(ref, node) if (ref and node) else []
-            entry[f"{field}_orphaned"] = bool(ref) and any(k not in by_key for k in keys)
-            for key in keys:
+            # orphaned: the stored (L) socket is gone; a missing R alone does not hide the patch
+            entry[f"{field}_orphaned"] = bool(ref) and bool(keys) and keys[0] not in by_key
+            for index, key in enumerate(keys):
                 if key in by_key:
                     by_key[key].setdefault(f"{field}_channel_ids", []).append(str(channel.id))
-                    by_key[key].setdefault(f"{field}_channel_id", str(channel.id))
+                    if (
+                        by_key[key].setdefault(f"{field}_channel_id", str(channel.id))
+                        == str(channel.id)
+                        and len(keys) > 1
+                    ):
+                        # a native stereo strip holds L and R: the grid reads "Keys L", "Keys R"
+                        by_key[key][f"{field}_side"] = "LR"[index]
         strips.append(entry)
     # an input socket feeding several strips is a split source: flag it so the UI can hint at it
     for socket in sockets:
@@ -1236,7 +1243,9 @@ async def auto_soft_patch(
                 {"id": str(item.id), "name": item.name, "width": console.bus_width(item.mode)}
             )
         else:
-            chosen.append(_channel_dict(item))
+            # a native stereo strip takes L and R: two adjacent sockets, like a stereo bus
+            width = _strip_width(item)
+            chosen.append({**_channel_dict(item), "width": width, "odd": width == 2})
     hardware = await console_service.job_hardware(db, job_id)
     sockets = console.audio_sockets(hardware)
     selected = {str(i) for i in ids}
@@ -1245,14 +1254,14 @@ async def auto_soft_patch(
         if not payload.allow_shared:
             for channel in row.channels:
                 if channel.dsp_source and str(channel.id) not in selected:
-                    taken.add(console.socket_key(channel.dsp_source))
+                    taken.update(_strip_keys(channel, channel.dsp_source))
     else:
         # output sockets are exclusive between channel direct outs and bus endpoints
         for channel in row.channels:
             if channel.direct_out and not (
                 payload.field == "direct_out" and str(channel.id) in selected
             ):
-                taken.add(console.socket_key(channel.direct_out))
+                taken.update(_strip_keys(channel, channel.direct_out))
         for bus in row.outputs:
             replaced = buses_mode and str(bus.id) in selected and not payload.append
             if not replaced:
@@ -1295,6 +1304,22 @@ async def auto_soft_patch(
         await _publish_channels(db, job_id, nodes)
         await patching.publish(db, job_id, freed - {str(n.id) for n in nodes})
     return {"plan": plan, "applied": not payload.dry_run}
+
+
+def _strip_width(channel: Any) -> int:
+    """L and R for a native stereo strip (``patching.strip_width``), one socket otherwise."""
+    return patching.strip_width(
+        {
+            "stereo": getattr(channel, "stereo", False),
+            "stereo_channel": getattr(channel, "stereo_channel", None),
+        }
+    )
+
+
+def _strip_keys(channel: Any, ref: dict) -> list[str | None]:
+    """The socket keys a channel's stored ref holds: the socket, and R after it when stereo."""
+    first = int(ref.get("socket") or 1)
+    return [console.socket_key({**ref, "socket": first + n}) for n in range(_strip_width(channel))]
 
 
 def _ripple_row(node: Any, kind: str, order: dict[str, int]) -> ripple.Row:

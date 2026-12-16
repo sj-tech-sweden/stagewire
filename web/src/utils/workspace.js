@@ -3123,8 +3123,9 @@ export function portSockets(sockets, devicePort, field, numbers, names = null) {
         ownerNumber: num,
         ownerLabel: owner ? `Ch ${num ?? '?'}` : '',
         // the channel's name, so the grid reads "Kick" and not just "Ch 3" (the first owner of a
-        // split source; the badge says there are more)
-        ownerName: owner ? String(names?.get(owner) || '').trim() : '',
+        // split source; the badge says there are more); a native stereo strip's two sockets read
+        // "Keys L" and "Keys R"
+        ownerName: owner ? [String(names?.get(owner) || '').trim(), s[`${field}_side`] || ''].filter(Boolean).join(' ') : '',
       };
     });
 }
@@ -3387,7 +3388,7 @@ export function portSocketsOut(sockets, devicePort, channelNumbers, busNumbers, 
       const ownerKind = channelId ? 'channel' : busId ? 'bus' : null;
       const num = channelId ? channelNumbers?.get(channelId) : busId ? busNumbers?.get(busId) : null;
       const name = String((channelId ? names?.channels?.get(channelId) : busId ? names?.buses?.get(busId) : '') || '').trim();
-      const side = !channelId && busId ? x.out_socket_side || '' : '';
+      const side = channelId ? x.direct_out_side || '' : busId ? x.out_socket_side || '' : '';
       return {
         ...x,
         owner,

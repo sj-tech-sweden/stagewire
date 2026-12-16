@@ -247,6 +247,10 @@ test('channels are moved to another number from the Move channels dialog, live a
   // role=option: on a phone the options open as a dialog rather than a menu
   await page.getByRole('option', { name: /Lead vocal/ }).click();
   await page.keyboard.press('Escape');
+  // the number field says what it is (a duplicate i18n key once labelled it "Fed from")
+  const dialog = page.getByTestId('move-channels-dialog');
+  await expect(dialog).toContainText('Move to channel #');
+  await expect(dialog).not.toContainText('Fed from');
   await page.getByTestId('move-channels-target').fill('1');
   await expect(page.getByTestId('move-channels-preview')).toContainText('Lead vocal → Ch 1');
   await expect(page.getByTestId('move-channels-preview')).toContainText('2 other channels');
@@ -333,4 +337,42 @@ test('channels are moved to another number from the Move channels dialog, live a
   await page.getByTestId('bulk-apply').click();
   await expect.poll(numbers).toEqual({ 'Lead vocal': 1, 'Tom 1': 2, 'Tom 2': 3 });
   await expect(page.getByTestId('bulk-rows-dialog')).toBeHidden();
+
+  // setting a column offers the same choices as one row: the Type column's list (not free text)
+  // and the colour swatches
+  const column = async (key: string) => {
+    const lists = (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/channel-lists`, { headers })).json()) as Array<{
+      channels: Array<Record<string, unknown>>;
+    }>;
+    return Object.fromEntries(lists[0].channels.map((c) => [c.source_label as string, c[key] ?? null]));
+  };
+  const setColumn = async (label: RegExp) => {
+    await page.getByTestId('bulk-edit-open').click();
+    await page.getByTestId('bulk-set-toggle').click();
+    await page.getByTestId('bulk-field').click();
+    await page.getByRole('option', { name: label }).click();
+  };
+  await setColumn(/^Type$/);
+  await page.getByTestId('bulk-value').click();
+  await page.getByRole('option', { name: 'DI' }).click();
+  await page.getByTestId('bulk-apply').click();
+  await expect(page.getByTestId('bulk-rows-dialog')).toBeHidden();
+  await expect.poll(() => column('input_type')).toMatchObject({ 'Tom 1': 'di', 'Tom 2': 'di' });
+  await setColumn(/^Colour$/);
+  await page.getByTestId('bulk-colour-preset-e53935').click();
+  await page.getByTestId('bulk-apply').click();
+  await expect(page.getByTestId('bulk-rows-dialog')).toBeHidden();
+  await expect.poll(() => column('color_code')).toMatchObject({ 'Tom 1': '#e53935', 'Tom 2': '#e53935' });
+  expect((await column('color_code'))['Lead vocal']).not.toBe('#e53935');
+  // the mic / device column uses the Mic / device picker, and each channel gets its own device
+  // (a typed name makes one per channel, as picking it on each row does)
+  await setColumn(/^Mic \/ device$/);
+  await page.getByTestId('bulk-value').click();
+  await page.keyboard.type('Beta 91');
+  await page.getByRole('option', { name: /Beta 91/ }).first().click();
+  await page.getByTestId('bulk-apply').click();
+  await expect(page.getByTestId('bulk-rows-dialog')).toBeHidden();
+  await expect.poll(() => column('device')).toMatchObject({ 'Tom 1': 'Beta 91', 'Tom 2': 'Beta 91' });
+  const graph = await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/graph`, { headers })).json();
+  expect(graph.devices.filter((d: { name: string }) => d.name === 'Beta 91')).toHaveLength(2);
 });
