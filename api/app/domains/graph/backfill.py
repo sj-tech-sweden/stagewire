@@ -347,14 +347,25 @@ class _JobLock(asyncio.Lock):
     """
 
     owner: asyncio.Task | None = None
+    depth: int = 0
 
     async def acquire(self) -> bool:
+        # Re-entrant for the owning task: a job write holds the lock for the whole request
+        # (graph/derive.py), and handlers inside it take it again for check-then-insert.
+        if self.owner is not None and self.owner is asyncio.current_task():
+            self.depth += 1
+            return True
         await super().acquire()
         self.owner = asyncio.current_task()
+        self.depth = 1
         return True
 
     def release(self) -> None:
+        if self.depth > 1:
+            self.depth -= 1
+            return
         self.owner = None
+        self.depth = 0
         super().release()
 
 
@@ -384,6 +395,18 @@ async def backfill_job(db: AsyncSession, job_id: uuid.UUID) -> BackfillResult:
 
 
 async def _backfill_job_locked(db: AsyncSession, job_id: uuid.UUID) -> BackfillResult:
+    result = await derive_job_edges(db, job_id)
+    # A plain commit: this already is the derive, so a deriving session must not run another.
+    db.info["in_derive"] = True
+    try:
+        await db.commit()
+    finally:
+        db.info["in_derive"] = False
+    await publish_changes(db, job_id, result)
+    return result
+
+
+async def derive_job_edges(db: AsyncSession, job_id: uuid.UUID) -> BackfillResult:
     """Draw a job's derived edges from its graph nodes (every domain is graph-native).
 
     Nodes hold the data; this adds, refreshes and prunes the edges that are derived from it: the
@@ -418,8 +441,8 @@ async def _backfill_job_locked(db: AsyncSession, job_id: uuid.UUID) -> BackfillR
             target.append(row.id)
         if changed:
             result.updated += 1
-    await db.commit()
-    await publish_changes(db, job_id, result)
+    # Flushed, not committed: the caller commits (``_backfill_job_locked``, or the request's own
+    # commit through ``derive.commit_with_derive``) and publishes ``result`` after it.
     return result
 
 

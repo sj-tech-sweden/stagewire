@@ -23,7 +23,8 @@ from app.domains.audio.exports import get_exporter, list_exporters
 from app.domains.audio.models import ProductionJob, StockwireRequirementLink
 from app.domains.audio.ws import publish_job_event, publish_venue_event
 from app.domains.audio.wwb import match_wireless_rows, parse_wwb_show_file
-from app.domains.auth.deps import get_current_user, viewer_allowed
+from app.domains.auth.deps import get_current_user, require_admin, viewer_allowed
+from app.domains.auth.models import User
 from app.domains.connectors.service import refresh_power_connectors
 from app.domains.graph import (
     audio_native,
@@ -1484,7 +1485,16 @@ async def fill_stockwire_specs(
 
 
 @router.post("/backfill", response_model=schemas.BackfillRead)
-async def backfill_graph(job_id: UUID, db: AsyncSession = Depends(get_db)) -> schemas.BackfillRead:
+async def backfill_graph(
+    job_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _admin: User = Depends(require_admin),
+) -> schemas.BackfillRead:
+    """Rebuild every derived edge of a job: a repair tool for admins (#377).
+
+    The app never calls it: each write derives its job's edges in its own save (``derive.py``).
+    It stays for repairing old data, under the same locks as a save.
+    """
     await _require_job(db, job_id)
     result = await backfill.backfill_job(db, job_id)
     return schemas.BackfillRead(

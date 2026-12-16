@@ -66,7 +66,9 @@ async def _setup_db():
             cursor.execute("PRAGMA synchronous=NORMAL")
             cursor.close()
 
-    db_mod.SessionLocal = async_sessionmaker(db_mod.engine, expire_on_commit=False)
+    db_mod.SessionLocal = async_sessionmaker(
+        db_mod.engine, class_=db_mod.DerivingSession, expire_on_commit=False
+    )
 
     async with db_mod.engine.begin() as conn:
         await conn.run_sync(db_mod.Base.metadata.create_all)
