@@ -112,7 +112,11 @@ async def test_values_the_console_does_not_answer_are_skipped_not_guessed():
         {"channel_number": 2, "name": "Gtr", "phantom_power": True},  # strip 1 has no preamp
     ])
     console = DriftConsole({"headamp.0.%2B48v": True})  # names unreadable
-    assert await drift(engine, console) == []
+    unchecked: list[dict] = []
+    assert await drift(engine, console, unchecked) == []
+    # not reported as matching: the page says these were not checked (protocol 32)
+    assert {"number": 1, "field": "name"} in unchecked
+    assert {"number": 2, "field": "name"} in unchecked
 
 
 async def test_a_drift_request_is_answered_with_the_report_or_an_error(monkeypatch, tmp_path):
@@ -146,6 +150,7 @@ async def test_a_drift_request_is_answered_with_the_report_or_an_error(monkeypat
         "job_id": "j",
         "list_id": "L",
         "items": [{"number": 1, "field": "name", "stagewire": "Vox", "console": "Gtr"}],
+        "unchecked": [],
         "error": "",
     }
 

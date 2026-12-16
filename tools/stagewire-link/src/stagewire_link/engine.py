@@ -16,17 +16,23 @@ from websockets.exceptions import InvalidURI
 from . import status
 from .atem_discovery import DEFAULT_TIMEOUT as DISCOVERY_TIMEOUT
 from .atem_discovery import discover as discover_atem
-from .config import LOG_LEVELS, Config, log_level_locked, resolve_log_level, running_log_level
+from .config import (
+    LOG_LEVELS,
+    Config,
+    log_level_locked,
+    resolve_log_level,
+    running_log_level,
+)
 from .console_caps import ConsoleCaps
 from .console_caps import probe as probe_console
 from .console_names import fit_name
 from .fade import is_fadeable, lerp, quantize
 from .freeshow_client import FreeShowClient
 from .live_names import effective_names, managed_channels
-from .ms_client import MixingStationClient
 from .mixer_meters import MixerMeters
-from .mixer_switches import MixerSwitches
 from .mixer_status import read_mutes
+from .mixer_switches import MixerSwitches
+from .ms_client import MixingStationClient
 from .ontime_client import OntimeClient, OntimeClientError
 from .presets import (
     FadePlan,
@@ -151,7 +157,12 @@ HEARTBEAT_SECONDS = 30
 # shows the level this Link is actually logging at.
 # 31: `settings` in the hello capabilities: the saved values of the settings the Stagewire dialog edits,
 # so the dialog shows what Link has (the last one reported). Reported on connect and after a save.
-LINK_PROTOCOL = 31
+# 32: the console check lists values the console did not answer (`unchecked`) instead of reporting
+# the console as matching; older Links just say "matches" when a value could not be read.
+# 33: the console is written only by a Send to utility (a replayed list on reconnect is adopted for
+# the console check but not written), an edit in Stagewire is staged, and a mic plan's live names
+# are written only while the plan is running. Older Links write on every connect.
+LINK_PROTOCOL = 33
 
 # A Shure scan's progress goes to Stagewire at most this often (plus its first and last update).
 SHURE_PROGRESS_SECONDS = 0.25
@@ -546,6 +557,13 @@ class SyncEngine:
             self._cancel_freeshow_poll()
             self._cancel_shure_poll()
             return True
+        if event_type == "sync.assignment" and payload.get("replay"):
+            # A reconnect or refresh replays the list (protocol 33): adopt it so the console check can
+            # compare against it, but write nothing and keep the revision that was last sent. Only a
+            # Send to utility (a push, not a replay) writes the console.
+            self._ingest_assignment(payload)
+            self._save_cache()
+            return False
         if event_type == "sync.assignment":
             self._ingest_assignment(payload)
             self.revision = int((payload.get("snapshot") or {}).get("revision", -1))
@@ -768,21 +786,11 @@ class SyncEngine:
                     "color": payload.get("color_code") or "",
                 }
                 # The edited label is the strip's new *default*. While a song names this mic the
-                # live name must still win, so overlay it before the full apply writes ``desired``
-                # (writing the bare default here replaced the singer until the next song).
+                # live name must still win, so overlay it before ``desired`` is used (writing the bare
+                # default here replaced the singer until the next song). Staged only: the console
+                # is written by the next Send to utility, not by an edit (protocol 33).
                 self._overlay_live()
-                self._live_dirty = True
                 self._save_cache()
-                error = await self.apply()
-                await self._send(
-                    websocket,
-                    "sync.status",
-                    {
-                        "assignment_id": self.assignment_id,
-                        "applied_revision": self.revision,
-                        "last_error": error,
-                    },
-                )
             return False
         return False
 
@@ -1404,6 +1412,10 @@ class SyncEngine:
         and routing, far too heavy (and too invasive) to run at every song change.
         """
         plan = self._live_plan()
+        if self.live_event_id is None and not self.live_touched:
+            # No mic plan is running and no show renamed a strip: nothing to name, and the console's
+            # own names stay as they are (protocol 33; a plan only writes while it is run).
+            return True
         names = effective_names(
             self.default_names, plan, self.live_event_id, self.live_touched
         )
@@ -2848,6 +2860,7 @@ class SyncEngine:
             "job_id": str((self._cached_assignment or {}).get("job_id") or ""),
             "list_id": self.assignment_list_id or "",
             "items": [],
+            "unchecked": [],
             "error": "",
         }
         if not self.desired:
@@ -2860,7 +2873,9 @@ class SyncEngine:
                     user=self.config.ms_api_user,
                 ) as console:
                     await console.check()
-                    result["items"] = await drift(self, console)
+                    unchecked: list[dict] = []
+                    result["items"] = await drift(self, console, unchecked)
+                    result["unchecked"] = unchecked
             except Exception as exc:  # noqa: BLE001 - reported to the page instead
                 result["error"] = f"Could not read the console through Mixing Station: {exc}"
         try:

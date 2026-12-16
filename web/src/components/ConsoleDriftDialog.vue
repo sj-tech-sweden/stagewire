@@ -33,7 +33,7 @@
       </q-card-section>
 
       <q-card-section
-        v-else-if="state === 'done' && !items.length"
+        v-else-if="state === 'done' && !items.length && !unchecked.length"
         data-testid="sync-drift-clean"
       >
         <q-icon
@@ -45,7 +45,7 @@
       </q-card-section>
 
       <q-card-section
-        v-else-if="state === 'done'"
+        v-else-if="state === 'done' && items.length"
         class="q-pa-none"
       >
         <q-markup-table
@@ -151,6 +151,18 @@
         </div>
       </q-card-section>
 
+      <q-card-section
+        v-if="state === 'done' && unchecked.length"
+        class="text-warning"
+        data-testid="sync-drift-unchecked"
+      >
+        <q-icon
+          name="help_outline"
+          class="q-mr-sm"
+        />
+        {{ t('syncUtilities.drift.unchecked', { list: uncheckedLabel }) }}
+      </q-card-section>
+
       <q-card-actions align="right">
         <q-btn
           flat
@@ -176,7 +188,7 @@
 // resolved either way: "Use Stagewire" writes that one field to the console, "Use console" edits
 // the channel in Stagewire. Nothing changes until a row is picked. The answer arrives on the Sync utilities socket, which the page forwards to
 // `onEvent`; it is matched on the request id so a late answer to an older request is ignored.
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
 
@@ -195,6 +207,11 @@ const TIMEOUT_MS = 30000;
 
 const state = ref('idle');
 const items = ref([]);
+// Values the console did not answer: they were not compared, so they are never shown as matching.
+const unchecked = ref([]);
+const uncheckedLabel = computed(() =>
+  unchecked.value.map((entry) => `${t('syncUtilities.drift.channel')} ${entry.number} ${t(`syncUtilities.drift.field.${entry.field}`)}`).join(', ')
+);
 const error = ref('');
 // Where the report came from: "use the console" edits this job's channel by its number.
 const source = ref({ job_id: '', list_id: '' });
@@ -222,6 +239,7 @@ async function start() {
   stopTimer();
   state.value = 'waiting';
   items.value = [];
+  unchecked.value = [];
   error.value = '';
   // A row write still pending from the previous report must not mark a row of this one.
   clearFixes();
@@ -274,6 +292,7 @@ function apply(payload) {
     return;
   }
   items.value = Array.isArray(payload.items) ? payload.items : [];
+  unchecked.value = Array.isArray(payload.unchecked) ? payload.unchecked : [];
   source.value = { job_id: payload.job_id || '', list_id: payload.list_id || '' };
   state.value = 'done';
 }
