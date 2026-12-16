@@ -39,16 +39,54 @@
         <div class="col-12 col-sm">
           <q-select
             v-model="selectedUtilityId"
-            :options="utilityOptions"
+            :options="visibleUtilities"
             emit-value
             map-options
+            use-input
+            fill-input
+            hide-selected
+            input-debounce="0"
             outlined
             dense
             clearable
             :label="t('console.syncUtility')"
             :data-testid="tid('utility')"
+            @filter="filterUtilities"
+            @popup-hide="utilityFilter = ''"
             @update:model-value="load"
-          />
+          >
+            <template #option="scope">
+              <q-item
+                v-bind="scope.itemProps"
+                :data-testid="`console-sync-utility-option-${scope.opt.value}`"
+              >
+                <q-item-section>
+                  <q-item-label>{{ scope.opt.label }}</q-item-label>
+                  <q-item-label caption>
+                    {{ scope.opt.caption }}
+                  </q-item-label>
+                  <q-item-label
+                    caption
+                    class="text-grey-8"
+                  >
+                    {{ scope.opt.linkedText }}
+                  </q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <q-badge
+                    :color="scope.opt.connected ? 'positive' : 'grey'"
+                    :label="scope.opt.connected ? t('syncUtilities.connected') : t('syncUtilities.disconnected')"
+                  />
+                  <q-badge
+                    v-if="scope.opt.outdated"
+                    color="warning"
+                    text-color="black"
+                    :label="t('syncUtilities.outdated')"
+                  />
+                </q-item-section>
+              </q-item>
+            </template>
+          </q-select>
         </div>
         <div class="col-12 col-sm-auto row q-gutter-sm">
           <q-btn
@@ -106,6 +144,13 @@
           <q-item-section>
             <q-item-label class="row items-center q-gutter-sm">
               {{ utilityName(assignment.utility_id) }}
+              <span
+                v-if="!isVideo"
+                class="text-caption text-grey-7"
+                :data-testid="tid('list', assignment.id)"
+              >
+                · {{ listNameOf(assignment.list_id) }}
+              </span>
               <q-badge
                 :color="utilityFor(assignment.utility_id)?.connected ? 'positive' : 'grey'"
                 :label="utilityFor(assignment.utility_id)?.connected ? t('syncUtilities.connected') : t('syncUtilities.disconnected')"
@@ -348,6 +393,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
+import { api } from '@/boot/api';
 import { useAuthStore } from '@/stores/auth';
 import VideoDeviceSetupDialog from '@/components/VideoDeviceSetupDialog.vue';
 import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vue';
@@ -366,6 +412,8 @@ const canEdit = computed(() => auth.canEdit);
 const { t } = useI18n();
 const $q = useQuasar();
 const store = useSyncUtilitiesStore();
+// The job's channel lists by name, so a Link says which list it is on (not only the list id).
+const jobLists = ref([]);
 const isVideo = computed(() => props.mode === 'video');
 const selectedUtilityId = ref(null);
 const pushing = ref(false);
@@ -395,6 +443,7 @@ const IDS = {
     clear: (id) => `console-sync-clear-${id}`,
     unassign: (id) => `console-sync-unlink-${id}`,
     manage: 'console-sync-manage',
+    list: (id) => `console-sync-list-${id}`,
   },
   video: {
     status: 'video-link-status',
@@ -421,11 +470,49 @@ const tid = (key, id) => {
   return typeof entry === 'function' ? entry(id) : entry;
 };
 
+// The utility picker: connected Links first, each with its status, platform and the lists it is on,
+// so a list can be sent to the right Link. Typing filters on any of that (name, platform, list, job).
+const utilityFilter = ref('');
 const utilityOptions = computed(() =>
-  store.utilities.map((utility) => ({ label: utility.name, value: utility.id }))
+  [...store.utilities]
+    .sort((a, b) => Number(b.connected) - Number(a.connected) || a.name.localeCompare(b.name))
+    .map((utility) => {
+      const linked = store.assignments
+        .filter((item) => item.utility_id === utility.id)
+        .map((item) => linkedName(item));
+      const linkedText = linked.length
+        ? `${t('console.syncOn')}: ${linked.join(', ')}`
+        : t('console.syncNotLinked');
+      const caption = [utility.platform, utility.version].filter(Boolean).join(' ');
+      return {
+        label: utility.name,
+        value: utility.id,
+        connected: !!utility.connected,
+        outdated: !!utility.outdated,
+        caption,
+        linkedText,
+        search: [utility.name, utility.platform, utility.version, linkedText].join(' ').toLowerCase(),
+      };
+    })
 );
+const visibleUtilities = computed(() =>
+  utilityOptions.value.filter((option) => !utilityFilter.value || option.search.includes(utilityFilter.value))
+);
+function filterUtilities(value, update) {
+  update(() => {
+    utilityFilter.value = String(value || '').trim().toLowerCase();
+  });
+}
+// "<list> · <job>" for an assignment; another job's list has no name here, so only its job is shown.
+function linkedName(item) {
+  const job = store.jobs.find((candidate) => candidate.id === item.job_id);
+  const list = item.job_id === props.jobId ? listNameOf(item.list_id) : '';
+  return [list, job?.title].filter(Boolean).join(' · ') || item.list_id;
+}
 const utilityFor = (id) => store.utilities.find((utility) => utility.id === id) || null;
 const utilityName = (id) => utilityFor(id)?.name || id;
+// Which list a Link is on, by name.
+const listNameOf = (listId) => jobLists.value.find((list) => list.id === listId)?.name || listId;
 const selectedUtility = computed(() => utilityFor(selectedUtilityId.value));
 
 const assignments = computed(() =>
@@ -506,6 +593,8 @@ function openSettings(utility) {
 async function load() {
   try {
     await store.load();
+    if (!store.jobs.length) await store.loadJobs();
+    if (props.jobId) jobLists.value = (await api.get(`/jobs/${props.jobId}/channel-lists`)).data;
     if (isVideo.value) await store.loadVideo(props.jobId);
     else await store.refreshUnsent(props.jobId, { quiet: true });
     if (!selectedUtilityId.value) {
