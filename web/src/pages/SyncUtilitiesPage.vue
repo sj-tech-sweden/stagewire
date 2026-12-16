@@ -11,6 +11,7 @@
       </div>
       <div class="col-12 col-sm-auto row justify-end q-gutter-sm q-sm-mt-none">
         <q-btn
+          v-if="canEdit"
           color="primary"
           icon="add"
           :label="t('syncUtilities.register')"
@@ -213,6 +214,7 @@
                   <q-menu>
                     <q-list style="min-width: 180px">
                       <q-item
+                        v-if="canEdit"
                         v-close-popup
                         clickable
                         :data-testid="`sync-rename-${utility.id}`"
@@ -221,6 +223,7 @@
                         <q-item-section>{{ t('syncUtilities.rename') }}</q-item-section>
                       </q-item>
                       <q-item
+                        v-if="canEdit"
                         v-close-popup
                         clickable
                         :data-testid="`sync-clear-stale-${utility.id}`"
@@ -241,6 +244,7 @@
                         </q-tooltip>
                       </q-item>
                       <q-item
+                        v-if="canEdit"
                         v-close-popup
                         clickable
                         :disable="!utility.connected || !utility.can_restart"
@@ -253,6 +257,7 @@
                         </q-tooltip>
                       </q-item>
                       <q-item
+                        v-if="canEdit"
                         v-close-popup
                         clickable
                         :data-testid="`sync-settings-${utility.id}`"
@@ -261,6 +266,7 @@
                         <q-item-section>{{ t('syncUtilities.settings') }}</q-item-section>
                       </q-item>
                       <q-item
+                        v-if="canEdit"
                         v-close-popup
                         clickable
                         :data-testid="`sync-regenerate-${utility.id}`"
@@ -269,6 +275,7 @@
                         <q-item-section>{{ t('syncUtilities.regenerate') }}</q-item-section>
                       </q-item>
                       <q-item
+                        v-if="canEdit"
                         v-close-popup
                         clickable
                         class="text-negative"
@@ -299,7 +306,7 @@
           bordered
           class="ec-card"
         >
-          <q-card-section>
+          <q-card-section v-if="canEdit">
             <div class="text-subtitle1 q-mb-sm">
               {{ t('syncUtilities.sendTitle') }}
             </div>
@@ -386,6 +393,7 @@
                 </q-item-section>
                 <q-item-section side>
                   <q-btn
+                    v-if="canEdit"
                     flat
                     dense
                     color="negative"
@@ -414,7 +422,7 @@
       class="ec-card q-mt-md"
       data-testid="video-sync-card"
     >
-      <q-card-section>
+      <q-card-section v-if="canEdit">
         <div class="text-subtitle1 q-mb-sm">
           {{ t('syncUtilities.videoTitle') }}
         </div>
@@ -493,6 +501,7 @@
             </q-item-section>
             <q-item-section side>
               <q-btn
+                v-if="canEdit"
                 flat
                 dense
                 color="negative"
@@ -574,6 +583,7 @@
             <q-item-section side>
               <div class="row q-gutter-sm">
                 <q-btn
+                  v-if="canEdit"
                   flat
                   dense
                   color="positive"
@@ -583,6 +593,7 @@
                   @click="resolveProposal(proposal, true)"
                 />
                 <q-btn
+                  v-if="canEdit"
                   flat
                   dense
                   color="negative"
@@ -680,6 +691,7 @@
       ref="driftDialog"
       v-model="driftOpen"
       :utility="driftTarget"
+      :can-edit="canEdit"
     />
   </q-page>
 </template>
@@ -692,6 +704,7 @@ import { useQuasar } from 'quasar';
 import { useRoute } from 'vue-router';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useFreeshowStore } from '@/stores/freeshow';
+import { useAuthStore } from '@/stores/auth';
 import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vue';
 import ConsoleDriftDialog from '@/components/ConsoleDriftDialog.vue';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
@@ -812,6 +825,11 @@ function freeshowBadge(utilityId) {
   }
   return { color: 'positive', textColor: 'white', label: t('syncUtilities.freeshowOk') };
 }
+
+// Read-only users see every utility, its status and the read-only console check, but none of the
+// actions: the API refuses them (require_editor), so the controls are not offered either.
+const auth = useAuthStore();
+const canEdit = computed(() => ['admin', 'manager'].includes(auth.user?.role));
 
 const socket = useSyncUtilitiesSocket(onSyncEvent, (state) => {
   socketState.value = state;

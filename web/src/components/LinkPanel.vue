@@ -52,6 +52,7 @@
         </div>
         <div class="col-12 col-sm-auto row q-gutter-sm">
           <q-btn
+            v-if="canEdit"
             :color="selectedHasUnsent ? 'warning' : 'primary'"
             :text-color="selectedHasUnsent ? 'black' : undefined"
             icon="cloud_sync"
@@ -62,7 +63,7 @@
             @click="push"
           />
           <q-btn
-            v-if="isVideo"
+            v-if="isVideo && canEdit"
             flat
             no-caps
             icon="router"
@@ -139,6 +140,7 @@
                      Link still reads them only while a screen with a mixer widget is online. -->
                 <q-toggle
                   :model-value="!!assignment.mixer_without_plan"
+                  :disable="!canEdit"
                   dense
                   size="sm"
                   class="q-mt-xs"
@@ -162,6 +164,7 @@
           <q-item-section side>
             <div class="row q-gutter-sm items-center">
               <q-btn
+                v-if="canEdit"
                 flat
                 dense
                 round
@@ -171,7 +174,7 @@
                 @click="openSettings(utilityFor(assignment.utility_id))"
               />
               <q-btn
-                v-if="!isVideo"
+                v-if="!isVideo && canEdit"
                 flat
                 dense
                 round
@@ -181,6 +184,7 @@
                 @click="clearStale(assignment.utility_id)"
               />
               <q-btn
+                v-if="canEdit"
                 flat
                 dense
                 round
@@ -262,6 +266,7 @@
             <q-item-section side>
               <div class="row q-gutter-sm">
                 <q-btn
+                  v-if="canEdit"
                   flat
                   dense
                   color="positive"
@@ -271,6 +276,7 @@
                   @click="resolve(proposal, true)"
                 />
                 <q-btn
+                  v-if="canEdit"
                   flat
                   dense
                   color="negative"
@@ -316,6 +322,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
+import { useAuthStore } from '@/stores/auth';
 import VideoDeviceSetupDialog from '@/components/VideoDeviceSetupDialog.vue';
 import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vue';
 import { apiErrorText } from '@/utils/errors';
@@ -325,6 +332,9 @@ const props = defineProps({
   jobId: { type: String, default: null },
   listId: { type: String, default: null },
 });
+// Read-only users see the Link status here but no actions: the API refuses them (require_editor).
+const auth = useAuthStore();
+const canEdit = computed(() => ['admin', 'manager'].includes(auth.user?.role));
 const { t } = useI18n();
 const $q = useQuasar();
 const store = useSyncUtilitiesStore();

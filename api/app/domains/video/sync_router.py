@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_db
 from app.domains.audio.models import ProductionJob
 from app.domains.audio.ws import publish_job_event
-from app.domains.auth.deps import get_current_user
+from app.domains.auth.deps import get_current_user, require_editor
 from app.domains.sync import service as sync_service
 from app.domains.sync.ws import publish_utility_event
 from app.domains.video import sync_service as video_service
@@ -37,7 +37,9 @@ def _assignment_out(assignment) -> VideoAssignmentOut:
     )
 
 
-@router.post("/assignments", response_model=VideoAssignmentOut)
+@router.post(
+    "/assignments", response_model=VideoAssignmentOut, dependencies=[Depends(require_editor)]
+)
 async def push_video_assignment(
     payload: VideoAssignmentCreate, db: AsyncSession = Depends(get_db)
 ) -> VideoAssignmentOut:
@@ -112,7 +114,11 @@ async def list_video_assignments(
     ]
 
 
-@router.delete("/assignments/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/assignments/{assignment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_editor)],
+)
 async def unassign_video(assignment_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
     assignment = await video_service.get_assignment(db, assignment_id)
     if assignment is None:
@@ -181,21 +187,29 @@ async def _resolve(assignment_id: UUID, approve: bool, db: AsyncSession) -> Vide
     return VideoProposalOut.model_validate(updated)
 
 
-@router.post("/proposals/{proposal_id}/approve", response_model=VideoProposalOut)
+@router.post(
+    "/proposals/{proposal_id}/approve",
+    response_model=VideoProposalOut,
+    dependencies=[Depends(require_editor)],
+)
 async def approve_video_proposal(
     proposal_id: UUID, db: AsyncSession = Depends(get_db)
 ) -> VideoProposalOut:
     return await _resolve(proposal_id, True, db)
 
 
-@router.post("/proposals/{proposal_id}/reject", response_model=VideoProposalOut)
+@router.post(
+    "/proposals/{proposal_id}/reject",
+    response_model=VideoProposalOut,
+    dependencies=[Depends(require_editor)],
+)
 async def reject_video_proposal(
     proposal_id: UUID, db: AsyncSession = Depends(get_db)
 ) -> VideoProposalOut:
     return await _resolve(proposal_id, False, db)
 
 
-@router.post("/discover")
+@router.post("/discover", dependencies=[Depends(require_editor)])
 async def request_video_discovery(
     payload: DiscoveryRequest, db: AsyncSession = Depends(get_db)
 ) -> dict:

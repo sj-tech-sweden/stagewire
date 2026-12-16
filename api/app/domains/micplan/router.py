@@ -27,7 +27,7 @@ from app.domains.micplan.schemas import (
     VersionCreate,
 )
 from app.domains.sync.models import SyncUtility
-from app.domains.sync.ws import manager, publish_utility_event
+from app.domains.sync.ws import publish_utility_event
 
 router = APIRouter(
     prefix="/jobs/{job_id}/mic-plan/{list_id}",
@@ -46,17 +46,23 @@ async def _row(db: AsyncSession, job_id: UUID, list_id: UUID) -> MicPlan:
 
 
 async def _state(db: AsyncSession, row: MicPlan) -> dict:
-    return await service.read_state(db, row, set(manager.connections))
+    from app.domains.sync import presence
+    from app.domains.sync import service as sync_service
+
+    utilities = await sync_service.list_utilities(db)
+    return await service.read_state(db, row, await presence.connected_ids(u.id for u in utilities))
 
 
 async def _send(utility_id: UUID | None, kind: str, payload: dict) -> bool:
-    """Publish a utility-only message; returns whether a live socket is on this worker."""
+    """Publish a utility-only message; returns whether the Link is connected to any worker."""
     if utility_id is None:
         return False
     await publish_utility_event(
         utility_id, {"type": kind, "utility_only": True, "payload": payload}
     )
-    return str(utility_id) in manager.connections
+    from app.domains.sync import presence
+
+    return await presence.is_connected(utility_id)
 
 
 async def _push_watches(db: AsyncSession, *utility_ids: UUID | None) -> None:

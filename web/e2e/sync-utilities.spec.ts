@@ -340,3 +340,47 @@ test('settings are grouped by domain and Shure/FreeShow toggles persist', async 
   expect(stored!.settings.domains).toEqual(expect.arrayContaining(['shure', 'freeshow']));
   await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
 });
+
+// A read-only user sees the Link utilities and their status, but no actions (release review
+// 2026-12-16): the API refuses them, and the page does not offer them either.
+test('a read-only user sees the utilities but no actions', async ({ page, request }) => {
+  await login(page);
+  const jwt = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  const headers = { Authorization: `Bearer ${jwt}` };
+  const utility = (await (
+    await request.post(`${API_BASE}/api/v1/sync/utilities`, { headers, data: { name: `Viewer ${Date.now()}` } })
+  ).json()) as { id: string };
+  const email = `viewer-${Date.now()}@stagewire.test`;
+  const created = await request.post(`${API_BASE}/api/v1/auth/users`, {
+    headers,
+    data: { email, password: 'Test1234!', role: 'viewer' },
+  });
+  expect(created.status()).toBe(201);
+  const userId = ((await created.json()) as { id: string }).id;
+  const session = (await (
+    await request.post(`${API_BASE}/api/v1/auth/login`, { data: { email, password: 'Test1234!' } })
+  ).json()) as { access_token: string; user: unknown };
+
+  const viewer = await page.context().browser()!.newPage();
+  await viewer.addInitScript(
+    ([token, user]) => {
+      localStorage.setItem('sw_access_token', token);
+      localStorage.setItem('sw_user', user);
+    },
+    [session.access_token, JSON.stringify(session.user)],
+  );
+  await viewer.goto('/sync-utilities');
+  await expect(viewer.getByTestId(`sync-utility-${utility.id}`)).toBeVisible();
+  await expect(viewer.getByTestId('sync-register')).toHaveCount(0);
+  await expect(viewer.getByTestId('sync-send')).toHaveCount(0);
+  await expect(viewer.getByTestId('video-sync-push')).toHaveCount(0);
+  await viewer.getByTestId(`sync-utility-menu-${utility.id}`).click();
+  // the read-only console check stays; the actions are gone
+  await expect(viewer.getByTestId(`sync-drift-${utility.id}`)).toBeVisible();
+  for (const action of ['rename', 'clear-stale', 'restart', 'settings', 'regenerate', 'revoke']) {
+    await expect(viewer.getByTestId(`sync-${action}-${utility.id}`)).toHaveCount(0);
+  }
+  await viewer.close();
+  await request.delete(`${API_BASE}/api/v1/auth/users/${userId}`, { headers });
+  await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
+});

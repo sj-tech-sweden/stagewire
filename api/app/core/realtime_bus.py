@@ -79,6 +79,16 @@ class RealtimeBus:
         except Exception:  # noqa: BLE001 - a missed cache write only delays a live value
             logger.warning("realtime cache write failed", exc_info=True)
 
+    async def cache_delete(self, key: str) -> None:
+        """Drop a cached value now instead of letting it expire. Best-effort, never raises."""
+        if self._client is None:
+            self._cache.pop(key, None)
+            return
+        try:
+            await self._client.delete(key)
+        except Exception:  # noqa: BLE001 - it still expires on its own
+            logger.warning("realtime cache delete failed", exc_info=True)
+
     async def cache_get(self, key: str) -> str | None:
         """The value stored under ``key`` and not yet expired, or None."""
         if self._client is None:

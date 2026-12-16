@@ -100,7 +100,7 @@
                   {{ t(rowState(item).status === 'stagewire' ? 'syncUtilities.drift.consoleUpdated' : 'syncUtilities.drift.stagewireUpdated') }}
                 </q-chip>
                 <div
-                  v-else
+                  v-else-if="canEdit"
                   class="row no-wrap q-gutter-xs items-center"
                 >
                   <q-btn
@@ -183,6 +183,8 @@ import { api } from '@/boot/api';
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   utility: { type: Object, default: null },
+  // read-only users see the report but not the per-row buttons (the API refuses them anyway)
+  canEdit: { type: Boolean, default: true },
 });
 const emit = defineEmits(['update:modelValue']);
 const { t } = useI18n();
