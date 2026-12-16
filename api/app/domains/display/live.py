@@ -277,12 +277,16 @@ async def ingest_mixer(
         if number is None or not 1 <= number <= 512 or not isinstance(item.get("muted"), bool):
             continue
         signal = item.get("signal")
+        clip = item.get("clip")
         channels.append(
             {
                 "number": number,
                 "muted": item["muted"],
                 # None means no fresh reading, which is not the same as silence.
                 "signal": signal if isinstance(signal, bool) else None,
+                # Near full scale lately (issue #347). None: unknown (no reading, an older Link,
+                # or a console that does not report its full scale), never "fine".
+                "clip": clip if isinstance(clip, bool) else None,
             }
         )
     await push(db, job_id, "mixer", {"channels": channels})

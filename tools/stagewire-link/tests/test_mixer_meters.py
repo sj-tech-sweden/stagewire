@@ -10,6 +10,7 @@ import json
 import websockets
 
 from stagewire_link.mixer_meters import (
+    CLIP_HOLD_SECONDS,
     FRESH_SECONDS,
     MixerMeters,
     parse_levels,
@@ -55,6 +56,32 @@ def test_a_channel_lights_loud_and_holds_through_quiet_gaps():
     # an old reading must not keep a channel lit after the feed stopped
     assert meters.signal(1, now=102.6 + FRESH_SECONDS + 1) is None
     assert meters.signal(9) is None  # never subscribed to
+
+
+def test_a_peak_near_full_scale_is_flagged_and_held_but_never_guessed():
+    meters = MixerMeters("http://127.0.0.1:8080")
+    meters.watch([1])
+
+    def frame(level: float, at: float) -> None:
+        meters._take(
+            json.dumps({"path": "/console/metering2/7", "body": {"v": [level]}}),
+            [0],
+            now=at,
+        )
+
+    frame(17.0, 100.0)
+    assert meters.clip(1, now=100.0) is None  # full scale unknown: no warning at all
+    meters.full_scale_db = 18.0  # dbfsOffset of an A&H desk: 0 dBFS
+    frame(14.0, 100.2)  # 4 dB below full scale: fine
+    assert meters.clip(1, now=100.2) is False
+    frame(15.0, 100.4)  # within CLIP_MARGIN_DB: flagged
+    assert meters.clip(1, now=100.4) is True
+    frame(-20.0, 100.4 + CLIP_HOLD_SECONDS)  # back down, but the warning holds for a while
+    assert meters.clip(1, now=100.4 + CLIP_HOLD_SECONDS) is True
+    frame(-20.0, 100.4 + CLIP_HOLD_SECONDS + 0.1)
+    assert meters.clip(1, now=100.4 + CLIP_HOLD_SECONDS + 0.1) is False
+    # no fresh reading: unknown, not "fine"
+    assert meters.clip(1, now=200.0) is None
 
 
 def test_a_frame_for_another_subscription_or_a_wrong_count_is_ignored():

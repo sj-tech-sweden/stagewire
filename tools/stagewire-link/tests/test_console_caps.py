@@ -175,6 +175,9 @@ class CQConsole:
     async def console_layout(self):
         return []
 
+    async def console_information(self):
+        return {"channelTypes": [], "dbfsOffset": 18.0}  # as the CQ-18 fixture reports it
+
     @staticmethod
     def normalise_socket(label):
         return "".join(ch for ch in str(label).lower() if ch.isalnum())
@@ -200,6 +203,7 @@ async def test_apply_on_a_cq_uses_its_palette_48v_path_and_skips_patch(monkeypat
     assert ("ch.0.grp.dca.1", True) in console.writes
     assert not any(path.startswith("ch.0.grp.dca.4") for path, _ in console.writes)  # only 4 DCAs
     assert engine.caps.patch == "source"
+    assert engine.caps.dbfs_offset == 18.0  # full scale for the clip warning (issue #347)
 
 
 async def test_a_second_apply_does_not_probe_again_but_a_new_mixer_does(monkeypatch, tmp_path) -> None:

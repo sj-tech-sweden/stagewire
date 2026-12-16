@@ -70,6 +70,9 @@ class ConsoleCaps:
     mono_inputs: int = 0
     stereo_inputs: tuple[int, ...] = ()
     # Whether this came from the console (True) or is the legacy fallback (False).
+    # The console's full scale on Mixing Station's meter scale (``dbfsOffset`` from
+    # /console/information: +18 on A&H GLD and CQ). None = not reported: no clip warning (#347).
+    dbfs_offset: float | None = None
     probed: bool = False
 
     # -- input strips ------------------------------------------------------------------------
@@ -287,6 +290,13 @@ async def probe(console, info: dict | None = None) -> ConsoleCaps:
         parts.update(_parse_inputs(await console.console_layout()))
     except Exception as exc:  # noqa: BLE001 - no layout: every channel stays strip N-1
         logger.warning("could not read the console layout: %s", exc)
+
+    try:
+        offset = (await console.console_information()).get("dbfsOffset")
+        if isinstance(offset, (int, float)) and not isinstance(offset, bool):
+            parts["dbfs_offset"] = float(offset)
+    except Exception as exc:  # noqa: BLE001 - no full scale: no clip warning, nothing else lost
+        logger.warning("could not read the console's full scale: %s", exc)
 
     return ConsoleCaps(**parts)
 

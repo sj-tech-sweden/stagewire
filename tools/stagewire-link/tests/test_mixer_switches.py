@@ -209,7 +209,9 @@ def test_mutes_follow_mix_on_and_an_unreadable_strip_stays_unknown():
 async def test_a_mute_change_is_sent_at_once_from_the_fast_loop():
     pafl = _pafl([1, 2])
     engine, ws = _engine(pafl)
-    engine._meters = type("Meters", (), {"signal": lambda self, n, now: False})()
+    engine._meters = type(
+        "Meters", (), {"signal": lambda self, n, now: False, "clip": lambda self, n, now: None}
+    )()
     subscribed = {0, 1}
     await engine._report_mutes()
     assert [
@@ -220,8 +222,8 @@ async def test_a_mute_change_is_sent_at_once_from_the_fast_loop():
     await engine._report_mutes()
     status = [m["payload"] for m in ws.sent if m["type"] == "mixer.status"]
     assert status[-1]["channels"] == [
-        {"number": 1, "muted": False, "signal": False},
-        {"number": 2, "muted": False, "signal": False},
+        {"number": 1, "muted": False, "signal": False, "clip": None},
+        {"number": 2, "muted": False, "signal": False, "clip": None},
     ]
     await engine._report_mutes()  # no change: nothing more
     assert len([m for m in ws.sent if m["type"] == "mixer.status"]) == 1
@@ -243,6 +245,9 @@ async def test_the_1s_round_uses_live_mutes_and_polls_only_while_the_socket_is_d
 
         def signal(self, number, now):
             return False
+
+        def clip(self, number, now):
+            return None
 
     engine._meters, engine._meters_url = Meters(), engine.config.ms_base_url
     engine._switches_url = engine.config.ms_base_url
@@ -285,4 +290,9 @@ async def test_the_1s_round_uses_live_mutes_and_polls_only_while_the_socket_is_d
     await engine._report_mutes()
     assert engine._mutes == {1: True, 2: False}
     status = [m["payload"] for m in ws.sent if m["type"] == "mixer.status"]
-    assert status[-1]["channels"][0] == {"number": 1, "muted": True, "signal": False}
+    assert status[-1]["channels"][0] == {
+        "number": 1,
+        "muted": True,
+        "signal": False,
+        "clip": None,
+    }

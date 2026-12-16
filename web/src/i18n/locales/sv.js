@@ -3934,6 +3934,7 @@ export default {
     noMixer: "Inga mixerkanaler rapporterade än.",
     mixerShort: "Mixer",
     shureShort: "Trådlös",
+    clip: "CLIP",
     linked: "Ansluten",
     outputClear: "Utgången är tom",
     outputNoText: "Ingen sladdtext på utgången.",
