@@ -20,6 +20,8 @@ module.exports = [
   {
     rules: {
       'vue/multi-word-component-names': 'off',
+      // a duplicate key silently wins over the first one (a move dialog once read "Fed from")
+      'no-dupe-keys': 'error',
     },
   },
 ];

@@ -136,6 +136,13 @@ def owner_of(node: GraphDevice) -> Owner:
     return Owner(kind, str(node.id), str(public_id(node)), label)
 
 
+def strip_width(attrs: dict) -> int:
+    """Sockets a channel strip takes on every side it names: a native stereo strip (one strip,
+    ``stereo`` and no partner) takes L and R, the stored socket and the next one; each leg of a
+    linked pair is its own mono strip with its own sockets."""
+    return 2 if attrs.get("stereo") and not attrs.get("stereo_channel") else 1
+
+
 class Occupancy:
     """Every occupied socket of a job, from its nodes and hand-made cables (see the module doc)."""
 
@@ -207,9 +214,7 @@ class Occupancy:
     def _channel(self, node: GraphDevice) -> None:
         owner = owner_of(node)
         attrs = _attrs(node)
-        # a native stereo strip (one strip, no partner) takes L and R on every hop; each leg of a
-        # linked pair is its own strip with its own points
-        width = 2 if attrs.get("stereo") and not attrs.get("stereo_channel") else 1
+        width = strip_width(attrs)
         # the cable into the first hop comes from the receiver slot (a linked wireless channel) or
         # the source device; its port is picked by the sync, so only the device is compared
         upstream: Ref | None = None
@@ -264,6 +269,7 @@ class Occupancy:
                 # a strip reading an input shares it (split source); a direct out owns its output
                 partner=None if field == "dsp_source" else _self(owner),
                 via=field,
+                width=width,  # a native stereo strip reads (and sends) L and R
                 holder=None,
             )
 

@@ -117,6 +117,28 @@ async def test_rename_and_set_a_column_on_selected_channels_and_buses(auth_heade
             headers=h,
         )
         assert stand.status_code == 200, stand.text
+        # the stand as the stand picker sets it: the Stockwire product and its name
+        stand = await client.post(
+            url,
+            json={
+                "channel_ids": [ids["a"], ids["Keys R"]],
+                "set": {"field": "stand", "value": {"id": 42, "name": "K&M 210/9"}},
+            },
+            headers=h,
+        )
+        assert stand.status_code == 200, stand.text
+        picked = [r for r in (await channels()).values() if r["id"] in (ids["a"], ids["Keys R"])]
+        assert {
+            (r["stand_type"], r["stand_product_id"], r["stand_product_name"]) for r in picked
+        } == {("K&M 210/9", "42", "K&M 210/9")}
+        cleared = await client.post(
+            url,
+            json={"channel_ids": [ids["a"]], "set": {"field": "stand", "value": None}},
+            headers=h,
+        )
+        assert cleared.status_code == 200, cleared.text
+        row = next(r for r in (await channels()).values() if r["id"] == ids["a"])
+        assert (row["stand_type"], row["stand_product_id"]) == ("", None)
 
         # refusals: an alternation on a pair (it already has L and R), a pattern giving empty
         # names, a column that cannot be bulk-set, a bad value or no value for a group,

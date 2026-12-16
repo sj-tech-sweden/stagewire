@@ -19,7 +19,10 @@ already has its L and R.
 A pattern that gives an empty name (no name, no number, no alternation) is refused. Clearing a
 text column stores ``""``; a group or 48V must be given a value.
 
-**One column** (``set``): only the columns listed in ``CHANNEL_FIELDS`` / ``BUS_FIELDS``. A bus's
+**One column** (``set``): only the columns listed in ``CHANNEL_FIELDS`` / ``BUS_FIELDS``, plus
+``stand`` for channels: a Stockwire stand product (``{id, name}``, or a typed name with no id), set
+the way the stand picker sets one row (``stand_columns``), so the bulk dialog offers the same
+choices as editing one channel. A bus's
 mode and role are left out on purpose: they change the console's bus budget, which is checked per
 bus where they are edited.
 """
@@ -40,6 +43,19 @@ BUS_FIELDS = ("color_code", "tap_point", "connector")
 TEXT_FIELDS = ("stand_type", "input_type", "color_code")
 
 MAX_ROWS = 256
+
+
+def stand_columns(value: object) -> dict:
+    """The stand picker's write for one row (``setStand`` in the channel editor): the product id
+    and name, and ``stand_type`` keeping the name for lists and exports. None clears all three."""
+    pick = value if isinstance(value, dict) else {}
+    name = str(pick.get("name") or "").strip() if pick else ""
+    product = pick.get("id") if pick else None
+    return {
+        "stand_product_id": str(product) if product and name else None,
+        "stand_product_name": name or None,
+        "stand_type": name,
+    }
 
 
 def pattern_names(

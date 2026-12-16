@@ -1064,6 +1064,7 @@
       :list-id="list.id"
       kind="channel"
       :ids="pickedIds"
+      :set-source="setSourceOn"
       @done="graph.fetchGraph(contextId, contextKind)"
     />
     <RipplePatchDialog
@@ -1241,6 +1242,7 @@ import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import MoveChannelsDialog from "@/components/MoveChannelsDialog.vue";
 import RipplePatchDialog from "@/components/RipplePatchDialog.vue";
 import BulkRowsDialog from "@/components/BulkRowsDialog.vue";
+import { INPUT_TYPES } from "@/utils/bulkRows";
 import { togglePick } from "@/utils/bulkRows";
 import { rowsAfter } from "@/utils/ripple";
 import { elementOfChannel } from "@/utils/plotSelection";
@@ -1312,7 +1314,7 @@ const gear = computed(() =>
 const chainTitle = computed(
   () => `${t("workspace.editChain")}: ${chainNode.value?.name || ""}`,
 );
-const inputTypes = ["microphone", "di", "wireless", "fxReturn"].map((v) => ({
+const inputTypes = INPUT_TYPES.map((v) => ({
   value: v,
   label: t(`channels.type.${v}`),
 }));
@@ -2022,6 +2024,14 @@ const sourceOf = (node) => {
       }
     : null;
 };
+// The bulk dialog's mic / device column: the same pick on every chosen row, one row at a time as
+// the Mic / device picker does it (each channel gets its own device from a product or a typed name).
+async function setSourceOn(ids, pick) {
+  for (const id of ids) {
+    const node = channels.value.find((c) => legacyId(c) === id);
+    if (node) await setSource(node, pick);
+  }
+}
 async function setSource(node, pick) {
   const previous = sourceDevice(node);
   let nextId = null;

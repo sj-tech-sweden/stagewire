@@ -102,6 +102,7 @@
             :label="t('bulkRows.column')"
             data-testid="bulk-field"
           />
+          <!-- the value is edited with the same picker as one row of the table -->
           <div class="col-12 col-sm-6">
             <q-toggle
               v-if="fieldKind === 'bool'"
@@ -116,18 +117,87 @@
               outlined
               emit-value
               map-options
-              :clearable="field === 'tap_point'"
+              :clearable="field === 'tap_point' || field === 'input_type'"
               :options="choices"
               :label="fieldLabel"
               data-testid="bulk-value"
             />
+            <StockwireProductPicker
+              v-else-if="fieldKind === 'stand'"
+              v-model="value"
+              gear-type="stand"
+              own
+              :label="t('stockwire.selectStand')"
+              :hint="''"
+              data-testid="bulk-value"
+            />
+            <StockwireProductPicker
+              v-else-if="fieldKind === 'source'"
+              v-model="value"
+              own
+              :label="fieldLabel"
+              :hint="t('bulkRows.sourceHint')"
+              data-testid="bulk-value"
+            />
+            <div
+              v-else-if="fieldKind === 'colour'"
+              data-testid="bulk-value"
+            >
+              <div class="row items-center q-gutter-xs q-mb-xs">
+                <q-btn
+                  v-for="preset in PRESET_COLOURS"
+                  :key="preset"
+                  dense
+                  unelevated
+                  round
+                  size="sm"
+                  :style="{ background: preset, outline: value === preset ? '2px solid white' : '' }"
+                  :aria-label="preset"
+                  :data-testid="`bulk-colour-preset-${preset.slice(1)}`"
+                  @click="value = preset"
+                />
+                <q-btn
+                  dense
+                  flat
+                  round
+                  size="sm"
+                  icon="palette"
+                  :aria-label="t('workspace.colourPick')"
+                  data-testid="bulk-colour-custom"
+                >
+                  <q-popup-proxy>
+                    <q-color
+                      :model-value="value || '#ffffff'"
+                      format-model="hex"
+                      no-header
+                      no-footer
+                      default-view="spectrum"
+                      flat
+                      @change="(v) => (value = v)"
+                    />
+                  </q-popup-proxy>
+                </q-btn>
+                <q-btn
+                  dense
+                  flat
+                  no-caps
+                  size="sm"
+                  icon="format_color_reset"
+                  :label="t('workspace.colourClear')"
+                  data-testid="bulk-colour-clear"
+                  @click="value = null"
+                />
+              </div>
+              <div class="text-caption text-grey-6">
+                {{ value || t('workspace.colourUnset') }}
+              </div>
+            </div>
             <q-input
               v-else
               v-model="value"
               dense
               outlined
               :label="fieldLabel"
-              :placeholder="field === 'color_code' ? '#ff0000' : ''"
               data-testid="bulk-value"
             />
           </div>
@@ -195,7 +265,9 @@ import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { INSTRUMENT_GROUP_KEYS } from '@/utils/instrumentGroups';
-import { bulkFields, parseAlternate } from '@/utils/bulkRows';
+import { bulkFields, INPUT_TYPES, parseAlternate } from '@/utils/bulkRows';
+import { PRESET_COLOURS } from '@/utils/colour';
+import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -205,6 +277,9 @@ const props = defineProps({
   kind: { type: String, default: 'channel' }, // channel | bus
   // the picked rows' public ids, in any order (the server takes them in list order)
   ids: { type: Array, default: () => [] },
+  // (ids, pick) => Promise: sets the Mic / device column on those rows the way its picker does on
+  // one row (a device per channel). Without it the column is not offered.
+  setSource: { type: Function, default: null },
 });
 const emit = defineEmits(['update:modelValue', 'done']);
 const { t } = useI18n();
@@ -235,13 +310,16 @@ watch(
   },
 );
 
-const fields = computed(() => bulkFields(props.kind));
+const fields = computed(() => bulkFields(props.kind).filter((f) => f.kind !== 'source' || props.setSource));
 const fieldOptions = computed(() => fields.value.map((f) => ({ value: f.field, label: t(`bulkRows.fields.${f.field}`) })));
 const fieldKind = computed(() => fields.value.find((f) => f.field === field.value)?.kind || 'text');
 const fieldLabel = computed(() => (field.value ? t(`bulkRows.fields.${field.value}`) : ''));
 const choices = computed(() => {
   if (field.value === 'instrument_group') {
     return INSTRUMENT_GROUP_KEYS.map((v) => ({ value: v, label: t(`channels.instrumentGroups.${v}`) }));
+  }
+  if (field.value === 'input_type') {
+    return INPUT_TYPES.map((v) => ({ value: v, label: t(`channels.type.${v}`) }));
   }
   if (field.value === 'tap_point') {
     return ['pre_eq', 'post_eq', 'post_fade'].map((v) => ({ value: v, label: t(`console.tapPoint.${v}`) }));
@@ -264,14 +342,24 @@ const body = (extra = {}) => ({
         alternate: parseAlternate(alternateText.value),
       }
     : null,
-  set: setting.value && field.value ? { field: field.value, value: value.value === '' ? null : value.value } : null,
+  set: serverSet.value,
   ...extra,
 });
+// the column for the bulk route; the Mic / device column is set by the editor instead (setSource)
+const serverSet = computed(() => {
+  if (!setting.value || !field.value || fieldKind.value === 'source') return null;
+  const v = value.value === '' ? null : value.value;
+  // the stand picker gives {id, name}; the route takes it as is
+  return { field: field.value, value: fieldKind.value === 'stand' && v ? { id: v.id ?? null, name: v.name } : v };
+});
+const settingSource = computed(() => setting.value && fieldKind.value === 'source' && !!value.value);
 // a rename is sent only once it gives names (a name, a number or an alternation)
 const naming = computed(
   () => renaming.value && (!!pattern.prefix.trim() || !!pattern.number || parseAlternate(alternateText.value).length > 0),
 );
-const ready = computed(() => props.ids.length > 0 && (naming.value || (setting.value && !!field.value)));
+const ready = computed(
+  () => props.ids.length > 0 && (naming.value || !!serverSet.value || settingSource.value),
+);
 const url = computed(() => `${props.root}/channel-lists/${props.listId}/rows/bulk`);
 
 // The new names, asked for whenever the pattern changes; a newer answer always wins (`asked`).
@@ -281,7 +369,7 @@ watch(
   async () => {
     const mine = ++asked;
     error.value = '';
-    if (!props.modelValue || !ready.value) {
+    if (!props.modelValue || !ready.value || !(naming.value || serverSet.value)) {
       preview.value = [];
       return;
     }
@@ -298,8 +386,13 @@ watch(
 async function apply() {
   busy.value = true;
   try {
-    const { data } = await api.post(url.value, body());
-    $q.notify({ type: 'positive', message: t('bulkRows.done', { count: data.applied }, data.applied) });
+    let applied = 0;
+    if (naming.value || serverSet.value) applied = (await api.post(url.value, body())).data.applied;
+    if (settingSource.value) {
+      await props.setSource(props.ids, value.value);
+      applied = Math.max(applied, props.ids.length);
+    }
+    $q.notify({ type: 'positive', message: t('bulkRows.done', { count: applied }, applied) });
     emit('done');
     emit('update:modelValue', false);
   } catch (err) {
