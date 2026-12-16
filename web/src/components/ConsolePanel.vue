@@ -906,98 +906,7 @@
 
       <!-- Stereo links -------------------------------------------------------------------->
       <q-tab-panel name="links">
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ tp("console.linksHelp") }}
-        </div>
-        <!-- Pair tiles: link or unlink from here; the Inputs page's Stereo toggle does the same thing
-             and both always show the same state (the server keeps one pair, two views of it). -->
-        <div
-          class="row items-center q-gutter-sm q-mb-sm"
-          data-testid="console-pair-tools"
-        >
-          <q-input
-            v-model="pairRange"
-            dense
-            outlined
-            class="col-12 col-sm-5"
-            :label="t('console.pairRange')"
-            data-testid="console-pair-range"
-            @keyup.enter="linkRange"
-          />
-          <q-btn
-            dense
-            outline
-            no-caps
-            icon="link"
-            :label="tp('console.linkRange')"
-            :disable="pairBusy || !pairRange"
-            data-testid="console-pair-link-range"
-            @click="linkRange"
-          />
-          <q-btn
-            dense
-            outline
-            no-caps
-            icon="link_off"
-            data-edit
-            :label="tp('console.unlinkRange')"
-            :disable="pairBusy || !pairRange"
-            data-testid="console-pair-unlink-range"
-            @click="unlinkRange"
-          />
-        </div>
-        <!-- The tile grid is the whole UI: number big, the legs' names under it, state by colour. -->
-        <div
-          class="pair-grid q-mb-md"
-          role="group"
-          :aria-label="tp('console.tabLinks')"
-          data-testid="console-pair-grid"
-        >
-          <button
-            v-for="tile in pairTiles"
-            :key="tile.low"
-            type="button"
-            :class="['pair-tile', `state-${tile.state}`]"
-            :disabled="pairBusy"
-            :aria-disabled="tile.state === 'blocked' ? 'true' : undefined"
-            data-testid="console-pair-tile"
-            :data-state="tile.state"
-            @click="onTile(tile)"
-          >
-            <span class="pair-top">
-              <q-icon
-                :name="tile.state === 'linked' ? 'link' : tile.state === 'blocked' ? 'block' : tile.missing.length ? 'add' : 'link_off'"
-                size="14px"
-              />
-              <span class="pair-num">{{ tile.label }}</span>
-            </span>
-            <span
-              class="pair-names"
-              data-testid="console-pair-names"
-            >{{ tile.caption || "\u00a0" }}</span>
-            <span
-              v-if="$q.screen.lt.sm"
-              class="pair-hint text-caption"
-              data-testid="console-pair-hint"
-            >{{ pairHint(tile) }}</span>
-            <q-tooltip
-              :delay="400"
-              anchor="top middle"
-              self="bottom middle"
-            >
-              <div>{{ tile.captionTitle }}</div>
-              <div class="text-caption">
-                {{ pairHint(tile) }}
-              </div>
-            </q-tooltip>
-          </button>
-          <div
-            v-if="!pairTiles.length"
-            class="text-grey-6"
-          >
-            {{ t("console.noChannels") }}
-          </div>
-        </div>
+        <ConsoleLinksTab />
       </q-tab-panel>
 
       <!-- Soft patch ---------------------------------------------------------------------->
@@ -1978,270 +1887,12 @@
 
       <!-- DCAs ---------------------------------------------------------------------------->
       <q-tab-panel name="dca">
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ t("console.dcaHelp") }}
-        </div>
-        <div class="row q-col-gutter-sm">
-          <div
-            v-for="n in dcaNumbers"
-            :key="n"
-            class="col-12 col-md-6"
-          >
-            <q-card
-              v-if="dcaDraft[n]"
-              flat
-              bordered
-              class="q-pa-sm"
-              data-testid="console-dca"
-            >
-              <div class="row items-center q-gutter-sm no-wrap q-mb-sm">
-                <q-badge
-                  color="amber-9"
-                  text-color="black"
-                >
-                  DCA {{ n }}
-                </q-badge>
-                <q-btn
-                  dense
-                  flat
-                  no-caps
-                  class="channel-swatch"
-                  :class="{ 'channel-swatch--unset': !dcaDraft[n].color }"
-                  :style="busSwatchStyle(dcaDraft[n].color)"
-                  :aria-label="t('workspace.colourPick')"
-                  data-testid="dca-colour"
-                >
-                  <q-popup-proxy @hide="commitDcaColour(n)">
-                    <q-card
-                      class="q-pa-sm"
-                      style="width: 260px"
-                    >
-                      <div class="row q-gutter-xs q-mb-sm">
-                        <q-btn
-                          v-for="preset in PRESET_COLOURS"
-                          :key="preset"
-                          dense
-                          unelevated
-                          round
-                          size="sm"
-                          class="tap-target-dot"
-                          :style="{ background: preset }"
-                          :aria-label="preset"
-                          @click="setDcaColour(n, preset)"
-                        />
-                      </div>
-                      <q-color
-                        :model-value="dcaColourDraft(n)"
-                        format-model="hex"
-                        no-header
-                        no-footer
-                        default-view="spectrum"
-                        flat
-                        @update:model-value="(v) => (pendingDcaColour = { n, value: v })"
-                        @change="(v) => setDcaColour(n, v)"
-                      />
-                      <q-btn
-                        v-close-popup
-                        flat
-                        dense
-                        no-caps
-                        icon="format_color_reset"
-                        data-edit
-                        :label="t('workspace.colourClear')"
-                        :disable="!dcaDraft[n].color"
-                        @click="setDcaColour(n, null)"
-                      />
-                    </q-card>
-                  </q-popup-proxy>
-                </q-btn>
-                <q-input
-                  v-model="dcaDraft[n].name"
-                  dense
-                  outlined
-                  class="col"
-                  :label="t('console.dcaName')"
-                  data-testid="console-dca-name"
-                  @update:model-value="dcaSaver.schedule()"
-                />
-              </div>
-              <!-- DCA notes: rendered as markdown (the common NotesDisplay); editing opens the shared
-                   markdown editor, matching the bus notes pattern. -->
-              <div class="row items-start q-gutter-xs q-mb-sm">
-                <NotesDisplay
-                  v-if="dcaDraft[n].notes"
-                  class="col"
-                  :notes="dcaDraft[n].notes"
-                  :rows="3"
-                />
-                <q-btn
-                  dense
-                  flat
-                  no-caps
-                  size="sm"
-                  :icon="dcaDraft[n].notes ? 'edit' : 'add'"
-                  :label="dcaDraft[n].notes ? undefined : t('console.dcaNotes')"
-                  :aria-label="t('app.actions.edit')"
-                  data-testid="console-dca-edit-notes"
-                  @click="openDcaNotes(n)"
-                />
-              </div>
-              <StripPicker
-                v-model="dcaDraft[n].members"
-                :items="dcaItems"
-                :label="t('console.dcaMembers')"
-                :title="t('console.dcaPickTitle', { n })"
-                data-testid="console-dca-members"
-                @update:model-value="dcaSaver.flush()"
-              />
-              <div class="text-caption text-grey-6 q-mt-xs">
-                {{ t("console.dcaCount", { n: dcaDraft[n].members.length }) }}
-              </div>
-            </q-card>
-          </div>
-        </div>
+        <ConsoleDcaTab />
       </q-tab-panel>
 
       <!-- Built-in FX -------------------------------------------------------------------->
       <q-tab-panel name="fx">
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ t("console.fxHelp") }}
-        </div>
-        <div class="row items-center q-gutter-sm q-mb-sm">
-          <div data-testid="console-fx-count">
-            {{ fxConfigured }}{{ summary?.fx_capacity ? ` / ${summary.fx_capacity}` : "" }}
-            {{ t("console.fxSetUp") }}
-          </div>
-          <q-btn
-            v-if="!fxBuiltIn"
-            outline
-            no-caps
-            dense
-            icon="add"
-            data-edit
-            :label="t('console.fxAdd')"
-            data-testid="console-fx-add"
-            @click="addFx"
-          />
-          <span
-            v-else
-            class="text-caption text-grey-6"
-          >{{ t("console.fxBuiltInNote", { n: summary.fx_capacity }) }}</span>
-        </div>
-        <div
-          v-if="!fxDraft.length"
-          class="text-grey-6"
-        >
-          {{ t("console.fxNone") }}
-        </div>
-        <q-card
-          v-for="(engine, i) in fxDraft"
-          :key="engine.id"
-          flat
-          bordered
-          class="q-pa-sm q-mb-sm"
-          :class="{ 'fx-placeholder': !fxIsConfigured(engine) }"
-          data-testid="console-fx"
-        >
-          <div class="row q-col-gutter-sm items-center">
-            <div class="col-12 col-sm-4">
-              <q-input
-                v-model="engine.name"
-                dense
-                outlined
-                :label="t('console.fxName')"
-                data-testid="console-fx-name"
-                @update:model-value="fxSaver.schedule()"
-              />
-            </div>
-            <div class="col-6 col-sm-3">
-              <q-select
-                v-model="engine.type"
-                :options="fxTypes"
-                emit-value
-                map-options
-                dense
-                outlined
-                :label="t('console.fxType')"
-                data-testid="console-fx-type"
-                @update:model-value="fxSaver.flush()"
-              />
-            </div>
-            <div class="col-6 col-sm-3">
-              <q-toggle
-                v-model="engine.stereo_return"
-                :label="t('console.fxStereoReturn')"
-                data-testid="console-fx-stereo"
-                @update:model-value="fxSaver.flush()"
-              />
-            </div>
-            <div
-              v-if="summary?.budget?.enabled"
-              class="col-6 col-sm-2"
-            >
-              <q-toggle
-                :model-value="engine.send_mode === 'stereo'"
-                :label="t('console.fxSendStereo')"
-                data-testid="console-fx-send-stereo"
-                @update:model-value="(v) => { engine.send_mode = v ? 'stereo' : 'mono'; fxSaver.flush(); }"
-              />
-            </div>
-            <div class="col-12 col-sm-2 text-right">
-              <q-chip
-                v-if="!fxIsConfigured(engine)"
-                dense
-                square
-                outline
-                data-testid="console-fx-placeholder"
-              >
-                {{ t("console.fxBuiltInChip") }}
-              </q-chip>
-              <q-toggle
-                v-if="fader?.enabled"
-                :model-value="fxOnFaders(engine)"
-                dense
-                :label="t('console.fxOnFaders')"
-                :data-testid="`console-fx-on-faders`"
-                @update:model-value="(v) => setFxOnFaders(engine, v)"
-              />
-              <q-btn
-                v-if="fxBuiltIn"
-                flat
-                dense
-                no-caps
-                icon="restart_alt"
-                :label="t('console.fxReset')"
-                :disable="!fxIsConfigured(engine)"
-                data-testid="console-fx-reset"
-                @click="resetFx(i)"
-              />
-              <q-btn
-                v-else
-                flat
-                round
-                dense
-                color="negative"
-                icon="delete"
-                data-edit
-                :aria-label="t('workspace.remove')"
-                class="tap-target"
-                data-testid="console-fx-remove"
-                @click="removeFx(i)"
-              />
-            </div>
-          </div>
-          <StripPicker
-            v-model="engine.sends"
-            :items="sendItems"
-            class="q-mt-sm"
-            :label="t('console.fxSends')"
-            :title="t('console.fxPickTitle', { name: engine.name })"
-            data-testid="console-fx-sends"
-            @update:model-value="fxSaver.flush()"
-          />
-          <div class="text-caption text-grey-6 q-mt-xs">
-            {{ t("console.fxSendCount", { n: engine.sends.length }) }}
-          </div>
-        </q-card>
+        <ConsoleFxTab />
       </q-tab-panel>
 
       <!-- Shared Link panel: audio pushes this channel list; video uses the same component. -->
@@ -2930,7 +2581,7 @@ import AsyncBtn from '@/components/AsyncBtn.vue';
 // API (/jobs/:id/channel-lists/:listId/...), never the generic graph routes, because that API is
 // what enforces the bus budget and the pairing rules. After every write it emits `changed` so the
 // editor can refresh the graph it shows. Jobs only (venues have no console routes).
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useQuasar } from "quasar";
 import { api } from "@/boot/api";
@@ -2940,6 +2591,10 @@ import PatchTileGrid from "@/components/PatchTileGrid.vue";
 import NotesDisplay from "@/components/NotesDisplay.vue";
 import MarkdownEditorDialog from "@/components/MarkdownEditorDialog.vue";
 import StripPicker from "@/components/StripPicker.vue";
+import ConsoleDcaTab from "@/components/console/ConsoleDcaTab.vue";
+import ConsoleFxTab from "@/components/console/ConsoleFxTab.vue";
+import ConsoleLinksTab from "@/components/console/ConsoleLinksTab.vue";
+import { CONSOLE_PANEL } from "@/components/console/context";
 import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import ChainDialog from "@/components/ChainDialog.vue";
 import { usePatch } from "@/composables/usePatch";
@@ -4763,6 +4418,45 @@ onBeforeUnmount(() => {
 });
 // the editor that hosts the panel lets pending edits land before it closes it
 defineExpose({ settle: settleAll, openTab: (name) => (tab.value = name) });
+
+// The tab components in components/console/ read these (#378); a name a tab's markup uses must be
+// listed here.
+provide(CONSOLE_PANEL, {
+  PRESET_COLOURS,
+  addFx,
+  busSwatchStyle,
+  commitDcaColour,
+  dcaColourDraft,
+  dcaDraft,
+  dcaItems,
+  dcaNumbers,
+  dcaSaver,
+  fader,
+  fxBuiltIn,
+  fxConfigured,
+  fxDraft,
+  fxIsConfigured,
+  fxOnFaders,
+  fxSaver,
+  fxTypes,
+  linkRange,
+  onTile,
+  openDcaNotes,
+  pairBusy,
+  pairHint,
+  pairRange,
+  pairTiles,
+  pendingDcaColour,
+  removeFx,
+  resetFx,
+  sendItems,
+  setDcaColour,
+  setFxOnFaders,
+  summary,
+  t,
+  tp,
+  unlinkRange,
+});
 </script>
 
 <style scoped>
@@ -4840,12 +4534,6 @@ defineExpose({ settle: settleAll, openTab: (name) => (tab.value = name) });
   outline: 2px solid var(--q-primary);
   outline-offset: 1px;
 }
-.pair-hint {
-  display: block;
-  margin-top: 2px;
-  line-height: 1.2;
-  opacity: 0.85;
-}
 /* A bus endpoint list can be much longer than the phone is wide; wrap instead of widening the row. */
 .patch-endpoint-text {
   display: block;
@@ -4886,66 +4574,6 @@ defineExpose({ settle: settleAll, openTab: (name) => (tab.value = name) });
 .fader-tray { border: 1px dashed rgba(255, 255, 255, 0.35); border-radius: 6px; padding: 8px; }
 .fader-strip[draggable="true"] { cursor: grab; }
 .kind-empty { opacity: 0.4; }
-.fx-placeholder { opacity: 0.65; }
 .hidden-fx { border: 1px dashed rgba(255, 255, 255, 0.3); border-radius: 6px; }
 .fader-editable { cursor: pointer; outline: 1px dashed rgba(255, 255, 255, 0.35); }
-.pair-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  gap: 4px;
-}
-.pair-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  min-height: 54px;
-  padding: 5px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  color: inherit;
-  font: inherit;
-  line-height: 1.15;
-  text-align: left;
-  cursor: pointer;
-}
-.pair-tile:focus-visible {
-  outline: 2px solid var(--q-primary);
-  outline-offset: 1px;
-}
-.pair-tile:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-.pair-tile.state-linked {
-  background: var(--q-primary);
-  border-color: var(--q-primary);
-  color: #fff;
-}
-/* blocked stays hoverable (aria-disabled, not disabled) so its tooltip can say why */
-.pair-tile.state-blocked {
-  border-color: var(--q-negative);
-  color: var(--q-negative);
-  cursor: not-allowed;
-  opacity: 0.8;
-}
-.pair-top {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.pair-num {
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-.pair-names {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.72rem;
-  opacity: 0.9;
-}
 </style>
