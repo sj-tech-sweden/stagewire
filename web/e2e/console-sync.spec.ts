@@ -68,6 +68,10 @@ test('Sync tab shows per-utility stats and settings for pushed lists', async ({ 
   await expect(
     page.getByTestId(`console-sync-settings-${utility.id}`),
   ).toBeEnabled();
+  // Console check (same as the Sync utilities menu): only a connected, current Link can run it.
+  // This utility never connected, so the button is there but disabled.
+  await expect(page.getByTestId(`console-sync-drift-${utility.id}`)).toBeVisible();
+  await expect(page.getByTestId(`console-sync-drift-${utility.id}`)).toBeDisabled();
 
   // Mixer data without a mic plan (issue #343): off by default, saved on the assignment, and a
   // change made elsewhere (here: the API, as another tab would) shows without a reload
