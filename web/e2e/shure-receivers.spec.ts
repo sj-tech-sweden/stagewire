@@ -27,7 +27,7 @@ async function post(
 }
 
 type Routing = {
-  receivers: Array<{ device_id: string; name: string; model: string; channel_count: number }>;
+  receivers: Array<{ device_id: string; name: string; model: string; ip: string; channel_count: number }>;
   channels: Array<{
     channel_id: string;
     channel_number: number;
@@ -238,30 +238,44 @@ test('a receiver can be added from the channel dialog and bound to the channel',
 // Phase 3 (issue #198): stand in for a Link utility that answers a Shure LAN discovery
 // probe. There is no stored-results GET for Shure, so the UI relies entirely on the
 // `shure.discovery.result` observer event (mirrors video-setup.spec.ts' FakeLink).
-async function fakeShureLink(page: Page, token: string, devices: object[]) {
+// Like a protocol-27 Link it sends `shure.discover.progress` first and echoes what it scanned;
+// a single typed IP only "finds" a device at that IP (the manual-add Check). With `hold`, the
+// result waits for `window.__releaseShure()`, so a test can look at the progress first.
+// `window.__shureRanges` records the range text each request carried.
+async function fakeShureLink(page: Page, token: string, devices: object[], hold = false) {
   await page.evaluate(
-    ({ url, token, devices }) => {
+    ({ url, token, devices, hold }) => {
+      const w = window as unknown as {
+        __shureWs?: WebSocket;
+        __shureRanges?: string[];
+        __releaseShure?: () => void;
+      };
       const ws = new WebSocket(
         `${url}/api/v1/ws/sync-utilities?token=${encodeURIComponent(token)}`,
       );
-      (window as unknown as { __shureWs?: WebSocket }).__shureWs = ws;
+      w.__shureWs = ws;
+      w.__shureRanges = [];
       ws.onmessage = (event) => {
         const message = JSON.parse(event.data);
-        if (message.type === 'shure.discover') {
-          ws.send(
-            JSON.stringify({
-              type: 'shure.discover.result',
-              payload: {
-                request_id: message.payload.request_id,
-                kind: 'shure',
-                devices,
-              },
-            }),
-          );
-        }
+        if (message.type !== 'shure.discover') return;
+        const requestId = message.payload.request_id;
+        const ranges = String(message.payload.ranges || '');
+        w.__shureRanges!.push(ranges);
+        const labels = ranges ? [ranges] : ['192.168.1.0/24'];
+        const total = ranges && !ranges.includes('/') && !ranges.includes('-') ? 1 : 254;
+        const found = (devices as { ip: string }[]).filter(
+          (d) => total === 254 || d.ip === ranges,
+        );
+        const send = (type: string, payload: object) =>
+          ws.send(JSON.stringify({ type, payload: { request_id: requestId, kind: 'shure', ...payload } }));
+        send('shure.discover.progress', { ranges: labels, scanned: Math.floor(total / 2), total, found: 0 });
+        const finish = () =>
+          send('shure.discover.result', { devices: found, ranges: labels, scanned: total, total });
+        if (hold) w.__releaseShure = finish;
+        else finish();
       };
     },
-    { url: API_BASE.replace(/^http/, 'ws'), token, devices },
+    { url: API_BASE.replace(/^http/, 'ws'), token, devices, hold },
   );
   // Wait until the fake Link is actually registered, otherwise a fast discover request
   // is published into an empty utility room and the result never comes back.
@@ -338,10 +352,13 @@ test('a discovered Shure receiver can be added in one tap from the channel dialo
   await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
 });
 
-test('the Shure settings scan lists receivers found on the Link LAN', async ({
+test('the Shure settings scan shows the range and progress, and finds receivers on the Link LAN', async ({
   page,
   request,
 }) => {
+  // Covers: an empty range scans the Link's own network; a typed range is sent to the Link;
+  // while scanning, the range and "x of y addresses" progress show; afterwards a summary says
+  // what was scanned; the results list the receiver.
   await login(page);
   const headers = await authedHeaders(page);
   const utility = await post(request, headers, '/sync/utilities', {
@@ -349,14 +366,91 @@ test('the Shure settings scan lists receivers found on the Link LAN', async ({
   });
 
   await page.goto('/sync-utilities');
-  await fakeShureLink(page, utility.token, DISCOVERED);
+  await fakeShureLink(page, utility.token, DISCOVERED, true);
   await page.getByTestId(`sync-utility-menu-${utility.id}`).click();
   await page.getByTestId(`sync-settings-${utility.id}`).click();
   // Audio is the default section, so the Shure discovery panel is visible there.
   await expect(page.getByTestId('shure-discovery-panel')).toBeVisible();
+  await page.getByTestId('shure-discovery-ranges').fill('192.168.1.0/24');
   await page.getByTestId('shure-discovery-scan').click();
+  const progress = page.getByTestId('shure-discovery-progress');
+  await expect(progress).toContainText('192.168.1.0/24');
+  await expect(progress).toContainText('127 of 254');
+  expect(
+    await page.evaluate(() => (window as unknown as { __shureRanges: string[] }).__shureRanges),
+  ).toEqual(['192.168.1.0/24']);
+  await page.evaluate(() => (window as unknown as { __releaseShure: () => void }).__releaseShure());
   await expect(page.getByTestId('shure-discovery-192.168.1.77')).toBeVisible();
   await expect(page.getByTestId('shure-discovery-192.168.1.77')).toContainText('ULXD4Q');
+  await expect(progress).toBeHidden();
+  await expect(page.getByTestId('shure-discovery-summary')).toContainText('192.168.1.0/24 (254');
+  // Without a job there is nowhere to add a receiver, so no manual form here.
+  await expect(page.getByTestId('shure-manual-toggle')).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { __shureWs?: WebSocket }).__shureWs?.close());
+  await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
+});
+
+test('a receiver the scan does not find can be added by hand from the job Link settings', async ({
+  page,
+  request,
+}) => {
+  // Covers: the manual form in the job's Link settings; Check scans only that IP through the
+  // Link and fills in the model, band and channel count it reports; an IP where nothing answers
+  // says so but still allows the add; Add creates the receiver on the list.
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const utility = await post(request, headers, '/sync/utilities', {
+    name: `Shure manual link ${Date.now()}`,
+  });
+  const { jobId, listId } = await seed(request, headers);
+  await post(request, headers, '/sync/assignments', {
+    utility_id: utility.id,
+    job_id: jobId,
+    list_id: listId,
+  });
+
+  await page.goto(`/jobs/${jobId}/workspace?view=lists`);
+  await fakeShureLink(page, utility.token, DISCOVERED);
+  await page.getByTestId('console-tab-profile').waitFor();
+  await page.getByTestId('console-tab-sync').click();
+  await page.getByTestId('console-sync-utility').click();
+  await page.getByRole('option', { name: utility.name }).click();
+  await page.getByTestId(`console-sync-settings-${utility.id}`).click();
+  await expect(page.getByTestId('shure-discovery-panel')).toBeVisible();
+
+  await page.getByTestId('shure-manual-toggle').click();
+  const ip = page.getByTestId('shure-manual-ip');
+  // Nothing answers at this IP: said so, and the form stays usable.
+  await ip.fill('10.20.30.40');
+  await page.getByTestId('shure-manual-check').click();
+  await expect(page.getByTestId('shure-manual-check-result')).toContainText('No receiver answered at 10.20.30.40');
+  // The receiver answers at its own IP: model, band and channel count are filled in.
+  await ip.fill('192.168.1.77');
+  await page.getByTestId('shure-manual-check').click();
+  await expect(page.getByTestId('shure-manual-check-result')).toContainText('Found ULXD4Q at 192.168.1.77');
+  await expect(page.getByTestId('shure-manual-model')).toHaveValue('ULXD4Q');
+  await expect(page.getByTestId('shure-manual-band')).toHaveValue('G50');
+  await expect(page.getByTestId('shure-manual-count')).toHaveValue('4');
+  expect(
+    await page.evaluate(() => (window as unknown as { __shureRanges: string[] }).__shureRanges),
+  ).toEqual(['10.20.30.40', '192.168.1.77']);
+
+  await page.getByTestId('shure-manual-name').fill('Rack C');
+  await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes('/shure/receivers') && r.request().method() === 'POST',
+    ),
+    page.getByTestId('shure-manual-add').click(),
+  ]);
+  await expect(page.getByTestId('shure-manual-form')).toBeHidden();
+  const routing = await getRouting(request, headers, jobId, listId);
+  expect(
+    routing.receivers.some(
+      (r) => r.name === 'Rack C' && r.ip === '192.168.1.77' && r.model === 'ULXD4Q' && r.channel_count === 4,
+    ),
+  ).toBe(true);
+  await expect(page.getByTestId('shure-discovery-added-192.168.1.77')).toBeVisible();
   await page.evaluate(() => (window as unknown as { __shureWs?: WebSocket }).__shureWs?.close());
   await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
 });

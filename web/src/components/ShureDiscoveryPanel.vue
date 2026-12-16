@@ -42,6 +42,53 @@
       {{ t('shure.discoveryHint') }}
     </div>
 
+    <!-- Optional IP range for the Link to sweep (protocol 27+). Empty = the Link computer's own
+         network, the right default; a typed range finds a receiver on another network card or
+         subnet, which the UDP broadcast never reaches. Enter starts the scan. -->
+    <q-input
+      v-model="rangesText"
+      outlined
+      dense
+      clearable
+      :label="t('shure.discoveryRanges')"
+      :hint="t('shure.discoveryRangesHint')"
+      :disable="!canEdit"
+      data-testid="shure-discovery-ranges"
+      class="q-mb-md"
+      @keyup.enter="scan"
+    />
+
+    <!-- What is being scanned and how far it has come. An older Link sends no progress
+         (total stays 0), so the bar is indeterminate then. -->
+    <div
+      v-if="discovery.scanning"
+      class="q-mb-sm"
+      data-testid="shure-discovery-progress"
+    >
+      <div class="text-caption">
+        {{ scanningLabel }}
+        <template v-if="discovery.total">
+          · {{ t('shure.scanProgress', { scanned: discovery.scanned, total: discovery.total, found: discovery.found }, discovery.total) }}
+        </template>
+      </div>
+      <q-linear-progress
+        :value="discovery.total ? discovery.scanned / discovery.total : 0"
+        :indeterminate="!discovery.total"
+        color="primary"
+        rounded
+        size="6px"
+        class="q-mt-xs"
+        data-testid="shure-discovery-progress-bar"
+      />
+    </div>
+    <div
+      v-else-if="discovery.scannedAt"
+      class="text-caption text-grey-7 q-mb-xs"
+      data-testid="shure-discovery-summary"
+    >
+      {{ summaryLabel }}
+    </div>
+
     <q-list
       v-if="rows.length"
       separator
@@ -94,22 +141,16 @@
         </q-item-section>
       </q-item>
     </q-list>
+    <!-- While scanning, the progress block above says it all. -->
     <div
-      v-else-if="discovery.scanning"
-      class="text-caption text-grey-7"
-      data-testid="shure-discovery-scanning"
-    >
-      {{ t('shure.scanning') }}
-    </div>
-    <div
-      v-else-if="discovery.error"
+      v-else-if="!discovery.scanning && discovery.error"
       class="text-caption text-negative"
       data-testid="shure-discovery-error"
     >
-      {{ discovery.error }}
+      {{ discovery.error === 'timeout' ? t('shure.scanNoAnswer') : discovery.error }}
     </div>
     <div
-      v-else
+      v-else-if="!discovery.scanning"
       class="text-caption text-grey-7"
       data-testid="shure-discovery-none"
     >
@@ -117,7 +158,111 @@
       <template v-if="!canAdd">
         {{ t('shure.discoveryAddHint') }}
       </template>
+      <template v-else-if="!manual">
+        {{ t('shure.manualFormHint') }}
+      </template>
     </div>
+
+    <!-- Manual add: for a receiver no scan finds (another network, a firewall, a Link that is
+         not on site yet). Only where a receiver can be created (job + list) and only where the
+         surrounding dialog has no receiver form of its own (the channel dialog does, so it sets
+         manual=false). "Check" scans just that one IP through the Link and fills in what the
+         receiver reports; the add itself never needs the Link. -->
+    <template v-if="manual && canAdd">
+      <q-btn
+        flat
+        dense
+        no-caps
+        icon="edit"
+        color="primary"
+        class="q-mt-sm"
+        data-edit
+        :label="t('shure.manualAdd')"
+        data-testid="shure-manual-toggle"
+        @click="manualOpen = !manualOpen"
+      />
+      <div
+        v-if="manualOpen"
+        class="q-gutter-sm q-mt-xs"
+        data-testid="shure-manual-form"
+      >
+        <div class="text-caption text-grey-7">
+          {{ t('shure.manualHint') }}
+        </div>
+        <div class="row items-start q-gutter-sm no-wrap">
+          <q-input
+            v-model="manualForm.ip"
+            outlined
+            dense
+            class="col"
+            :label="t('shure.ip')"
+            data-testid="shure-manual-ip"
+            @keyup.enter="checkManual"
+          />
+          <q-btn
+            outline
+            no-caps
+            color="primary"
+            :label="t('shure.manualCheck')"
+            :loading="checking"
+            :disable="!canEdit || !effectiveUtilityId || !manualForm.ip.trim() || discovery.scanning"
+            data-testid="shure-manual-check"
+            @click="checkManual"
+          />
+        </div>
+        <div
+          v-if="checkMessage"
+          class="text-caption"
+          :class="checkFound ? 'text-positive' : 'text-grey-7'"
+          data-testid="shure-manual-check-result"
+        >
+          {{ checkMessage }}
+        </div>
+        <q-input
+          v-model="manualForm.name"
+          outlined
+          dense
+          :label="t('shure.name')"
+          data-testid="shure-manual-name"
+        />
+        <q-input
+          v-model="manualForm.model"
+          outlined
+          dense
+          :label="t('shure.model')"
+          data-testid="shure-manual-model"
+        />
+        <q-input
+          v-model="manualForm.rf_band"
+          outlined
+          dense
+          :label="t('shure.rfBand')"
+          data-testid="shure-manual-band"
+        />
+        <q-input
+          v-model.number="manualForm.channel_count"
+          type="number"
+          :min="1"
+          outlined
+          dense
+          :label="t('shure.channelCount')"
+          data-testid="shure-manual-count"
+        />
+        <div class="row justify-end">
+          <q-btn
+            color="primary"
+            unelevated
+            no-caps
+            icon="add"
+            data-edit
+            :label="t('shure.discoveryAdd')"
+            :loading="adding === 'manual'"
+            data-testid="shure-manual-add"
+            @click="addManual"
+          />
+        </div>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -139,6 +284,9 @@ const props = defineProps({
   listId: { type: String, default: '' },
   // Existing receivers (from /shure-routing) drive the "already added" marker.
   receivers: { type: Array, default: () => [] },
+  // Show the "Add manually" form. The channel dialog's Add-receiver dialog already IS a manual
+  // form, so it turns this off and the panel only points at it.
+  manual: { type: Boolean, default: true },
 });
 const emit = defineEmits(['added']);
 const { t } = useI18n();
@@ -159,6 +307,19 @@ const auth = useAuthStore();
 const canEdit = computed(() => auth.canEdit);
 const effectiveUtilityId = computed(() => props.utilityId || selectedUtilityId.value);
 const canAdd = computed(() => !!props.jobId && !!props.listId);
+
+const rangesText = ref(discovery.requested || '');
+const scanningLabel = computed(() => {
+  const ranges = discovery.ranges.length ? discovery.ranges.join(', ') : discovery.requested;
+  return ranges ? t('shure.scanningRanges', { ranges }) : t('shure.scanningOwnNetwork');
+});
+// An old Link (no `total`) only broadcast; say so, so "nothing found" is not read as
+// "nothing on that range".
+const summaryLabel = computed(() =>
+  discovery.total
+    ? t('shure.scanDone', { ranges: discovery.ranges.join(', '), total: discovery.total }, discovery.total)
+    : t('shure.scanDoneBroadcast'),
+);
 
 const rows = computed(() =>
   (discovery.devices || []).map((device) => {
@@ -192,22 +353,99 @@ watch(() => props.utilityId, (id) => {
 });
 
 function scan() {
-  if (!effectiveUtilityId.value) return;
-  discovery.scan(effectiveUtilityId.value);
+  if (!effectiveUtilityId.value || !canEdit.value || discovery.scanning) return;
+  discovery.scan(effectiveUtilityId.value, rangesText.value || '');
 }
 
-async function addDevice(device) {
-  if (!canAdd.value) return;
-  adding.value = device.identifier;
-  const body = {
-    name: [device.model, device.ip].filter(Boolean).join(' ') || 'Shure receiver',
-    model: String(device.model || '').trim(),
-    ip: String(device.ip || device.identifier || '').trim(),
-    rf_band: String(device.rf_band || '').trim(),
-    channel_count: Number(device.channel_count) || 2,
-    dante: false,
-    encryption: false,
-  };
+const manualOpen = ref(false);
+const emptyManual = () => ({ ip: '', name: '', model: '', rf_band: '', channel_count: 2 });
+const manualForm = ref(emptyManual());
+// The IP a "Check" is waiting on; its result arrives as a normal discovery result.
+const checkingIp = ref('');
+const checking = computed(() => !!checkingIp.value && discovery.scanning);
+const checkMessage = ref('');
+const checkFound = ref(false);
+
+function checkManual() {
+  const ip = manualForm.value.ip.trim();
+  if (!ip || !effectiveUtilityId.value || !canEdit.value || discovery.scanning) return;
+  checkingIp.value = ip;
+  checkMessage.value = '';
+  // Scanning exactly this IP also lists it in the results with its one-tap Add.
+  rangesText.value = ip;
+  discovery.scan(effectiveUtilityId.value, ip);
+}
+
+// When the checked IP answers, fill in what the receiver reported without overwriting what the
+// operator already typed.
+watch(
+  () => discovery.scanning,
+  (scanning) => {
+    if (scanning || !checkingIp.value) return;
+    const ip = checkingIp.value;
+    checkingIp.value = '';
+    const device = (discovery.devices || []).find((d) => (d.ip || d.identifier) === ip);
+    checkFound.value = !!device;
+    if (!device) {
+      checkMessage.value = discovery.error && discovery.error !== 'timeout'
+        ? discovery.error
+        : t('shure.manualCheckNotFound', { ip });
+      return;
+    }
+    checkMessage.value = t('shure.manualCheckFound', { model: device.model || '?', ip });
+    const form = manualForm.value;
+    if (!form.model && device.model) form.model = String(device.model);
+    if (!form.rf_band && device.rf_band) form.rf_band = String(device.rf_band);
+    if (device.channel_count) form.channel_count = Number(device.channel_count);
+  },
+);
+
+async function addManual() {
+  const ip = manualForm.value.ip.trim();
+  if (!ip) {
+    $q.notify({ type: 'warning', message: t('shure.manualIpRequired') });
+    return;
+  }
+  const model = manualForm.value.model.trim();
+  const ok = await createReceiver(
+    {
+      name: manualForm.value.name.trim() || [model, ip].filter(Boolean).join(' '),
+      model,
+      ip,
+      rf_band: manualForm.value.rf_band.trim(),
+      channel_count: Number(manualForm.value.channel_count) || 2,
+      dante: false,
+      encryption: false,
+    },
+    'manual',
+  );
+  if (ok) {
+    manualForm.value = emptyManual();
+    checkMessage.value = '';
+    manualOpen.value = false;
+  }
+}
+
+function addDevice(device) {
+  return createReceiver(
+    {
+      name: [device.model, device.ip].filter(Boolean).join(' ') || 'Shure receiver',
+      model: String(device.model || '').trim(),
+      ip: String(device.ip || device.identifier || '').trim(),
+      rf_band: String(device.rf_band || '').trim(),
+      channel_count: Number(device.channel_count) || 2,
+      dante: false,
+      encryption: false,
+    },
+    device.identifier,
+  );
+}
+
+// Shared by the one-tap add of a scan result and the manual form: both create the same
+// job + list scoped receiver row and tell the parent, so it can select it.
+async function createReceiver(body, busyKey) {
+  if (!canAdd.value) return false;
+  adding.value = busyKey;
   try {
     const { data } = await api.post(
       `/jobs/${props.jobId}/graph/lists/${props.listId}/shure/receivers`,
@@ -220,9 +458,14 @@ async function addDevice(device) {
       ip: body.ip,
       channel_count: body.channel_count,
     });
-    $q.notify({ type: 'positive', message: t('shure.discoveryAdded') });
+    $q.notify({
+      type: 'positive',
+      message: busyKey === 'manual' ? t('shure.receiverAdded') : t('shure.discoveryAdded'),
+    });
+    return true;
   } catch (err) {
     $q.notify({ type: 'negative', message: apiErrorText(err, t('shure.addFailed')) });
+    return false;
   } finally {
     adding.value = '';
   }

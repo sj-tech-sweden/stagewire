@@ -94,7 +94,10 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     stops after 2 minutes, so the check would stop ticking.
 # 26: console drift report (issue #345): `sync.drift.request` / `sync.drift.result`. Only a Link
 #     this new is asked (DRIFT_MIN_PROTOCOL); an older one is told to update instead of waiting.
-LATEST_LINK_PROTOCOL = 26
+# 27: Shure discovery sweeps TCP 2202 over an IP range (the Link's own /24s, or the operator's
+#     `ranges`) and sends `shure.discover.progress` while it runs. An older Link only broadcasts
+#     and sends no progress, so the UI shows an indeterminate "Scanning..." instead.
+LATEST_LINK_PROTOCOL = 27
 DRIFT_MIN_PROTOCOL = 26
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.

@@ -417,6 +417,18 @@ async def test_discover_request_is_scoped_to_a_validated_utility(
         assert ok.status_code == 200, ok.text
         assert ok.json()["utility_id"] == utility["id"]
         assert ok.json()["kind"] == "shure"
+        # The operator's IP range text is trimmed and passed to Link untouched (Link parses it).
+        ranged = await client.post(
+            f"{BASE}/sync/shure/discover",
+            json={"utility_id": utility["id"], "ranges": " 10.0.0.0/24, 10.0.1.5-40 "},
+        )
+        assert ranged.status_code == 200, ranged.text
+        assert ranged.json()["ranges"] == "10.0.0.0/24, 10.0.1.5-40"
+        too_long = await client.post(
+            f"{BASE}/sync/shure/discover",
+            json={"utility_id": utility["id"], "ranges": "1" * 257},
+        )
+        assert too_long.status_code == 422
 
         bad = await client.post(
             f"{BASE}/sync/shure/discover",
@@ -425,11 +437,13 @@ async def test_discover_request_is_scoped_to_a_validated_utility(
         assert bad.status_code == 404
         assert (await client.post(f"{BASE}/sync/shure/discover", json={})).status_code == 422
 
-    assert len(pushed) == 1
+    assert len(pushed) == 2
     assert pushed[0][0] == utility["id"]
     assert pushed[0][1]["type"] == "shure.discover"
     assert pushed[0][1]["utility_only"] is True
     assert pushed[0][1]["payload"]["kind"] == "shure"
+    assert pushed[0][1]["payload"]["ranges"] == ""  # empty: Link scans its own networks
+    assert pushed[1][1]["payload"]["ranges"] == "10.0.0.0/24, 10.0.1.5-40"
 
 
 @pytest.mark.asyncio
@@ -580,6 +594,22 @@ async def test_greeting_replays_shure_assignment_and_status_dispatches(monkeypat
     assert health["payload"]["receiver_count"] == 1
     assert health["payload"]["reachable"] is True
 
+    # Scan progress (protocol 27) is relayed to the observers as its own event.
+    await socket.send(
+        "shure.discover.progress",
+        {
+            "request_id": "r1",
+            "kind": "shure",
+            "ranges": ["192.168.1.0/24"],
+            "scanned": 87,
+            "total": 254,
+            "found": 1,
+        },
+    )
+    progress = await socket.wait_for("shure.discovery.progress")
+    assert progress["payload"]["ranges"] == ["192.168.1.0/24"]
+    assert (progress["payload"]["scanned"], progress["payload"]["total"]) == (87, 254)
+
     # Discovery results are dispatched as their own utility-socket event.
     await socket.send(
         "shure.discover.result",
@@ -587,10 +617,17 @@ async def test_greeting_replays_shure_assignment_and_status_dispatches(monkeypat
             "request_id": "r1",
             "kind": "shure",
             "devices": [{"identifier": "192.168.1.50", "ip": "192.168.1.50", "model": "ULXD4Q"}],
+            "ranges": ["192.168.1.0/24"],
+            "scanned": 254,
+            "total": 254,
         },
     )
     discovery = await socket.wait_for("shure.discovery.result")
     assert discovery["payload"]["request_id"] == "r1"
+    assert (
+        discovery["payload"]["ranges"] == ["192.168.1.0/24"]
+        and discovery["payload"]["total"] == 254
+    )
     assert discovery["payload"]["devices"][0]["model"] == "ULXD4Q"
     await socket.finish()
 

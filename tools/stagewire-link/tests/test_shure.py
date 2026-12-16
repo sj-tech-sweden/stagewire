@@ -23,12 +23,16 @@ from stagewire_link.shure_client import (
     DISCOVERY_PROBE,
     MODEL_NAME_LIMITS,
     SHURE_PORT,
+    ScanRangeError,
     ShureClientError,
     ShureReceiverClient,
     discover_receivers,
     fit_chan_name,
     parse_reply,
     parse_sample,
+    parse_scan_ranges,
+    probe_receiver,
+    sweep_receivers,
 )
 
 # --- fit_chan_name ----------------------------------------------------------------------------
@@ -799,35 +803,222 @@ async def test_collect_status_without_assignment_is_empty() -> None:
     }
 
 
-async def test_discover_returns_well_formed_result(monkeypatch) -> None:
-    device = {
+async def test_discover_auto_merges_broadcast_and_sweep_of_local_networks(monkeypatch) -> None:
+    """No range typed: broadcast AND a sweep of the laptop's own /24, merged by IP, with progress.
+
+    Covers: the operator-local broadcast timeout is forwarded, the sweep covers the local
+    network's hosts, a receiver seen by both keeps the broadcast's channel count and gains the
+    probe's firmware, progress starts at 0 and names the scanned range, and the result echoes it.
+    """
+    import ipaddress
+
+    broadcast_device = {
         "identifier": "10.0.0.9",
         "ip": "10.0.0.9",
         "model": "AD4Q",
         "rf_band": "G57",
         "channel_count": 4,
-        "firmware": "3.0",
+        "firmware": "",
     }
-
     seen: dict = {}
 
     async def fake_discover(timeout: float = 2.0):
         seen["timeout"] = timeout
-        return [device]
+        return [broadcast_device]
+
+    async def fake_sweep(hosts, on_progress=None, **_):
+        seen["hosts"] = hosts
+        await on_progress(len(hosts), len(hosts), 2)
+        return [
+            {**broadcast_device, "channel_count": 1, "firmware": "3.0"},
+            {"identifier": "10.0.0.10", "ip": "10.0.0.10", "model": "ULXD4", "channel_count": 1},
+        ]
 
     monkeypatch.setattr(shure_plugin, "discover_receivers", fake_discover)
-    result = await ShurePlugin().discover("req-1", timeout=0.5)
-    assert result == {"request_id": "req-1", "kind": "shure", "devices": [device]}
+    monkeypatch.setattr(shure_plugin, "sweep_receivers", fake_sweep)
+    monkeypatch.setattr(
+        shure_plugin, "local_networks", lambda _net: [ipaddress.IPv4Network("10.0.0.0/24")]
+    )
+    progress: list[dict] = []
+
+    async def on_progress(update: dict) -> None:
+        progress.append(update)
+
+    result = await ShurePlugin().discover("req-1", timeout=0.5, on_progress=on_progress)
     assert seen["timeout"] == 0.5  # operator-local discovery timeout is forwarded
+    assert len(seen["hosts"]) == 254 and seen["hosts"][0] == "10.0.0.1"
+    assert result["ranges"] == ["10.0.0.0/24"]
+    assert result["total"] == 254 and result["scanned"] == 254
+    assert result["error"] == ""
+    assert [d["ip"] for d in result["devices"]] == ["10.0.0.9", "10.0.0.10"]  # numeric order
+    merged = result["devices"][0]
+    assert merged["channel_count"] == 4 and merged["firmware"] == "3.0"
+    assert progress[0] == {
+        "request_id": "req-1",
+        "kind": "shure",
+        "ranges": ["10.0.0.0/24"],
+        "scanned": 0,
+        "total": 254,
+        "found": 0,
+    }
+    assert progress[-1]["scanned"] == 254 and progress[-1]["found"] == 2
+
+
+async def test_discover_typed_range_sweeps_only_those_hosts_without_broadcast(monkeypatch) -> None:
+    """A typed range (the "check this IP" of a manual add) never broadcasts or lists others."""
+
+    async def no_broadcast(timeout: float = 2.0):
+        raise AssertionError("a typed range must not broadcast")
+
+    async def fake_sweep(hosts, on_progress=None, **_):
+        return [{"identifier": h, "ip": h, "model": "ULXD4"} for h in hosts]
+
+    monkeypatch.setattr(shure_plugin, "discover_receivers", no_broadcast)
+    monkeypatch.setattr(shure_plugin, "sweep_receivers", fake_sweep)
+    result = await ShurePlugin().discover("req-3", ranges="192.168.5.20")
+    assert result["ranges"] == ["192.168.5.20"]
+    assert [d["ip"] for d in result["devices"]] == ["192.168.5.20"]
+
+    bad = await ShurePlugin().discover("req-4", ranges="10.0.0.0/8")
+    assert bad["devices"] == [] and "too big" in bad["error"]
 
 
 async def test_discover_never_raises_on_failure(monkeypatch) -> None:
-    async def boom(timeout: float = 2.0):
+    async def boom(*_args, **_kwargs):
         raise OSError("no network")
 
     monkeypatch.setattr(shure_plugin, "discover_receivers", boom)
+    monkeypatch.setattr(shure_plugin, "sweep_receivers", boom)
+    monkeypatch.setattr(shure_plugin, "local_networks", lambda _net: [])
     result = await ShurePlugin().discover("req-2", timeout=0.5)
-    assert result == {"request_id": "req-2", "kind": "shure", "devices": []}
+    assert result["request_id"] == "req-2" and result["devices"] == []
+    assert result["error"] == "no network"
+
+
+async def test_engine_scan_runs_off_the_socket_loop_with_throttled_progress(monkeypatch) -> None:
+    """`shure.discover` returns at once; progress is throttled; ONE result; a re-scan cancels.
+
+    Covers: the typed `ranges` reach the plugin, the first and last progress frames always go
+    out while the ones in between are throttled, the result follows the progress, and a new
+    request cancels a scan still in flight (only the new one answers).
+    """
+    import json
+
+    from stagewire_link.engine import SyncEngine
+
+    sent: list[dict] = []
+
+    class Socket:
+        async def send(self, text: str) -> None:
+            sent.append(json.loads(text))
+
+    release = asyncio.Event()
+    seen: list[str] = []
+
+    async def fake_discover(self, request_id, timeout=2.0, ranges="", on_progress=None):
+        seen.append(ranges)
+        if request_id == "slow":
+            await release.wait()  # never released: cancelled by the next request
+        for scanned in range(0, 11):
+            await on_progress({"request_id": request_id, "scanned": scanned, "total": 10})
+        return {"request_id": request_id, "kind": "shure", "devices": [], "ranges": [ranges]}
+
+    monkeypatch.setattr(ShurePlugin, "discover", fake_discover)
+    engine = SyncEngine(Config("ws://x", "t", "http://127.0.0.1:8080", plugins=["shure"]))
+    socket_ = Socket()
+    assert await engine._handle(socket_, {"type": "shure.discover", "payload": {"request_id": "slow"}}) is False
+    await asyncio.sleep(0)
+    slow = engine._shure_discover_task
+    await engine._handle(
+        socket_,
+        {"type": "shure.discover", "payload": {"request_id": "r1", "ranges": "10.0.0.0/28"}},
+    )
+    await engine._shure_discover_task
+    assert slow is not None and slow.cancelled()
+    assert seen == ["", "10.0.0.0/28"]
+    progress = [m["payload"]["scanned"] for m in sent if m["type"] == "shure.discover.progress"]
+    assert progress == [0, 10]  # first and last; the 9 in between fell inside the throttle
+    assert sent[-1]["type"] == "shure.discover.result"
+    assert [m["payload"]["request_id"] for m in sent if m["type"] == "shure.discover.result"] == ["r1"]
+    assert sent[-1]["payload"]["ranges"] == ["10.0.0.0/28"]
+
+
+# --- IP range sweep ---------------------------------------------------------------------------
+
+
+def test_parse_scan_ranges_accepts_ips_subnets_and_ranges() -> None:
+    labels, hosts = parse_scan_ranges("192.168.1.10-12, 10.0.0.5 - 10.0.0.6 172.16.0.0/30 8.8.8.8")
+    assert labels == ["192.168.1.10-12", "10.0.0.5-10.0.0.6", "172.16.0.0/30", "8.8.8.8"]
+    assert hosts == [
+        "192.168.1.10",
+        "192.168.1.11",
+        "192.168.1.12",
+        "10.0.0.5",
+        "10.0.0.6",
+        "172.16.0.1",
+        "172.16.0.2",
+        "8.8.8.8",
+    ]
+    assert parse_scan_ranges("") == ([], [])
+    assert parse_scan_ranges("10.0.0.1, 10.0.0.1")[1] == ["10.0.0.1"]  # de-duplicated
+    assert parse_scan_ranges("10.0.0.7/32")[1] == ["10.0.0.7"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["10.0.0.0/8", "10.0.0.300", "printer", "10.0.0.40-10", "10.0.0.1-10.0.9.255", "10.0.0.1-300"],
+)
+def test_parse_scan_ranges_rejects_bad_or_huge_ranges(text: str) -> None:
+    with pytest.raises(ScanRangeError):
+        parse_scan_ranges(text)
+
+
+async def test_probe_receiver_identifies_a_shure_and_ignores_other_services() -> None:
+    replies = {
+        "< GET 0 MODEL >": "< REP 0 MODEL {ULXD4Q    } >",
+        "< GET 0 RF_BAND >": "< REP 0 RF_BAND H50 >",
+        "< GET 0 FW_VER >": "< REP 0 FW_VER 2.4.1 >",
+    }
+    async with FakeShureServer(replies=replies) as server:
+        device = await probe_receiver("127.0.0.1", server.port, timeout=0.5)
+    assert device == {
+        "identifier": "127.0.0.1",
+        "ip": "127.0.0.1",
+        "model": "ULXD4Q",
+        "rf_band": "H50",
+        "firmware": "2.4.1",
+        "channel_count": 4,
+    }
+    # Accepts the connection but never answers like a Shure: not a receiver.
+    async with FakeShureServer(silent=True) as server:
+        assert await probe_receiver("127.0.0.1", server.port, timeout=0.2) is None
+        closed_port = server.port
+    # Nothing listening at all (the server is closed again): refused, no exception.
+    assert await probe_receiver("127.0.0.1", closed_port, timeout=0.2) is None
+
+
+async def test_sweep_receivers_probes_each_host_once_and_reports_progress() -> None:
+    hosts = [f"10.0.0.{n}" for n in range(1, 11)]
+    probed: list[str] = []
+
+    async def fake_probe(ip: str, port: int, timeout: float):
+        probed.append(ip)
+        await asyncio.sleep(0)
+        return {"ip": ip, "model": "QLXD4"} if ip in ("10.0.0.10", "10.0.0.2") else None
+
+    progress: list[tuple[int, int, int]] = []
+
+    async def on_progress(scanned: int, total: int, found: int) -> None:
+        progress.append((scanned, total, found))
+        if scanned == 3:
+            raise RuntimeError("a broken progress callback must not stop the sweep")
+
+    devices = await sweep_receivers(hosts, concurrency=4, on_progress=on_progress, probe=fake_probe)
+    assert sorted(probed) == sorted(hosts) and len(probed) == len(hosts)
+    assert [d["ip"] for d in devices] == ["10.0.0.2", "10.0.0.10"]
+    assert [p[0] for p in progress] == list(range(1, 11))
+    assert progress[-1] == (10, 10, 2)
+    assert await sweep_receivers([], probe=fake_probe) == []
 
 
 # --- config / status --------------------------------------------------------------------------

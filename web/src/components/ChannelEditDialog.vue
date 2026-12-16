@@ -533,6 +533,7 @@
               :job-id="jobId"
               :list-id="listId"
               :receivers="receivers"
+              :manual="false"
               @added="onDiscoveredReceiverAdded"
             />
           </q-card-section>

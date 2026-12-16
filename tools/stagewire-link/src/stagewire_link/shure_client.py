@@ -17,16 +17,22 @@ on ShowLink-capable setups; on others the two labels drift (issue #198's
 
 Discovery is a short-lived UDP broadcast probe mirroring
 :mod:`atem_discovery`: one non-blocking socket, one deadline, tolerant parsing,
-and no exceptions escaping to the caller.
+and no exceptions escaping to the caller. A broadcast only reaches the network the
+laptop's default route sits on, so :func:`sweep_receivers` adds a TCP sweep of
+port 2202 over an IP range (the laptop's own /24s, or one the operator typed):
+it finds a receiver on a second network card or behind a router, reports its
+progress, and also serves as the "check this one IP" probe for a manual add.
 """
 
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
+import re
 import socket
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Protocol, Self
 
 logger = logging.getLogger(__name__)
@@ -482,3 +488,152 @@ async def discover_receivers(
             except Exception:
                 logger.debug("Shure discovery endpoint close failed", exc_info=True)
     return [found[ip] for ip in sorted(found)]
+
+
+# --- IP range sweep ----------------------------------------------------------------------------
+# Bounds: a sweep must finish in seconds on a venue LAN. 64 parallel connects with a 0.8 s
+# budget each cover a /24 in about 3-4 s, and the host cap stops a typo like "10.0.0.0/8"
+# from turning into a 16-million-connection scan.
+MAX_SCAN_HOSTS = 1024
+SWEEP_CONCURRENCY = 64
+SWEEP_TIMEOUT = 0.8
+
+_SHORT_RANGE_RE = re.compile(r"^(\d{1,3}(?:\.\d{1,3}){3})-(\d{1,3})$")
+
+
+class ScanRangeError(ValueError):
+    """The operator's IP range text cannot be scanned (bad syntax or too many hosts)."""
+
+
+def _range_hosts(token: str) -> list[ipaddress.IPv4Address]:
+    """Expand ONE range token: ``a.b.c.d``, ``a.b.c.0/24``, ``a.b.c.10-40`` or ``a-b`` (full IPs)."""
+    try:
+        if "/" in token:
+            network = ipaddress.IPv4Network(token, strict=False)
+            if network.num_addresses > MAX_SCAN_HOSTS + 2:
+                raise ScanRangeError(f"{token} is too big to scan (max {MAX_SCAN_HOSTS} addresses)")
+            # hosts() drops network/broadcast; a /31 or /32 has no such pair to drop.
+            return list(network.hosts()) if network.prefixlen < 31 else list(network)
+        short = _SHORT_RANGE_RE.match(token)
+        if short:
+            start = ipaddress.IPv4Address(short.group(1))
+            end_octet = int(short.group(2))
+            if end_octet > 255:
+                raise ValueError(token)
+            end = ipaddress.IPv4Address(int(start) - (int(start) & 0xFF) + end_octet)
+        elif "-" in token:
+            first, last = token.split("-", 1)
+            start, end = ipaddress.IPv4Address(first.strip()), ipaddress.IPv4Address(last.strip())
+        else:
+            return [ipaddress.IPv4Address(token)]
+    except ScanRangeError:
+        raise
+    except ValueError as exc:
+        raise ScanRangeError(f"{token} is not an IP address, range or subnet") from exc
+    if int(end) < int(start):
+        raise ScanRangeError(f"{token}: the range ends before it starts")
+    if int(end) - int(start) + 1 > MAX_SCAN_HOSTS:
+        raise ScanRangeError(f"{token} is too big to scan (max {MAX_SCAN_HOSTS} addresses)")
+    return [ipaddress.IPv4Address(n) for n in range(int(start), int(end) + 1)]
+
+
+def parse_scan_ranges(text: str) -> tuple[list[str], list[str]]:
+    """Parse the operator's range text into ``(labels, hosts)``.
+
+    Tokens are separated by commas or whitespace; each is a single IP, a CIDR subnet, a
+    full range (``10.0.0.5-10.0.0.40``) or a last-octet range (``10.0.0.5-40``). Hosts are
+    de-duplicated in order and capped at :data:`MAX_SCAN_HOSTS` in total. Raises
+    :class:`ScanRangeError` with an operator-readable message; an empty text yields
+    ``([], [])`` (the caller falls back to the laptop's own networks).
+    """
+    labels: list[str] = []
+    hosts: dict[str, None] = {}
+    # A space around the dash ("10.0.0.5 - 40") must not split one range into three tokens.
+    normalised = re.sub(r"\s*-\s*", "-", text or "")
+    for token in re.split(r"[\s,;]+", normalised.strip()):
+        if not token:
+            continue
+        labels.append(token)
+        for address in _range_hosts(token):
+            hosts.setdefault(str(address), None)
+        if len(hosts) > MAX_SCAN_HOSTS:
+            raise ScanRangeError(f"too many addresses to scan (max {MAX_SCAN_HOSTS})")
+    return labels, list(hosts)
+
+
+async def probe_receiver(
+    ip: str, port: int = SHURE_PORT, timeout: float = SWEEP_TIMEOUT
+) -> dict | None:
+    """TCP-probe one address; a device dict if it answers ``GET 0 MODEL`` like a Shure.
+
+    A host with nothing on 2202 refuses (fast) or never answers (bounded by ``timeout``);
+    a host that accepts but does not answer the Shure way is not a receiver either. Only
+    a non-empty MODEL counts, so a random service on the port never becomes a device row.
+    Never raises.
+    """
+    try:
+        async with ShureReceiverClient(ip, port, timeout=timeout) as client:
+            model = await client.get(0, "MODEL")
+            if not model:
+                return None
+            device = {
+                "identifier": ip,
+                "ip": ip,
+                "model": model,
+                "rf_band": "",
+                "firmware": "",
+                "channel_count": _channels_from_model(model),
+            }
+            for param, key in (("RF_BAND", "rf_band"), ("FW_VER", "firmware")):
+                try:
+                    value = await client.get(0, param)
+                except ShureClientError:
+                    continue
+                if value:
+                    device[key] = value
+            return device
+    except Exception:  # noqa: BLE001 - a sweep probes hundreds of hosts; none may raise
+        return None
+
+
+ProgressCallback = Callable[[int, int, int], Awaitable[None]]
+
+
+async def sweep_receivers(
+    hosts: list[str],
+    port: int = SHURE_PORT,
+    timeout: float = SWEEP_TIMEOUT,
+    concurrency: int = SWEEP_CONCURRENCY,
+    on_progress: ProgressCallback | None = None,
+    probe: Callable[[str, int, float], Awaitable[dict | None]] | None = None,
+) -> list[dict]:
+    """Probe every host on TCP ``port`` with bounded parallelism; return found receivers.
+
+    ``on_progress(scanned, total, found)`` is awaited after each host so the caller can
+    report progress (the caller throttles what it sends). A failing callback is logged
+    and ignored: progress is cosmetic, the sweep result is not. ``probe`` is the test seam
+    (defaults to :func:`probe_receiver`). Results are sorted by IP, like discovery.
+    """
+    probe_fn = probe or probe_receiver
+    total = len(hosts)
+    found: dict[str, dict] = {}
+    pending = iter(hosts)
+    scanned = 0
+
+    async def worker() -> None:
+        nonlocal scanned
+        for ip in pending:  # one shared iterator: each host is taken by exactly one worker
+            device = await probe_fn(ip, port, timeout)
+            scanned += 1
+            if device is not None:
+                found[ip] = device
+            if on_progress is not None:
+                try:
+                    await on_progress(scanned, total, len(found))
+                except Exception:  # noqa: BLE001 - progress must never stop the sweep
+                    logger.debug("Shure sweep progress callback failed", exc_info=True)
+
+    workers = max(1, min(concurrency, total))
+    if total:
+        await asyncio.gather(*(worker() for _ in range(workers)))
+    return [found[ip] for ip in sorted(found, key=lambda a: ipaddress.IPv4Address(a))]

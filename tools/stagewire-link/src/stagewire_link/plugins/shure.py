@@ -20,19 +20,30 @@ not something this plugin can paper over.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
+from ..atem_discovery import _local_networks
 from ..shure_client import (
+    MAX_SCAN_HOSTS,
     SHURE_PORT,
+    ScanRangeError,
     ShureClientError,
     ShureReceiverClient,
     discover_receivers,
     fit_chan_name,
+    parse_scan_ranges,
+    sweep_receivers,
 )
 from .base import PluginContext, UtilityPlugin
 
 logger = logging.getLogger(__name__)
+
+# The laptop's own subnets (a /24 per local IPv4 address), shared with ATEM discovery. A
+# module attribute so tests can monkeypatch it instead of reading the real interfaces.
+local_networks = _local_networks
 
 
 def _as_int(value: Any) -> int | None:
@@ -264,15 +275,100 @@ class ShurePlugin(UtilityPlugin):
             result["receivers"].append(row)
         return result
 
-    async def discover(self, request_id: str, timeout: float = 2.0) -> dict:
-        """Return on-demand LAN discovery results; failure is an empty list.
+    async def discover(
+        self,
+        request_id: str,
+        timeout: float = 2.0,
+        ranges: str = "",
+        on_progress: Callable[[dict], Awaitable[None]] | None = None,
+    ) -> dict:
+        """Find receivers and return a ``shure.discover.result``; never raises.
 
-        ``timeout`` comes from Link's operator-local ``shure_discovery_timeout`` setting;
-        a slower venue LAN can widen the UDP scan without a rebuild.
+        Two methods, because a UDP broadcast only reaches the network the default route is on:
+
+        * with no ``ranges`` (the default "scan my network"), the UDP broadcast probe AND a TCP
+          sweep of every /24 this laptop has an address on, run side by side;
+        * with ``ranges`` typed by the operator (``10.0.0.0/24``, ``10.0.0.5-40``, one IP), only
+          the TCP sweep of exactly those hosts, so "check 10.0.0.5" never lists other receivers.
+
+        ``on_progress`` gets a ``shure.discover.progress`` payload (ranges, scanned, total,
+        found) once before the sweep starts and after each probed host; the engine throttles
+        what it sends. ``timeout`` is Link's operator-local ``shure_discovery_timeout`` and
+        bounds the broadcast listen only. The result echoes ``ranges`` / ``total`` so the UI
+        can say what was scanned, and carries an ``error`` for a range it could not parse.
         """
+        result: dict = {
+            "request_id": request_id,
+            "kind": "shure",
+            "devices": [],
+            "ranges": [],
+            "scanned": 0,
+            "total": 0,
+            "error": "",
+        }
         try:
-            devices = await discover_receivers(timeout=timeout)
+            labels, hosts = parse_scan_ranges(ranges)
+        except ScanRangeError as exc:
+            result["error"] = str(exc)
+            return result
+        auto = not labels
+        if auto:
+            try:
+                networks = local_networks(None)
+            except Exception:  # noqa: BLE001 - fall back to the broadcast alone
+                networks = []
+            labels = [str(network) for network in networks]
+            hosts = [str(h) for network in networks for h in network.hosts()][:MAX_SCAN_HOSTS]
+        result["ranges"] = labels
+        result["total"] = len(hosts)
+
+        async def progress(scanned: int, total: int, found: int) -> None:
+            result["scanned"] = scanned
+            if on_progress is not None:
+                await on_progress(
+                    {
+                        "request_id": request_id,
+                        "kind": "shure",
+                        "ranges": labels,
+                        "scanned": scanned,
+                        "total": total,
+                        "found": found,
+                    }
+                )
+
+        async def no_broadcast() -> list[dict]:
+            return []
+
+        try:
+            await progress(0, len(hosts), 0)
+        except Exception:  # noqa: BLE001 - progress is cosmetic
+            logger.debug("Shure discovery progress failed", exc_info=True)
+        try:
+            broadcast, swept = await asyncio.gather(
+                discover_receivers(timeout=timeout) if auto else no_broadcast(),
+                sweep_receivers(hosts, on_progress=progress),
+            )
         except Exception as exc:  # noqa: BLE001 - never raise on a request
             logger.warning("Shure discovery failed: %s", exc)
-            devices = []
-        return {"request_id": request_id, "kind": "shure", "devices": devices}
+            result["error"] = str(exc) or type(exc).__name__
+            return result
+        # Merge by IP: the broadcast reply may carry a channel count the TCP probe only guesses
+        # from the model, so it wins; the probe fills whatever the broadcast left empty.
+        merged: dict[str, dict] = {d["ip"]: dict(d) for d in swept if d.get("ip")}
+        for device in broadcast:
+            ip = device.get("ip")
+            if not ip:
+                continue
+            merged[ip] = {**merged.get(ip, {}), **{k: v for k, v in device.items() if v}}
+        result["devices"] = [merged[ip] for ip in sorted(merged, key=_ip_sort_key)]
+        if auto and not labels and not result["devices"]:
+            result["error"] = "Could not tell which network this computer is on; type an IP range"
+        return result
+
+
+def _ip_sort_key(ip: str) -> tuple[int, ...]:
+    """Numeric IP order (10.0.0.9 before 10.0.0.10); a non-IP key sorts last."""
+    try:
+        return tuple(int(part) for part in ip.split("."))
+    except ValueError:
+        return (999,)
