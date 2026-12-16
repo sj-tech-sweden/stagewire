@@ -2600,6 +2600,9 @@ export function mixerSlotsToAdd(channels, outputs, wantInputs, wantBuses) {
   };
 }
 
+// A console's native stereo input row: one stereo row with no partner (see nativeStereoPlan).
+const isNativeStereo = (c) => !!c?.attributes?.stereo && !c?.attributes?.stereo_channel;
+
 // What importing a Stockwire mixer adds to a list. `summary` is the console summary returned after
 // the product's specs.mixer was read into the list's profile, or null when the product has none
 // (then the old padding applies: empty inputs and empty mono outputs up to the flat counts). A
@@ -2618,36 +2621,111 @@ export function mixerImportPlan(channels, outputs, want, summary) {
     return { ...mixerSlotsToAdd(channels, outputs, want.inputs, want.buses), busPool: false, slots: null };
   }
   const mono = profile.dsp_inputs?.mono || 0;
-  const add = mixerSlotsToAdd(channels, outputs, mono || want.inputs, 0);
+  // With a mono count the padding fills the FREE numbers of the mono strips 1..mono only, up to
+  // that many mono rows: a number past them is a native stereo input or no strip at all on the
+  // desk, and a row already there (a stereo row, a channel 40 in a short list) is never
+  // duplicated or pushed past. Without one, the old count-based padding applies.
+  const add = mono
+    ? { channels: monoPadding(channels, mono) }
+    : mixerSlotsToAdd(channels, outputs, want.inputs, 0);
   // A bus-pool desk (GLD) also has native stereo inputs, numbered after the mono strips two
   // numbers each (GLD-80: ST 1 = 45/46, ST 2 = 47/48). Link maps 45 / 47 onto the console's
   // stereo input strips, so they are named like any other input.
-  const stereo = nativeStereoToAdd(channels, mono, Number(profile.dsp_inputs?.stereo) || 0);
-  return { channels: [...add.channels, ...stereo], outputs: [], busPool: true, slots: profile.bus_pool.total_slots };
+  const stereo = nativeStereoToAdd(channels, mono, Number(profile.dsp_inputs?.stereo) || 0, add.channels);
+  return {
+    channels: [...add.channels, ...stereo.create],
+    outputs: [],
+    busPool: true,
+    slots: profile.bus_pool.total_slots,
+    stereoSkipped: stereo.blocked.length,
+  };
 }
 
-// The native stereo input strips a list still lacks. They sit after the mono strips (or after the
-// highest channel the engineer already has, so nothing collides), are created `stereo: true` with
-// no partner and are counted by shape, so a renamed "ST 1" is not made twice.
-//
-// Each native stereo input takes TWO channel numbers, as the desk labels it (GLD-80: ST 1 = 45/46,
-// ST 2 = 47/48; CQ-18T: ST 1 = 17/18, ...), but stays ONE row: the row carries the first number
-// and the second is that input's right leg, never a channel of its own. So an existing native
-// stereo row reaches one past its own number when finding where the next one starts. Link maps
-// the first number onto the console's single stereo strip (`ConsoleCaps.strip_index`).
-function nativeStereoToAdd(channels, mono, stereo) {
-  const isNative = (c) => c.attributes?.stereo && !c.attributes?.stereo_channel;
-  const top = channels.reduce(
-    (m, c) => Math.max(m, (Number(c.attributes?.channel_number) || 0) + (isNative(c) ? 1 : 0)),
-    0,
-  );
-  const stereoStart = Math.max(mono, top);
-  const native = channels.filter(isNative).length;
+// Empty mono rows for the free numbers in 1..mono, until the list holds `mono` mono rows.
+function monoPadding(channels, mono) {
+  const taken = new Set(channels.map((c) => Number(c.attributes?.channel_number)).filter(Boolean));
+  let missing = mono - channels.filter((c) => !isNativeStereo(c)).length;
   const add = [];
-  for (let k = native + 1; k <= stereo; k += 1) {
-    add.push({ channel_number: stereoStart + 2 * (k - native) - 1, source_label: `ST ${k}`, stereo: true });
+  for (let n = 1; n <= mono && missing > 0; n += 1) {
+    if (taken.has(n)) continue;
+    add.push({ channel_number: n });
+    missing -= 1;
   }
   return add;
+}
+
+// The native stereo input strips a list still lacks, for a mixer import (the whole plan: `create`
+// is what the import adds, `blocked` what it had to skip). Only free numbers are
+// used (see nativeStereoPlan): an import never moves or removes a row, so an input whose numbers
+// are taken is left for the "Add stereo inputs" action, which can clear empty rows out of the way.
+// `pending` are rows the same import is about to create (the mono padding), so they count as taken.
+function nativeStereoToAdd(channels, mono, stereo, pending = []) {
+  const taken = [...channels, ...pending.map((c) => ({ attributes: c }))];
+  return nativeStereoPlan(taken, { dsp_inputs: { mono, stereo } });
+}
+
+// Where a console's native stereo inputs go in a channel list, and what is in the way.
+//
+// Each native stereo input takes TWO channel numbers right after the mono strips, as the desk
+// labels it (GLD-80: 44 mono, ST 1 = 45/46, ST 2 = 47/48; CQ-18T: ST 1 = 17/18, ...), but stays
+// ONE row: `stereo: true` with no `stereo_channel` partner, carrying the first number. The numbers
+// are fixed: Link writes channel 45 onto ST 1's strip and 47 onto ST 2's whatever the row is
+// (`ConsoleCaps.strip_index`), so a stereo row anywhere else is never named on the desk.
+//
+// Returns what to do for each input the list does not hold at its number yet:
+// - `create`: a new row `{ channel_number, source_label: 'ST k', stereo: true }`;
+// - `move`: an existing native stereo row at a wrong number (an older import put them after the
+//   last channel), renumbered `{ id, from, to, label }` so its name and patch are kept;
+// - `remove`: ids of EMPTY rows sitting on the input's two numbers (`isEmpty(row)` says which;
+//   by default none is), deleted to make room (an older 48-mono GLD list padded 45..48);
+// - `blocked`: `{ label, numbers, rows }` when a row that is not empty holds one of the numbers.
+//   Nothing is changed for that input: the engineer moves those channels first.
+export function nativeStereoPlan(channels, profile, isEmpty = () => false) {
+  const mono = Number(profile?.dsp_inputs?.mono) || 0;
+  const stereo = Number(profile?.dsp_inputs?.stereo) || 0;
+  const plan = { create: [], move: [], remove: [], blocked: [] };
+  if (stereo <= 0) return plan;
+  const num = (c) => Number(c.attributes?.channel_number) || 0;
+  const target = (k) => mono + 2 * k - 1;
+  const isTarget = (n) => n > mono && (n - mono) % 2 === 1 && (n - mono + 1) / 2 <= stereo;
+
+  const placed = new Map();
+  for (const c of channels) {
+    if (isNativeStereo(c) && isTarget(num(c)) && !placed.has(num(c))) placed.set(num(c), c);
+  }
+  const used = new Set(placed.values());
+  const spare = channels
+    .filter((c) => isNativeStereo(c) && !used.has(c))
+    .sort((a, b) => num(a) - num(b));
+  const removing = new Set();
+  for (let k = 1; k <= stereo; k += 1) {
+    const at = target(k);
+    if (placed.has(at)) continue;
+    // A spare stereo row already on this input's numbers is the one to move; else the lowest.
+    const onSpot = spare.findIndex((c) => num(c) === at || num(c) === at + 1);
+    const pick = onSpot >= 0 ? onSpot : 0;
+    const candidate = spare[pick];
+    const inTheWay = channels.filter(
+      (c) => c !== candidate && !removing.has(c) && !used.has(c) && (num(c) === at || num(c) === at + 1),
+    );
+    const kept = inTheWay.filter((c) => !c.id || !isEmpty(c));
+    if (kept.length) {
+      plan.blocked.push({ label: `ST ${k}`, numbers: [at, at + 1], rows: kept });
+      continue;
+    }
+    for (const c of inTheWay) {
+      removing.add(c);
+      plan.remove.push(c.id);
+    }
+    if (candidate) {
+      spare.splice(pick, 1);
+      used.add(candidate);
+      plan.move.push({ id: candidate.id, from: num(candidate), to: at, label: `ST ${k}` });
+    } else {
+      plan.create.push({ channel_number: at, source_label: `ST ${k}`, stereo: true });
+    }
+  }
+  return plan;
 }
 
 // Inputs and buses for a fixed-routing console, from its profile.
@@ -2670,11 +2748,13 @@ export function fixedConsolePlan(channels, outputs, want, profile) {
   const have = new Set(channels.map((c) => Number(c.attributes?.channel_number)).filter(Boolean));
   const add = [];
   for (let n = 1; n <= mono; n += 1) if (!have.has(n)) add.push({ channel_number: n });
-  add.push(...nativeStereoToAdd(channels, mono, stereo));
+  const native = nativeStereoToAdd(channels, mono, stereo, add);
+  add.push(...native.create);
+  const stereoSkipped = native.blocked.length;
 
   const fb = profile.fixed_buses;
   if (!fb) {
-    return { channels: add, outputs: mixerSlotsToAdd(channels, outputs, 0, want.buses).outputs };
+    return { channels: add, outputs: mixerSlotsToAdd(channels, outputs, 0, want.buses).outputs, stereoSkipped };
   }
   const wanted = [
     { role: 'aux', mode: 'mono', count: fb.aux_mono, label: 'Aux' },
@@ -2702,7 +2782,7 @@ export function fixedConsolePlan(channels, outputs, want, profile) {
       });
     }
   }
-  return { channels: add, outputs: created };
+  return { channels: add, outputs: created, stereoSkipped };
 }
 
 // How much of each port of a device the graph's connections use. A port with a channel count

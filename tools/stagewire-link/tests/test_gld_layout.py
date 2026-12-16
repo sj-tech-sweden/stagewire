@@ -257,3 +257,49 @@ async def test_apply_names_st1_and_st2_on_the_gld_stereo_input_strips(config, mo
     # ST 1 (45) and ST 2 (47) land on the two stereo input strips; index 46 is an FX return and
     # must never get a channel name
     assert written == {0: "Kick", 44: "Playback", 45: "Laptop"}
+
+
+async def test_clear_stale_keeps_names_typed_on_the_stereo_inputs(config, monkeypatch, tmp_path) -> None:
+    """Issue #312: ST 1 / ST 2 keep the names the engineer typed on the desk unless the channel
+    list names them, and an unprobed engine still finds them from the layout."""
+    monkeypatch.chdir(tmp_path)
+    console = _GldConsole()
+    console.names = {0: "Kick", 3: "Old", 44: "ST1", 45: "ST2", 52: "Old mix"}
+    engine = SyncEngine(config)
+    assert not engine.caps.stereo_inputs  # never probed
+    engine.desired = {1: {"name": "Kick", "color": ""}}
+    cleared = await engine.clear_stale(console)
+    blanked = {int(w[1].split(".")[1]) for w in console.writes if w[2] == ""}
+    assert blanked == {3, 52}
+    assert cleared == 2
+
+
+async def test_a_stereo_input_the_list_names_is_written_not_cleared(config, monkeypatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)
+    console = _GldConsole()
+    monkeypatch.setattr("stagewire_link.engine.MixingStationClient", lambda *_a, **_k: console)
+    engine = SyncEngine(config)
+    engine.desired = {45: {"name": "Playback", "color": ""}}
+    await engine.apply()
+    console.writes.clear()
+    await engine.clear_stale(console)
+    assert not [w for w in console.writes if w[1] in ("ch.44.cfg.name", "ch.45.cfg.name")]
+
+
+async def test_an_st_placeholder_never_replaces_the_name_typed_on_the_desk(config, monkeypatch, tmp_path) -> None:
+    """A row the list made for ST 1 keeps "ST 1" until someone names it; Link must not write that
+    over "Playback" on the desk. A real name is written, and a mono strip still gets "Ch 3"."""
+    monkeypatch.chdir(tmp_path)
+    console = _GldConsole()
+    monkeypatch.setattr("stagewire_link.engine.MixingStationClient", lambda *_a, **_k: console)
+    engine = SyncEngine(config)
+    engine.desired = {
+        3: {"name": "Ch 3", "color": ""},
+        45: {"name": "ST 1", "color": ""},
+        47: {"name": "Laptop", "color": ""},
+    }
+    await engine.apply()
+    written = {
+        int(w[1].split(".")[1]): w[2] for w in console.writes if w[1].endswith("cfg.name")
+    }
+    assert written == {2: "Ch 3", 45: "Laptop"}

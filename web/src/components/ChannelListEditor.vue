@@ -131,6 +131,7 @@
         :list-id="list.id"
         :refresh-key="consoleSignature"
         @changed="graph.fetchGraph(contextId, contextKind)"
+        @profile-set="offerStereoInputs"
       >
         <template #inputs>
           <!-- The name and the primary actions are grouped so that, on narrower laptops where the
@@ -154,6 +155,17 @@
                 :label="t('workspace.addChannel')"
                 data-testid="add-channel"
                 @click="addChannels(1)"
+              />
+              <!-- The console's native stereo inputs (GLD ST 1 / ST 2, CQ ST 1..3) at their fixed
+                   numbers after the mono strips (issue #312) -->
+              <q-btn
+                v-if="stereoInputs.show"
+                flat
+                no-caps
+                icon="settings_input_component"
+                :label="t('workspace.addStereoInputs', { n: stereoInputs.missing })"
+                data-testid="add-stereo-inputs"
+                @click="addStereoInputs"
               />
               <q-btn
                 flat
@@ -1182,6 +1194,7 @@ import {
   fillFormFromSpecs,
   mixerGraphPorts,
   mixerImportPlan,
+  nativeStereoPlan,
   sourceCapacity,
   sourceOutputs,
   sourcePorts,
@@ -1213,6 +1226,7 @@ import RipplePatchDialog from "@/components/RipplePatchDialog.vue";
 import BulkRowsDialog from "@/components/BulkRowsDialog.vue";
 import { togglePick } from "@/utils/bulkRows";
 import { rowsAfter } from "@/utils/ripple";
+import { elementOfChannel } from "@/utils/plotSelection";
 import { useRowDrag } from "@/composables/useRowDrag";
 import MixerDialog from "@/components/MixerDialog.vue";
 import ConsolePanel from "@/components/ConsolePanel.vue";
@@ -1605,6 +1619,91 @@ async function addList() {
   }
 }
 
+// The console's native stereo inputs (issue #312): a list only got them from a Stockwire mixer
+// import, and a list padded before the GLD-80 had 44 mono + 2 stereo (48 mono) holds channels on
+// their numbers. nativeStereoPlan says what is missing; an EMPTY row on an input's numbers is
+// removed to make room, anything else blocks that input until the engineer moves it.
+// Matches the server's place_service.is_empty: a placeholder label from an import ("Ch 45",
+// "ST 1") is no name of its own; a patch, a mic, a source device or a plot item is content.
+const IMPORT_LABEL = /^(?:ch|in|input|st)\s*\d+(?:\s*[lr])?$/i;
+const placeholder = (v) => {
+  const text = String(v || "").trim();
+  return !text || IMPORT_LABEL.test(text);
+};
+function emptyChannel(c) {
+  const a = c.attributes || {};
+  return (
+    placeholder(c.name) &&
+    placeholder(a.source_label) &&
+    !String(c.notes || "").trim() &&
+    !a.stereo &&
+    !a.is_stereo_linked &&
+    !a.performer_name &&
+    !a.points?.length &&
+    !a.dsp_source &&
+    !a.device &&
+    !a.source_device_id &&
+    !a.receiver_id &&
+    !a.stockwire_product_id &&
+    !c.stockwire_product_id &&
+    !graph.edges.some((e) => e.src_device_id === c.id || e.dst_device_id === c.id) &&
+    !elementOfChannel(c.id, graph.devices, graph.edges)
+  );
+}
+const stereoPlan = computed(() =>
+  nativeStereoPlan(channels.value, list.value?.attributes?.mixer_profile, emptyChannel),
+);
+const stereoInputs = computed(() => {
+  const p = stereoPlan.value;
+  const missing = p.create.length + p.move.length + p.blocked.length;
+  return { show: missing > 0, missing };
+});
+const channelLabel = (c) =>
+  `${c.attributes?.channel_number} ${c.name || c.attributes?.source_label || ""}`.trim();
+// After a preset or a Stockwire profile is applied: open the same dialog when the console has
+// stereo inputs the list does not hold yet, so nobody has to find the button.
+async function offerStereoInputs() {
+  await graph.fetchGraph(contextId.value, contextKind.value);
+  if (stereoInputs.value.show) addStereoInputs();
+}
+function addStereoInputs() {
+  const p = stereoPlan.value;
+  const lines = [
+    ...p.create.map((c) => t("workspace.stereoInputCreate", { label: c.source_label, a: c.channel_number, b: c.channel_number + 1 })),
+    ...p.move.map((m) => t("workspace.stereoInputMove", { label: m.label, from: m.from, a: m.to, b: m.to + 1 })),
+  ];
+  if (p.remove.length) {
+    const removed = channels.value.filter((c) => p.remove.includes(c.id)).map((c) => c.attributes?.channel_number);
+    lines.push(t("workspace.stereoInputRemove", { n: removed.join(", ") }));
+  }
+  const blocked = p.blocked.map((b) =>
+    t("workspace.stereoInputBlocked", { label: b.label, a: b.numbers[0], b: b.numbers[1], rows: b.rows.map(channelLabel).join(", ") }),
+  );
+  const canDo = p.create.length + p.move.length > 0;
+  $q.dialog({
+    title: t("workspace.addStereoInputsTitle"),
+    message: [...lines, ...blocked].join("\n"),
+    style: "white-space: pre-line",
+    cancel: canDo,
+    ok: canDo ? t("workspace.addStereoInputsOk") : t("common.close"),
+    persistent: canDo,
+  }).onOk(async () => {
+    if (!canDo) return;
+    // Add and move first, remove the empty rows last: a step that fails leaves at worst an empty
+    // row too many, never a removed row with no stereo input in its place.
+    try {
+      for (const m of p.move) {
+        await graph.updateDevice(contextId.value, m.id, { position: m.to, attributes: { channel_number: m.to } });
+      }
+      if (p.create.length) await graph.createChannels(contextId.value, list.value.id, p.create);
+      for (const id of p.remove) await graph.deleteDevice(contextId.value, id);
+    } catch (err) {
+      failed(err);
+      await graph.fetchGraph(contextId.value, contextKind.value);
+    }
+  });
+}
+
 async function addChannels(count) {
   try {
     await graph.createChannels(
@@ -1695,6 +1794,9 @@ async function saveMixerNow({ product, inputs, buses }) {
       await graph.createChannels(contextId.value, list.value.id, add.channels);
     if (add.outputs.length)
       await graph.createOutputs(contextId.value, list.value.id, add.outputs);
+    if (add.stereoSkipped) {
+      $q.notify({ type: "warning", message: t("workspace.stereoInputsSkipped", { n: add.stereoSkipped }) });
+    }
     if (add.busPool) {
       $q.notify({
         type: "positive",

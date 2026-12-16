@@ -20,6 +20,9 @@ from .colors import map_gld_colour, map_palette_colour, palette_is_named
 
 logger = logging.getLogger(__name__)
 
+# A label an import gives a row before anyone names it (see placeholder_on_stereo_input).
+_PLACEHOLDER = re.compile(r"^(?:ch|in|input|st)\s*\d+(?:\s*[lr])?$", re.IGNORECASE)
+
 # Mixing Station's own tap ids on the consoles seen so far (GLD and CQ both use 4 = pre fader,
 # 5 = post fader). Only used when the console's tap definition cannot be read.
 _DEFAULT_TAPS = {"pre": 4, "post": 5}
@@ -85,6 +88,16 @@ class ConsoleCaps:
         if offset % 2 or offset // 2 >= len(self.stereo_inputs):
             return None
         return self.stereo_inputs[offset // 2]
+
+    def placeholder_on_stereo_input(self, index: int, name: str | None) -> bool:
+        """Whether ``name`` is only an import placeholder ("ST 1", "Ch 45") on a native stereo input.
+
+        The engineer usually names ST 1 / ST 2 on the desk (a playback, a laptop). A row Stagewire
+        made for that input carries the placeholder until someone names it in the list, and writing
+        it would wipe the desk's name, so it is not written (issue #312). Same pattern as the
+        server's ``place_service.IMPORT_LABEL``.
+        """
+        return index in self.stereo_inputs and bool(_PLACEHOLDER.match(str(name or "").strip()))
 
     def input_strip(self, number: int) -> int | None:
         """The strip whose meter and mute belong to input channel ``number``, or None.
