@@ -50,6 +50,11 @@ class NetworkCheckBody(BaseModel):
     artnet_base: Literal[0, 1] = 1
 
 
+class RdmCheckBody(BaseModel):
+    utility_id: uuid.UUID
+    artnet_base: Literal[0, 1] = 1
+
+
 class ScanSource(BaseModel):
     ip: str = ""
     name: str = ""
@@ -115,7 +120,9 @@ def sign_context(
     }
 
 
-def verified_context(result: ScanResult, utility_id: str) -> tuple[uuid.UUID, int] | None:
+def verified_context(
+    result: ScanResult | RdmResult, utility_id: str
+) -> tuple[uuid.UUID, int] | None:
     """(job id, artnet_base) when the echoed context is one this server signed for this Link."""
     context = result.context or {}
     job_id = str(context.get("job_id") or "")
@@ -351,3 +358,158 @@ def compare(planned: dict, scan: ScanResult, artnet_base: int) -> dict[str, Any]
 
 async def report(db: AsyncSession, job_id: uuid.UUID, scan: ScanResult, artnet_base: int) -> dict:
     return compare(await plan(db, job_id), scan, artnet_base)
+
+
+# --- RDM patch check (Link protocol 35) -------------------------------------------------------
+#
+# Link reads every RDM device the nodes report on the job's universes (lighting_rdm.py) and this
+# compares them with the patch. The rule, again, is never to guess: a device is tied to a fixture
+# ONLY when it starts at the fixture's exact universe/address. Everything else is reported as what
+# it is ("no RDM device at 1/101", "RDM device at 1/121 is not in the patch"), and the operator
+# decides whether that is the same fixture set wrong. A fixture with no RDM answer is a grey hint:
+# many fixtures have no RDM, or have it switched off, or sit behind a non-RDM splitter.
+
+
+class RdmDevice(BaseModel):
+    uid: str
+    node_ip: str = ""
+    port_address: int
+    manufacturer: str = ""
+    model: str = ""
+    label: str = ""
+    address: int | None = None
+    footprint: int | None = None
+    personality: int | None = None
+    personality_count: int | None = None
+    personality_name: str = ""
+    error: str = ""
+
+
+class RdmPort(BaseModel):
+    node_ip: str = ""
+    port_address: int
+    devices: int = 0
+
+
+class RdmResult(BaseModel):
+    """``lighting.rdm.result`` as Link sends it."""
+
+    request_id: str = ""
+    job_id: str = ""
+    context: dict = Field(default_factory=dict)
+    devices: list[RdmDevice] = Field(default_factory=list)
+    ports: list[RdmPort] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    error: str = ""
+
+
+def _device_view(device: RdmDevice, universe: int) -> dict:
+    last = (
+        device.address + device.footprint - 1
+        if device.address is not None and device.footprint
+        else device.address
+    )
+    return {**device.model_dump(), "universe": universe, "last": last}
+
+
+def compare_rdm(planned: dict, rdm: RdmResult, artnet_base: int) -> dict[str, Any]:
+    """Per planned universe: each fixture's RDM state and the devices that match no fixture.
+
+    Fixture status: ``match`` (a device starts at its address with the same footprint),
+    ``footprint`` (a device starts there but uses another footprint, so another mode),
+    ``duplicate`` (two devices start there), ``missing`` (no RDM device starts there).
+    Device status: ``matched``, ``unpatched`` (starts where no fixture starts), ``duplicate``
+    (another device starts at the same address), ``overlap`` (matched, but its channels also run
+    into another fixture), ``unread`` (it did not answer).
+    """
+    by_universe: dict[int, list[dict]] = {}
+    for device in rdm.devices:
+        universe = device.port_address + artnet_base
+        by_universe.setdefault(universe, []).append(_device_view(device, universe))
+    ports_by_universe: dict[int, list[dict]] = {}
+    for port in rdm.ports:
+        ports_by_universe.setdefault(port.port_address + artnet_base, []).append(port.model_dump())
+    fixtures_by_universe: dict[int, list[dict]] = {}
+    for fixture in planned["fixtures"]:
+        fixtures_by_universe.setdefault(fixture["universe"], []).append(fixture)
+
+    universes = []
+    for number in sorted(set(planned["universes"]) | set(by_universe)):
+        devices = by_universe.get(number, [])
+        starts: dict[int, list[dict]] = {}
+        for device in devices:
+            if device["address"] is not None and not device["error"]:
+                starts.setdefault(device["address"], []).append(device)
+        fixtures = []
+        matched: set[str] = set()
+        for f in sorted(fixtures_by_universe.get(number, []), key=lambda f: f["address"]):
+            last = f["address"] + f["footprint"] - 1
+            here = starts.get(f["address"], [])
+            row = {**f, "last": last, "device": None, "status": "missing"}
+            if len(here) == 1:
+                device = here[0]
+                matched.add(device["uid"])
+                row["device"] = device
+                same = device["footprint"] in (None, f["footprint"])
+                row["status"] = "match" if same else "footprint"
+            elif len(here) > 1:
+                row["status"] = "duplicate"
+                row["devices"] = here
+            fixtures.append(row)
+
+        device_rows = []
+        for device in devices:
+            if device["error"]:
+                state = "unread"
+            elif device["address"] is not None and len(starts.get(device["address"], [])) > 1:
+                state = "duplicate"
+            elif device["uid"] in matched:
+                state = "matched"
+            else:
+                state = "unpatched"
+            overlaps = []
+            if device["address"] is not None and device["last"] is not None and not device["error"]:
+                overlaps = [
+                    f["label"]
+                    for f in fixtures
+                    if f["address"] <= device["last"]
+                    and f["last"] >= device["address"]
+                    and (f.get("device") or {}).get("uid") != device["uid"]
+                ]
+            if state == "matched" and overlaps:
+                state = "overlap"
+            device_rows.append({**device, "status": state, "overlaps": overlaps})
+        device_rows.sort(key=lambda d: (d["address"] is None, d["address"] or 0, d["uid"]))
+
+        info = planned["universes"].get(number) or {
+            "number": number,
+            "name": "",
+            "source": "",
+            "source_port": "",
+        }
+        universes.append(
+            {
+                **info,
+                "planned": number in planned["universes"],
+                "artnet_port_address": number - artnet_base if number - artnet_base >= 0 else None,
+                "ports": ports_by_universe.get(number, []),
+                "fixtures": fixtures,
+                "devices": device_rows,
+            }
+        )
+
+    return {
+        "artnet_base": artnet_base,
+        "universes": universes,
+        "warnings": rdm.warnings,
+        "error": rdm.error,
+    }
+
+
+async def rdm_report(db: AsyncSession, job_id: uuid.UUID, rdm: RdmResult, artnet_base: int) -> dict:
+    return compare_rdm(await plan(db, job_id), rdm, artnet_base)
+
+
+def planned_port_addresses(planned: dict, artnet_base: int) -> list[int]:
+    """The Art-Net port-addresses of the planned universes (what Link asks the nodes about)."""
+    return sorted(n - artnet_base for n in planned["universes"] if 0 <= n - artnet_base <= 0x7FFF)

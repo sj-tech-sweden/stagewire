@@ -42,7 +42,9 @@ utility without changing the WebSocket session engine, tray, or settings UI.
 Since protocol 34 Link can check the lighting network for the **Lights** tab: it sends one ArtPoll,
 listens to Art-Net (UDP 6454) and sACN (UDP 5568) for a few seconds and reports the nodes and the DMX
 it heard. It never sends DMX. It needs no plugin or setting, only a network card on the lighting
-network. See [`docs/lighting-network-check.md`](../../docs/lighting-network-check.md).
+network. Since protocol 35 it can also read the RDM fixtures on each universe (address, mode,
+footprint) with RDM GET only; it never sets anything. See
+[`docs/lighting-network-check.md`](../../docs/lighting-network-check.md).
 
 ## Install
 

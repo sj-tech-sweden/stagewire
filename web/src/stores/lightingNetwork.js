@@ -10,6 +10,8 @@ import { apiErrorText } from '@/utils/errors';
 // How long past the requested listening time to wait for an answer before saying Link never
 // replied (a Link on a slow socket, or one that dropped while listening).
 export const CHECK_GRACE_MS = 10000;
+// The RDM read: how long without any word from Link (no progress, no result) before giving up.
+export const RDM_IDLE_MS = 20000;
 
 export const useLightingNetworkStore = defineStore('lightingNetwork', {
   state: () => ({
@@ -22,11 +24,19 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     // Every lighting link (which Link serves which job's lighting; one job per Link). All of them,
     // not only this job's, so the Link picker can say what each Link is already on.
     links: [],
+    // The RDM patch check (Link protocol 35), the same realtime-only shape as the network report:
+    // job id -> latest report, job id -> {requestId, timer, read, total} while waiting.
+    rdmReports: {},
+    rdmPending: {},
+    rdmErrors: {},
   }),
   getters: {
     reportFor: (state) => (jobId) => state.reports[String(jobId)] || null,
     checking: (state) => (jobId) => !!state.pending[String(jobId)],
     errorFor: (state) => (jobId) => state.errors[String(jobId)] || '',
+    rdmReportFor: (state) => (jobId) => state.rdmReports[String(jobId)] || null,
+    rdmProgress: (state) => (jobId) => state.rdmPending[String(jobId)] || null,
+    rdmErrorFor: (state) => (jobId) => state.rdmErrors[String(jobId)] || '',
   },
   actions: {
     async loadLinks() {
@@ -80,6 +90,61 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
         delete this.pending[key];
         this.errors[key] = apiErrorText(err);
       }
+    },
+    async checkRdm(jobId, { utilityId, artnetBase = 1 }) {
+      const key = String(jobId);
+      this.stopRdm(key);
+      this.rdmErrors[key] = '';
+      this.rdmPending[key] = { requestId: null, timer: null, read: 0, total: 0 };
+      try {
+        const { data } = await api.post(`/jobs/${key}/lighting/rdm-check`, {
+          utility_id: utilityId,
+          artnet_base: artnetBase,
+        });
+        const pending = this.rdmPending[key];
+        if (!pending) return;
+        pending.requestId = data.request_id;
+        this.armRdm(key);
+      } catch (err) {
+        delete this.rdmPending[key];
+        this.rdmErrors[key] = apiErrorText(err);
+      }
+    },
+    // A read of a big rig can take a while; every progress frame restarts this idle watchdog, so
+    // only a Link that goes silent ends the wait.
+    armRdm(key) {
+      const pending = this.rdmPending[key];
+      if (!pending) return;
+      if (pending.timer) clearTimeout(pending.timer);
+      const requestId = pending.requestId;
+      pending.timer = setTimeout(() => {
+        if (this.rdmPending[key]?.requestId === requestId) {
+          delete this.rdmPending[key];
+          this.rdmErrors[key] = 'timeout';
+        }
+      }, RDM_IDLE_MS);
+    },
+    applyRdm(event, fallbackJobId = null) {
+      const key = String(fallbackJobId ?? '');
+      if (!key) return;
+      const payload = event?.payload || {};
+      if (event?.type === 'lighting.rdm.progress') {
+        const pending = this.rdmPending[key];
+        if (!pending || (pending.requestId && pending.requestId !== payload.request_id)) return;
+        pending.read = Number(payload.read) || 0;
+        pending.total = Number(payload.total) || 0;
+        this.armRdm(key);
+        return;
+      }
+      if (event?.type !== 'lighting.rdm.result') return;
+      this.rdmReports[key] = payload;
+      this.stopRdm(key);
+      this.rdmErrors[key] = '';
+    },
+    stopRdm(key) {
+      const pending = this.rdmPending[key];
+      if (pending?.timer) clearTimeout(pending.timer);
+      delete this.rdmPending[key];
     },
     apply(event, fallbackJobId = null) {
       if (event?.type !== 'lighting.network.result') return;
