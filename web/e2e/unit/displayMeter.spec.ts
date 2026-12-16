@@ -8,6 +8,7 @@ import {
   segmentFor,
   segmentZone,
 } from '../../src/utils/displayMeter';
+import { lineChecks } from '../../src/utils/displayLive';
 
 // The display meters (issue #341): segments, colour zones, peak hold and stale readings.
 test('levels light segments from the floor to full scale', () => {
@@ -55,4 +56,16 @@ test('a missing, old or empty reading is stale, never silence', () => {
   // the screen's own arrival time wins over the server's clock (a venue screen can be seconds off)
   const skewed = { ...section, received_at: 0, arrived_at: 10_000 };
   expect(levelFor(skewed, 1, 10_500).stale).toBe(false);
+});
+
+// The screens' line-check section holds every running check of the job by list, so a check on
+// one list never hides another's; a section cached in the older one-list shape is still read.
+test('line checks are read per list, and nothing shows when none runs', () => {
+  const a = { list_id: 'A', running: true, seen: { 1: 1 } };
+  const b = { list_id: 'B', running: true, seen: {} };
+  expect(lineChecks({ running: true, checks: { A: a, B: b } })).toEqual({ A: a, B: b });
+  expect(lineChecks({ running: false, checks: {} })).toBeNull();
+  expect(lineChecks({ running: true, checks: {} })).toBeNull();
+  expect(lineChecks(null)).toBeNull();
+  expect(lineChecks(a)).toEqual({ A: a });
 });

@@ -199,6 +199,12 @@ def plan_move(
 
     moved_numbers = sorted(by_id[i].number for i in chosen)
     start = movable(min(moved_numbers[0], target))
+    # Starting on the right leg of a pair would skip that pair in the walk below (its left leg is
+    # before ``start``) and then lay the block on top of the leg that never moved. Start at its
+    # left leg instead: dropping onto a pair's right leg then means "after that pair".
+    first = unit_at(start)
+    if first.strips and first.strips[0].number != start:
+        start = first.strips[0].number
     end = max(max(by_number), target + len(chosen))
 
     # The units from ``start`` on, in order, split into the moved block and the rest.

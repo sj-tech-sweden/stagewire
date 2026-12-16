@@ -288,6 +288,8 @@ async def drift(engine, console) -> list[dict]:
         if index is None:
             continue  # the right leg of a native stereo input: its strip is the left leg's
         raw_name = _strip_name(engine, number, wanted)
+        if engine.caps.placeholder_on_stereo_input(index, raw_name):
+            raw_name = ""  # "ST 1" never replaces the desk's own name (as in apply): not drift
         if raw_name:
             path = f"ch.{index}.cfg.name"
             fitted = await engine._fit_name(console, path, raw_name)
@@ -336,7 +338,7 @@ async def fix_drift(engine, console, number: int, field: str) -> str:
         return f"channel {number} has no strip of its own on this console"
     if field == "name":
         raw_name = _strip_name(engine, number, wanted)
-        if not raw_name:
+        if not raw_name or engine.caps.placeholder_on_stereo_input(index, raw_name):
             return f"Stagewire has no name for channel {number}"
         path, value, value_format = f"ch.{index}.cfg.name", raw_name, "string"
     elif field == "phantom":

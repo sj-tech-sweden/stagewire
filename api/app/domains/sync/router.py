@@ -296,12 +296,15 @@ async def update_assignment(
     await db.refresh(assignment)
     out = SyncAssignmentOut.model_validate(assignment)
     await publish_job_event(assignment.job_id, "sync.assignment.update", out)
+    from app.domains.display import linecheck
+    from app.domains.display import live as display_live
+
     if assignment.mixer_without_plan:
         # Screens with a mixer widget that are on now need not wait for their next heartbeat.
-        from app.domains.display import live as display_live
-
         await display_live.demand_job_mixer(db, assignment.job_id)
-    else:
+    elif not (await linecheck.state(assignment.job_id, assignment.list_id))["running"]:
+        # Link keeps one demand per list, so this would also end a running line check's 2-hour
+        # demand: while a check runs, leave it be (the check's end stops the Link).
         await publish_utility_event(
             assignment.utility_id,
             {

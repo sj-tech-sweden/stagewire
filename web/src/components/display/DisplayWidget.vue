@@ -233,11 +233,11 @@
 
     <template v-else-if="type === 'line_check'">
       <div
-        v-if="live?.check"
+        v-if="live?.checks"
         class="display-lc-summary"
         data-testid="display-lc-summary"
       >
-        {{ t('display.live.lineCheckHeard', { heard: lineCheckRows.filter((r) => r.heard).length, total: lineCheckRows.length }) }}
+        {{ t('display.live.lineCheckHeard', { heard: lineCheckRows.filter((r) => r.heard).length, total: lineCheckRows.filter((r) => r.heard !== null).length }) }}
       </div>
       <div
         v-for="row in lineCheckRows"
@@ -527,8 +527,10 @@ const lineCheckRows = computed(() => {
         clip: mixer?.clip === true,
         meter: levelFor(props.live?.levels, ch.channel_number, now.value),
         shureSignal: rx?.audio_lvl != null && rx.audio_lvl > 0,
-        // null while no line check runs, so nothing is shown rather than "not heard"
-        heard: props.live?.check ? String(ch.channel_number) in (props.live.check.seen || {}) : null,
+        // null while no line check runs on this row's list, so nothing is shown, not "not heard"
+        heard: props.live?.checks?.[list.id]
+          ? String(ch.channel_number) in (props.live.checks[list.id].seen || {})
+          : null,
       });
     }
   }

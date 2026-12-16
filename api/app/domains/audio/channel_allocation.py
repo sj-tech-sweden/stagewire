@@ -108,6 +108,11 @@ def plan_allocation(
             and s.partner in by_number
             and by_number[s.partner].empty
             and by_number[s.partner].partner == s.number
+            # An old pair the console cannot link (an even start, a reserved number) was left
+            # unlinked on purpose; reusing it would fail at apply after the dry run said yes.
+            and not (odd_even and s.number % 2 == 0)
+            and s.number not in fixed
+            and s.partner not in fixed
         ),
         key=lambda p: p[0].number,
     )
