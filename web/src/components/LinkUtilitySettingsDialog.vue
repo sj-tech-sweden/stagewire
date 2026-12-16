@@ -585,16 +585,22 @@ watch(
   { immediate: true }
 );
 
-// The Link reports its saved values on connect and after a save; an open dialog takes them in,
-// keeping what was typed into the password, token and JSON fields.
+// The Link reports its saved values on connect and after a save; an open dialog takes in only what
+// it reported, so a report that says nothing about a field never overwrites what was typed there.
 watch(
-  () => (props.modelValue && props.utility ? JSON.stringify(props.utility.capabilities ?? {}) : ''),
+  () => (props.modelValue && props.utility
+    ? JSON.stringify([props.utility.capabilities?.settings ?? null, props.utility.capabilities?.log_level ?? null])
+    : ''),
   (signature, previous) => {
     if (!signature || signature === previous || !props.utility) return;
-    const fresh = settingsFormFor(props.utility);
-    for (const key of Object.keys(fresh)) {
-      if (!['ms_api_password', 'video_token', 'extra'].includes(key)) settingsForm.value[key] = fresh[key];
+    const reported = props.utility.capabilities?.settings || {};
+    for (const [key, value] of Object.entries(reported)) {
+      if (key in settingsForm.value && key !== 'extra') {
+        settingsForm.value[key] = key === 'routing_local_offset' ? Number(value) : value;
+      }
     }
+    const level = props.utility.capabilities?.log_level;
+    if (logLevelOptions.some((o) => o.value === level)) settingsForm.value.log_level = level;
   }
 );
 
