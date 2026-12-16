@@ -164,6 +164,23 @@
           <q-item-section side>
             <div class="row q-gutter-sm items-center">
               <q-btn
+                v-if="!isVideo"
+                flat
+                dense
+                round
+                icon="fact_check"
+                :aria-label="t('syncUtilities.drift.menu')"
+                :disable="!canCheckConsole(utilityFor(assignment.utility_id))"
+                :data-testid="`console-sync-drift-${assignment.utility_id}`"
+                @click="openDrift(utilityFor(assignment.utility_id))"
+              >
+                <q-tooltip>
+                  {{ utilityFor(assignment.utility_id)?.connected && !canCheckConsole(utilityFor(assignment.utility_id))
+                    ? t('syncUtilities.drift.needsUpdate')
+                    : t('syncUtilities.drift.menu') }}
+                </q-tooltip>
+              </q-btn>
+              <q-btn
                 v-if="canEdit"
                 flat
                 dense
@@ -303,6 +320,13 @@
       />
     </q-card-section>
   </q-card>
+  <ConsoleDriftDialog
+    v-if="!isVideo"
+    ref="driftDialog"
+    v-model="driftOpen"
+    :utility="driftUtility"
+    :can-edit="canEdit"
+  />
   <VideoDeviceSetupDialog
     v-if="isVideo"
     v-model="deviceSetupOpen"
@@ -327,6 +351,8 @@ import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useAuthStore } from '@/stores/auth';
 import VideoDeviceSetupDialog from '@/components/VideoDeviceSetupDialog.vue';
 import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vue';
+import ConsoleDriftDialog from '@/components/ConsoleDriftDialog.vue';
+import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import { apiErrorText } from '@/utils/errors';
 
 const props = defineProps({
@@ -346,6 +372,13 @@ const pushing = ref(false);
 const deviceSetupOpen = ref(false);
 const settingsOpen = ref(false);
 const settingsUtility = ref(null);
+// Console check (issue #345) from the Sound side: the assignment's utility reads its console once and
+// compares it with the list pushed to it. Its answer comes on the observer socket, which this panel
+// opens (the Sync utilities page is the only other place that opens one).
+const driftOpen = ref(false);
+const driftUtility = ref(null);
+const driftDialog = ref(null);
+const DRIFT_MIN_PROTOCOL = 26;
 
 // Keep the original test-id names per host so existing e2e specs keep working.
 const IDS = {
@@ -445,6 +478,25 @@ function settingsUpToDate(utilityId) {
     : t('syncUtilities.settingsPending');
 }
 
+// Read-only users may run the check too (the API allows viewers); they just see no fix buttons.
+function canCheckConsole(utility) {
+  const protocol = utility?.capabilities?.protocol;
+  return !!utility?.connected && Number.isInteger(protocol) && protocol >= DRIFT_MIN_PROTOCOL;
+}
+
+function openDrift(utility) {
+  if (!utility) return;
+  driftUtility.value = utility;
+  driftOpen.value = true;
+}
+
+function onSyncEvent(event) {
+  if (event.type === 'sync.drift.report' || event.type === 'sync.drift.fixed') {
+    driftDialog.value?.onEvent(event);
+  }
+}
+const socket = useSyncUtilitiesSocket(onSyncEvent);
+
 function openSettings(utility) {
   if (!utility) return;
   settingsUtility.value = utility;
@@ -528,5 +580,8 @@ async function resolve(proposal, approve) {
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  load();
+  if (!isVideo.value) socket.connect();
+});
 </script>
