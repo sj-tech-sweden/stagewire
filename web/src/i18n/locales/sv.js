@@ -1103,6 +1103,8 @@ export default {
       "Skicka denna kanallista till en ansluten Mixing Station-hjälpare. Namn och färger skrivs till mixern; nivåer rörs aldrig.",
     syncUtility: "Verktyg",
     syncSend: "Skicka till verktyg",
+    syncNotLinked: "Inte kopplad till någon lista",
+    syncOn: "På",
     syncNoUtilities: "Inga verktyg registrerade — lägg till ett på sidan Synkverktyg.",
     syncAssignments: "Skickat till denna lista",
     syncNoAssignments: "Denna lista har inte skickats till något verktyg ännu.",

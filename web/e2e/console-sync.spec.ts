@@ -56,6 +56,9 @@ test('Sync tab shows per-utility stats and settings for pushed lists', async ({ 
   // registry (utilities are listed alphabetically by name), so on a long-lived local DB a leftover
   // utility from another spec can win and every "Send" would push to the wrong utility.
   await page.getByTestId('console-sync-utility').click();
+  // The picker searches the lists a Link is on, and each option says so (status and linked list).
+  await page.getByTestId('console-sync-utility').fill('FOH');
+  await expect(page.getByTestId(`console-sync-utility-option-${utility.id}`)).toContainText('On: FOH');
   await page.getByRole('option', { name: utility.name }).click();
 
   // Every pushed utility gets its own status badge, stats and settings action. Scope the badge to
@@ -70,6 +73,8 @@ test('Sync tab shows per-utility stats and settings for pushed lists', async ({ 
   ).toBeEnabled();
   // Console check (same as the Sync utilities menu): only a connected, current Link can run it.
   // This utility never connected, so the button is there but disabled.
+  // the Link row says which list it is on, not only which utility
+  await expect(page.getByTestId(`console-sync-list-${assignment.id}`)).toContainText('FOH');
   await expect(page.getByTestId(`console-sync-drift-${utility.id}`)).toBeVisible();
   await expect(page.getByTestId(`console-sync-drift-${utility.id}`)).toBeDisabled();
 
@@ -152,6 +157,8 @@ test('a change after the last send toasts, marks the Send button, and clears on 
   // long-lived local DB (see the comment there). CI starts from a fresh DB, but a developer's
   // stack does not.
   await page.getByTestId('console-sync-utility').click();
+  // a long list of utilities is virtual-scrolled: search for this one rather than scroll to it
+  await page.getByTestId('console-sync-utility').fill(utility.name);
   await page.getByRole('option', { name: utility.name }).click();
   // just sent: nothing to say
   await expect(page.getByTestId(`console-sync-unsent-${assignment.id}`)).toBeHidden();

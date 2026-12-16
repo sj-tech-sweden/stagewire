@@ -138,6 +138,7 @@
                 <div
                   v-if="rowState(item).status === 'error'"
                   class="text-negative text-caption"
+                  style="overflow-wrap: anywhere"
                   data-testid="sync-drift-row-error"
                 >
                   {{ rowState(item).error }}
