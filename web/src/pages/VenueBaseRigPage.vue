@@ -82,6 +82,7 @@
         flat
         no-caps
         icon="file_upload"
+        data-edit
         :label="t('workspace.import')"
         data-testid="venue-import-menu"
       >
@@ -212,6 +213,7 @@
             no-caps
             icon="cable"
             :color="connectMode ? 'primary' : undefined"
+            data-edit
             :label="t('workspace.connectTool')"
             @click="connectMode = !connectMode"
           />
@@ -277,6 +279,7 @@
             dense
             no-caps
             icon="speaker"
+            data-edit
             :label="t('workspace.addGearElement')"
           >
             <q-list>
@@ -317,6 +320,7 @@
             dense
             no-caps
             icon="category"
+            data-edit
             :label="t('workspace.addObject')"
             data-testid="add-object"
           >
@@ -515,6 +519,7 @@
             dense
             outline
             icon="content_copy"
+            data-edit
             :disable="!duplicable"
             :label="t('workspace.duplicate')"
             data-testid="venue-duplicate"
@@ -536,6 +541,7 @@
             outline
             color="negative"
             icon="delete"
+            data-edit
             :disable="!graph.selectedDeviceId"
             :label="t('venues.baseRig.deleteSelected')"
             @click="deleteSelected"

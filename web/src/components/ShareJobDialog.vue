@@ -3,7 +3,10 @@
     :model-value="modelValue"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card style="width: 360px; max-width: 92vw">
+    <q-card
+      style="width: 360px; max-width: 92vw"
+      data-view-ok
+    >
       <q-card-section class="row items-center">
         <div class="text-h6">
           {{ t('workspace.share.dialogTitle') }}
@@ -23,7 +26,9 @@
           {{ t('workspace.share.dialogHint') }}
         </p>
 
+        <!-- a link that assigns assets is a write a viewer does not have: editors only -->
         <q-toggle
+          v-if="auth.canEdit"
           v-model="allowAssetBinding"
           :label="t('workspace.share.allowAssetBinding')"
           class="q-mb-sm"
@@ -118,11 +123,13 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import QRCode from 'qrcode';
 import { api } from '@/boot/api';
+import { useAuthStore } from '@/stores/auth';
 import { i18n } from '@/i18n';
 
 const { t } = useI18n();
 const $q = useQuasar();
 
+const auth = useAuthStore();
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   jobId: { type: String, required: true },
@@ -167,7 +174,7 @@ watch(
     link.value = '';
     qrDataUrl.value = '';
     restoringPreference = true;
-    allowAssetBinding.value = localStorage.getItem(preferenceKey()) === 'true';
+    allowAssetBinding.value = auth.canEdit && localStorage.getItem(preferenceKey()) === 'true';
     lifetimeHours.value = localStorage.getItem(lifetimeKey()) ?? '';
     restoringPreference = false;
     await mint(allowAssetBinding.value);

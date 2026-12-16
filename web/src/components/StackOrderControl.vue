@@ -16,6 +16,7 @@
       dense
       no-caps
       icon="flip_to_front"
+      data-edit
       :label="t('stagePlot.presets.bringToFront')"
       :data-testid="`${testidPrefix}-bring-to-front`"
       @click="emit('front')"
@@ -24,6 +25,7 @@
       dense
       no-caps
       icon="flip_to_back"
+      data-edit
       :label="t('stagePlot.presets.sendToBack')"
       :data-testid="`${testidPrefix}-send-to-back`"
       @click="emit('back')"

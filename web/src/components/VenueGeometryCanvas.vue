@@ -237,6 +237,7 @@
           flat
           round
           icon="remove_circle"
+          data-edit
           color="negative"
           :disable="footprintPolygon.length <= 3"
           @click="removeVertex('footprint', i)"
@@ -247,6 +248,7 @@
         flat
         no-caps
         icon="add"
+        data-edit
         :label="t('venues.geometry.addCorner')"
         @click="addVertex('footprint')"
       />
@@ -291,6 +293,7 @@
           flat
           round
           icon="remove_circle"
+          data-edit
           color="negative"
           :disable="stagePolygon.length <= 3"
           @click="removeVertex('stage', i)"
@@ -301,6 +304,7 @@
         flat
         no-caps
         icon="add"
+        data-edit
         :label="t('venues.geometry.addCorner')"
         @click="addVertex('stage')"
       />

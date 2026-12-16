@@ -179,6 +179,7 @@
                 dense
                 round
                 icon="cleaning_services"
+                data-edit
                 :aria-label="t('syncUtilities.clearStale')"
                 :data-testid="tid('clear', assignment.utility_id)"
                 @click="clearStale(assignment.utility_id)"
@@ -190,6 +191,7 @@
                 round
                 color="negative"
                 icon="link_off"
+                data-edit
                 :aria-label="t('console.syncUnlink')"
                 :data-testid="tid('unassign', assignment.id)"
                 @click="unassign(assignment)"

@@ -11,6 +11,7 @@
           no-caps
           outline
           icon="add"
+          data-edit
           :label="t('venues.surfaces.add')"
           data-testid="surfaces-add"
         >
@@ -214,6 +215,7 @@
             round
             color="negative"
             icon="delete"
+            data-edit
             :aria-label="t('venues.surfaces.remove')"
             :disable="isLastFloor(s)"
             data-testid="surface-remove"

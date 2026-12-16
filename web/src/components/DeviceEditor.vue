@@ -38,6 +38,7 @@
         color="primary"
         no-caps
         icon="add"
+        data-edit
         :label="t('devices.createDevice')"
         data-testid="new-device"
         @click="openDialog(null)"
@@ -93,6 +94,7 @@
             round
             color="negative"
             icon="delete"
+            data-edit
             :aria-label="t('workspace.remove')"
             data-testid="delete-device"
             @click.stop="remove(device)"
@@ -216,6 +218,7 @@
             round
             color="negative"
             icon="delete"
+            data-edit
             :aria-label="t('workspace.remove')"
             @click="remove(slot.row)"
           />

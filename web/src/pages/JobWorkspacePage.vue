@@ -218,6 +218,7 @@
             flat
             no-caps
             icon="file_upload"
+            data-edit
             :label="t('workspace.import')"
             data-testid="import-menu"
           >
@@ -603,6 +604,7 @@
                 no-caps
                 icon="cable"
                 :color="connectMode ? 'primary' : undefined"
+                data-edit
                 :label="t('workspace.connectTool')"
                 data-testid="connect-tool"
                 @click="connectMode = !connectMode"
@@ -678,6 +680,7 @@
                   dense
                   no-caps
                   icon="add_location_alt"
+                  data-edit
                   :label="t('workspace.addOutletOnMap')"
                   data-testid="add-outlet-map"
                   @click="addOutletOnMap"
@@ -731,6 +734,7 @@
                 dense
                 no-caps
                 icon="speaker"
+                data-edit
                 :label="t('workspace.addGearElement')"
                 data-testid="add-gear-element"
               >
@@ -772,6 +776,7 @@
                 dense
                 no-caps
                 icon="category"
+                data-edit
                 :label="t('workspace.addObject')"
                 data-testid="add-object"
               >
@@ -1023,6 +1028,7 @@
               <span class="text-caption text-grey-6">{{ t('workspace.layerCamera') }}</span>
               <q-btn-toggle
                 v-model="plotFrame.cameraMode.value"
+                data-view-ok
                 dense
                 no-caps
                 unelevated
@@ -1278,6 +1284,7 @@
               outline
               color="primary"
               icon="attach_file"
+              data-edit
               :label="t('workspace.chooseFile')"
               data-testid="base-choose-file"
               @click="baseFileInput.click()"
@@ -1354,6 +1361,7 @@
           <q-btn
             color="primary"
             icon="attach_file"
+            data-edit
             :label="t('workspace.chooseFile')"
             data-testid="wwb-choose-file"
             @click="chooseWwbFile"

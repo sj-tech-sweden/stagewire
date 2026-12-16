@@ -135,6 +135,7 @@
         <q-btn
           color="primary"
           no-caps
+          data-edit
           :label="t('placeItem.add')"
           data-testid="place-item-confirm"
           @click="confirm"

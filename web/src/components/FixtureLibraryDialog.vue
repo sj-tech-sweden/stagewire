@@ -36,6 +36,7 @@
             color="primary"
             no-caps
             icon="add"
+            data-edit
             :disable="!newType.trim()"
             :label="t('workspace.addType')"
             data-testid="library-add-type"
@@ -173,6 +174,7 @@
                 dense
                 no-caps
                 icon="add"
+                data-edit
                 :disable="!drafts[type.id].name.trim() || !drafts[type.id].footprint"
                 :label="t('workspace.addMode')"
                 data-testid="library-add-mode"
@@ -184,6 +186,7 @@
               no-caps
               color="negative"
               icon="delete"
+              data-edit
               :label="t('workspace.deleteType')"
               @click="removeType(type)"
             />

@@ -52,6 +52,7 @@
       flat
       no-caps
       icon="add"
+      data-edit
       :label="t('workspace.addOutput2')"
       data-testid="add-output-row"
       @click="emit('update:modelValue', [...modelValue, { connector: connectors[0]?.value || '', count: 1, phase: null }])"

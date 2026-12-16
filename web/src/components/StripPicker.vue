@@ -110,6 +110,7 @@
                 no-caps
                 outline
                 icon="add"
+                data-edit
                 :label="t('console.pickerAdd')"
                 :disable="!rangeText"
                 data-testid="strip-picker-range-apply"
@@ -122,6 +123,7 @@
                 no-caps
                 flat
                 icon="remove"
+                data-edit
                 :label="t('console.pickerRemove')"
                 :disable="!rangeText"
                 @click="applyRange(false)"

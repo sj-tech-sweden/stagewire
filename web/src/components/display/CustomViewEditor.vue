@@ -57,6 +57,7 @@
                 round
                 dense
                 icon="arrow_upward"
+                data-edit
                 :disable="index === 0"
                 :aria-label="t('display.editor.moveUp')"
                 data-testid="view-widget-up"
@@ -67,6 +68,7 @@
                 round
                 dense
                 icon="arrow_downward"
+                data-edit
                 :disable="index === widgets.length - 1"
                 :aria-label="t('display.editor.moveDown')"
                 data-testid="view-widget-down"
@@ -78,6 +80,7 @@
                 dense
                 color="negative"
                 icon="delete"
+                data-edit
                 :aria-label="t('display.editor.remove')"
                 data-testid="view-widget-remove"
                 @click="widgets.splice(index, 1)"
@@ -153,6 +156,7 @@
               no-caps
               outline
               icon="add"
+              data-edit
               :label="t('display.editor.add')"
               :disable="!addType || widgets.length >= maxWidgets"
               data-testid="view-add"

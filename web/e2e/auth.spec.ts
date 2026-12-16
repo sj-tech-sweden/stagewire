@@ -205,6 +205,32 @@ test('a viewer sees a view-only badge and no create buttons', async ({ page, req
   await expect(page.getByRole('main').getByText(/venues/i).first()).toBeVisible();
   await expect(page.getByTestId('new-venue')).toHaveCount(0);
 
+  // In a job the editors stay visible but every field and edit button is disabled (Samuel's
+  // call), while view-only controls such as the console search keep working. A field focused
+  // with the keyboard is let go at once, so nothing can be typed into it.
+  const adminHeaders = { Authorization: `Bearer ${adminToken}` };
+  const job = await (
+    await request.post(`${API_BASE}/api/v1/jobs`, { data: { title: `Viewer ${Date.now()}` }, headers: adminHeaders })
+  ).json();
+  const list = await (
+    await request.post(`${API_BASE}/api/v1/jobs/${job.id}/channel-lists`, { data: { name: 'FOH' }, headers: adminHeaders })
+  ).json();
+  await request.post(`${API_BASE}/api/v1/jobs/${job.id}/channel-lists/${list.id}/channels`, {
+    data: { channel_number: 1, source_label: 'Kick' },
+    headers: adminHeaders,
+  });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(`/jobs/${job.id}/workspace?view=lists`);
+  const label = page.getByTestId('channel-label').first();
+  await expect(label).toHaveValue('Kick');
+  await expect(page.locator('body')).toHaveClass(/sw-view-only/);
+  const field = label.locator('xpath=ancestor::*[contains(@class,"q-field")][1]');
+  await expect(field).toHaveCSS('pointer-events', 'none');
+  await label.focus();
+  await page.keyboard.type('Snare');
+  await expect(label).toHaveValue('Kick');
+  await expect(label).not.toBeFocused();
+
   const viewerToken = (
     await (await request.post(`${API_BASE}/api/v1/auth/login`, { data: viewer })).json()
   ).access_token as string;

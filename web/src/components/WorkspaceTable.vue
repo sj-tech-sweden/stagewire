@@ -108,6 +108,7 @@
             color="warning"
             text-color="black"
             icon="add_shopping_cart"
+            data-edit
             :label="t('workspace.requestAdd')"
             @click.stop="emit('request-booking', slot.row)"
           />

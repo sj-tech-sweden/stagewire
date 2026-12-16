@@ -17,6 +17,7 @@
 
     <q-input
       v-model="query"
+      data-view-ok
       dense
       outlined
       clearable

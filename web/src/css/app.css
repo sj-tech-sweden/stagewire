@@ -160,3 +160,32 @@ h6,
 .body--dark .sticky-header-table thead tr th.adaptive-th {
   background: #1d1d1d;
 }
+
+/* View-only mode (a viewer account): fields and edit controls are shown but disabled. The class
+   is set on <body> by MainLayout; see src/utils/viewOnly.js for what is covered and why.
+   [data-view-ok] marks controls that only change the view (search, filters, view toggles). */
+body.sw-view-only :is(
+    .q-field,
+    .q-checkbox,
+    .q-toggle,
+    .q-radio,
+    .q-option-group,
+    .q-btn-toggle,
+    .q-slider,
+    .q-range,
+    .q-rating,
+    .q-color-picker,
+    .q-date,
+    .q-time,
+    .q-editor,
+    .q-uploader,
+    .q-btn.text-negative,
+    .q-btn.bg-negative,
+    .q-dialog .q-card__actions .q-btn.bg-primary,
+    .channel-drag-handle,
+    [data-edit]
+  ):not([data-view-ok], [data-view-ok] *) {
+  pointer-events: none;
+  opacity: 0.55;
+  cursor: not-allowed;
+}

@@ -290,17 +290,26 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { SUPPORTED_LOCALES, setLocale } from '../i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import { modeIcon } from '@/utils/theme'
+import { setViewOnly } from '@/utils/viewOnly'
 
 const { t, locale } = useI18n({ useScope: 'global' })
 const router = useRouter()
 const authStore = useAuthStore()
+// A viewer sees every editor with its fields disabled (utils/viewOnly.js). Follows the role live,
+// and is cleared when the app shell goes away (sign-out, the crew share view, a screen).
+watch(
+  () => !!authStore.user && !authStore.canEdit,
+  (viewOnly) => setViewOnly(viewOnly),
+  { immediate: true },
+)
+onBeforeUnmount(() => setViewOnly(false))
 const themeStore = useThemeStore()
 
 const locales = SUPPORTED_LOCALES

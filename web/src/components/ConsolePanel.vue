@@ -347,6 +347,7 @@
                 outline
                 no-caps
                 icon="add"
+                data-edit
                 :label="t('console.expansionFit')"
                 :disable="cardsOf(port).length >= (port.slots || 1)"
                 data-testid="console-expansion-fit"
@@ -397,6 +398,7 @@
                   dense
                   color="negative"
                   icon="delete"
+                  data-edit
                   :aria-label="t('workspace.remove')"
                   class="tap-target"
                   data-testid="console-expansion-remove"
@@ -483,6 +485,7 @@
             dense
             no-caps
             icon="drive_file_rename_outline"
+            data-edit
             :label="t('bulkRows.open', { count: pickedBusIds.length })"
             :disable="!pickedBusIds.length"
             data-testid="bulk-buses-open"
@@ -563,6 +566,7 @@
                           dense
                           no-caps
                           icon="format_color_reset"
+                          data-edit
                           :label="t('workspace.colourClear')"
                           :disable="!bus.color_code"
                           @click="setBusColour(bus, null)"
@@ -691,6 +695,7 @@
                     dense
                     round
                     icon="keyboard_double_arrow_down"
+                    data-edit
                     :aria-label="t('ripple.open')"
                     :title="t('ripple.open')"
                     data-testid="console-bus-ripple"
@@ -702,6 +707,7 @@
                     round
                     color="negative"
                     icon="delete"
+                    data-edit
                     :aria-label="t('workspace.remove')"
                     data-testid="console-bus-remove"
                     @click="removeBus(bus)"
@@ -821,6 +827,7 @@
               color="primary"
               no-caps
               icon="add"
+              data-edit
               :label="t('console.addBus')"
               data-testid="console-add-bus"
               @click="addBus"
@@ -831,6 +838,7 @@
               flat
               no-caps
               icon="playlist_add"
+              data-edit
               :label="t('console.bulkAddBuses')"
               data-testid="console-bulk-buses"
               @click="bulkBusOpen = true"
@@ -876,6 +884,7 @@
               round
               color="negative"
               icon="delete"
+              data-edit
               class="tap-target"
               :aria-label="t('workspace.remove')"
               @click="removeTalkbackPreset(pi)"
@@ -886,6 +895,7 @@
             dense
             no-caps
             icon="add"
+            data-edit
             color="primary"
             :label="t('console.talkbackPresetAdd')"
             data-testid="console-talkback-preset-add"
@@ -929,6 +939,7 @@
             outline
             no-caps
             icon="link_off"
+            data-edit
             :label="tp('console.unlinkRange')"
             :disable="pairBusy || !pairRange"
             data-testid="console-pair-unlink-range"
@@ -1096,6 +1107,7 @@
           <div class="row items-center q-gutter-sm q-mb-sm">
             <q-btn-toggle
               v-model="patchMode"
+              data-view-ok
               no-caps
               dense
               unelevated
@@ -1114,6 +1126,7 @@
               no-caps
               dense
               icon="auto_fix_high"
+              data-edit
               :label="t('console.autoPatch')"
               data-testid="console-auto-patch"
               @click="openAuto(selIds)"
@@ -1198,6 +1211,7 @@
             <div class="col-12 col-md-8">
               <q-select
                 v-model="selChannelId"
+                data-view-ok
                 :options="channelOptions"
                 use-input
                 input-debounce="0"
@@ -1234,6 +1248,7 @@
                   no-caps
                   color="negative"
                   icon="link_off"
+                  data-edit
                   :label="t('console.clearSocket')"
                   data-testid="console-patch-clear"
                   @click="assignSocket(selChannel, null)"
@@ -1284,6 +1299,7 @@
                 <q-btn-toggle
                   v-if="['stereo', 'lcr'].includes(selChannel.mode)"
                   v-model="busSide"
+                  data-view-ok
                   dense
                   no-caps
                   unelevated
@@ -1421,6 +1437,7 @@
             <q-space />
             <q-btn-toggle
               :model-value="overviewView"
+              data-view-ok
               dense
               no-caps
               unelevated
@@ -1442,6 +1459,7 @@
             <div class="col-12 col-sm-4">
               <q-input
                 v-model="overviewQuery"
+                data-view-ok
                 dense
                 outlined
                 clearable
@@ -1507,6 +1525,7 @@
               dense
               no-caps
               icon="auto_fix_high"
+              data-edit
               :label="t('console.autoPatchSel', { n: selIds.length })"
               data-testid="console-select-auto"
               @click="openAuto(selIds)"
@@ -1517,6 +1536,7 @@
               no-caps
               color="negative"
               icon="link_off"
+              data-edit
               :label="t('console.clearSel', { n: selPatched.length })"
               :disable="!selPatched.length"
               data-testid="console-select-clear"
@@ -1686,6 +1706,7 @@
               no-caps
               dense
               icon="auto_fix_high"
+              data-edit
               :label="t('console.faderAutoFillBtn')"
               data-testid="console-fader-autofill"
               @click="autoFillFaders"
@@ -1695,6 +1716,7 @@
               no-caps
               dense
               icon="playlist_add"
+              data-edit
               :disable="!(unplacedCount > 0)"
               :label="t('console.faderPlaceUnplaced', { n: unplacedCount })"
               data-testid="console-fader-place-unplaced"
@@ -1727,6 +1749,7 @@
                 outline
                 no-caps
                 icon="playlist_add"
+                data-edit
                 :label="t('console.addAllFx')"
                 data-testid="console-add-all-fx"
                 @click="addToFaders(hiddenFx.map((x) => x.id))"
@@ -1883,6 +1906,7 @@
               </q-chip>
               <q-input
                 v-model="trayQuery"
+                data-view-ok
                 dense
                 outlined
                 clearable
@@ -2022,6 +2046,7 @@
                         dense
                         no-caps
                         icon="format_color_reset"
+                        data-edit
                         :label="t('workspace.colourClear')"
                         :disable="!dcaDraft[n].color"
                         @click="setDcaColour(n, null)"
@@ -2092,6 +2117,7 @@
             no-caps
             dense
             icon="add"
+            data-edit
             :label="t('console.fxAdd')"
             data-testid="console-fx-add"
             @click="addFx"
@@ -2195,6 +2221,7 @@
                 dense
                 color="negative"
                 icon="delete"
+                data-edit
                 :aria-label="t('workspace.remove')"
                 class="tap-target"
                 data-testid="console-fx-remove"
@@ -2266,6 +2293,7 @@
         <q-card-section class="q-py-none">
           <q-input
             v-model="chooserQuery"
+            data-view-ok
             dense
             outlined
             clearable
@@ -2716,6 +2744,7 @@
               flat
               no-caps
               icon="add"
+              data-edit
               :label="t('console.addBank')"
               data-testid="console-form-bank-add"
               @click="form.banks.push({ id: String.fromCharCode(65 + form.banks.length), label: '', faders: 12 })"
@@ -2799,6 +2828,7 @@
               flat
               no-caps
               icon="add"
+              data-edit
               :label="t('console.addExpansionPort')"
               data-testid="console-form-exp-add"
               @click="form.expansion.push({ protocol: '', slots: 1, max_channels: null, max_channels_in: null, max_channels_out: null })"

@@ -64,6 +64,7 @@
         size="sm"
         color="negative"
         icon="delete"
+        data-edit
         :aria-label="t('presets.remove')"
         :disable="busy"
         :data-testid="`presets-delete-mic-${channel.number}`"

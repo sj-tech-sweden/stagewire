@@ -242,6 +242,7 @@
               dense
               no-caps
               icon="add"
+              data-edit
               :label="t(`devices.dsnake.add.${isMixerForm ? 'mixer_' : ''}${kind.role}`)"
               :data-testid="`dsnake-add-${kind.role}`"
               @click="addDsnake(kind)"
@@ -313,6 +314,7 @@
           flat
           no-caps
           icon="add"
+          data-edit
           :label="t('devices.addPort')"
           data-testid="add-port"
           @click="form.ports.push({ direction: 'in', connector: '', count: 1, name: null })"

@@ -29,6 +29,7 @@
           clearable
           debounce="300"
           :label="t('workspace.search')"
+          data-view-ok
           data-testid="catalog-search"
           @update:model-value="run"
         >
@@ -194,6 +195,7 @@
           no-caps
           :disable="!store.selectedItems.length || adding"
           :loading="adding"
+          data-edit
           :label="t('workspace.addSelected', { n: store.selectedItems.length })"
           data-testid="catalog-add"
           @click="addSelected"

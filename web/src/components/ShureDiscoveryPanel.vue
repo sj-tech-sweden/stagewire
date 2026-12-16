@@ -85,6 +85,7 @@
             no-caps
             color="primary"
             icon="add"
+            data-edit
             :label="t('shure.discoveryAdd')"
             :loading="adding === device.identifier"
             :data-testid="`shure-discovery-add-${device.identifier}`"

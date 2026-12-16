@@ -33,6 +33,7 @@
           color="primary"
           no-caps
           icon="auto_fix_high"
+          data-edit
           :label="t('micplan.suggest')"
           :loading="ctx.busy.value"
           :disable="ctx.busy.value || !plan?.snapshot.song_count"

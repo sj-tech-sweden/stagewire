@@ -247,6 +247,7 @@
     <template v-else-if="section === 'lights'">
       <q-input
         v-model="filter"
+        data-view-ok
         dense
         outlined
         dark

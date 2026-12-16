@@ -8,6 +8,7 @@
         color="primary"
         no-caps
         icon="add"
+        data-edit
         :label="t('workspace.addFixture')"
         data-testid="add-fixture"
         @click="addFixtures(1)"
@@ -16,6 +17,7 @@
         flat
         no-caps
         icon="playlist_add"
+        data-edit
         :label="t('workspace.bulkFixtures')"
         data-testid="bulk-fixtures"
         @click="bulkOpen = true"
@@ -32,6 +34,7 @@
         flat
         no-caps
         icon="upload_file"
+        data-edit
         :label="t('workspace.importFixtures')"
         data-testid="import-fixtures"
         @click="fileInput.click()"
@@ -82,6 +85,7 @@
               round
               color="negative"
               icon="delete"
+              data-edit
               :aria-label="t('workspace.remove')"
               @click="remove(fixture)"
             />
@@ -270,6 +274,7 @@
             round
             color="negative"
             icon="delete"
+            data-edit
             :aria-label="t('workspace.remove')"
             @click="remove(slot.row)"
           />
@@ -285,6 +290,7 @@
         flat
         no-caps
         icon="add"
+        data-edit
         :label="t('workspace.addUniverse')"
         data-testid="add-universe"
         @click="addUniverse"
@@ -347,6 +353,7 @@
             round
             color="negative"
             icon="delete"
+            data-edit
             :aria-label="t('workspace.remove')"
             @click="remove(uni)"
           />

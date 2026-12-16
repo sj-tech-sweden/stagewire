@@ -50,6 +50,7 @@
             flat
             no-caps
             icon="electrical_services"
+            data-edit
             :label="t('workspace.addVenueIncoming')"
             data-testid="add-venue-incoming"
             @click="addIncoming"
@@ -58,6 +59,7 @@
             flat
             no-caps
             icon="bolt"
+            data-edit
             :label="t('workspace.addVenueGenerator')"
             data-testid="add-venue-generator"
             @click="addGenerator"
@@ -75,6 +77,7 @@
             flat
             no-caps
             icon="add"
+            data-edit
             :label="t('workspace.addVenuePanel')"
             data-testid="add-venue-group"
             @click="addPanel()"
@@ -85,6 +88,7 @@
             flat
             no-caps
             icon="add"
+            data-edit
             :label="t('workspace.addVenueBreakout')"
             data-testid="add-venue-breakout"
             @click="addBreakout()"
@@ -187,6 +191,7 @@
             round
             color="primary"
             icon="power"
+            data-edit
             data-testid="add-venue-circuit"
             :aria-label="t('workspace.addVenueCircuit')"
             @click="addCircuit(row.group.id)"
@@ -200,6 +205,7 @@
             round
             color="primary"
             icon="subdirectory_arrow_right"
+            data-edit
             data-testid="add-venue-subpanel"
             :aria-label="t('workspace.addVenueSubPanel')"
             @click="addPanel(row.group.id)"
@@ -213,6 +219,7 @@
             round
             color="primary"
             icon="hub"
+            data-edit
             data-testid="add-venue-breakout-row"
             :aria-label="t('workspace.addVenueBreakout')"
             @click="addBreakout(row.group.id)"
@@ -225,6 +232,7 @@
             round
             color="negative"
             icon="delete"
+            data-edit
             :aria-label="t('workspace.remove')"
             @click="removeGroup(row.group)"
           />
@@ -238,6 +246,7 @@
             flat
             no-caps
             icon="add"
+            data-edit
             :label="t('workspace.addVenueOutlet')"
             data-testid="add-venue-outlet"
             @click="addOutlet"
@@ -321,6 +330,7 @@
             dense
             no-caps
             icon="add_location_alt"
+            data-edit
             :label="t('workspace.placeOutlet')"
             data-testid="venue-outlet-place"
             @click="saveOutlet(outlet, { x_cm: 100, y_cm: 100 })"
@@ -331,6 +341,7 @@
             round
             color="negative"
             icon="delete"
+            data-edit
             :aria-label="t('workspace.remove')"
             @click="removeOutlet(outlet)"
           />

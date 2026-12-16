@@ -18,6 +18,7 @@
       flat
       round
       icon="rotate_left"
+      data-edit
       :aria-label="t('stagePlot.rotateLeft')"
       :data-testid="`${testidPrefix}-rotate-left`"
       @click="set(quarter(-90))"
@@ -27,6 +28,7 @@
       flat
       round
       icon="rotate_right"
+      data-edit
       :aria-label="t('stagePlot.rotateRight')"
       :data-testid="`${testidPrefix}-rotate-right`"
       @click="set(quarter(90))"
