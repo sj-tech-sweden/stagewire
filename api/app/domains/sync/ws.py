@@ -723,6 +723,44 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                         **report,
                     },
                 )
+            elif event_type in ("lighting.rdm.progress", "lighting.rdm.result"):
+                # The RDM patch check (protocol 35). Same trust rule as the network check: the job
+                # comes from the context this server signed for this Link.
+                from app.domains.lighting import network as lighting_network
+
+                try:
+                    rdm = lighting_network.RdmResult.model_validate(payload)
+                except (ValueError, TypeError) as exc:
+                    logger.warning("invalid RDM message from %s: %s", utility_id, exc)
+                    continue
+                verified = lighting_network.verified_context(rdm, utility_id)
+                if verified is None:
+                    logger.warning("unsigned RDM message from %s dropped", utility_id)
+                    continue
+                job_id, artnet_base = verified
+                if event_type == "lighting.rdm.progress":
+                    await publish_job_event(
+                        job_id,
+                        "lighting.rdm.progress",
+                        {
+                            "request_id": rdm.request_id,
+                            "read": int(payload.get("read") or 0),
+                            "total": int(payload.get("total") or 0),
+                        },
+                    )
+                    continue
+                report = await lighting_network.rdm_report(db, job_id, rdm, artnet_base)
+                await publish_job_event(
+                    job_id,
+                    "lighting.rdm.result",
+                    {
+                        "request_id": rdm.request_id,
+                        "utility_id": utility_id,
+                        "utility_name": utility.name,
+                        "checked_at": time.time(),
+                        **report,
+                    },
+                )
             elif event_type == "video.telemetry":
                 # Read-only device state. Proposals are surfaced to the job room
                 # so browser clients see a "sync back?" prompt without polling.

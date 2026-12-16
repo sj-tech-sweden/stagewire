@@ -163,7 +163,10 @@ HEARTBEAT_SECONDS = 30
 # 34: `lighting.scan` / `lighting.scan.result`: a few seconds of read-only listening for Art-Net
 # nodes (one ArtPoll) and the DMX heard per universe (Art-Net and sACN), for the Lights tab's
 # network check. An older Link ignores the request, so Stagewire asks it to update instead.
-LINK_PROTOCOL = 34
+# 35: `lighting.rdm` / `lighting.rdm.progress` / `lighting.rdm.result`: the read-only RDM patch check
+# (lighting_rdm.py): ArtTodRequest for the job's universes, then RDM GETs (address, footprint,
+# personality, labels) for every device the nodes report. Link never sends an RDM SET.
+LINK_PROTOCOL = 35
 
 # A Shure scan's progress goes to Stagewire at most this often (plus its first and last update).
 SHURE_PROGRESS_SECONDS = 0.25
@@ -259,6 +262,8 @@ class SyncEngine:
         self._shure_discover_task: asyncio.Task | None = None
         # On-demand lighting network check (lighting_net.scan); at most one at a time.
         self._lighting_scan_task: asyncio.Task | None = None
+        # On-demand RDM patch check (lighting_rdm.read); at most one at a time.
+        self._lighting_rdm_task: asyncio.Task | None = None
         # Live mic names (see live_names.py). Everything here works without Stagewire: the plan
         # tables and the channel snapshot are cached on disk, and the running song is read from
         # Ontime on the LAN by a loop that outlives any one websocket.
@@ -465,6 +470,8 @@ class SyncEngine:
             # protocol 34: the read-only Art-Net / sACN check (lighting_net.py). Always on: it only
             # listens (plus one ArtPoll), so it needs no plugin to be enabled.
             "lighting_scan": True,
+            # protocol 35: the read-only RDM patch check (lighting_rdm.py).
+            "lighting_rdm": True,
         }
         # Shure (issue #198): only announce it when the plugin is enabled, so Stagewire does not
         # expect receiver names/status from a Link that cannot talk on TCP 2202.
@@ -717,6 +724,8 @@ class SyncEngine:
             return await self._handle_shure_discover(websocket, payload)
         if event_type == "lighting.scan":
             return self._handle_lighting_scan(websocket, payload)
+        if event_type == "lighting.rdm":
+            return self._handle_lighting_rdm(websocket, payload)
         if event_type == "ontime.fetch":
             return await self._handle_ontime_fetch(websocket, payload)
         if event_type == "ontime.watch":
@@ -2583,6 +2592,72 @@ class SyncEngine:
         except Exception as exc:  # noqa: BLE001 - the socket closed mid-scan
             logger.info("lighting scan result not sent: %s", exc)
 
+    def _handle_lighting_rdm(self, websocket, payload: dict) -> bool:
+        """Start an RDM read off the socket loop; a new request replaces a running one."""
+        previous = self._lighting_rdm_task
+        if previous is not None and not previous.done():
+            previous.cancel()
+        self._lighting_rdm_task = asyncio.create_task(self._run_lighting_rdm(websocket, payload))
+        return False
+
+    async def _run_lighting_rdm(self, websocket, payload: dict) -> None:
+        """Read, sending throttled `lighting.rdm.progress`, then ONE `lighting.rdm.result`.
+
+        The result echoes request_id, job_id and Stagewire's signed `context` untouched, like the
+        network check. Always replies, so the requester never waits for a timeout.
+        """
+        request_id = str(payload.get("request_id") or "")
+        job_id = str(payload.get("job_id") or "")
+        context = payload.get("context")
+        addresses = []
+        for value in payload.get("port_addresses") or []:
+            try:
+                addresses.append(int(value))
+            except (TypeError, ValueError):
+                continue
+        loop = asyncio.get_running_loop()
+        last_sent = 0.0
+
+        async def on_progress(update: dict) -> None:
+            nonlocal last_sent
+            now = loop.time()
+            if update.get("read") != update.get("total") and now - last_sent < 0.5:
+                return
+            last_sent = now
+            await self._send(
+                websocket,
+                "lighting.rdm.progress",
+                {
+                    "request_id": request_id,
+                    "job_id": job_id,
+                    "context": context if isinstance(context, dict) else {},
+                    **update,
+                },
+            )
+
+        try:
+            result = await self.lighting_rdm(addresses, on_progress)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - still send a well-formed result
+            logger.warning("RDM read failed: %s", exc)
+            result = {"devices": [], "ports": [], "warnings": [], "error": str(exc) or type(exc).__name__}
+        result.update(
+            request_id=request_id,
+            job_id=job_id,
+            context=context if isinstance(context, dict) else {},
+        )
+        try:
+            await self._send(websocket, "lighting.rdm.result", result)
+        except Exception as exc:  # noqa: BLE001 - the socket closed mid-read
+            logger.info("RDM result not sent: %s", exc)
+
+    async def lighting_rdm(self, port_addresses: list[int], on_progress) -> dict:
+        """The RDM read itself; a method so tests can replace it without a network."""
+        from .lighting_rdm import read
+
+        return await read(port_addresses, on_progress=on_progress)
+
     async def lighting_scan(self, universes: list[int], seconds: float) -> dict:
         """The scan itself; a method so tests can replace it without a network."""
         from .lighting_net import scan
@@ -2640,12 +2715,18 @@ class SyncEngine:
 
     def _cancel_shure_poll(self) -> None:
         """Stop the in-flight Shure poll task (and any scan) before its socket goes away."""
-        for task in (self._shure_poll_task, self._shure_discover_task, self._lighting_scan_task):
+        for task in (
+            self._shure_poll_task,
+            self._shure_discover_task,
+            self._lighting_scan_task,
+            self._lighting_rdm_task,
+        ):
             if task is not None and not task.done():
                 task.cancel()
         self._shure_poll_task = None
         self._shure_discover_task = None
         self._lighting_scan_task = None
+        self._lighting_rdm_task = None
 
     async def _set(self, console, path, value, value_format, label, errors) -> bool:
         """Write one parameter; return True if writes must stop (permission denied)."""

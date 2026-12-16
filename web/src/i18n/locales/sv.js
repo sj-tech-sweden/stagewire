@@ -3085,6 +3085,31 @@ export default {
     // Snabbval av typade videoenheter (issue #195).
     videoTemplates: "Videomallar",
   },
+  lightingRdm: {
+    title: "RDM-kontroll av patchen",
+    read: "Läs RDM",
+    hint: "Frågar noderna vilka RDM-armaturer som finns på varje universum och läser deras adress, mode och antal kanaler. Bara läsning: inget ändras i armaturerna.",
+    asking: "Frågar noder...",
+    reading: "Läser {read}/{total}",
+    summary: "Läst {when} från {link}: {n} RDM-enheter.",
+    noPort: "ingen nodport svarade för universumet",
+    empty: "Inga patchade armaturer och inga RDM-enheter hittade.",
+    mode: "mode",
+    footprintText: "patchen har {patch} kanaler, armaturen är inställd på {device}",
+    overlaps: "går in i {names}",
+    fixture: {
+      match: "RDM stämmer",
+      footprint: "Annat mode",
+      duplicate: "Två enheter",
+      missing: "Inget RDM-svar",
+    },
+    device: {
+      unpatched: "Inte i patchen",
+      duplicate: "Samma adress",
+      overlap: "Överlappar",
+      unread: "Svarade inte",
+    },
+  },
   lightingNetwork: {
     title: "Kontroll av ljusnätet",
     hint: "Link lyssnar på ljusnätet i några sekunder och jämför det den hör med patchen. Den lyssnar bara: ingen DMX skickas.",

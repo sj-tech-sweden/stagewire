@@ -104,8 +104,11 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # 34: `lighting.scan` / `lighting.scan.result`: the Lights tab's read-only network check (Art-Net
 #     nodes and the DMX heard per universe). Only a Link this new is asked
 #     (LIGHTING_SCAN_MIN_PROTOCOL).
-LATEST_LINK_PROTOCOL = 34
+# 35: `lighting.rdm` / `lighting.rdm.progress` / `lighting.rdm.result`: the read-only RDM patch
+#     check (address, footprint and personality of every RDM device the nodes report).
+LATEST_LINK_PROTOCOL = 35
 LIGHTING_SCAN_MIN_PROTOCOL = 34
+LIGHTING_RDM_MIN_PROTOCOL = 35
 DRIFT_MIN_PROTOCOL = 26
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.

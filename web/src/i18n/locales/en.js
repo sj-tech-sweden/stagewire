@@ -3080,6 +3080,31 @@ export default {
     // Quick-add typed video devices (issue #195).
     videoTemplates: "Video templates",
   },
+  lightingRdm: {
+    title: "RDM patch check",
+    read: "Read RDM",
+    hint: "Asks the nodes which RDM fixtures are on each universe and reads their address, mode and footprint. Read only: nothing is changed on the fixtures.",
+    asking: "Asking nodes...",
+    reading: "Reading {read}/{total}",
+    summary: "Read {when} from {link}: {n} RDM devices.",
+    noPort: "no node port answered for this universe",
+    empty: "No fixtures patched and no RDM devices found.",
+    mode: "mode",
+    footprintText: "patch has {patch} ch, the fixture is set to {device} ch",
+    overlaps: "runs into {names}",
+    fixture: {
+      match: "RDM match",
+      footprint: "Other mode",
+      duplicate: "Two devices",
+      missing: "No RDM answer",
+    },
+    device: {
+      unpatched: "Not in patch",
+      duplicate: "Same address",
+      overlap: "Overlaps",
+      unread: "Did not answer",
+    },
+  },
   lightingNetwork: {
     title: "Lighting network check",
     hint: "Link listens to the lighting network for a few seconds and compares what it hears with this patch. It only listens: no DMX is sent.",
