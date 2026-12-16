@@ -1,7 +1,7 @@
 """remove the FreeShow bridge's stored data
 
 Revision ID: f5r6e7e8s9h0
-Revises: m1x2d3a4t5a6
+Revises: l1i2g3h4t5a6
 Create Date: 2026-12-16
 
 #385 removes the FreeShow bridge (#195). No table held its data, but JSON did:
@@ -27,7 +27,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision: str = "f5r6e7e8s9h0"
-down_revision: str | None = "m1x2d3a4t5a6"
+down_revision: str | None = "l1i2g3h4t5a6"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 
