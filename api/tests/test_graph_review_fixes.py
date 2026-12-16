@@ -7,7 +7,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.core import db as db_mod
 from app.domains.audio.models import ProductionJob
-from app.domains.graph.mirror import sync_job_to_graph
+from app.domains.graph.backfill import backfill_job
 from app.main import app
 
 BASE = "/api/v1"
@@ -178,7 +178,13 @@ async def test_overlapping_syncs_do_not_create_duplicate_nodes(auth_headers):
         await seed_device(db, job.id, name="FOH", device_type="mixer")
         await db.commit()
         job_id = job.id
-    await asyncio.gather(*[sync_job_to_graph(UUID(str(job_id))) for _ in range(6)])
+
+    async def sync() -> None:
+        # each sync in its own session, as overlapping requests would run them
+        async with db_mod.SessionLocal() as db:
+            await backfill_job(db, UUID(str(job_id)))
+
+    await asyncio.gather(*[sync() for _ in range(6)])
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         graph = await _graph(client, auth_headers, job_id)
         names = [d["name"] for d in graph["devices"]]

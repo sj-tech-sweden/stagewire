@@ -11,13 +11,13 @@ from app.core.db import get_db
 from app.domains.audio import service as audio_service
 from app.domains.audio.ws import publish_job_event, publish_venue_event
 from app.domains.auth.deps import get_current_user
-from app.domains.graph.mirror import MirrorToGraphRoute
+from app.domains.graph.derive import DeriveEdgesRoute
 from app.domains.lighting import importers, schemas, service
 from app.domains.lighting.models import FixtureType
 from app.domains.rigging import service as rigging_service
 
 router = APIRouter(
-    tags=["lighting"], dependencies=[Depends(get_current_user)], route_class=MirrorToGraphRoute
+    tags=["lighting"], dependencies=[Depends(get_current_user)], route_class=DeriveEdgesRoute
 )
 
 IMPORT_FORMATS = {".csv": importers.parse_csv, ".mvr": importers.parse_mvr}

@@ -10,7 +10,7 @@ on them through the patching / console *context* (``graph.scope``): a job id, or
 - Paths: ``/jobs/{job_id}/<rest>`` becomes ``/venues/{venue_id}/<rest>``, same methods, body,
   query, response model and status code, so the web's ConsolePanel only swaps its URL prefix.
 - After a successful write the venue's patch cables are redrawn (``VenueSyncRoute``, the
-  counterpart of the job routes' ``MirrorToGraphRoute``).
+  counterpart of the job routes' ``DeriveEdgesRoute``).
 - A handler twinned here must reach the job only through the context-aware helpers
   (``scope.require``, ``scope.publish``, ``audio_native`` / ``console_service`` / ``patching``
   with the ``job_id`` it was given). ``TWINNED_AUDIO`` lists the ``router`` handlers that do;

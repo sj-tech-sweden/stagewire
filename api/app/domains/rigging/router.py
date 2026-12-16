@@ -14,7 +14,7 @@ from app.domains.audio.ws import publish_job_event, publish_venue_event
 from app.domains.auth.deps import get_current_user
 from app.domains.connectors.service import refresh_power_connectors
 from app.domains.graph import devices_native, fixtures_native, plot_native, power_native
-from app.domains.graph.mirror import MirrorToGraphRoute
+from app.domains.graph.derive import DeriveEdgesRoute
 from app.domains.graph.models import belongs_to
 from app.domains.lighting import service as lighting_service
 from app.domains.rigging import calc, connectors, headroom, power_tree, schemas, service
@@ -26,12 +26,12 @@ from app.domains.venues.schemas import VenuePowerOutletRead
 router = APIRouter(
     tags=["rigging"],
     dependencies=[Depends(get_current_user), Depends(refresh_power_connectors)],
-    route_class=MirrorToGraphRoute,
+    route_class=DeriveEdgesRoute,
 )
 
 # A venue rig reuses the incremental power/rigging edits a job gets, but a venue has no legacy
 # rows and no per-job websocket, so its endpoints use `dependencies=[Depends(get_current_user)]`
-# only (no MirrorToGraphRoute, no refresh_power_connectors) and never touch the job-only machinery.
+# only (no DeriveEdgesRoute, no refresh_power_connectors) and never touch the job-only machinery.
 venue_router = APIRouter(
     prefix="/venues/{venue_id}",
     tags=["rigging:venue"],

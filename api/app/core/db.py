@@ -1,5 +1,6 @@
 from collections.abc import AsyncGenerator
 
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -22,11 +23,56 @@ engine = create_async_engine(
     future=True,
 )
 
-SessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+class DerivingSession(AsyncSession):
+    """A session that derives a job's graph edges in the same transaction as its commit (#377).
+
+    Only a request session on a ``DeriveEdgesRoute`` write has ``info["derive_job"]`` (set by
+    ``get_db``); every other session commits plainly. See ``app/domains/graph/derive.py``.
+    """
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        event.listen(self.sync_session, "after_begin", _lock_derive_job)
+        event.listen(self.sync_session, "after_flush", _mark_written)
+
+    async def commit(self) -> None:
+        job_id = self.info.get("derive_job")
+        written = self.info.pop("written", False) or bool(self.new or self.dirty or self.deleted)
+        if job_id is None or self.info.get("in_derive") or not written:
+            # not a job write, the derive's own commit, or a commit that wrote nothing
+            await super().commit()
+            return
+        from app.domains.graph.derive import commit_with_derive
+
+        await commit_with_derive(self, job_id, super().commit)
+
+
+def _lock_derive_job(session, _transaction, connection) -> None:
+    """Take the job's advisory lock as each transaction of a job write begins (#377).
+
+    Taken before the handler's first statement, so a write never holds row locks while it
+    waits for another worker's derive of the same job (that would deadlock). It is
+    transaction-scoped and re-entrant, so the derive's own lock call returns at once.
+    """
+    job_id = session.info.get("derive_job")
+    if job_id is not None and connection.dialect.name == "postgresql":
+        key = job_id.int & 0x7FFFFFFFFFFFFFFF
+        connection.execute(text("select pg_advisory_xact_lock(:key)"), {"key": key})
+
+
+def _mark_written(session, _flush_context) -> None:
+    session.info["written"] = True
+
+
+SessionLocal = async_sessionmaker(engine, class_=DerivingSession, expire_on_commit=False)
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
+    from app.domains.graph.derive import derive_job
+
     async with SessionLocal() as session:
+        session.info["derive_job"] = derive_job.get()
         yield session
 
 

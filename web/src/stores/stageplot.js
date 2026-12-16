@@ -34,18 +34,6 @@ export const useStagePlotStore = defineStore('stageplot', {
       const links = elementLinks(graph.edges).get(node.id) || {};
       return elementFromNode(fresh, links, new Map(graph.devices.map((d) => [d.id, d])));
     },
-    async fetchElements(jobId) {
-      const graph = useGraphStore();
-      this.loading = true;
-      this.error = null;
-      try {
-        await graph.backfill(jobId);
-      } catch (err) {
-        this.error = err.message || 'Failed to load stage plot';
-      } finally {
-        this.loading = false;
-      }
-    },
     // `place` (issue #323): the channels the add dialog picked ({ list_id, channels, template }).
     // With it the element and its channels are made by the place endpoint in one request.
     async createElement(jobId, payload, place = null) {

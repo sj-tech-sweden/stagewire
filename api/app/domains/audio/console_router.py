@@ -27,7 +27,7 @@ from app.domains.audio import (
 from app.domains.auth.deps import get_current_user
 from app.domains.graph import audio_native, patching, scope, similar
 from app.domains.graph import schemas as graph_schemas
-from app.domains.graph.mirror import MirrorToGraphRoute
+from app.domains.graph.derive import DeriveEdgesRoute
 from app.domains.graph.scope import Ctx
 from app.domains.graph.scope import publish as publish_job_event
 from app.domains.settings.channel_templates import TemplateChannel
@@ -38,7 +38,7 @@ router = APIRouter(
     prefix="/jobs",
     tags=["audio:console"],
     dependencies=[Depends(get_current_user)],
-    route_class=MirrorToGraphRoute,
+    route_class=DeriveEdgesRoute,
 )
 
 

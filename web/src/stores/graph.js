@@ -355,11 +355,6 @@ export const useGraphStore = defineStore('graph', {
       const { data } = await api.post(`${baseFor(this, jobId)}/stockwire-specs`);
       return data;
     },
-    async backfill(jobId) {
-      const { data } = await api.post(`${baseFor(this, jobId)}/backfill`);
-      await this.fetchGraph(this.scopeId, this.scopeKind);
-      return data;
-    },
     async createList(jobId, payload) {
       const { data } = await api.post(`${baseFor(this, jobId)}/lists`, payload);
       this.applyRealtimeEvent({ type: 'graph.device.upsert', payload: data });

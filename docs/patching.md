@@ -267,7 +267,7 @@ pickers and realtime.
   `/venues/{venue_id}/...` with `job_id=VenueScope(venue_id)`. A handler added to that set must
   reach its job only through the context-aware helpers (`scope.require`, scoped lookups). After a
   write, `VenueSyncRoute` redraws the venue's patch cables (`backfill_venue`), like
-  `MirrorToGraphRoute` does for a job. Venue syncs queue on the same per-id lock and advisory
+  `DeriveEdgesRoute` does for a job. Venue syncs queue on the same per-id lock and advisory
   lock as a job's, so two writes at once never draw a cable twice.
 - **Old rigs.** Whole-rig saves before #267 put a `device:` ref on venue list nodes, which hides
   them from the list reader; migration `v1e2n3u4e5r6` clears it (`base_rig.stale_native_refs`).

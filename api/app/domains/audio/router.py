@@ -41,7 +41,7 @@ from app.domains.auth.deps import get_current_user
 from app.domains.graph import audio_native, patching, plot_native, scope
 from app.domains.graph import readers as graph_readers
 from app.domains.graph.backfill import backfill_job
-from app.domains.graph.mirror import MirrorToGraphRoute
+from app.domains.graph.derive import DeriveEdgesRoute
 from app.domains.graph.models import GraphDevice
 from app.domains.graph.scope import publish as publish_job_event
 from app.domains.graph.video_readers import (
@@ -59,7 +59,7 @@ router = APIRouter(
     prefix="/jobs",
     tags=["audio:jobs"],
     dependencies=[Depends(get_current_user)],
-    route_class=MirrorToGraphRoute,
+    route_class=DeriveEdgesRoute,
 )
 
 MAX_COVERAGE_CELLS_PER_AXIS = 500
