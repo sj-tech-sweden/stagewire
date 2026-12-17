@@ -80,7 +80,10 @@ test('a wireless workbench file is matched by name or mapped by hand, and import
     await expect(page.getByTestId('wwb-list-select')).toBeVisible();
     await page.getByTestId('wwb-list-select').click();
     await page.getByRole('option', { name: 'FOH' }).click();
-    await page.getByTestId('wwb-file').setInputFiles(resolve(__dirname, `fixtures/${fixture}`));
+    // through the dialog's own button, so the hidden file input it clicks is checked too (#378)
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByTestId('wwb-choose-file').click();
+    await (await chooser).setFiles(resolve(__dirname, `fixtures/${fixture}`));
     await page.getByTestId('wwb-map-row').first().waitFor();
   };
   const confirm = async () => {

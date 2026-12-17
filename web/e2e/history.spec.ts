@@ -48,6 +48,10 @@ test('undo and redo by button and by keyboard step through the changes', async (
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('Control+z');
   await expect.poll(() => channelCount(request, headers, jobId)).toBe(0);
+  // The row count drops when the server commits, a moment before the undo's response reaches the
+  // page; until then the controls are busy and ignore the shortcut. Redo is enabled again once the
+  // step has finished (it is disabled while busy), so wait for that before pressing.
+  await expect(page.getByTestId('history-redo')).toBeEnabled();
   // Ctrl+Shift+Z and the Redo button bring them back
   await page.keyboard.press('Control+Shift+z');
   await expect.poll(() => channelCount(request, headers, jobId)).toBe(1);
