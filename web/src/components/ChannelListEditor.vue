@@ -138,165 +138,7 @@
           <!-- The name and the primary actions are grouped so that, on narrower laptops where the
                row would overflow, the destructive delete button drops to its own line (pushed right by
                q-ml-auto) instead of being clipped at the right edge of the tab panel. -->
-          <div class="row items-center q-gutter-sm q-mb-sm wrap">
-            <q-input
-              :model-value="list.name"
-              dense
-              outlined
-              class="col-12 col-sm-4"
-              :label="t('workspace.listName')"
-              data-testid="list-name-input"
-              @change="(v) => save(list, { name: v })"
-            />
-            <div class="row items-center q-gutter-sm">
-              <q-btn
-                color="primary"
-                no-caps
-                icon="add"
-                data-edit
-                :label="t('workspace.addChannel')"
-                data-testid="add-channel"
-                @click="addChannels(1)"
-              />
-              <!-- The console's native stereo inputs (GLD ST 1 / ST 2, CQ ST 1..3) at their fixed
-                   numbers after the mono strips (issue #312) -->
-              <q-btn
-                v-if="stereoInputs.show"
-                flat
-                no-caps
-                icon="settings_input_component"
-                data-edit
-                :label="t('workspace.addStereoInputs', { n: stereoInputs.missing })"
-                data-testid="add-stereo-inputs"
-                @click="addStereoInputs"
-              />
-              <q-btn
-                flat
-                no-caps
-                icon="playlist_add"
-                data-edit
-                :label="t('workspace.bulkAdd')"
-                data-testid="bulk-channels"
-                @click="bulkChannels = true"
-              />
-              <q-btn
-                flat
-                no-caps
-                icon="swap_vert"
-                data-edit
-                :label="t('workspace.moveChannels')"
-                :disable="!channels.length"
-                data-testid="move-channels"
-                @click="moveOpen = true"
-              />
-              <!-- Follow the console's PAFL (issue #339): this tab only, off by default -->
-              <q-toggle
-                v-if="contextKind === 'job'"
-                :model-value="consoleFollow.listId === list.id"
-                data-view-ok
-                dense
-                icon="headphones"
-                :label="t('workspace.followConsole')"
-                data-testid="follow-console"
-                @update:model-value="(on) => (on ? consoleFollow.start(list.id) : consoleFollow.stop())"
-              >
-                <q-tooltip max-width="320px">
-                  {{ t("workspace.followConsoleHint") }}
-                </q-tooltip>
-              </q-toggle>
-              <!-- Line-check checklist (issue #344): shared by everyone on the job, live -->
-              <template v-if="contextKind === 'job'">
-                <q-btn
-                  v-if="!checkRunning && auth.canEdit"
-                  flat
-                  no-caps
-                  icon="checklist"
-                  :label="t('workspace.lineCheckStart')"
-                  data-testid="line-check-start"
-                  @click="runLineCheck('start')"
-                >
-                  <q-tooltip max-width="320px">
-                    {{ t("workspace.lineCheckHint") }}
-                  </q-tooltip>
-                </q-btn>
-                <template v-else>
-                  <q-chip
-                    dense
-                    icon="checklist"
-                    color="positive"
-                    text-color="white"
-                    data-testid="line-check-progress"
-                  >
-                    {{ t("workspace.lineCheckProgress", { heard: heardCount, total: channels.length }) }}
-                  </q-chip>
-                  <q-btn
-                    v-if="auth.canEdit"
-                    flat
-                    dense
-                    no-caps
-                    icon="restart_alt"
-                    :label="t('workspace.lineCheckRestart')"
-                    data-testid="line-check-restart"
-                    @click="runLineCheck('start')"
-                  />
-                  <q-btn
-                    v-if="auth.canEdit"
-                    flat
-                    dense
-                    no-caps
-                    icon="stop"
-                    :label="t('workspace.lineCheckEnd')"
-                    data-testid="line-check-end"
-                    @click="runLineCheck('end')"
-                  />
-                </template>
-              </template>
-              <q-btn
-                v-if="contextKind === 'job'"
-                flat
-                no-caps
-                :icon="picking ? 'check' : 'checklist'"
-                :label="picking ? t('bulkRows.selectDone') : t('bulkRows.select')"
-                :disable="!channels.length"
-                data-testid="select-rows"
-                @click="togglePicking"
-              />
-              <q-btn
-                v-if="picking"
-                color="primary"
-                no-caps
-                icon="drive_file_rename_outline"
-                data-edit
-                :label="t('bulkRows.open', { count: pickedIds.length })"
-                :disable="!pickedIds.length"
-                data-testid="bulk-edit-open"
-                @click="bulkOpen = true"
-              />
-              <q-btn
-                v-if="contextKind === 'job' && stockwire.isEnabled"
-                flat
-                no-caps
-                icon="cloud_upload"
-                data-edit
-                :loading="syncing"
-                :label="t('workspace.syncStockwire')"
-                data-testid="sync-stockwire"
-                @click="syncStockwire"
-              />
-            </div>
-            <q-space />
-            <q-btn
-              flat
-              dense
-              no-caps
-              color="negative"
-              icon="delete"
-              data-edit
-              :label="t('workspace.deleteList')"
-              class="q-ml-auto"
-              @click="removeList"
-            />
-          </div>
+          <ChannelListToolbar />
 
           <div class="text-subtitle1 q-mt-md">
             {{ t("workspace.inputs") }}
@@ -306,753 +148,8 @@
                has the number, name and actions, the summary says what is set, and "Details" opens
                kind, source, stand, mixer input, 48V, stereo, wireless and notes. A table any narrower
                would only scroll sideways, so cards replace it until there is room for a real one. -->
-          <div
-            v-if="$q.screen.width < 1180"
-            class="column q-gutter-sm"
-            data-testid="channel-cards"
-          >
-            <q-card
-              v-for="ch in channels"
-              :key="ch.id"
-              flat
-              bordered
-              data-drag-row
-              data-testid="channel-card"
-              :class="{ 'channel-row--lit': selection.litSet.has(ch.id) }"
-              @click="(e) => pickRow(e, ch.id)"
-            >
-              <div class="row items-start">
-                <div class="col-12 col-sm-5">
-                  <q-card-section class="q-pa-sm">
-                    <div class="row items-center no-wrap">
-                      <q-checkbox
-                        v-if="picking"
-                        :model-value="picked.has(legacyId(ch))"
-                        class="tap-target"
-                        :aria-label="t('bulkRows.pick')"
-                        data-testid="row-pick"
-                        @update:model-value="pick(ch)"
-                      />
-                      <!-- drag to another number (issue #322); a held finger on a phone, see
-                           useRowDrag: scrolling the cards never moves one -->
-                      <div
-                        class="channel-drag-handle channel-drag-handle--card tap-target"
-                        role="button"
-                        :aria-label="t('workspace.dragChannel')"
-                        :title="t('workspace.dragChannel')"
-                        :data-drag-handle="ch.id"
-                        data-testid="channel-drag-handle"
-                        @pointerdown="(e) => rowDrag.start(e, ch.id)"
-                        @contextmenu.prevent
-                      >
-                        <q-icon
-                          name="drag_indicator"
-                          size="20px"
-                        />
-                      </div>
-                      <div class="text-subtitle2 q-pr-sm">
-                        {{ ch.attributes.channel_number }}
-                      </div>
-                      <q-icon
-                        v-if="checkRunning"
-                        :name="heardSet.has(String(ch.attributes.channel_number)) ? 'check_circle' : 'radio_button_unchecked'"
-                        :color="heardSet.has(String(ch.attributes.channel_number)) ? 'positive' : 'grey-6'"
-                        size="18px"
-                        data-testid="line-check-mark"
-                        :data-heard="String(heardSet.has(String(ch.attributes.channel_number)))"
-                      >
-                        <q-tooltip>{{ t("workspace.lineCheckHeard") }}</q-tooltip>
-                      </q-icon>
-
-                      <q-input
-                        :model-value="ch.name"
-                        dense
-                        borderless
-                        class="col"
-                        data-testid="channel-card-label"
-                        @change="(v) => save(ch, { name: v })"
-                      />
-                      <q-btn
-                        flat
-                        dense
-                        round
-                        class="tap-target"
-                        icon="route"
-                        :aria-label="t('workspace.editChain')"
-                        @click="openChain(ch, 'channel')"
-                      />
-                      <q-btn
-                        v-if="canRipple(ch)"
-                        flat
-                        dense
-                        round
-                        class="tap-target"
-                        icon="keyboard_double_arrow_down"
-                        data-edit
-                        :aria-label="t('ripple.open')"
-                        data-testid="ripple-open"
-                        @click="openRipple(ch)"
-                      />
-                      <q-btn
-                        flat
-                        dense
-                        round
-                        icon="edit"
-                        :aria-label="t('channels.editChannel')"
-                        class="tap-target"
-                        data-testid="channel-edit-open"
-                        @click="openChannelEdit(ch)"
-                      />
-                      <q-btn
-                        flat
-                        dense
-                        round
-                        icon="account_tree"
-                        :aria-label="t('workspace.showFlow')"
-                        class="tap-target"
-                        @click="openFlow(ch, 'channel')"
-                      />
-                      <q-btn
-                        flat
-                        dense
-                        round
-                        color="negative"
-                        icon="delete"
-                        data-edit
-                        :aria-label="t('workspace.remove')"
-                        class="tap-target"
-                        @click="removeNode(ch)"
-                      />
-                    </div>
-                    <div class="text-caption text-grey-6">
-                      {{ channelSummary(ch) || t("workspace.chainEmpty") }}
-                    </div>
-                    <div class="text-caption text-grey-6">
-                      {{ chain(ch) || t("workspace.chainEmpty") }}
-                    </div>
-                    <!-- Read-only Shure receiver hint; editing happens in ChannelEditDialog. -->
-                    <div
-                      v-if="shureHint(ch)"
-                      class="text-caption text-grey-6"
-                      :data-testid="`shure-receiver-hint-${ch.attributes.channel_number}`"
-                    >
-                      {{ shureHint(ch) }}
-                    </div>
-                  </q-card-section>
-                </div>
-                <div class="col-12 col-sm-7">
-                  <q-expansion-item
-                    dense
-                    :label="t('workspace.details')"
-                    header-class="text-caption"
-                    data-testid="channel-card-details"
-                  >
-                    <div class="q-pa-sm q-gutter-sm">
-                      <q-select
-                        :model-value="ch.attributes.input_type"
-                        dense
-                        outlined
-                        clearable
-                        emit-value
-                        map-options
-                        :options="inputTypes"
-                        :label="t('workspace.colKind')"
-                        @update:model-value="(v) => saveAttr(ch, 'input_type', v)"
-                      />
-                      <div
-                        v-if="ch.attributes.input_type === 'wireless'"
-                        class="row q-col-gutter-sm"
-                      >
-                        <q-input
-                          :model-value="ch.attributes.wireless_pack"
-                          class="col-12 col-sm-6"
-                          dense
-                          outlined
-                          :label="t('channels.fieldWirelessPack')"
-                          @change="(v) => saveAttr(ch, 'wireless_pack', v)"
-                        />
-                        <q-input
-                          :model-value="ch.attributes.wireless_frequency_mhz"
-                          class="col-6"
-                          dense
-                          outlined
-                          type="number"
-                          step="0.001"
-                          :label="t('channels.fieldWirelessFrequencyMhz')"
-                          @change="
-                            (v) =>
-                              saveAttr(
-                                ch,
-                                'wireless_frequency_mhz',
-                                v === '' || v === null ? null : Number(v),
-                              )
-                          "
-                        />
-                        <q-input
-                          :model-value="ch.attributes.wireless_group"
-                          class="col-3"
-                          dense
-                          outlined
-                          :label="t('channels.fieldWirelessGroup')"
-                          @change="(v) => saveAttr(ch, 'wireless_group', v || null)"
-                        />
-                        <q-input
-                          :model-value="ch.attributes.wireless_channel"
-                          class="col-3"
-                          dense
-                          outlined
-                          :label="t('channels.fieldWirelessChannel')"
-                          @change="(v) => saveAttr(ch, 'wireless_channel', v || null)"
-                        />
-                      </div>
-                      <StockwireProductPicker
-                        :model-value="sourceOf(ch)"
-                        own
-                        :local-items="gearItems"
-                        :label="t('channels.fieldDevice')"
-                        :hint="''"
-                        @update:model-value="(p) => setSource(ch, p)"
-                      />
-                      <q-btn
-                        v-if="sourceDevice(ch)"
-                        flat
-                        dense
-                        no-caps
-                        icon="edit"
-                        :label="t('workspace.editSource')"
-                        @click="editDevice(sourceDevice(ch))"
-                      />
-                      <q-select
-                        v-if="sourcePortOptions(ch).length > 1"
-                        :model-value="sourcePortMap[ch.id]"
-                        :options="sourcePortOptions(ch)"
-                        emit-value
-                        map-options
-                        dense
-                        options-dense
-                        outlined
-                        :label="t('channels.sourceOutput')"
-                        data-testid="source-output"
-                        @update:model-value="(p) => setSourcePort(ch, p)"
-                      />
-                      <StockwireProductPicker
-                        :model-value="standOf(ch)"
-                        gear-type="stand"
-                        own
-                        :label="t('stockwire.selectStand')"
-                        :hint="''"
-                        @update:model-value="(p) => setStand(ch, p)"
-                      />
-                      <div class="row items-center">
-                        <q-checkbox
-                          :model-value="!!ch.attributes.phantom_power"
-                          :disable="ch.attributes.stereo_link_role === 'secondary'"
-                          label="48V"
-                          @update:model-value="(v) => saveAttr(ch, 'phantom_power', v)"
-                        />
-                        <q-checkbox
-                          :model-value="!!ch.attributes.stereo"
-                          :label="t('channels.fieldStereo')"
-                          @update:model-value="(v) => setStereo(ch, v)"
-                        />
-                        <q-chip
-                          v-if="stereoView(ch, channels).linked"
-                          dense
-                          color="primary"
-                          text-color="white"
-                          size="sm"
-                        >
-                          {{ stereoView(ch, channels).isL ? "L" : "R" }}
-                        </q-chip>
-                      </div>
-                      <div class="row items-start q-gutter-xs">
-                        <NotesDisplay
-                          v-if="ch.notes"
-                          class="col"
-                          :notes="ch.notes"
-                          :rows="3"
-                        />
-                        <q-btn
-                          dense
-                          flat
-                          no-caps
-                          size="sm"
-                          :icon="ch.notes ? 'edit' : 'add'"
-                          :label="ch.notes ? undefined : t('workspace.colNotes')"
-                          :aria-label="t('workspace.editNotes')"
-                          data-testid="channel-edit-notes"
-                          @click="openNotes(ch)"
-                        />
-                      </div>
-                    </div>
-                  </q-expansion-item>
-                </div>
-              </div>
-            </q-card>
-          </div>
-          <AdaptiveTable
-            v-else
-            table-id="channels"
-            test-prefix="channel"
-            :columns="columns"
-            flat
-            dense
-            bordered
-            :rows="channels"
-            row-key="id"
-            :rows-per-page-options="[0]"
-            hide-bottom
-            class="channel-table"
-            data-testid="channel-table"
-            :table-row-class-fn="(row) => (selection.litSet.has(row.id) ? 'channel-row--lit' : '')"
-            @row-click="(evt, row) => pickRow(evt, row.id)"
-          >
-            <template #body-cell-number="slot">
-              <q-td :props="slot">
-                <div class="row items-center no-wrap">
-                  <q-checkbox
-                    v-if="picking"
-                    :model-value="picked.has(legacyId(slot.row))"
-                    dense
-                    :aria-label="t('bulkRows.pick')"
-                    data-testid="row-pick"
-                    @update:model-value="pick(slot.row)"
-                  />
-                  <div
-                    class="channel-drag-handle"
-                    role="button"
-                    :aria-label="t('workspace.dragChannel')"
-                    :title="t('workspace.dragChannel')"
-                    :data-drag-handle="slot.row.id"
-                    data-testid="channel-drag-handle"
-                    @pointerdown="(e) => rowDrag.start(e, slot.row.id)"
-                    @contextmenu.prevent
-                  >
-                    <q-icon
-                      name="drag_indicator"
-                      size="18px"
-                    />
-                  </div>
-                  <!-- line check (issue #344): heard yet? only while a check runs -->
-                  <q-icon
-                    v-if="checkRunning"
-                    :name="heardSet.has(String(slot.row.attributes.channel_number)) ? 'check_circle' : 'radio_button_unchecked'"
-                    :color="heardSet.has(String(slot.row.attributes.channel_number)) ? 'positive' : 'grey-6'"
-                    size="18px"
-                    data-testid="line-check-mark"
-                    :data-heard="String(heardSet.has(String(slot.row.attributes.channel_number)))"
-                  >
-                    <q-tooltip>{{ t("workspace.lineCheckHeard") }}</q-tooltip>
-                  </q-icon>
-                  <q-input
-                    :model-value="slot.row.attributes.channel_number"
-                    dense
-                    borderless
-                    type="number"
-                    class="col"
-                    @change="(v) => setNumber(slot.row, Number(v))"
-                  />
-                </div>
-              </q-td>
-            </template>
-            <template #body-cell-name="slot">
-              <q-td :props="slot">
-                <q-input
-                  :model-value="slot.row.name"
-                  dense
-                  borderless
-                  data-testid="channel-label"
-                  @change="(v) => save(slot.row, { name: v })"
-                />
-              </q-td>
-            </template>
-            <template #body-cell-input_type="slot">
-              <q-td :props="slot">
-                <div class="row items-center q-gutter-x-xs no-wrap">
-                  <q-select
-                    :model-value="slot.row.attributes.input_type"
-                    dense
-                    borderless
-                    clearable
-                    emit-value
-                    map-options
-                    :options="inputTypes"
-                    class="col"
-                    style="min-width: 0"
-                    @update:model-value="(v) => saveAttr(slot.row, 'input_type', v)"
-                  />
-                  <q-input
-                    v-if="slot.row.attributes.input_type === 'wireless'"
-                    :model-value="slot.row.attributes.wireless_pack"
-                    dense
-                    borderless
-                    class="col"
-                    style="min-width: 0"
-                    :placeholder="t('channels.fieldWirelessPack')"
-                    data-testid="wireless-pack"
-                    @change="(v) => saveAttr(slot.row, 'wireless_pack', v)"
-                  />
-                </div>
-                <div
-                  v-if="slot.row.attributes.input_type === 'wireless'"
-                  class="row items-start q-gutter-x-xs q-mt-xs"
-                  style="flex-wrap: wrap"
-                >
-                  <q-input
-                    :model-value="slot.row.attributes.wireless_frequency_mhz"
-                    dense
-                    borderless
-                    type="number"
-                    step="0.001"
-                    class="col"
-                    style="min-width: 90px"
-                    :placeholder="t('channels.fieldWirelessFrequencyMhz')"
-                    data-testid="wireless-frequency-mhz"
-                    @change="
-                      (v) =>
-                        saveAttr(
-                          slot.row,
-                          'wireless_frequency_mhz',
-                          v === '' || v === null ? null : Number(v),
-                        )
-                    "
-                  />
-                  <q-input
-                    :model-value="slot.row.attributes.wireless_group"
-                    dense
-                    borderless
-                    style="width: 56px; flex: 0 0 56px"
-                    :placeholder="t('channels.fieldWirelessGroup')"
-                    data-testid="wireless-group"
-                    @change="(v) => saveAttr(slot.row, 'wireless_group', v || null)"
-                  />
-                  <q-input
-                    :model-value="slot.row.attributes.wireless_channel"
-                    dense
-                    borderless
-                    style="width: 56px; flex: 0 0 56px"
-                    :placeholder="t('channels.fieldWirelessChannel')"
-                    data-testid="wireless-channel"
-                    @change="
-                      (v) => saveAttr(slot.row, 'wireless_channel', v || null)
-                    "
-                  />
-                </div>
-                <!-- Read-only Shure receiver hint; editing happens in ChannelEditDialog. -->
-                <div
-                  v-if="shureHint(slot.row)"
-                  class="text-caption text-grey-6 q-mt-xs"
-                  :data-testid="`shure-receiver-hint-${slot.row.attributes.channel_number}`"
-                >
-                  {{ shureHint(slot.row) }}
-                </div>
-              </q-td>
-            </template>
-            <template #body-cell-device="slot">
-              <q-td :props="slot">
-                <StockwireProductPicker
-                  :model-value="sourceOf(slot.row)"
-                  own
-                  :local-items="gearItems"
-                  :label="t('channels.fieldDevice')"
-                  :hint="''"
-                  borderless
-                  data-testid="source-picker"
-                  @update:model-value="(p) => setSource(slot.row, p)"
-                />
-                <q-btn
-                  v-if="sourceDevice(slot.row)"
-                  flat
-                  dense
-                  no-caps
-                  size="sm"
-                  icon="edit"
-                  :label="t('workspace.editSource')"
-                  data-testid="open-source-device"
-                  @click="editDevice(sourceDevice(slot.row))"
-                />
-                <q-select
-                  v-if="sourcePortOptions(slot.row).length > 1"
-                  :model-value="sourcePortMap[slot.row.id]"
-                  :options="sourcePortOptions(slot.row)"
-                  emit-value
-                  map-options
-                  dense
-                  options-dense
-                  borderless
-                  :label="t('channels.sourceOutput')"
-                  data-testid="source-output"
-                  @update:model-value="(p) => setSourcePort(slot.row, p)"
-                />
-              </q-td>
-            </template>
-            <template #body-cell-stand_type="slot">
-              <q-td :props="slot">
-                <StockwireProductPicker
-                  :model-value="standOf(slot.row)"
-                  gear-type="stand"
-                  own
-                  :label="t('stockwire.selectStand')"
-                  :hint="''"
-                  borderless
-                  data-testid="stand-picker"
-                  @update:model-value="(p) => setStand(slot.row, p)"
-                />
-              </q-td>
-            </template>
-            <template #body-cell-stereo="slot">
-              <q-td :props="slot">
-                <q-checkbox
-                  :model-value="!!slot.row.attributes.stereo"
-                  dense
-                  data-testid="channel-stereo"
-                  @update:model-value="(v) => setStereo(slot.row, v)"
-                />
-                <q-chip
-                  v-if="stereoView(slot.row, channels).linked"
-                  dense
-                  color="primary"
-                  text-color="white"
-                  size="sm"
-                  data-testid="stereo-side"
-                >
-                  {{ stereoView(slot.row, channels).isL ? "L" : "R" }}
-                  <q-tooltip>
-                    {{
-                      t("channels.stereoLinkedTo", {
-                        ch: slot.row.attributes.stereo_channel,
-                      })
-                    }}
-                  </q-tooltip>
-                </q-chip>
-              </q-td>
-            </template>
-            <template
-              v-for="flag in ['phantom_power']"
-              #[`body-cell-${flag}`]="slot"
-              :key="flag"
-            >
-              <q-td :props="slot">
-                <q-checkbox
-                  :model-value="!!slot.row.attributes[flag]"
-                  dense
-                  :disable="
-                    flag === 'phantom_power' &&
-                      slot.row.attributes.stereo_link_role === 'secondary'
-                  "
-                  @update:model-value="(v) => saveAttr(slot.row, flag, v)"
-                />
-              </q-td>
-            </template>
-            <template #body-cell-instrument_group="slot">
-              <q-td :props="slot">
-                <q-select
-                  :model-value="slot.row.attributes.instrument_group || 'other'"
-                  :options="groupOptions"
-                  emit-value
-                  map-options
-                  dense
-                  borderless
-                  :disable="isSecondaryLeg(slot.row)"
-                  data-testid="channel-group"
-                  @update:model-value="(v) => saveAttr(slot.row, 'instrument_group', v)"
-                >
-                  <q-tooltip v-if="isSecondaryLeg(slot.row)">
-                    {{ t("workspace.colourFollowsPrimary") }}
-                  </q-tooltip>
-                </q-select>
-              </q-td>
-            </template>
-            <template #body-cell-color_code="slot">
-              <q-td :props="slot">
-                <q-btn
-                  dense
-                  flat
-                  no-caps
-                  class="channel-swatch"
-                  :class="{ 'channel-swatch--unset': !slot.row.attributes.color_code }"
-                  :style="swatchStyle(slot.row.attributes.color_code)"
-                  :disable="isSecondaryLeg(slot.row)"
-                  :aria-label="t('workspace.colourPick')"
-                  data-testid="channel-colour"
-                >
-                  <q-tooltip>
-                    {{
-                      isSecondaryLeg(slot.row)
-                        ? t("workspace.colourFollowsPrimary")
-                        : slot.row.attributes.color_code || t("workspace.colourUnset")
-                    }}
-                  </q-tooltip>
-                  <q-popup-proxy
-                    v-if="!isSecondaryLeg(slot.row)"
-                    @hide="commitColour(slot.row)"
-                  >
-                    <q-card
-                      class="q-pa-sm"
-                      style="width: 260px"
-                    >
-                      <div class="row q-gutter-xs q-mb-sm">
-                        <q-btn
-                          v-for="preset in PRESET_COLOURS"
-                          :key="preset"
-                          dense
-                          unelevated
-                          round
-                          size="sm"
-                          :style="{ background: preset }"
-                          :aria-label="preset"
-                          :data-testid="`channel-colour-preset-${preset.slice(1)}`"
-                          @click="pickPreset(slot.row, preset)"
-                        />
-                      </div>
-                      <q-color
-                        :model-value="colourDraft(slot.row)"
-                        format-model="hex"
-                        no-header
-                        no-footer
-                        default-view="spectrum"
-                        flat
-                        @update:model-value="(v) => (pendingColour = { id: slot.row.id, value: v })"
-                        @change="(v) => setColour(slot.row, v)"
-                      />
-                      <q-btn
-                        v-close-popup
-                        flat
-                        dense
-                        no-caps
-                        icon="format_color_reset"
-                        data-edit
-                        :label="t('workspace.colourClear')"
-                        :disable="!slot.row.attributes.color_code"
-                        data-testid="channel-colour-clear"
-                        @click="setColour(slot.row, null)"
-                      />
-                    </q-card>
-                  </q-popup-proxy>
-                </q-btn>
-              </q-td>
-            </template>
-            <template #body-cell-performer_name="slot">
-              <q-td :props="slot">
-                <q-input
-                  :model-value="slot.row.attributes.performer_name || ''"
-                  dense
-                  borderless
-                  data-testid="channel-performer"
-                  @change="(v) => saveAttr(slot.row, 'performer_name', String(v || '').trim() || null)"
-                />
-              </q-td>
-            </template>
-            <template #body-cell-tap_point="slot">
-              <q-td :props="slot">
-                <q-btn
-                  flat
-                  dense
-                  round
-                  size="sm"
-                  icon="tune"
-                  :aria-label="t('console.busTapPoints')"
-                  data-testid="channel-bus-tap-points"
-                  @click="openBusTapPoints(slot.row)"
-                >
-                  <q-tooltip>{{ t("console.busTapPoints") }}</q-tooltip>
-                </q-btn>
-              </q-td>
-            </template>
-            <template #body-cell-notes="slot">
-              <q-td :props="slot">
-                <div class="row items-start q-gutter-xs">
-                  <NotesDisplay
-                    v-if="slot.row.notes"
-                    class="col"
-                    :notes="slot.row.notes"
-                    :rows="2"
-                  />
-                  <q-btn
-                    dense
-                    flat
-                    no-caps
-                    size="sm"
-                    :icon="slot.row.notes ? 'edit' : 'add'"
-                    :label="slot.row.notes ? undefined : t('workspace.colNotes')"
-                    :aria-label="t('workspace.editNotes')"
-                    data-testid="channel-edit-notes"
-                    @click="openNotes(slot.row)"
-                  />
-                </div>
-              </q-td>
-            </template>
-            <template #body-cell-chain="slot">
-              <q-td
-                :props="slot"
-                class="chain-cell"
-              >
-                <q-btn
-                  flat
-                  dense
-                  round
-                  icon="route"
-                  :title="chain(slot.row) || t('workspace.chainEmpty')"
-                  class="chain-main"
-                  data-testid="edit-chain"
-                  @click="openChain(slot.row, 'channel')"
-                />
-                <q-btn
-                  flat
-                  dense
-                  round
-                  icon="account_tree"
-                  :aria-label="t('workspace.showFlow')"
-                  data-testid="show-flow"
-                  @click="openFlow(slot.row, 'channel')"
-                />
-                <q-btn
-                  v-if="canRipple(slot.row)"
-                  flat
-                  dense
-                  round
-                  icon="keyboard_double_arrow_down"
-                  data-edit
-                  :aria-label="t('ripple.open')"
-                  :title="t('ripple.open')"
-                  data-testid="ripple-open"
-                  @click="openRipple(slot.row)"
-                />
-              </q-td>
-            </template>
-            <template #body-cell-actions="slot">
-              <q-td :props="slot">
-                <q-btn
-                  flat
-                  dense
-                  round
-                  icon="edit"
-                  :aria-label="t('channels.editChannel')"
-                  data-testid="channel-edit-open"
-                  @click="openChannelEdit(slot.row)"
-                />
-                <q-btn
-                  flat
-                  dense
-                  round
-                  icon="open_in_new"
-                  :aria-label="t('workspace.openDevice')"
-                  data-testid="open-channel-device"
-                  @click="editDevice(slot.row)"
-                />
-                <q-btn
-                  flat
-                  dense
-                  round
-                  color="negative"
-                  icon="delete"
-                  data-edit
-                  :aria-label="t('workspace.remove')"
-                  @click="removeNode(slot.row)"
-                />
-              </q-td>
-            </template>
-          </AdaptiveTable>
+          <ChannelCards v-if="$q.screen.width < 1180" />
+          <ChannelTable v-else />
         </template>
       </ConsolePanel>
     </template>
@@ -1216,7 +313,7 @@ import {
   sourceOutputs,
   sourcePorts,
 } from "@/utils/workspace";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, provide, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useQuasar } from "quasar";
 import { legacyId } from '@/utils/graphViews';
@@ -1230,14 +327,11 @@ import ChainDialog from "@/components/ChainDialog.vue";
 import { usePatch } from "@/composables/usePatch";
 import { isCancelled } from "@/utils/patching";
 import ChannelEditDialog from "@/components/ChannelEditDialog.vue";
-import StockwireProductPicker from "@/components/StockwireProductPicker.vue";
-import NotesDisplay from "@/components/NotesDisplay.vue";
 import MarkdownEditorDialog from "@/components/MarkdownEditorDialog.vue";
 import { api } from "@/boot/api";
 import { CHANNEL_COLUMNS } from "@/utils/columnLayout";
 import { INSTRUMENT_GROUP_KEYS } from "@/utils/instrumentGroups";
 import { PRESET_COLOURS, colourToHex, normalizeHex, readableTextColour } from "@/utils/colour";
-import AdaptiveTable from "@/components/AdaptiveTable.vue";
 import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import MoveChannelsDialog from "@/components/MoveChannelsDialog.vue";
 import RipplePatchDialog from "@/components/RipplePatchDialog.vue";
@@ -1250,6 +344,10 @@ import { useRowDrag } from "@/composables/useRowDrag";
 import MixerDialog from "@/components/MixerDialog.vue";
 import ConsolePanel from "@/components/ConsolePanel.vue";
 import ChainFlowDialog from "@/components/ChainFlowDialog.vue";
+import ChannelListToolbar from "@/components/channels/ChannelListToolbar.vue";
+import ChannelCards from "@/components/channels/ChannelCards.vue";
+import ChannelTable from "@/components/channels/ChannelTable.vue";
+import { CHANNEL_LIST } from "@/components/channels/context";
 import {
   chainForm,
   softPatchInfo,
@@ -2317,63 +1415,77 @@ function removeNode(node) {
 }
 
 const removeList = () => removeNode(list.value);
-</script>
 
-<style scoped>
-/* the grip a channel is dragged by: only it starts a drag, and touch-action: none keeps the
-   browser from scrolling while a held finger drags (the rest of the row scrolls as usual) */
-.channel-drag-handle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  cursor: grab;
-  opacity: 0.6;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-/* on a card it is a full touch target, like the card's other buttons */
-.channel-drag-handle--card {
-  min-width: 40px;
-  min-height: 40px;
-}
-.channel-drag-handle:hover {
-  opacity: 1;
-}
-/* the colour column: a round swatch, dashed and empty while no colour is set */
-.channel-swatch {
-  width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid rgba(128, 128, 128, 0.6);
-}
-.channel-swatch--unset {
-  border-style: dashed;
-}
-/* The chain button shows the whole chain and sits next to the flow button, so the cell must be
-   wide enough for both or the next column would cover the flow button. */
-.chain-cell {
-  white-space: nowrap;
-  overflow: hidden;
-}
-/* the patch summary shortens with an ellipsis; the flow button next to it keeps its place */
-.chain-cell .chain-main {
-  max-width: calc(100% - 40px);
-  overflow: hidden;
-}
-.chain-cell .chain-main :deep(.q-btn__content) {
-  flex-wrap: nowrap;
-  min-width: 0;
-}
-.chain-cell .chain-main :deep(.q-btn__content > .block) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-</style>
+// The toolbar, the cards and the table live in components/channels/ (#378) and inject what they use.
+provide(CHANNEL_LIST, {
+  PRESET_COLOURS,
+  addChannels,
+  addStereoInputs,
+  auth,
+  bulkChannels,
+  bulkOpen,
+  canRipple,
+  chain,
+  channelSummary,
+  channels,
+  checkRunning,
+  colourDraft,
+  columns,
+  commitColour,
+  consoleFollow,
+  contextKind,
+  editDevice,
+  gearItems,
+  groupOptions,
+  heardCount,
+  heardSet,
+  inputTypes,
+  isSecondaryLeg,
+  legacyId,
+  list,
+  moveOpen,
+  openBusTapPoints,
+  openChain,
+  openChannelEdit,
+  openFlow,
+  openNotes,
+  openRipple,
+  pendingColour,
+  pick,
+  pickPreset,
+  pickRow,
+  picked,
+  pickedIds,
+  picking,
+  removeList,
+  removeNode,
+  rowDrag,
+  runLineCheck,
+  save,
+  saveAttr,
+  selection,
+  setColour,
+  setNumber,
+  setSource,
+  setSourcePort,
+  setStand,
+  setStereo,
+  shureHint,
+  sourceDevice,
+  sourceOf,
+  sourcePortMap,
+  sourcePortOptions,
+  standOf,
+  stereoInputs,
+  stereoView,
+  stockwire,
+  swatchStyle,
+  syncStockwire,
+  syncing,
+  t,
+  togglePicking,
+});
+</script>
 
 <style>
 /* drag markers (useRowDrag sets these on a table row or card, outside this component's scope) */
