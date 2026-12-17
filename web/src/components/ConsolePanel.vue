@@ -161,253 +161,7 @@
     >
       <!-- Profile ------------------------------------------------------------------------->
       <q-tab-panel name="profile">
-        <div class="row items-center q-gutter-sm q-mb-sm">
-          <q-chip
-            square
-            :color="simple ? 'grey-7' : 'primary'"
-            text-color="white"
-            data-testid="console-source"
-          >
-            {{ simple ? t("console.sourceNone") : t(`console.source.${summary?.source}`) }}
-          </q-chip>
-          <span
-            v-if="summary?.profile?.name"
-            class="text-subtitle2"
-          >{{ summary.profile.name }}</span>
-        </div>
-        <div
-          v-if="simple"
-          class="text-grey-6 q-mb-sm"
-          data-testid="console-simple-note"
-        >
-          {{ t("console.simpleNote") }}
-        </div>
-        <div
-          v-else
-          class="text-caption text-grey-6 q-mb-sm"
-        >
-          {{ profileFacts }}
-        </div>
-
-        <div class="row q-col-gutter-sm items-center q-mb-md">
-          <div class="col-12 col-sm-5">
-            <q-select
-              v-model="presetKey"
-              :options="presets"
-              option-value="key"
-              option-label="name"
-              emit-value
-              map-options
-              dense
-              outlined
-              :label="t('console.preset')"
-              data-testid="console-preset"
-            />
-          </div>
-          <div class="col-auto">
-            <q-btn
-              color="primary"
-              no-caps
-              :label="t('console.applyPreset')"
-              :disable="!presetKey"
-              data-testid="console-apply-preset"
-              @click="setProfile({ preset: presetKey })"
-            />
-          </div>
-          <div class="col-auto">
-            <q-btn
-              outline
-              no-caps
-              icon="cloud_download"
-              :label="t('console.fromStockwire')"
-              data-testid="console-from-stockwire"
-              @click="setProfile({ from_stockwire: true })"
-            />
-          </div>
-          <div class="col-auto">
-            <q-btn
-              outline
-              no-caps
-              icon="edit"
-              :label="t('console.manual')"
-              data-testid="console-manual"
-              @click="openManual"
-            />
-          </div>
-          <div class="col-auto">
-            <q-btn
-              flat
-              no-caps
-              color="negative"
-              icon="close"
-              :label="t('console.clear')"
-              :disable="simple"
-              data-testid="console-clear"
-              @click="setProfile({ clear: true })"
-            />
-          </div>
-        </div>
-
-        <div class="text-subtitle2">
-          {{ t("console.accessories") }}
-        </div>
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ t("console.accessoriesHelp") }}
-        </div>
-        <q-btn
-          v-if="!accLoaded"
-          flat
-          no-caps
-          icon="search"
-          :label="t('console.loadSuggestions')"
-          data-testid="console-load-accessories"
-          @click="loadAccessories"
-        />
-        <div
-          v-else-if="!accessoryRows.length"
-          class="text-grey-6"
-        >
-          {{ t("console.noSuggestions") }}
-        </div>
-        <q-list
-          v-else
-          dense
-          separator
-          bordered
-          data-testid="console-accessories"
-        >
-          <q-item
-            v-for="row in accessoryRows"
-            :key="row.product_id"
-          >
-            <q-item-section side>
-              <q-checkbox
-                v-model="row.picked"
-                dense
-                @update:model-value="accSaver.flush()"
-              />
-            </q-item-section>
-            <q-item-section>
-              {{ row.name || row.product_id }}
-              <q-item-label
-                v-if="row.required"
-                caption
-                class="text-warning"
-              >
-                {{ t("console.required") }}
-              </q-item-label>
-            </q-item-section>
-            <q-item-section
-              side
-              style="width: 90px"
-            >
-              <q-input
-                v-model.number="row.quantity"
-                type="number"
-                min="1"
-                dense
-                outlined
-                :disable="!row.picked"
-                @update:model-value="accSaver.schedule()"
-              />
-            </q-item-section>
-          </q-item>
-        </q-list>
-
-        <!-- Expansion cards / ports ---------------------------------------------------------->
-        <q-separator class="q-my-md" />
-        <div class="text-subtitle2">
-          {{ t("console.expansion") }}
-        </div>
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ t("console.expansionHelp") }}
-        </div>
-        <div
-          v-if="!expansion.available.length"
-          class="text-grey-6"
-          data-testid="console-expansion-none"
-        >
-          {{ t("console.expansionNone") }}
-        </div>
-        <template v-else>
-          <q-card
-            v-for="port in expansion.available"
-            :key="port.protocol"
-            flat
-            bordered
-            class="q-pa-sm q-mb-sm"
-            data-testid="console-expansion-port"
-          >
-            <div class="row items-center q-gutter-sm">
-              <b>{{ port.protocol }}</b>
-              <span class="text-caption text-grey-6">{{ expansionFacts(port) }}</span>
-              <q-space />
-              <q-btn
-                dense
-                outline
-                no-caps
-                icon="add"
-                data-edit
-                :label="t('console.expansionFit')"
-                :disable="cardsOf(port).length >= (port.slots || 1)"
-                data-testid="console-expansion-fit"
-                @click="fitCard(port)"
-              />
-            </div>
-            <div
-              v-for="card in cardsOf(port)"
-              :key="card.key"
-              class="row q-col-gutter-sm items-start q-mt-xs"
-              data-testid="console-expansion-card"
-            >
-              <div class="col-5 col-sm-3">
-                <q-input
-                  v-model.number="card.channels_in"
-                  type="number"
-                  min="0"
-                  :max="expansionLimit(port, 'in') ?? undefined"
-                  dense
-                  outlined
-                  :label="t('console.channelsIn')"
-                  :hint="limitHint(port, 'in')"
-                  data-testid="console-expansion-in"
-                  @update:model-value="expSaver.schedule()"
-                />
-              </div>
-              <div class="col-5 col-sm-3">
-                <q-input
-                  v-model.number="card.channels_out"
-                  type="number"
-                  min="0"
-                  :max="expansionLimit(port, 'out') ?? undefined"
-                  dense
-                  outlined
-                  :label="t('console.channelsOut')"
-                  :hint="limitHint(port, 'out')"
-                  data-testid="console-expansion-out"
-                  @update:model-value="expSaver.schedule()"
-                />
-              </div>
-              <div class="col-auto text-caption q-pt-sm">
-                {{ t("console.expansionSockets", { n: (Number(card.channels_in) || 0) + (Number(card.channels_out) || 0) }) }}
-              </div>
-              <div class="col-auto">
-                <q-btn
-                  flat
-                  round
-                  dense
-                  color="negative"
-                  icon="delete"
-                  data-edit
-                  :aria-label="t('workspace.remove')"
-                  class="tap-target"
-                  data-testid="console-expansion-remove"
-                  @click="removeCard(card)"
-                />
-              </div>
-            </div>
-          </q-card>
-        </template>
+        <ConsoleProfileTab />
       </q-tab-panel>
 
       <!-- Inputs (the channel list editor, slotted in from ChannelListEditor) ------------------>
@@ -417,1831 +171,32 @@
 
       <!-- Buses --------------------------------------------------------------------------->
       <q-tab-panel name="buses">
-        <div
-          v-if="budget?.enabled"
-          data-testid="console-budget"
-        >
-          <div class="row items-center q-mb-xs">
-            <div class="text-subtitle2 col">
-              {{ t("console.budget") }}
-            </div>
-            <div data-testid="console-budget-text">
-              {{ budget.used_slots }} / {{ budget.total_slots }} {{ t("console.slots") }}
-            </div>
-            <div
-              v-if="budget.fx_send_slots"
-              class="text-caption text-grey-7 full-width"
-              data-testid="console-budget-fx"
-            >
-              {{ t("console.fxPoolNote") }} ({{ budget.fx_send_slots }})
-            </div>
-          </div>
-          <q-linear-progress
-            :value="budget.total_slots ? Math.min(budget.used_slots / budget.total_slots, 1) : 0"
-            size="14px"
-            rounded
-            :color="budget.ok ? 'positive' : 'negative'"
-            class="q-mb-sm"
-          />
-          <q-banner
-            v-if="!budget.ok"
-            dense
-            rounded
-            class="bg-warning text-black q-mb-sm"
-            data-testid="console-budget-warning"
-          >
-            <div
-              v-for="v in budget.violations"
-              :key="v"
-            >
-              {{ v }}
-            </div>
-          </q-banner>
-        </div>
-        <div
-          v-else
-          class="text-grey-6 q-mb-sm"
-          data-testid="console-no-budget"
-        >
-          {{ t("console.noBudget") }}
-        </div>
-
-        <div
-          v-if="!venueId && buses.length"
-          class="row items-center q-gutter-sm q-mb-xs"
-        >
-          <q-btn
-            flat
-            dense
-            no-caps
-            :icon="pickingBuses ? 'check' : 'checklist'"
-            :label="pickingBuses ? t('bulkRows.selectDone') : t('bulkRows.select')"
-            data-testid="select-buses"
-            @click="togglePickingBuses"
-          />
-          <q-btn
-            v-if="pickingBuses"
-            color="primary"
-            dense
-            no-caps
-            icon="drive_file_rename_outline"
-            data-edit
-            :label="t('bulkRows.open', { count: pickedBusIds.length })"
-            :disable="!pickedBusIds.length"
-            data-testid="bulk-buses-open"
-            @click="bulkBusesOpen = true"
-          />
-        </div>
-        <q-list
-          bordered
-          separator
-          class="q-mb-sm"
-        >
-          <div
-            v-for="bus in buses"
-            :key="bus.id"
-          >
-            <q-item
-              data-testid="console-bus"
-              :class="{ 'bus-item--stack': stackBusRows }"
-            >
-              <q-item-section
-                v-if="pickingBuses"
-                side
-              >
-                <q-checkbox
-                  :model-value="pickedBuses.has(bus.id)"
-                  :aria-label="t('bulkRows.pick')"
-                  data-testid="bus-pick"
-                  @update:model-value="pickedBuses = togglePick(pickedBuses, bus.id)"
-                />
-              </q-item-section>
-              <q-item-section>
-                <div class="row items-center q-gutter-xs">
-                  <q-btn
-                    dense
-                    flat
-                    no-caps
-                    class="channel-swatch"
-                    :class="{ 'channel-swatch--unset': !bus.color_code }"
-                    :style="busSwatchStyle(bus.color_code)"
-                    :aria-label="t('workspace.colourPick')"
-                    data-testid="bus-colour"
-                  >
-                    <q-tooltip>
-                      {{ bus.color_code || t("workspace.colourUnset") }}
-                    </q-tooltip>
-                    <q-popup-proxy @hide="commitBusColour(bus)">
-                      <q-card
-                        class="q-pa-sm"
-                        style="width: 260px"
-                      >
-                        <div class="row q-gutter-xs q-mb-sm">
-                          <q-btn
-                            v-for="preset in PRESET_COLOURS"
-                            :key="preset"
-                            dense
-                            unelevated
-                            round
-                            size="sm"
-                            class="tap-target-dot"
-                            :style="{ background: preset }"
-                            :aria-label="preset"
-                            @click="pickBusPreset(bus, preset)"
-                          />
-                        </div>
-                        <q-color
-                          :model-value="busColourDraft(bus)"
-                          format-model="hex"
-                          no-header
-                          no-footer
-                          default-view="spectrum"
-                          flat
-                          @update:model-value="(v) => (pendingBusColour = { id: bus.id, value: v })"
-                          @change="(v) => setBusColour(bus, v)"
-                        />
-                        <q-btn
-                          v-close-popup
-                          flat
-                          dense
-                          no-caps
-                          icon="format_color_reset"
-                          data-edit
-                          :label="t('workspace.colourClear')"
-                          :disable="!bus.color_code"
-                          @click="setBusColour(bus, null)"
-                        />
-                      </q-card>
-                    </q-popup-proxy>
-                  </q-btn>
-                  <q-input
-                    :model-value="bus.name"
-                    dense
-                    borderless
-                    class="col"
-                    @change="(v) => updateBus(bus, { name: v })"
-                  />
-                  <!-- Bus notes: rendered as markdown (the common NotesDisplay, with a read-more
-                     toggle); editing opens the shared markdown editor (MarkdownEditorDialog). -->
-                  <div class="col-12 q-mt-xs row items-start q-gutter-xs">
-                    <NotesDisplay
-                      v-if="bus.notes"
-                      class="col"
-                      :notes="bus.notes"
-                      :rows="3"
-                    />
-                    <q-btn
-                      dense
-                      flat
-                      no-caps
-                      size="sm"
-                      :icon="bus.notes ? 'edit' : 'add'"
-                      :label="bus.notes ? undefined : t('console.busNotes')"
-                      :aria-label="t('app.actions.edit')"
-                      data-testid="console-bus-edit-notes"
-                      @click="openBusNotes(bus)"
-                    />
-                  </div>
-                </div>
-                <q-item-label
-                  v-if="slotLabel(bus)"
-                  caption
-                >
-                  {{ slotLabel(bus) }}
-                </q-item-label>
-                <q-item-label
-                  v-if="talkbackForBus(bus.id).length"
-                  caption
-                  class="q-mt-xs text-grey-7"
-                >
-                  <q-icon
-                    name="campaign"
-                    size="xs"
-                    class="q-mr-xs"
-                  />
-                  {{ t("console.talkbackFeeds", { names: talkbackForBus(bus.id).join(", ") }) }}
-                </q-item-label>
-              </q-item-section>
-              <q-item-section
-                side
-                :style="stackBusRows ? { width: '100%' } : { minWidth: '110px' }"
-              >
-                <q-select
-                  :model-value="bus.mode"
-                  :options="busModes"
-                  dense
-                  outlined
-                  emit-value
-                  map-options
-                  :label="t('console.mode')"
-                  data-testid="console-bus-mode"
-                  @update:model-value="(v) => updateBus(bus, { mode: v })"
-                />
-              </q-item-section>
-              <q-item-section
-                v-if="!simple"
-                side
-                :style="stackBusRows ? { width: '100%' } : { minWidth: '120px' }"
-              >
-                <q-select
-                  :model-value="bus.role"
-                  :options="roles"
-                  dense
-                  outlined
-                  :label="t('console.role')"
-                  data-testid="console-bus-role"
-                  @update:model-value="(v) => updateBus(bus, { role: v })"
-                />
-              </q-item-section>
-              <q-item-section
-                side
-                :style="stackBusRows ? { width: '100%' } : { minWidth: '140px' }"
-              >
-                <q-select
-                  :model-value="bus.tap_point"
-                  :options="tapPoints"
-                  dense
-                  outlined
-                  emit-value
-                  map-options
-                  :label="t('console.busTapPoint')"
-                  data-testid="console-bus-tap-point"
-                  @update:model-value="(v) => updateBus(bus, { tap_point: v })"
-                />
-              </q-item-section>
-              <q-item-section side>
-                <div class="row bus-actions">
-                  <q-btn
-                    flat
-                    dense
-                    round
-                    icon="route"
-                    :aria-label="t('workspace.editChain')"
-                    data-testid="console-bus-edit-chain"
-                    @click="openBusChain(bus)"
-                  />
-                  <q-btn
-                    flat
-                    dense
-                    round
-                    icon="account_tree"
-                    :aria-label="t('workspace.showFlow')"
-                    data-testid="console-bus-show-flow"
-                    @click="openBusFlow(bus)"
-                  />
-                  <q-btn
-                    v-if="canRippleBus(bus)"
-                    flat
-                    dense
-                    round
-                    icon="keyboard_double_arrow_down"
-                    data-edit
-                    :aria-label="t('ripple.open')"
-                    :title="t('ripple.open')"
-                    data-testid="console-bus-ripple"
-                    @click="openBusRipple(bus)"
-                  />
-                  <q-btn
-                    flat
-                    dense
-                    round
-                    color="negative"
-                    icon="delete"
-                    data-edit
-                    :aria-label="t('workspace.remove')"
-                    data-testid="console-bus-remove"
-                    @click="removeBus(bus)"
-                  />
-                </div>
-              </q-item-section>
-            </q-item>
-            <!-- Sends: who feeds this bus (channels), or which buses feed this matrix -->
-            <q-expansion-item
-              v-if="!simple && isSendTarget(bus)"
-              dense
-              dense-toggle
-              class="bus-sends"
-              :label="`${t('console.sendsTitle')} (${sendIds(bus.id).length})`"
-              data-testid="console-bus-sends"
-            >
-              <div class="q-pa-sm">
-                <div class="text-caption text-grey-7 q-mb-xs">
-                  {{ bus.role === "matrix" ? t("console.sendsMatrixHelp") : t("console.sendsHelp") }}
-                </div>
-                <StripPicker
-                  :model-value="sendIds(bus.id)"
-                  :items="bus.role === 'matrix' ? matrixSourceItems : inputItems"
-                  :label="bus.role === 'matrix' ? t('console.sendsFedBy') : t('console.sendsChannels')"
-                  :title="t('console.sendsPickTitle', { name: bus.name })"
-                  data-testid="console-send-sources"
-                  @update:model-value="(ids) => setSendIds(bus.id, ids)"
-                />
-                <!-- One tap point for the whole bus: setting it resets every channel on the bus to it.
-                   A single channel can still be changed afterwards (the rows below). -->
-                <q-select
-                  v-if="bus.role !== 'matrix' && sendIds(bus.id).length"
-                  :model-value="allTap(bus.id)"
-                  :options="tapPoints"
-                  emit-value
-                  map-options
-                  dense
-                  outlined
-                  class="q-mt-sm"
-                  :label="t('console.sendsAllTap')"
-                  :placeholder="t('console.sendsMixed')"
-                  :disable="tapBusy"
-                  data-testid="console-send-tap-all"
-                  @update:model-value="(v) => setBusTap(bus.id, v)"
-                />
-                <template v-if="bus.role !== 'matrix'">
-                  <div
-                    v-for="cid in sendIds(bus.id)"
-                    :key="cid"
-                    class="row items-center q-mt-xs q-col-gutter-sm"
-                    data-testid="console-send-row"
-                  >
-                    <div class="col ellipsis">
-                      {{ sendLabel(cid) }}
-                    </div>
-                    <div class="col-6 col-sm-4">
-                      <q-select
-                        :model-value="busTaps(bus.id)[cid] || bus.tap_point"
-                        :options="tapPoints"
-                        emit-value
-                        map-options
-                        dense
-                        outlined
-                        :disable="tapBusy"
-                        data-testid="console-send-tap"
-                        @update:model-value="(v) => setBusTap(bus.id, v, cid)"
-                      />
-                    </div>
-                  </div>
-                </template>
-              </div>
-            </q-expansion-item>
-          </div>
-          <q-item v-if="!buses.length">
-            <q-item-section class="text-grey-6">
-              {{ t("workspace.noOutputs") }}
-            </q-item-section>
-          </q-item>
-        </q-list>
-
-        <div class="row q-col-gutter-sm items-center">
-          <div class="col-12 col-sm">
-            <q-input
-              v-model="newBus.name"
-              dense
-              outlined
-              :label="t('console.busName')"
-              data-testid="console-new-bus-name"
-            />
-          </div>
-          <div class="col-6 col-sm-2">
-            <q-select
-              v-model="newBus.mode"
-              :options="busModes"
-              dense
-              outlined
-              emit-value
-              map-options
-              :label="t('console.mode')"
-              data-testid="console-new-bus-mode"
-            />
-          </div>
-          <div
-            v-if="!simple"
-            class="col-6 col-sm-2"
-          >
-            <q-select
-              v-model="newBus.role"
-              :options="roles"
-              dense
-              outlined
-              :label="t('console.role')"
-            />
-          </div>
-          <div class="col-12 col-sm-auto">
-            <q-btn
-              color="primary"
-              no-caps
-              icon="add"
-              data-edit
-              :label="t('console.addBus')"
-              data-testid="console-add-bus"
-              @click="addBus"
-            />
-          </div>
-          <div class="col-12 col-sm-auto">
-            <q-btn
-              flat
-              no-caps
-              icon="playlist_add"
-              data-edit
-              :label="t('console.bulkAddBuses')"
-              data-testid="console-bulk-buses"
-              @click="bulkBusOpen = true"
-            />
-          </div>
-        </div>
-
-        <!-- Talkback presets ---------------------------------------------------------------->
-        <div class="q-mt-md">
-          <div class="text-subtitle2 q-mb-xs">
-            {{ t("console.talkbackPresets") }}
-          </div>
-          <div class="text-caption text-grey-6 q-mb-sm">
-            {{ t("console.talkbackPresetsHelp") }}
-          </div>
-          <div
-            v-for="(preset, pi) in talkbackPresets"
-            :key="pi"
-            class="row items-center q-gutter-sm q-mb-sm"
-          >
-            <q-input
-              :model-value="preset.name"
-              dense
-              outlined
-              class="col-12 col-sm-4"
-              :label="t('console.talkbackPresetName')"
-              data-testid="console-talkback-preset-name"
-              @change="(v) => updateTalkbackPreset(pi, { name: v })"
-            />
-            <div class="col-12 col-sm">
-              <StripPicker
-                :model-value="preset.destinations || []"
-                :items="talkbackDestinationItems"
-                :label="t('console.talkbackPresetDestinations')"
-                :title="t('console.talkbackPickTitle')"
-                data-testid="console-talkback-preset-destinations"
-                @update:model-value="(v) => updateTalkbackPreset(pi, { destinations: v })"
-              />
-            </div>
-            <q-btn
-              flat
-              dense
-              round
-              color="negative"
-              icon="delete"
-              data-edit
-              class="tap-target"
-              :aria-label="t('workspace.remove')"
-              @click="removeTalkbackPreset(pi)"
-            />
-          </div>
-          <q-btn
-            flat
-            dense
-            no-caps
-            icon="add"
-            data-edit
-            color="primary"
-            :label="t('console.talkbackPresetAdd')"
-            data-testid="console-talkback-preset-add"
-            @click="addTalkbackPreset"
-          />
-        </div>
+        <ConsoleBusesTab />
       </q-tab-panel>
 
       <!-- Stereo links -------------------------------------------------------------------->
       <q-tab-panel name="links">
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ tp("console.linksHelp") }}
-        </div>
-        <!-- Pair tiles: link or unlink from here; the Inputs page's Stereo toggle does the same thing
-             and both always show the same state (the server keeps one pair, two views of it). -->
-        <div
-          class="row items-center q-gutter-sm q-mb-sm"
-          data-testid="console-pair-tools"
-        >
-          <q-input
-            v-model="pairRange"
-            dense
-            outlined
-            class="col-12 col-sm-5"
-            :label="t('console.pairRange')"
-            data-testid="console-pair-range"
-            @keyup.enter="linkRange"
-          />
-          <q-btn
-            dense
-            outline
-            no-caps
-            icon="link"
-            :label="tp('console.linkRange')"
-            :disable="pairBusy || !pairRange"
-            data-testid="console-pair-link-range"
-            @click="linkRange"
-          />
-          <q-btn
-            dense
-            outline
-            no-caps
-            icon="link_off"
-            data-edit
-            :label="tp('console.unlinkRange')"
-            :disable="pairBusy || !pairRange"
-            data-testid="console-pair-unlink-range"
-            @click="unlinkRange"
-          />
-        </div>
-        <!-- The tile grid is the whole UI: number big, the legs' names under it, state by colour. -->
-        <div
-          class="pair-grid q-mb-md"
-          role="group"
-          :aria-label="tp('console.tabLinks')"
-          data-testid="console-pair-grid"
-        >
-          <button
-            v-for="tile in pairTiles"
-            :key="tile.low"
-            type="button"
-            :class="['pair-tile', `state-${tile.state}`]"
-            :disabled="pairBusy"
-            :aria-disabled="tile.state === 'blocked' ? 'true' : undefined"
-            data-testid="console-pair-tile"
-            :data-state="tile.state"
-            @click="onTile(tile)"
-          >
-            <span class="pair-top">
-              <q-icon
-                :name="tile.state === 'linked' ? 'link' : tile.state === 'blocked' ? 'block' : tile.missing.length ? 'add' : 'link_off'"
-                size="14px"
-              />
-              <span class="pair-num">{{ tile.label }}</span>
-            </span>
-            <span
-              class="pair-names"
-              data-testid="console-pair-names"
-            >{{ tile.caption || "\u00a0" }}</span>
-            <span
-              v-if="$q.screen.lt.sm"
-              class="pair-hint text-caption"
-              data-testid="console-pair-hint"
-            >{{ pairHint(tile) }}</span>
-            <q-tooltip
-              :delay="400"
-              anchor="top middle"
-              self="bottom middle"
-            >
-              <div>{{ tile.captionTitle }}</div>
-              <div class="text-caption">
-                {{ pairHint(tile) }}
-              </div>
-            </q-tooltip>
-          </button>
-          <div
-            v-if="!pairTiles.length"
-            class="text-grey-6"
-          >
-            {{ t("console.noChannels") }}
-          </div>
-        </div>
+        <ConsoleLinksTab />
       </q-tab-panel>
 
       <!-- Soft patch ---------------------------------------------------------------------->
       <q-tab-panel name="patch">
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ t("console.patchHelp") }}
-        </div>
-        <div
-          v-if="!soft"
-          class="text-grey-6"
-        >
-          …
-        </div>
-        <template v-else>
-          <!-- Quick-connect: link a stagebox into the console over its dSnake/Dante port. Every
-               stagebox that carries a network connector is listed with its link state. Unlinked ones
-               let you pick exactly which stagebox output and console input to wire (so a console
-               with several interfaces — dSnake base + expander, or dSnake and Dante — links the
-               port you intend); linked ones read "Linked". -->
-          <q-card
-            v-if="stageboxLinkRows.length"
-            flat
-            bordered
-            class="q-mb-md"
-            data-testid="console-unconnected-stageboxes"
-          >
-            <q-card-section class="q-py-sm">
-              <div class="text-subtitle2">
-                {{ t('console.linkStageboxTitle') }}
-              </div>
-              <div class="text-caption text-grey-6">
-                {{ t('console.linkStageboxHint') }}
-              </div>
-              <div class="column q-gutter-xs q-mt-xs">
-                <div
-                  v-for="row in stageboxLinkRows"
-                  :key="row.device.id"
-                  class="row q-gutter-xs items-center wrap"
-                >
-                  <q-chip
-                    v-if="row.connected"
-                    :icon="'link'"
-                    :label="`${row.device.name} — ${t('console.stageboxLinked')}`"
-                    color="positive"
-                    text-color="white"
-                    data-testid="console-stagebox-linked"
-                  />
-                  <template v-else>
-                    <span class="text-body2 q-mr-xs">{{ row.device.name }}</span>
-                    <q-select
-                      v-model="linkSelections[row.device.id].src"
-                      :options="stageboxOutPorts(row.device)"
-                      :label="t('console.fromPort')"
-                      dense
-                      emit-value
-                      map-options
-                      class="col-12 col-sm-3"
-                      data-testid="console-stagebox-src-port"
-                    />
-                    <q-select
-                      v-model="linkSelections[row.device.id].target"
-                      :options="targetOptions(row.device.id)"
-                      :label="t('console.linkTarget')"
-                      dense
-                      emit-value
-                      map-options
-                      clearable
-                      class="col-12 col-sm-3"
-                      data-testid="console-stagebox-target"
-                      @update:model-value="(v) => onTargetChange(row.device, v)"
-                    />
-                    <q-select
-                      v-model="linkSelections[row.device.id].dst"
-                      :options="targetInPorts(linkSelections[row.device.id].target)"
-                      :label="t('console.toPort')"
-                      dense
-                      emit-value
-                      map-options
-                      class="col-12 col-sm-3"
-                      data-testid="console-stagebox-dst-port"
-                    />
-                    <q-btn
-                      :disable="
-                        !!connectingId ||
-                          !linkSelections[row.device.id].src ||
-                          !linkSelections[row.device.id].target ||
-                          !linkSelections[row.device.id].dst
-                      "
-                      :icon="connectingId === row.device.id ? 'loop' : 'cable'"
-                      :label="t('console.connect')"
-                      color="primary"
-                      dense
-                      data-testid="console-connect-stagebox"
-                      @click="connectStagebox(row.device.id)"
-                    />
-                  </template>
-                </div>
-              </div>
-            </q-card-section>
-          </q-card>
-          <!-- The resolved dSnake chain(s): each box's slice of the dSnake stream, warnings, cables. -->
-          <DsnakeChains
-            :job-id="jobId"
-            :venue-id="venueId"
-            @changed="load"
-          />
-          <div class="row items-center q-gutter-sm q-mb-sm">
-            <q-btn-toggle
-              v-model="patchMode"
-              data-view-ok
-              no-caps
-              dense
-              unelevated
-              toggle-color="primary"
-              class="console-btn-toggle-wrap"
-              :options="[
-                { label: t('console.inputSocket'), value: 'in' },
-                { label: t('console.directOut'), value: 'out' },
-                { label: t('console.busOutputs'), value: 'bus' },
-              ]"
-              data-testid="console-patch-mode"
-              @update:model-value="onModeChange"
-            />
-            <q-btn
-              outline
-              no-caps
-              dense
-              icon="auto_fix_high"
-              data-edit
-              :label="t('console.autoPatch')"
-              data-testid="console-auto-patch"
-              @click="openAuto(selIds)"
-            />
-            <q-btn
-              flat
-              no-caps
-              dense
-              color="negative"
-              icon="layers_clear"
-              :label="t('console.bulkClear')"
-              data-testid="console-bulk-clear"
-              @click="openBulkClear"
-            />
-          </div>
-          <div class="text-caption text-grey-6 q-mb-sm">
-            {{ patchMode === "out" ? t("console.directOutHint") : patchMode === "bus" ? t("console.busOutHint") : t("console.patchSyncNote") }}
-          </div>
-          <div
-            v-if="patchMode === 'in'"
-            class="text-caption text-grey-6 q-mb-sm"
-            data-testid="console-split-tab-hint"
-          >
-            {{ t("console.splitTabHint") }}
-          </div>
-
-          <div class="row q-col-gutter-md">
-            <!-- ports: one entry per source port, however many sockets it has -->
-            <div class="col-12 col-md-4">
-              <q-list
-                v-if="portGroups.length"
-                bordered
-                separator
-                dense
-                data-testid="console-port-list"
-              >
-                <template
-                  v-for="g in portGroups"
-                  :key="g.device_id"
-                >
-                  <q-item-label
-                    header
-                    class="text-weight-medium"
-                  >
-                    {{ g.device_name }}
-                  </q-item-label>
-                  <q-item
-                    v-for="p in g.ports"
-                    :key="p.port_id"
-                    clickable
-                    :active="selPortKey === portKey(p)"
-                    active-class="bg-primary text-white"
-                    data-testid="console-port"
-                    @click="selectPort(p)"
-                  >
-                    <q-item-section>
-                      <q-item-label>{{ p.label || p.connector || p.port_id }}</q-item-label>
-                      <q-item-label caption>
-                        {{ p.label ? `${p.connector || p.port_id}` : p.port_id }}
-                      </q-item-label>
-                    </q-item-section>
-                    <q-item-section side>
-                      <q-badge
-                        :color="portUsed(p) >= p.channels ? 'negative' : 'grey-7'"
-                        text-color="white"
-                      >
-                        {{ portUsed(p) }} / {{ p.channels }}
-                      </q-badge>
-                    </q-item-section>
-                  </q-item>
-                </template>
-              </q-list>
-              <div
-                v-else
-                class="text-grey-6"
-                data-testid="console-no-ports"
-              >
-                {{ t("console.noPorts") }}
-              </div>
-            </div>
-
-            <div class="col-12 col-md-8">
-              <q-select
-                v-model="selChannelId"
-                data-view-ok
-                :options="channelOptions"
-                use-input
-                input-debounce="0"
-                emit-value
-                map-options
-                clearable
-                dense
-                outlined
-                :label="t('console.patchChannel')"
-                data-testid="console-patch-channel"
-                @filter="filterChannels"
-              />
-              <div
-                v-if="selChannel"
-                class="row items-center q-gutter-sm q-mt-xs"
-              >
-                <q-chip
-                  dense
-                  square
-                  :color="selRef ? 'primary' : 'grey-7'"
-                  text-color="white"
-                  data-testid="console-patch-current"
-                >
-                  {{ selRef ? refLabel(selRef) : t("console.unpatched") }}
-                </q-chip>
-                <span
-                  v-if="selOrphaned"
-                  class="text-negative text-caption"
-                >{{ t("console.orphaned") }}</span>
-                <q-btn
-                  v-if="selRef"
-                  flat
-                  dense
-                  no-caps
-                  color="negative"
-                  icon="link_off"
-                  data-edit
-                  :label="t('console.clearSocket')"
-                  data-testid="console-patch-clear"
-                  @click="assignSocket(selChannel, null)"
-                />
-              </div>
-
-              <!-- a bus can leave from several places: one chip per endpoint (a stereo one has L and R) -->
-              <div
-                v-if="patchMode === 'bus' && selChannel"
-                class="q-mt-xs"
-                data-testid="console-bus-endpoints"
-              >
-                <div class="text-caption text-grey-6">
-                  {{ t("console.busEndpoints") }} · {{ selChannel.mode }}
-                </div>
-                <div class="row items-center q-gutter-xs">
-                  <q-chip
-                    v-for="ep in selChannel.out_endpoints"
-                    :key="ep.id"
-                    dense
-                    square
-                    removable
-                    color="primary"
-                    text-color="white"
-                    data-testid="console-bus-endpoint"
-                    @remove="removeEndpoint(selChannel, ep)"
-                  >
-                    {{ endpointText(selChannel, ep) }}
-                  </q-chip>
-                  <span
-                    v-if="!selChannel.out_endpoints.length"
-                    class="text-grey-6 text-caption"
-                  >{{ t("console.busNoEndpoints") }}</span>
-                  <q-chip
-                    v-for="(sh, i) in selShortages"
-                    :key="`short-${i}`"
-                    dense
-                    square
-                    color="warning"
-                    text-color="black"
-                    icon="warning"
-                    data-testid="console-endpoint-shortage"
-                  >
-                    {{ t("console.endpointNeeds", { need: sh.need, have: sh.have }) }}
-                  </q-chip>
-                </div>
-                <!-- a stereo / LCR bus can leave from all its sides (default) or just one of them -->
-                <q-btn-toggle
-                  v-if="['stereo', 'lcr'].includes(selChannel.mode)"
-                  v-model="busSide"
-                  data-view-ok
-                  dense
-                  no-caps
-                  unelevated
-                  toggle-color="primary"
-                  class="q-mt-xs console-btn-toggle-wrap"
-                  :options="[
-                    { label: selChannel.mode === 'lcr' ? t('console.sideAll') : t('console.sideBoth'), value: 'both' },
-                    { label: t('console.sideLeft'), value: 'L' },
-                    ...(selChannel.mode === 'lcr' ? [{ label: t('console.sideCenter'), value: 'C' }] : []),
-                    { label: t('console.sideRight'), value: 'R' },
-                  ]"
-                  data-testid="console-bus-side"
-                />
-                <q-toggle
-                  v-model="addEndpoint"
-                  dense
-                  :label="t('console.addEndpoint')"
-                  data-testid="console-add-endpoint"
-                />
-                <div
-                  v-if="addEndpoint"
-                  class="text-caption text-grey-6"
-                >
-                  {{ t("console.addEndpointHint") }}
-                </div>
-              </div>
-
-              <div
-                v-if="selPort"
-                class="q-mt-sm"
-              >
-                <div class="row items-center q-gutter-sm q-mb-xs">
-                  <span class="text-subtitle2">{{ selPort.device_name }} · {{ selPort.connector || selPort.port_id }}</span>
-                  <q-space />
-                  <q-pagination
-                    v-if="socketPages > 1"
-                    v-model="gridPage"
-                    :max="socketPages"
-                    :max-pages="5"
-                    boundary-numbers
-                    direction-links
-                    dense
-                    data-testid="console-socket-pager"
-                  />
-                </div>
-                <div
-                  class="socket-grid"
-                  data-testid="console-socket-grid"
-                >
-                  <q-btn
-                    v-for="sk in pagedSockets"
-                    :key="sk.key"
-                    dense
-                    no-caps
-                    unelevated
-                    size="sm"
-                    class="socket-btn"
-                    :outline="!sk.owner"
-                    :color="sk.owner ? ((sk.owners || [sk.owner]).includes(selChannelId) ? 'primary' : 'grey-8') : undefined"
-                    :data-testid="`console-socket-${sk.socket}`"
-                    :title="sk.owner ? [sk.ownerLabel, sk.ownerName].filter(Boolean).join(' · ') : undefined"
-                    @click="clickSocket(sk)"
-                  >
-                    <div class="column items-center no-wrap">
-                      <span>{{ sk.socket }}</span>
-                      <span
-                        v-if="sk.owner"
-                        class="text-caption"
-                      >{{ sk.ownerLabel || "?" }}</span>
-                      <span
-                        v-if="sk.owner && sk.ownerName"
-                        class="socket-name text-caption"
-                        data-testid="console-socket-name"
-                      >{{ sk.ownerName }}</span>
-                    </div>
-                    <q-badge
-                      v-if="sk.shared"
-                      floating
-                      color="warning"
-                      text-color="black"
-                      data-testid="console-socket-shared"
-                    >
-                      {{ t("console.splitBadge", { n: sk.owners.length }) }}
-                    </q-badge>
-                  </q-btn>
-                </div>
-                <div class="text-caption text-grey-6 q-mt-xs">
-                  {{ t("console.socketHint") }}
-                </div>
-                <!-- the per-channel picker only exists while open and lists just this port -->
-                <q-expansion-item
-                  dense
-                  class="q-mt-sm"
-                  :label="t('console.quickPick')"
-                  @show="quickOpen = true"
-                  @hide="quickOpen = false"
-                >
-                  <q-select
-                    v-if="quickOpen && selChannel"
-                    :model-value="selRef ? refKey(selRef) : null"
-                    :options="quickOptions"
-                    emit-value
-                    map-options
-                    clearable
-                    dense
-                    outlined
-                    :label="t('console.socketOf', { ch: selChannel.channel_number })"
-                    data-testid="console-quick-pick"
-                    @update:model-value="quickAssign"
-                  />
-                </q-expansion-item>
-              </div>
-              <div
-                v-else
-                class="text-grey-6 q-mt-sm"
-              >
-                {{ t("console.pickPort") }}
-              </div>
-            </div>
-          </div>
-
-          <!-- overview: which socket each channel is on, with multi-select for auto patch -->
-          <div class="row items-center q-gutter-sm q-mt-md">
-            <div class="text-subtitle2">
-              {{ t("console.channelsOverview") }}
-            </div>
-            <q-chip
-              dense
-              :color="selIds.length ? 'primary' : 'grey-7'"
-              text-color="white"
-              data-testid="console-select-count"
-            >
-              {{ t("console.nSelected", { n: selIds.length }) }}
-            </q-chip>
-            <q-space />
-            <q-btn-toggle
-              :model-value="overviewView"
-              data-view-ok
-              dense
-              no-caps
-              unelevated
-              toggle-color="primary"
-              :options="overviewViewOptions"
-              class="console-btn-toggle-wrap"
-              data-testid="console-overview-view"
-              @update:model-value="setOverviewView"
-            >
-              <template #grid>
-                <q-tooltip>{{ t("console.viewGrid") }}</q-tooltip>
-              </template>
-              <template #list>
-                <q-tooltip>{{ t("console.viewList") }}</q-tooltip>
-              </template>
-            </q-btn-toggle>
-          </div>
-          <div class="row items-center q-col-gutter-xs q-mb-xs">
-            <div class="col-12 col-sm-4">
-              <q-input
-                v-model="overviewQuery"
-                data-view-ok
-                dense
-                outlined
-                clearable
-                :label="t('common.search')"
-                data-testid="console-overview-search"
-              />
-            </div>
-            <div class="col-12 col-sm-4">
-              <q-input
-                v-model="rangeText"
-                dense
-                outlined
-                :label="t('console.rangeLabel')"
-                data-testid="console-select-range"
-                @keyup.enter="applyRange"
-              >
-                <template #append>
-                  <q-btn
-                    flat
-                    dense
-                    no-caps
-                    :label="t('console.rangeApply')"
-                    data-testid="console-select-range-apply"
-                    @click="applyRange"
-                  />
-                </template>
-              </q-input>
-            </div>
-            <div class="col-12 col-sm-4 row q-gutter-xs">
-              <q-btn
-                flat
-                dense
-                no-caps
-                :label="t('console.selAll')"
-                data-testid="console-select-all"
-                @click="selectAllVisible"
-              />
-              <q-btn
-                flat
-                dense
-                no-caps
-                :label="t('console.selNone')"
-                data-testid="console-select-none"
-                @click="selectNoneVisible"
-              />
-              <q-btn
-                flat
-                dense
-                no-caps
-                :label="t('console.selInvert')"
-                data-testid="console-select-invert"
-                @click="selectInvertVisible"
-              />
-            </div>
-          </div>
-          <div
-            v-if="selIds.length"
-            class="row items-center q-gutter-sm q-mb-xs"
-            data-testid="console-select-bar"
-          >
-            <q-btn
-              color="primary"
-              dense
-              no-caps
-              icon="auto_fix_high"
-              data-edit
-              :label="t('console.autoPatchSel', { n: selIds.length })"
-              data-testid="console-select-auto"
-              @click="openAuto(selIds)"
-            />
-            <q-btn
-              flat
-              dense
-              no-caps
-              color="negative"
-              icon="link_off"
-              data-edit
-              :label="t('console.clearSel', { n: selPatched.length })"
-              :disable="!selPatched.length"
-              data-testid="console-select-clear"
-              @click="clearSelected"
-            />
-            <q-btn
-              flat
-              dense
-              no-caps
-              icon="close"
-              :label="t('console.deselect')"
-              data-testid="console-select-deselect"
-              @click="selIds = []"
-            />
-            <span
-              v-if="selIds.length > 1"
-              class="text-caption text-grey-6"
-            >{{ t("console.multiTapHint", { n: selIds.length }) }}</span>
-          </div>
-          <PatchTileGrid
-            v-if="visibleStrips.length && overviewView === 'grid'"
-            :tiles="patchTiles"
-            :selected="selIds"
-            :active-id="selChannelId"
-            :lit="litTiles"
-            :prefix="targetPrefix"
-            :aria-label="t('console.channelsOverview')"
-            :empty="t('console.noMatch')"
-            @tile="onTile2"
-          />
-          <!-- A plain list, not a virtual scroller in a fixed-height box: the page scrolls, so a long
-               channel list is never squeezed into a small window of its own. -->
-          <q-list
-            v-else-if="visibleStrips.length"
-            separator
-            class="rounded-borders"
-            data-testid="console-patch-overview"
-          >
-            <template
-              v-for="ch in visibleStrips"
-              :key="ch.id"
-            >
-              <q-item
-                dense
-                clickable
-                :active="ch.id === selChannelId"
-                active-class="bg-primary text-white"
-                :class="{ 'console-lit': patchMode !== 'bus' && litChannels.has(ch.id) }"
-                data-testid="console-patch-card"
-                @click="selChannelId = ch.id"
-              >
-                <q-item-section avatar>
-                  <q-checkbox
-                    :model-value="selIds.includes(ch.id)"
-                    dense
-                    data-testid="console-patch-check"
-                    @click.stop
-                    @update:model-value="(v, evt) => onCheck(ch.id, evt, true)"
-                  />
-                </q-item-section>
-                <q-item-section>
-                  {{ numberedLabel(targetPrefix, ch.channel_number, ch.source_label) }}
-                  <q-chip
-                    v-if="patchMode === 'in' && ch.shared_with && ch.shared_with.length"
-                    dense
-                    square
-                    color="warning"
-                    text-color="black"
-                    data-testid="console-shares-chip"
-                  >
-                    {{ t("console.sharesSocket", { who: sharedChannelsText(ch.shared_with) }) }}
-                  </q-chip>
-                  <q-chip
-                    v-if="patchMode === 'bus' && endpointShortages(ch).length"
-                    dense
-                    square
-                    color="warning"
-                    text-color="black"
-                    icon="warning"
-                  >
-                    {{ t("console.endpointNeeds", { need: endpointShortages(ch)[0].need, have: endpointShortages(ch)[0].have }) }}
-                  </q-chip>
-                  <q-chip
-                    v-if="ch.is_stereo_linked"
-                    dense
-                    square
-                    color="primary"
-                    text-color="white"
-                  >
-                    {{ t("console.stereo") }} {{ ch.stereo_link_role === "primary" ? "L" : "R" }}
-                  </q-chip>
-                </q-item-section>
-                <q-item-section side>
-                  <span
-                    :class="{ 'text-negative': ch[`${modeField}_orphaned`] }"
-                    class="patch-endpoint-text"
-                  >
-                    {{ patchMode === "bus" ? (ch.out_endpoints.length ? ch.out_endpoints.map((e) => endpointText(ch, e)).join("  ·  ") : "—") : ch[modeField] ? refLabel(ch[modeField]) : "—" }}
-                  </span>
-                </q-item-section>
-              </q-item>
-            </template>
-          </q-list>
-          <div
-            v-else
-            class="text-grey-6"
-          >
-            {{ targetStrips.length ? t("console.noMatch") : patchMode === "bus" ? t("console.noBuses") : t("console.noChannels") }}
-          </div>
-        </template>
+        <ConsolePatchTab />
       </q-tab-panel>
 
       <!-- Fader map ----------------------------------------------------------------------->
       <q-tab-panel name="faders">
-        <div
-          v-if="!fader?.enabled"
-          class="text-grey-6"
-          data-testid="console-no-faders"
-        >
-          {{ t("console.noSurface") }}
-        </div>
-        <template v-else>
-          <div class="text-caption text-grey-6 q-mb-sm">
-            {{ t("console.faderNote") }} {{ t("console.faderAutoFill") }}
-          </div>
-          <div class="row items-center q-gutter-sm q-mb-sm">
-            <!-- starting point (follows the console) until the first edit; then it is the engineer's -->
-            <q-chip
-              dense
-              :color="fader.custom ? 'primary' : undefined"
-              :text-color="fader.custom ? 'white' : undefined"
-              :outline="!fader.custom"
-              :icon="fader.custom ? 'push_pin' : 'auto_awesome'"
-              :data-testid="fader.custom ? 'console-fader-custom' : 'console-fader-start'"
-            >
-              {{ fader.custom ? t("console.faderCustom") : t("console.faderStart") }}
-            </q-chip>
-            <q-chip
-              v-if="unplacedCount > 0"
-              dense
-              clickable
-              color="warning"
-              text-color="black"
-              icon="inventory_2"
-              data-testid="console-fader-unplaced"
-              @click="showUnplaced"
-            >
-              {{ t("console.faderUnplacedN", { n: unplacedCount }) }}
-            </q-chip>
-            <!-- edits save the moment they are made; this only turns dragging / choosing on -->
-            <q-btn
-              :outline="!editingFaders"
-              :color="editingFaders ? 'primary' : undefined"
-              no-caps
-              dense
-              :icon="editingFaders ? 'check' : 'edit'"
-              :label="editingFaders ? t('console.faderDone') : t('console.faderEdit')"
-              data-testid="console-fader-edit"
-              @click="editingFaders ? (editingFaders = false) : startFaderEdit()"
-            />
-            <span
-              v-if="editingFaders"
-              class="text-caption text-grey-6"
-            >{{ t("console.faderAutosaveNote") }}</span>
-            <q-btn
-              flat
-              no-caps
-              dense
-              icon="auto_fix_high"
-              data-edit
-              :label="t('console.faderAutoFillBtn')"
-              data-testid="console-fader-autofill"
-              @click="autoFillFaders"
-            />
-            <q-btn
-              flat
-              no-caps
-              dense
-              icon="playlist_add"
-              data-edit
-              :disable="!(unplacedCount > 0)"
-              :label="t('console.faderPlaceUnplaced', { n: unplacedCount })"
-              data-testid="console-fader-place-unplaced"
-              @click="placeUnplaced"
-            />
-          </div>
-          <q-banner
-            v-if="fader.overflow"
-            dense
-            rounded
-            class="bg-warning text-black q-mb-sm"
-          >
-            {{ t("console.faderOverflow", { n: fader.overflow }) }}
-          </q-banner>
-          <!-- built-in FX nobody has set up are not on the faders by default; add them here -->
-          <div
-            v-if="hiddenFx.length"
-            class="q-mb-sm q-pa-sm hidden-fx"
-            data-testid="console-hidden-fx"
-          >
-            <div class="row items-center q-gutter-sm q-mb-xs">
-              <q-icon
-                name="visibility_off"
-                size="18px"
-              />
-              <span class="text-subtitle2">{{ t("console.hiddenFx") }} ({{ hiddenFx.length }})</span>
-              <q-space />
-              <q-btn
-                dense
-                outline
-                no-caps
-                icon="playlist_add"
-                data-edit
-                :label="t('console.addAllFx')"
-                data-testid="console-add-all-fx"
-                @click="addToFaders(hiddenFx.map((x) => x.id))"
-              />
-            </div>
-            <div class="row q-gutter-xs">
-              <q-chip
-                v-for="st in hiddenFx"
-                :key="st.id"
-                dense
-                square
-                clickable
-                :class="`kind-${st.kind}`"
-                :icon="stripKindIcon(st.kind)"
-                :aria-label="`${st.label} — ${t('console.addToFaders')}`"
-                :data-testid="`console-hidden-fx-strip`"
-                @click="addToFaders([st.id])"
-              >
-                {{ st.label }}
-                <span
-                  v-if="$q.screen.lt.sm"
-                  class="q-ml-xs text-caption"
-                >{{ t("console.addToFaders") }}</span>
-                <q-tooltip v-if="!$q.screen.lt.sm">
-                  {{ t("console.addToFaders") }}
-                </q-tooltip>
-                <q-icon
-                  name="add"
-                  size="14px"
-                  class="q-ml-xs"
-                />
-              </q-chip>
-            </div>
-          </div>
-          <q-tabs
-            v-model="layerNo"
-            dense
-            align="left"
-            active-color="primary"
-            indicator-color="primary"
-            no-caps
-            mobile-arrows
-          >
-            <q-tab
-              v-for="l in fader.layers"
-              :key="l.layer"
-              :name="l.layer"
-              :label="t('console.layer', { n: l.layer })"
-            />
-          </q-tabs>
-          <div
-            class="row q-col-gutter-md q-mt-xs"
-            data-testid="console-fader-grid"
-          >
-            <div
-              v-for="bank in currentLayer?.banks || []"
-              :key="bank.id"
-              class="col-12 col-md"
-            >
-              <div class="text-subtitle2 q-mb-xs">
-                {{ bank.label || bank.id }}
-              </div>
-              <div class="fader-bank">
-                <div
-                  v-for="s in bank.strips"
-                  :key="s.fader"
-                  class="fader-strip"
-                  :class="[
-                    `kind-${s.kind}`,
-                    {
-                      'fader-editable': editingFaders,
-                      'fader-over': overSlot === s.slot,
-                      'console-lit': s.kind === 'input' && !!s.id && litChannels.has(s.id),
-                    },
-                  ]"
-                  :draggable="editingFaders && !!s.id"
-                  data-testid="console-fader"
-                  @click="onCellTap(s)"
-                  @dragstart="editingFaders && onDragStart($event, { slot: s.slot })"
-                  @dragend="onDragEnd"
-                  @dragover.prevent="editingFaders && (overSlot = s.slot)"
-                  @dragleave="overSlot === s.slot && (overSlot = null)"
-                  @drop.prevent="editingFaders && onDropCell(s.slot, $event)"
-                >
-                  <div class="text-caption text-grey-5 row items-center no-wrap">
-                    {{ s.fader }}
-                    <q-icon
-                      v-if="s.kind !== 'empty'"
-                      :name="stripKindIcon(s.kind)"
-                      size="12px"
-                      class="q-ml-xs"
-                    />
-                    <q-icon
-                      v-if="draftPinned(s)"
-                      name="push_pin"
-                      size="12px"
-                      class="q-ml-xs"
-                      data-testid="console-fader-pin"
-                    />
-                    <q-badge
-                      v-if="s.id && placementCount(s) > 1"
-                      color="primary"
-                      class="q-ml-xs"
-                      data-testid="console-fader-dup"
-                    >
-                      ×{{ placementCount(s) }}
-                    </q-badge>
-                  </div>
-                  <div class="ellipsis text-weight-medium">
-                    {{ s.label || "—" }}
-                  </div>
-                  <div class="text-caption">
-                    {{ s.kind === "empty" ? "" : s.number }}<span v-if="s.stereo"> · ST</span>
-                    <span v-if="s.kind === 'dca' && s.members"> · {{ s.members }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Strip tray: drag a strip onto a fader to pin it there, drop a strip here to unpin it.
-               Tapping a fader still opens the chooser, which is the touch / keyboard path. -->
-          <div
-            v-if="editingFaders"
-            class="fader-tray q-mt-md"
-            :class="{ 'fader-over': overTray }"
-            data-testid="console-fader-tray"
-            @dragover.prevent="overTray = true"
-            @dragleave="overTray = false"
-            @drop.prevent="onDropTray"
-          >
-            <div class="text-caption text-grey-6 q-mb-xs">
-              {{ t("console.faderTray") }}
-            </div>
-            <div
-              v-if="$q.screen.lt.sm"
-              class="text-caption text-primary q-mb-xs"
-              data-testid="console-fader-tray-tap-hint"
-            >
-              {{ pendingStrip ? t("console.faderTrayTapPending") : t("console.faderTrayTap") }}
-            </div>
-            <div class="row items-center q-gutter-xs q-mb-xs">
-              <q-chip
-                dense
-                clickable
-                :outline="!trayUnplacedOnly"
-                color="warning"
-                text-color="black"
-                icon="inventory_2"
-                data-testid="console-fader-tray-unplaced"
-                @click="trayUnplacedOnly = !trayUnplacedOnly"
-              >
-                {{ t("console.faderTrayUnplaced") }}
-              </q-chip>
-              <q-input
-                v-model="trayQuery"
-                data-view-ok
-                dense
-                outlined
-                clearable
-                class="col"
-                :label="t('common.search')"
-                data-testid="console-fader-tray-search"
-              />
-              <q-chip
-                v-for="k in trayKinds"
-                :key="k.kind"
-                dense
-                clickable
-                :outline="!trayKindsOn.includes(k.kind)"
-                color="primary"
-                text-color="white"
-                :icon="stripKindIcon(k.kind)"
-                :data-testid="`console-fader-tray-kind-${k.kind}`"
-                @click="toggleTrayKind(k.kind)"
-              >
-                {{ t(`console.stripKind.${k.kind}`) }} {{ k.n }}
-              </q-chip>
-            </div>
-            <div class="row q-gutter-xs">
-              <q-chip
-                v-for="st in trayStrips"
-                :key="st.id"
-                dense
-                square
-                clickable
-                draggable="true"
-                :class="[
-                  `kind-${st.kind}`,
-                  { 'fader-tray-chip--armed': pendingStrip === st.id },
-                ]"
-                :icon="stripKindIcon(st.kind)"
-                :outline="stripState(st.id) === 'unplaced'"
-                :color="stripState(st.id) === 'unplaced' ? 'warning' : undefined"
-                data-testid="console-fader-tray-strip"
-                @click="onTrayStripTap(st)"
-                @dragstart="onDragStart($event, { strip: st.id })"
-                @dragend="onDragEnd"
-              >
-                {{ st.number }} {{ st.label }}
-                <q-badge
-                  v-if="trayPlacements(st.id) > 0"
-                  class="q-ml-xs"
-                  color="grey-7"
-                  data-testid="console-fader-tray-placed"
-                >
-                  {{ t("console.placedN", { n: trayPlacements(st.id) }) }}
-                </q-badge>
-                <!-- tap equivalent of dropping a placed strip back on the tray -->
-                <q-btn
-                  v-if="$q.screen.lt.sm && trayPlacements(st.id) > 0"
-                  flat
-                  dense
-                  round
-                  icon="close"
-                  class="tap-target q-ml-xs"
-                  :aria-label="t('console.faderUnpin')"
-                  data-testid="console-fader-tray-unpin"
-                  @click.stop="confirmUnpin(st)"
-                />
-              </q-chip>
-            </div>
-          </div>
-        </template>
+        <ConsoleFadersTab />
       </q-tab-panel>
 
       <!-- DCAs ---------------------------------------------------------------------------->
       <q-tab-panel name="dca">
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ t("console.dcaHelp") }}
-        </div>
-        <div class="row q-col-gutter-sm">
-          <div
-            v-for="n in dcaNumbers"
-            :key="n"
-            class="col-12 col-md-6"
-          >
-            <q-card
-              v-if="dcaDraft[n]"
-              flat
-              bordered
-              class="q-pa-sm"
-              data-testid="console-dca"
-            >
-              <div class="row items-center q-gutter-sm no-wrap q-mb-sm">
-                <q-badge
-                  color="amber-9"
-                  text-color="black"
-                >
-                  DCA {{ n }}
-                </q-badge>
-                <q-btn
-                  dense
-                  flat
-                  no-caps
-                  class="channel-swatch"
-                  :class="{ 'channel-swatch--unset': !dcaDraft[n].color }"
-                  :style="busSwatchStyle(dcaDraft[n].color)"
-                  :aria-label="t('workspace.colourPick')"
-                  data-testid="dca-colour"
-                >
-                  <q-popup-proxy @hide="commitDcaColour(n)">
-                    <q-card
-                      class="q-pa-sm"
-                      style="width: 260px"
-                    >
-                      <div class="row q-gutter-xs q-mb-sm">
-                        <q-btn
-                          v-for="preset in PRESET_COLOURS"
-                          :key="preset"
-                          dense
-                          unelevated
-                          round
-                          size="sm"
-                          class="tap-target-dot"
-                          :style="{ background: preset }"
-                          :aria-label="preset"
-                          @click="setDcaColour(n, preset)"
-                        />
-                      </div>
-                      <q-color
-                        :model-value="dcaColourDraft(n)"
-                        format-model="hex"
-                        no-header
-                        no-footer
-                        default-view="spectrum"
-                        flat
-                        @update:model-value="(v) => (pendingDcaColour = { n, value: v })"
-                        @change="(v) => setDcaColour(n, v)"
-                      />
-                      <q-btn
-                        v-close-popup
-                        flat
-                        dense
-                        no-caps
-                        icon="format_color_reset"
-                        data-edit
-                        :label="t('workspace.colourClear')"
-                        :disable="!dcaDraft[n].color"
-                        @click="setDcaColour(n, null)"
-                      />
-                    </q-card>
-                  </q-popup-proxy>
-                </q-btn>
-                <q-input
-                  v-model="dcaDraft[n].name"
-                  dense
-                  outlined
-                  class="col"
-                  :label="t('console.dcaName')"
-                  data-testid="console-dca-name"
-                  @update:model-value="dcaSaver.schedule()"
-                />
-              </div>
-              <!-- DCA notes: rendered as markdown (the common NotesDisplay); editing opens the shared
-                   markdown editor, matching the bus notes pattern. -->
-              <div class="row items-start q-gutter-xs q-mb-sm">
-                <NotesDisplay
-                  v-if="dcaDraft[n].notes"
-                  class="col"
-                  :notes="dcaDraft[n].notes"
-                  :rows="3"
-                />
-                <q-btn
-                  dense
-                  flat
-                  no-caps
-                  size="sm"
-                  :icon="dcaDraft[n].notes ? 'edit' : 'add'"
-                  :label="dcaDraft[n].notes ? undefined : t('console.dcaNotes')"
-                  :aria-label="t('app.actions.edit')"
-                  data-testid="console-dca-edit-notes"
-                  @click="openDcaNotes(n)"
-                />
-              </div>
-              <StripPicker
-                v-model="dcaDraft[n].members"
-                :items="dcaItems"
-                :label="t('console.dcaMembers')"
-                :title="t('console.dcaPickTitle', { n })"
-                data-testid="console-dca-members"
-                @update:model-value="dcaSaver.flush()"
-              />
-              <div class="text-caption text-grey-6 q-mt-xs">
-                {{ t("console.dcaCount", { n: dcaDraft[n].members.length }) }}
-              </div>
-            </q-card>
-          </div>
-        </div>
+        <ConsoleDcaTab />
       </q-tab-panel>
 
       <!-- Built-in FX -------------------------------------------------------------------->
       <q-tab-panel name="fx">
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ t("console.fxHelp") }}
-        </div>
-        <div class="row items-center q-gutter-sm q-mb-sm">
-          <div data-testid="console-fx-count">
-            {{ fxConfigured }}{{ summary?.fx_capacity ? ` / ${summary.fx_capacity}` : "" }}
-            {{ t("console.fxSetUp") }}
-          </div>
-          <q-btn
-            v-if="!fxBuiltIn"
-            outline
-            no-caps
-            dense
-            icon="add"
-            data-edit
-            :label="t('console.fxAdd')"
-            data-testid="console-fx-add"
-            @click="addFx"
-          />
-          <span
-            v-else
-            class="text-caption text-grey-6"
-          >{{ t("console.fxBuiltInNote", { n: summary.fx_capacity }) }}</span>
-        </div>
-        <div
-          v-if="!fxDraft.length"
-          class="text-grey-6"
-        >
-          {{ t("console.fxNone") }}
-        </div>
-        <q-card
-          v-for="(engine, i) in fxDraft"
-          :key="engine.id"
-          flat
-          bordered
-          class="q-pa-sm q-mb-sm"
-          :class="{ 'fx-placeholder': !fxIsConfigured(engine) }"
-          data-testid="console-fx"
-        >
-          <div class="row q-col-gutter-sm items-center">
-            <div class="col-12 col-sm-4">
-              <q-input
-                v-model="engine.name"
-                dense
-                outlined
-                :label="t('console.fxName')"
-                data-testid="console-fx-name"
-                @update:model-value="fxSaver.schedule()"
-              />
-            </div>
-            <div class="col-6 col-sm-3">
-              <q-select
-                v-model="engine.type"
-                :options="fxTypes"
-                emit-value
-                map-options
-                dense
-                outlined
-                :label="t('console.fxType')"
-                data-testid="console-fx-type"
-                @update:model-value="fxSaver.flush()"
-              />
-            </div>
-            <div class="col-6 col-sm-3">
-              <q-toggle
-                v-model="engine.stereo_return"
-                :label="t('console.fxStereoReturn')"
-                data-testid="console-fx-stereo"
-                @update:model-value="fxSaver.flush()"
-              />
-            </div>
-            <div
-              v-if="summary?.budget?.enabled"
-              class="col-6 col-sm-2"
-            >
-              <q-toggle
-                :model-value="engine.send_mode === 'stereo'"
-                :label="t('console.fxSendStereo')"
-                data-testid="console-fx-send-stereo"
-                @update:model-value="(v) => { engine.send_mode = v ? 'stereo' : 'mono'; fxSaver.flush(); }"
-              />
-            </div>
-            <div class="col-12 col-sm-2 text-right">
-              <q-chip
-                v-if="!fxIsConfigured(engine)"
-                dense
-                square
-                outline
-                data-testid="console-fx-placeholder"
-              >
-                {{ t("console.fxBuiltInChip") }}
-              </q-chip>
-              <q-toggle
-                v-if="fader?.enabled"
-                :model-value="fxOnFaders(engine)"
-                dense
-                :label="t('console.fxOnFaders')"
-                :data-testid="`console-fx-on-faders`"
-                @update:model-value="(v) => setFxOnFaders(engine, v)"
-              />
-              <q-btn
-                v-if="fxBuiltIn"
-                flat
-                dense
-                no-caps
-                icon="restart_alt"
-                :label="t('console.fxReset')"
-                :disable="!fxIsConfigured(engine)"
-                data-testid="console-fx-reset"
-                @click="resetFx(i)"
-              />
-              <q-btn
-                v-else
-                flat
-                round
-                dense
-                color="negative"
-                icon="delete"
-                data-edit
-                :aria-label="t('workspace.remove')"
-                class="tap-target"
-                data-testid="console-fx-remove"
-                @click="removeFx(i)"
-              />
-            </div>
-          </div>
-          <StripPicker
-            v-model="engine.sends"
-            :items="sendItems"
-            class="q-mt-sm"
-            :label="t('console.fxSends')"
-            :title="t('console.fxPickTitle', { name: engine.name })"
-            data-testid="console-fx-sends"
-            @update:model-value="fxSaver.flush()"
-          />
-          <div class="text-caption text-grey-6 q-mt-xs">
-            {{ t("console.fxSendCount", { n: engine.sends.length }) }}
-          </div>
-        </q-card>
+        <ConsoleFxTab />
       </q-tab-panel>
 
       <!-- Shared Link panel: audio pushes this channel list; video uses the same component. -->
@@ -2930,7 +885,7 @@ import AsyncBtn from '@/components/AsyncBtn.vue';
 // API (/jobs/:id/channel-lists/:listId/...), never the generic graph routes, because that API is
 // what enforces the bus budget and the pairing rules. After every write it emits `changed` so the
 // editor can refresh the graph it shows. Jobs only (venues have no console routes).
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useQuasar } from "quasar";
 import { api } from "@/boot/api";
@@ -2940,6 +895,14 @@ import PatchTileGrid from "@/components/PatchTileGrid.vue";
 import NotesDisplay from "@/components/NotesDisplay.vue";
 import MarkdownEditorDialog from "@/components/MarkdownEditorDialog.vue";
 import StripPicker from "@/components/StripPicker.vue";
+import ConsoleDcaTab from "@/components/console/ConsoleDcaTab.vue";
+import ConsoleFxTab from "@/components/console/ConsoleFxTab.vue";
+import ConsoleLinksTab from "@/components/console/ConsoleLinksTab.vue";
+import ConsoleFadersTab from "@/components/console/ConsoleFadersTab.vue";
+import ConsoleProfileTab from "@/components/console/ConsoleProfileTab.vue";
+import ConsoleBusesTab from "@/components/console/ConsoleBusesTab.vue";
+import ConsolePatchTab from "@/components/console/ConsolePatchTab.vue";
+import { CONSOLE_PANEL } from "@/components/console/context";
 import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import ChainDialog from "@/components/ChainDialog.vue";
 import { usePatch } from "@/composables/usePatch";
@@ -4763,6 +2726,206 @@ onBeforeUnmount(() => {
 });
 // the editor that hosts the panel lets pending edits land before it closes it
 defineExpose({ settle: settleAll, openTab: (name) => (tab.value = name) });
+
+// The tab components in components/console/ read these (#378); a name a tab's markup uses must be
+// listed here.
+provide(CONSOLE_PANEL, {
+  // the panel's props, as refs: a moved template read them as `jobId` / `venueId` before
+  jobId: computed(() => props.jobId),
+  venueId: computed(() => props.venueId),
+  PRESET_COLOURS,
+  accLoaded,
+  accSaver,
+  accessoryRows,
+  addBus,
+  addEndpoint,
+  addFx,
+  addTalkbackPreset,
+  addToFaders,
+  allTap,
+  applyRange,
+  assignSocket,
+  autoFillFaders,
+  budget,
+  bulkBusOpen,
+  bulkBusesOpen,
+  busColourDraft,
+  busModes,
+  busSide,
+  busSwatchStyle,
+  busTaps,
+  buses,
+  canRippleBus,
+  cardsOf,
+  channelOptions,
+  clearSelected,
+  clickSocket,
+  commitBusColour,
+  commitDcaColour,
+  confirmUnpin,
+  connectStagebox,
+  connectingId,
+  currentLayer,
+  dcaColourDraft,
+  dcaDraft,
+  dcaItems,
+  dcaNumbers,
+  dcaSaver,
+  draftPinned,
+  editingFaders,
+  endpointShortages,
+  endpointText,
+  expSaver,
+  expansion,
+  expansionFacts,
+  expansionLimit,
+  fader,
+  filterChannels,
+  fitCard,
+  fxBuiltIn,
+  fxConfigured,
+  fxDraft,
+  fxIsConfigured,
+  fxOnFaders,
+  fxSaver,
+  fxTypes,
+  gridPage,
+  hiddenFx,
+  inputItems,
+  isSendTarget,
+  layerNo,
+  limitHint,
+  linkRange,
+  linkSelections,
+  litChannels,
+  litTiles,
+  load,
+  loadAccessories,
+  matrixSourceItems,
+  modeField,
+  newBus,
+  numberedLabel,
+  onCellTap,
+  onCheck,
+  onDragEnd,
+  onDragStart,
+  onDropCell,
+  onDropTray,
+  onModeChange,
+  onTargetChange,
+  onTile,
+  onTile2,
+  onTrayStripTap,
+  openAuto,
+  openBulkClear,
+  openBusChain,
+  openBusFlow,
+  openBusNotes,
+  openBusRipple,
+  openDcaNotes,
+  openManual,
+  overSlot,
+  overTray,
+  overviewQuery,
+  overviewView,
+  overviewViewOptions,
+  pagedSockets,
+  pairBusy,
+  pairHint,
+  pairRange,
+  pairTiles,
+  patchMode,
+  patchTiles,
+  pendingBusColour,
+  pendingDcaColour,
+  pendingStrip,
+  pickBusPreset,
+  pickedBusIds,
+  pickedBuses,
+  pickingBuses,
+  placeUnplaced,
+  placementCount,
+  portGroups,
+  portKey,
+  portUsed,
+  presetKey,
+  presets,
+  profileFacts,
+  quickAssign,
+  quickOpen,
+  quickOptions,
+  rangeText,
+  refKey,
+  refLabel,
+  removeBus,
+  removeCard,
+  removeEndpoint,
+  removeFx,
+  removeTalkbackPreset,
+  resetFx,
+  roles,
+  selChannel,
+  selChannelId,
+  selIds,
+  selOrphaned,
+  selPatched,
+  selPort,
+  selPortKey,
+  selRef,
+  selShortages,
+  selectAllVisible,
+  selectInvertVisible,
+  selectNoneVisible,
+  selectPort,
+  sendIds,
+  sendItems,
+  sendLabel,
+  setBusColour,
+  setBusTap,
+  setDcaColour,
+  setFxOnFaders,
+  setOverviewView,
+  setProfile,
+  setSendIds,
+  sharedChannelsText,
+  showUnplaced,
+  simple,
+  slotLabel,
+  socketPages,
+  soft,
+  stackBusRows,
+  stageboxLinkRows,
+  stageboxOutPorts,
+  startFaderEdit,
+  stripKindIcon,
+  stripState,
+  summary,
+  t,
+  talkbackDestinationItems,
+  talkbackForBus,
+  talkbackPresets,
+  tapBusy,
+  tapPoints,
+  targetInPorts,
+  targetOptions,
+  targetPrefix,
+  targetStrips,
+  togglePick,
+  togglePickingBuses,
+  toggleTrayKind,
+  tp,
+  trayKinds,
+  trayKindsOn,
+  trayPlacements,
+  trayQuery,
+  trayStrips,
+  trayUnplacedOnly,
+  unlinkRange,
+  unplacedCount,
+  updateBus,
+  updateTalkbackPreset,
+  visibleStrips,
+});
 </script>
 
 <style scoped>
@@ -4785,167 +2948,5 @@ defineExpose({ settle: settleAll, openTab: (name) => (tab.value = name) });
   /* min-height 0 lets a flex child shrink below its content so overflow can scroll */
   min-height: 0;
   overflow: auto;
-}
-.channel-swatch {
-  width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid rgba(128, 128, 128, 0.6);
-}
-.channel-swatch--unset {
-  border-style: dashed;
-}
-/* Phone: the bus row's name + three selects + actions would otherwise sit in one flex row with
-   fixed min-widths, squeezing the name to a few pixels and pushing the action buttons off screen.
-   Stack them instead (same editors and handlers, just vertical) so every field is full width and
-   every action is reachable by tap. */
-.bus-item--stack {
-  flex-direction: column;
-  align-items: stretch;
-}
-.bus-item--stack :deep(.q-item__section),
-.bus-item--stack :deep(.q-item__section--side) {
-  width: 100%;
-  min-width: 0;
-  padding-left: 0;
-  padding-top: 6px;
-  align-items: stretch;
-}
-.bus-item--stack :deep(.q-item__section--side) .q-btn {
-  min-width: 40px;
-  min-height: 40px;
-}
-.bus-item--stack :deep(.bus-actions) {
-  justify-content: flex-start;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-/* A q-btn-toggle is one non-wrapping group; three or four labelled options overflow a phone.
-   Let them wrap onto a second line instead of forcing the whole tab sideways. */
-.console-btn-toggle-wrap {
-  /* an inline-flex flex item keeps its max-content width unless constrained: clamp it to the
-     row so the options actually wrap instead of pushing the card sideways */
-  max-width: 100%;
-  min-width: 0;
-  flex-wrap: wrap;
-  row-gap: 2px;
-}
-.console-btn-toggle-wrap :deep(.q-btn) {
-  min-height: 36px;
-}
-/* The tray chip a phone user tapped is waiting for a fader tap; make that state unmistakable. */
-.fader-tray-chip--armed {
-  outline: 2px solid var(--q-primary);
-  outline-offset: 1px;
-}
-.pair-hint {
-  display: block;
-  margin-top: 2px;
-  line-height: 1.2;
-  opacity: 0.85;
-}
-/* A bus endpoint list can be much longer than the phone is wide; wrap instead of widening the row. */
-.patch-endpoint-text {
-  display: block;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  white-space: normal;
-  text-align: right;
-}
-.fader-bank {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-  gap: 6px;
-}
-.fader-strip {
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 6px;
-  padding: 4px 6px;
-  min-height: 62px;
-  min-width: 0;
-}
-.kind-input { background: rgba(63, 135, 63, 0.25); }
-.kind-mix { background: rgba(38, 166, 154, 0.25); }
-.kind-dca { background: rgba(255, 193, 7, 0.22); }
-.kind-fx { background: rgba(156, 39, 176, 0.28); }
-.kind-fxsend { background: rgba(233, 30, 99, 0.25); }
-.socket-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-  gap: 4px;
-}
-.socket-btn { min-height: 40px; }
-/* the routed strip's name under its number: one truncated line, the full text in the button tooltip */
-.socket-name { max-width: 7.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.85; }
-.fader-over { outline: 2px solid var(--q-primary); }
-/* the item selected on the stage plot: a ring that leaves the strip's own fill and kind colour */
-.console-lit { outline: 3px solid var(--q-secondary); outline-offset: -3px; }
-.fader-tray { border: 1px dashed rgba(255, 255, 255, 0.35); border-radius: 6px; padding: 8px; }
-.fader-strip[draggable="true"] { cursor: grab; }
-.kind-empty { opacity: 0.4; }
-.fx-placeholder { opacity: 0.65; }
-.hidden-fx { border: 1px dashed rgba(255, 255, 255, 0.3); border-radius: 6px; }
-.fader-editable { cursor: pointer; outline: 1px dashed rgba(255, 255, 255, 0.35); }
-.pair-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  gap: 4px;
-}
-.pair-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  min-height: 54px;
-  padding: 5px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  color: inherit;
-  font: inherit;
-  line-height: 1.15;
-  text-align: left;
-  cursor: pointer;
-}
-.pair-tile:focus-visible {
-  outline: 2px solid var(--q-primary);
-  outline-offset: 1px;
-}
-.pair-tile:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-.pair-tile.state-linked {
-  background: var(--q-primary);
-  border-color: var(--q-primary);
-  color: #fff;
-}
-/* blocked stays hoverable (aria-disabled, not disabled) so its tooltip can say why */
-.pair-tile.state-blocked {
-  border-color: var(--q-negative);
-  color: var(--q-negative);
-  cursor: not-allowed;
-  opacity: 0.8;
-}
-.pair-top {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.pair-num {
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-.pair-names {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.72rem;
-  opacity: 0.9;
 }
 </style>

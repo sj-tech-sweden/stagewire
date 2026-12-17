@@ -128,7 +128,7 @@ The web module re-implements the API's derivation and height queries so the dial
 Each item on the plot (a graph device) has `canvas_level`: the id of the floor it stands on.
 - `NULL` means auto: the lowest floor that can be stood on at the item's spot. That is the deck on stage and the ground elsewhere.
 - A stored level that isn't at the spot also reads as auto.
-- The spot is the centre of the item's box (`venueSpotOf` in `web/src/utils/workspace.js`).
+- The spot is the centre of the item's box (`venueSpotOf` in `web/src/utils/workspace/core.js`).
 - The level is copied with the canvas position when a venue's base rig is cloned onto a job.
 
 How the plot uses it:
