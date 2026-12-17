@@ -109,400 +109,7 @@
     </q-banner>
     <!-- data-live: the job socket's state (connecting / open / closed). "open" means the server has
          put this page in the job's room, so a test waits for it before another client writes. -->
-    <div
-      class="job-header row items-center q-mb-md"
-      :class="{ 'job-header--stacked': $q.screen.lt.lg }"
-      :data-live="live.state.value"
-      data-testid="job-header"
-    >
-      <q-btn
-        flat
-        round
-        icon="arrow_back"
-        :aria-label="t('workspace.back')"
-        @click="router.push('/')"
-      />
-      <div class="job-header__title">
-        <!-- The job's name is the title (it used to be the word "Workspace", with the name below);
-             venue and date stay in the line under it. Long names ellipsize instead of widening the
-             header on a phone. -->
-        <div
-          class="text-h6 ellipsis"
-          data-testid="job-header-title"
-        >
-          {{ job?.title || t('workspace.title') }}
-        </div>
-        <div
-          v-if="job"
-          class="row items-center q-gutter-xs text-subtitle2 text-grey-7"
-          data-testid="job-summary"
-        >
-          <span v-if="job.venue_name">{{ job.venue_name }}</span>
-          <span v-if="job.venue_name && job.event_date">·</span>
-          <span v-if="job.event_date">{{ formatEventDate(job.event_date) }}</span>
-          <span
-            v-if="job.company_name"
-            data-testid="job-summary-company"
-          >· {{ job.company_name }}</span>
-          <q-chip
-            v-if="stockwireStore.isEnabled"
-            dense
-            square
-            :color="job.stockwire_job_id ? 'positive' : 'grey-7'"
-            text-color="white"
-            icon="link"
-          >
-            {{ job.stockwire_job_id ? t('stockwire.linkedAs', { id: job.stockwire_job_id }) : t('stockwire.notLinked') }}
-          </q-chip>
-        </div>
-      </div>
-      <div
-        class="job-header__actions row items-center"
-        data-testid="job-header-actions"
-      >
-        <LiveStatusChip :state="live.state.value" />
-        <!-- undo/redo rewrites the job: hidden for a view-only account -->
-        <HistoryControls
-          v-if="auth.canEdit"
-          kind="job"
-          :scope-id="jobId"
-          @restored="onHistoryRestore"
-        />
-        <q-btn
-          flat
-          no-caps
-          icon="event_note"
-          :label="$q.screen.lt.sm ? undefined : t('workspace.jobDetails')"
-          :aria-label="t('workspace.jobDetails')"
-          data-testid="open-job-details"
-          @click="jobDialog = true"
-        />
-        <q-btn
-          flat
-          no-caps
-          icon="tv"
-          :label="$q.screen.lt.sm ? undefined : t('display.manage.title')"
-          :aria-label="t('display.manage.title')"
-          data-testid="open-displays"
-          @click="router.push(`/jobs/${jobId}/displays`)"
-        />
-        <template v-if="!$q.screen.lt.sm">
-          <q-btn
-            v-if="job?.stockwire_job_id && stockwireStore.isEnabled"
-            flat
-            no-caps
-            icon="open_in_new"
-            :label="t('stockwire.openInStockwire')"
-            data-testid="open-in-stockwire"
-            @click="openInStockwire"
-          />
-          <q-btn
-            v-if="stockwireStore.isEnabled"
-            color="primary"
-            no-caps
-            icon="inventory_2"
-            :label="t('workspace.catalog')"
-            data-testid="open-catalog"
-            @click="catalogOpen = true"
-          />
-          <q-btn
-            v-if="stockwireStore.isEnabled"
-            flat
-            no-caps
-            icon="inventory"
-            :label="t('stockwire.availabilityTitle')"
-            data-testid="open-availability"
-            @click="availabilityOpen = true"
-          />
-          <q-btn-dropdown
-            flat
-            no-caps
-            icon="file_upload"
-            data-edit
-            :label="t('workspace.import')"
-            data-testid="import-menu"
-          >
-            <q-list>
-              <q-item
-                v-close-popup
-                clickable
-                data-testid="import-fixtures-file"
-                @click="importInput.click()"
-              >
-                <q-item-section>
-                  <q-item-label>{{ t('workspace.importFixtures') }}</q-item-label>
-                  <q-item-label caption>
-                    CSV, MVR
-                  </q-item-label>
-                </q-item-section>
-              </q-item>
-              <q-item
-                v-close-popup
-                clickable
-                data-testid="import-wwb"
-                @click="startWwbImport"
-              >
-                <q-item-section>
-                  <q-item-label>{{ t('channels.importWirelessWorkbench') }}</q-item-label>
-                  <q-item-label caption>
-                    .shw — {{ t('workspace.importBaseHint') }}
-                  </q-item-label>
-                </q-item-section>
-              </q-item>
-              <q-item
-                v-close-popup
-                clickable
-                data-testid="import-qu-base"
-                @click="startBaseImport('qu')"
-              >
-                <q-item-section>
-                  <q-item-label>{{ t('workspace.importQuBase') }}</q-item-label>
-                  <q-item-label caption>
-                    .DAT — {{ t('workspace.importBaseHint') }}
-                  </q-item-label>
-                </q-item-section>
-              </q-item>
-              <q-item
-                v-close-popup
-                clickable
-                data-testid="import-ms-base"
-                @click="startBaseImport('mixing_station')"
-              >
-                <q-item-section>
-                  <q-item-label>{{ t('workspace.importMsBase') }}</q-item-label>
-                  <q-item-label caption>
-                    .msz — {{ t('workspace.importBaseHint') }}
-                  </q-item-label>
-                </q-item-section>
-              </q-item>
-            </q-list>
-          </q-btn-dropdown>
-          <input
-            ref="importInput"
-            type="file"
-            accept=".csv,.mvr"
-            class="hidden"
-            data-testid="header-import-file"
-            @change="importFixturesFile"
-          >
-          <input
-            ref="baseFileInput"
-            type="file"
-            :accept="baseFileAccept"
-            class="hidden"
-            data-testid="base-file-input"
-            @change="onBaseFile"
-          >
-          <input
-            ref="wwbFileInput"
-            type="file"
-            accept=".shw,application/xml"
-            class="hidden"
-            data-testid="wwb-file"
-            @change="onWwbFile"
-          >
-          <q-btn-dropdown
-            v-if="graph.channelLists.length"
-            flat
-            no-caps
-            icon="file_download"
-            :label="t('workspace.export')"
-            data-testid="export-menu"
-            @before-show="loadPlugins"
-          >
-            <q-list>
-              <template
-                v-for="list in graph.channelLists"
-                :key="list.id"
-              >
-                <q-item-label header>
-                  {{ list.name }}
-                </q-item-label>
-                <q-item
-                  v-for="plugin in plugins"
-                  :key="`${list.id}-${plugin.key}`"
-                  v-close-popup
-                  clickable
-                  :data-testid="`export-${plugin.key}`"
-                  @click="exportList(list, plugin)"
-                >
-                  <q-item-section>
-                    <q-item-label>{{ plugin.label }}</q-item-label>
-                  </q-item-section>
-                </q-item>
-              </template>
-            </q-list>
-          </q-btn-dropdown>
-          <q-btn
-            v-if="stockwireStore.isEnabled"
-            flat
-            no-caps
-            icon="sync"
-            :label="t('workspace.stockwireSpecs')"
-            :loading="specsBusy"
-            data-testid="stockwire-specs"
-            @click="updateFromStockwire"
-          >
-            <q-tooltip>{{ t('workspace.stockwireSpecsHint') }}</q-tooltip>
-          </q-btn>
-          <q-btn
-            flat
-            no-caps
-            icon="picture_as_pdf"
-            :label="t('workspace.pdfReports')"
-            data-testid="open-reports"
-            @click="reportDialog = true"
-          />
-          <q-btn
-            flat
-            no-caps
-            icon="label"
-            :label="t('labels.open')"
-            data-testid="open-labels"
-            @click="labelsDialog = true"
-          />
-          <q-btn
-            flat
-            no-caps
-            icon="share"
-            :label="t('workspace.share.openMobile')"
-            data-testid="open-share"
-            @click="shareOpen = true"
-          />
-        </template>
-        <!-- Phones: the labelled buttons above do not fit, so every secondary action moves into one
-             menu where each entry keeps its icon AND its text (icon-only buttons were not
-             self-explanatory, and tooltips do not exist on touch). Same handlers/testids as the
-             desktop buttons, so nothing is lost on mobile. -->
-        <q-btn
-          v-else
-          flat
-          round
-          icon="more_vert"
-          :aria-label="t('workspace.moreActions')"
-          data-testid="header-more-menu"
-        >
-          <q-menu @before-show="loadPlugins">
-            <q-list style="min-width: 220px">
-              <q-item
-                v-if="job?.stockwire_job_id && stockwireStore.isEnabled"
-                v-close-popup
-                clickable
-                data-testid="more-open-in-stockwire"
-                @click="openInStockwire"
-              >
-                <q-item-section avatar>
-                  <q-icon name="open_in_new" />
-                </q-item-section>
-                <q-item-section>{{ t('stockwire.openInStockwire') }}</q-item-section>
-              </q-item>
-              <q-item
-                v-if="stockwireStore.isEnabled"
-                v-close-popup
-                clickable
-                data-testid="more-open-catalog"
-                @click="catalogOpen = true"
-              >
-                <q-item-section avatar>
-                  <q-icon name="inventory_2" />
-                </q-item-section>
-                <q-item-section>{{ t('workspace.catalog') }}</q-item-section>
-              </q-item>
-              <q-item
-                v-if="stockwireStore.isEnabled"
-                v-close-popup
-                clickable
-                data-testid="more-open-availability"
-                @click="availabilityOpen = true"
-              >
-                <q-item-section avatar>
-                  <q-icon name="inventory" />
-                </q-item-section>
-                <q-item-section>{{ t('stockwire.availabilityTitle') }}</q-item-section>
-              </q-item>
-              <q-item
-                v-if="stockwireStore.isEnabled"
-                v-close-popup
-                clickable
-                data-testid="more-stockwire-specs"
-                @click="updateFromStockwire"
-              >
-                <q-item-section avatar>
-                  <q-icon name="sync" />
-                </q-item-section>
-                <q-item-section>{{ t('workspace.stockwireSpecs') }}</q-item-section>
-              </q-item>
-              <q-item
-                v-close-popup
-                clickable
-                data-testid="more-import"
-                @click="importInput.click()"
-              >
-                <q-item-section avatar>
-                  <q-icon name="file_upload" />
-                </q-item-section>
-                <q-item-section>{{ t('workspace.importFixtures') }}</q-item-section>
-              </q-item>
-              <template
-                v-for="list in graph.channelLists"
-                :key="`more-${list.id}`"
-              >
-                <q-item-label header>
-                  {{ t('workspace.export') }} · {{ list.name }}
-                </q-item-label>
-                <q-item
-                  v-for="plugin in plugins"
-                  :key="`more-${list.id}-${plugin.key}`"
-                  v-close-popup
-                  clickable
-                  :data-testid="`more-export-${plugin.key}`"
-                  @click="exportList(list, plugin)"
-                >
-                  <q-item-section avatar>
-                    <q-icon name="file_download" />
-                  </q-item-section>
-                  <q-item-section>{{ plugin.label }}</q-item-section>
-                </q-item>
-              </template>
-              <q-separator />
-              <q-item
-                v-close-popup
-                clickable
-                data-testid="more-open-reports"
-                @click="reportDialog = true"
-              >
-                <q-item-section avatar>
-                  <q-icon name="picture_as_pdf" />
-                </q-item-section>
-                <q-item-section>{{ t('workspace.pdfReports') }}</q-item-section>
-              </q-item>
-              <q-item
-                v-close-popup
-                clickable
-                data-testid="more-open-labels"
-                @click="labelsDialog = true"
-              >
-                <q-item-section avatar>
-                  <q-icon name="label" />
-                </q-item-section>
-                <q-item-section>{{ t('labels.open') }}</q-item-section>
-              </q-item>
-              <q-item
-                v-close-popup
-                clickable
-                data-testid="more-open-share"
-                @click="shareOpen = true"
-              >
-                <q-item-section avatar>
-                  <q-icon name="share" />
-                </q-item-section>
-                <q-item-section>{{ t('workspace.share.openMobile') }}</q-item-section>
-              </q-item>
-            </q-list>
-          </q-menu>
-        </q-btn>
-      </div>
-    </div>
+    <JobHeader />
 
     <q-tabs
       :model-value="graph.mode"
@@ -591,519 +198,7 @@
           {{ t('workspace.empty') }}
         </q-banner>
         <template v-else>
-          <div
-            v-if="graph.mode === 'canvas'"
-            class="column items-stretch"
-          >
-            <div
-              class="row items-center q-gutter-xs q-mb-xs canvas-toolbar"
-              data-testid="canvas-toolbar"
-            >
-              <q-btn
-                dense
-                no-caps
-                icon="cable"
-                :color="connectMode ? 'primary' : undefined"
-                data-edit
-                :label="t('workspace.connectTool')"
-                data-testid="connect-tool"
-                @click="connectMode = !connectMode"
-              />
-              <q-btn
-                dense
-                icon="remove"
-                aria-label="zoom out"
-                @click="zoom = zoomOutStep(zoom)"
-              />
-              <q-btn
-                dense
-                icon="add"
-                aria-label="zoom in"
-                @click="zoom = zoomInStep(zoom)"
-              />
-              <q-btn
-                dense
-                icon="fit_screen"
-                aria-label="fit"
-                data-testid="canvas-fit"
-                @click="fitCanvas"
-              />
-              <q-btn
-                dense
-                no-caps
-                icon="pan_tool"
-                :color="handTool ? 'primary' : undefined"
-                :label="t('workspace.handTool')"
-                data-testid="hand-tool"
-                @click="handTool = !handTool"
-              >
-                <q-tooltip>{{ t('workspace.handToolHint') }}</q-tooltip>
-              </q-btn>
-              <q-separator
-                vertical
-                class="q-mx-xs"
-              />
-              <div
-                v-show="!$q.screen.lt.sm || moreTools"
-                class="canvas-toolbar__more"
-                data-testid="canvas-tools-more-a"
-              >
-                <q-btn
-                  dense
-                  no-caps
-                  icon="aspect_ratio"
-                  :label="t('workspace.gearSize')"
-                >
-                  <q-menu>
-                    <div class="q-pa-md">
-                      <q-slider
-                        v-model="deviceScale"
-                        :min="0.4"
-                        :max="3"
-                        :step="0.1"
-                        style="width: 180px"
-                        label
-                        data-testid="gear-size"
-                      />
-                    </div>
-                  </q-menu>
-                </q-btn>
-                <q-btn
-                  dense
-                  no-caps
-                  icon="crop_free"
-                  :label="t('workspace.stageVenue')"
-                  data-testid="edit-stage-venue"
-                  @click="stageVenueOpen = true"
-                />
-                <q-btn
-                  dense
-                  no-caps
-                  icon="add_location_alt"
-                  data-edit
-                  :label="t('workspace.addOutletOnMap')"
-                  data-testid="add-outlet-map"
-                  @click="addOutletOnMap"
-                />
-                <q-btn-dropdown
-                  dense
-                  no-caps
-                  icon="groups"
-                  :label="t('stagePlot.audienceDraw')"
-                  data-testid="audience-menu"
-                >
-                  <q-list>
-                    <q-item
-                      v-close-popup
-                      clickable
-                      data-testid="audience-draw"
-                      @click="startAudience"
-                    >
-                      <q-item-section>{{ t('stagePlot.audienceDraw') }}</q-item-section>
-                    </q-item>
-                    <q-item
-                      v-close-popup
-                      clickable
-                      data-testid="audience-edit-points"
-                      @click="audiencePointsOpen = true"
-                    >
-                      <q-item-section>{{ t('stagePlot.audienceEditPoints') }}</q-item-section>
-                    </q-item>
-                    <q-item
-                      v-if="plotFrame.frame.value.audience.length"
-                      v-close-popup
-                      clickable
-                      data-testid="audience-clear"
-                      @click="saveAudience([])"
-                    >
-                      <q-item-section>{{ t('stagePlot.audienceClear') }}</q-item-section>
-                    </q-item>
-                    <q-item
-                      v-if="plotFrame.frame.value.audience.length && plotFrame.job.value?.venue_id"
-                      v-close-popup
-                      clickable
-                      data-testid="audience-save-venue"
-                      @click="saveAudienceToVenue"
-                    >
-                      <q-item-section>{{ t('stagePlot.audienceSaveVenue') }}</q-item-section>
-                    </q-item>
-                  </q-list>
-                </q-btn-dropdown>
-              </div>
-              <q-btn-dropdown
-                dense
-                no-caps
-                icon="speaker"
-                data-edit
-                :label="t('workspace.addGearElement')"
-                data-testid="add-gear-element"
-              >
-                <q-list>
-                  <template
-                    v-for="group in ['audio', 'video', 'lighting']"
-                    :key="group"
-                  >
-                    <q-item-label header>
-                      {{ t(`workspace.gearGroup.${group}`) }}
-                    </q-item-label>
-                    <q-item
-                      v-for="gear in GEAR_ELEMENTS.filter((g) => g.group === group)"
-                      :key="gear.type"
-                      v-close-popup
-                      clickable
-                      :data-testid="`add-gear-${gear.type}`"
-                      @click="addGearElement(gear)"
-                    >
-                      <q-item-section avatar>
-                        <StagePlotIcon
-                          v-if="gear.iconId"
-                          :path="stagePlotIcon(gear.iconId)"
-                          :color="gear.color"
-                          :size="22"
-                        />
-                        <q-icon
-                          v-else
-                          :name="gear.icon"
-                          :style="{ color: gear.color }"
-                        />
-                      </q-item-section>
-                      <q-item-section>{{ objectLabel(gear) }}</q-item-section>
-                    </q-item>
-                  </template>
-                </q-list>
-              </q-btn-dropdown>
-              <q-btn-dropdown
-                dense
-                no-caps
-                icon="category"
-                data-edit
-                :label="t('workspace.addObject')"
-                data-testid="add-object"
-              >
-                <!-- Built-in presets grouped by category, then the original basic shapes. The
-                     list scrolls so all categories stay reachable on a tablet or phone. -->
-                <q-list style="max-height: 60vh">
-                  <template
-                    v-for="category in PRESET_CATEGORIES"
-                    :key="category.id"
-                  >
-                    <q-item-label header>
-                      {{ t(category.labelKey) }}
-                    </q-item-label>
-                    <q-item
-                      v-for="preset in addablePresetsByCategory(category.id)"
-                      :key="preset.id"
-                      v-close-popup
-                      clickable
-                      :data-testid="`add-preset-${preset.id}`"
-                      @click="addPreset(preset)"
-                    >
-                      <q-item-section avatar>
-                        <StagePlotIcon
-                          :path="preset.icon"
-                          :color="category.color"
-                        />
-                      </q-item-section>
-                      <q-item-section>{{ t(preset.labelKey) }}</q-item-section>
-                    </q-item>
-                  </template>
-                  <q-item-label header>
-                    {{ t('workspace.basicObjects') }}
-                  </q-item-label>
-                  <q-item
-                    v-for="object in OBJECT_TYPES"
-                    :key="object.type"
-                    v-close-popup
-                    clickable
-                    :data-testid="`add-object-${object.type}`"
-                    @click="addObject(object)"
-                  >
-                    <q-item-section avatar>
-                      <q-icon
-                        :name="object.icon"
-                        :style="{ color: object.color }"
-                      />
-                    </q-item-section>
-                    <q-item-section>{{ objectLabel(object) }}</q-item-section>
-                  </q-item>
-                </q-list>
-              </q-btn-dropdown>
-              <!-- On a phone the ~20 plot tools wrapped into seven rows and left the plot a third of the
-                   screen. There the main tools (connect, zoom, fit, hand, add gear, add object) stay and
-                   the rest (sizes, audience, layers, views) open with this toggle. The hidden groups are
-                   `display: contents`, so on wider screens the toolbar is laid out exactly as before. -->
-              <q-btn
-                v-if="$q.screen.lt.sm"
-                dense
-                no-caps
-                icon="tune"
-                :color="moreTools ? 'primary' : undefined"
-                :label="t('workspace.moreTools')"
-                :aria-expanded="moreTools ? 'true' : 'false'"
-                data-testid="more-tools"
-                @click="moreTools = !moreTools"
-              />
-              <div
-                v-show="!$q.screen.lt.sm || moreTools"
-                class="canvas-toolbar__more"
-                data-testid="canvas-tools-more-b"
-              >
-                <q-btn
-                  dense
-                  no-caps
-                  icon="cable"
-                  :color="plotFrame.show.cables.value ? 'primary' : undefined"
-                  :label="t('cables.title')"
-                  data-testid="layer-cables"
-                  @click="plotFrame.show.cables.value = !plotFrame.show.cables.value"
-                />
-                <q-btn
-                  dense
-                  no-caps
-                  :color="plotFrame.show.outlets.value ? 'primary' : undefined"
-                  data-testid="layer-outlets"
-                  @click="plotFrame.show.outlets.value = !plotFrame.show.outlets.value"
-                >
-                  <StagePlotIcon
-                    :path="OUTLET_ICON"
-                    :size="18"
-                    class="q-mr-xs"
-                  />
-                  {{ t('workspace.layerOutlets') }}
-                </q-btn>
-                <q-btn
-                  dense
-                  no-caps
-                  icon="groups"
-                  :color="plotFrame.show.audience.value ? 'primary' : undefined"
-                  :label="t('workspace.layerAudience')"
-                  data-testid="layer-audience"
-                  @click="plotFrame.show.audience.value = !plotFrame.show.audience.value"
-                />
-                <q-btn
-                  dense
-                  no-caps
-                  icon="surround_sound"
-                  :color="plotFrame.show.coverage.value ? 'primary' : undefined"
-                  :label="t('workspace.layerSpeakerCoverage')"
-                  data-testid="layer-coverage"
-                  @click="plotFrame.show.coverage.value = !plotFrame.show.coverage.value"
-                />
-                <q-btn
-                  dense
-                  no-caps
-                  icon="graphic_eq"
-                  :color="plotFrame.show.modes.value ? 'primary' : undefined"
-                  :label="t('workspace.layerModes')"
-                  data-testid="layer-modes"
-                  @click="plotFrame.show.modes.value = !plotFrame.show.modes.value"
-                />
-                <q-chip
-                  v-if="plotFrame.activeMode.value && plotFrame.show.modes.value"
-                  dense
-                  square
-                  data-testid="mode-stats"
-                >
-                  {{ t('acoustics.modeOverlayChip', { mode: plotFrame.activeMode.value.replaceAll(',', ', ') }) }}
-                </q-chip>
-                <q-chip
-                  v-if="plotFrame.show.coverage.value && plotFrame.coverage.value?.speaker_count"
-                  dense
-                  square
-                  data-testid="coverage-stats"
-                >
-                  {{ t('acoustics.chip', {
-                    avg: plotFrame.coverage.value.avg_db,
-                    pct: plotFrame.coverage.value.covered_pct,
-                    target: plotFrame.minSpl.value,
-                  }) }}
-                </q-chip>
-                <q-btn
-                  dense
-                  no-caps
-                  icon="tune"
-                  :label="t('acoustics.open')"
-                  data-testid="open-acoustics"
-                  @click="acousticsOpen = true"
-                />
-                <q-btn
-                  dense
-                  no-caps
-                  icon="view_in_ar"
-                  :label="t('placement.view3d')"
-                  data-testid="open-3d"
-                  @click="viewer3dOpen = true"
-                />
-                <q-btn
-                  dense
-                  no-caps
-                  icon="videocam"
-                  :color="plotFrame.show.camera.value ? 'primary' : undefined"
-                  :label="t('workspace.layerCamera')"
-                  data-testid="layer-camera"
-                  @click="plotFrame.show.camera.value = !plotFrame.show.camera.value"
-                />
-                <q-btn
-                  dense
-                  no-caps
-                  icon="cast"
-                  :color="plotFrame.show.projector.value ? 'primary' : undefined"
-                  :label="t('workspace.layerProjector')"
-                  data-testid="layer-projector"
-                  @click="plotFrame.show.projector.value = !plotFrame.show.projector.value"
-                />
-              </div>
-            </div>
-            <div
-              v-if="rerouteRow"
-              class="row items-center q-gutter-xs q-mb-xs"
-              data-testid="reroute-bar"
-            >
-              <span class="text-caption text-grey-6">{{ t('cables.rerouteHint', { name: 'C' + rerouteRow.index }) }}</span>
-              <q-btn
-                flat
-                dense
-                no-caps
-                icon="undo"
-                :label="t('cables.undoWaypoint')"
-                :disable="!rerouteWaypoints.length"
-                data-testid="reroute-undo"
-                @click="undoWaypoint"
-              />
-              <q-btn
-                flat
-                dense
-                no-caps
-                :label="t('cables.resetRoute')"
-                @click="resetRoute(rerouteRow)"
-              />
-              <q-btn
-                dense
-                no-caps
-                color="primary"
-                icon="check"
-                :label="t('cables.doneReroute')"
-                data-testid="reroute-done"
-                @click="rerouteKey = null"
-              />
-            </div>
-            <div
-              v-if="drawingAudience"
-              class="row items-center q-gutter-xs q-mb-xs"
-              data-testid="audience-bar"
-            >
-              <span class="text-caption text-grey-6">{{ t('stagePlot.audienceHint') }}</span>
-              <q-btn
-                dense
-                no-caps
-                color="primary"
-                icon="check"
-                :label="t('stagePlot.audienceFinish')"
-                :disable="audiencePoints.length < 3"
-                data-testid="audience-finish"
-                @click="finishAudience"
-              />
-              <q-btn
-                flat
-                dense
-                no-caps
-                icon="undo"
-                :label="t('cables.undoPoint')"
-                :disable="!audiencePoints.length"
-                @click="audiencePoints.pop()"
-              />
-              <q-btn
-                flat
-                dense
-                no-caps
-                :label="t('common.cancel')"
-                @click="cancelAudience"
-              />
-            </div>
-            <div
-              v-if="plotFrame.show.camera.value"
-              class="row items-center q-gutter-xs q-mb-xs"
-              data-testid="camera-view-options"
-            >
-              <span class="text-caption text-grey-6">{{ t('workspace.layerCamera') }}</span>
-              <q-btn-toggle
-                v-model="plotFrame.cameraMode.value"
-                data-view-ok
-                dense
-                no-caps
-                unelevated
-                toggle-color="primary"
-                :options="[
-                  { label: t('stagePlot.cameraViewRange'), value: 'range' },
-                  { label: t('stagePlot.cameraViewChosen'), value: 'chosen' },
-                ]"
-              />
-            </div>
-            <div
-              v-if="unplacedGear.length"
-              class="row items-center q-gutter-xs q-mb-xs full-width"
-              data-testid="unplaced-gear"
-            >
-              <span class="text-caption text-grey-6">{{ t('workspace.notOnPlot') }}</span>
-              <q-chip
-                v-for="gear in unplacedGear"
-                :key="gear.id"
-                dense
-                clickable
-                icon="add_location_alt"
-                data-testid="place-gear"
-                @click="placeGear(gear)"
-              >
-                {{ gear.name }}
-              </q-chip>
-            </div>
-            <WorkspaceCanvas
-              ref="workspaceCanvas"
-              class="full-width"
-              :readonly="!auth.canEdit"
-              :devices="canvasDevices"
-              :anchors="cableAnchors"
-              :edges="canvasEdges"
-              :device-hints="deviceHints"
-              :selected-id="graph.selectedDeviceId"
-              :hint-id="graph.selectedDeviceId ? null : selection.elementId"
-              :channel-info="channelInfo"
-              :zoom="zoom"
-              :device-scale="deviceScale"
-              :hand="handTool || spaceHeld"
-              :frame="plotFrame.frame.value"
-              :outlets="plotFrame.outlets.value"
-              :show-outlets="plotFrame.show.outlets.value"
-              :show-audience="plotFrame.show.audience.value"
-              :coverage-image="plotFrame.coverageImage.value"
-              :coverage="plotFrame.coverage.value"
-              :pressure-image="plotFrame.pressureImage.value"
-              :pressure="plotFrame.pressure.value"
-              :shapes="viewShapes"
-              :cables="plotFrame.show.cables.value ? visibleCableRows : []"
-              :cableways="plotFrame.cablePlan.value.cableways"
-              :draw-points="drawPoints"
-              :drawing="drawingWay"
-              :rerouting="!!rerouteKey"
-              :reroute-waypoints="rerouteWaypoints"
-              :active-cable-key="rerouteKey"
-              :audience-draft="audiencePoints"
-              :audience-drawing="drawingAudience"
-              :connect-mode="connectMode"
-              :surfaces="plotSurfaces"
-              @view-level="(id) => (plotFrame.level.value = id)"
-              @reroute-point="addWaypoint"
-              @audience-point="(p) => audiencePoints.push(p)"
-              @draw-point="(p) => drawPoints.push(p)"
-              @pan="(p) => (pan = p)"
-              @move-outlet="moveOutlet"
-              @resize="onCanvasResize"
-              @select-outlet="selectOutlet"
-              @select="select"
-              @move="move"
-              @connect="connectDevices"
-            />
-          </div>
+          <WorkspaceCanvasMode v-if="graph.mode === 'canvas'" />
           <ChannelListEditor
             v-else-if="graph.mode === 'lists'"
             :job-id="jobId"
@@ -1257,199 +352,7 @@
       @convert="convertSpeaker"
     />
 
-    <!-- Per-channel-list base scenes. The file is stored verbatim; the exporter
-         patches only channel names/colours into a copy of it. -->
-    <q-dialog v-model="baseImportOpen">
-      <q-card style="min-width: 320px; max-width: 95vw">
-        <q-card-section class="text-h6">
-          {{ baseImportKind === 'qu' ? t('workspace.importQuBase') : t('workspace.importMsBase') }}
-        </q-card-section>
-        <q-card-section>
-          <div class="text-caption text-grey-7 q-mb-sm">
-            {{ t('workspace.importBaseHelp') }}
-          </div>
-          <q-select
-            v-model="baseImportListId"
-            :options="channelListOptions"
-            emit-value
-            map-options
-            outlined
-            dense
-            :label="t('syncUtilities.channelList')"
-            data-testid="base-list-select"
-            @update:model-value="loadExistingBase"
-          />
-          <div class="q-mt-md row items-center q-gutter-sm">
-            <q-btn
-              outline
-              color="primary"
-              icon="attach_file"
-              data-edit
-              :label="t('workspace.chooseFile')"
-              data-testid="base-choose-file"
-              @click="baseFileInput.click()"
-            />
-            <span
-              class="text-caption text-grey-7"
-              data-testid="base-file-name"
-            >
-              {{ baseImportFile?.name || t('workspace.noFile') }}
-            </span>
-          </div>
-          <div
-            v-if="existingBaseFiles.length"
-            class="q-mt-md"
-          >
-            <div class="text-caption text-grey-7">
-              {{ t('workspace.currentBase') }}
-            </div>
-            <q-chip
-              v-for="file in existingBaseFiles"
-              :key="file.kind"
-              color="secondary"
-              text-color="white"
-              :label="file.filename"
-              removable
-              data-testid="current-base-chip"
-              @remove="removeBaseFile(file.kind)"
-            />
-          </div>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            :label="t('syncUtilities.cancel')"
-          />
-          <q-btn
-            color="primary"
-            :label="t('workspace.import')"
-            :disable="!baseImportListId || !baseImportFile || baseUploading"
-            :loading="baseUploading"
-            data-testid="base-upload"
-            @click="uploadBaseFile"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
-
-    <!-- Pick the target channel list BEFORE parsing, so the backend suggests
-         channels from the right list. -->
-    <q-dialog v-model="wwbPickOpen">
-      <q-card style="min-width: 320px; max-width: 95vw">
-        <q-card-section class="text-h6">
-          {{ t('channels.importWirelessWorkbench') }}
-        </q-card-section>
-        <q-card-section>
-          <q-select
-            v-model="wwbListId"
-            :options="channelListOptions"
-            emit-value
-            map-options
-            outlined
-            dense
-            :label="t('syncUtilities.channelList')"
-            data-testid="wwb-list-select"
-          />
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            :label="t('syncUtilities.cancel')"
-          />
-          <q-btn
-            color="primary"
-            icon="attach_file"
-            data-edit
-            :label="t('workspace.chooseFile')"
-            data-testid="wwb-choose-file"
-            @click="chooseWwbFile"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
-
-    <!-- Two-step Wireless Workbench import, now started from the job-level Import
-         dropdown rather than from inside a single channel list. -->
-    <q-dialog
-      v-model="wwbParseOpen"
-      persistent
-    >
-      <q-card style="width: 720px; max-width: 95vw">
-        <q-card-section class="row items-center q-pb-none">
-          <div class="text-h6">
-            {{ t('channels.wwbMapTitle') }}
-          </div>
-          <q-space />
-          <q-btn
-            icon="close"
-            flat
-            round
-            dense
-            @click="wwbParseOpen = false"
-          />
-        </q-card-section>
-        <q-card-section>
-          <div class="text-caption text-grey-7 q-mb-sm">
-            {{ t('channels.wwbMapHint') }}
-          </div>
-          <q-banner
-            v-if="wwbParseChannels.length === 0"
-            dense
-            class="bg-grey-2 text-grey-8 q-mb-sm"
-          >
-            {{ t('channels.wwbMapNoChannels') }}
-          </q-banner>
-          <q-list separator>
-            <q-item
-              v-for="(row, idx) in wwbParseRows"
-              :key="row.index"
-              data-testid="wwb-map-row"
-            >
-              <q-item-section>
-                <div class="text-subtitle2">
-                  {{ row.name || `row ${row.index + 1}` }}
-                </div>
-                <div class="text-caption text-grey-6">
-                  {{ wwbRowHint(row) }}<span v-if="wwbRowGroup(row)">· {{ wwbRowGroup(row) }}</span>
-                </div>
-              </q-item-section>
-              <q-item-section side>
-                <q-select
-                  :model-value="wwbMapping[idx]?.channelId"
-                  :options="wwbChannelOptions(idx)"
-                  :label="t('channels.wwbMapStagewireChannel')"
-                  outlined
-                  dense
-                  clearable
-                  emit-value
-                  map-options
-                  :data-testid="`wwb-map-select-${row.index}`"
-                  @update:model-value="(v) => (wwbMapping[idx].channelId = v)"
-                />
-              </q-item-section>
-            </q-item>
-          </q-list>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            flat
-            :label="t('channels.wwbMapCancel')"
-            color="primary"
-            @click="wwbParseOpen = false"
-          />
-          <q-btn
-            :loading="wwbImporting"
-            :label="t('channels.wwbMapConfirm')"
-            color="primary"
-            unelevated
-            data-testid="wwb-map-confirm"
-            @click="confirmWwbImport"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <WorkspaceImportDialogs />
   </q-page>
 </template>
 
@@ -1474,7 +377,6 @@ import PlaceItemDialog from '@/components/PlaceItemDialog.vue';
 import RipplePatchDialog from '@/components/RipplePatchDialog.vue';
 import { placedRipple } from '@/utils/ripple';
 import { useChannelTemplatesStore } from '@/stores/channelTemplates';
-import StagePlotIcon from '@/components/StagePlotIcon.vue';
 import { stagePlotIcon } from '@/utils/stagePlotIcons';
 import {
   OUTLET_PRESET_ID,
@@ -1488,14 +390,13 @@ import { usePlotFrame } from '@/composables/usePlotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES, objectType } from '@/utils/plotObjects';
 import { useStagePlotStore } from '@/stores/stageplot';
 import {
-  applyOutletEvent,
   fitWidthZoom,
   stageCentre,
   stagePosition,
   zoomInStep,
   zoomOutStep,
 } from '@/utils/plotFrame';
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, reactive } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, watch, reactive } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
@@ -1507,15 +408,14 @@ import { useConsoleFollowStore } from '@/stores/consoleFollow';
 import { useLineCheckStore } from '@/stores/lineCheck';
 import { elementChannelInfo } from '@/utils/channelBadge';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
-import { useMicPlanStore } from '@/stores/micplan';
 import { useHistoryStore } from '@/stores/history';
 import { useAuthStore } from '@/stores/auth';
-import { useShureReceiverPresetsStore } from '@/stores/shureReceiverPresets';
-import { useShureStatusStore } from '@/stores/shureStatus';
-import { useLightingNetworkStore } from '@/stores/lightingNetwork';
 import { useJobSocket } from '@/composables/useJobSocket';
-import HistoryControls from '@/components/HistoryControls.vue';
-import LiveStatusChip from '@/components/LiveStatusChip.vue';
+import { useWorkspaceEvents } from '@/composables/useWorkspaceEvents';
+import JobHeader from '@/components/workspace/JobHeader.vue';
+import WorkspaceCanvasMode from '@/components/workspace/WorkspaceCanvasMode.vue';
+import WorkspaceImportDialogs from '@/components/workspace/WorkspaceImportDialogs.vue';
+import { WORKSPACE_PAGE } from '@/components/workspace/context';
 import { useLiveStatus } from '@/composables/useLiveStatus';
 import { useMixerLevelsStore } from '@/stores/mixerLevels';
 import {
@@ -1551,7 +451,6 @@ import RiggingEditor from '@/components/RiggingEditor.vue';
 import ShareJobDialog from '@/components/ShareJobDialog.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import WorkspaceTable from '@/components/WorkspaceTable.vue';
-import { powerChanged } from '@/composables/usePowerRealtime';
 import { useGoneNotice } from '@/composables/useGoneNotice';
 
 const auth = useAuthStore();
@@ -1919,109 +818,28 @@ function scheduleUnsentCheck(delay = 1500) {
 onMounted(() => scheduleUnsentCheck(500));
 onBeforeUnmount(() => clearTimeout(unsentTimer));
 
-const DATA_EVENTS = /^(graph\.|job\.|list\.|channel\.|device\.)/;
 // Live-sync status: a badge while the socket is down, and a full reload when it comes back, since
 // what others changed in the meantime was never delivered (useLiveStatus).
 const live = useLiveStatus(onHistoryRestore);
 const notifyGone = useGoneNotice();
-const socket = useJobSocket(jobId, (event) => {
-  if (event.type === 'line_check.update') {
-    // the line-check checklist ticked, started or ended (issue #344), from any tab or from Link
-    lineCheck.apply(event.payload);
-    return;
-  }
-  if (event.type === 'sync.assignment.update') {
-    // a pushed list's options changed in another tab (issue #343: mixer data without a mic plan)
-    syncStore.applyAssignment(event.payload);
-    return;
-  }
-  if (event.type === 'mixer.selection') {
-    // the input in PAFL on the console (issue #339); only followed when this tab asked for it
-    consoleFollow.apply(event.payload);
-    return;
-  }
-  if (event.type === 'mixer.levels') {
-    // live meters for the mic plan views (issue #342); only sent to tabs that asked for them
-    mixerLevels.apply(event.payload);
-    return;
-  }
-  if (event.type === 'job.delete') {
-    // deleted elsewhere: say so and lead back to the job list, instead of letting edits 404
-    notifyGone('live.jobDeleted', '/', 'live.toJobs');
-    return;
-  }
-  if (event.type?.startsWith('graph.')) {
-    graph.applyRealtimeEvent(event);
-    scheduleChecks();
-  } else if (event.type === 'history.restore') {
-    onHistoryRestore();
-  } else if (event.type === 'acoustics.ready') {
-    // a numerical room-mode solve for this room finished (api audio/mode_cache.py)
-    modesVersion.value += 1;
-    plotFrame.loadPressure();
-  } else if (event.type === 'job.update' || event.type === 'stockwire.job.upsert') {
-    // stockwire.job.upsert: the job changed through its Stockwire link (link, refresh on open,
-    // venue answer); it carries the whole job like job.update (api stockwire/router.py)
-    onJobChanged(event.payload);
-  } else if (event.type === 'outlet.upsert' || event.type === 'outlet.delete') {
-    // the venue's outlets changed (placed, moved, removed) in another client or the base-rig editor
-    plotFrame.outlets.value = applyOutletEvent(plotFrame.outlets.value, event, true);
-    powerChanged();
-  } else if (event.type === 'power_group.upsert' || event.type === 'power_group.delete') {
-    // the venue's boards and circuits changed: the map's group list and every power view reload
-    plotFrame.loadGroups();
-    powerChanged();
-  } else if (event.type === 'micplan.upsert') {
-    // A co-editor (or Link) changed a mic plan. The event carries ids only; the store re-reads
-    // the plan through the authenticated GET if this client has that list open.
-    useMicPlanStore().onRealtime(event.payload, jobId);
-  } else if (event.type === 'video.sync.proposal') {
-    // The video Link tab reads the shared store; keep its approval prompts live.
-    useSyncUtilitiesStore().loadVideo(jobId);
-  } else if (event.type === 'shure.status') {
-    // Transient receiver telemetry from Link (issue #198, phase 4). Realtime only: there is
-    // no persisted REST form, so applying it to the store is the whole sync path.
-    useShureStatusStore().apply(event, jobId);
-  } else if (event.type === 'lighting.network.result') {
-    // The Lights tab's network check (Link protocol 34). Realtime only: the report is not stored,
-    // so applying it to the store is the whole sync path.
-    useLightingNetworkStore().apply(event, jobId);
-  } else if (event.type === 'lighting.rdm.progress' || event.type === 'lighting.rdm.result') {
-    // The RDM patch check (Link protocol 35), realtime only like the network report.
-    useLightingNetworkStore().applyRdm(event, jobId);
-  } else if (event.type === 'lighting.link.upsert' || event.type === 'lighting.link.delete') {
-    // Which Link serves this job's lighting (one job per Link), from a co-editor.
-    useLightingNetworkStore().applyLink(event);
-  } else if (event.type === 'shure.preset.upsert' || event.type === 'shure.preset.delete') {
-    // A co-editor added/removed a global receiver preset. The catalog is global but the room is
-    // job-scoped (§11): keeping this job's Add-receiver picker live is the exact acceptance case;
-    // other jobs pick the change up when their dialog opens.
-    useShureReceiverPresetsStore().applyEvent(event);
-  } else if (event.type.startsWith('graph.')) {
-    // Graph edits (e.g. renaming an input another client uses as a MultiView
-    // source) must reach the store live, not only on the next manual refetch.
-    graph.applyRealtimeEvent(event);
-  } else if (
-    // Semantic list/channel/device events: apply them to the graph store so the channel-list
-    // editor and the digital console follow co-editors live, not just the activity feed.
-    event.type === 'list.upsert' ||
-    event.type === 'list.delete' ||
-    event.type === 'channel.upsert' ||
-    event.type === 'channel.delete' ||
-    event.type === 'device.upsert' ||
-    event.type === 'device.delete'
-  ) {
-    graph.applyRealtimeEvent(event);
-  }
-  if (DATA_EVENTS.test(event.type || '') || event.type === 'history.restore') history.scheduleRefresh(800);
-  // Skip the check for a job nothing is sent from (the assignments are loaded by the first check).
-  if (
-    (DATA_EVENTS.test(event.type || '') || event.type === 'history.restore') &&
-    syncStore.assignments.some((a) => a.job_id === jobId)
-  ) {
-    scheduleUnsentCheck();
-  }
-}, null, (status) => {
+const mixerLevels = useMixerLevelsStore();
+const onEvent = useWorkspaceEvents({
+  jobId,
+  graph,
+  history,
+  lineCheck,
+  syncStore,
+  consoleFollow,
+  mixerLevels,
+  plotFrame,
+  modesVersion,
+  notifyGone,
+  scheduleChecks,
+  scheduleUnsentCheck,
+  onHistoryRestore,
+  onJobChanged,
+});
+const socket = useJobSocket(jobId, onEvent, null, (status) => {
   live.onStatus(status);
   if (status === 'open') {
     mixerLevels.opened();
@@ -2029,7 +847,6 @@ const socket = useJobSocket(jobId, (event) => {
     lineCheck.reload(jobId);
   }
 });
-const mixerLevels = useMixerLevelsStore();
 mixerLevels.setSender(socket.send);
 
 // The user's own changes after a conflict are sent again; if that fails they are told why (the
@@ -3156,36 +1973,127 @@ onMounted(async () => {
   scheduleChecks();
   socket.connect();
 });
+
+// The template pieces in components/workspace/ read these (#378); a name their markup uses must
+// be listed here, and so must the refs their template refs fill (ref="..."): a ref that is not
+// injected only fills the piece's own $refs and the page's ref stays null.
+provide(WORKSPACE_PAGE, {
+  GEAR_ELEMENTS,
+  OBJECT_TYPES,
+  OUTLET_ICON,
+  PRESET_CATEGORIES,
+  acousticsOpen,
+  addGearElement,
+  addObject,
+  addOutletOnMap,
+  addPreset,
+  addWaypoint,
+  addablePresetsByCategory,
+  audiencePoints,
+  audiencePointsOpen,
+  auth,
+  availabilityOpen,
+  baseFileAccept,
+  baseFileInput,
+  baseImportFile,
+  baseImportKind,
+  baseImportListId,
+  baseImportOpen,
+  baseUploading,
+  cableAnchors,
+  cancelAudience,
+  canvasDevices,
+  canvasEdges,
+  catalogOpen,
+  channelInfo,
+  channelListOptions,
+  chooseWwbFile,
+  confirmWwbImport,
+  connectDevices,
+  connectMode,
+  deviceHints,
+  deviceScale,
+  drawPoints,
+  drawingAudience,
+  drawingWay,
+  existingBaseFiles,
+  exportList,
+  finishAudience,
+  fitCanvas,
+  formatEventDate,
+  graph,
+  handTool,
+  importFixturesFile,
+  importInput,
+  job,
+  jobDialog,
+  jobId,
+  labelsDialog,
+  live,
+  loadExistingBase,
+  loadPlugins,
+  moreTools,
+  move,
+  moveOutlet,
+  objectLabel,
+  onBaseFile,
+  onCanvasResize,
+  onHistoryRestore,
+  onWwbFile,
+  openInStockwire,
+  pan,
+  placeGear,
+  plotFrame,
+  plotSurfaces,
+  plugins,
+  removeBaseFile,
+  reportDialog,
+  rerouteKey,
+  rerouteRow,
+  rerouteWaypoints,
+  resetRoute,
+  router,
+  saveAudience,
+  saveAudienceToVenue,
+  select,
+  selectOutlet,
+  selection,
+  shareOpen,
+  spaceHeld,
+  specsBusy,
+  stagePlotIcon,
+  stageVenueOpen,
+  startAudience,
+  startBaseImport,
+  startWwbImport,
+  stockwireStore,
+  t,
+  undoWaypoint,
+  unplacedGear,
+  updateFromStockwire,
+  uploadBaseFile,
+  viewShapes,
+  viewer3dOpen,
+  visibleCableRows,
+  workspaceCanvas,
+  wwbChannelOptions,
+  wwbFileInput,
+  wwbImporting,
+  wwbListId,
+  wwbMapping,
+  wwbParseChannels,
+  wwbParseOpen,
+  wwbParseRows,
+  wwbPickOpen,
+  wwbRowGroup,
+  wwbRowHint,
+  zoom,
+  zoomInStep,
+  zoomOutStep,
+});
 </script>
 
 <style scoped>
-/* Header layout. The title block used to be a bare `.col` (flex-basis 0) beside ~9 action buttons
-   in one wrapping row, so at tablet/narrow-desktop widths the buttons claimed the line and the
-   title was squeezed into a one-word-per-line column. Now the title has a real minimum basis
-   (18rem): when the actions no longer fit beside it, the actions row wraps onto its own line
-   under the title instead of crushing it. Both blocks wrap internally, so nothing scrolls
-   horizontally. */
-.job-header {
-  gap: 8px 12px;
-}
-/* the plot tools folded away on phones; elsewhere they are plain toolbar items */
-.canvas-toolbar__more {
-  display: contents;
-}
-.job-header__title {
-  flex: 1 1 18rem;
-  min-width: 0;
-}
-.job-header__actions {
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-/* Stacked below Quasar's lg breakpoint (1440px; AGENTS §10 prefers $q.screen over px media
-   queries): the actions take the full row under the title. */
-.job-header--stacked .job-header__actions {
-  flex: 1 1 100%;
-}
 .inspector-sticky {
   position: sticky;
   top: 8px;

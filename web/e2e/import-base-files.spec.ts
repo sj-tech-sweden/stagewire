@@ -36,9 +36,10 @@ test('import a Mixing Station base for a channel list and export a patched scene
   await expect(page.getByTestId('base-list-select')).toBeVisible();
   await page.getByTestId('base-list-select').click();
   await page.getByRole('option', { name: 'FOH' }).click();
-  await page.getByTestId('base-file-input').setInputFiles(
-    resolve(__dirname, 'fixtures/mixing_station_base.msz'),
-  );
+  // through the dialog's own button, so the hidden file input it clicks is checked too (#378)
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('base-choose-file').click();
+  await (await chooser).setFiles(resolve(__dirname, 'fixtures/mixing_station_base.msz'));
   await page.getByTestId('base-upload').click();
   await expect(page.getByText('Base scene imported')).toBeVisible();
   // The dialog closes on success; the API is the authoritative check.
