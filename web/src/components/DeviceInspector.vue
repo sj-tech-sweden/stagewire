@@ -149,425 +149,7 @@
         data-testid="gear-look"
         @update:model-value="(v) => save({ attributes: { gear_type: v || '' } })"
       />
-      <div
-        v-if="isElement"
-        class="q-mb-sm"
-        data-testid="element-inspector"
-      >
-        <!-- Preset instance: which built-in definition this item uses, plus the per-item overrides.
-             Changing any of these never edits the shared preset catalogue. -->
-        <q-select
-          :model-value="presetId"
-          dense
-          outlined
-          emit-value
-          map-options
-          class="q-mb-sm"
-          :options="presetOptions"
-          :label="t('stagePlot.presets.preset')"
-          data-testid="element-preset"
-          @update:model-value="setPreset"
-        />
-        <div class="row q-col-gutter-sm q-mb-sm items-center">
-          <!-- One writer only. A native colour input always yields a valid #rrggbb, which both
-               Konva and the PDF renderer accept; a free-text field could persist "red" and make
-               the printed plan silently fall back to the legacy colour. -->
-          <q-field
-            class="col"
-            dense
-            outlined
-            :label="t('stagePlot.presets.color')"
-            stack-label
-          >
-            <template #control>
-              <div class="row items-center q-gutter-xs full-width no-wrap">
-                <input
-                  type="color"
-                  :value="normalisedColor"
-                  :aria-label="t('stagePlot.presets.color')"
-                  data-testid="element-color-picker"
-                  @change="setColor"
-                >
-                <span class="text-caption text-grey-6">{{ normalisedColor }}</span>
-              </div>
-            </template>
-          </q-field>
-          <q-input
-            :model-value="itemScale"
-            class="col"
-            dense
-            outlined
-            type="number"
-            min="0.2"
-            max="5"
-            step="0.1"
-            :label="t('stagePlot.presets.scale')"
-            data-testid="element-scale"
-            @change="setScale"
-          />
-        </div>
-        <StackOrderControl
-          :order="itemStackOrder"
-          @set="setStackOrder"
-          @front="bringToFront"
-          @back="sendToBack"
-        />
-        <RotationControl
-          :rotation="Number(device.canvas_rotation) || 0"
-          @set="(v) => save({ canvas_rotation: v })"
-        />
-        <q-select
-          v-if="levels.length > 1 || device.canvas_level"
-          :model-value="device.canvas_level || null"
-          :options="levelOptions"
-          emit-value
-          map-options
-          dense
-          :label="t('workspace.level')"
-          :hint="t('workspace.levelHint')"
-          :disable="readonly"
-          data-testid="device-level"
-          @update:model-value="(v) => save({ canvas_level: v })"
-        />
-        <PlacementFields
-          :device="device"
-          :readonly="readonly"
-          :headroom-cm="headroomCm"
-          @save="save"
-        />
-        <!-- The item's channels (issues #322, #325), in order: the first is its main channel.
-             Each can be moved, unlinked (it stays in the list) or deleted; channels are added by
-             count or from the item's template, or an existing one is linked. A channel already on
-             another item is shown with that item's name and cannot be linked here (unlink it there
-             first). -->
-        <div
-          v-if="hasPlotLinks"
-          class="q-mb-sm"
-          data-testid="element-channels"
-        >
-          <div class="row items-center no-wrap">
-            <div class="text-subtitle2 col">
-              {{ t('stagePlot.itemChannels') }}
-            </div>
-            <q-toggle
-              :model-value="channelListShown"
-              dense
-              :disable="readonly"
-              :label="t('stagePlot.channelListUnder')"
-              data-testid="element-channel-list-toggle"
-              @update:model-value="(v) => save({ attributes: { channel_list: v } })"
-            />
-          </div>
-          <q-list
-            v-if="ownChannels.length"
-            dense
-            bordered
-            separator
-            class="rounded-borders q-mt-xs"
-          >
-            <q-item
-              v-for="(ch, i) in ownChannels"
-              :key="ch.id"
-              data-testid="element-channel-row"
-            >
-              <q-item-section
-                side
-                class="text-weight-medium"
-              >
-                {{ ch.number ?? '–' }}
-              </q-item-section>
-              <q-item-section class="ellipsis">
-                {{ ch.name || `Ch ${ch.number ?? ''}`.trim() }}
-              </q-item-section>
-              <q-item-section
-                v-if="!readonly"
-                side
-              >
-                <div class="row no-wrap">
-                  <q-btn
-                    flat
-                    dense
-                    round
-                    size="sm"
-                    icon="arrow_upward"
-                    data-edit
-                    class="tap-target"
-                    :disable="i === 0 || linkBusy"
-                    :aria-label="t('stagePlot.channelUp')"
-                    data-testid="element-channel-up"
-                    @click="moveChannel(i, -1)"
-                  />
-                  <q-btn
-                    flat
-                    dense
-                    round
-                    size="sm"
-                    icon="arrow_downward"
-                    data-edit
-                    class="tap-target"
-                    :disable="i === ownChannels.length - 1 || linkBusy"
-                    :aria-label="t('stagePlot.channelDown')"
-                    data-testid="element-channel-down"
-                    @click="moveChannel(i, 1)"
-                  />
-                  <q-btn
-                    flat
-                    dense
-                    round
-                    size="sm"
-                    icon="link_off"
-                    data-edit
-                    class="tap-target"
-                    :disable="linkBusy"
-                    :aria-label="t('stagePlot.channelUnlink')"
-                    data-testid="element-channel-unlink"
-                    @click="unlinkChannel(ch)"
-                  />
-                  <q-btn
-                    flat
-                    dense
-                    round
-                    size="sm"
-                    color="negative"
-                    icon="delete"
-                    data-edit
-                    class="tap-target"
-                    :aria-label="t('stagePlot.channelDelete')"
-                    data-testid="element-channel-delete"
-                    @click="deleteChannel(ch)"
-                  />
-                </div>
-              </q-item-section>
-            </q-item>
-          </q-list>
-          <div
-            v-else
-            class="text-caption text-grey-6 q-mt-xs"
-          >
-            {{ t('stagePlot.itemNoChannels') }}
-          </div>
-          <div
-            v-if="!readonly"
-            class="row items-center q-col-gutter-sm q-mt-xs"
-          >
-            <div class="col-auto">
-              <q-input
-                v-model.number="addCount"
-                dense
-                outlined
-                type="number"
-                min="1"
-                max="32"
-                style="width: 76px"
-                :label="t('stagePlot.itemChannelCount')"
-                data-testid="element-add-count"
-              />
-            </div>
-            <div class="col-auto">
-              <q-btn
-                dense
-                flat
-                no-caps
-                icon="add"
-                data-edit
-                :label="t('stagePlot.addChannels')"
-                :loading="adding"
-                data-testid="element-add-channels"
-                @click="addChannels"
-              />
-            </div>
-            <div
-              v-if="hasTemplate"
-              class="col-auto"
-            >
-              <q-btn
-                dense
-                flat
-                no-caps
-                icon="playlist_add"
-                data-edit
-                :label="t('stagePlot.addFromTemplate')"
-                data-testid="element-add-from-template"
-                @click="emit('add-from-template', device)"
-              />
-            </div>
-          </div>
-          <q-select
-            v-if="!readonly"
-            :model-value="null"
-            dense
-            outlined
-            emit-value
-            map-options
-            use-input
-            input-debounce="0"
-            class="q-mt-xs"
-            :options="linkOptions"
-            :label="t('stagePlot.linkExisting')"
-            :disable="linkBusy"
-            data-testid="element-channel"
-            @filter="filterLinkOptions"
-            @update:model-value="(v) => v && linkChannelIds([...ownIds, v])"
-          />
-        </div>
-        <q-select
-          v-if="hasPlotLinks"
-          :model-value="elementLinks.linked_device_id"
-          dense
-          outlined
-          clearable
-          emit-value
-          map-options
-          :options="gearOptions"
-          :label="t('workspace.linkMic')"
-          data-testid="element-device"
-          @update:model-value="(v) => linkElement({ linked_device_id: v || null })"
-        />
-        <OpticsFields
-          v-if="hasPlotLinks && opticsKind"
-          :kind="opticsKind"
-          :linked-device="linkedDevice"
-          :camera-spec="cameraSpecs[legacyId(device)] || null"
-          :readonly="readonly"
-          @save-linked="saveLinked"
-        />
-        <div
-          v-if="isSpeaker"
-          class="q-mt-sm"
-          data-testid="speaker-section"
-        >
-          <div class="text-subtitle2">
-            {{ t('stagePlot.speakerSection') }}
-          </div>
-          <div class="row q-col-gutter-sm q-mt-xs">
-            <q-input
-              :model-value="device.attributes?.coverage_angle_h ?? 0"
-              class="col-6"
-              dense
-              outlined
-              type="number"
-              :label="t('stagePlot.coverageAngle')"
-              data-testid="coverage-angle"
-              @change="(v) => save({ attributes: { coverage_angle_h: Number(v) || 0 } })"
-            />
-            <q-input
-              :model-value="device.attributes?.coverage_distance_m ?? 0"
-              class="col-6"
-              dense
-              outlined
-              type="number"
-              :label="t('stagePlot.coverageDistance')"
-              data-testid="coverage-distance"
-              @change="(v) => save({ attributes: { coverage_distance_m: Number(v) || 0 } })"
-            />
-          </div>
-          <!-- Inputs of the level map (api audio/acoustics.py); empty means a documented default
-               is assumed and the result is flagged as such. Height and tilt are the placement
-               fields above (elevation, pitch). -->
-          <div class="row q-col-gutter-sm q-mt-xs">
-            <q-input
-              v-for="field in acousticFields"
-              :key="field.key"
-              :model-value="device.attributes?.[field.key] ?? 0"
-              class="col-6"
-              dense
-              outlined
-              type="number"
-              :label="t(field.label)"
-              :min="field.min"
-              :max="field.max"
-              :data-testid="field.testid"
-              @change="(v) => save({ attributes: { [field.key]: clampField(field, v) } })"
-            />
-          </div>
-          <q-select
-            v-if="hasPlotLinks"
-            :model-value="elementLinks.linked_output_point_id"
-            dense
-            outlined
-            clearable
-            emit-value
-            map-options
-            class="q-mt-sm"
-            :options="outputPoints"
-            :label="t('stagePlot.linkOutput')"
-            data-testid="element-output-point"
-            @update:model-value="(v) => linkElement({ linked_output_point_id: v || null })"
-          />
-        </div>
-        <div
-          v-if="isCameraOrProjector"
-          class="q-mt-sm"
-          data-testid="camera-section"
-        >
-          <q-select
-            v-if="hasPlotLinks"
-            :model-value="elementLinks.linked_video_input_id"
-            dense
-            outlined
-            clearable
-            emit-value
-            map-options
-            class="q-mb-sm"
-            :options="videoInputOptions"
-            :label="t('stagePlot.linkVideo')"
-            data-testid="element-video-input"
-            @update:model-value="(v) => linkElement({ linked_video_input_id: v || null })"
-          />
-          <q-select
-            v-if="hasPlotLinks && device.attributes?.element_type === 'camera'"
-            :model-value="elementLinks.linked_lens_device_id"
-            dense
-            outlined
-            clearable
-            emit-value
-            map-options
-            class="q-mb-sm"
-            :options="lensOptions"
-            :label="t('stagePlot.linkLens')"
-            data-testid="element-lens"
-            @update:model-value="(v) => linkElement({ linked_lens_device_id: v || null })"
-          />
-          <q-input
-            v-if="device.attributes?.element_type === 'camera'"
-            :model-value="device.attributes?.focal_mm"
-            dense
-            outlined
-            type="number"
-            :label="t('stagePlot.focalLength')"
-            data-testid="element-focal"
-            @change="(v) => save({ attributes: { focal_mm: v === '' ? null : Number(v) } })"
-          />
-        </div>
-        <div
-          v-if="isPowerable && hasPlotLinks"
-          class="q-mt-sm"
-        >
-          <q-select
-            v-if="linkedGear"
-            :model-value="linkedGear.attributes?.power_inlet || 'iec_c13'"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="POWER_INLETS"
-            :label="t('workspace.powerInlet')"
-            :hint="t('workspace.elementInletHint')"
-            data-testid="element-inlet"
-            @update:model-value="setLinkedInlet"
-          />
-          <q-btn
-            v-else
-            flat
-            no-caps
-            icon="add"
-            data-edit
-            :label="t('workspace.createDeviceFor')"
-            data-testid="element-create-device"
-            @click="createDeviceForElement"
-          />
-        </div>
-      </div>
+      <InspectorElementSection />
       <q-select
         v-if="!isElement && !isVirtual(device) && !isPowerNode(device)"
         :model-value="device.attributes?.power_inlet || 'iec_c13'"
@@ -636,89 +218,7 @@
 
       <!-- Shure wireless receiver (issue #198, phase 6): show the configured unit plus the
            transient shure.status report and the last saved observed snapshot. -->
-      <q-card
-        v-if="device.kind === 'wireless_receiver' && !venueId"
-        flat
-        bordered
-        class="q-mb-md"
-        data-testid="inspector-shure"
-      >
-        <q-card-section>
-          <div class="text-subtitle2">
-            {{ t('shure.title') }}
-          </div>
-          <div class="text-caption text-grey-7 q-mb-xs">
-            {{ shureAttrs.model || '—' }}
-            <template v-if="shureAttrs.rf_band">
-              · {{ shureAttrs.rf_band }}
-            </template>
-            <template v-if="shureAttrs.ip">
-              · {{ shureAttrs.ip }}
-            </template>
-            · {{ shureAttrs.channel_count || 1 }} ch
-          </div>
-          <q-chip
-            v-if="shureLive"
-            dense
-            :color="shureLive.reachable ? 'positive' : 'negative'"
-            text-color="white"
-            data-testid="inspector-shure-live"
-          >
-            {{ shureLive.reachable ? t('shure.reachable') : t('shure.offline') }}
-          </q-chip>
-          <q-chip
-            v-else
-            dense
-            outline
-            class="text-grey-7"
-            data-testid="inspector-shure-waiting"
-          >
-            {{ t('shure.noLiveReading') }}
-          </q-chip>
-          <div
-            v-if="shureLive?.firmware"
-            class="text-caption text-grey-7 q-mt-xs"
-          >
-            {{ shureLive.firmware }}
-          </div>
-          <div
-            v-if="shureLive?.error"
-            class="text-caption text-negative"
-          >
-            {{ shureLive.error }}
-          </div>
-          <q-list
-            v-if="shureLive?.channels?.length"
-            separator
-            dense
-            class="q-mt-xs"
-          >
-            <q-item
-              v-for="ch in shureLive.channels"
-              :key="ch.channel"
-              :data-testid="`inspector-shure-channel-${ch.channel}`"
-            >
-              <q-item-section>
-                <q-item-label>
-                  {{ t('shure.slotN', { n: ch.channel }) }} ·
-                  {{ ch.frequency_mhz != null ? `${ch.frequency_mhz} MHz` : '—' }}
-                </q-item-label>
-                <q-item-label caption>
-                  {{ t('shure.colGroup') }} {{ ch.group || '—' }} ·
-                  {{ t('shure.colChannel') }} {{ ch.channel_number || '—' }}
-                </q-item-label>
-              </q-item-section>
-            </q-item>
-          </q-list>
-          <div
-            v-if="shureAttrs.observed?.observed_at"
-            class="text-caption text-grey-7 q-mt-xs"
-            data-testid="inspector-shure-observed"
-          >
-            {{ t('shure.lastSaved', { time: shureAttrs.observed.observed_at }) }}
-          </div>
-        </q-card-section>
-      </q-card>
+      <InspectorShureCard />
 
       <PortUsage
         :device="device"
@@ -823,236 +323,9 @@
 
       <!-- Patch (issue #263): one exact socket on each end, in either direction, written into the
            chosen channel's or bus's chain (or a plain cable). A taken socket asks to move it here. -->
-      <q-expansion-item
-        v-if="canPatch && !readonly"
-        dense
-        default-opened
-        icon="settings_input_component"
-        :label="t('patching.section')"
-        data-testid="inspector-patch-section"
-      >
-        <div class="q-gutter-sm q-pa-sm">
-          <q-btn-toggle
-            v-model="patchForm.way"
-            spread
-            no-caps
-            dense
-            toggle-color="primary"
-            :options="[
-              { label: t('patching.fromThis'), value: 'from' },
-              { label: t('patching.intoThis'), value: 'into' },
-            ]"
-            data-testid="patch-direction"
-          />
-          <!-- written in signal order: the sending end first, the receiving end second -->
-          <div class="text-caption text-grey-6">
-            {{ patchForm.way === 'from' ? t('patching.fromSocketOf', { name: device.name }) : t('patching.fromOther') }}
-          </div>
-          <SocketPicker
-            v-if="patchForm.way === 'from'"
-            v-model="patchForm.mine"
-            :sockets="jobSockets"
-            direction="out"
-            :fixed-device="device.id"
-            :owner-id="patchForm.owner?.id || null"
-            data-testid="patch-this-side"
-          />
-          <SocketPicker
-            v-else
-            v-model="patchForm.other"
-            :sockets="jobSockets"
-            direction="out"
-            :device-ids="otherSocketDevices"
-            :owner-id="patchForm.owner?.id || null"
-            data-testid="patch-other-side"
-          />
-          <q-icon
-            name="south"
-            size="sm"
-            class="block q-mx-auto text-grey-6"
-          />
-          <div class="text-caption text-grey-6">
-            {{ patchForm.way === 'into' ? t('patching.intoSocketOf', { name: device.name }) : t('patching.intoOther') }}
-          </div>
-          <SocketPicker
-            v-if="patchForm.way === 'into'"
-            v-model="patchForm.mine"
-            :sockets="jobSockets"
-            direction="in"
-            :fixed-device="device.id"
-            :owner-id="patchForm.owner?.id || null"
-            data-testid="patch-this-side"
-          />
-          <SocketPicker
-            v-else
-            v-model="patchForm.other"
-            :sockets="jobSockets"
-            direction="in"
-            :device-ids="otherSocketDevices"
-            :owner-id="patchForm.owner?.id || null"
-            data-testid="patch-other-side"
-          />
-          <q-select
-            v-model="patchForm.owner"
-            dense
-            outlined
-            :options="ownerOptions"
-            option-value="id"
-            option-label="label"
-            :label="t('patching.forOwner')"
-            :hint="t('patching.forOwnerHint')"
-            data-testid="patch-owner"
-          />
-          <q-btn
-            color="primary"
-            no-caps
-            :disable="!patchForm.mine || !patchForm.other"
-            :loading="patching"
-            :label="t('patching.patchAction')"
-            data-testid="patch-submit"
-            @click="submitPatch"
-          />
-        </div>
-      </q-expansion-item>
+      <InspectorPatchSection />
 
-      <q-expansion-item
-        dense
-        :default-opened="!canPatch"
-        icon="cable"
-        :label="canPatch ? t('patching.otherCable') : t('workspace.connect')"
-        data-testid="inspector-connect-section"
-      >
-        <div class="q-gutter-sm q-pa-sm">
-          <q-select
-            v-model="form.srcPort"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="sourcePortOptions"
-            :label="t('workspace.fromPort')"
-          />
-          <q-select
-            v-model="form.dstId"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="otherDevices"
-            :label="t('workspace.toDevice')"
-            data-testid="connect-to-device"
-          />
-          <q-select
-            v-model="form.dstPort"
-            dense
-            outlined
-            emit-value
-            map-options
-            :disable="!form.dstId"
-            :options="dstPortOptions"
-            :label="t('workspace.toPort')"
-          />
-          <q-input
-            v-model.number="form.channels"
-            dense
-            outlined
-            type="number"
-            min="1"
-            :label="t('workspace.channels')"
-          />
-          <q-banner
-            v-if="rejected.length"
-            dense
-            class="bg-negative text-white"
-          >
-            <div>{{ t('workspace.connectFailed') }}</div>
-            <div
-              v-for="issue in rejected"
-              :key="issue.message"
-              class="text-caption"
-            >
-              {{ issue.message }}
-            </div>
-            <template #action>
-              <q-btn
-                flat
-                no-caps
-                color="white"
-                :label="t('workspace.connectForce')"
-                @click="connect(true)"
-              />
-            </template>
-          </q-banner>
-          <q-btn
-            color="primary"
-            no-caps
-            :disable="!form.srcPort || !form.dstId || !form.dstPort"
-            :label="t('workspace.connectAction')"
-            data-testid="connect"
-            @click="connect(false)"
-          />
-          <div
-            v-if="deviceConnections.length"
-            class="q-mt-sm"
-            data-testid="inspector-connections"
-          >
-            <div class="text-caption text-grey-6 q-mb-xs">
-              {{ t('workspace.existingConnections') }}
-            </div>
-            <q-list
-              dense
-              bordered
-              separator
-            >
-              <q-item
-                v-for="c in deviceConnections"
-                :key="c.id"
-                :data-direction="c.direction"
-                data-testid="inspector-connection"
-              >
-                <q-item-section
-                  side
-                  class="q-pr-xs"
-                >
-                  <q-icon
-                    :name="c.direction === 'in' ? 'login' : 'logout'"
-                    size="xs"
-                    :title="c.direction === 'in' ? t('patching.incoming') : t('patching.outgoing')"
-                  />
-                </q-item-section>
-                <q-item-section>
-                  <div class="text-caption">
-                    {{ c.fromName }}
-                    <span class="text-grey-6">{{ c.fromPort }}</span>
-                    → {{ c.toName }}
-                    <span class="text-grey-6">{{ c.toPort }}</span>
-                  </div>
-                  <div
-                    v-if="c.patchLabel || c.connector"
-                    class="text-caption text-grey-5"
-                  >
-                    {{ [c.patchLabel, c.connector].filter(Boolean).join(' · ') }}
-                  </div>
-                </q-item-section>
-                <q-item-section side>
-                  <q-btn
-                    v-if="!readonly"
-                    flat
-                    dense
-                    round
-                    icon="link_off"
-                    data-edit
-                    color="negative"
-                    :aria-label="t('workspace.removeConnection')"
-                    data-testid="remove-connection"
-                    @click="removeConnection(c)"
-                  />
-                </q-item-section>
-              </q-item>
-            </q-list>
-          </div>
-        </div>
-      </q-expansion-item>
+      <InspectorConnectSection />
 
       <q-expansion-item
         v-if="readonly && graphData"
@@ -1109,196 +382,7 @@
         </q-expansion-item>
       </template>
 
-      <q-expansion-item
-        v-if="isNetworkedDomain"
-        dense
-        icon="router"
-        :label="t('workspace.network.title')"
-        data-testid="network-panel"
-      >
-        <div class="q-gutter-sm q-pa-sm">
-          <div class="text-caption text-grey-6">
-            {{ t('workspace.network.hint') }}
-          </div>
-          <q-input
-            :model-value="attrs.network_ip || ''"
-            dense
-            outlined
-            placeholder="192.168.1.10"
-            :label="t('workspace.network.ip')"
-            data-testid="network-ip"
-            @change="(v) => save({ attributes: { network_ip: v || null } })"
-          />
-          <q-btn
-            v-if="deviceIpWebUi"
-            dense
-            flat
-            no-caps
-            icon="open_in_new"
-            color="primary"
-            class="q-mb-xs"
-            :label="t('workspace.network.openWebUi')"
-            :href="deviceIpWebUi"
-            target="_blank"
-            rel="noopener"
-            data-testid="network-open-webui"
-          >
-            <q-tooltip>{{ t('workspace.network.webUiHint') }}</q-tooltip>
-          </q-btn>
-          <q-input
-            :model-value="attrs.network_subnet || ''"
-            dense
-            outlined
-            placeholder="255.255.255.0"
-            :label="t('workspace.network.subnet')"
-            data-testid="network-subnet"
-            @change="(v) => save({ attributes: { network_subnet: v || null } })"
-          />
-          <q-input
-            :model-value="attrs.network_vlan"
-            dense
-            outlined
-            type="number"
-            min="0"
-            max="4095"
-            :label="t('workspace.network.vlan')"
-            data-testid="network-vlan"
-            @change="(v) => save({ attributes: { network_vlan: v === '' || v === null ? null : Number(v) } })"
-          />
-          <q-select
-            :model-value="attrs.network_protocols || []"
-            dense
-            outlined
-            multiple
-            use-chips
-            emit-value
-            map-options
-            :options="networkProtocols"
-            :label="t('workspace.network.protocols')"
-            data-testid="network-protocols"
-            @update:model-value="(v) => save({ attributes: { network_protocols: v || [] } })"
-          />
-        </div>
-        <template v-if="netbox.isEnabled">
-          <q-separator class="q-my-sm" />
-          <div class="text-caption text-grey-7 q-mb-xs">
-            {{ t('workspace.network.netboxTitle') }}
-          </div>
-          <div class="row q-gutter-xs items-center q-mb-xs">
-            <q-chip
-              v-if="attrs.netbox_sync_status"
-              :color="netboxStatusColor"
-              text-color="white"
-              dense
-            >
-              {{ t(`workspace.network.netboxStatus.${attrs.netbox_sync_status}`) }}
-            </q-chip>
-            <q-btn
-              v-if="attrs.netbox_url"
-              dense
-              flat
-              no-caps
-              icon="open_in_new"
-              color="primary"
-              :label="t('workspace.network.netboxOpen')"
-              :href="attrs.netbox_url"
-              target="_blank"
-              rel="noopener"
-            />
-          </div>
-          <q-banner
-            v-if="attrs.netbox_sync_status === 'conflict'"
-            dense
-            rounded
-            class="bg-negative text-white q-mb-sm"
-          >
-            <template #avatar>
-              <q-icon name="warning" />
-            </template>
-            {{ t('workspace.network.netboxConflict') }}
-          </q-banner>
-          <!-- VLAN → subnet picker: choose a NetBox VLAN, then a prefix/subnet
-               inside it. Selecting the subnet sets the device's NetBox prefix
-               and draws available IPs from it. The manual CIDR input below is
-               kept as a fallback for subnets not tied to a VLAN. -->
-          <q-select
-            v-if="!readonly"
-            :model-value="selectedVlanId"
-            dense
-            outlined
-            emit-value
-            map-options
-            clearable
-            :options="netboxVlanOptions"
-            :label="t('workspace.network.netboxVlan')"
-            data-testid="network-netbox-vlan"
-            :loading="netboxVlansLoading"
-            @focus="loadNetboxVlans"
-            @update:model-value="onNetboxVlanChange"
-          />
-          <q-select
-            v-if="!readonly && selectedVlanId"
-            :model-value="selectedPrefixId"
-            dense
-            outlined
-            emit-value
-            map-options
-            clearable
-            :options="netboxPrefixOptions"
-            :label="t('workspace.network.netboxSubnet')"
-            data-testid="network-netbox-subnet"
-            :loading="netboxPrefixesLoading"
-            @update:model-value="onNetboxPrefixChange"
-          />
-          <q-input
-            v-if="!readonly"
-            :model-value="attrs.network_prefix || ''"
-            dense
-            outlined
-            placeholder="10.0.0.0/24"
-            :label="t('workspace.network.netboxPrefix')"
-            data-testid="network-netbox-prefix"
-            @change="(v) => save({ attributes: { network_prefix: v || null } })"
-          />
-          <div
-            v-if="!readonly"
-            class="row q-gutter-xs items-center"
-          >
-            <q-btn
-              dense
-              outline
-              no-caps
-              icon="search"
-              :label="t('workspace.network.netboxQuery')"
-              :loading="netboxQuerying"
-              @click="queryNetboxIps()"
-            />
-            <q-select
-              v-if="netbox.availableIps.length"
-              v-model="netboxSelectedIp"
-              class="col"
-              dense
-              outlined
-              emit-value
-              map-options
-              :options="netboxIpOptions"
-              :label="t('workspace.network.netboxAvailable')"
-              data-testid="network-netbox-ip"
-            />
-            <q-btn
-              dense
-              flat
-              no-caps
-              color="primary"
-              icon="check"
-              :label="t('workspace.network.netboxAssign')"
-              :disable="!netboxSelectedIp"
-              :loading="netboxAssigning"
-              @click="assignNetboxIp"
-            />
-          </div>
-        </template>
-      </q-expansion-item>
+      <InspectorNetworkSection />
 
       <q-btn
         v-if="canDuplicate"
@@ -1351,7 +435,13 @@
 <script setup>
 import { apiErrorText } from '@/utils/errors';
 import { isRevisionConflict } from '@/utils/graph';
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, provide, reactive, ref, toRef, watch } from 'vue';
+import InspectorElementSection from '@/components/inspector/InspectorElementSection.vue';
+import InspectorShureCard from '@/components/inspector/InspectorShureCard.vue';
+import InspectorPatchSection from '@/components/inspector/InspectorPatchSection.vue';
+import InspectorConnectSection from '@/components/inspector/InspectorConnectSection.vue';
+import InspectorNetworkSection from '@/components/inspector/InspectorNetworkSection.vue';
+import { DEVICE_INSPECTOR } from '@/components/inspector/context';
 import axios from 'axios';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
@@ -1377,12 +467,10 @@ import {
   portLabelOf,
 } from '@/utils/workspace';
 import PortUsage from '@/components/PortUsage.vue';
-import SocketPicker from '@/components/SocketPicker.vue';
 import { usePatch } from '@/composables/usePatch';
 import { connectionRows, isCancelled, obviousOwner, patchOwners } from '@/utils/patching';
 import RotationControl from '@/components/RotationControl.vue';
 import PlacementFields from '@/components/PlacementFields.vue';
-import OpticsFields from '@/components/OpticsFields.vue';
 import StackOrderControl from '@/components/StackOrderControl.vue';
 import CalcInput from '@/components/CalcInput.vue';
 import DeviceEditDialog from '@/components/DeviceEditDialog.vue';
@@ -2296,6 +1384,105 @@ async function removeConnection(row) {
     $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
 }
+
+// The element, Shure, patch, connect and network sections live in components/inspector/ (#378)
+// and inject what they use; the props go as refs so the sections follow the selected device.
+provide(DEVICE_INSPECTOR, {
+  cameraSpecs: toRef(props, 'cameraSpecs'),
+  device: toRef(props, 'device'),
+  headroomCm: toRef(props, 'headroomCm'),
+  levels: toRef(props, 'levels'),
+  readonly: toRef(props, 'readonly'),
+  venueId: toRef(props, 'venueId'),
+  POWER_INLETS,
+  acousticFields,
+  addChannels,
+  addCount,
+  adding,
+  assignNetboxIp,
+  attrs,
+  bringToFront,
+  canPatch,
+  channelListShown,
+  clampField,
+  connect,
+  createDeviceForElement,
+  deleteChannel,
+  deviceConnections,
+  deviceIpWebUi,
+  dstPortOptions,
+  elementLinks,
+  emit,
+  filterLinkOptions,
+  form,
+  gearOptions,
+  hasPlotLinks,
+  hasTemplate,
+  isCameraOrProjector,
+  isElement,
+  isNetworkedDomain,
+  isPowerable,
+  isSpeaker,
+  itemScale,
+  itemStackOrder,
+  jobSockets,
+  legacyId,
+  lensOptions,
+  levelOptions,
+  linkBusy,
+  linkChannelIds,
+  linkElement,
+  linkOptions,
+  linkedDevice,
+  linkedGear,
+  loadNetboxVlans,
+  moveChannel,
+  netbox,
+  netboxAssigning,
+  netboxIpOptions,
+  netboxPrefixOptions,
+  netboxPrefixesLoading,
+  netboxQuerying,
+  netboxSelectedIp,
+  netboxStatusColor,
+  netboxVlanOptions,
+  netboxVlansLoading,
+  networkProtocols,
+  normalisedColor,
+  onNetboxPrefixChange,
+  onNetboxVlanChange,
+  opticsKind,
+  otherDevices,
+  otherSocketDevices,
+  outputPoints,
+  ownChannels,
+  ownIds,
+  ownerOptions,
+  patchForm,
+  patching,
+  presetId,
+  presetOptions,
+  queryNetboxIps,
+  rejected,
+  removeConnection,
+  save,
+  saveLinked,
+  selectedPrefixId,
+  selectedVlanId,
+  sendToBack,
+  setColor,
+  setLinkedInlet,
+  setPreset,
+  setScale,
+  setStackOrder,
+  shureAttrs,
+  shureLive,
+  sourcePortOptions,
+  submitPatch,
+  t,
+  unlinkChannel,
+  videoInputOptions,
+});
 </script>
 
 <style scoped>
