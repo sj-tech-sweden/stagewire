@@ -395,4 +395,11 @@ const {
 .fader-strip[draggable="true"] { cursor: grab; }
 .hidden-fx { border: 1px dashed rgba(255, 255, 255, 0.3); border-radius: 6px; }
 .fader-editable { cursor: pointer; outline: 1px dashed rgba(255, 255, 255, 0.35); }
+/* strip kind colours; the class is built from the strip's kind (`kind-${st.kind}`) */
+.kind-input { background: rgba(63, 135, 63, 0.25); }
+.kind-mix { background: rgba(38, 166, 154, 0.25); }
+.kind-dca { background: rgba(255, 193, 7, 0.22); }
+.kind-fx { background: rgba(156, 39, 176, 0.28); }
+.kind-fxsend { background: rgba(233, 30, 99, 0.25); }
+.kind-empty { opacity: 0.4; }
 </style>
