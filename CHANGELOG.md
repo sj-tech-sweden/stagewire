@@ -1,5 +1,53 @@
 # Changelog
 
+## [1.26.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.25.0...stagewire-v1.26.0) (2026-12-17)
+
+
+### Features
+
+* check the console against the list from the job's Link tab ([246a159](https://github.com/sj-tech-sweden/stagewire/commit/246a159efc91b087f63f950fb50052ab1af29065))
+* check the console against the list from the job's Link tab ([f6b1e97](https://github.com/sj-tech-sweden/stagewire/commit/f6b1e9735cd9f8dfa60b484672e5318eb24bd483))
+* **lighting:** console patch export (MVR for grandMA3, QLC+ 5 workspace) ([6418397](https://github.com/sj-tech-sweden/stagewire/commit/641839799e37d1d7576ad93b678ec1d79a59d13a))
+* **lighting:** console patch export, MVR for grandMA3 and QLC+ 5 workspace ([e4bdadc](https://github.com/sj-tech-sweden/stagewire/commit/e4bdadc89ad856e677fecfa999ca2a748f4e882b))
+* **lighting:** read-only lighting network check through Link ([#387](https://github.com/sj-tech-sweden/stagewire/issues/387)) ([5459838](https://github.com/sj-tech-sweden/stagewire/commit/54598388056eb2b0d2c12580aac2359c1bbfbda6))
+* **lighting:** read-only RDM patch check through Link ([#389](https://github.com/sj-tech-sweden/stagewire/issues/389)) ([883a72d](https://github.com/sj-tech-sweden/stagewire/commit/883a72da32d7ae6b07f4f21129d4733407ab3644))
+* one sound list per Link, a searchable utility picker that shows status and lists ([accd3fa](https://github.com/sj-tech-sweden/stagewire/commit/accd3fa284e52f34e7700456cfe6f695e83e0f15))
+* one sound list per Link, searchable utility picker with status and lists ([4e16d22](https://github.com/sj-tech-sweden/stagewire/commit/4e16d22455ae640de7e56cbccaae58c0a6a3a404))
+* remove the FreeShow bridge ([#385](https://github.com/sj-tech-sweden/stagewire/issues/385)) ([64dcaca](https://github.com/sj-tech-sweden/stagewire/commit/64dcaca93c351ea314ce0a9b3f1f516b6895e6ab))
+* remove the FreeShow bridge ([#385](https://github.com/sj-tech-sweden/stagewire/issues/385)) ([63dc88c](https://github.com/sj-tech-sweden/stagewire/commit/63dc88c3638de21eb1d425db2936eed243988cc1))
+* the console check says which list it compared ([c83b025](https://github.com/sj-tech-sweden/stagewire/commit/c83b025b3ca2fb34037b2a1eb01a9f7e62462207))
+
+
+### Bug Fixes
+
+* chain the FreeShow cleanup migration after the lighting assignments one ([efe9d50](https://github.com/sj-tech-sweden/stagewire/commit/efe9d50233516c07a00b213067569ac1670d96e9))
+* clean the old FreeShow settings out of Link's settings file on load ([3152800](https://github.com/sj-tech-sweden/stagewire/commit/315280011d120f49bdc0f806aea6f0f1999b5f12))
+* the console is written only on Send to utility ([c1bf949](https://github.com/sj-tech-sweden/stagewire/commit/c1bf949587b2fcfe6889cdf497712d4a7afacd94))
+* the console is written only on Send to utility ([60fe7c2](https://github.com/sj-tech-sweden/stagewire/commit/60fe7c22ca5f528a9a1f3c3d0b03d9d19173c573))
+
+
+### Performance Improvements
+
+* faster job edge derive, parity test, drop mirror naming ([#401](https://github.com/sj-tech-sweden/stagewire/issues/401)) ([f81a128](https://github.com/sj-tech-sweden/stagewire/commit/f81a12865e979bbe9399e5d2c1b1c7f2f7a5bef8))
+* faster job edge derive, parity test, drop mirror naming ([#401](https://github.com/sj-tech-sweden/stagewire/issues/401)) ([609cd9f](https://github.com/sj-tech-sweden/stagewire/commit/609cd9fe2a487f691ba053e947d7cde4cb67b84d))
+
+
+### Other
+
+* **deps:** update dependency pinia to v4.1.1 ([ce2a210](https://github.com/sj-tech-sweden/stagewire/commit/ce2a2105804950e8d64d5f82359d85a1810e6d39))
+* **deps:** update dependency pinia to v4.1.1 ([026bf97](https://github.com/sj-tech-sweden/stagewire/commit/026bf97e98c3e0e4540b35f03dfc831742f8e8f7))
+* **deps:** update dependency vue-router to v5.7.2 ([26f2b0d](https://github.com/sj-tech-sweden/stagewire/commit/26f2b0d1c584baf5bd351e9d832de222dab1d9e7))
+* **deps:** update dependency vue-router to v5.7.2 ([ce1fd0f](https://github.com/sj-tech-sweden/stagewire/commit/ce1fd0ff814b20c08fed831786a777671fb2e5d3))
+* **web:** move ConsolePanel's Buses and Patch tabs into components ([#378](https://github.com/sj-tech-sweden/stagewire/issues/378)) ([3634a2a](https://github.com/sj-tech-sweden/stagewire/commit/3634a2a4b7d79fd4299baa36de65eced9f74b90d))
+* **web:** move ConsolePanel's DCA, FX and Stereo links tabs into components ([#378](https://github.com/sj-tech-sweden/stagewire/issues/378)) ([c181bca](https://github.com/sj-tech-sweden/stagewire/commit/c181bca4332e6f361b8b698319628bcb823e53c5))
+* **web:** move ConsolePanel's Faders and Profile tabs into components ([#378](https://github.com/sj-tech-sweden/stagewire/issues/378)) ([7e10e40](https://github.com/sj-tech-sweden/stagewire/commit/7e10e40e67f9babd888ded46021ba6b61ab41218))
+* **web:** split ChannelListEditor, VideoEditor and DeviceInspector ([#378](https://github.com/sj-tech-sweden/stagewire/issues/378)) ([a677520](https://github.com/sj-tech-sweden/stagewire/commit/a677520501f31387d88388c77f07d445e0148e81))
+* **web:** split ChannelListEditor, VideoEditor and DeviceInspector ([#378](https://github.com/sj-tech-sweden/stagewire/issues/378)) ([ec41eaf](https://github.com/sj-tech-sweden/stagewire/commit/ec41eafc5aa6a841004ef262750442b51de99ce8))
+* **web:** split JobWorkspacePage.vue ([#378](https://github.com/sj-tech-sweden/stagewire/issues/378)) ([c26a742](https://github.com/sj-tech-sweden/stagewire/commit/c26a742bcebc0d9dd4ef6c676657b8bc8fb5b3da))
+* **web:** split JobWorkspacePage.vue ([#378](https://github.com/sj-tech-sweden/stagewire/issues/378)) ([55fd158](https://github.com/sj-tech-sweden/stagewire/commit/55fd158a8849add8079670ca1cfe1f5f0556257c))
+* **web:** split utils/workspace.js into utils/workspace/ ([#378](https://github.com/sj-tech-sweden/stagewire/issues/378)) ([ce8a3d3](https://github.com/sj-tech-sweden/stagewire/commit/ce8a3d312a5544289dd699d140dce6a4cfce1756))
+* **web:** split utils/workspace.js into utils/workspace/ ([#378](https://github.com/sj-tech-sweden/stagewire/issues/378)) ([6cd189f](https://github.com/sj-tech-sweden/stagewire/commit/6cd189f8c848a7dfe1143070f4d3a657136dd58d))
+
 ## [1.25.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.24.0...stagewire-v1.25.0) (2026-12-16)
 
 
