@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.26.1](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.26.0...stagewire-v1.26.1) (2026-12-19)
+
+
+### Other
+
+* **deps:** update frontend dependencies ([#407](https://github.com/sj-tech-sweden/stagewire/issues/407)) ([f4a6ef0](https://github.com/sj-tech-sweden/stagewire/commit/f4a6ef04bff8eaea8d6e80a24098f7bfa4197351))
+* **deps:** update frontend dependencies ([#409](https://github.com/sj-tech-sweden/stagewire/issues/409)) ([53735ce](https://github.com/sj-tech-sweden/stagewire/commit/53735ceff191d69adad5020b0f8feb2a38997a54))
+
 ## [1.26.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.25.0...stagewire-v1.26.0) (2026-12-17)
 
 
