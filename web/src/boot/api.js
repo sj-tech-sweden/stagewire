@@ -2,6 +2,8 @@ import axios from 'axios'
 import { getApiBaseUrl } from '../utils/runtime-config'
 import { useAuthStore } from '../stores/auth'
 import { isShareViewLocation } from '../utils/shareView'
+import { attachOfflineCache } from '../utils/offline/cache'
+import { i18n } from '../i18n'
 
 const baseURL = getApiBaseUrl() + '/api/v1'
 
@@ -241,6 +243,17 @@ api.interceptors.response.use(
     return Promise.reject(error)
   },
 )
+
+// Offline show-day reading (issue #380, utils/offline/cache.js): registered after the refresh
+// handler above, so a GET that fails for lack of network is answered from the saved copy only
+// after the 401 handling had its turn. Only while signed in: nothing is stored or served without
+// a session, and sign-out clears the copy (stores/auth.js). The crew view's own client keeps its
+// copy by its link's token (JobShareViewPage.vue).
+attachOfflineCache(api, {
+  scope: 'app',
+  canStore: () => !!localStorage.getItem('sw_access_token'),
+  offlineMessage: () => i18n.global.t('offline.noChanges'),
+})
 
 export { api, refreshAccessToken, scheduleProactiveRefresh, trySilentRefresh }
 

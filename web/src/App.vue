@@ -4,6 +4,9 @@
 
 <script setup>
 import { watch } from 'vue';
+import { Notify } from 'quasar';
+import { useI18n } from 'vue-i18n';
+import { applyUpdate, swUpdate } from '@/utils/offline/swUpdate';
 import { useAuthStore } from '@/stores/auth';
 import { useStockwireStore } from '@/stores/stockwire';
 import { useNetboxStore } from '@/stores/netbox';
@@ -24,5 +27,24 @@ watch(
     }
   },
   { immediate: true },
+);
+
+// A new deploy was installed by the service worker (src-pwa/register-sw.js): offer to reload into
+// it. It stays until used, so a sound engineer mid-show picks the moment.
+const { t } = useI18n({ useScope: 'global' });
+watch(
+  () => swUpdate.waiting,
+  (waiting) => {
+    if (!waiting) return;
+    Notify.create({
+      message: t('offline.updated'),
+      icon: 'system_update',
+      color: 'primary',
+      timeout: 0,
+      position: 'bottom',
+      attrs: { 'data-testid': 'app-update' },
+      actions: [{ label: t('offline.reload'), color: 'white', handler: applyUpdate }],
+    });
+  },
 );
 </script>

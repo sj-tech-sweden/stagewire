@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/api'
 import { setLocale, setUserLocalePreference } from '../i18n'
+import { clearOfflineData, noteUser } from '@/utils/offline/cache'
 
 const TOKEN_KEY = 'sw_access_token'
 const USER_KEY = 'sw_user'
@@ -35,6 +36,8 @@ export const useAuthStore = defineStore('auth', {
       else localStorage.removeItem(TOKEN_KEY)
       if (this.user) localStorage.setItem(USER_KEY, JSON.stringify(this.user))
       else localStorage.removeItem(USER_KEY)
+      // the offline copy (issue #380) belongs to one user: another user signing in drops it
+      if (this.user?.id) noteUser(this.user.id)
     },
     async login(email, password) {
       this.loading = true
@@ -122,12 +125,14 @@ export const useAuthStore = defineStore('auth', {
       this.token = null
       this.user = null
       this.persist()
+      // every offline copy on this device goes with the session (issue #380)
+      return clearOfflineData()
     },
     // The Sign out button. Revoke the server-side refresh session and clear the httpOnly cookie
     // so a logout actually ends the session (otherwise the cookie would re-auth later). Awaited
     // so the next page cannot refresh the session again before it is revoked.
     async logout() {
-      this.clearLocalSession()
+      await this.clearLocalSession()
       try {
         await api.post('/auth/logout')
       } catch {

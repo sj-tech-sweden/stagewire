@@ -400,6 +400,8 @@ import {
 } from '@/utils/stagePlotPresets';
 import { elementChannelIds, elementsFromGraph, legacyId } from '@/utils/graphViews';
 import { REFRESH_EVENTS, useReadinessStore } from '@/stores/readiness';
+import { useOfflineStore } from '@/stores/offline';
+import { noteJobOpened, scheduleRefresh as scheduleOfflineRefresh, warmJob } from '@/utils/offline/cache';
 import ReadinessPanel from '@/components/ReadinessPanel.vue';
 import { opticalViews } from '@/utils/opticalViews';
 import { usePlotFrame } from '@/composables/usePlotFrame';
@@ -859,11 +861,17 @@ const onEvent = useWorkspaceEvents({
 // The "Ready for show" tab (issue #379) reads again, debounced, after the job's data changed, so its
 // badge and list follow every co-editor's edit (AGENTS.md section 11).
 const readiness = useReadinessStore();
+const offline = useOfflineStore();
 readiness.load(jobId);
 onBeforeUnmount(() => readiness.clear());
+// Live status that is not part of the job's data (meters, selection, receiver status, Link and
+// screen presence): it never changes the offline copy.
+const NOT_JOB_DATA = /^(mixer\.|shure\.status|line_check\.|sync\.|display\.|lighting\.link\.)/;
 function onJobEvent(event) {
   onEvent(event);
   if (REFRESH_EVENTS.test(event?.type || '')) readiness.scheduleRefresh();
+  // the offline copy (issue #380) follows co-editors' changes too, debounced
+  if (event?.type && !NOT_JOB_DATA.test(event.type)) scheduleOfflineRefresh(api, jobId);
 }
 const socket = useJobSocket(jobId, onJobEvent, null, (status) => {
   live.onStatus(status);
@@ -2015,6 +2023,13 @@ onMounted(async () => {
   fitCanvas();
   scheduleChecks();
   socket.connect();
+  // Offline show-day reading (issue #380): count this as opened (the "last 5 opened" rule) and,
+  // online, fetch the read screens in the background so the copy is complete for show day.
+  if (!offline.active) {
+    noteJobOpened(jobId)
+      .then(() => warmJob(api, jobId))
+      .catch((err) => console.warn('[offline]', err));
+  }
 });
 
 // The template pieces in components/workspace/ read these (#378); a name their markup uses must

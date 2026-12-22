@@ -5,7 +5,7 @@
   "description": "Stagewire PWA frontend — stage plots, patch sheets, Stockwire sync",
   "scripts": {
     "dev": "quasar dev",
-    "build": "quasar build",
+    "build": "quasar build -m pwa",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{js,vue,css,scss,html,md}\"",
     "e2e": "playwright test",
