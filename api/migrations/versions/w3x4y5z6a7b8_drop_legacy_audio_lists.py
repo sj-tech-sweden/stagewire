@@ -28,7 +28,7 @@ depends_on: str | Sequence[str] | None = None
 def _refuse_if_rows(*tables: str) -> None:
     """Fail instead of dropping rows that were never imported onto the graph.
 
-    The import (see docs/PROGRESS.md, M9 part B) moves every row to a node and deletes it, so a row
+    The import (see docs/history/graph-migration.md, M9 part B) moves every row to a node and deletes it, so a row
     that is still here is data this migration would lose for good.
     """
     bind = op.get_bind()
@@ -36,7 +36,7 @@ def _refuse_if_rows(*tables: str) -> None:
         if bind.execute(sa.text(f"SELECT EXISTS (SELECT 1 FROM {table})")).scalar():
             raise RuntimeError(
                 f"{table} still has rows that were not imported onto the graph; "
-                "import them first (docs/PROGRESS.md, M9 part B) - dropping it would lose them"
+                "import them first (docs/history/graph-migration.md, M9 part B) - dropping it would lose them"
             )
 
 

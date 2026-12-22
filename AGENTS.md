@@ -33,6 +33,14 @@ directly; it goes through the REST/WebSocket API.
 - **Health checks**: expose `/api/v1/health/live` and `/api/v1/health/ready`
   (mirrors stockwire-rental). `ready` must reflect DB/Valkey connectivity.
 - **API versioning**: all routes live under `/api/v1/...`.
+- **Several workers.** Production runs one API worker today but must work with several: no
+  state in process memory that another worker needs. Realtime goes through Valkey
+  (section 11), short-lived shared state lives in Valkey keys, and cross-worker locks are
+  Postgres advisory locks.
+- **Viewers are read-only across the whole app.** The API refuses a viewer's writes in
+  `get_current_user` (an endpoint a viewer may call is marked `@viewer_allowed`), and the UI
+  shows edit controls disabled (`data-edit` on edit buttons, `data-view-ok` on view-only
+  controls, the `sw-view-only` body class). Give every new edit control `data-edit`.
 
 ## 3. Conventions to mirror (from stockwire-rental)
 
@@ -161,16 +169,21 @@ Workflow:
 - Never hand-edit a committed migration's `down_revision` chain; add a new revision
   instead.
 
-## 7. Domain roadmap
+## 7. Domains and the graph
 
-- **audio** (Phase 1, implemented): `ProductionJob`, `AudioChannelPatch`,
-  `StagePlotElement`, mic/wireless plotter.
-- **stockwire** (Phase 1, client + stub): job/gear sync, "request to add" push-back.
-- **video** (Phase 2, stub): pixel map / LED wall, video patch.
-- **lighting** (Phase 3, stub): DMX fixture patch, rigging & power plot.
+Every domain is built: **audio** (channel lists, patch, consoles, mic plan), **video** (inputs,
+outputs, chains, cameras, projectors), **lighting** (fixture patch, DMX, Link checks), **rigging
+and power** (the power tree, rigging points), plus the stage plot, venues, reports, displays,
+Stockwire, NetBox and Link (`sync`). What a job plans is stored in one graph of nodes and edges
+(`app/domains/graph/`); jobs, venues and shared catalogues are reference data in their own tables.
+Read [`docs/architecture.md`](docs/architecture.md) before changing a model: which edges are
+derived and when, the realtime events, revision conflicts, and who may write.
 
-When implementing a later phase, create its `models.py`/`schemas.py`/`router.py` under
-`app/domains/<domain>/` following the audio domain as the reference template.
+A new domain still gets its own `app/domains/<domain>/` folder (`models.py`/`schemas.py`/
+`router.py`/`service.py`). Put what a job plans on graph nodes (a `*_native.py` module in
+`graph/`) rather than in a new table, unless it is reference data shared across jobs.
+
+What is still open, on hold or decided against is in [`ROADMAP.md`](ROADMAP.md).
 
 ## 8. LLM agent workflow
 

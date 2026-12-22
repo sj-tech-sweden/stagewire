@@ -3,7 +3,7 @@ import { api } from '@/boot/api';
 
 // A fixture type library is owned by exactly one context: a job or a venue. The same store serves
 // both by switching the base path, so the venue Standard Base Rig reuses the job's library UI without
-// duplicating it (see docs/venues-as-template-jobs.md, Phase 1).
+// duplicating it (see docs/history/venues-as-template-jobs.md, Phase 1).
 const base = (ctx) =>
   ctx.kind === 'venue'
     ? `/venues/${ctx.id}/fixture-types`

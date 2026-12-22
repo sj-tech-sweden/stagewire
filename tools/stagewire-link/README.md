@@ -33,9 +33,14 @@ Stagewire; see [`docs/ontime-mic-plan.md`](../../docs/ontime-mic-plan.md).
 work: reading the rundown fails with `HTTP 404` on `/data/rundowns/...` (seen in practice; the
 plugin uses the v4 rundown endpoints that 4.16 provides). Update Ontime on the Link computer to a
 4.16 or newer release. Quick check on that machine:
-`curl http://127.0.0.1:4001/data/rundowns` must return JSON listing the rundowns. Future integrations — Shure RF units, Blackmagic ATEM,
-HyperDeck tooling, etc. — can be added as new plugin modules and enabled per
-utility without changing the WebSocket session engine, tray, or settings UI.
+`curl http://127.0.0.1:4001/data/rundowns` must return JSON listing the rundowns.
+
+The `shure` plugin talks to Shure wireless receivers on their TCP port 2202 (see
+[`docs/shure-integration.md`](../../docs/shure-integration.md)), and the `video` plugin pushes the job's
+video snapshot (streaming destinations, source and MultiView labels) to hyperdeck-tools and reads
+its telemetry back as proposals to approve in Stagewire. New integrations are added as new plugin
+modules and enabled per utility without changing the WebSocket session engine, tray, or settings
+UI.
 
 ## Lighting network check
 

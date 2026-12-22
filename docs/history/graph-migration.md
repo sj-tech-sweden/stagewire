@@ -1,5 +1,7 @@
 # Unified multi-domain refactor: progress & handoff
 
+> **History.** The graph migration is finished: every domain is graph-native and the legacy tables were dropped (M9). This page is the record of how it was done, kept for context; its status tables are not current. The model as it is now is in [../architecture.md](../architecture.md).
+
 Last updated: 2026-10-29. Nothing here is committed yet (working tree only, branch `main`).
 Read `AGENTS.md` first; rule 0 (ask when unclear) applies to every open question below.
 
@@ -43,7 +45,7 @@ Read `AGENTS.md` first; rule 0 (ask when unclear) applies to every open question
 
 ### WebSocket events (all broadcast on the existing `/ws/jobs/{job_id}` room)
 `graph.device.upsert` (full `GraphDeviceRead`), `graph.device.delete` (`{id, edge_ids}`), `graph.edge.upsert` (full `ConnectionEdgeRead`), `graph.edge.delete` (`{id}`). Batch create emits one upsert per device. The in-process manager is single-worker only; multiple workers need Valkey pub/sub (noted in `ws.py`).
-`micplan.upsert` (`{list_id, updated_at}` — ids only, so plan data never reaches read-only crew sockets; clients re-read through the authenticated GET). See [ontime-mic-plan.md](ontime-mic-plan.md).
+`micplan.upsert` (`{list_id, updated_at}` — ids only, so plan data never reaches read-only crew sockets; clients re-read through the authenticated GET). See [ontime-mic-plan.md](../ontime-mic-plan.md).
 
 ### Frontend (`web/`)
 - `src/utils/graph.js`: `upsertVersioned`, `applyGraphEvent`, `threeWayMerge`, `placeUnplaced`.

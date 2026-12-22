@@ -1,5 +1,7 @@
 # Venues as template jobs
 
+> **History.** Implemented through Phase 3: a venue's Standard Base Rig is graph rows with `venue_id` (`graph/venue_graph.py`, `graph/scope.py`), edited with the job editors, cloned onto a job on assign (`venues/base_rig.py`), with venue fixture library, Wireless Workbench files and reports. Kept for the decisions it records.
+
 Status: **Design proposal** (approved direction; implementation not started).
 Branch context: `feat/venue-geometry`.
 

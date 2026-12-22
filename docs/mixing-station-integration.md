@@ -3,7 +3,10 @@
 **Status:** Phases 1–3 (backend sync domain, web UI, local utility client) and the MS Scene
 exporter with per-list base imports implemented. CI runs the utility tests; a release builds and
 uploads unsigned binaries for Windows, macOS and Linux.
-**Date:** 2026-11-27.
+**Date:** 2026-11-27. Since then Link also follows the console's PAFL, reads meters for screens
+and the mic plan, runs line checks, compares the console with the list (drift report), shows
+instant mutes and a clip warning (issue #336, Link protocol 22 onward); these are not yet checked on a real
+CQ-18T.
 
 Implementation note: Phase 1 is in `api/app/domains/sync/` (`models.py`, `schemas.py`, `token.py`,
 `service.py`, `ws.py`, `router.py`), registered in `app/main.py`, with migration
