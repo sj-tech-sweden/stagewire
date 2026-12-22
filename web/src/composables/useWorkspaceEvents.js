@@ -2,6 +2,7 @@ import { applyOutletEvent } from '@/utils/plotFrame';
 import { useMicPlanStore } from '@/stores/micplan';
 import { useShureReceiverPresetsStore } from '@/stores/shureReceiverPresets';
 import { useShureStatusStore } from '@/stores/shureStatus';
+import { useLightingChecksStore } from '@/stores/lightingChecks';
 import { useLightingNetworkStore } from '@/stores/lightingNetwork';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { powerChanged } from '@/composables/usePowerRealtime';
@@ -100,6 +101,9 @@ export function useWorkspaceEvents({
     } else if (event.type === 'lighting.identify.status') {
       // Identify (Link protocol 37): what Link is flashing now, for everyone on the job.
       useLightingNetworkStore().applyIdentify(event, jobId);
+    } else if (/^lighting\.check\.(upsert|delete|reset)$/.test(event.type)) {
+      // The lamp check (#398): a co-editor marked a fixture, cleared it or started over.
+      useLightingChecksStore().applyEvent(event, jobId);
     } else if (event.type === 'lighting.link.upsert' || event.type === 'lighting.link.delete') {
       // Which Link serves this job's lighting (one job per Link), from a co-editor.
       useLightingNetworkStore().applyLink(event);
