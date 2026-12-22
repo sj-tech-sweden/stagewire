@@ -2636,6 +2636,8 @@ export default {
     view3dHintAim: "Dra för att vrida, scrolla eller nyp för att zooma, högerdra för att panorera. Tryck på en kamera eller projektor (eller Rikta) för att rikta den här; allt annat placeras på planen.",
     roofs: "Tak",
     walls: "Väggar",
+    models3d: "Modeller",
+    models3dHint: "Rita utrustning kopplad till Stockwire som dess 3D-modell i Stockwire. Av: allt är en låda i verklig storlek.",
     wallsHint: "Väggar ritade från lokalens kontur upp till taket. Dolda väggar träffas inte av kameror och projektorer.",
   },
   acoustics: {
