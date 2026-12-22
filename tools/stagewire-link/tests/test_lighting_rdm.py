@@ -23,6 +23,7 @@ from stagewire_link.lighting_rdm import (
     PID_DEVICE_LABEL,
     PID_DEVICE_MODEL_DESCRIPTION,
     PID_MANUFACTURER_LABEL,
+    PID_DMX_START_ADDRESS,
     PID_PERSONALITY_DESCRIPTION,
     _checksum,
     build_rdm_get,
@@ -30,6 +31,7 @@ from stagewire_link.lighting_rdm import (
     parse_artrdm,
     parse_device_info,
     read,
+    set_address,
     uid_text,
     wrap_artrdm,
 )
@@ -86,12 +88,14 @@ def tod_data(port_address: int, uids: list[bytes]) -> bytes:
     return bytes(data) + b"".join(uids)
 
 
-def get_response(request: bytes) -> bytes | None:
-    """Answer the RDM GET inside an ArtRdm like the addressed device would."""
+def get_response(
+    request: bytes, devices: dict | None = None, cc: int = CC_GET_RESPONSE, response: int = 0
+) -> bytes | None:
+    """Answer the RDM request inside an ArtRdm like the addressed device would."""
     rdm = request[24:]
     dest, source, tn = rdm[2:8], rdm[8:14], rdm[14]
     pid = struct.unpack_from(">H", rdm, 20)[0]
-    table = DEVICES.get(bytes(dest))
+    table = (devices if devices is not None else DEVICES).get(bytes(dest))
     if table is None or pid not in table:
         return None
     pd = table[pid]
@@ -99,9 +103,9 @@ def get_response(request: bytes) -> bytes | None:
         bytes([0x01, 24 + len(pd)])
         + source
         + dest
-        + bytes([tn, 0x00, 0x00])
+        + bytes([tn, response, 0x00])
         + b"\x00\x00"
-        + bytes([CC_GET_RESPONSE])
+        + bytes([cc])
         + struct.pack(">HB", pid, len(pd))
         + pd
     )
@@ -173,9 +177,96 @@ def test_packets_round_trip() -> None:
     assert uid_text(SPOT) == "4d50:00000001"
 
 
-def test_only_get_is_ever_built() -> None:
+def test_the_only_set_is_the_start_address() -> None:
     builders = sorted(name for name in dir(lighting_rdm) if name.startswith("build_"))
-    assert builders == ["build_rdm_get", "build_tod_request"]
+    assert builders == ["build_rdm_get", "build_set_start_address", "build_tod_request"]
+    rdm = lighting_rdm.build_set_start_address(SPOT, b"\x7f\xf0\x00\x00\x00\x01", 3, 201)
+    assert rdm[19] == 0x30 and struct.unpack_from(">H", rdm, 20)[0] == PID_DMX_START_ADDRESS
+    assert struct.unpack_from(">H", rdm, 23)[0] == 201
+    for bad in (0, 513):
+        try:
+            lighting_rdm.build_set_start_address(SPOT, bytes(6), 1, bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"{bad} was accepted")
+
+
+class SettableNode(FakeNode):
+    """A node whose devices take (or refuse) SET DMX_START_ADDRESS. ``clamp`` makes a device ACK
+    and keep its old address, like a fixture that ignores the value."""
+
+    def __init__(self, refuse: bool = False, clamp: bool = False, second_node: bool = False):
+        super().__init__()
+        self.devices = {uid: dict(table) for uid, table in DEVICES.items()}
+        self.refuse = refuse
+        self.clamp = clamp
+        self.second_node = second_node
+        self.sets: list[int] = []
+
+    async def sendto(self, data: bytes, address) -> None:
+        opcode = struct.unpack_from("<H", data, 8)[0]
+        if opcode == OP_TOD_REQUEST:
+            self.inbox.put_nowait((tod_data(0, [SPOT, WASH, MUTE]), ("10.0.0.50", 6454)))
+            if self.second_node:
+                self.inbox.put_nowait((tod_data(0, [SPOT]), ("10.0.0.51", 6454)))
+            return
+        rdm = data[24:]
+        if rdm[19] != 0x30:
+            reply = get_response(data, self.devices)
+            if reply is not None:
+                self.inbox.put_nowait((reply, ("10.0.0.50", 6454)))
+            return
+        assert address == ("10.0.0.50", 6454)
+        dest = bytes(rdm[2:8])
+        value = struct.unpack_from(">H", rdm, 23)[0]
+        self.sets.append(value)
+        table = self.devices[dest]
+        if self.refuse:
+            table[PID_DMX_START_ADDRESS] = b"\x00\x04"  # NACK: write protected
+            reply = get_response(data, self.devices, cc=0x31, response=0x02)
+        else:
+            if not self.clamp:
+                info = bytearray(table[PID_DEVICE_INFO])
+                struct.pack_into(">H", info, 14, value)
+                table[PID_DEVICE_INFO] = bytes(info)
+            table[PID_DMX_START_ADDRESS] = b""
+            reply = get_response(data, self.devices, cc=0x31)
+        self.inbox.put_nowait((reply, ("10.0.0.50", 6454)))
+
+
+async def test_set_address_changes_one_device_and_reads_it_back(monkeypatch) -> None:
+    """Covers: the node is found by a fresh ToD, the old address is read first, one SET is sent,
+    and ``ok`` comes from the read-back; a NACK, a device that ACKs but keeps its address, a
+    device no node lists, and a device two nodes list are all refused with a reason."""
+    monkeypatch.setattr(lighting_rdm, "GET_TIMEOUT", 0.05)
+    kw = {"interfaces": lambda: ["10.0.0.2"], "tod_wait": 0.02, "settle": 0}
+
+    node = SettableNode()
+    result = await set_address(0, "4d50:00000001", 201, artnet_factory=lambda: node, **kw)
+    assert result["ok"] and result["error"] == "" and node.closed
+    assert (result["previous"], result["address"], result["node_ip"]) == (101, 201, "10.0.0.50")
+    assert node.sets == [201]
+
+    node = SettableNode(refuse=True)
+    result = await set_address(0, "4d50:00000001", 201, artnet_factory=lambda: node, **kw)
+    assert not result["ok"] and result["error"] == "the device refused: write protected"
+
+    node = SettableNode(clamp=True)
+    result = await set_address(0, "4d50:00000001", 201, artnet_factory=lambda: node, **kw)
+    assert not result["ok"] and result["address"] == 101
+    assert result["error"] == "the device reports another address after the change"
+
+    node = SettableNode()
+    result = await set_address(0, "4d50:000000ff", 201, artnet_factory=lambda: node, **kw)
+    assert result["error"] == "no node lists this device on that universe now"
+    assert node.sets == []
+
+    node = SettableNode(second_node=True)
+    result = await set_address(0, "4d50:00000001", 201, artnet_factory=lambda: node, **kw)
+    assert "more than one node" in result["error"] and node.sets == []
+
+    result = await set_address(0, "nope", 201, artnet_factory=lambda: node, **kw)
+    assert result["error"] == "not an RDM UID"
 
 
 async def test_read_lists_each_device_with_its_settings(monkeypatch) -> None:
@@ -267,3 +358,46 @@ async def test_engine_answers_lighting_rdm_once_with_the_context(monkeypatch) ->
         and result["request_id"] == "r"
     )
     assert engine._hello_payload("")["capabilities"]["lighting_rdm"] is True
+
+
+async def test_engine_sets_one_address_and_refuses_while_busy(monkeypatch) -> None:
+    from stagewire_link.engine import SyncEngine
+
+    sent: list[dict] = []
+    release = asyncio.Event()
+
+    class Socket:
+        async def send(self, text: str) -> None:
+            sent.append(json.loads(text))
+
+    async def fake_set(self, port_address, uid, address):
+        await release.wait()
+        return {"uid": uid, "ok": True, "address": address, "port_address": port_address}
+
+    monkeypatch.setattr(SyncEngine, "lighting_rdm_set", fake_set)
+    engine = SyncEngine(Config("ws://x", "t", "http://127.0.0.1:8080"))
+    payload = {
+        "request_id": "r",
+        "job_id": "j",
+        "uid": "4d50:00000001",
+        "port_address": 0,
+        "address": 201,
+        "context": {"sig": "s"},
+    }
+    await engine._handle(Socket(), {"type": "lighting.rdm.set", "payload": payload})
+    await engine._handle(
+        Socket(), {"type": "lighting.rdm.set", "payload": {**payload, "request_id": "r2"}}
+    )
+    for _ in range(20):
+        if sent:
+            break
+        await asyncio.sleep(0)
+    # The second request is refused at once; the first is still running.
+    assert sent[0]["payload"]["request_id"] == "r2"
+    assert sent[0]["payload"]["error"] == "another address change is running"
+    release.set()
+    await engine._lighting_rdm_set_task
+    first = sent[-1]
+    assert first["type"] == "lighting.rdm.set.result"
+    assert first["payload"]["ok"] and first["payload"]["context"] == {"sig": "s"}
+    assert engine._hello_payload("")["capabilities"]["lighting_rdm_set"] is True

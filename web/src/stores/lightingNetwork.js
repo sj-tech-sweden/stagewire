@@ -12,6 +12,9 @@ import { apiErrorText } from '@/utils/errors';
 export const CHECK_GRACE_MS = 10000;
 // The RDM read: how long without any word from Link (no progress, no result) before giving up.
 export const RDM_IDLE_MS = 20000;
+// One RDM address change (protocol 36): Link asks the nodes again (about 3 s), reads, sets and
+// reads back, so an answer normally comes within 10 s.
+export const RDM_SET_WAIT_MS = 25000;
 
 export const useLightingNetworkStore = defineStore('lightingNetwork', {
   state: () => ({
@@ -29,6 +32,12 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     rdmReports: {},
     rdmPending: {},
     rdmErrors: {},
+    // One RDM address change per job at a time (protocol 36), realtime too: everyone on the job
+    // sees `lighting.rdm.set.pending` and the outcome, `lighting.rdm.set.result`.
+    // job id -> { requestId, uid, label, address, port_address, timer } while a change runs
+    rdmSetPending: {},
+    // job id -> the last outcome (the result payload, or { error } when the request failed here)
+    rdmSetResults: {},
   }),
   getters: {
     reportFor: (state) => (jobId) => state.reports[String(jobId)] || null,
@@ -37,6 +46,8 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     rdmReportFor: (state) => (jobId) => state.rdmReports[String(jobId)] || null,
     rdmProgress: (state) => (jobId) => state.rdmPending[String(jobId)] || null,
     rdmErrorFor: (state) => (jobId) => state.rdmErrors[String(jobId)] || '',
+    rdmSetPendingFor: (state) => (jobId) => state.rdmSetPending[String(jobId)] || null,
+    rdmSetResultFor: (state) => (jobId) => state.rdmSetResults[String(jobId)] || null,
   },
   actions: {
     async loadLinks() {
@@ -140,6 +151,59 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
       this.rdmReports[key] = payload;
       this.stopRdm(key);
       this.rdmErrors[key] = '';
+    },
+    // Ask the linked Link to set ONE device's start address to the fixture's patch address. The API
+    // takes the address from the fixture, so only the device and the fixture are sent.
+    async setRdmAddress(jobId, { utilityId, artnetBase = 1, device, fixture }) {
+      const key = String(jobId);
+      delete this.rdmSetResults[key];
+      try {
+        const { data } = await api.post(`/jobs/${key}/lighting/rdm-set`, {
+          utility_id: utilityId,
+          uid: device.uid,
+          port_address: device.port_address,
+          fixture_id: fixture.id,
+          artnet_base: artnetBase,
+        });
+        // The pending event may already have arrived through the job room; this is the same.
+        this.applyRdmSet({ type: 'lighting.rdm.set.pending', payload: data }, key);
+        return data;
+      } catch (err) {
+        this.rdmSetResults[key] = { ok: false, error: apiErrorText(err), uid: device.uid, label: fixture.label };
+        return null;
+      }
+    },
+    // `lighting.rdm.set.pending` / `lighting.rdm.set.result` from the job room.
+    applyRdmSet(event, fallbackJobId = null) {
+      const key = String(fallbackJobId ?? '');
+      if (!key) return;
+      const payload = event?.payload || {};
+      if (event?.type === 'lighting.rdm.set.pending') {
+        const current = this.rdmSetPending[key];
+        if (current?.requestId === payload.request_id) return;
+        // Link can answer before the POST that started the change returns (the result comes
+        // through the job room): a late "pending" for a finished change must not undo it.
+        if (payload.request_id && this.rdmSetResults[key]?.request_id === payload.request_id) return;
+        if (current?.timer) clearTimeout(current.timer);
+        delete this.rdmSetResults[key];
+        const requestId = payload.request_id;
+        this.rdmSetPending[key] = {
+          ...payload,
+          requestId,
+          timer: setTimeout(() => {
+            if (this.rdmSetPending[key]?.requestId === requestId) {
+              delete this.rdmSetPending[key];
+              this.rdmSetResults[key] = { ...payload, ok: false, error: 'timeout' };
+            }
+          }, RDM_SET_WAIT_MS),
+        };
+        return;
+      }
+      if (event?.type !== 'lighting.rdm.set.result') return;
+      const current = this.rdmSetPending[key];
+      if (current?.timer) clearTimeout(current.timer);
+      delete this.rdmSetPending[key];
+      this.rdmSetResults[key] = payload;
     },
     stopRdm(key) {
       const pending = this.rdmPending[key];

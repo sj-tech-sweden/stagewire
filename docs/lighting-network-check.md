@@ -63,8 +63,9 @@ universes map one to one.
 # RDM patch check (Link protocol 35)
 
 **Read RDM** on the linked Link (Lights tab) asks the Art-Net nodes which RDM fixtures are on each of
-the job's universes and reads how each one is set. It is read-only: Link builds RDM GET requests and
-nothing else, so no address or mode is ever changed.
+the job's universes and reads how each one is set. The read is read-only: it sends RDM GET requests
+and nothing else. Changing an address is a separate, confirmed step for one device (see "Setting one
+device's address" below).
 
 ## What Link does
 
@@ -100,3 +101,37 @@ answer**. A universe with no node port answering says so.
 `POST /api/v1/jobs/{job_id}/lighting/rdm-check` `{utility_id, artnet_base}` (editors, the same
 linking/connected rules as the network check; 409 for a Link older than 35). Events in the job room:
 `lighting.rdm.progress`, `lighting.rdm.result` (realtime only).
+
+## Setting one device's address (Link protocol 36)
+
+A device listed as **Not in patch** or **Same address** has a **Set address** button (editors only).
+The dialog asks which fixture the device is. It only offers fixtures on the same universe that no RDM
+device answers for yet ("No RDM answer"), and preselects one only when it is the only choice. It warns
+when the device's current mode uses another footprint than the patch, and when the new range would
+run into another RDM device. The confirm names the device (UID, model, label), where it is now and
+where it goes. Only the start address is changed, never the mode, and never more than one device.
+
+The new address is always the fixture's own patch address: the request names the device and the
+fixture, and the API reads the address from the patch. It refuses a fixture on another universe.
+
+Link (`lighting_rdm.set_address`):
+
+1. sends a fresh ArtTodRequest for that port-address and uses the node that lists the device now. It
+   refuses if no node lists it, or if two nodes do;
+2. reads `DEVICE_INFO` (the address before), sends one `SET DMX_START_ADDRESS`, waits (ACK_TIMER's
+   time, at most 5 s) and reads `DEVICE_INFO` again;
+3. reports `ok` only when the read-back address is the one asked for. A NACK is reported with its
+   reason (for example "write protected"). So is a device that ACKs but keeps another address.
+
+Link runs one change at a time and refuses one while an RDM read is running.
+
+- `POST /api/v1/jobs/{job_id}/lighting/rdm-set` `{utility_id, uid, port_address, fixture_id,
+  artnet_base}` (editors; 409 for a Link older than 36, 422 for a fixture without a patch address or
+  on another universe).
+- Server to Link: `lighting.rdm.set` `{request_id, job_id, uid, port_address, address, context}`.
+  The context signs the job, Link, device, port-address, address and fixture, so a reply can't be
+  replayed for another fixture or address.
+- Link to server: `lighting.rdm.set.result` `{uid, ok, previous, address, footprint, node_ip, error}`.
+- Job room: `lighting.rdm.set.pending` when the change is sent and `lighting.rdm.set.result`
+  (`ok`, `previous`, `read_back`, `error`, plus the signed fixture and address), so everyone on
+  the job sees the change. Read RDM again afterwards to see the device on its fixture.

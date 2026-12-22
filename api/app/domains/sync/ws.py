@@ -773,6 +773,38 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                         **report,
                     },
                 )
+            elif event_type == "lighting.rdm.set.result":
+                # One RDM address change (protocol 36). The job, device, address and fixture come
+                # from the context this server signed when it asked; Link's own fields are only
+                # trusted for the outcome (ok, read-back address, error).
+                from app.domains.lighting import network as lighting_network
+
+                try:
+                    change = lighting_network.RdmSetResult.model_validate(payload)
+                except (ValueError, TypeError) as exc:
+                    logger.warning("invalid RDM change result from %s: %s", utility_id, exc)
+                    continue
+                verified_set = lighting_network.verified_set_context(change, utility_id)
+                if verified_set is None:
+                    logger.warning("unsigned RDM change result from %s dropped", utility_id)
+                    continue
+                job_id, values = verified_set
+                await publish_job_event(
+                    job_id,
+                    "lighting.rdm.set.result",
+                    {
+                        "request_id": change.request_id,
+                        "utility_id": utility_id,
+                        "utility_name": utility.name,
+                        "checked_at": time.time(),
+                        **values,
+                        "ok": change.ok,
+                        "previous": change.previous,
+                        "read_back": change.address,
+                        "footprint": change.footprint,
+                        "error": change.error,
+                    },
+                )
             elif event_type == "video.telemetry":
                 # Read-only device state. Proposals are surfaced to the job room
                 # so browser clients see a "sync back?" prompt without polling.

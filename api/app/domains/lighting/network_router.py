@@ -216,6 +216,51 @@ async def request_rdm_check(
     }
 
 
+@router.post("/jobs/{job_id}/lighting/rdm-set", dependencies=[Depends(require_editor)])
+async def request_rdm_set(
+    job_id: uuid.UUID, body: network.RdmSetBody, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Ask the job's linked Link to set ONE RDM device's start address to a fixture's patch address.
+
+    The editor picked the device and the fixture and confirmed in the Lights tab. The address is
+    the fixture's own (never a number from the request), on the device's own universe. Link finds
+    the node itself, sets DMX_START_ADDRESS and reads it back; the outcome arrives as
+    ``lighting.rdm.set.result`` in the job room, so everyone on the job sees what was changed.
+    """
+    from app.domains.sync.schemas import LIGHTING_RDM_SET_MIN_PROTOCOL
+    from app.domains.sync.ws import publish_utility_event
+
+    utility = await _linked_utility(
+        db, job_id, body.utility_id, LIGHTING_RDM_SET_MIN_PROTOCOL, "RDM address change"
+    )
+    try:
+        values = network.set_target(await network.plan(db, job_id), body)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    request_id = uuid.uuid4().hex
+    await publish_utility_event(
+        utility.id,
+        {
+            "type": "lighting.rdm.set",
+            "utility_only": True,
+            "payload": {
+                "request_id": request_id,
+                "job_id": str(job_id),
+                "uid": values["uid"],
+                "port_address": values["port_address"],
+                "address": values["address"],
+                "context": network.sign_set_context(request_id, job_id, utility.id, values),
+            },
+        },
+    )
+    await publish_job_event(
+        job_id,
+        "lighting.rdm.set.pending",
+        {"request_id": request_id, "utility_id": str(utility.id), **values},
+    )
+    return {"request_id": request_id, "utility_id": str(utility.id), **values}
+
+
 async def _export(db: AsyncSession, job_id: uuid.UUID, fmt: str, first_id: int):
     from app.domains.lighting import console_export
 
