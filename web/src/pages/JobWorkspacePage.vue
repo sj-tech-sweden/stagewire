@@ -129,7 +129,16 @@
         :name="tab.value"
         :icon="tab.icon"
         :label="tab.label"
-      />
+        :data-testid="`mode-tab-${tab.value}`"
+      >
+        <q-badge
+          v-if="tab.value === 'ready' && readiness.openCount"
+          :color="readiness.blockerCount ? 'negative' : 'warning'"
+          floating
+          :label="readiness.openCount"
+          data-testid="readiness-badge"
+        />
+      </q-tab>
     </q-tabs>
 
     <div class="row items-center q-gutter-sm q-mb-md">
@@ -218,6 +227,11 @@
           <RiggingEditor
             v-else-if="graph.mode === 'power'"
             :job-id="jobId"
+          />
+          <ReadinessPanel
+            v-else-if="graph.mode === 'ready'"
+            :job-id="jobId"
+            @open="openFinding"
           />
           <WorkspaceTable
             v-else
@@ -385,6 +399,8 @@ import {
   addablePresetsByCategory,
 } from '@/utils/stagePlotPresets';
 import { elementChannelIds, elementsFromGraph, legacyId } from '@/utils/graphViews';
+import { REFRESH_EVENTS, useReadinessStore } from '@/stores/readiness';
+import ReadinessPanel from '@/components/ReadinessPanel.vue';
 import { opticalViews } from '@/utils/opticalViews';
 import { usePlotFrame } from '@/composables/usePlotFrame';
 import { GEAR_ELEMENTS, OBJECT_TYPES, objectType } from '@/utils/plotObjects';
@@ -491,6 +507,7 @@ const modeTabs = computed(() => [
   { label: t('workspace.modePower'), value: 'power', icon: 'bolt' },
   { label: t('workspace.modeDevices'), value: 'devices', icon: 'developer_board' },
   { label: t('workspace.modeList'), value: 'list', icon: 'table_rows' },
+  { label: t('workspace.modeReady'), value: 'ready', icon: 'checklist' },
 ]);
 const zoom = ref(0.3);
 const deviceScale = ref(1);
@@ -839,12 +856,23 @@ const onEvent = useWorkspaceEvents({
   onHistoryRestore,
   onJobChanged,
 });
-const socket = useJobSocket(jobId, onEvent, null, (status) => {
+// The "Ready for show" tab (issue #379) reads again, debounced, after the job's data changed, so its
+// badge and list follow every co-editor's edit (AGENTS.md section 11).
+const readiness = useReadinessStore();
+readiness.load(jobId);
+onBeforeUnmount(() => readiness.clear());
+function onJobEvent(event) {
+  onEvent(event);
+  if (REFRESH_EVENTS.test(event?.type || '')) readiness.scheduleRefresh();
+}
+const socket = useJobSocket(jobId, onJobEvent, null, (status) => {
   live.onStatus(status);
   if (status === 'open') {
     mixerLevels.opened();
     // ticks sent while the socket was down were missed: read the checks shown again (issue #344)
     lineCheck.reload(jobId);
+    // events sent while the socket was down were missed
+    readiness.scheduleRefresh(0);
   }
 });
 mixerLevels.setSender(socket.send);
@@ -932,6 +960,21 @@ watch(
     requestAnimationFrame(() => workspaceCanvas.value?.bringIntoView(id));
   },
 );
+
+// A "Ready for show" finding opened (issue #379): the mode where it is fixed, and its item selected
+// there. The target id is whatever id its area uses (a node id, a channel's public id, a power
+// node's power_id), so it is matched against each. A channel row lights up and scrolls into view
+// like a pick made on the plot; anything else opens in the inspector. Nothing is changed.
+function openFinding(finding) {
+  const id = finding.target?.id;
+  const node = id
+    ? graph.devices.find((d) => d.id === id || legacyId(d) === id || d.attributes?.power_id === id)
+    : null;
+  switchMode(finding.target?.mode || 'canvas');
+  if (!node) return;
+  if (node.kind === 'channel') selection.selectChannel(node.id, 'readiness');
+  else if (node.kind !== 'output') graph.selectedDeviceId = node.id;
+}
 
 async function switchMode(mode) {
   graph.setMode(mode);

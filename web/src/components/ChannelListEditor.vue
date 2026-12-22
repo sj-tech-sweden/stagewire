@@ -517,8 +517,8 @@ watch(listId, (id) => {
   if (consoleFollow.listId && id !== consoleFollow.listId) consoleFollow.stop();
 });
 // A channel in PAFL on the console (origin 'console', issue #339) is scrolled into view too: the
-// person is at the desk, not at the row.
-const REVEALED = new Set(["plot", "console"]);
+// person is at the desk, not at the row. So is one opened from "Ready for show" (#379).
+const REVEALED = new Set(["plot", "console", "readiness"]);
 onMounted(() => {
   if (REVEALED.has(selection.origin)) revealLit();
 });

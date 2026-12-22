@@ -615,7 +615,9 @@ async def test_observer_sees_presence_and_pushed_assignment() -> None:
             "sync.drift.result",
             {
                 "request_id": "r1",
+                "job_id": job_id,
                 "list_id": list_id,
+                "list_name": "FOH",
                 "items": [
                     {"number": 1, "field": "name", "stagewire": "Kick", "console": "Kik"},
                     {"number": 1, "field": "phantom", "stagewire": False, "console": True},
@@ -627,6 +629,16 @@ async def test_observer_sees_presence_and_pushed_assignment() -> None:
         assert drift["payload"]["utility_id"] == utility_id
         assert [i["field"] for i in drift["payload"]["items"]] == ["name", "phantom"]
         assert not [m for m in observer.sent if m.get("payload", {}).get("request_id") == "bad"]
+        # the job's "Ready for show" page keeps a summary of it (#379) ...
+        from app.domains.readiness.service import console_check
+
+        kept = await console_check(job_id)
+        assert kept is not None and (kept.list_name, kept.differences) == ("FOH", 2)
+        # ... but only for a job this Link serves: a report naming another job is not kept
+        other = str(uuid.uuid4())
+        await link.send("sync.drift.result", {"request_id": "r2", "job_id": other})
+        await observer.wait_for("sync.drift.report")
+        assert await console_check(other) is None
         # ... and the answer to a one-row write ("use Stagewire") reaches it too
         await link.send(
             "sync.drift.fixed", {"request_id": "f1", "number": 1, "field": "name", "error": ""}

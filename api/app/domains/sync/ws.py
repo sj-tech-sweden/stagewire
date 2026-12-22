@@ -639,7 +639,9 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                     )
             elif event_type == "sync.drift.result":
                 # Console drift report (issue #345): names, 48V and patch that differ. Shown on the
-                # Sync utilities page (observer sockets of this utility); never stored.
+                # Sync utilities page (observer sockets of this utility). The rows are never
+                # stored; a summary (when, how many differences) is kept for the job's "Ready for
+                # show" page (#379).
                 try:
                     drift = DriftResult.model_validate(payload)
                 except (ValueError, TypeError) as exc:
@@ -652,6 +654,16 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                             "payload": {"utility_id": utility_id, **drift.model_dump(mode="json")},
                         },
                     )
+                    # kept only for a job this Link serves (as shure.status above), so a Link
+                    # cannot report a check onto someone else's job
+                    served = {
+                        str(a.job_id)
+                        for a in await service.list_assignments(db, utility_id=utility.id)
+                    }
+                    if drift.job_id in served:
+                        from app.domains.readiness.service import store_console_check
+
+                        await store_console_check(str(utility_id), drift)
             elif event_type == "sync.drift.fixed":
                 # One drift row written to the console (or why not): back to the observers.
                 try:

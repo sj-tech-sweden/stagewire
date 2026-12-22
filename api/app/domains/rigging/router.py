@@ -527,10 +527,11 @@ async def rigging_summary(
     ]
     # trim heights against the roof over what hangs on each point (issue #269)
     limits = await headroom.headroom(db, job, job_id, venue_id)
-    roof_warnings = headroom.warnings_for(
+    roof = headroom.trimmed_into_roof(
         [{"id": str(p.id), "name": p.name, "trim_height_cm": p.trim_height_cm} for p in listed],
         limits,
     )
+    roof_warnings = [t["message"] for t in roof]
     rows = await service.collect_loads(db, job_id, venue_id)
     evaluation = power_tree.evaluate(
         service.to_tree_nodes(
@@ -582,6 +583,8 @@ async def rigging_summary(
         "errors": evaluation.errors,
         # not errors: the plan still works, but a point is trimmed into the roof
         "warnings": roof_warnings,
+        # the same, by point (id, name, message), for the "Ready for show" page (#379)
+        "roof_points": roof,
         "unassigned_weight": [r.label for r in rows if r.weight_kg and not r.rigging_point_id],
         "unassigned_power": [r.label for r in rows if r.power_w and not r.power_node_id],
     }

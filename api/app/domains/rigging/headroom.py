@@ -69,15 +69,26 @@ async def headroom(
     return limits
 
 
-def warnings_for(points: list[dict], limits: dict[str, float]) -> list[str]:
-    """One line per point trimmed above the roof over what hangs on it."""
+def trimmed_into_roof(points: list[dict], limits: dict[str, float]) -> list[dict]:
+    """The points trimmed above the roof over what hangs on them: ``{id, name, message}``.
+
+    The id lets a reader (the "Ready for show" page, #379) point at the point itself; names need
+    not be unique.
+    """
     out = []
     for point in points:
         trim = point.get("trim_height_cm")
         limit = limits.get(str(point["id"]))
         if trim and limit is not None and trim > limit:
-            out.append(
-                f"{point['name'] or 'Rigging point'}: trimmed at {trim / 100:.2f} m, "
+            label = point["name"] or "Rigging point"
+            message = (
+                f"{label}: trimmed at {trim / 100:.2f} m, "
                 f"but the roof over what hangs on it is {limit / 100:.2f} m up"
             )
+            out.append({"id": str(point["id"]), "name": point["name"] or "", "message": message})
     return out
+
+
+def warnings_for(points: list[dict], limits: dict[str, float]) -> list[str]:
+    """One line per point trimmed above the roof over what hangs on it."""
+    return [t["message"] for t in trimmed_into_roof(points, limits)]
