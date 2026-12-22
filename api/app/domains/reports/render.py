@@ -65,6 +65,7 @@ DEFAULT_STAGE_PLOT_OPTIONS = {
     "camera_view_mode": "range",
     "show_cables": False,
     "show_cableways": False,
+    "show_power": False,
 }
 INSTRUMENT_GROUP_COLORS = {
     "drums": "#E53935",
@@ -677,7 +678,65 @@ def _stage_plot_drawing(
             drawing_width,
             drawing_height,
         )
+    if selected_options["show_power"]:
+        _draw_power_layer(drawing, context.get("power") or {}, drawing_points, scale)
     return drawing
+
+
+def _draw_power_layer(
+    drawing: Drawing, layer: dict[str, Any], drawing_points: Any, scale: float
+) -> None:
+    """The power tree over the plot (#382, reports/power_layer.py): load lines, feeds with their
+    connector and phase, and each placed power node outlined in its status colour with its load."""
+    for load in layer.get("loads", []):
+        drawing.add(
+            PolyLine(
+                drawing_points(load["points"]),
+                strokeColor=colors.HexColor(load["color"]),
+                strokeWidth=0.5,
+                strokeDashArray=[2, 2],
+            )
+        )
+    for run in layer.get("runs", []):
+        points = drawing_points(run["points"])
+        drawing.add(PolyLine(points, strokeColor=colors.HexColor(run["color"]), strokeWidth=1.6))
+        if run["label"]:
+            drawing.add(
+                String(
+                    (points[0] + points[2]) / 2 + 2,
+                    (points[1] + points[3]) / 2 + 2,
+                    run["label"],
+                    fontName="Helvetica",
+                    fontSize=5,
+                    fillColor=colors.HexColor("#263238"),
+                )
+            )
+    for node in layer.get("nodes", []):
+        x, y, width, depth = node["box"]
+        corners = drawing_points([(x, y), (x + width, y + depth)])
+        left, top, right, bottom = corners[0], corners[1], corners[2], corners[3]
+        drawing.add(
+            Rect(
+                left,
+                bottom,
+                max(right - left, 1),
+                max(top - bottom, 1),
+                strokeColor=colors.HexColor(node["color"]),
+                strokeWidth=1.4,
+                # an outline only: a power node can be gear that is drawn already (its element)
+                fillColor=None,
+            )
+        )
+        drawing.add(
+            String(
+                left + 1.5,
+                top + 1.5,
+                f"{node['name']} · {node['text']}",
+                fontName="Helvetica-Bold",
+                fontSize=5,
+                fillColor=colors.HexColor(node["color"]),
+            )
+        )
 
 
 BADGE_FONT = 6
@@ -1256,6 +1315,10 @@ async def render_report_pdf(
     }
     if stage_plot_options["view"] not in {"stage", "venue"}:
         raise ReportRenderError("Unsupported stage plot view")
+    if stage_plot_options.get("show_power"):
+        from app.domains.reports.power_layer import attach
+
+        await attach(db, context)
     html = _prepare_html(template.body_html, definition, context, template.locale)
     letterhead = await _select_letterhead(db, template)
     # A report that is wide by nature (the console setup sheet) prints landscape; a letterhead's own
