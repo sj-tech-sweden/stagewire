@@ -49,6 +49,7 @@
       :devices="graph.devices"
       :frame="plotFrame.frame.value"
       :device-scale="deviceScale"
+      :rigging="plotRigging.overlay.value.shapes"
     />
     <ReportGenerationDialog
       v-model="reportDialog"
@@ -435,6 +436,8 @@ import { REFRESH_EVENTS, useReadinessStore } from '@/stores/readiness';
 import { useOfflineStore } from '@/stores/offline';
 import { useConnectorKindsStore } from '@/stores/connectorKinds';
 import { powerOverlay } from '@/utils/plotPower';
+import { RIGGING_PLOT, usePlotRigging } from '@/composables/usePlotRigging';
+import { shapeOf } from '@/utils/plotRigging';
 import CopyJobDialog from '@/components/jobs/CopyJobDialog.vue';
 import { noteJobOpened, scheduleRefresh as scheduleOfflineRefresh, warmJob } from '@/utils/offline/cache';
 import ReadinessPanel from '@/components/ReadinessPanel.vue';
@@ -729,56 +732,97 @@ const canvasEdges = computed(() => {
   }
   return out;
 });
-// The power layer (#382): the power tree's status per node comes from its evaluation on the server
-// (the same as the Rigging & power tab), read while the layer is on and again, debounced, after any
-// change to the graph (a move, a plug, a rating: the store follows every graph event live).
+const riggingSummary = ref(null);
+// Rigging on the plot (#383): trusses and hang points, drawn with the same clicks as a cableway
+// (the canvas's drawing mode; the page routes the clicks here while a rigging draw is on).
+const plotRigging = usePlotRigging({
+  jobId,
+  graph,
+  auth,
+  show: plotFrame.show,
+  summary: computed(() => riggingSummary.value),
+  beforeDraw: () => {
+    cancelDrawWay();
+    cancelAudience();
+    rerouteKey.value = null;
+  },
+  openPlot: () => switchMode('canvas'),
+  notifyError: (err) => $q.notify({ type: 'negative', message: apiErrorText(err) }),
+  defaultName: (kind, n) => `${t(kind === 'line' ? 'rigging.trussDefault' : 'rigging.pointDefault')} ${n}`,
+});
+provide(RIGGING_PLOT, plotRigging);
+// a truss half drawn is dropped when the plot is left
+watch(
+  () => graph.mode,
+  (mode) => mode !== 'canvas' && plotRigging.cancel(),
+);
+// The power layer (#382) and the rigging layer (#383): each power node's status and each rigging
+// point's load come from the rigging evaluation on the server (the same as the Rigging & power
+// tab, keyed by graph node id), read while a layer needs it and again, debounced, after any change
+// to the graph (a move, a plug, a rating, a hung fixture: the store follows every graph event live).
 const connectorKinds = useConnectorKindsStore();
-const powerSummary = ref(null);
-let powerTimer = null;
-let powerSeq = 0;
-function loadPowerSummary() {
-  clearTimeout(powerTimer);
-  if (!plotFrame.show.power.value) return;
-  powerTimer = setTimeout(async () => {
+let summaryTimer = null;
+let summarySeq = 0;
+const selectedRiggingPoint = computed(() => graph.selectedDevice?.kind === 'rigging_point');
+// the 3D view colours its trusses by load whether the plot layer is on or not
+const summaryNeeded = () =>
+  plotFrame.show.power.value ||
+  (plotRigging.hasShapes.value && (plotFrame.show.rigging.value || viewer3dOpen.value)) ||
+  selectedRiggingPoint.value;
+function loadRiggingSummary() {
+  clearTimeout(summaryTimer);
+  if (!summaryNeeded()) return;
+  summaryTimer = setTimeout(async () => {
     // only the newest answer counts: an older, slower one must not put back old statuses
-    const seq = ++powerSeq;
+    const seq = ++summarySeq;
     try {
-      const { data } = await api.get(`/jobs/${jobId}/rigging/summary`);
-      if (seq === powerSeq) powerSummary.value = data;
+      const { data } = await api.get(`/jobs/${jobId}/graph/rigging/summary`);
+      if (seq === summarySeq) riggingSummary.value = data;
     } catch {
-      /* the layer keeps the last statuses it had */
+      /* the layers keep the last statuses they had */
     }
   }, 300);
 }
 watch(
   () => plotFrame.show.power.value,
   (on) => {
-    if (!on) return;
-    if (!connectorKinds.power.length) connectorKinds.fetchPower().catch(() => {});
-    loadPowerSummary();
+    if (on && !connectorKinds.power.length) connectorKinds.fetchPower().catch(() => {});
   },
   { immediate: true },
 );
+watch(summaryNeeded, (on) => on && loadRiggingSummary(), { immediate: true });
 watch(
   () =>
     `${graph.devices.map((d) => `${d.id}:${d.revision}`).join()}|${graph.edges.map((e) => `${e.id}:${e.revision}`).join()}`,
-  loadPowerSummary,
+  loadRiggingSummary,
 );
 const powerLayer = computed(() => {
   if (!plotFrame.show.power.value) return null;
   const overlay = powerOverlay({
     devices: graph.devices,
     edges: graph.edges,
-    summary: powerSummary.value,
+    summary: riggingSummary.value,
     connectors: connectorKinds.power,
   });
   return plotFrame.show.powerLoads.value ? overlay : { ...overlay, loads: [] };
 });
-// "Show on plot" on the Rigging & power tab: the node is placed if it is not on the plot yet (an
+// "Show on plot" on the Rigging & power tab: a power node is placed if it is not on the plot yet (an
 // edit, so editors only), then the plot opens with it selected.
 async function showOnPlot(deviceId) {
   const device = graph.devices.find((d) => d.id === deviceId);
   if (!device) return;
+  if (device.kind === 'rigging_point') {
+    // a truss is drawn rather than placed: one with no shape yet starts the truss tool for it
+    // (editors; a viewer just sees the plot with it selected)
+    if (!shapeOf(device) && auth.canEdit) {
+      plotRigging.start(deviceId, 'line');
+    } else {
+      plotFrame.show.rigging.value = true;
+      switchMode('canvas');
+    }
+    graph.selectedDeviceId = deviceId;
+    return;
+  }
   if ((device.canvas_x_cm == null || device.canvas_y_cm == null) && auth.canEdit) await placeGear(device);
   plotFrame.show.power.value = true;
   layers.power = true; // the power gear itself, which the Power layer filter can hide
@@ -1426,6 +1470,7 @@ const drawingAudience = ref(false);
 const audiencePoints = ref([]);
 const startAudience = () => {
   cancelDrawWay();
+  plotRigging.cancel();
   rerouteKey.value = null;
   audiencePoints.value = [];
   drawingAudience.value = true;
@@ -1480,6 +1525,7 @@ const visibleCableRows = computed(() =>
 );
 const startDrawWay = () => {
   cancelAudience();
+  plotRigging.cancel();
   rerouteKey.value = null;
   drawPoints.value = [];
   drawingWay.value = true;
@@ -1516,6 +1562,7 @@ const toggleCableHidden = (row) => updateRoute(row.key, { hidden: !row.hidden })
 function startReroute(row) {
   cancelDrawWay();
   cancelAudience();
+  plotRigging.cancel();
   rerouteKey.value = row.key;
   updateRoute(row.key, { mode: 'manual', waypoints: row.requestedMode === 'manual' ? row.waypoints : [] });
 }
@@ -2184,6 +2231,7 @@ provide(WORKSPACE_PAGE, {
   cancelAudience,
   canvasDevices,
   powerLayer,
+  plotRigging,
   canvasEdges,
   catalogOpen,
   channelInfo,

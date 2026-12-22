@@ -170,7 +170,7 @@ async def attach(db: AsyncSession, context: dict) -> None:
     Only then: it reads the whole power tree (and the loads' Stockwire specs). A failure drops the
     layer, logged, rather than the report: the rest of the plot is still right.
     """
-    inputs = context.get("power_inputs")
+    inputs = context.get("layer_inputs")
     if not inputs:
         return
     devices, edges, scope = inputs

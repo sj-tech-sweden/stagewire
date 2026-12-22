@@ -136,6 +136,35 @@
             </q-item>
           </q-list>
         </q-btn-dropdown>
+        <!-- trusses and hang points (#383), drawn like a cableway: a truss takes two clicks (its
+             ends), a hang point one -->
+        <q-btn-dropdown
+          dense
+          no-caps
+          icon="linear_scale"
+          data-edit
+          :label="t('workspace.riggingTool')"
+          data-testid="rigging-menu"
+        >
+          <q-list>
+            <q-item
+              v-close-popup
+              clickable
+              data-testid="rig-draw-truss"
+              @click="plotRigging.start(null, 'line')"
+            >
+              <q-item-section>{{ t('workspace.riggingDrawTruss') }}</q-item-section>
+            </q-item>
+            <q-item
+              v-close-popup
+              clickable
+              data-testid="rig-place-point"
+              @click="plotRigging.start(null, 'point')"
+            >
+              <q-item-section>{{ t('workspace.riggingPlacePoint') }}</q-item-section>
+            </q-item>
+          </q-list>
+        </q-btn-dropdown>
       </div>
       <q-btn-dropdown
         dense
@@ -288,6 +317,15 @@
         <q-btn
           dense
           no-caps
+          icon="linear_scale"
+          :color="plotFrame.show.rigging.value ? 'primary' : undefined"
+          :label="t('workspace.layerRigging')"
+          data-testid="layer-rigging"
+          @click="plotFrame.show.rigging.value = !plotFrame.show.rigging.value"
+        />
+        <q-btn
+          dense
+          no-caps
           :color="plotFrame.show.outlets.value ? 'primary' : undefined"
           data-testid="layer-outlets"
           @click="plotFrame.show.outlets.value = !plotFrame.show.outlets.value"
@@ -416,6 +454,23 @@
       />
     </div>
     <div
+      v-if="plotRigging.draw.value"
+      class="row items-center q-gutter-xs q-mb-xs"
+      data-testid="rigging-draw-bar"
+    >
+      <span class="text-caption text-grey-6">{{
+        t(plotRigging.draw.value.kind === 'line' ? 'workspace.riggingTrussHint' : 'workspace.riggingPointHint')
+      }}</span>
+      <q-btn
+        flat
+        dense
+        no-caps
+        :label="t('common.cancel')"
+        data-testid="rigging-draw-cancel"
+        @click="plotRigging.cancel()"
+      />
+    </div>
+    <div
       v-if="drawingAudience"
       class="row items-center q-gutter-xs q-mb-xs"
       data-testid="audience-bar"
@@ -516,9 +571,10 @@
       :shapes="viewShapes"
       :cables="plotFrame.show.cables.value ? visibleCableRows : []"
       :power="powerLayer"
+      :rigging="plotRigging.layer.value"
       :cableways="plotFrame.cablePlan.value.cableways"
-      :draw-points="drawPoints"
-      :drawing="drawingWay"
+      :draw-points="plotRigging.draw.value ? plotRigging.draw.value.points : drawPoints"
+      :drawing="drawingWay || plotRigging.drawing.value"
       :rerouting="!!rerouteKey"
       :reroute-waypoints="rerouteWaypoints"
       :active-cable-key="rerouteKey"
@@ -529,7 +585,8 @@
       @view-level="(id) => (plotFrame.level.value = id)"
       @reroute-point="addWaypoint"
       @audience-point="(p) => audiencePoints.push(p)"
-      @draw-point="(p) => drawPoints.push(p)"
+      @draw-point="(p) => (plotRigging.draw.value ? plotRigging.addPoint(p) : drawPoints.push(p))"
+      @move-rigging="plotRigging.moveEnd"
       @pan="(p) => (pan = p)"
       @move-outlet="moveOutlet"
       @resize="onCanvasResize"
@@ -572,6 +629,7 @@ const {
   cancelAudience,
   canvasDevices,
   powerLayer,
+  plotRigging,
   canvasEdges,
   channelInfo,
   connectDevices,

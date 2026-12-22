@@ -48,6 +48,9 @@ export function usePlotFrame(jobId) {
     // the power tree over the plot (#382); its load lines can be many, so they switch on their own
     power: ref(saved('sw_ws_power', false)),
     powerLoads: ref(saved('sw_ws_powerLoads', true)),
+    // trusses and hang points drawn where they hang (#383); on by default, since only rigging points
+    // the crew drew on the plot show and a plot without any looks the same
+    rigging: ref(saved('sw_ws_rigging', true)),
   };
   const cameraMode = ref(saved('sw_ws_camera_mode', 'range'));
   // Read from and written to the job (optimistically, then confirmed by the server). A rejected

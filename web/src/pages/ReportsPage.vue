@@ -200,6 +200,11 @@
                   class="col-12 col-sm-6"
                   :label="t('reports.showPower')"
                 />
+                <q-toggle
+                  v-model="draft.stage_plot_options.show_rigging"
+                  class="col-12 col-sm-6"
+                  :label="t('reports.showRigging')"
+                />
               </div>
               <div class="row q-col-gutter-md">
                 <div class="col-12 col-lg-6">
@@ -717,6 +722,7 @@ const draft = reactive({
     show_cables: false,
     show_cableways: false,
     show_power: false,
+    show_rigging: false,
   },
   letterhead_id: null,
   is_default: false,
@@ -833,6 +839,7 @@ function applyTemplate(template) {
     show_cables: false,
     show_cableways: false,
     show_power: false,
+    show_rigging: false,
     ...(template.stage_plot_options || {}),
   })
   currentLayoutPage.value = 0

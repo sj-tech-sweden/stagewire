@@ -4,9 +4,9 @@
 //
 // Everything comes from what the page already has: the graph (power nodes are graph nodes, the
 // feeds and plugged loads are `power` edges, see api graph/power_native.py) and the power tree's
-// evaluation (GET /jobs/{id}/rigging/summary, api rigging/power_tree.py), which gives each power
-// node its status. The canvas only draws what this returns; the same rules print the report's
-// power layer (api reports/power_layer.py).
+// evaluation (GET /jobs/{id}/graph/rigging/summary, api rigging/power_tree.py), which gives each
+// power node its status, keyed by the node's graph id. The canvas only draws what this returns; the
+// same rules print the report's power layer (api reports/power_layer.py).
 
 // One colour per power-tree status, the same meaning as the Rigging & power tab's badges.
 export const POWER_STATUS_COLOR = {
@@ -36,8 +36,9 @@ function feedPhase(fed, feedKey) {
 /**
  * What the power layer draws.
  *
- * devices / edges: the graph store's rows. summary: the rigging summary (nodes carry the public
- * power id, which a host node keeps in attributes.power_id). connectors: GET /power-connectors.
+ * devices / edges: the graph store's rows. summary: the rigging summary (its nodes by graph id; a
+ * summary keyed by the public power id, which a host keeps in attributes.power_id, works too).
+ * connectors: GET /power-connectors.
  *
  * Returns
  * - nodes: Map host node id -> { status, percent, name } for every power node
@@ -52,7 +53,8 @@ export function powerOverlay({ devices = [], edges = [], summary = null, connect
   for (const d of devices) {
     const powerId = d.attributes?.power_id;
     if (!powerId) continue;
-    const evaluated = statusByPowerId.get(String(powerId));
+    // the graph summary keys a node by its host graph node, the legacy one by its public power id
+    const evaluated = statusByPowerId.get(d.id) || statusByPowerId.get(String(powerId));
     nodes.set(d.id, {
       status: evaluated?.status || 'unpowered',
       percent: evaluated?.percent ?? null,

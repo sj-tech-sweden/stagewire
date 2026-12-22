@@ -25,6 +25,10 @@
     :data-power-loads="powerShapes ? powerShapes.loads.length : 0"
     :data-power-outlet-links="powerShapes ? powerShapes.outletLinks.length : 0"
     :data-power-labels="powerShapes ? powerShapes.runs.filter((r) => r.label).map((r) => r.label.text).join('|') : ''"
+    :data-rigging="riggingShapes ? riggingShapes.shapes.map((r) => `${r.name}:${r.status}`).join('|') : ''"
+    :data-rigging-ties="riggingShapes ? riggingShapes.ties.length : 0"
+    :data-rigging-handles="riggingShapes ? riggingShapes.handles.map((h) => `${Math.round(h.config.x)},${Math.round(h.config.y)}`).join('|') : ''"
+    :data-rigging-loads="riggingShapes ? riggingShapes.shapes.filter((r) => r.loadLabel).map((r) => r.loadLabel.text).join('|') : ''"
     data-testid="workspace-canvas"
     @pointerdown="blurFieldOnCanvasPress"
     @wheel="onWheel"
@@ -168,6 +172,39 @@
             @tap="powerHover = run.id"
           />
         </template>
+        <!-- the rigging layer (#383): each truss as a thick line, each hang point as a ring, in its
+             capacity colour (under / near / over, utils/plotRigging.js), and a thin tie from every
+             hung load on the plot to where it meets its truss. Drawn under the gear, which hangs
+             from it; a click selects the rigging point like any item. -->
+        <template v-if="riggingShapes">
+          <v-line
+            v-for="tie in riggingShapes.ties"
+            :key="`rt-${tie.id}`"
+            :config="tie.line"
+          />
+          <template
+            v-for="shape in riggingShapes.shapes"
+            :key="`rs-${shape.id}`"
+          >
+            <v-line
+              v-if="shape.kind === 'line'"
+              :config="shape.line"
+              @mouseenter="riggingHover = shape.id"
+              @mouseleave="riggingHover = null"
+              @click="onRiggingClick(shape.id)"
+              @tap="onRiggingClick(shape.id)"
+            />
+            <v-circle
+              v-else
+              :config="shape.marker"
+              @mouseenter="riggingHover = shape.id"
+              @mouseleave="riggingHover = null"
+              @click="onRiggingClick(shape.id)"
+              @tap="onRiggingClick(shape.id)"
+              @dragend="(e) => onRiggingEndDrop(shape.id, 0, e)"
+            />
+          </template>
+        </template>
         <v-line
           v-if="link.from"
           :config="{
@@ -257,6 +294,32 @@
             <v-tag :config="{ fill: '#263238', cornerRadius: 3, opacity: 0.9 }" />
             <v-text :config="{ text: run.label.text, fontSize: 10, padding: 3, fill: '#FFFFFF' }" />
           </v-label>
+        </template>
+        <!-- a truss's name and trim height by its first end, its load against its capacity while it
+             is hovered or selected, and the ends of the selected one as handles to drag -->
+        <template v-if="riggingShapes">
+          <template
+            v-for="shape in riggingShapes.shapes"
+            :key="`rl-${shape.id}`"
+          >
+            <v-label :config="{ x: shape.nameLabel.x, y: shape.nameLabel.y, listening: false }">
+              <v-tag :config="{ fill: '#263238', cornerRadius: 3, opacity: 0.85 }" />
+              <v-text :config="{ text: shape.nameLabel.text, fontSize: 10, padding: 2, fill: '#FFFFFF' }" />
+            </v-label>
+            <v-label
+              v-if="shape.loadLabel"
+              :config="{ x: shape.loadLabel.x, y: shape.loadLabel.y, listening: false }"
+            >
+              <v-tag :config="{ fill: shape.color, cornerRadius: 3 }" />
+              <v-text :config="{ text: shape.loadLabel.text, fontSize: 10, padding: 3, fill: '#FFFFFF' }" />
+            </v-label>
+          </template>
+          <v-circle
+            v-for="handle in riggingShapes.handles"
+            :key="`rh-${handle.id}-${handle.index}`"
+            :config="handle.config"
+            @dragend="(e) => onRiggingEndDrop(handle.id, handle.index, e)"
+          />
         </template>
         <!-- Each plot item's channels (issue #325): a badge above it ("1–5 Kick") and, when on, the
              list under it. Drawn upright against the item's footprint, never turned with it. -->
@@ -443,6 +506,7 @@ import { levelAt, pressureAt } from '@/utils/acoustics';
 import { gearPresetForDevice, objectColor } from '@/utils/plotObjects';
 import { resolveStagePlotItem } from '@/utils/stagePlotPresets';
 import { POWER_STATUS_COLOR } from '@/utils/plotPower';
+import { RIGGING_STATUS_COLOR, nearestOnSegment } from '@/utils/plotRigging';
 import { stagePlotIcon } from '@/utils/stagePlotIcons';
 import {
   defaultBoxCm,
@@ -527,8 +591,11 @@ const props = defineProps({
   // The power layer (#382), utils/plotPower.js `powerOverlay`: { nodes, runs, loads, outletLinks },
   // or null when the layer is off.
   power: { type: Object, default: null },
+  // The rigging layer (#383), utils/plotRigging.js `riggingOverlay`: { shapes, ties, hung }, or
+  // null when the layer is off.
+  rigging: { type: Object, default: null },
 });
-const emit = defineEmits(['select', 'move', 'connect', 'pan', 'resize', 'move-outlet', 'select-outlet', 'draw-point', 'audience-point', 'reroute-point', 'view-level']);
+const emit = defineEmits(['select', 'move', 'connect', 'pan', 'resize', 'move-outlet', 'select-outlet', 'draw-point', 'audience-point', 'reroute-point', 'view-level', 'move-rigging']);
 
 const $q = useQuasar();
 const { t } = useI18n({ useScope: 'global' });
@@ -1394,6 +1461,104 @@ const powerShapes = computed(() => {
   }
   return { runs, loads, outletLinks, badges };
 });
+// The rigging layer, in canvas pixels. A tie needs its load drawn on the plot; a load that is not
+// is listed in the inspector instead, never placed for the user.
+const riggingHover = ref(null);
+const riggingShapes = computed(() => {
+  const r = props.rigging;
+  if (!r) return null;
+  const pxOf = ([x, y]) => [(x + origin.value.x) * curZoom.value, (y + origin.value.y) * curZoom.value];
+  // a click must reach the stage while a tool draws or measures
+  const listening = !(props.drawing || props.rerouting || props.audienceDrawing || measureMode.value);
+  const editable = !props.readonly && listening && !props.connectMode;
+  const byId = new Map();
+  const handles = [];
+  const shapes = r.shapes.map((shape) => {
+    const pts = shape.points.map(pxOf);
+    const color = RIGGING_STATUS_COLOR[shape.status] || RIGGING_STATUS_COLOR.unrated;
+    const selected = props.selectedId === shape.id;
+    const [x0, y0] = pts[0];
+    const trim = shape.trimCm != null && shape.trimCm !== '' ? ` · ${t('rigging.trimShort', { cm: shape.trimCm })}` : '';
+    const out = {
+      id: shape.id,
+      kind: shape.kind,
+      name: shape.name,
+      status: shape.status,
+      color,
+      pts,
+      line:
+        shape.kind === 'line'
+          ? {
+              points: pts.flat(),
+              stroke: color,
+              strokeWidth: selected ? 8 : 6,
+              lineCap: 'round',
+              hitStrokeWidth: 16,
+              opacity: 0.9,
+              shadowColor: selected ? '#FFFFFF' : undefined,
+              shadowBlur: selected ? 6 : 0,
+              listening,
+            }
+          : null,
+      marker:
+        shape.kind === 'point'
+          ? {
+              x: x0,
+              y: y0,
+              radius: 8,
+              stroke: color,
+              strokeWidth: 4,
+              fill: selected ? '#FFFFFF' : '#263238',
+              listening,
+              // a hang point is its own handle: dragged when selected
+              draggable: editable && selected,
+            }
+          : null,
+      nameLabel: { x: x0 + 8, y: y0 - 22, text: `${shape.name}${trim}` },
+      loadLabel:
+        selected || riggingHover.value === shape.id
+          ? { x: x0 + 8, y: y0 + 8, text: shape.text }
+          : null,
+    };
+    if (shape.kind === 'line' && selected && editable) {
+      pts.forEach(([x, y], index) =>
+        handles.push({
+          id: shape.id,
+          index,
+          config: { x, y, radius: 7, fill: '#FFFFFF', stroke: color, strokeWidth: 3, draggable: true },
+        }),
+      );
+    }
+    byId.set(shape.id, out);
+    return out;
+  });
+  const ties = [];
+  for (const tie of r.ties) {
+    const shape = byId.get(tie.pointId);
+    const load = placed.value.get(tie.loadId);
+    if (!shape || !load) continue;
+    const at = center(load);
+    const meet = shape.kind === 'line' ? nearestOnSegment(at, shape.pts[0], shape.pts[1]) : shape.pts[0];
+    ties.push({
+      id: tie.id,
+      line: { points: [...at, ...meet], stroke: shape.color, strokeWidth: 1, dash: [3, 3], opacity: 0.8, listening: false },
+    });
+  }
+  return { shapes, ties, handles };
+});
+function onRiggingClick(id) {
+  if (measureMode.value) return;
+  emit('select', id);
+}
+// A truss end or a hang point dragged: saved as the rigging point's shape (stage-relative cm).
+function onRiggingEndDrop(id, index, event) {
+  emit('move-rigging', {
+    id,
+    index,
+    x: Math.round(event.target.x() / curZoom.value - origin.value.x),
+    y: Math.round(event.target.y() / curZoom.value - origin.value.y),
+  });
+}
 const lines = computed(() =>
   (props.showLinks ? props.edges : [])
     .filter((e) => placed.value.has(e.src_device_id) && placed.value.has(e.dst_device_id))
