@@ -158,19 +158,30 @@
           separator
           data-testid="power-tree"
         >
+          <!-- a click on the row's text selects the node's graph node, the same selection as the
+               stage plot (#324, #382): picked here it is picked there, and the other way round. Not
+               the name field or the buttons: editing or deleting a node is not picking it. -->
           <q-item
             v-for="node in tree"
             :key="node.id"
+            :active="!!graphNode(node.id) && graphNode(node.id).id === graph.selectedDeviceId"
+            active-class="power-node--selected"
             data-testid="power-node"
+            :data-selected="graphNode(node.id)?.id === graph.selectedDeviceId ? 'true' : 'false'"
             :style="{ paddingLeft: `${16 + node.depth * 20}px` }"
           >
-            <q-item-section>
+            <q-item-section
+              class="cursor-pointer"
+              data-testid="power-node-pick"
+              @click="graphNode(node.id) && (graph.selectedDeviceId = graphNode(node.id).id)"
+            >
               <q-item-label>
                 <q-input
                   :model-value="node.name"
                   dense
                   borderless
                   data-testid="power-name"
+                  @click.stop
                   @change="(v) => saveByNodeId(node.id, { name: v })"
                 />
               </q-item-label>
@@ -197,6 +208,20 @@
             </q-item-section>
             <q-item-section side>
               <div class="row no-wrap">
+                <!-- placing a node that is not on the plot yet is an edit; a viewer can still look -->
+                <q-btn
+                  v-if="graphNode(node.id) && !venueId"
+                  flat
+                  dense
+                  round
+                  icon="map"
+                  :disable="!auth.canEdit && graphNode(node.id).canvas_x_cm == null"
+                  :aria-label="t('workspace.showOnPlot')"
+                  data-testid="power-show-on-plot"
+                  @click.stop="emit('show-on-plot', graphNode(node.id).id)"
+                >
+                  <q-tooltip>{{ t('workspace.showOnPlot') }}</q-tooltip>
+                </q-btn>
                 <q-btn
                   flat
                   dense
@@ -842,6 +867,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { useGraphStore } from '@/stores/graph';
+import { useAuthStore } from '@/stores/auth';
 import OutputsField from '@/components/OutputsField.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
@@ -862,11 +888,12 @@ const props = defineProps({
 const { t } = useI18n();
 const $q = useQuasar();
 const graph = useGraphStore();
+const auth = useAuthStore();
 const scopeId = computed(() => props.venueId || props.jobId);
 // The shared power panel fires `changed` when the supply tree is edited. On the job page it is the
 // only power panel; on the venue page the parent also needs that event to refresh the canvas outlet
 // layer, so forward it alongside this editor's own outlet reload.
-const emit = defineEmits(['changed']);
+const emit = defineEmits(['changed', 'show-on-plot']);
 function onPowerChanged() {
   loadOutlets();
   emit('changed');
@@ -1297,3 +1324,9 @@ function removeById(id, name) {
   );
 }
 </script>
+
+<style scoped>
+.power-node--selected {
+  background: rgba(63, 135, 63, 0.18);
+}
+</style>

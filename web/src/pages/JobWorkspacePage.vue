@@ -258,6 +258,7 @@
           <RiggingEditor
             v-else-if="graph.mode === 'power'"
             :job-id="jobId"
+            @show-on-plot="showOnPlot"
           />
           <ReadinessPanel
             v-else-if="graph.mode === 'ready'"
@@ -432,6 +433,8 @@ import {
 import { elementChannelIds, elementsFromGraph, legacyId } from '@/utils/graphViews';
 import { REFRESH_EVENTS, useReadinessStore } from '@/stores/readiness';
 import { useOfflineStore } from '@/stores/offline';
+import { useConnectorKindsStore } from '@/stores/connectorKinds';
+import { powerOverlay } from '@/utils/plotPower';
 import CopyJobDialog from '@/components/jobs/CopyJobDialog.vue';
 import { noteJobOpened, scheduleRefresh as scheduleOfflineRefresh, warmJob } from '@/utils/offline/cache';
 import ReadinessPanel from '@/components/ReadinessPanel.vue';
@@ -726,6 +729,63 @@ const canvasEdges = computed(() => {
   }
   return out;
 });
+// The power layer (#382): the power tree's status per node comes from its evaluation on the server
+// (the same as the Rigging & power tab), read while the layer is on and again, debounced, after any
+// change to the graph (a move, a plug, a rating: the store follows every graph event live).
+const connectorKinds = useConnectorKindsStore();
+const powerSummary = ref(null);
+let powerTimer = null;
+let powerSeq = 0;
+function loadPowerSummary() {
+  clearTimeout(powerTimer);
+  if (!plotFrame.show.power.value) return;
+  powerTimer = setTimeout(async () => {
+    // only the newest answer counts: an older, slower one must not put back old statuses
+    const seq = ++powerSeq;
+    try {
+      const { data } = await api.get(`/jobs/${jobId}/rigging/summary`);
+      if (seq === powerSeq) powerSummary.value = data;
+    } catch {
+      /* the layer keeps the last statuses it had */
+    }
+  }, 300);
+}
+watch(
+  () => plotFrame.show.power.value,
+  (on) => {
+    if (!on) return;
+    if (!connectorKinds.power.length) connectorKinds.fetchPower().catch(() => {});
+    loadPowerSummary();
+  },
+  { immediate: true },
+);
+watch(
+  () =>
+    `${graph.devices.map((d) => `${d.id}:${d.revision}`).join()}|${graph.edges.map((e) => `${e.id}:${e.revision}`).join()}`,
+  loadPowerSummary,
+);
+const powerLayer = computed(() => {
+  if (!plotFrame.show.power.value) return null;
+  const overlay = powerOverlay({
+    devices: graph.devices,
+    edges: graph.edges,
+    summary: powerSummary.value,
+    connectors: connectorKinds.power,
+  });
+  return plotFrame.show.powerLoads.value ? overlay : { ...overlay, loads: [] };
+});
+// "Show on plot" on the Rigging & power tab: the node is placed if it is not on the plot yet (an
+// edit, so editors only), then the plot opens with it selected.
+async function showOnPlot(deviceId) {
+  const device = graph.devices.find((d) => d.id === deviceId);
+  if (!device) return;
+  if ((device.canvas_x_cm == null || device.canvas_y_cm == null) && auth.canEdit) await placeGear(device);
+  plotFrame.show.power.value = true;
+  layers.power = true; // the power gear itself, which the Power layer filter can hide
+  switchMode('canvas');
+  graph.selectedDeviceId = deviceId;
+}
+
 const inspectorOpen = computed(() => Boolean(graph.selectedDevice) || Boolean(selectedOutlet.value));
 
 // Closing the inspector deselects what it shows; the column then disappears and the map / tables
@@ -2123,6 +2183,7 @@ provide(WORKSPACE_PAGE, {
   cableAnchors,
   cancelAudience,
   canvasDevices,
+  powerLayer,
   canvasEdges,
   catalogOpen,
   channelInfo,
