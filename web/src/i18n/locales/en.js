@@ -3101,6 +3101,18 @@ export default {
       past_512: "Runs past channel 512 of its universe: QLC+ will move it to address 1.",
     },
   },
+  dmxMonitor: {
+    title: "Live DMX",
+    live: "Live",
+    start: "Watch",
+    stop: "Stop",
+    oldLink: "The linked Link is too old for the live DMX view; update it.",
+    waiting: "Waiting for Link…",
+    nothing: "Nothing heard on this universe. Art-Net sent straight to a node's own IP doesn't reach this laptop; sACN and broadcast Art-Net do.",
+    fight: "More than one source is sending this universe. Check which console or node is meant to drive it.",
+    priority: "priority",
+    channel: "channel",
+  },
   lampCheck: {
     title: "Lamp check",
     progress: "{checked} of {total} checked · {faulty} faulty",

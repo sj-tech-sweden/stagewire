@@ -30,6 +30,7 @@
 - [x] Set one RDM device's DMX address to its fixture's patch address (picked and confirmed per device, read back).
 - [x] Identify a fixture through Link: flash its mode's identify channel over sACN at priority 200 while repeating the console (editors only, on/off switch, auto stop).
 - [x] Lamp check: mark each fixture OK or faulty with a note, live for the whole job; send faulty units to Stockwire as defect reports (#398). Lamp/device hours and status messages from RDM (Link protocol 38).
+- [x] Live DMX monitor through Link: up to 4 universes, changed channels only, fixtures outlined, sources and fights shown; stops when nobody watches (Link protocol 39, #399).
 - [x] Patch export for the lighting console: MVR for grandMA3, and a QLC+ 5 workspace (small and medium gigs). See [docs/lighting-console-export.md](docs/lighting-console-export.md).
 
 # Test suite: merge candidates (2026-12-11)

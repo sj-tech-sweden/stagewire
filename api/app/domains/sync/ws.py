@@ -842,6 +842,28 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                 else:
                     await _realtime().cache_delete(key)
                 await publish_job_event(job_id, "lighting.identify.status", state)
+            elif event_type == "lighting.monitor.frame":
+                # Live DMX monitor (protocol 39): realtime only, nothing stored. The signed
+                # context names the job; a frame without it never reaches a job room.
+                from app.domains.lighting import network as lighting_network
+
+                try:
+                    frame = lighting_network.MonitorFrame.model_validate(payload)
+                except (ValueError, TypeError) as exc:
+                    logger.warning("invalid monitor frame from %s: %s", utility_id, exc)
+                    continue
+                monitor_job = lighting_network.verified_monitor_job(frame, utility_id)
+                if monitor_job is None:
+                    logger.warning("unsigned monitor frame from %s dropped", utility_id)
+                    continue
+                await publish_job_event(
+                    monitor_job,
+                    "lighting.monitor.frame",
+                    {
+                        "utility_id": utility_id,
+                        **frame.model_dump(exclude={"context", "job_id"}, exclude_none=True),
+                    },
+                )
             elif event_type == "video.telemetry":
                 # Read-only device state. Proposals are surfaced to the job room
                 # so browser clients see a "sync back?" prompt without polling.

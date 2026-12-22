@@ -3106,6 +3106,18 @@ export default {
       past_512: "Går förbi kanal 512 i sitt universe: QLC+ flyttar den till adress 1.",
     },
   },
+  dmxMonitor: {
+    title: "Live-DMX",
+    live: "Live",
+    start: "Visa",
+    stop: "Stoppa",
+    oldLink: "Den länkade Link är för gammal för live-DMX; uppdatera den.",
+    waiting: "Väntar på Link…",
+    nothing: "Inget hörs på detta universum. Art-Net som skickas direkt till en nods egen IP når inte den här datorn; sACN och broadcast-Art-Net gör det.",
+    fight: "Mer än en källa skickar detta universum. Kontrollera vilket ljusbord eller vilken nod som ska styra det.",
+    priority: "prioritet",
+    channel: "kanal",
+  },
   lampCheck: {
     title: "Lampkontroll",
     progress: "{checked} av {total} kontrollerade · {faulty} trasiga",

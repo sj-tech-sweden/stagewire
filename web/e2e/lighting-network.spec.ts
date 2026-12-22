@@ -49,17 +49,19 @@ async function fakeLightingLink(page: Page, token: string) {
         __lightAsked?: number[][];
         __lightSet?: object[];
         __identify?: Record<string, unknown>[];
+        __monitor?: Record<string, unknown>[];
       };
       const ws = new WebSocket(`${url}/api/v1/ws/sync-utilities?token=${encodeURIComponent(token)}`);
       w.__lightWs = ws;
       w.__lightAsked = [];
       w.__lightSet = [];
       w.__identify = [];
+      w.__monitor = [];
       ws.onopen = () =>
         ws.send(
           JSON.stringify({
             type: 'sync.hello',
-            payload: { platform: 'e2e', version: '34', console_model: '', capabilities: { protocol: 38, lighting_scan: true, lighting_rdm: true, lighting_rdm_set: true, lighting_identify: true } },
+            payload: { platform: 'e2e', version: '34', console_model: '', capabilities: { protocol: 39, lighting_scan: true, lighting_rdm: true, lighting_rdm_set: true, lighting_identify: true, lighting_monitor: true } },
           }),
         );
       ws.onmessage = (event) => {
@@ -100,6 +102,21 @@ async function fakeLightingLink(page: Page, token: string) {
               },
             }),
           );
+          return;
+        }
+        if (message.type === 'lighting.monitor') {
+          // Live DMX (protocol 39): a whole universe from a console on sACN, then one change.
+          const p = message.payload;
+          w.__monitor!.push(p);
+          if (p.action !== 'watch') return;
+          for (const u of p.universes) {
+            const levels = new Array(512).fill(0);
+            levels[32] = 255;
+            const sources = [{ kind: 'sacn', name: 'FOH desk', ip: '10.0.0.9', priority: 100 }];
+            const frame = { job_id: p.job_id, context: p.context, universe: u.universe, sources, fight: false };
+            ws.send(JSON.stringify({ type: 'lighting.monitor.frame', payload: { ...frame, levels } }));
+            ws.send(JSON.stringify({ type: 'lighting.monitor.frame', payload: { ...frame, changes: [[34, 128]] } }));
+          }
           return;
         }
         if (message.type === 'lighting.identify') {
@@ -305,6 +322,23 @@ test('identify flashes a fixture through the linked Link and stops', async ({ pa
   await expect(page.getByTestId('identify-status')).toBeHidden();
   const after = await page.evaluate(() => (window as unknown as { __identify: Record<string, unknown>[] }).__identify);
   expect(after[1]).toMatchObject({ action: 'stop' });
+
+  // Live DMX (#399): watch U3; the whole frame then a change arrive, the fixture's channels are
+  // outlined and named, the source shows; Stop tells Link to stop listening.
+  await page.getByTestId('dmx-monitor').getByText('Live DMX').click();
+  await page.getByTestId('dmx-monitor-pick-3').click();
+  await page.getByTestId('dmx-monitor-start').click();
+  await expect(page.getByTestId('dmx-monitor-live')).toBeVisible();
+  await expect(page.getByTestId('dmx-3-33')).toContainText('255');
+  await expect(page.getByTestId('dmx-3-33')).toContainText('Wash Truss 2');
+  await expect(page.getByTestId('dmx-3-34')).toContainText('128');
+  await expect(page.getByTestId('dmx-monitor-sources-3')).toContainText('sACN FOH desk (10.0.0.9) priority 100');
+  await page.getByTestId('dmx-monitor-stop').click();
+  await expect
+    .poll(async () => page.evaluate(() => (window as unknown as { __monitor: { action: string }[] }).__monitor.map((m) => m.action)))
+    .toEqual(['watch', 'stop']);
+  const watched = await page.evaluate(() => (window as unknown as { __monitor: Record<string, unknown>[] }).__monitor[0]);
+  expect(watched).toMatchObject({ universes: [{ universe: 3, artnet_port_address: 2 }], seconds: 30 });
 
   await page.evaluate(() => (window as unknown as { __lightWs?: WebSocket }).__lightWs?.close());
   await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });

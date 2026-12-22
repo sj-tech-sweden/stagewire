@@ -50,6 +50,10 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     // identify channel before it can flash (the identify bar asks for it).
     identifyMinutes: {},
     identifyNeedsChannel: {},
+    // Live DMX monitor (Link protocol 39): job id -> universe -> { levels (512), sources, fight,
+    // at }. Realtime only, from `lighting.monitor.frame`; nothing is stored on the server.
+    monitor: {},
+    monitorErrors: {},
   }),
   getters: {
     reportFor: (state) => (jobId) => state.reports[String(jobId)] || null,
@@ -60,6 +64,7 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     rdmErrorFor: (state) => (jobId) => state.rdmErrors[String(jobId)] || '',
     rdmSetPendingFor: (state) => (jobId) => state.rdmSetPending[String(jobId)] || null,
     rdmSetResultFor: (state) => (jobId) => state.rdmSetResults[String(jobId)] || null,
+    monitorFor: (state) => (jobId) => state.monitor[String(jobId)] || {},
     identifyFor: (state) => (jobId) => state.identify[String(jobId)] || { active: false },
     identifyArmedFor: (state) => (jobId) => !!state.identifyArmed[String(jobId)],
     identifyErrorFor: (state) => (jobId) => state.identifyErrors[String(jobId)] || '',
@@ -253,6 +258,52 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     },
     setIdentifyArmed(jobId, on) {
       this.identifyArmed[String(jobId)] = !!on;
+    },
+    // Start or renew the live DMX monitor for these universes; Link stops a universe 30 s after
+    // the last renewal, so the view renews while it is open.
+    async watchMonitor(jobId, { utilityId, universes, artnetBase = 1 }) {
+      const key = String(jobId);
+      this.monitorErrors[key] = '';
+      try {
+        await api.post(`/jobs/${key}/lighting/monitor`, {
+          utility_id: utilityId,
+          universes,
+          artnet_base: artnetBase,
+        });
+        return '';
+      } catch (err) {
+        this.monitorErrors[key] = apiErrorText(err);
+        return this.monitorErrors[key];
+      }
+    },
+    async stopMonitor(jobId, utilityId, universes = []) {
+      try {
+        await api.post(`/jobs/${jobId}/lighting/monitor/stop`, { utility_id: utilityId, universes });
+      } catch {
+        /* Link stops by itself when nobody renews */
+      }
+    },
+    // `lighting.monitor.frame`: the whole universe (`levels`) or the changed channels (`changes`,
+    // [channel, value] with channels from 1).
+    applyMonitor(event, jobId) {
+      const key = String(jobId);
+      const p = event?.payload;
+      if (!key || event?.type !== 'lighting.monitor.frame' || !p?.universe) return;
+      const byUniverse = this.monitor[key] || (this.monitor[key] = {});
+      const current = byUniverse[p.universe];
+      let levels;
+      if (Array.isArray(p.levels)) {
+        levels = p.levels.slice(0, 512);
+        while (levels.length < 512) levels.push(0);
+      } else if (current && Array.isArray(p.changes)) {
+        levels = current.levels.slice();
+        for (const [channel, value] of p.changes) {
+          if (channel >= 1 && channel <= 512) levels[channel - 1] = value;
+        }
+      } else {
+        return; // changes without a whole frame to apply them to: wait for the next keyframe
+      }
+      byUniverse[p.universe] = { levels, sources: p.sources || [], fight: !!p.fight, at: Date.now() };
     },
     // `lighting.identify.status` from the job room.
     applyIdentify(event, fallbackJobId = null) {
