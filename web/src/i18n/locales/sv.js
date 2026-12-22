@@ -3111,6 +3111,7 @@ export default {
     minutes: "Kör i",
     minuteOption: "{n} min",
     armedHint: "Tryck på blixtknappen på en fixtur: den blinkar via {link} och tar över universets utgång tills du stoppar.",
+    armedHintPlot: "Tryck på en fixtur på ritningen: den blinkar via {link} och tar över universets utgång tills du stoppar.",
     oldLink: "Uppdatera Link som är kopplad till jobbet för att kunna identifiera.",
     flash: "Identifiera (blinka)",
     running: "Blinkar {label} ({at}) via {link}, startad av {by}, till {until}.",
