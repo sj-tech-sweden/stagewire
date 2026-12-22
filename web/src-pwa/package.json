@@ -1,0 +1,13 @@
+{
+  "name": "quasar-pwa-app",
+  "version": "1.0.0",
+  "description": "Service worker build dependencies (Quasar PWA mode, issue #380). GenerateSW only needs workbox-build; register-service-worker is used by register-sw.js.",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "register-service-worker": "^1.7.2"
+  },
+  "devDependencies": {
+    "workbox-build": "^7.0.0"
+  }
+}

@@ -7,6 +7,10 @@ COPY package.json ./
 # the label printer library is patched (patch-package on postinstall): the patches must be here
 COPY patches ./patches
 RUN npm install
+# PWA mode (service worker build tools) has its own package.json; installed here so the build
+# step does not install it on every source change
+COPY src-pwa/package.json src-pwa/package-lock.json ./src-pwa/
+RUN cd src-pwa && npm ci
 
 FROM deps AS dev
 COPY . .

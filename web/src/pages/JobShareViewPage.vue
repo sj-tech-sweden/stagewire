@@ -8,6 +8,7 @@
         :data-socket="live ? 'open' : 'closed'"
       >
         <!-- The crew view is deliberately stripped of chrome: no nav, no edit tools. -->
+        <OfflineBanner class="q-mb-sm" />
         <div
           v-if="error"
           class="q-pa-lg text-center"
@@ -519,14 +520,23 @@ import { useJobSocket } from '@/composables/useJobSocket';
 import { useMixerLevelsStore } from '@/stores/mixerLevels';
 import { useThemeStore } from '@/stores/theme';
 import { applyLocale } from '@/i18n';
+import { useOfflineStore } from '@/stores/offline';
+import { attachOfflineCache, noteJobOpened } from '@/utils/offline/cache';
+import OfflineBanner from '@/components/offline/OfflineBanner.vue';
 
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
+const offline = useOfflineStore();
 
 // A separate client (no auth interceptors) so a bad/expired token shows a friendly
 // message here instead of the app's global "redirect to login" 401 handler.
 const shareApi = axios.create({ baseURL: `${getApiBaseUrl()}/api/v1` });
+// Offline show-day reading (issue #380): the crew view keeps a copy too, also with nobody signed
+// in on the device (crew tablets). It is stored under the job with the link's token in each key,
+// so only that link opens it; it goes when the link stops working (401/403/404), on any sign-out,
+// and when the job falls out of the keep rules.
+attachOfflineCache(shareApi, { scope: 'share', offlineMessage: () => t('offline.noChanges') });
 
 const jobId = route.params.jobId;
 const token = route.query.token;
@@ -820,6 +830,7 @@ async function load() {
     // language the creator shared it in, not their own browser default.
     if (data.locale) applyLocale(data.locale);
     loaded.value = true;
+    if (!offline.active) noteJobOpened(jobId).catch((err) => console.warn('[offline]', err));
     loadSheets();
     loadMicSwitch();
     loadMicPlan();

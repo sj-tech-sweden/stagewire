@@ -206,6 +206,7 @@
           </q-btn-dropdown>
         </div>
       </q-toolbar>
+      <OfflineBanner />
     </q-header>
 
     <q-drawer
@@ -298,14 +299,18 @@ import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import { modeIcon } from '@/utils/theme'
 import { setViewOnly } from '@/utils/viewOnly'
+import { useOfflineStore } from '@/stores/offline'
+import OfflineBanner from '@/components/offline/OfflineBanner.vue'
 
 const { t, locale } = useI18n({ useScope: 'global' })
 const router = useRouter()
 const authStore = useAuthStore()
+const offline = useOfflineStore()
 // A viewer sees every editor with its fields disabled (utils/viewOnly.js). Follows the role live,
-// and is cleared when the app shell goes away (sign-out, the crew share view, a screen).
+// and is cleared when the app shell goes away (sign-out, the crew share view, a screen). Showing
+// the offline copy (issue #380) is view-only for everyone: nothing can be saved without network.
 watch(
-  () => !!authStore.user && !authStore.canEdit,
+  () => (!!authStore.user && !authStore.canEdit) || offline.active,
   (viewOnly) => setViewOnly(viewOnly),
   { immediate: true },
 )

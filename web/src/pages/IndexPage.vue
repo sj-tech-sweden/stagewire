@@ -32,8 +32,14 @@
       </template>
     </q-input>
 
+    <!-- offline (issue #380): the jobs saved on this device, not the server's list -->
+    <SavedJobsList
+      v-if="offline.active"
+      class="q-mb-md"
+    />
+
     <q-banner
-      v-if="store.error"
+      v-if="store.error && !offline.active"
       class="bg-negative text-white q-mb-md"
     >
       {{ store.error }}
@@ -49,7 +55,7 @@
     <q-inner-loading :showing="store.loading && !store.jobs.length" />
 
     <q-list
-      v-if="store.jobs.length"
+      v-if="store.jobs.length && !offline.active"
       bordered
       separator
     >
@@ -79,7 +85,7 @@
     </q-list>
 
     <div
-      v-if="store.jobs.length"
+      v-if="store.jobs.length && !offline.active"
       class="row items-center justify-center q-gutter-sm q-mt-sm"
       data-testid="jobs-footer"
     >
@@ -99,7 +105,7 @@
     </div>
 
     <q-card
-      v-else
+      v-else-if="!offline.active"
       flat
       bordered
       class="q-pa-lg text-center text-grey"
@@ -184,6 +190,8 @@ import { useAuthStore } from '@/stores/auth';
 import { useVenuesStore } from '@/stores/venues';
 import { useStockwireStore } from '@/stores/stockwire';
 import DateTimePicker from '@/components/DateTimePicker.vue';
+import SavedJobsList from '@/components/offline/SavedJobsList.vue';
+import { useOfflineStore } from '@/stores/offline';
 import { formatDateTime } from '@/utils/datetime';
 
 const { t } = useI18n({ useScope: "global" })
@@ -193,6 +201,7 @@ const $q = useQuasar()
 const store = useJobsStore();
 const venues = useVenuesStore();
 const stockwire = useStockwireStore();
+const offline = useOfflineStore();
 
 function openJob(id) {
   router.push(`/jobs/${id}`)

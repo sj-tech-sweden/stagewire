@@ -259,6 +259,7 @@
           data-testid="open-share"
           @click="shareOpen = true"
         />
+        <KeepOfflineToggle :job-id="jobId" />
       </template>
       <!-- Phones: the labelled buttons above do not fit, so every secondary action moves into one
            menu where each entry keeps its icon AND its text (icon-only buttons were not
@@ -274,6 +275,10 @@
       >
         <q-menu @before-show="loadPlugins">
           <q-list style="min-width: 220px">
+            <KeepOfflineToggle
+              :job-id="jobId"
+              as-item
+            />
             <q-item
               v-if="job?.stockwire_job_id && stockwireStore.isEnabled"
               v-close-popup
@@ -402,6 +407,7 @@
 import { inject } from 'vue';
 import HistoryControls from '@/components/HistoryControls.vue';
 import LiveStatusChip from '@/components/LiveStatusChip.vue';
+import KeepOfflineToggle from '@/components/offline/KeepOfflineToggle.vue';
 import { WORKSPACE_PAGE } from '@/components/workspace/context';
 
 const {

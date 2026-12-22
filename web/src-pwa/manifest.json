@@ -1,6 +1,12 @@
 {
+  "id": "/",
+  "start_url": "/",
   "name": "Stagewire",
   "short_name": "Stagewire",
+  "description": "Stage plots & patch sheets",
+  "display": "standalone",
+  "background_color": "#0C1114",
+  "theme_color": "#3F873F",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",
@@ -13,7 +19,7 @@
       "type": "image/png"
     }
   ],
-  "theme_color": "#3F873F",
-  "background_color": "#0C1114",
-  "display": "standalone"
+  "display_override": [
+    "standalone"
+  ]
 }
