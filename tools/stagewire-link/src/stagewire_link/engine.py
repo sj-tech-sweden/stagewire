@@ -169,7 +169,10 @@ HEARTBEAT_SECONDS = 30
 # 36: `lighting.rdm.set` / `lighting.rdm.set.result`: set ONE device's DMX start address by RDM
 # (lighting_rdm.set_address), picked and confirmed by an editor in Stagewire, then read it back.
 # The only RDM SET Link sends; refused while an RDM read is running.
-LINK_PROTOCOL = 36
+# 37: `lighting.identify` (start/stop) / `lighting.identify.status`: flash one fixture's identify
+# channels over sACN at priority 200 while repeating the console's frame (lighting_identify.py);
+# stops on request, when its time runs out, or when the connection to Stagewire drops.
+LINK_PROTOCOL = 37
 
 # A Shure scan's progress goes to Stagewire at most this often (plus its first and last update).
 SHURE_PROGRESS_SECONDS = 0.25
@@ -270,6 +273,8 @@ class SyncEngine:
         # One RDM address change at a time (lighting_rdm.set_address).
         self._lighting_rdm_set_task: asyncio.Task | None = None
         self._lighting_rdm_busy_replies: set[asyncio.Task] = set()
+        # Identify output (lighting_identify.Identify.run); one at a time, replaced by a new start.
+        self._lighting_identify_task: asyncio.Task | None = None
         # Live mic names (see live_names.py). Everything here works without Stagewire: the plan
         # tables and the channel snapshot are cached on disk, and the running song is read from
         # Ontime on the LAN by a loop that outlives any one websocket.
@@ -480,6 +485,8 @@ class SyncEngine:
             "lighting_rdm": True,
             # protocol 36: set one device's DMX start address by RDM, with read-back.
             "lighting_rdm_set": True,
+            # protocol 37: flash a fixture to identify it (sACN, priority 200).
+            "lighting_identify": True,
         }
         # Shure (issue #198): only announce it when the plugin is enabled, so Stagewire does not
         # expect receiver names/status from a Link that cannot talk on TCP 2202.
@@ -736,6 +743,8 @@ class SyncEngine:
             return self._handle_lighting_rdm(websocket, payload)
         if event_type == "lighting.rdm.set":
             return self._handle_lighting_rdm_set(websocket, payload)
+        if event_type == "lighting.identify":
+            return self._handle_lighting_identify(websocket, payload)
         if event_type == "ontime.fetch":
             return await self._handle_ontime_fetch(websocket, payload)
         if event_type == "ontime.watch":
@@ -2715,6 +2724,99 @@ class SyncEngine:
         except Exception as exc:  # noqa: BLE001 - the socket closed mid-change
             logger.info("RDM address change result not sent: %s", exc)
 
+    def _handle_lighting_identify(self, websocket, payload: dict) -> bool:
+        """Start (replacing a running one) or stop identify; the work runs off the socket loop."""
+        previous = self._lighting_identify_task
+        task = asyncio.create_task(self._run_lighting_identify(websocket, payload, previous))
+        if str(payload.get("action") or "") == "start":
+            self._lighting_identify_task = task
+        else:
+            self._lighting_rdm_busy_replies.add(task)
+            task.add_done_callback(self._lighting_rdm_busy_replies.discard)
+        return False
+
+    async def _run_lighting_identify(self, websocket, payload: dict, previous) -> None:
+        """Stop what runs (it sends its own inactive status), then start the new target if asked.
+
+        Every `lighting.identify.status` echoes request_id, job_id and the signed context of the
+        request it belongs to, like the other lighting messages.
+        """
+        import time as _time
+
+        request_id = str(payload.get("request_id") or "")
+        job_id = str(payload.get("job_id") or "")
+        context = payload.get("context") if isinstance(payload.get("context"), dict) else {}
+        target: dict = {}
+
+        async def status(update: dict) -> None:
+            try:
+                await self._send(
+                    websocket,
+                    "lighting.identify.status",
+                    {
+                        "request_id": request_id,
+                        "job_id": job_id,
+                        "context": context,
+                        "universe": target.get("universe"),
+                        "address": target.get("address"),
+                        "until": target.get("until"),
+                        **update,
+                    },
+                )
+            except Exception as exc:  # noqa: BLE001 - the socket closed
+                logger.info("identify status not sent: %s", exc)
+
+        if previous is not None and not previous.done():
+            previous.cancel()
+            try:
+                await previous
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+        if str(payload.get("action") or "") != "start":
+            await status({"active": False, "mirrored": "", "error": "", "ended": "stopped"})
+            return
+        try:
+            from .lighting_identify import MAX_MINUTES
+
+            minutes = min(max(float(payload.get("minutes") or 10), 0.1), MAX_MINUTES)
+            levels = [
+                {"offset": int(item["offset"]), "value": max(0, min(255, int(item["value"])))}
+                for item in payload.get("levels") or []
+            ]
+            port = payload.get("artnet_port_address")
+            target = {
+                "universe": int(payload["universe"]),
+                "address": int(payload["address"]),
+                "artnet_port_address": int(port) if port is not None else None,
+                "levels": levels,
+                "until": _time.time() + minutes * 60,
+            }
+            if not (1 <= target["universe"] <= 63999 and 1 <= target["address"] <= 512 and levels):
+                raise ValueError("universe, address or channels out of range")
+        except (KeyError, TypeError, ValueError) as exc:
+            target = {}
+            await status({"active": False, "mirrored": "", "error": f"bad request: {exc}"})
+            return
+        ended = "time"
+        try:
+            await self.lighting_identify(target, status)
+        except asyncio.CancelledError:
+            ended = "stopped"
+            # A replacement or a stop: say this run ended, then let the cancel through.
+            await status({"active": False, "mirrored": "", "error": "", "ended": ended})
+            raise
+        except Exception as exc:  # noqa: BLE001 - still report that output stopped
+            logger.warning("identify failed: %s", exc)
+            await status({"active": False, "mirrored": "", "error": str(exc), "ended": "error"})
+            return
+        await status({"active": False, "mirrored": "", "error": "", "ended": ended})
+
+    async def lighting_identify(self, target: dict, on_status) -> None:
+        """The output itself; a method so tests can replace it without a network."""
+        from .lighting_identify import Identify
+
+        await Identify().run(target, on_status)
+
     async def lighting_rdm_set(self, port_address: int, uid: str, address: int) -> dict:
         """The change itself; a method so tests can replace it without a network."""
         from .lighting_rdm import set_address
@@ -2790,6 +2892,7 @@ class SyncEngine:
             self._lighting_scan_task,
             self._lighting_rdm_task,
             self._lighting_rdm_set_task,
+            self._lighting_identify_task,
         ):
             if task is not None and not task.done():
                 task.cancel()
@@ -2798,6 +2901,7 @@ class SyncEngine:
         self._lighting_scan_task = None
         self._lighting_rdm_task = None
         self._lighting_rdm_set_task = None
+        self._lighting_identify_task = None
 
     async def _set(self, console, path, value, value_format, label, errors) -> bool:
         """Write one parameter; return True if writes must stop (permission denied)."""

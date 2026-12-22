@@ -135,3 +135,54 @@ Link runs one change at a time and refuses one while an RDM read is running.
 - Job room: `lighting.rdm.set.pending` when the change is sent and `lighting.rdm.set.result`
   (`ok`, `previous`, `read_back`, `error`, plus the signed fixture and address), so everyone on
   the job sees the change. Read RDM again afterwards to see the device on its fixture.
+
+# Identify a fixture (Link protocol 37)
+
+With **Identify** switched on (Lights tab, editors only), every fixture row gets a flash button.
+Tapping it makes the Link linked to the job's lighting flash that fixture. A new tap moves identify
+to the next fixture, and **Stop** or switching Identify off ends it. Identify also ends by itself
+after the chosen time (2-30 minutes, default 10), and when Link loses its connection to Stagewire.
+While it runs, everyone on the job sees a banner: what is flashing, through which Link, who started
+it, until when, with **Stop**.
+
+## Which channels
+
+Stagewire knows no channel layouts, so identify drives only the channels an editor set for the
+fixture's **mode** (`identify_channels` on the mode: channel within the mode, and level). The first
+time a fixture of a mode is identified, the Lights tab asks for that channel (usually the dimmer)
+and saves it on the mode. A mode without one is refused rather than guessed. Every other channel is
+left to the console.
+
+## What Link sends
+
+`tools/stagewire-link/src/stagewire_link/lighting_identify.py`:
+
+- sACN (E1.31) on the fixture's universe at **priority 200**, about 25 frames a second, out of every
+  network interface. Receivers that follow E1.31 take the highest-priority source for the whole
+  universe, so Link repeats the console's frame for that universe (heard over sACN, or Art-Net on
+  the matching port-address) and only changes the identify channels. They flash between the level
+  and 0, half a second each.
+- When it stops, three "stream terminated" packets, so receivers go back to the console at once.
+- Link's own packets are never repeated (they are told apart by Link's CID).
+
+Limits, shown on the banner:
+
+- **Art-Net from the console.** Art-Net has no priority, so whether a node follows Link's sACN
+  depends on its merge settings.
+- **No console heard.** If no console is heard on the universe, the rest of it is dark while
+  identify runs.
+
+## Messages
+
+- `POST /api/v1/jobs/{job_id}/lighting/identify` `{utility_id, fixture_id, minutes, artnet_base}`.
+  Editors only. 409 for a Link that is not linked, offline, or older than 37. 422 when the fixture
+  has no patch address, no mode, or its mode has no identify channel.
+- `POST /api/v1/jobs/{job_id}/lighting/identify/stop` `{utility_id}` (editors).
+- `GET /api/v1/jobs/{job_id}/lighting/identify` gives the last status (`{"active": false}` when
+  none). It is cached in Valkey until the run's end time, so a page opened later sees it.
+- Server to Link: `lighting.identify` `{action: start|stop, request_id, job_id, universe, address,
+  artnet_port_address, levels, minutes, context}`. The context signs the job, Link, fixture, label
+  and who started it.
+- Link to server: `lighting.identify.status` `{active, universe, address, until, mirrored, error,
+  ended}`. Server to the job room: `lighting.identify.status`.
+

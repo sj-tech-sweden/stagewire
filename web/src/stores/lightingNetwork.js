@@ -38,6 +38,18 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     rdmSetPending: {},
     // job id -> the last outcome (the result payload, or { error } when the request failed here)
     rdmSetResults: {},
+    // Identify (protocol 37). job id -> the last status Link reported ({active, label, universe,
+    // address, until, mirrored, by, utility_name, error}); shared through the job room and cached
+    // by the API, so a page opened later still sees a running identify.
+    identify: {},
+    // job id -> true while this browser has identify switched on (tapping a fixture flashes it).
+    identifyArmed: {},
+    // job id -> error text of this browser's last identify request
+    identifyErrors: {},
+    // job id -> how long identify runs per tap (minutes), and the fixture row whose mode needs an
+    // identify channel before it can flash (the identify bar asks for it).
+    identifyMinutes: {},
+    identifyNeedsChannel: {},
   }),
   getters: {
     reportFor: (state) => (jobId) => state.reports[String(jobId)] || null,
@@ -48,6 +60,9 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     rdmErrorFor: (state) => (jobId) => state.rdmErrors[String(jobId)] || '',
     rdmSetPendingFor: (state) => (jobId) => state.rdmSetPending[String(jobId)] || null,
     rdmSetResultFor: (state) => (jobId) => state.rdmSetResults[String(jobId)] || null,
+    identifyFor: (state) => (jobId) => state.identify[String(jobId)] || { active: false },
+    identifyArmedFor: (state) => (jobId) => !!state.identifyArmed[String(jobId)],
+    identifyErrorFor: (state) => (jobId) => state.identifyErrors[String(jobId)] || '',
   },
   actions: {
     async loadLinks() {
@@ -204,6 +219,46 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
       if (current?.timer) clearTimeout(current.timer);
       delete this.rdmSetPending[key];
       this.rdmSetResults[key] = payload;
+    },
+    async loadIdentify(jobId) {
+      const { data } = await api.get(`/jobs/${jobId}/lighting/identify`);
+      this.identify[String(jobId)] = data || { active: false };
+    },
+    // Flash one fixture. Returns the API's error text ('' when Link was asked) so the caller can
+    // offer to set the mode's identify channel when that is what is missing.
+    async startIdentify(jobId, { utilityId, fixtureId, minutes = 10, artnetBase = 1 }) {
+      const key = String(jobId);
+      this.identifyErrors[key] = '';
+      try {
+        await api.post(`/jobs/${key}/lighting/identify`, {
+          utility_id: utilityId,
+          fixture_id: fixtureId,
+          minutes,
+          artnet_base: artnetBase,
+        });
+        return '';
+      } catch (err) {
+        this.identifyErrors[key] = apiErrorText(err);
+        return this.identifyErrors[key];
+      }
+    },
+    async stopIdentify(jobId, utilityId) {
+      const key = String(jobId);
+      this.identifyErrors[key] = '';
+      try {
+        await api.post(`/jobs/${key}/lighting/identify/stop`, { utility_id: utilityId });
+      } catch (err) {
+        this.identifyErrors[key] = apiErrorText(err);
+      }
+    },
+    setIdentifyArmed(jobId, on) {
+      this.identifyArmed[String(jobId)] = !!on;
+    },
+    // `lighting.identify.status` from the job room.
+    applyIdentify(event, fallbackJobId = null) {
+      const key = String(fallbackJobId ?? '');
+      if (!key || event?.type !== 'lighting.identify.status') return;
+      this.identify[key] = event.payload || { active: false };
     },
     stopRdm(key) {
       const pending = this.rdmPending[key];

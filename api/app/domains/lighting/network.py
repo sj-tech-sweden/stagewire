@@ -612,3 +612,125 @@ def set_target(planned: dict, body: RdmSetBody) -> dict:
         "fixture_id": fixture["id"],
         "label": fixture["label"],
     }
+
+
+# --- Identify (protocol 37) ------------------------------------------------------------------
+#
+# An editor taps a fixture with identify on; the job's linked Link flashes that fixture's mode's
+# identify channels over sACN at a priority above the console's, repeating the console's frame for
+# everything else. Link is the source of truth for whether output is running: every change comes
+# back as ``lighting.identify.status``, is cached per job (so a page opened later sees it) and goes
+# to the job room. The context signs job, Link, fixture, label and who started it.
+
+IDENTIFY_MAX_MINUTES = 30
+
+
+class IdentifyBody(BaseModel):
+    utility_id: uuid.UUID
+    fixture_id: uuid.UUID
+    minutes: float = Field(10, gt=0, le=IDENTIFY_MAX_MINUTES)
+    artnet_base: int = Field(1, ge=0, le=1)
+
+
+class IdentifyStopBody(BaseModel):
+    utility_id: uuid.UUID
+
+
+class IdentifyStatus(BaseModel):
+    """``lighting.identify.status`` as Link sends it."""
+
+    request_id: str = ""
+    job_id: str = ""
+    context: dict = Field(default_factory=dict)
+    active: bool = False
+    universe: int | None = None
+    address: int | None = None
+    until: float | None = None
+    mirrored: str = ""
+    error: str = ""
+    ended: str = ""
+
+
+_IDENTIFY_KEYS = ("fixture_id", "label", "by")
+
+
+def _identify_signature(request_id: str, job_id: str, utility_id: str, values: dict) -> str:
+    key = get_settings().jwt_secret_key.encode()
+    message = "|".join(
+        ["lighting.identify", request_id, job_id, utility_id]
+        + [str(values.get(k, "")) for k in _IDENTIFY_KEYS]
+    ).encode()
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def sign_identify_context(
+    request_id: str, job_id: uuid.UUID, utility_id: uuid.UUID, values: dict
+) -> dict:
+    values = {k: str(values.get(k, "")) for k in _IDENTIFY_KEYS}
+    return {
+        "job_id": str(job_id),
+        **values,
+        "sig": _identify_signature(request_id, str(job_id), str(utility_id), values),
+    }
+
+
+def verified_identify_context(
+    status: IdentifyStatus, utility_id: str
+) -> tuple[uuid.UUID, dict] | None:
+    context = status.context or {}
+    if not context.get("job_id") or not context.get("sig"):
+        return None
+    values = {k: str(context.get(k, "")) for k in _IDENTIFY_KEYS}
+    expected = _identify_signature(
+        status.request_id, str(context["job_id"]), str(utility_id), values
+    )
+    if not hmac.compare_digest(expected, str(context["sig"])):
+        return None
+    try:
+        return uuid.UUID(str(context["job_id"])), values
+    except ValueError:
+        return None
+
+
+async def identify_target(db: AsyncSession, job_id: uuid.UUID, body: IdentifyBody) -> dict:
+    """What Link drives for this fixture, or ValueError with a reason for the user.
+
+    The fixture needs a universe and address and a mode with identify channels; a channel past
+    the fixture's own footprint is dropped (it would be another fixture's channel).
+    """
+    from app.domains.lighting.models import FixtureMode
+
+    fixture = next(
+        (f for f in await fixtures_native.load_fixtures(db, job_id) if f.id == body.fixture_id),
+        None,
+    )
+    if fixture is None:
+        raise LookupError("Fixture not found")
+    if not isinstance(fixture.universe, int) or not isinstance(fixture.dmx_address, int):
+        raise ValueError("The fixture has no universe and address in the patch")
+    mode = await db.get(FixtureMode, fixture.fixture_mode_id) if fixture.fixture_mode_id else None
+    if mode is None:
+        raise ValueError("Pick the fixture's type and mode first, so identify knows its channels")
+    footprint = fixture.footprint if isinstance(fixture.footprint, int) else mode.footprint
+    levels = [
+        {"offset": int(c["offset"]), "value": int(c["value"])}
+        for c in mode.identify_channels or []
+        if 1 <= int(c["offset"]) <= footprint
+    ]
+    if not levels:
+        raise ValueError("Set the identify channel for this mode first")
+    port = fixture.universe - body.artnet_base
+    label = " ".join(p for p in (fixture.fixture_type, fixture.location or fixture.purpose) if p)
+    return {
+        "universe": fixture.universe,
+        "address": fixture.dmx_address,
+        "artnet_port_address": port if 0 <= port <= 0x7FFF else None,
+        "levels": levels,
+        "label": label or "Fixture",
+        "fixture_id": str(fixture.id),
+        "mode_id": str(mode.id),
+    }
+
+
+def identify_cache_key(job_id: uuid.UUID | str) -> str:
+    return f"stagewire:lighting:identify:{job_id}"

@@ -41,10 +41,12 @@ utility without changing the WebSocket session engine, tray, or settings UI.
 
 Since protocol 34 Link can check the lighting network for the **Lights** tab: it sends one ArtPoll,
 listens to Art-Net (UDP 6454) and sACN (UDP 5568) for a few seconds and reports the nodes and the DMX
-it heard. It never sends DMX. It needs no plugin or setting, only a network card on the lighting
+it heard. The check never sends DMX. It needs no plugin or setting, only a network card on the lighting
 network. Since protocol 35 it can also read the RDM fixtures on each universe (address, mode,
 footprint) with RDM GET only. Since protocol 36 it can set ONE device's DMX start address, when an
-editor picks the fixture and confirms in Stagewire, and reads it back. See
+editor picks the fixture and confirms in Stagewire, and reads it back. Since protocol 37 it can
+identify a fixture: while an editor has Identify on, Link sends sACN at priority 200 on that
+universe, repeating the console and flashing only the fixture's identify channel, until stopped. See
 [`docs/lighting-network-check.md`](../../docs/lighting-network-check.md).
 
 ## Install

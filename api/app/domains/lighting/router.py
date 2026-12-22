@@ -312,7 +312,10 @@ async def update_mode(
     )
     if mode is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Mode not found")
-    read = await service.update_mode(db, mode, payload.model_dump(exclude_unset=True))
+    try:
+        read = await service.update_mode(db, mode, payload.model_dump(exclude_unset=True))
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     await _publish(job_id, None, "lighting.fixture_mode.upsert", read)
     return read
 
@@ -444,7 +447,10 @@ async def update_venue_mode(
     mode = next((m for m in type_row.modes if m.id == mode_id), None) if type_row else None
     if mode is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Mode not found")
-    read = await service.update_mode(db, mode, payload.model_dump(exclude_unset=True))
+    try:
+        read = await service.update_mode(db, mode, payload.model_dump(exclude_unset=True))
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     await _publish(None, venue_id, "lighting.fixture_mode.upsert", read)
     return read
 

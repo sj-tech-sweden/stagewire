@@ -44,16 +44,22 @@ const SCAN = {
 async function fakeLightingLink(page: Page, token: string) {
   await page.evaluate(
     ({ url, token, scan }) => {
-      const w = window as unknown as { __lightWs?: WebSocket; __lightAsked?: number[][]; __lightSet?: object[] };
+      const w = window as unknown as {
+        __lightWs?: WebSocket;
+        __lightAsked?: number[][];
+        __lightSet?: object[];
+        __identify?: Record<string, unknown>[];
+      };
       const ws = new WebSocket(`${url}/api/v1/ws/sync-utilities?token=${encodeURIComponent(token)}`);
       w.__lightWs = ws;
       w.__lightAsked = [];
       w.__lightSet = [];
+      w.__identify = [];
       ws.onopen = () =>
         ws.send(
           JSON.stringify({
             type: 'sync.hello',
-            payload: { platform: 'e2e', version: '34', console_model: '', capabilities: { protocol: 36, lighting_scan: true, lighting_rdm: true, lighting_rdm_set: true } },
+            payload: { platform: 'e2e', version: '34', console_model: '', capabilities: { protocol: 37, lighting_scan: true, lighting_rdm: true, lighting_rdm_set: true, lighting_identify: true } },
           }),
         );
       ws.onmessage = (event) => {
@@ -91,6 +97,29 @@ async function fakeLightingLink(page: Page, token: string) {
                 address: p.address,
                 footprint: 20,
                 node_ip: '10.0.0.50',
+              },
+            }),
+          );
+          return;
+        }
+        if (message.type === 'lighting.identify') {
+          // Identify (protocol 37): running at once, repeating a console heard on Art-Net.
+          const p = message.payload;
+          w.__identify!.push(p);
+          const start = p.action === 'start';
+          ws.send(
+            JSON.stringify({
+              type: 'lighting.identify.status',
+              payload: {
+                request_id: p.request_id,
+                job_id: p.job_id,
+                context: p.context,
+                active: start,
+                universe: start ? p.universe : null,
+                address: start ? p.address : null,
+                until: start ? Date.now() / 1000 + p.minutes * 60 : null,
+                mirrored: start ? 'artnet' : '',
+                ended: start ? '' : 'stopped',
               },
             }),
           );
@@ -209,6 +238,55 @@ test('the lighting network check shows what Link heard against the patch', async
   download = page.waitForEvent('download');
   await page.getByTestId('lighting-export-download').click();
   expect((await download).suggestedFilename()).toMatch(/\.mvr$/);
+
+  await page.evaluate(() => (window as unknown as { __lightWs?: WebSocket }).__lightWs?.close());
+  await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
+});
+
+test('identify flashes a fixture through the linked Link and stops', async ({ page, request }) => {
+  // Covers: identify needs the mode's identify channel (asked once, saved on the mode), the Link
+  // gets the fixture's universe, address and that channel, everyone sees what is flashing (with
+  // the Art-Net note), and Stop ends it.
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const utility = await post(request, headers, '/sync/utilities', { name: `Identify link ${Date.now()}` });
+  const job = await post(request, headers, '/jobs', { title: `Identify ${Date.now()}` });
+  const type = await post(request, headers, `/jobs/${job.id}/fixture-types`, { name: 'Wash', manufacturer: 'Acme' });
+  const mode = await post(request, headers, `/jobs/${job.id}/fixture-types/${type.id}/modes`, { name: '16ch', footprint: 16 });
+  const fixture = await post(request, headers, `/jobs/${job.id}/fixtures`, {
+    fixture_type_id: type.id,
+    fixture_mode_id: mode.id,
+    universe: 3,
+    dmx_address: 33,
+    location: 'Truss 2',
+  });
+  await post(request, headers, '/lighting/links', { utility_id: utility.id, job_id: job.id });
+
+  await page.goto(`/jobs/${job.id}?view=lights`);
+  await fakeLightingLink(page, utility.token);
+  await page.getByTestId('identify-toggle').click();
+  await page.getByTestId(`identify-${fixture.id}`).click();
+  await expect(page.getByTestId('identify-channel-dialog')).toBeVisible();
+  await page.getByTestId('identify-channel').fill('2');
+  await page.getByTestId('identify-channel-save').click();
+
+  await expect(page.getByTestId('identify-status')).toContainText('Flashing Wash Truss 2 (3/33)');
+  await expect(page.getByTestId('identify-mirror')).toContainText('Art-Net has no priority');
+  const sent = await page.evaluate(() => (window as unknown as { __identify: Record<string, unknown>[] }).__identify);
+  expect(sent[0]).toMatchObject({
+    action: 'start',
+    universe: 3,
+    address: 33,
+    artnet_port_address: 2,
+    levels: [{ offset: 2, value: 255 }],
+    minutes: 10,
+  });
+
+  await page.getByTestId('identify-stop').click();
+  await expect(page.getByTestId('identify-status')).toBeHidden();
+  const after = await page.evaluate(() => (window as unknown as { __identify: Record<string, unknown>[] }).__identify);
+  expect(after[1]).toMatchObject({ action: 'stop' });
 
   await page.evaluate(() => (window as unknown as { __lightWs?: WebSocket }).__lightWs?.close());
   await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });

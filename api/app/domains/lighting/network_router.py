@@ -261,6 +261,100 @@ async def request_rdm_set(
     return {"request_id": request_id, "utility_id": str(utility.id), **values}
 
 
+def _user_name(user) -> str:
+    return (getattr(user, "full_name", "") or getattr(user, "email", "") or "").strip()
+
+
+@router.post("/jobs/{job_id}/lighting/identify")
+async def start_identify(
+    job_id: uuid.UUID,
+    body: network.IdentifyBody,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(require_editor),
+) -> dict:
+    """Flash one fixture through the job's linked Link (protocol 37), replacing what it flashed.
+
+    Editors only: identify takes over the universe's output. Link reports every change as
+    ``lighting.identify.status``; that is what the job room and ``GET .../identify`` show.
+    """
+    from app.domains.sync.schemas import LIGHTING_IDENTIFY_MIN_PROTOCOL
+    from app.domains.sync.ws import publish_utility_event
+
+    utility = await _linked_utility(
+        db, job_id, body.utility_id, LIGHTING_IDENTIFY_MIN_PROTOCOL, "identify"
+    )
+    try:
+        target = await network.identify_target(db, job_id, body)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    request_id = uuid.uuid4().hex
+    values = {"fixture_id": target["fixture_id"], "label": target["label"], "by": _user_name(user)}
+    await publish_utility_event(
+        utility.id,
+        {
+            "type": "lighting.identify",
+            "utility_only": True,
+            "payload": {
+                "action": "start",
+                "request_id": request_id,
+                "job_id": str(job_id),
+                "universe": target["universe"],
+                "address": target["address"],
+                "artnet_port_address": target["artnet_port_address"],
+                "levels": target["levels"],
+                "minutes": body.minutes,
+                "context": network.sign_identify_context(request_id, job_id, utility.id, values),
+            },
+        },
+    )
+    return {"request_id": request_id, "utility_id": str(utility.id), **target}
+
+
+@router.post("/jobs/{job_id}/lighting/identify/stop")
+async def stop_identify(
+    job_id: uuid.UUID,
+    body: network.IdentifyStopBody,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(require_editor),
+) -> dict:
+    """Stop identify on the job's linked Link; it answers with an inactive status."""
+    from app.domains.sync.schemas import LIGHTING_IDENTIFY_MIN_PROTOCOL
+    from app.domains.sync.ws import publish_utility_event
+
+    utility = await _linked_utility(
+        db, job_id, body.utility_id, LIGHTING_IDENTIFY_MIN_PROTOCOL, "identify"
+    )
+    request_id = uuid.uuid4().hex
+    values = {"fixture_id": "", "label": "", "by": _user_name(user)}
+    await publish_utility_event(
+        utility.id,
+        {
+            "type": "lighting.identify",
+            "utility_only": True,
+            "payload": {
+                "action": "stop",
+                "request_id": request_id,
+                "job_id": str(job_id),
+                "context": network.sign_identify_context(request_id, job_id, utility.id, values),
+            },
+        },
+    )
+    return {"request_id": request_id, "utility_id": str(utility.id)}
+
+
+@router.get("/jobs/{job_id}/lighting/identify")
+async def identify_status(job_id: uuid.UUID) -> dict:
+    """The last status a Link reported for this job's identify ({"active": false} when none)."""
+    import json
+
+    from app.domains.display.live import _realtime
+
+    raw = await _realtime().cache_get(network.identify_cache_key(job_id))
+    return json.loads(raw) if raw else {"active": False}
+
+
 async def _export(db: AsyncSession, job_id: uuid.UUID, fmt: str, first_id: int):
     from app.domains.lighting import console_export
 

@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class FixtureBase(BaseModel):
@@ -56,6 +56,13 @@ class FixtureRead(BaseModel):
     dmx_overflow: bool = False
 
 
+class IdentifyChannel(BaseModel):
+    """One channel identify drives: ``offset`` is 1-based within the mode, ``value`` the level."""
+
+    offset: int = Field(..., ge=1, le=512)
+    value: int = Field(255, ge=0, le=255)
+
+
 class FixtureModeCreate(BaseModel):
     name: str = Field("", max_length=128)
     footprint: int = Field(..., ge=1, le=512)
@@ -64,6 +71,7 @@ class FixtureModeCreate(BaseModel):
 class FixtureModeUpdate(BaseModel):
     name: str | None = Field(None, max_length=128)
     footprint: int | None = Field(None, ge=1, le=512)
+    identify_channels: list[IdentifyChannel] | None = Field(None, max_length=8)
 
 
 class FixtureModeRead(BaseModel):
@@ -74,6 +82,13 @@ class FixtureModeRead(BaseModel):
     name: str
     footprint: int
     position: int = 0
+    identify_channels: list[IdentifyChannel] = []
+
+    @field_validator("identify_channels", mode="before")
+    @classmethod
+    def _none_is_empty(cls, value):
+        # A mode built in memory (not yet flushed) has no column default applied yet.
+        return [] if value is None else value
 
 
 class FixtureTypeBase(BaseModel):

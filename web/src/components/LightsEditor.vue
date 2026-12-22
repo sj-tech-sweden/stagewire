@@ -49,6 +49,12 @@
       >
     </div>
 
+    <!-- Identify (Link protocol 37): job only, like the network check. -->
+    <LightingIdentifyBar
+      v-if="jobId && !venueId"
+      :job-id="jobId"
+    />
+
     <div
       v-if="!fixtures.length"
       class="text-grey-6"
@@ -78,6 +84,18 @@
               borderless
               class="col"
               @change="(v) => save(fixture, { name: v })"
+            />
+            <q-btn
+              v-if="identifyArmed && fixture.attributes.fixture_id"
+              flat
+              dense
+              round
+              color="warning"
+              icon="flare"
+              data-edit
+              :aria-label="t('lightingIdentify.flash')"
+              :data-testid="`identify-${fixture.attributes.fixture_id}`"
+              @click="identify(fixture)"
             />
             <q-btn
               flat
@@ -269,6 +287,20 @@
       <template #body-cell-actions="slot">
         <q-td :props="slot">
           <q-btn
+            v-if="identifyArmed && slot.row.attributes.fixture_id"
+            flat
+            dense
+            round
+            color="warning"
+            icon="flare"
+            data-edit
+            :aria-label="t('lightingIdentify.flash')"
+            :data-testid="`identify-${slot.row.attributes.fixture_id}`"
+            @click="identify(slot.row)"
+          >
+            <q-tooltip>{{ t('lightingIdentify.flash') }}</q-tooltip>
+          </q-btn>
+          <q-btn
             flat
             dense
             round
@@ -431,6 +463,8 @@ import FixtureBulkDialog from '@/components/FixtureBulkDialog.vue';
 import FixtureLibraryDialog from '@/components/FixtureLibraryDialog.vue';
 import LightingNetworkCheck from '@/components/LightingNetworkCheck.vue';
 import LightingConsoleExport from '@/components/LightingConsoleExport.vue';
+import LightingIdentifyBar from '@/components/LightingIdentifyBar.vue';
+import { useLightingIdentify } from '@/composables/useLightingIdentify';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { dmxFlags } from '@/utils/dmx';
 import {
@@ -454,6 +488,10 @@ const props = defineProps({
   venueId: { type: String, default: null },
 });
 const scopeId = computed(() => props.venueId || props.jobId);
+// Identify flash buttons on the rows, only while this browser has identify on (never on a venue).
+const identifyJob = computed(() => (props.venueId ? null : props.jobId));
+const { armed: identifyArmedRaw, identify } = useLightingIdentify(identifyJob);
+const identifyArmed = computed(() => !!identifyJob.value && identifyArmedRaw.value);
 const context = computed(() =>
   props.venueId ? { kind: 'venue', id: props.venueId } : { kind: 'job', id: props.jobId },
 );
@@ -498,7 +536,7 @@ const columns = computed(() => [
   { name: 'gel', label: t('lights.colGel'), field: () => '', align: 'left', min: 80, width: 110, grow: 0.5 },
   { name: 'purpose', label: t('lights.colPurpose'), field: () => '', align: 'left', min: 110, width: 150, grow: 1.5 },
   { name: 'check', label: t('lights.colStatus'), field: () => '', align: 'center', min: 72, width: 80, grow: 0 },
-  { name: 'actions', label: '', field: () => '', align: 'right', min: 64, width: 64, grow: 0 },
+  { name: 'actions', label: '', field: () => '', align: 'right', min: 100, width: 100, grow: 0 },
 ]);
 
 const failed = (err) =>
