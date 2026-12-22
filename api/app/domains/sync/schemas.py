@@ -111,11 +111,13 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # 37: `lighting.identify` (start/stop) / `lighting.identify.status`: flash one fixture's identify
 #     channels over sACN at priority 200, repeating the console's frame for the rest.
 # 38: the RDM check (`lighting.rdm.result`) carries device/lamp hours and status messages.
-LATEST_LINK_PROTOCOL = 38
+# 39: `lighting.monitor` / `lighting.monitor.frame`: the live DMX monitor (listen only).
+LATEST_LINK_PROTOCOL = 39
 LIGHTING_SCAN_MIN_PROTOCOL = 34
 LIGHTING_RDM_MIN_PROTOCOL = 35
 LIGHTING_RDM_SET_MIN_PROTOCOL = 36
 LIGHTING_IDENTIFY_MIN_PROTOCOL = 37
+LIGHTING_MONITOR_MIN_PROTOCOL = 39
 DRIFT_MIN_PROTOCOL = 26
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.

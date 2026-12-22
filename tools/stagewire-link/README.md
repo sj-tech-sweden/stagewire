@@ -48,7 +48,9 @@ editor picks the fixture and confirms in Stagewire, and reads it back. Since pro
 identify a fixture: while an editor has Identify on, Link sends sACN at priority 200 on that
 universe, repeating the console and flashing only the fixture's identify channel, until stopped. Since
 protocol 38 the RDM read also asks for device and lamp hours, lamp state and status messages, where the
-device lists them as supported, for the lamp check. See
+device lists them as supported, for the lamp check. Since protocol 39 it can show live DMX: while
+someone has the view open in Stagewire, it listens to up to 4 universes and sends the levels as they
+change (listen only). See
 [`docs/lighting-network-check.md`](../../docs/lighting-network-check.md).
 
 ## Install

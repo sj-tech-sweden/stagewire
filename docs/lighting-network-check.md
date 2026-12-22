@@ -221,3 +221,22 @@ are named from E1.20, a maker's own ids through STATUS_ID_DESCRIPTION). Reading 
 takes them off the device's queue, as any RDM controller does. The RDM report and the lamp check
 rows show it; a warning or error is red. Most LED fixtures have no lamp, and many report no hours.
 The RDM report is not stored, so the lamp check shows health after an RDM check in that session.
+
+# Live DMX monitor (Link protocol 39, #399)
+
+On the Lights tab, "Live DMX" (job only) shows up to 4 universes' 512 levels as the console sends
+them, with each patched fixture's channels outlined and named, the sources heard (sACN name, IP and
+priority; Art-Net sender IP), and a warning when sources fight (two sACN sources on the top
+priority, two Art-Net senders, or sACN and Art-Net at once).
+
+- An editor picks universes and presses Watch (`POST /jobs/{id}/lighting/monitor`); the view renews
+  every 10 s and Link stops a universe 30 s after the last renewal (or at Stop,
+  `.../monitor/stop`), so a closed tab never leaves Link listening. Link only listens.
+- Link reports the source a node would most likely output: the highest-priority sACN source, else
+  the latest Art-Net sender. It sends at most 10 updates a second per universe, only the changed
+  channels, and the whole universe every 5 s and whenever the sources change.
+- `lighting.monitor.frame` carries a context signed for the job and Link; the API drops a frame
+  without a valid one and publishes the rest to the job room (not stored). Everyone on the job sees
+  the view while someone watches.
+- Art-Net numbering follows the job's last network check (Universe 1 = Art-Net 0:0:0 by default).
+  Unicast Art-Net to a node's own IP can't be heard by the laptop: such a universe shows a hint.

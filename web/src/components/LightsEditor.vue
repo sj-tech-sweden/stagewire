@@ -56,6 +56,14 @@
       :fixtures="fixtures"
     />
 
+    <!-- Live DMX monitor (#399, Link protocol 39): job only, through the linked Link. -->
+    <LightingDmxMonitor
+      v-if="jobId && !venueId"
+      :job-id="jobId"
+      :fixtures="fixtures"
+      :universes="universeNumbers"
+    />
+
     <!-- Lamp check (#398): job only; works without Link. -->
     <LightingLampCheck
       v-if="jobId && !venueId"
@@ -473,6 +481,7 @@ import LightingNetworkCheck from '@/components/LightingNetworkCheck.vue';
 import LightingConsoleExport from '@/components/LightingConsoleExport.vue';
 import LightingIdentifyBar from '@/components/LightingIdentifyBar.vue';
 import LightingLampCheck from '@/components/LightingLampCheck.vue';
+import LightingDmxMonitor from '@/components/LightingDmxMonitor.vue';
 import { useLightingIdentify } from '@/composables/useLightingIdentify';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { dmxFlags } from '@/utils/dmx';
@@ -524,6 +533,13 @@ const numberFields = ['universe', 'dmx_address', 'footprint'];
 const textFields = ['location', 'gel', 'purpose'];
 const fixtures = computed(() => fixturesOf(graph.devices));
 const universes = computed(() => universesOf(graph.devices));
+// Universe numbers in the patch (universe nodes and fixtures' own), for the live DMX view.
+const universeNumbers = computed(() => [
+  ...new Set([
+    ...universes.value.map((u) => u.attributes?.number),
+    ...fixtures.value.map((f) => f.attributes?.universe),
+  ].filter((n) => Number.isInteger(n))),
+]);
 const chainDevices = computed(() => graph.devices.filter(isGear));
 const gearOptions = computed(() =>
   chainDevices.value.map((d) => ({ label: d.name, value: d.id })),

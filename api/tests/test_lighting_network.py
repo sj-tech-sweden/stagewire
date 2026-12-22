@@ -567,7 +567,37 @@ async def test_identify_flashes_the_modes_channels_and_reports_status(
                 break
             await asyncio.sleep(0.01)
         assert (await api.get(url)).json() == {"active": False}
+
+        # Live DMX monitor (protocol 39): Link is asked to watch the universe with its Art-Net
+        # port-address; only a frame signed for this job and Link reaches the job room.
+        mon_url = f"{BASE}/jobs/{job_id}/lighting/monitor"
+        too_many = await api.post(
+            mon_url, json={"utility_id": utility_id, "universes": [1, 2, 3, 4, 5]}
+        )
+        assert too_many.status_code == 422
+        watched = await api.post(mon_url, json={"utility_id": utility_id, "universes": [2]})
+        assert watched.status_code == 200, watched.text
+        watch = (await link.wait_for("lighting.monitor"))["payload"]
+        assert watch["action"] == "watch" and watch["seconds"] == 30
+        assert watch["universes"] == [{"universe": 2, "artnet_port_address": 1}]
+        frame = {"universe": 2, "sources": [{"kind": "sacn", "ip": "10.0.0.5", "priority": 100}]}
+        forged = {**frame, "context": {**watch["context"], "job_id": str(uuid.uuid4())}}
+        await link.send("lighting.monitor.frame", {**forged, "levels": [9] * 512})
+        await link.send(
+            "lighting.monitor.frame", {**frame, "context": watch["context"], "changes": [[1, 255]]}
+        )
+        for _ in range(300):
+            if len(published) == 3:
+                break
+            await asyncio.sleep(0.01)
+        stop_mon = await api.post(f"{mon_url}/stop", json={"utility_id": utility_id})
+        assert stop_mon.status_code == 200
+        assert (await link.wait_for("lighting.monitor"))["payload"]["action"] == "stop"
         await link.finish()
 
-    assert [k for _, k, _ in published] == ["lighting.identify.status"] * 2
+    assert [k for _, k, _ in published] == ["lighting.identify.status"] * 2 + [
+        "lighting.monitor.frame"
+    ]
     assert published[0][2]["active"] and not published[1][2]["active"]
+    assert published[2][0] == job_id and published[2][2]["changes"] == [[1, 255]]
+    assert "context" not in published[2][2] and "levels" not in published[2][2]
