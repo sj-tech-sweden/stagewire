@@ -39,6 +39,8 @@ class StagePlotOptions(BaseModel):
     camera_view_mode: Literal["range", "chosen"] = "range"
     show_cables: bool = False
     show_cableways: bool = False
+    # the power tree over the plot (#382, reports/power_layer.py)
+    show_power: bool = False
 
 
 class ReportTemplateUpdate(BaseModel):

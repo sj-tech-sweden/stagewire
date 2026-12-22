@@ -264,6 +264,27 @@
           data-testid="layer-cables"
           @click="plotFrame.show.cables.value = !plotFrame.show.cables.value"
         />
+        <!-- the power tree over the plot (#382): status per node, feeds, the outlet link; the load
+             lines have a toggle of their own, there can be many -->
+        <q-btn
+          dense
+          no-caps
+          icon="bolt"
+          :color="plotFrame.show.power.value ? 'primary' : undefined"
+          :label="t('workspace.layerPowerTree')"
+          data-testid="layer-power-tree"
+          @click="plotFrame.show.power.value = !plotFrame.show.power.value"
+        />
+        <q-btn
+          v-if="plotFrame.show.power.value"
+          dense
+          no-caps
+          icon="electrical_services"
+          :color="plotFrame.show.powerLoads.value ? 'primary' : undefined"
+          :label="t('workspace.layerPowerLoads')"
+          data-testid="layer-power-tree-loads"
+          @click="plotFrame.show.powerLoads.value = !plotFrame.show.powerLoads.value"
+        />
         <q-btn
           dense
           no-caps
@@ -488,6 +509,7 @@
       :pressure="plotFrame.pressure.value"
       :shapes="viewShapes"
       :cables="plotFrame.show.cables.value ? visibleCableRows : []"
+      :power="powerLayer"
       :cableways="plotFrame.cablePlan.value.cableways"
       :draw-points="drawPoints"
       :drawing="drawingWay"
@@ -540,6 +562,7 @@ const {
   cableAnchors,
   cancelAudience,
   canvasDevices,
+  powerLayer,
   canvasEdges,
   channelInfo,
   connectDevices,

@@ -480,6 +480,7 @@ async def generate_report(
     camera_view_mode: str | None = Query(default=None, pattern="^(range|chosen)$"),
     show_cables: bool | None = None,
     show_cableways: bool | None = None,
+    show_power: bool | None = None,
     locale: str = Query(default="en", pattern="^(en|sv)$"),
     db: AsyncSession = Depends(get_db),
     _user=Depends(get_current_user),
@@ -504,6 +505,7 @@ async def generate_report(
                 "camera_view_mode": camera_view_mode,
                 "show_cables": show_cables,
                 "show_cableways": show_cableways,
+                "show_power": show_power,
             }.items()
             if value is not None
         }
@@ -540,6 +542,7 @@ async def preview_report(
     camera_view_mode: str | None = Query(default=None, pattern="^(range|chosen)$"),
     show_cables: bool | None = None,
     show_cableways: bool | None = None,
+    show_power: bool | None = None,
     locale: str = Query(default="en", pattern="^(en|sv)$"),
     db: AsyncSession = Depends(get_db),
     _user=Depends(get_current_user),
@@ -557,6 +560,7 @@ async def preview_report(
         camera_view_mode=camera_view_mode,
         show_cables=show_cables,
         show_cableways=show_cableways,
+        show_power=show_power,
         locale=locale,
         db=db,
         _user=_user,
@@ -578,6 +582,7 @@ async def generate_venue_report(
     camera_view_mode: str | None = Query(default=None, pattern="^(range|chosen)$"),
     show_cables: bool | None = None,
     show_cableways: bool | None = None,
+    show_power: bool | None = None,
     locale: str = Query(default="en", pattern="^(en|sv)$"),
     db: AsyncSession = Depends(get_db),
     _user=Depends(get_current_user),
@@ -603,6 +608,7 @@ async def generate_venue_report(
                 "camera_view_mode": camera_view_mode,
                 "show_cables": show_cables,
                 "show_cableways": show_cableways,
+                "show_power": show_power,
             }.items()
             if value is not None
         }
@@ -639,6 +645,7 @@ async def preview_venue_report(
     camera_view_mode: str | None = Query(default=None, pattern="^(range|chosen)$"),
     show_cables: bool | None = None,
     show_cableways: bool | None = None,
+    show_power: bool | None = None,
     locale: str = Query(default="en", pattern="^(en|sv)$"),
     db: AsyncSession = Depends(get_db),
     _user=Depends(get_current_user),
@@ -656,6 +663,7 @@ async def preview_venue_report(
         camera_view_mode=camera_view_mode,
         show_cables=show_cables,
         show_cableways=show_cableways,
+        show_power=show_power,
         locale=locale,
         db=db,
         _user=_user,
