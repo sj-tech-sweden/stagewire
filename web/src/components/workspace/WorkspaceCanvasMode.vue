@@ -485,6 +485,12 @@
         {{ gear.name }}
       </q-chip>
     </div>
+    <!-- Identify (#397): with identify on, a tap on a fixture flashes it through the job's Link. -->
+    <LightingIdentifyBar
+      :job-id="jobId"
+      :fixtures="plotFixtures"
+      on-plot
+    />
     <WorkspaceCanvas
       ref="workspaceCanvas"
       class="full-width"
@@ -528,7 +534,7 @@
       @move-outlet="moveOutlet"
       @resize="onCanvasResize"
       @select-outlet="selectOutlet"
-      @select="select"
+      @select="onSelect"
       @move="move"
       @connect="connectDevices"
     />
@@ -539,10 +545,13 @@
 // The job page's canvas mode: the toolbar (layers, tools, zoom, 3D) and the stage plot canvas.
 // Split out of JobWorkspacePage.vue (#378): the page keeps the state and provides it; this file is
 // the markup only, unchanged from when it lived in the page.
-import { inject } from 'vue';
+import { computed, inject } from 'vue';
+import LightingIdentifyBar from '@/components/LightingIdentifyBar.vue';
 import StagePlotIcon from '@/components/StagePlotIcon.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import { WORKSPACE_PAGE } from '@/components/workspace/context';
+import { useLightingIdentify } from '@/composables/useLightingIdentify';
+import { fixturesOf } from '@/utils/workspace';
 
 const {
   GEAR_ELEMENTS,
@@ -576,6 +585,7 @@ const {
   fitCanvas,
   graph,
   handTool,
+  jobId,
   moreTools,
   move,
   moveOutlet,
@@ -609,6 +619,18 @@ const {
   zoomInStep,
   zoomOutStep,
 } = inject(WORKSPACE_PAGE);
+
+// Tap to identify: with identify switched on in the bar above, a tap on a fixture still selects
+// it and also flashes it. Viewers can't switch identify on (the toggle is data-edit), and only
+// fixtures from the patch (with a fixture id) flash; any other item is just selected.
+const plotFixtures = computed(() => fixturesOf(graph.devices));
+const { armed: identifyArmed, identify } = useLightingIdentify(jobId);
+function onSelect(id) {
+  select(id);
+  if (!identifyArmed.value || !auth.canEdit || !id) return;
+  const fixture = plotFixtures.value.find((f) => f.id === id);
+  if (fixture?.attributes?.fixture_id) identify(fixture);
+}
 </script>
 
 <style scoped>

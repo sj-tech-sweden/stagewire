@@ -43,7 +43,7 @@
         v-if="armed"
         class="col-12 col-sm text-caption text-grey-7"
       >
-        {{ t('lightingIdentify.armedHint', { link: utility.name }) }}
+        {{ t(onPlot ? 'lightingIdentify.armedHintPlot' : 'lightingIdentify.armedHint', { link: utility.name }) }}
       </div>
     </div>
     <div
@@ -216,6 +216,8 @@ const props = defineProps({
   jobId: { type: String, required: true },
   // The Lights tab's fixture rows (graph devices), to find the flashing fixture's mode.
   fixtures: { type: Array, default: () => [] },
+  // On the stage plot a tap on the fixture itself flashes it (no flash buttons there).
+  onPlot: { type: Boolean, default: false },
 });
 const { t } = useI18n();
 const store = useLightingNetworkStore();

@@ -305,3 +305,61 @@ test('identify flashes a fixture through the linked Link and stops', async ({ pa
   await page.evaluate(() => (window as unknown as { __lightWs?: WebSocket }).__lightWs?.close());
   await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
 });
+
+test('identify flashes a fixture tapped on the stage plot', async ({ page, request }) => {
+  // Covers: on the plot the identify bar sits above the canvas, and with identify on a tap on a
+  // placed fixture both selects it and flashes it through the job's Link.
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const utility = await post(request, headers, '/sync/utilities', { name: `Plot identify ${Date.now()}` });
+  const job = await post(request, headers, '/jobs', { title: `Plot identify ${Date.now()}` });
+  const type = await post(request, headers, `/jobs/${job.id}/fixture-types`, { name: 'Spot', manufacturer: 'Acme' });
+  const mode = await post(request, headers, `/jobs/${job.id}/fixture-types/${type.id}/modes`, { name: '8ch', footprint: 8 });
+  const patched = await request.patch(`${API_BASE}/api/v1/jobs/${job.id}/fixture-types/${type.id}/modes/${mode.id}`, {
+    headers,
+    data: { identify_channels: [{ offset: 1, value: 255 }] },
+  });
+  expect(patched.status(), await patched.text()).toBeLessThan(300);
+  const fixture = await post(request, headers, `/jobs/${job.id}/fixtures`, {
+    fixture_type_id: type.id,
+    fixture_mode_id: mode.id,
+    universe: 1,
+    dmx_address: 1,
+    location: 'Downstage',
+  });
+  await post(request, headers, '/lighting/links', { utility_id: utility.id, job_id: job.id });
+
+  await page.goto(`/jobs/${job.id}/workspace`);
+  await fakeLightingLink(page, utility.token);
+  // place the fixture on the plot (the only unplaced gear), then read where it went
+  await page.getByTestId('place-gear').first().click();
+  const graphUrl = `${API_BASE}/api/v1/jobs/${job.id}/graph`;
+  const placed = async () =>
+    ((await (await request.get(graphUrl, { headers })).json()).devices as any[]).find(
+      (d) => d.attributes?.fixture_id === fixture.id,
+    );
+  await expect.poll(async () => (await placed())?.canvas_x_cm ?? null).not.toBeNull();
+  const device = await placed();
+
+  await page.getByTestId('identify-toggle').click();
+  await expect(page.getByTestId('lighting-identify')).toContainText('Tap a fixture on the plot');
+  const canvas = page.getByTestId('workspace-canvas');
+  await page.getByTestId('canvas-fit').click();
+  await page.waitForTimeout(500);
+  const raw = (await canvas.boundingBox())!;
+  const zoom = Number(await canvas.getAttribute('data-zoom'));
+  const MARGIN = 32;
+  // canvas_x/y_cm is the item's top-left corner: aim a little inside it
+  await page.mouse.click(raw.x + MARGIN + device.canvas_x_cm * zoom + 15, raw.y + MARGIN + device.canvas_y_cm * zoom + 15);
+  await expect(page.getByTestId('inspector-name')).toHaveValue(/Spot/);
+
+  await expect(page.getByTestId('identify-status')).toContainText('Flashing Spot Downstage (1/1)');
+  const sent = await page.evaluate(() => (window as unknown as { __identify: Record<string, unknown>[] }).__identify);
+  expect(sent[0]).toMatchObject({ action: 'start', universe: 1, address: 1, levels: [{ offset: 1, value: 255 }] });
+
+  await page.getByTestId('identify-stop').click();
+  await expect(page.getByTestId('identify-status')).toBeHidden();
+  await page.evaluate(() => (window as unknown as { __lightWs?: WebSocket }).__lightWs?.close());
+  await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
+});

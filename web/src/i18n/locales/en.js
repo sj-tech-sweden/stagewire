@@ -3110,6 +3110,7 @@ export default {
     minutes: "Runs for",
     minuteOption: "{n} min",
     armedHint: "Tap the flash button on a fixture: it flashes through {link} and takes over that universe's output until you stop.",
+    armedHintPlot: "Tap a fixture on the plot: it flashes through {link} and takes over that universe's output until you stop.",
     oldLink: "Update the Link linked to this job to use identify.",
     flash: "Identify (flash)",
     running: "Flashing {label} ({at}) through {link}, started by {by}, until {until}.",
