@@ -244,9 +244,10 @@ test('the lighting network check shows what Link heard against the patch', async
 });
 
 test('identify flashes a fixture through the linked Link and stops', async ({ page, request }) => {
-  // Covers: identify needs the mode's identify channel (asked once, saved on the mode), the Link
-  // gets the fixture's universe, address and that channel, everyone sees what is flashing (with
-  // the Art-Net note), and Stop ends it.
+  // Covers: identify needs the mode's identify channels (asked once, saved on the mode; here the
+  // dimmer plus red/green/blue, since an RGB fixture at colour 0 shows nothing), the Link gets the
+  // fixture's universe, address and those channels, everyone sees what is flashing (with the
+  // Art-Net note), the channels can be reopened from the banner, and Stop ends it.
   await page.setViewportSize({ width: 1400, height: 900 });
   await login(page);
   const headers = await authedHeaders(page);
@@ -268,7 +269,10 @@ test('identify flashes a fixture through the linked Link and stops', async ({ pa
   await page.getByTestId('identify-toggle').click();
   await page.getByTestId(`identify-${fixture.id}`).click();
   await expect(page.getByTestId('identify-channel-dialog')).toBeVisible();
-  await page.getByTestId('identify-channel').fill('2');
+  await page.getByTestId('identify-channel-0').fill('2');
+  for (let i = 0; i < 3; i += 1) await page.getByTestId('identify-channel-add').click();
+  await expect(page.getByTestId('identify-channel-3')).toHaveValue('5');
+  await page.getByTestId('identify-level-3').fill('128');
   await page.getByTestId('identify-channel-save').click();
 
   await expect(page.getByTestId('identify-status')).toContainText('Flashing Wash Truss 2 (3/33)');
@@ -279,9 +283,19 @@ test('identify flashes a fixture through the linked Link and stops', async ({ pa
     universe: 3,
     address: 33,
     artnet_port_address: 2,
-    levels: [{ offset: 2, value: 255 }],
+    levels: [
+      { offset: 2, value: 255 },
+      { offset: 3, value: 255 },
+      { offset: 4, value: 255 },
+      { offset: 5, value: 128 },
+    ],
     minutes: 10,
   });
+
+  await page.getByTestId('identify-edit-channels').click();
+  await expect(page.getByTestId('identify-channel-3')).toHaveValue('5');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('identify-channel-dialog')).toBeHidden();
 
   await page.getByTestId('identify-stop').click();
   await expect(page.getByTestId('identify-status')).toBeHidden();

@@ -148,10 +148,14 @@ it, until when, with **Stop**.
 ## Which channels
 
 Stagewire knows no channel layouts, so identify drives only the channels an editor set for the
-fixture's **mode** (`identify_channels` on the mode: channel within the mode, and level). The first
-time a fixture of a mode is identified, the Lights tab asks for that channel (usually the dimmer)
-and saves it on the mode. A mode without one is refused rather than guessed. Every other channel is
-left to the console.
+fixture's **mode** (`identify_channels` on the mode: up to 8 channels within the mode, each with a
+level). The first time a fixture of a mode is identified, the Lights tab asks for them and saves
+them on the mode. **Channels** on the banner changes them later.
+
+Usually that is the dimmer, and on a fixture that mixes its colour also red, green and blue (or
+white). An RGB fixture whose colour sits at 0 shows nothing when only the dimmer is raised. The
+channels all flash together. A mode without channels is refused rather than guessed. Every other
+channel is left to the console.
 
 ## What Link sends
 

@@ -53,6 +53,7 @@
     <LightingIdentifyBar
       v-if="jobId && !venueId"
       :job-id="jobId"
+      :fixtures="fixtures"
     />
 
     <div

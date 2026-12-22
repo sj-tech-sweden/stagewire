@@ -73,6 +73,17 @@
       </div>
       <template #action>
         <q-btn
+          v-if="activeRow"
+          flat
+          no-caps
+          color="black"
+          icon="tune"
+          :label="t('lightingIdentify.editChannels')"
+          data-edit
+          data-testid="identify-edit-channels"
+          @click="store.identifyNeedsChannel[jobId] = activeRow"
+        />
+        <q-btn
           flat
           no-caps
           color="black"
@@ -99,7 +110,10 @@
       {{ error }}
     </div>
 
-    <!-- The fixture's mode has no identify channel yet: set it once for the mode, then flash. -->
+    <!-- The identify channels of a fixture's mode, set once per mode: the dimmer and, on a
+         fixture that mixes its colour, red/green/blue (or white). They all flash together, so
+         an RGB fixture whose colour channels sit at 0 still lights up. Opens by itself when a
+         fixture's mode has none, and from the banner to change them. -->
     <q-dialog
       :model-value="!!needsChannel"
       @update:model-value="(v) => !v && (store.identifyNeedsChannel[jobId] = null)"
@@ -115,30 +129,56 @@
           <div class="text-caption text-grey-7 q-mb-sm">
             {{ t('lightingIdentify.channelHint') }}
           </div>
-          <div class="row q-col-gutter-sm">
+          <div
+            v-for="(row, i) in rows"
+            :key="i"
+            class="row q-col-gutter-sm items-center q-mb-xs"
+          >
             <q-input
-              v-model.number="channel"
-              class="col-6"
+              v-model.number="row.offset"
+              class="col"
               type="number"
               min="1"
               :max="footprint"
               outlined
               dense
               :label="t('lightingIdentify.channel', { n: footprint })"
-              data-testid="identify-channel"
+              :data-testid="`identify-channel-${i}`"
             />
             <q-input
-              v-model.number="level"
-              class="col-6"
+              v-model.number="row.value"
+              class="col"
               type="number"
               min="1"
               max="255"
               outlined
               dense
               :label="t('lightingIdentify.level')"
-              data-testid="identify-level"
+              :data-testid="`identify-level-${i}`"
             />
+            <div class="col-auto">
+              <q-btn
+                flat
+                dense
+                round
+                icon="close"
+                :disable="rows.length === 1"
+                :aria-label="t('workspace.remove')"
+                @click="rows.splice(i, 1)"
+              />
+            </div>
           </div>
+          <q-btn
+            flat
+            dense
+            no-caps
+            color="primary"
+            icon="add"
+            :label="t('lightingIdentify.addChannel')"
+            :disable="rows.length >= 8"
+            data-testid="identify-channel-add"
+            @click="rows.push({ offset: nextOffset(), value: 255 })"
+          />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn
@@ -152,7 +192,7 @@
             no-caps
             color="primary"
             :label="t('lightingIdentify.saveAndFlash')"
-            :disable="!validChannel"
+            :disable="!validRows"
             :loading="saving"
             data-testid="identify-channel-save"
             @click="saveChannel"
@@ -174,6 +214,8 @@ import { apiErrorText } from '@/utils/errors';
 
 const props = defineProps({
   jobId: { type: String, required: true },
+  // The Lights tab's fixture rows (graph devices), to find the flashing fixture's mode.
+  fixtures: { type: Array, default: () => [] },
 });
 const { t } = useI18n();
 const store = useLightingNetworkStore();
@@ -224,8 +266,7 @@ watch(
 
 // --- identify channel for a mode ---
 const needsChannel = computed(() => store.identifyNeedsChannel[props.jobId] || null);
-const channel = ref(1);
-const level = ref(255);
+const rows = ref([{ offset: 1, value: 255 }]);
 const saving = ref(false);
 const modeOf = (row) => {
   const type = library.types.find((ty) => ty.id === row?.attributes?.fixture_type_id);
@@ -233,22 +274,43 @@ const modeOf = (row) => {
 };
 const modeName = computed(() => modeOf(needsChannel.value)?.name || '');
 const footprint = computed(() => modeOf(needsChannel.value)?.footprint || needsChannel.value?.attributes?.footprint || 512);
-const validChannel = computed(
+const validRows = computed(
   () =>
-    Number.isInteger(channel.value) &&
-    channel.value >= 1 &&
-    channel.value <= footprint.value &&
-    Number.isInteger(level.value) &&
-    level.value >= 1 &&
-    level.value <= 255,
+    rows.value.length > 0 &&
+    rows.value.every(
+      (r) =>
+        Number.isInteger(r.offset) &&
+        r.offset >= 1 &&
+        r.offset <= footprint.value &&
+        Number.isInteger(r.value) &&
+        r.value >= 1 &&
+        r.value <= 255,
+    ) &&
+    new Set(rows.value.map((r) => r.offset)).size === rows.value.length,
 );
-watch(needsChannel, (row) => {
-  if (row) {
-    channel.value = 1;
-    level.value = 255;
-    if (!library.types.length) library.fetch({ kind: 'job', id: props.jobId }).catch(() => {});
+const nextOffset = () => Math.min(footprint.value, Math.max(0, ...rows.value.map((r) => r.offset || 0)) + 1);
+function fillRows(row) {
+  const saved = modeOf(row)?.identify_channels || [];
+  rows.value = saved.length ? saved.map((c) => ({ offset: c.offset, value: c.value })) : [{ offset: 1, value: 255 }];
+}
+watch(needsChannel, async (row) => {
+  if (!row) return;
+  fillRows(row);
+  if (!modeOf(row)) {
+    try {
+      await library.fetch({ kind: 'job', id: props.jobId });
+      fillRows(row);
+    } catch {
+      /* keep the default row */
+    }
   }
 });
+// The fixture row of what is flashing now, to change its mode's channels from the banner.
+const activeRow = computed(() =>
+  status.value.active
+    ? props.fixtures.find((f) => f.attributes?.fixture_id === status.value.fixture_id) || null
+    : null,
+);
 
 async function saveChannel() {
   const row = needsChannel.value;
@@ -258,7 +320,7 @@ async function saveChannel() {
   saving.value = true;
   try {
     await library.updateMode({ kind: 'job', id: props.jobId }, typeId, modeId, {
-      identify_channels: [{ offset: channel.value, value: level.value }],
+      identify_channels: rows.value.map((r) => ({ offset: r.offset, value: r.value })),
     });
     store.identifyNeedsChannel[props.jobId] = null;
     await identify(row);
