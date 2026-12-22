@@ -67,15 +67,42 @@ test('a venue opens in 3D with its surfaces and placed objects, and a speaker ca
   const lifted = elements.devices.find((d: { id: string }) => d.id === main);
   expect([lifted.canvas_roll, lifted.canvas_pitch, lifted.canvas_elevation_cm]).toEqual([90, -20, 0]);
 
+  // Stockwire 3D models (#418): the API's answer is mocked here (resolution and the file proxy are
+  // covered in api/tests/test_stockwire_models3d.py, the drawing in e2e/unit/modelLibrary.spec.ts)
+  const asked: string[] = [];
+  await page.route('**/api/v1/stockwire/product-models?*', (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get('ids') || '');
+    return route.fulfill({ json: { enabled: true, models: { '501': { base: 'speaker', turn: 0 } } } });
+  });
+
   // with the view open, an object added elsewhere (here: through the API) shows up live
   await page.getByTestId('open-3d').click();
   await expect(page.getByTestId('viewer-3d')).toHaveAttribute('data-objects', '1');
   const added = await request.post(`${API_BASE}/api/v1/venues/${venue.id}/graph/devices`, {
     headers,
-    data: { domain: 'audio', kind: 'speaker', name: 'Sub', canvas_x_cm: 400, canvas_y_cm: 500, expected_revision: 1 },
+    data: {
+      domain: 'audio',
+      kind: 'speaker',
+      name: 'Sub',
+      canvas_x_cm: 400,
+      canvas_y_cm: 500,
+      stockwire_product_id: '501',
+      expected_revision: 1,
+    },
   });
   expect(added.status(), await added.text()).toBe(201);
-  await expect(page.getByTestId('viewer-3d')).toHaveAttribute('data-objects', '2');
+  const viewer3d = page.getByTestId('viewer-3d');
+  await expect(viewer3d).toHaveAttribute('data-objects', '2');
+  // its Stockwire product is asked for once it is on the plot, and drawn as its model; the
+  // toggle (shown because Stockwire is connected) puts the box back
+  await expect.poll(() => asked).toEqual(['501']);
+  await expect(page.getByTestId('viewer-3d-models')).toBeVisible();
+  if ((await viewer3d.getAttribute('data-webgl')) === 'true') {
+    await expect(viewer3d).toHaveAttribute('data-models', '1');
+    await page.getByTestId('viewer-3d-models').click();
+    await expect(viewer3d).toHaveAttribute('data-models', '0');
+    await expect(viewer3d).toHaveAttribute('data-objects', '2');
+  }
 });
 
 test('the inspector edits elevation, height, pitch and roll of a placed object', async ({ page, request }) => {

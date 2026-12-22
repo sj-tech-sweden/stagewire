@@ -2631,6 +2631,8 @@ export default {
     view3dHintAim: "Drag to orbit, scroll or pinch to zoom, right-drag to pan. Tap a camera or projector (or Aim) to aim it here; everything else is placed on the plan.",
     roofs: "Roofs",
     walls: "Walls",
+    models3d: "Models",
+    models3dHint: "Draw gear linked to Stockwire as its Stockwire 3D model. Off: everything is a box of its real size.",
     wallsHint: "Walls drawn from the venue outline up to the roof. Hidden walls are not hit by cameras and projectors.",
   },
   acoustics: {

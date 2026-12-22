@@ -44,6 +44,7 @@ from app.domains.settings.channel_templates import router as channel_templates_r
 from app.domains.settings.router import router as settings_router
 from app.domains.share.router import router as share_router
 from app.domains.shure.router import router as shure_router
+from app.domains.stockwire.models3d import router as stockwire_models3d_router
 from app.domains.stockwire.router import public_router as stockwire_public_router
 from app.domains.stockwire.router import router as stockwire_router
 from app.domains.sync.router import router as sync_router
@@ -111,6 +112,7 @@ def create_app() -> FastAPI:
     app.include_router(shure_router, prefix="/api/v1")
     app.include_router(stockwire_router, prefix="/api/v1")
     app.include_router(stockwire_public_router, prefix="/api/v1")
+    app.include_router(stockwire_models3d_router, prefix="/api/v1")
     app.include_router(sync_router, prefix="/api/v1")
     app.include_router(micplan_router, prefix="/api/v1")
     app.include_router(sync_ws_router, prefix="/api/v1")

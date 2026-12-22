@@ -547,9 +547,7 @@ class StockwireClient:
         return [row for row in rows if str(row.get("product_id")) == str(product_id)]
 
     async def get_product(self, product_id: int | str) -> dict:
-        async with httpx.AsyncClient(
-            base_url=self.base_url, headers=self._headers(), timeout=15.0
-        ) as client:
+        async with self._client() as client:
             response = await client.get(f"/api/v1/inventory/products/{product_id}")
             response.raise_for_status()
             return response.json()
@@ -610,9 +608,7 @@ class StockwireClient:
         return {str(r.get("product_id")): r for r in rows}
 
     async def list_category_tree(self) -> list[dict]:
-        async with httpx.AsyncClient(
-            base_url=self.base_url, headers=self._headers(), timeout=15.0
-        ) as client:
+        async with self._client() as client:
             response = await client.get("/api/v1/inventory/categories/tree")
             response.raise_for_status()
             return response.json()
@@ -632,6 +628,32 @@ class StockwireClient:
 
         walk(tree, "")
         return out
+
+    async def list_product_models(self) -> list[dict]:
+        """Every 3D model assignment (``GET /api/v1/inventory/models``): product, category and
+        product type rows, each a model that comes with Stockwire (``base_model``) or an uploaded
+        .glb (``file_id``)."""
+        async with self._client() as client:
+            response = await client.get("/api/v1/inventory/models")
+            response.raise_for_status()
+            data = response.json()
+            return data if isinstance(data, list) else []
+
+    async def download_file(self, file_id: int, max_bytes: int) -> bytes:
+        """The bytes of one stored file, refused past ``max_bytes`` (the response is streamed)."""
+        async with self._client(timeout=30.0) as client:
+            async with client.stream(
+                "GET", f"/api/v1/storage/files/{file_id}/download"
+            ) as response:
+                response.raise_for_status()
+                chunks: list[bytes] = []
+                size = 0
+                async for chunk in response.aiter_bytes():
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise ValueError("The model file is larger than allowed")
+                    chunks.append(chunk)
+                return b"".join(chunks)
 
     async def create_defect_report(self, body: dict) -> dict:
         """Report a faulty unit (``POST /api/v1/inventory/defect-reports``).

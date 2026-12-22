@@ -28,6 +28,15 @@
         >
           <q-tooltip>{{ t('placement.wallsHint') }}</q-tooltip>
         </q-toggle>
+        <q-toggle
+          v-if="modelsAvailable"
+          v-model="showModels"
+          dense
+          :label="t('placement.models3d')"
+          data-testid="viewer-3d-models"
+        >
+          <q-tooltip>{{ t('placement.models3dHint') }}</q-tooltip>
+        </q-toggle>
         <q-btn
           v-close-popup
           flat
@@ -72,6 +81,7 @@
           :data-objects="counts.objects"
           :data-walls="counts.walls"
           :data-rigging="counts.rigging"
+          :data-models="counts.models"
           :data-through="through || ''"
           @pointerdown="onPointerDown"
           @pointerup="onPointerUp"
@@ -230,10 +240,18 @@ import { keystoneOf } from '@/utils/keystone';
 import { IMAGE_ASPECT, fillDistanceRangeM, fitStatus } from '@/utils/projection';
 import { isPlotElement } from '@/utils/workspace';
 import AimPanel from '@/components/AimPanel.vue';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { api } from '@/boot/api';
+import { createModelLibrary } from '@/utils/modelLibrary';
 
 // A 3D view of the venue and everything placed in it (#269, phase 4): floors, roofs, walls derived
 // from the venue outline (a toggle; nothing stored), and each object as a box of its real size at
 // its elevation, turned by yaw / pitch / roll, with an arrow out of its front.
+//
+// Gear linked to a Stockwire product is drawn as the product's Stockwire 3D model instead (#418,
+// a toggle): one of Stockwire's built-in models at the item's size, or an uploaded .glb, as the
+// API resolves them (/stockwire/product-models). The box stays as an invisible stand-in, so
+// picking, the projector hit test and "look through" work on the item's real size either way.
 //
 // Cameras and projectors (`views`, from utils/opticalViews.js) also get their frustum cast at the
 // room: the outline of where the picture lands on floors, walls, roofs and other objects (a
@@ -277,7 +295,11 @@ watch(
 const through = ref(null); // the id of the view being looked through, or null = orbit
 const aiming = ref(null); // the id of the view in the aim panel
 const hiddenLines = ref(new Set());
-const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0 });
+const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models: 0 });
+// Stockwire product id -> its model (null = a box), from the API; only asked for ids not yet known.
+const models = ref({});
+const modelsAvailable = ref(false); // Stockwire is connected: show the toggle
+const showModels = ref(true);
 const results = ref([]);
 const throughView = computed(() => results.value.find((r) => r.id === through.value) || null);
 const aimView = computed(() => results.value.find((r) => r.id === aiming.value && r.lens) || null);
@@ -364,6 +386,8 @@ function render() {
 
 function disposeGroup(group) {
   group.traverse((obj) => {
+    // models from the library are shared between items and rebuilds; it disposes them on close
+    if (obj.userData.shared) return;
     obj.geometry?.dispose();
     if (obj.material) [].concat(obj.material).forEach((m) => m.dispose());
   });
@@ -437,6 +461,7 @@ function build() {
   }
   counts.walls = quads.length;
   let objects = 0;
+  let models3d = 0;
   const poses = new Map();
   const byId = new Map();
   for (const d of effective.value) {
@@ -449,6 +474,15 @@ function build() {
     group.rotation.set(...pose.rotation, pose.order);
     const colour = isPlotElement(d) ? ELEMENT_COLOUR : DOMAIN_COLOUR[d.domain] ?? 0x9e9e9e;
     const box = new Mesh(new BoxGeometry(...pose.size), new MeshStandardMaterial({ color: colour }));
+    const model = showModels.value && d.stockwire_product_id ? models.value[String(d.stockwire_product_id)] : null;
+    const drawn = model ? ctx.library.objectFor(model, { w: pose.size[0] * 100, h: pose.size[1] * 100, d: pose.size[2] * 100 }) : null;
+    if (drawn) {
+      // still hit by the raycaster (it ignores colour), but draws nothing
+      box.material.colorWrite = false;
+      box.material.depthWrite = false;
+      group.add(drawn);
+      models3d += 1;
+    }
     const attrs = d.attributes || {};
     box.userData = {
       deviceId: d.id,
@@ -473,6 +507,7 @@ function build() {
     }
     objects += 1;
   }
+  counts.models = models3d;
   // Trusses as 30 cm square bars between their ends, hang points as 30 cm cubes, at trim height.
   // View only: not hit-tested (a projector's throw passes under them, as it would past a truss
   // the plot knows nothing about the depth of), with a drop line to the floor like hung gear.
@@ -772,8 +807,36 @@ async function start() {
     render();
   });
   observer.observe(el);
-  ctx = { renderer, scene, camera, controls, content, roofs, walls, views, targets: [], groups: new Map(), observer, throughCamera: null };
+  // A loaded .glb redraws the scene; until then its item shows its fallback (or the box).
+  const library = createModelLibrary(three, { mergeGeometries, loadFile: modelFile, onChange: scheduleBuild });
+  ctx = { renderer, scene, camera, controls, content, roofs, walls, views, targets: [], groups: new Map(), observer, throughCamera: null, library };
   build();
+  void loadModels();
+}
+
+const modelFile = (fileId) =>
+  api.get(`/stockwire/product-models/files/${fileId}`, { responseType: 'arraybuffer' }).then((r) => r.data);
+
+// Asks the API for the models of the Stockwire products on the plot that it hasn't answered for
+// yet. Any failure (Stockwire down, not connected) just leaves boxes: the view works without it.
+let modelsRequest = null;
+async function loadModels() {
+  const ids = [...new Set(effective.value.map((d) => d.stockwire_product_id).filter(Boolean).map(String))].filter(
+    (id) => !(id in models.value),
+  );
+  if (!ids.length || modelsRequest) return;
+  modelsRequest = api.get('/stockwire/product-models', { params: { ids: ids.join(',') } });
+  try {
+    const { data } = await modelsRequest;
+    modelsAvailable.value = !!data.enabled;
+    models.value = { ...models.value, ...Object.fromEntries(ids.map((id) => [id, data.models?.[id] ?? null])) };
+    scheduleBuild();
+  } catch {
+    // keep the boxes; don't ask again for these ids while the dialog is open
+    models.value = { ...models.value, ...Object.fromEntries(ids.map((id) => [id, null])) };
+  } finally {
+    modelsRequest = null;
+  }
 }
 
 function stop() {
@@ -783,6 +846,7 @@ function stop() {
   ctx.observer.disconnect();
   ctx.controls.dispose();
   for (const g of [ctx.content, ctx.roofs, ctx.walls, ctx.views]) disposeGroup(g);
+  ctx.library.dispose();
   ctx.renderer.dispose();
   ctx.renderer.domElement.remove();
   ctx = null;
@@ -793,6 +857,12 @@ function stop() {
 watch(() => [props.surfaces, effective.value, props.deviceScale, props.views, props.frame, props.rigging], scheduleBuild, { deep: true });
 // the pages unmount the dialog when it closes, which can cut its hide transition short
 onBeforeUnmount(stop);
+watch(showModels, scheduleBuild);
+// a product added while the view is open gets its model asked for
+watch(
+  () => effective.value.map((d) => d.stockwire_product_id).join(','),
+  () => ctx && void loadModels(),
+);
 watch(showRoofs, (v) => {
   if (ctx) ctx.roofs.visible = v;
   render();

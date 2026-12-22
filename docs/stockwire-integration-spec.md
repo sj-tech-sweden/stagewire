@@ -188,6 +188,30 @@ the quantity can be the number free on those dates instead of the device count, 
 `{product_id: {date: free_quantity}}`. Stagewire will call it from `search_own_products` and the
 catalog drawer's availability filter (`availability.date_range_supported`) once it exists.
 
+### 3.12 3D models (read by Stagewire)
+
+Stockwire's warehouse 3D view lets a product, a category or a product type have a 3D model: one
+built into the app (`base_model`, a key such as `speaker` or `flight_case`, drawn from simple
+shapes at the item's real size) or an uploaded `.glb` (`file_id`, with `fit` contain/stretch), plus
+a `turn` of 0/90/180/270. Stagewire reads them to draw linked gear in its own 3D view (#418):
+
+- `GET /inventory/models` — every assignment (`scope`, `ref`, `base_model`, `file_id`, `fit`, `turn`).
+- `GET /inventory/products/{id}` (`category_id`, `product_type`) and `GET /inventory/categories/tree`.
+- `GET /storage/files/{id}/download` — the `.glb` bytes.
+
+The closest model wins, as in stockwire-rental `frontend/src/utils/product-models.js`: the
+product's own, then its category and the categories above it, then its product type; with none, a
+case is a flight case and anything else a box (`box` chosen on purpose stays a box). Stagewire
+resolves that in `app/domains/stockwire/models3d.py` and exposes
+`GET /api/v1/stockwire/product-models?ids=1,2` (`{enabled, models: {id: model | null}}`) and
+`GET /api/v1/stockwire/product-models/files/{file_id}` (only files a model points at; streamed, at
+most 8 MB, cached by the browser for good since a Stockwire file id never changes its bytes).
+Stockwire answers are cached in Valkey for a minute (models) to five (products, categories).
+
+The built-in shapes are copied into `web/src/utils/baseModels.js` from stockwire-rental
+`frontend/src/utils/base-models.js`: **keep the two in step** when Stockwire adds or changes one.
+A key Stagewire doesn't know yet is drawn as a box.
+
 ## 4. Endpoints Stagewire exposes (for the reverse direction)
 
 stockwire-rental will call these (key from §3.2):
