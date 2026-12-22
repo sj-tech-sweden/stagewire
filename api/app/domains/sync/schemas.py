@@ -110,7 +110,8 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     fixture's patch address (picked and confirmed by an editor), read back after the change.
 # 37: `lighting.identify` (start/stop) / `lighting.identify.status`: flash one fixture's identify
 #     channels over sACN at priority 200, repeating the console's frame for the rest.
-LATEST_LINK_PROTOCOL = 37
+# 38: the RDM check (`lighting.rdm.result`) carries device/lamp hours and status messages.
+LATEST_LINK_PROTOCOL = 38
 LIGHTING_SCAN_MIN_PROTOCOL = 34
 LIGHTING_RDM_MIN_PROTOCOL = 35
 LIGHTING_RDM_SET_MIN_PROTOCOL = 36

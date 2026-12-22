@@ -66,6 +66,22 @@ DEVICES = {
         PID_DEVICE_MODEL_DESCRIPTION: b"MegaPointe",
         PID_DEVICE_LABEL: b"Spot 1",
         PID_PERSONALITY_DESCRIPTION: b"\x02\x00\x14Mode 2",
+        # health (protocol 38): lamp strikes are not listed, so never asked
+        lighting_rdm.PID_SUPPORTED_PARAMETERS: struct.pack(
+            ">5H",
+            lighting_rdm.PID_DEVICE_HOURS,
+            lighting_rdm.PID_LAMP_HOURS,
+            lighting_rdm.PID_LAMP_STATE,
+            lighting_rdm.PID_STATUS_MESSAGES,
+            lighting_rdm.PID_STATUS_ID_DESCRIPTION,
+        ),
+        lighting_rdm.PID_DEVICE_HOURS: struct.pack(">I", 5120),
+        lighting_rdm.PID_LAMP_HOURS: struct.pack(">I", 712),
+        lighting_rdm.PID_LAMP_STRIKES: struct.pack(">I", 99),
+        lighting_rdm.PID_LAMP_STATE: b"\x01",
+        lighting_rdm.PID_STATUS_MESSAGES: struct.pack(">HBHhh", 0, 0x03, 0x0021, 85, 0)
+        + struct.pack(">HBHhh", 0, 0x04, 0x8001, 0, 0),
+        lighting_rdm.PID_STATUS_ID_DESCRIPTION: b"Fan stalled",
     },
     WASH: {
         PID_DEVICE_INFO: device_info(121, 16, 1),
@@ -303,7 +319,17 @@ async def test_read_lists_each_device_with_its_settings(monkeypatch) -> None:
         "MegaPointe",
         "Spot 1",
     )
-    assert by_uid["4d50:00000002"]["address"] == 121
+    # health: only the PIDs the device lists; standard status ids named, the maker's described
+    assert (spot["device_hours"], spot["lamp_hours"], spot["lamp_strikes"]) == (5120, 712, None)
+    assert spot["lamp_state"] == "on"
+    assert spot["status_messages"] == [
+        {"type": "warning", "id": 0x0021, "text": "over temperature", "data": [85, 0]},
+        {"type": "error", "id": 0x8001, "text": "Fan stalled", "data": [0, 0]},
+    ]
+    wash = by_uid["4d50:00000002"]
+    assert wash["address"] == 121
+    # no SUPPORTED_PARAMETERS answer: no health asked for
+    assert (wash["device_hours"], wash["lamp_hours"], wash["status_messages"]) == (None, None, [])
     assert by_uid["4d50:00000003"]["error"] == "no answer"
     assert progress[-1] == {"read": 3, "total": 3}
 

@@ -3138,6 +3138,12 @@ export default {
     saveAndFlash: "Save and flash",
   },
   lightingRdm: {
+    health: {
+      lamp: "Lamp {h} h",
+      strikes: "{n} strikes",
+      lampState: "lamp {state}",
+      device: "Device {h} h",
+    },
     set: {
       button: "Set address",
       title: "Set the fixture's DMX address by RDM",

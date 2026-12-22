@@ -73,6 +73,14 @@
             {{ labelOf(row) }}
           </q-item-label>
           <q-item-label
+            v-if="healthOf(row).text"
+            caption
+            :class="healthOf(row).alert ? 'text-negative' : ''"
+            :data-testid="`lamp-health-${row.attributes.fixture_id}`"
+          >
+            {{ healthOf(row).text }}
+          </q-item-label>
+          <q-item-label
             v-if="checkOf(row)"
             caption
           >
@@ -186,6 +194,8 @@ import { useI18n } from 'vue-i18n';
 import { useLightingIdentify } from '@/composables/useLightingIdentify';
 import { useAuthStore } from '@/stores/auth';
 import { useLightingChecksStore } from '@/stores/lightingChecks';
+import { useLightingNetworkStore } from '@/stores/lightingNetwork';
+import { rdmDevicesByFixture, rdmHealth } from '@/utils/rdmHealth';
 
 const props = defineProps({
   jobId: { type: String, required: true },
@@ -197,6 +207,11 @@ const $q = useQuasar();
 const auth = useAuthStore();
 const store = useLightingChecksStore();
 const { armed: identifyArmed, identify } = useLightingIdentify(toRef(props, 'jobId'));
+
+const network = useLightingNetworkStore();
+// Hours and status messages come from the job's last RDM check (Link protocol 38), if one ran.
+const rdmDevices = computed(() => rdmDevicesByFixture(network.rdmReportFor(props.jobId)));
+const healthOf = (row) => rdmHealth(rdmDevices.value[row.attributes.fixture_id], t);
 
 const open = ref(false);
 const uncheckedOnly = ref(false);

@@ -46,7 +46,9 @@ network. Since protocol 35 it can also read the RDM fixtures on each universe (a
 footprint) with RDM GET only. Since protocol 36 it can set ONE device's DMX start address, when an
 editor picks the fixture and confirms in Stagewire, and reads it back. Since protocol 37 it can
 identify a fixture: while an editor has Identify on, Link sends sACN at priority 200 on that
-universe, repeating the console and flashing only the fixture's identify channel, until stopped. See
+universe, repeating the console and flashing only the fixture's identify channel, until stopped. Since
+protocol 38 the RDM read also asks for device and lamp hours, lamp state and status messages, where the
+device lists them as supported, for the lamp check. See
 [`docs/lighting-network-check.md`](../../docs/lighting-network-check.md).
 
 ## Install

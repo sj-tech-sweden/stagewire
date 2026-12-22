@@ -59,7 +59,7 @@ async function fakeLightingLink(page: Page, token: string) {
         ws.send(
           JSON.stringify({
             type: 'sync.hello',
-            payload: { platform: 'e2e', version: '34', console_model: '', capabilities: { protocol: 37, lighting_scan: true, lighting_rdm: true, lighting_rdm_set: true, lighting_identify: true } },
+            payload: { platform: 'e2e', version: '34', console_model: '', capabilities: { protocol: 38, lighting_scan: true, lighting_rdm: true, lighting_rdm_set: true, lighting_identify: true } },
           }),
         );
       ws.onmessage = (event) => {
@@ -73,7 +73,7 @@ async function fakeLightingLink(page: Page, token: string) {
           send('lighting.rdm.result', {
             ports: [{ node_ip: '10.0.0.50', port_address: 0, devices: 1 }, { node_ip: '10.0.0.50', port_address: 1, devices: 2 }],
             devices: [
-              { uid: '4d50:00000001', node_ip: '10.0.0.50', port_address: 0, address: 1, footprint: 8, manufacturer: 'Acme', model: 'Bar 8', personality_name: '8ch' },
+              { uid: '4d50:00000001', node_ip: '10.0.0.50', port_address: 0, address: 1, footprint: 8, manufacturer: 'Acme', model: 'Bar 8', personality_name: '8ch', device_hours: 5120, status_messages: [{ type: 'warning', id: 33, text: 'over temperature', data: [85, 0] }] },
               { uid: '4d50:00000002', node_ip: '10.0.0.50', port_address: 1, address: 500, footprint: 16, model: 'Spot' },
               { uid: '4d50:00000003', node_ip: '10.0.0.50', port_address: 1, address: 300, footprint: 20, model: 'Spot' },
             ],
@@ -204,6 +204,10 @@ test('the lighting network check shows what Link heard against the patch', async
   const [bar, spot] = await fixtures.json();
   await expect(page.getByTestId(`lighting-rdm-fixture-${bar.id}`)).toContainText('RDM match');
   await expect(page.getByTestId(`lighting-rdm-fixture-${bar.id}`)).toContainText('Acme Bar 8');
+  // health (protocol 38): hours and a warning, on the report and on the lamp check's row
+  await expect(page.getByTestId('lighting-rdm-health-4d50:00000001')).toHaveText(/Device 5120 h · warning: over temperature/);
+  await page.getByTestId('lamp-check').getByText('Lamp check').click();
+  await expect(page.getByTestId(`lamp-health-${bar.id}`)).toContainText('warning: over temperature');
   await expect(page.getByTestId(`lighting-rdm-fixture-${spot.id}`)).toContainText('Other mode');
   await expect(page.getByTestId('lighting-rdm-device-4d50:00000003')).toContainText('Not in patch');
 
