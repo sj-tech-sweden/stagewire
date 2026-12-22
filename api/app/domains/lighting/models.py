@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
@@ -49,6 +49,10 @@ class FixtureMode(Base):
     name: Mapped[str] = mapped_column(String(128), default="")
     footprint: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # The channels identify flashes (Link protocol 37): [{offset, value}], offset 1-based within
+    # the mode. Set by an editor once per mode; Stagewire knows no channel layout of its own, and
+    # identify refuses a fixture whose mode has none rather than guess a dimmer channel.
+    identify_channels: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
 
     fixture_type: Mapped[FixtureType] = relationship(back_populates="modes")
 

@@ -805,6 +805,43 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                         "error": change.error,
                     },
                 )
+            elif event_type == "lighting.identify.status":
+                # Identify (protocol 37). Link is the source of truth for whether output runs; the
+                # job, fixture, label and who started it come from the signed context.
+                from app.domains.display.live import _realtime
+                from app.domains.lighting import network as lighting_network
+
+                try:
+                    ident = lighting_network.IdentifyStatus.model_validate(payload)
+                except (ValueError, TypeError) as exc:
+                    logger.warning("invalid identify status from %s: %s", utility_id, exc)
+                    continue
+                verified_ident = lighting_network.verified_identify_context(ident, utility_id)
+                if verified_ident is None:
+                    logger.warning("unsigned identify status from %s dropped", utility_id)
+                    continue
+                job_id, values = verified_ident
+                state = {
+                    "request_id": ident.request_id,
+                    "utility_id": utility_id,
+                    "utility_name": utility.name,
+                    **values,
+                    "active": ident.active,
+                    "universe": ident.universe,
+                    "address": ident.address,
+                    "until": ident.until,
+                    "mirrored": ident.mirrored,
+                    "error": ident.error,
+                    "ended": ident.ended,
+                    "at": time.time(),
+                }
+                key = lighting_network.identify_cache_key(job_id)
+                if ident.active and ident.until:
+                    ttl = max(1, int(ident.until - time.time()) + 5)
+                    await _realtime().cache_set(key, json.dumps(state), ttl)
+                else:
+                    await _realtime().cache_delete(key)
+                await publish_job_event(job_id, "lighting.identify.status", state)
             elif event_type == "video.telemetry":
                 # Read-only device state. Proposals are surfaced to the job room
                 # so browser clients see a "sync back?" prompt without polling.

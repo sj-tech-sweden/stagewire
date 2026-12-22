@@ -428,6 +428,15 @@ async def create_mode(db: AsyncSession, fixture_type: FixtureType, data: dict) -
 
 
 async def update_mode(db: AsyncSession, mode: FixtureMode, data: dict) -> FixtureMode:
+    """Raises ValueError when an identify channel lies past the mode's footprint."""
+    footprint = data.get("footprint") or mode.footprint
+    channels = data.get("identify_channels")
+    if channels is None:
+        channels = mode.identify_channels or []
+    if any(int(c["offset"]) > footprint for c in channels):
+        raise ValueError("An identify channel lies past the mode's channel count")
+    if "identify_channels" in data and data["identify_channels"] is None:
+        data = {**data, "identify_channels": []}
     for key, value in data.items():
         setattr(mode, key, value)
     await db.commit()

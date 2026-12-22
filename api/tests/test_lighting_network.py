@@ -6,6 +6,7 @@ reply whose context was not signed for that Link is dropped.
 """
 
 import asyncio
+import time
 import uuid
 
 import pytest
@@ -19,6 +20,7 @@ from app.domains.sync import service as sync_service
 from app.domains.sync.models import SyncAssignment, SyncUtility
 from app.domains.sync.schemas import (
     LATEST_LINK_PROTOCOL,
+    LIGHTING_IDENTIFY_MIN_PROTOCOL,
     LIGHTING_RDM_MIN_PROTOCOL,
     LIGHTING_RDM_SET_MIN_PROTOCOL,
     LIGHTING_SCAN_MIN_PROTOCOL,
@@ -452,3 +454,120 @@ def test_rdm_compare_ties_devices_to_fixtures_only_by_exact_address() -> None:
     assert sorted(d["status"] for d in by[4]["devices"]) == ["duplicate", "duplicate", "unread"]
     assert by[3]["fixtures"] == [] and by[3]["devices"] == []
     assert network.planned_port_addresses(_planned(), 1) == [0, 1, 2, 3, 4]
+
+
+async def test_identify_flashes_the_modes_channels_and_reports_status(
+    auth_headers, monkeypatch
+) -> None:
+    """Covers identify (protocol 37): the mode's identify channels are set (one past the footprint
+    is refused), a fixture whose mode has none is refused, Link gets the fixture's universe,
+    address, Art-Net port-address and levels; its signed status is cached for GET and reaches the
+    job room; a forged status is dropped; stop sends a stop and the inactive status clears it; a
+    protocol-36 Link is refused."""
+    published: list[tuple[str, str, dict]] = []
+
+    async def capture(job_id, kind, payload):
+        published.append((str(job_id), kind, payload))
+
+    monkeypatch.setattr("app.domains.sync.ws.publish_job_event", capture)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as api:
+        job_id = (await api.post(f"{BASE}/jobs", json={"title": "Identify"})).json()["id"]
+        ftype = (
+            await api.post(
+                f"{BASE}/jobs/{job_id}/fixture-types", json={"name": "Wash", "manufacturer": "X"}
+            )
+        ).json()
+        mode = (
+            await api.post(
+                f"{BASE}/jobs/{job_id}/fixture-types/{ftype['id']}/modes",
+                json={"name": "16ch", "footprint": 16},
+            )
+        ).json()
+        assert mode["identify_channels"] == []
+        mode_url = f"{BASE}/jobs/{job_id}/fixture-types/{ftype['id']}/modes/{mode['id']}"
+        fixture = (
+            await api.post(
+                f"{BASE}/jobs/{job_id}/fixtures",
+                json={
+                    "universe": 2,
+                    "dmx_address": 101,
+                    "fixture_type_id": ftype["id"],
+                    "fixture_mode_id": mode["id"],
+                    "location": "Truss 1",
+                },
+            )
+        ).json()
+
+        async with db_mod.SessionLocal() as db:
+            utility, raw = await sync_service.create_utility(
+                db, name="Light laptop", created_by_user_id=None
+            )
+            utility_id = str(utility.id)
+        await api.post(f"{BASE}/lighting/links", json={"utility_id": utility_id, "job_id": job_id})
+        link = LiveSocket(token=raw)
+        link.start(sync_utility_ws)
+        await link.wait_for("sync.settings")
+        await link.send(
+            "sync.hello", {"capabilities": {"protocol": LIGHTING_IDENTIFY_MIN_PROTOCOL - 1}}
+        )
+        await link.wait_for("sync.ready")
+        url = f"{BASE}/jobs/{job_id}/lighting/identify"
+        body = {"utility_id": utility_id, "fixture_id": fixture["id"], "minutes": 5}
+        old = await api.post(url, json=body)
+        assert old.status_code == 409 and "identify" in old.json()["detail"]
+        await link.send("sync.hello", {"capabilities": {"protocol": LATEST_LINK_PROTOCOL}})
+        await link.wait_for("sync.ready")
+
+        unset = await api.post(url, json=body)
+        assert unset.status_code == 422 and "identify channel" in unset.json()["detail"]
+        past = await api.patch(mode_url, json={"identify_channels": [{"offset": 17}]})
+        assert past.status_code == 422
+        saved = await api.patch(mode_url, json={"identify_channels": [{"offset": 1, "value": 255}]})
+        assert saved.json()["identify_channels"] == [{"offset": 1, "value": 255}]
+
+        started = await api.post(url, json=body)
+        assert started.status_code == 200, started.text
+        ask = (await link.wait_for("lighting.identify"))["payload"]
+        assert ask["action"] == "start" and ask["minutes"] == 5
+        assert (ask["universe"], ask["address"], ask["artnet_port_address"]) == (2, 101, 1)
+        assert ask["levels"] == [{"offset": 1, "value": 255}]
+        status = {
+            "request_id": ask["request_id"],
+            "context": ask["context"],
+            "active": True,
+            "universe": 2,
+            "address": 101,
+            "until": time.time() + 300,
+            "mirrored": "artnet",
+        }
+        await link.send(
+            "lighting.identify.status", {**status, "context": {**ask["context"], "label": "x"}}
+        )
+        await link.send("lighting.identify.status", status)
+        for _ in range(300):
+            if published:
+                break
+            await asyncio.sleep(0.01)
+        state = (await api.get(url)).json()
+        assert state["active"] and state["label"] == "Wash Truss 1"
+        assert state["mirrored"] == "artnet" and state["utility_name"] == "Light laptop"
+
+        stopped = await api.post(f"{url}/stop", json={"utility_id": utility_id})
+        assert stopped.status_code == 200
+        stop = (await link.wait_for("lighting.identify"))["payload"]
+        assert stop["action"] == "stop"
+        await link.send(
+            "lighting.identify.status",
+            {"request_id": ask["request_id"], "context": ask["context"], "active": False},
+        )
+        for _ in range(300):
+            if len(published) == 2:
+                break
+            await asyncio.sleep(0.01)
+        assert (await api.get(url)).json() == {"active": False}
+        await link.finish()
+
+    assert [k for _, k, _ in published] == ["lighting.identify.status"] * 2
+    assert published[0][2]["active"] and not published[1][2]["active"]
