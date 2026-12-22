@@ -11,7 +11,7 @@ dashboard is built; only lightweight status/discovery events are emitted.
 
 - The graph already owns physical signal paths (`GraphDevice` + `ConnectionEdge`). Wireless data
   is stored as **attributes on graph nodes**, so no new SQL table / Alembic migration is needed
-  (matches the graph-native direction in `PROGRESS.md`). A receiver is a real device with output
+  (the graph model, see `architecture.md`). A receiver is a real device with output
   ports; the wired leg starts at the receiver, not at the RF-linked transmitter.
 - The transmitter chosen on a channel stays the existing `channel.attributes.source_device_id`;
   the receiver is a separate `wireless_receiver` device linked by `receiver_id` + `receiver_channel`.

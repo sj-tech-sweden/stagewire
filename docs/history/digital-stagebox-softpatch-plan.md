@@ -1,6 +1,8 @@
 # Digital stageboxes in the soft patch — implementation plan
 
-> **See also:** [patching.md](patching.md) for how a soft patch is stored on the chain, the socket
+> **History.** Done: every phase below (A-E, and R1-R5 on the Stockwire side) is implemented. The current patch rules are in [../patching.md](../patching.md) and [../dsnake.md](../dsnake.md).
+
+> **See also:** [patching.md](../patching.md) for how a soft patch is stored on the chain, the socket
 > rules shared by every patching surface, and the 409 / move contract (issue #263).
 
 ## 1. Goal

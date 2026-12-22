@@ -29,8 +29,9 @@ See [`AGENTS.md`](./AGENTS.md) for contributor / LLM agent guidelines.
 ## Stagewire Link and integrations
 
 Stagewire Link is the small utility you install on a venue laptop. It connects Stagewire to
-Mixing Station (console patch, names, colours, stereo links and more), Ontime (mic plan) and
-video devices.
+Mixing Station (console patch, names, colours, stereo links, meters and more), Ontime (mic plan),
+Shure wireless receivers, video devices and the lighting network (Art-Net / sACN and RDM checks,
+setting an address, identifying a fixture).
 
 - [`tools/stagewire-link/README.md`](./tools/stagewire-link/README.md): install, settings,
   plugins, supported consoles and the Ontime version it needs (verified on 4.16.0; 4.7.0 fails)
@@ -39,8 +40,12 @@ video devices.
 - [`docs/ontime-mic-plan.md`](./docs/ontime-mic-plan.md): the Ontime-driven mic plan
 - [`docs/lighting-network-check.md`](./docs/lighting-network-check.md): the read-only Art-Net / sACN
   check on the Lights tab
+- [`docs/shure-integration.md`](./docs/shure-integration.md): Shure receivers through Link
 - [`docs/hardware-test-checklist.md`](./docs/hardware-test-checklist.md): what to check on real
   hardware
+
+How the data is stored (the graph of devices and connections, derived edges, realtime events and
+revision conflicts) is in [`docs/architecture.md`](./docs/architecture.md).
 
 ## Default dev ports (non-conflicting with stockwire-rental)
 
@@ -237,6 +242,11 @@ SQLite test suite.
   source can be tied to one of them.
 - The summary shows the weight on each truss against its capacity, the amps and status of
   every node, and the power status of every load.
+- On the stage plot, the **Power tree** layer draws each placed power node in its status colour
+  with its feeds and loads, and the **Rigging** layer draws trusses and hang points where they
+  hang (drawn with the plot's Rigging tool), coloured by load against capacity, with a tie to
+  each hung load. The 3D view hangs trusses at their trim height, and the stage plot report can
+  print both layers.
 
 ## Cables and cableways
 
@@ -286,13 +296,13 @@ Migrations are reviewed before commit; see `AGENTS.md` for the Alembic workflow.
 
 ## Feature phases
 
-- **Phase 1 (this scaffold)**: Audio engine — input list / patch sheet, stage-plot
-  designer models, mic & wireless plotter; Stockwire Rental integration (job/gear
-  linking + "request to add" push-back stub).
-- **Phase 2 (in progress)**: Video suite — video inputs, outputs, patch chains with
-  ports and splits, signal flow, cameras, lenses, projectors and screens are in. The
-  pixel map / LED wall is not.
-- **Phase 3 (in progress)**: Lighting & rigging. The fixture patch, fixtures on the stage
-  plot, the fixture patch PDF and the rigging & power tab are in. Rigging & power is shared
-  with sound and video. Still open: a rigging plot drawing on the stage plot itself and
-  Stockwire fixture profile fields.
+- **Phase 1**: Audio engine: input list / patch sheet, stage-plot designer, mic and wireless
+  plotter, console exports and Mixing Station sync; Stockwire Rental integration (job and gear
+  linking, "request to add", deeplinks).
+- **Phase 2**: Video suite: video inputs, outputs, patch chains with ports and splits, signal
+  flow, cameras, lenses, projectors and screens. The pixel map / LED wall is on hold.
+- **Phase 3**: Lighting and rigging: the fixture patch, fixtures on the stage plot, the fixture
+  patch PDF, lighting console exports, Link network / RDM checks, and the Rigging & power tab
+  (shared with sound and video) with the power tree and rigging drawn on the stage plot.
+
+Open, on-hold and won't-do items are in [`ROADMAP.md`](./ROADMAP.md).

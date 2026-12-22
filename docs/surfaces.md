@@ -1,9 +1,9 @@
 # Roofs and floors: the venue's 3D surfaces (#269)
 
 A venue's roofs and floors are **surfaces**: flat regions given by a polygon on the venue grid and
-one height per corner. This is the 3D data model the section editor, the acoustics and the later 3D
-viewer build on. Phase 1 (this page) is the model and the API. The web editor, level selector and
-acoustics come in later phases (see the issue).
+one height per corner. This is the 3D data model the section editor, the acoustics and the 3D
+viewer build on. All four phases are done: the model and the API (this section), editing them
+(phase 2), acoustics (phase 3) and placement in 3D with the 3D view (phase 4), each below.
 
 Code: `api/app/domains/audio/surfaces.py`. Tests: `api/tests/test_surfaces.py`.
 
@@ -12,7 +12,7 @@ Code: `api/app/domains/audio/surfaces.py`. Tests: `api/tests/test_surfaces.py`.
 ```jsonc
 {
   "id": "balcony",
-  "kind": "floor",              // "floor" or "roof" (walls come later)
+  "kind": "floor",              // "floor" or "roof" (walls are derived from the outline, view only)
   "name": "Balcony",
   "polygon": [[0, 2000], [2000, 2000], [2000, 3000], [0, 3000]],   // venue cm
   "heights_cm": [350, 350, 350, 350],                             // one per corner
@@ -81,7 +81,7 @@ overlap pieces. The limits keep the worst case to a few seconds per request.
 
 ## Height queries
 
-These are pure functions, for the later phases:
+These are pure functions, used by the editor, the acoustics and the 3D view:
 
 - `levels_at(surfaces, x, y)`: the floors you can stand on there, lowest first. A floor under a
   `solid_below` floor is left out.

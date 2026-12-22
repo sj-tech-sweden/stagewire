@@ -1,5 +1,7 @@
 # Issue #263: one patching model (exact sockets, one write path, same everywhere)
 
+> **History.** Done: issue #263 was merged as PR #265 (2026-12-09). The current patch model is in [../patching.md](../patching.md).
+
 Branch: `feat/263-unified-patching` from `origin/main`. One PR.
 
 ## Step 0: plan in the repo, so work can continue on another computer (done)
