@@ -129,8 +129,14 @@
           />
           <q-toggle
             v-model="generationPlotOptions.show_cableways"
-            class="col-12"
+            class="col-12 col-sm-6"
             :label="t('reports.showCableways')"
+          />
+          <q-toggle
+            v-model="generationPlotOptions.show_power"
+            class="col-12 col-sm-6"
+            :label="t('reports.showPower')"
+            data-testid="report-show-power"
           />
         </div>
       </q-card-section>
@@ -223,6 +229,7 @@ const generationPlotOptions = ref({
   camera_view_mode: 'range',
   show_cables: false,
   show_cableways: false,
+  show_power: false,
 })
 const previewUrl = ref('')
 const selectedType = computed(
@@ -304,6 +311,7 @@ function selectedOptions() {
     options.camera_view_mode = generationPlotOptions.value.camera_view_mode
     options.show_cables = generationPlotOptions.value.show_cables
     options.show_cableways = generationPlotOptions.value.show_cableways
+    options.show_power = generationPlotOptions.value.show_power
   }
   return options
 }
@@ -328,6 +336,7 @@ function applyTemplatePlotOptions() {
     camera_view_mode: 'range',
     show_cables: false,
     show_cableways: false,
+    show_power: false,
     ...(selectedTemplate.value?.stage_plot_options || {}),
   }
 }

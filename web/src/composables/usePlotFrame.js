@@ -45,6 +45,9 @@ export function usePlotFrame(jobId) {
     camera: ref(saved('sw_ws_camera', false)),
     projector: ref(saved('sw_ws_projector', false)),
     cables: ref(saved('sw_ws_cables', false)),
+    // the power tree over the plot (#382); its load lines can be many, so they switch on their own
+    power: ref(saved('sw_ws_power', false)),
+    powerLoads: ref(saved('sw_ws_powerLoads', true)),
   };
   const cameraMode = ref(saved('sw_ws_camera_mode', 'range'));
   // Read from and written to the job (optimistically, then confirmed by the server). A rejected
