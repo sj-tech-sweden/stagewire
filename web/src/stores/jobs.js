@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { api } from '@/boot/api';
+import { applyJobListEvent } from '@/utils/jobList';
 
 export const PAGE_SIZE = 50;
 
@@ -30,7 +31,10 @@ export const useJobsStore = defineStore('jobs', {
           },
         });
         this.search = search;
-        this.jobs = more ? [...this.jobs, ...data] : data;
+        // a job made live since the last page (job.create) moved the server's pages down by one,
+        // so the next page can repeat a row already shown
+        const shown = new Set(this.jobs.map((j) => j.id));
+        this.jobs = more ? [...this.jobs, ...data.filter((j) => !shown.has(j.id))] : data;
         this.total = Number(headers['x-total-count'] ?? this.jobs.length);
       } catch (err) {
         this.error = err.message || 'Failed to load jobs';
@@ -40,6 +44,10 @@ export const useJobsStore = defineStore('jobs', {
     },
     loadMore() {
       return this.fetchJobs({ more: true });
+    },
+    // Live job list (#381): utils/jobList.js
+    applyEvent(event) {
+      applyJobListEvent(this, event);
     },
     async createJob(payload) {
       const { data } = await api.post('/jobs', payload);

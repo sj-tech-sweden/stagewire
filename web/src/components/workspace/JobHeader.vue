@@ -259,6 +259,15 @@
           data-testid="open-share"
           @click="shareOpen = true"
         />
+        <q-btn
+          v-if="auth.canEdit"
+          flat
+          no-caps
+          icon="content_copy"
+          :label="t('jobCopy.action')"
+          data-testid="open-copy-job"
+          @click="copyJobOpen = true"
+        />
         <KeepOfflineToggle :job-id="jobId" />
       </template>
       <!-- Phones: the labelled buttons above do not fit, so every secondary action moves into one
@@ -279,6 +288,18 @@
               :job-id="jobId"
               as-item
             />
+            <q-item
+              v-if="auth.canEdit"
+              v-close-popup
+              clickable
+              data-testid="more-copy-job"
+              @click="copyJobOpen = true"
+            >
+              <q-item-section avatar>
+                <q-icon name="content_copy" />
+              </q-item-section>
+              <q-item-section>{{ t('jobCopy.action') }}</q-item-section>
+            </q-item>
             <q-item
               v-if="job?.stockwire_job_id && stockwireStore.isEnabled"
               v-close-popup
@@ -416,6 +437,7 @@ const {
   baseFileAccept,
   baseFileInput,
   catalogOpen,
+  copyJobOpen,
   exportList,
   formatEventDate,
   graph,

@@ -285,7 +285,9 @@
     </q-drawer>
 
     <q-page-container>
-      <router-view />
+      <!-- keyed by job: a page reads its job id once, so going from one job to another (opening a
+           copy from the job's own page, #381) must build the page again, not reuse it -->
+      <router-view :key="$route.params.jobId || 'page'" />
     </q-page-container>
   </q-layout>
 </template>

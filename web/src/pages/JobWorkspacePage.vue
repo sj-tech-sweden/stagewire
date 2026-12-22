@@ -64,6 +64,16 @@
       :job="job"
       @saved="reloadJob"
     />
+    <!-- #381: a new job from this one, or this (Stockwire, untouched) job filled from an earlier one -->
+    <CopyJobDialog
+      v-model="copyJobOpen"
+      :source="job"
+    />
+    <CopyJobDialog
+      v-model="fillOpen"
+      :into-job="job"
+      @copied="onFilled"
+    />
     <!-- Asked when the linked rental job's venue is not linked to a Stagewire venue yet (#293) -->
     <StockwireVenueQuestion
       v-model="venueQuestionOpen"
@@ -106,6 +116,27 @@
         <q-icon name="event_busy" />
       </template>
       {{ t('stockwire.cancelled') }}
+    </q-banner>
+    <q-banner
+      v-if="canFillFromEarlier"
+      dense
+      rounded
+      class="bg-info text-white q-mb-sm"
+      data-testid="start-from-earlier"
+    >
+      <template #avatar>
+        <q-icon name="content_copy" />
+      </template>
+      {{ t('jobCopy.startFromEarlierHint') }}
+      <template #action>
+        <q-btn
+          flat
+          no-caps
+          :label="t('jobCopy.startFromEarlier')"
+          data-testid="start-from-earlier-open"
+          @click="fillOpen = true"
+        />
+      </template>
     </q-banner>
     <!-- data-live: the job socket's state (connecting / open / closed). "open" means the server has
          put this page in the job's room, so a test waits for it before another client writes. -->
@@ -401,6 +432,7 @@ import {
 import { elementChannelIds, elementsFromGraph, legacyId } from '@/utils/graphViews';
 import { REFRESH_EVENTS, useReadinessStore } from '@/stores/readiness';
 import { useOfflineStore } from '@/stores/offline';
+import CopyJobDialog from '@/components/jobs/CopyJobDialog.vue';
 import { noteJobOpened, scheduleRefresh as scheduleOfflineRefresh, warmJob } from '@/utils/offline/cache';
 import ReadinessPanel from '@/components/ReadinessPanel.vue';
 import { opticalViews } from '@/utils/opticalViews';
@@ -1444,6 +1476,35 @@ const saveCableSettings = (patch) => {
   plotFrame.savePlan({ ...plan, settings: { ...plan.settings, ...patch } });
 };
 const jobDialog = ref(false);
+// Start a new job from an earlier one (#381): "Copy job" in the header, and for the job a Stockwire
+// deeplink just made, "Start from an earlier job" while nobody has changed it. The server decides
+// (GET /fillable, api audio/job_copy.py `untouched`: the Stockwire setup's own history entries
+// don't count), and is asked again whenever the job's history changes.
+const copyJobOpen = ref(false);
+const fillOpen = ref(false);
+const fillable = ref(false);
+const canFillFromEarlier = computed(() => !!job.value?.stockwire_job_id && auth.canEdit && fillable.value);
+async function checkUntouched() {
+  if (!job.value?.stockwire_job_id || !auth.canEdit) return;
+  try {
+    const { data } = await api.get(`/jobs/${jobId}/fillable`);
+    fillable.value = !!data.fillable;
+  } catch {
+    fillable.value = false;
+  }
+}
+watch(
+  () => history.entries.length,
+  () => {
+    if (fillable.value) checkUntouched();
+  },
+);
+// the page reloads itself on the job.filled event (useWorkspaceEvents); this one is for a socket
+// that was down at the time
+function onFilled() {
+  fillable.value = false;
+  onHistoryRestore();
+}
 const stockwireStore = useStockwireStore();
 
 async function reloadJob() {
@@ -2010,6 +2071,7 @@ onMounted(async () => {
     $q.notify({ type: 'warning', message: `${t('workspace.jobLoadFailed')}: ${errorText(err)}` });
   }
   refreshFromStockwire();
+  checkUntouched();
   // ?view= opens a mode directly (the old page URLs redirect here with it); otherwise the mode
   // this browser used last
   const wanted = modeTabs.value.find((m) => m.value === route.query.view)?.value;
@@ -2085,6 +2147,7 @@ provide(WORKSPACE_PAGE, {
   importInput,
   job,
   jobDialog,
+  copyJobOpen,
   jobId,
   labelsDialog,
   live,

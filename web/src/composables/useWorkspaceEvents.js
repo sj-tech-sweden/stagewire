@@ -57,7 +57,8 @@ export function useWorkspaceEvents({
     if (event.type?.startsWith('graph.')) {
       graph.applyRealtimeEvent(event);
       scheduleChecks();
-    } else if (event.type === 'history.restore') {
+    } else if (event.type === 'history.restore' || event.type === 'job.filled') {
+      // job.filled: the job was filled from an earlier job (#381), all of it is new
       onHistoryRestore();
     } else if (event.type === 'acoustics.ready') {
       // a numerical room-mode solve for this room finished (api audio/mode_cache.py)
@@ -116,7 +117,7 @@ export function useWorkspaceEvents({
     ) {
       graph.applyRealtimeEvent(event);
     }
-    if (DATA_EVENTS.test(event.type || '') || event.type === 'history.restore') history.scheduleRefresh(800);
+    if (DATA_EVENTS.test(event.type || '') || ['history.restore', 'job.filled'].includes(event.type)) history.scheduleRefresh(800);
     // Skip the check for a job nothing is sent from (the assignments are loaded by the first check).
     if (
       (DATA_EVENTS.test(event.type || '') || event.type === 'history.restore') &&
