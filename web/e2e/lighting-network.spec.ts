@@ -306,6 +306,58 @@ test('identify flashes a fixture through the linked Link and stops', async ({ pa
   await request.delete(`${API_BASE}/api/v1/sync/utilities/${utility.id}`, { headers });
 });
 
+test('lamp check marks fixtures OK or faulty, live for everyone on the job', async ({ page, request }) => {
+  // Covers (#398): OK and faulty marks with a note, a second tap clears a mark, a second browser
+  // sees every change live, a fixture not linked to a Stockwire unit can't be sent, and Start over
+  // clears the job's check. Sending itself is covered by api/tests/test_lighting_checks.py.
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const job = await post(request, headers, '/jobs', { title: `Lamp check ${Date.now()}` });
+  const spot = await post(request, headers, `/jobs/${job.id}/fixtures`, {
+    fixture_type: 'Spot',
+    location: 'Truss 1',
+    universe: 1,
+    dmx_address: 1,
+  });
+  const wash = await post(request, headers, `/jobs/${job.id}/fixtures`, {
+    fixture_type: 'Wash',
+    location: 'Floor',
+    universe: 1,
+    dmx_address: 20,
+  });
+
+  const other = await page.context().newPage();
+  await other.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(`/jobs/${job.id}?view=lights`);
+  await other.goto(`/jobs/${job.id}?view=lights`);
+  await page.getByTestId('lamp-check').getByText('Lamp check').click();
+  await other.getByTestId('lamp-check').getByText('Lamp check').click();
+  await expect(other.getByTestId('lamp-progress')).toContainText('0 of 2 checked');
+
+  await page.getByTestId(`lamp-ok-${spot.id}`).click();
+  await page.getByTestId(`lamp-faulty-${wash.id}`).click();
+  await page.getByTestId(`lamp-note-${wash.id}`).fill('Fan noise');
+  await page.getByTestId(`lamp-note-${wash.id}`).press('Enter');
+
+  await expect(other.getByTestId('lamp-progress')).toContainText('2 of 2 checked · 1 faulty');
+  await expect(other.getByTestId(`lamp-note-${wash.id}`)).toHaveValue('Fan noise');
+  await expect(other.getByTestId(`lamp-send-${wash.id}`)).toBeDisabled();
+  await expect(other.getByTestId(`lamp-row-${wash.id}`)).toContainText('Link the fixture to its Stockwire unit first');
+
+  // a second tap on OK takes the fixture back to unchecked
+  await page.getByTestId(`lamp-ok-${spot.id}`).click();
+  await expect(other.getByTestId('lamp-progress')).toContainText('1 of 2 checked');
+  await other.getByTestId('lamp-unchecked-only').click();
+  await expect(other.getByTestId(`lamp-row-${spot.id}`)).toBeVisible();
+  await expect(other.getByTestId(`lamp-row-${wash.id}`)).toBeHidden();
+
+  await page.getByTestId('lamp-reset').click();
+  await page.locator('.q-dialog').getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(other.getByTestId('lamp-progress')).toContainText('0 of 2 checked');
+  await other.close();
+});
+
 test('identify flashes a fixture tapped on the stage plot', async ({ page, request }) => {
   // Covers: on the plot the identify bar sits above the canvas, and with identify on a tap on a
   // placed fixture both selects it and flashes it through the job's Link.

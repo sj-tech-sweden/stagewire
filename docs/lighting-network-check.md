@@ -190,3 +190,24 @@ Limits, shown on the banner:
 - Link to server: `lighting.identify.status` `{active, universe, address, until, mirrored, error,
   ended}`. Server to the job room: `lighting.identify.status`.
 
+
+# Lamp check (#398)
+
+A walk-through checklist on the Lights tab ("Lamp check", job only). It works without Link.
+
+- Each patched fixture is marked **OK** or **Faulty**; a faulty one gets a note. A second tap on
+  the mark that is already set takes the fixture back to unchecked. "Unchecked only" hides what is
+  done; "Start over" clears the job's marks.
+- Editors mark; everyone on the job sees the marks live (`lighting.check.upsert`,
+  `lighting.check.delete`, `lighting.check.reset` in the job room). With identify on, each row has
+  a flash button too.
+- A faulty fixture can be sent to Stockwire as a **defect report** (`POST
+  /api/v1/inventory/defect-reports` on the rental side, severity medium, the note plus the job and
+  who reported it). Only a fixture linked to its Stockwire unit (its inspector's Stockwire asset)
+  can be sent: a fault is never guessed onto a unit. It is sent once; the check keeps the report's
+  id, and marking the fixture OK later does not close the report in Stockwire. The Stockwire API
+  key needs the editor role there.
+
+API: `GET/DELETE /jobs/{id}/lighting/checks`, `PUT/DELETE /jobs/{id}/lighting/checks/{fixture_id}`,
+`POST /jobs/{id}/lighting/checks/{fixture_id}/stockwire`. Rows are keyed by fixture id and are not
+copied with a job. Lamp and device hours from RDM are a later step.

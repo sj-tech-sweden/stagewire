@@ -1,7 +1,17 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
@@ -75,4 +85,34 @@ class LightingSyncAssignment(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
+    )
+
+
+class LightingFixtureCheck(Base):
+    """One fixture's result in a job's lamp check (#398): OK or faulty, with a note.
+
+    Keyed by the fixture id (``attributes.fixture_id`` on its graph node), one row per fixture and
+    job. A faulty unit can be sent to Stockwire as a defect report on the unit it is linked to;
+    ``stockwire_defect_id`` keeps that report's id so it is sent once. A copied job does not take
+    these rows with it: a check is about the units at one show.
+    """
+
+    __tablename__ = "lighting_fixture_checks"
+    __table_args__ = (UniqueConstraint("job_id", "fixture_id", name="uq_lighting_fixture_check"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("production_jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    fixture_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    checked_by: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    checked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
+    )
+    stockwire_defect_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    stockwire_sent_by: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    stockwire_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )

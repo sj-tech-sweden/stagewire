@@ -633,6 +633,19 @@ class StockwireClient:
         walk(tree, "")
         return out
 
+    async def create_defect_report(self, body: dict) -> dict:
+        """Report a faulty unit (``POST /api/v1/inventory/defect-reports``).
+
+        The rental side marks the unit as having an open defect; its key needs the editor role.
+        """
+        async with self._client() as client:
+            response = await client.post("/api/v1/inventory/defect-reports", json=body)
+            if response.status_code >= 400:
+                raise RuntimeError(
+                    f"HTTP {response.status_code} from stockwire-rental: {response.text[:300]}"
+                )
+            return response.json()
+
     async def add_requirement(self, job_id: str, body: dict) -> dict:
         """Add one device to a stockwire-rental job (``POST /api/v1/jobs/{id}/requirements``)."""
         async with httpx.AsyncClient(

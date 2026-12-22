@@ -56,6 +56,13 @@
       :fixtures="fixtures"
     />
 
+    <!-- Lamp check (#398): job only; works without Link. -->
+    <LightingLampCheck
+      v-if="jobId && !venueId"
+      :job-id="jobId"
+      :fixtures="fixtures"
+    />
+
     <div
       v-if="!fixtures.length"
       class="text-grey-6"
@@ -465,6 +472,7 @@ import FixtureLibraryDialog from '@/components/FixtureLibraryDialog.vue';
 import LightingNetworkCheck from '@/components/LightingNetworkCheck.vue';
 import LightingConsoleExport from '@/components/LightingConsoleExport.vue';
 import LightingIdentifyBar from '@/components/LightingIdentifyBar.vue';
+import LightingLampCheck from '@/components/LightingLampCheck.vue';
 import { useLightingIdentify } from '@/composables/useLightingIdentify';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { dmxFlags } from '@/utils/dmx';
