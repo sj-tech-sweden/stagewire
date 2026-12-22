@@ -20,6 +20,11 @@
     :data-stack-ids="orderedDevices.map((d) => d.id).join(',')"
     :data-level="viewLevel || 'all'"
     :data-ghosted="orderedDevices.filter((d) => ghosted(d)).length"
+    :data-power-nodes="powerShapes ? powerShapes.badges.map((b) => `${b.name}:${b.status}`).join('|') : ''"
+    :data-power-runs="powerShapes ? powerShapes.runs.length : 0"
+    :data-power-loads="powerShapes ? powerShapes.loads.length : 0"
+    :data-power-outlet-links="powerShapes ? powerShapes.outletLinks.length : 0"
+    :data-power-labels="powerShapes ? powerShapes.runs.filter((r) => r.label).map((r) => r.label.text).join('|') : ''"
     data-testid="workspace-canvas"
     @pointerdown="blurFieldOnCanvasPress"
     @wheel="onWheel"
@@ -139,6 +144,30 @@
           :key="line.id"
           :config="{ points: line.points, stroke: line.color, strokeWidth: 2, opacity: 0.8 }"
         />
+        <!-- the power layer (#382): loads to their node (thin), the venue outlet to the node it
+             supplies (dashed), feeds between nodes in the fed node's status colour; a feed's
+             connector and phase show while it is hovered or tapped, or an end is selected -->
+        <template v-if="powerShapes">
+          <v-line
+            v-for="load in powerShapes.loads"
+            :key="`pl-${load.id}`"
+            :config="load.line"
+          />
+          <v-line
+            v-for="tie in powerShapes.outletLinks"
+            :key="`po-${tie.id}`"
+            :config="tie.line"
+          />
+          <v-line
+            v-for="run in powerShapes.runs"
+            :key="`pr-${run.id}`"
+            :config="run.line"
+            @mouseenter="powerHover = run.id"
+            @mouseleave="powerHover = null"
+            @click="powerHover = run.id"
+            @tap="powerHover = run.id"
+          />
+        </template>
         <v-line
           v-if="link.from"
           :config="{
@@ -175,8 +204,8 @@
               cornerRadius: 4,
               dash: isPlotElement(device) ? [6, 3] : undefined,
               fill: fillFor(device),
-              stroke: device.id === selectedId ? '#FFFFFF' : device.id === hintId ? '#26A69A' : strokeFor(device),
-              strokeWidth: device.id === selectedId || device.id === hintId ? 3 : 1,
+              stroke: device.id === selectedId ? '#FFFFFF' : device.id === hintId ? '#26A69A' : powerStroke(device) || strokeFor(device),
+              strokeWidth: device.id === selectedId || device.id === hintId || powerStroke(device) ? 3 : 1,
             }"
           />
           <v-line
@@ -210,6 +239,25 @@
             />
           </v-group>
         </v-group>
+        <!-- each power node's load against its rating, in its status colour (power layer, #382) -->
+        <template v-if="powerShapes">
+          <v-label
+            v-for="badge in powerShapes.badges"
+            :key="`pb-${badge.id}`"
+            :config="{ x: badge.x, y: badge.y, listening: false }"
+          >
+            <v-tag :config="{ fill: badge.color, cornerRadius: 3 }" />
+            <v-text :config="{ text: badge.text, fontSize: 10, padding: 2, fill: '#FFFFFF' }" />
+          </v-label>
+          <v-label
+            v-for="run in powerShapes.runs.filter((r) => r.label)"
+            :key="`prl-${run.id}`"
+            :config="{ x: run.label.x, y: run.label.y, listening: false }"
+          >
+            <v-tag :config="{ fill: '#263238', cornerRadius: 3, opacity: 0.9 }" />
+            <v-text :config="{ text: run.label.text, fontSize: 10, padding: 3, fill: '#FFFFFF' }" />
+          </v-label>
+        </template>
         <!-- Each plot item's channels (issue #325): a badge above it ("1–5 Kick") and, when on, the
              list under it. Drawn upright against the item's footprint, never turned with it. -->
         <template
@@ -394,6 +442,7 @@ import { clampOffset, contentBoundsCm, fitView, padFromBounds, zoomAround } from
 import { levelAt, pressureAt } from '@/utils/acoustics';
 import { gearPresetForDevice, objectColor } from '@/utils/plotObjects';
 import { resolveStagePlotItem } from '@/utils/stagePlotPresets';
+import { POWER_STATUS_COLOR } from '@/utils/plotPower';
 import { stagePlotIcon } from '@/utils/stagePlotIcons';
 import {
   defaultBoxCm,
@@ -475,6 +524,9 @@ const props = defineProps({
   // more than one level the tools get a level picker: the picked level's items stay as they are,
   // the rest are ghosted. A drop that leaves an item off its explicit level puts it back on auto.
   surfaces: { type: Array, default: () => [] },
+  // The power layer (#382), utils/plotPower.js `powerOverlay`: { nodes, runs, loads, outletLinks },
+  // or null when the layer is off.
+  power: { type: Object, default: null },
 });
 const emit = defineEmits(['select', 'move', 'connect', 'pan', 'resize', 'move-outlet', 'select-outlet', 'draw-point', 'audience-point', 'reroute-point', 'view-level']);
 
@@ -1280,6 +1332,68 @@ const center = (device) => {
 const placed = computed(
   () => new Map([...props.devices, ...props.anchors].map((d) => [d.id, d])),
 );
+// The power layer, in canvas pixels: only what has both ends drawn (a node not on the plot yet is
+// offered under "Not on the plot"; an outlet hidden with its layer has no link).
+const powerHover = ref(null);
+const powerStroke = (device) => {
+  const node = props.power?.nodes?.get(device.id);
+  return node ? POWER_STATUS_COLOR[node.status] || POWER_STATUS_COLOR.unpowered : null;
+};
+const powerShapes = computed(() => {
+  const p = props.power;
+  if (!p) return null;
+  const at = (id) => placed.value.get(id);
+  const outletAt = new Map(outletMarks.value.map((o) => [o.id, [o.x, o.y]]));
+  const colour = (status) => POWER_STATUS_COLOR[status] || POWER_STATUS_COLOR.unpowered;
+  const runs = p.runs
+    .filter((r) => at(r.src) && at(r.dst))
+    .map((r) => {
+      const [ax, ay] = center(at(r.src));
+      const [bx, by] = center(at(r.dst));
+      const shown = r.label && (powerHover.value === r.id || props.selectedId === r.src || props.selectedId === r.dst);
+      return {
+        id: r.id,
+        // hoverable for its label, except while a click must reach the stage (drawing a cableway or
+        // the audience, rerouting, measuring)
+        line: {
+          points: [ax, ay, bx, by],
+          stroke: colour(r.status),
+          strokeWidth: 3,
+          hitStrokeWidth: 14,
+          opacity: 0.9,
+          listening: !(props.drawing || props.rerouting || props.audienceDrawing || measureMode.value),
+        },
+        label: shown ? { x: (ax + bx) / 2 + 4, y: (ay + by) / 2 + 4, text: r.label } : null,
+      };
+    });
+  const loads = p.loads
+    .filter((l) => at(l.src) && at(l.dst))
+    .map((l) => ({
+      id: l.id,
+      line: { points: [...center(at(l.src)), ...center(at(l.dst))], stroke: colour(l.status), strokeWidth: 1, opacity: 0.6, dash: [4, 3], listening: false },
+    }));
+  const outletLinks = p.outletLinks
+    .filter((o) => outletAt.has(o.outletId) && at(o.dst))
+    .map((o) => ({
+      id: o.id,
+      line: { points: [...outletAt.get(o.outletId), ...center(at(o.dst))], stroke: '#F9A825', strokeWidth: 2, dash: [6, 4], listening: false },
+    }));
+  const badges = [];
+  for (const [id, node] of p.nodes) {
+    const device = props.devices.find((d) => d.id === id);
+    if (!device) continue;
+    badges.push({
+      id,
+      name: node.name,
+      status: node.status,
+      color: colour(node.status),
+      text: node.percent != null && !['unpowered', 'unrated'].includes(node.status) ? `${Math.round(node.percent)} %` : t(`workspace.status.${node.status}`, node.status),
+      x: (device.canvas_x_cm + origin.value.x) * curZoom.value,
+      y: (device.canvas_y_cm + origin.value.y) * curZoom.value - 16,
+    });
+  }
+  return { runs, loads, outletLinks, badges };
+});
 const lines = computed(() =>
   (props.showLinks ? props.edges : [])
     .filter((e) => placed.value.has(e.src_device_id) && placed.value.has(e.dst_device_id))
