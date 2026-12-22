@@ -81,6 +81,22 @@
             {{ t('jobs.stockwire') }}: {{ job.stockwire_job_id || '—' }}
           </q-item-label>
         </q-item-section>
+        <q-item-section
+          v-if="auth.canEdit"
+          side
+        >
+          <q-btn
+            flat
+            round
+            dense
+            icon="content_copy"
+            :aria-label="t('jobCopy.action')"
+            data-testid="job-copy"
+            @click.stop="copyFrom = job"
+          >
+            <q-tooltip>{{ t('jobCopy.action') }}</q-tooltip>
+          </q-btn>
+        </q-item-section>
       </q-item>
     </q-list>
 
@@ -176,11 +192,17 @@
         </q-card-actions>
       </q-card>
     </q-dialog>
+
+    <CopyJobDialog
+      :model-value="!!copyFrom"
+      :source="copyFrom"
+      @update:model-value="(open) => { if (!open) copyFrom = null }"
+    />
   </q-page>
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
@@ -191,6 +213,8 @@ import { useVenuesStore } from '@/stores/venues';
 import { useStockwireStore } from '@/stores/stockwire';
 import DateTimePicker from '@/components/DateTimePicker.vue';
 import SavedJobsList from '@/components/offline/SavedJobsList.vue';
+import CopyJobDialog from '@/components/jobs/CopyJobDialog.vue';
+import { subscribeInstance } from '@/utils/instanceSocket';
 import { useOfflineStore } from '@/stores/offline';
 import { formatDateTime } from '@/utils/datetime';
 
@@ -239,7 +263,16 @@ watch(dialog, (open) => {
   if (open) venues.fetchVenues();
 });
 
+// "Copy job" (#381): the job the dialog copies, or null while it is closed
+const copyFrom = ref(null);
+
 onMounted(() => store.fetchJobs());
+// the list follows jobs made, copied, renamed and deleted by anyone (#381); a reconnect reads it again
+const stopLive = subscribeInstance({
+  onEvent: (event) => store.applyEvent(event),
+  onReconnect: () => store.fetchJobs(),
+});
+onBeforeUnmount(stopLive);
 
 // Creating is guarded against a second press: the button had no busy state, so a double-click (or a
 // retry after a slow response) created the job twice. Errors are shown instead of failing silently.

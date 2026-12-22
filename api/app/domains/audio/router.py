@@ -35,6 +35,7 @@ from app.domains.audio.models import (
     StockwireRequirementLink,
 )
 from app.domains.audio.speaker_specs import resolve_speaker_specs
+from app.domains.audio.ws import publish_instance_event
 from app.domains.auth.deps import get_current_user
 
 # ``publish_job_event`` sends to the room of a job id, or of a venue scope (#267)
@@ -82,7 +83,10 @@ async def create_job(
     job = await service.create_job(db, payload.model_dump(exclude={"venue_id"}))
     if venue is not None:
         job = await venue_service.assign_venue(db, job, venue)
-    return schemas.ProductionJobRead.model_validate(job)
+    read = schemas.ProductionJobRead.model_validate(job)
+    # every signed-in user's job list shows it without a reload (AGENTS.md section 11)
+    await publish_instance_event("job.create", read.model_dump(mode="json"))
+    return read
 
 
 @router.get("", response_model=list[schemas.ProductionJobRead])
@@ -128,6 +132,7 @@ async def update_job(
     job = await service.update_job(db, job, data)
     read = schemas.ProductionJobRead.model_validate(job)
     await publish_job_event(job_id, "job.update", read)
+    await publish_instance_event("job.upsert", read)
     if pushed:
         await _push_to_rental(db, job.stockwire_job_id, pushed)
     return read
@@ -154,10 +159,69 @@ async def delete_job(job_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
     job = await service.get_job(db, job_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    # the whole job, so a job list that has not loaded it can still tell if it was one of its hits
+    gone = schemas.ProductionJobRead.model_validate(job).model_dump(mode="json")
     await service.delete_job(db, job)
     # Everyone with the job open (and the crew view) is told it is gone, instead of editing on until
     # their writes fail with a 404.
     await publish_job_event(job_id, "job.delete", {"id": str(job_id)})
+    await publish_instance_event("job.delete", gone)
+
+
+@router.get("/{job_id}/fillable")
+async def job_fillable(job_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """Can this job still be filled from an earlier one (#381)? A Stockwire-linked job nobody has
+    changed yet (``job_copy.untouched``): the job page offers "Start from an earlier job" then."""
+    from app.domains.audio import job_copy
+
+    job = await service.get_job(db, job_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    return {"fillable": bool(job.stockwire_job_id) and await job_copy.untouched(db, job.id)}
+
+
+@router.post("/{job_id}/copy", response_model=schemas.ProductionJobRead, status_code=201)
+async def copy_job(
+    job_id: UUID, payload: schemas.ProductionJobCopy, db: AsyncSession = Depends(get_db)
+) -> schemas.ProductionJobRead:
+    """Start a new job from this one (#381): the chosen parts, with new ids, nothing booked or
+    bound. See audio/job_copy.py for what is and is never copied."""
+    from app.domains.audio import job_copy
+    from app.domains.venues.models import Venue
+
+    source = await service.get_job(db, job_id)
+    if source is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
+    into = None
+    if payload.into_job_id is not None:
+        into = await service.get_job(db, payload.into_job_id)
+        if into is None or into.id == source.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Target job not found")
+        if not await job_copy.untouched(db, into.id):
+            # never into a job someone has worked on: copy into a new job instead
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "The target job has been changed; copy into a new job"
+            )
+    venue = None
+    if into is None and not payload.keep_venue and payload.venue_id is not None:
+        # checked before anything is written, so an unknown venue creates no job
+        venue = await db.get(Venue, payload.venue_id)
+        if venue is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Venue not found")
+    result = await job_copy.copy_job(
+        db,
+        source,
+        title=payload.title or "",
+        event_date=payload.event_date,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        parts=set(payload.parts),
+        keep_venue=payload.keep_venue,
+        venue=venue,
+        into=into,
+    )
+    await job_copy.after_copy(db, result)
+    return schemas.ProductionJobRead.model_validate(result.job)
 
 
 @router.post(

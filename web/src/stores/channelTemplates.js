@@ -1,12 +1,13 @@
 import { defineStore } from 'pinia';
 import { api } from '@/boot/api';
+import { ensureInstanceSocket, subscribeInstance } from '@/utils/instanceSocket';
 
 // Company-wide channel templates (issue #323): which channels a plot item brings with it when it is
 // placed ("Drum kit" -> Standard: Kick, Snare, Hi-Hat, ... / Jazz / Metal). One set for the whole
 // company, kept by the server (`/settings/channel-templates`, edited by admins in Settings).
 //
 // Realtime: templates are not tied to one job or venue, so they live in the company-wide room
-// (`/ws/instance`). The store opens that socket the first time templates are loaded and keeps it
+// (`/ws/instance`, utils/instanceSocket.js). The store joins that room the first time templates are loaded and keeps it
 // for the session, so the add dialog in a job and the Settings editor follow an admin's save live.
 // The socket only needs a logged-in user (no share token: the crew view never places items).
 export const useChannelTemplatesStore = defineStore('channelTemplates', {
@@ -66,37 +67,24 @@ export const useChannelTemplatesStore = defineStore('channelTemplates', {
   },
 });
 
-// One socket per browser tab, for as long as the user is logged in. It reconnects after 3s like the
-// job and venue sockets, and stops trying once the user has logged out (no token).
-let socket = null;
-let retry = null;
-function connectLive(store) {
-  const token = localStorage.getItem('sw_access_token');
-  if (!token || socket || typeof WebSocket === 'undefined') return;
-  const base = (api.defaults.baseURL || '').replace(/^http/, 'ws');
-  socket = new WebSocket(`${base}/ws/instance?token=${encodeURIComponent(token)}`);
-  socket.onmessage = (ev) => {
-    try {
-      store.applyEvent(JSON.parse(ev.data));
-    } catch {
-      /* ignore malformed frames */
-    }
-  };
-  socket.onclose = () => {
-    socket = null;
-    reconnectLater(store);
-  };
-  socket.onerror = () => socket?.close();
+// Joined once, for the session: a reconnect reads the set again, so a save made while this tab
+// was offline is not missed. The socket can be back before the API answers again (a restart), so
+// a failed read is tried again every 3 s while someone is signed in.
+let live = null;
+let reloadTimer = null;
+function reloadUntilDone(store) {
+  clearTimeout(reloadTimer);
+  store.load().catch(() => {
+    if (localStorage.getItem('sw_access_token')) reloadTimer = setTimeout(() => reloadUntilDone(store), 3000);
+  });
 }
-
-// A reconnect after a gap re-reads the set (load() opens the socket again), so a save made while
-// this tab was offline is not missed. A failed read (the API still restarting) tries again 3s
-// later, for as long as the user is logged in.
-function reconnectLater(store) {
-  if (retry) clearTimeout(retry);
-  retry = setTimeout(() => {
-    retry = null;
-    if (!localStorage.getItem('sw_access_token')) return;
-    store.load().catch(() => reconnectLater(store));
-  }, 3000);
+function connectLive(store) {
+  if (live) {
+    ensureInstanceSocket();
+    return;
+  }
+  live = subscribeInstance({
+    onEvent: (event) => store.applyEvent(event),
+    onReconnect: () => reloadUntilDone(store),
+  });
 }

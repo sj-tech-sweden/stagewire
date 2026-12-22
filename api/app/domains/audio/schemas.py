@@ -2,7 +2,14 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 from app.domains.audio.polygon import check_polygon
 from app.domains.audio.surfaces import (
@@ -92,6 +99,44 @@ class ProductionJobCreate(ProductionJobBase):
     @classmethod
     def _check_surfaces(cls, value):
         return check_surfaces(value)
+
+
+CopyPart = Literal["sound", "plot", "lights", "video", "power", "micplan", "notes", "displays"]
+
+
+class ProductionJobCopy(BaseModel):
+    """``POST /jobs/{id}/copy`` (#381): a new job made from this one (see audio/job_copy.py)."""
+
+    # The new job's title; not used (and not needed) when copying into ``into_job_id``.
+    title: str | None = Field(None, min_length=1, max_length=255)
+    event_date: datetime | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    # Copy into this existing, still empty job instead of a new one: the job a Stockwire deeplink
+    # just made for a rental job (it keeps its own title, dates, venue and Stockwire link).
+    into_job_id: UUID | None = None
+    # The parts to copy; all of them unless the request names fewer.
+    parts: list[CopyPart] = Field(
+        default_factory=lambda: [
+            "sound",
+            "plot",
+            "lights",
+            "video",
+            "power",
+            "micplan",
+            "notes",
+            "displays",
+        ]
+    )
+    # True: the source job's venue (and its own stage shape). False: ``venue_id``, or no venue.
+    keep_venue: bool = True
+    venue_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def _title_for_a_new_job(self):
+        if self.into_job_id is None and not self.title:
+            raise ValueError("title is required for a new job")
+        return self
 
 
 class ProductionJobUpdate(BaseModel):
