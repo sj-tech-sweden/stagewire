@@ -3148,6 +3148,12 @@ export default {
     saveAndFlash: "Spara och blinka",
   },
   lightingRdm: {
+    health: {
+      lamp: "Lampa {h} h",
+      strikes: "{n} tändningar",
+      lampState: "lampa {state}",
+      device: "Enhet {h} h",
+    },
     set: {
       button: "Sätt adress",
       title: "Sätt fixturens DMX-adress via RDM",

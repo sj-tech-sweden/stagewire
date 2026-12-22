@@ -370,6 +370,13 @@ async def report(db: AsyncSession, job_id: uuid.UUID, scan: ScanResult, artnet_b
 # many fixtures have no RDM, or have it switched off, or sit behind a non-RDM splitter.
 
 
+class RdmStatusMessage(BaseModel):
+    type: str = ""
+    id: int = 0
+    text: str = ""
+    data: list[int] = Field(default_factory=list)
+
+
 class RdmDevice(BaseModel):
     uid: str
     node_ip: str = ""
@@ -382,6 +389,12 @@ class RdmDevice(BaseModel):
     personality: int | None = None
     personality_count: int | None = None
     personality_name: str = ""
+    # Health (protocol 38): None / empty where the device does not report it or Link is older.
+    device_hours: int | None = None
+    lamp_hours: int | None = None
+    lamp_strikes: int | None = None
+    lamp_state: str = ""
+    status_messages: list[RdmStatusMessage] = Field(default_factory=list)
     error: str = ""
 
 

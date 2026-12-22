@@ -210,4 +210,14 @@ A walk-through checklist on the Lights tab ("Lamp check", job only). It works wi
 
 API: `GET/DELETE /jobs/{id}/lighting/checks`, `PUT/DELETE /jobs/{id}/lighting/checks/{fixture_id}`,
 `POST /jobs/{id}/lighting/checks/{fixture_id}/stockwire`. Rows are keyed by fixture id and are not
-copied with a job. Lamp and device hours from RDM are a later step.
+copied with a job.
+
+## Health over RDM (Link protocol 38)
+
+The RDM check also reads each device's health, but only the PIDs the device lists in
+SUPPORTED_PARAMETERS (so a device that ignores unknown PIDs costs no timeouts): DEVICE_HOURS,
+LAMP_HOURS, LAMP_STRIKES, LAMP_STATE and STATUS_MESSAGES (advisory and worse; standard status ids
+are named from E1.20, a maker's own ids through STATUS_ID_DESCRIPTION). Reading status messages
+takes them off the device's queue, as any RDM controller does. The RDM report and the lamp check
+rows show it; a warning or error is red. Most LED fixtures have no lamp, and many report no hours.
+The RDM report is not stored, so the lamp check shows health after an RDM check in that session.

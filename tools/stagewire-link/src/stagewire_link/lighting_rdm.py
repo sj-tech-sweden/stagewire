@@ -65,6 +65,61 @@ PID_MANUFACTURER_LABEL = 0x0081
 PID_DEVICE_LABEL = 0x0082
 PID_PERSONALITY_DESCRIPTION = 0x00E1
 PID_DMX_START_ADDRESS = 0x00F0
+# Health (protocol 38, #398): read only where SUPPORTED_PARAMETERS lists them, so a device that
+# ignores unknown PIDs never costs a timeout per PID.
+PID_SUPPORTED_PARAMETERS = 0x0050
+PID_STATUS_MESSAGES = 0x0030
+PID_STATUS_ID_DESCRIPTION = 0x0031
+PID_DEVICE_HOURS = 0x0400
+PID_LAMP_HOURS = 0x0401
+PID_LAMP_STRIKES = 0x0402
+PID_LAMP_STATE = 0x0403
+# STATUS_MESSAGES asks for one status type and gets it and everything more severe.
+STATUS_ADVISORY = 0x02
+STATUS_TYPES = {
+    0x02: "advisory",
+    0x03: "warning",
+    0x04: "error",
+    0x12: "advisory cleared",
+    0x13: "warning cleared",
+    0x14: "error cleared",
+}
+# E1.20 table B-2: the status ids every device shares. Others are the maker's own; their text
+# comes from STATUS_ID_DESCRIPTION when the device supports it.
+STATUS_IDS = {
+    0x0001: "calibration failed",
+    0x0002: "sensor not found",
+    0x0003: "sensor always on",
+    0x0011: "lamp doused",
+    0x0012: "lamp failed to strike",
+    0x0021: "over temperature",
+    0x0022: "under temperature",
+    0x0023: "sensor out of range",
+    0x0031: "over voltage",
+    0x0032: "under voltage",
+    0x0033: "over current",
+    0x0034: "under current",
+    0x0035: "phase",
+    0x0036: "phase error",
+    0x0037: "current",
+    0x0038: "voltage",
+    0x0041: "no dimmer",
+    0x0042: "breaker tripped",
+    0x0043: "load",
+    0x0044: "dimmer failure",
+    0x0045: "dimmer panic mode",
+    0x0050: "ready",
+    0x0051: "not ready",
+    0x0052: "low fluid",
+}
+LAMP_STATES = {
+    0x00: "off",
+    0x01: "on",
+    0x02: "strike",
+    0x03: "standby",
+    0x04: "not present",
+    0x7F: "error",
+}
 
 # E1.20 NACK reason codes a SET of the start address can get, in words for the Lights tab.
 NACK_REASONS = {
@@ -316,6 +371,11 @@ async def _read_device(
         "personality": None,
         "personality_count": None,
         "personality_name": "",
+        "device_hours": None,
+        "lamp_hours": None,
+        "lamp_strikes": None,
+        "lamp_state": "",
+        "status_messages": [],
         "error": "",
     }
     info = await client.get(node_ip, port_address, uid, PID_DEVICE_INFO)
@@ -343,7 +403,72 @@ async def _read_device(
         # Response: personality (1), footprint (2), description.
         if reply and len(reply["data"]) >= 3:
             row["personality_name"] = _text(reply["data"][3:])
+    await _read_health(client, node_ip, port_address, uid, row)
     return row
+
+
+def parse_supported(data: bytes) -> set[int]:
+    return {struct.unpack(">H", data[i : i + 2])[0] for i in range(0, len(data) - 1, 2)}
+
+
+def _u32(reply: dict | None) -> int | None:
+    if reply and len(reply["data"]) >= 4:
+        return struct.unpack(">I", reply["data"][:4])[0]
+    return None
+
+
+def parse_status_messages(data: bytes) -> list[tuple[int, int, int, int]]:
+    """(type, status id, data 1, data 2) per 9-byte entry (sub-device, type, id, data, data)."""
+    out = []
+    for i in range(0, len(data) - 8, 9):
+        _sub, kind, sid, d1, d2 = struct.unpack(">HBHhh", data[i : i + 9])
+        out.append((kind, sid, d1, d2))
+    return out
+
+
+async def _read_health(
+    client: RdmClient, node_ip: str, port_address: int, uid: bytes, row: dict
+) -> None:
+    """Hours, lamp and status messages, each only when the device lists the PID as supported.
+
+    Reading STATUS_MESSAGES takes the queued messages off the device, as with any RDM controller;
+    they are not lost to the user, since the report shows them.
+    """
+    reply = await client.get(node_ip, port_address, uid, PID_SUPPORTED_PARAMETERS)
+    if not reply:
+        return
+    supported = parse_supported(reply["data"])
+    if PID_DEVICE_HOURS in supported:
+        row["device_hours"] = _u32(await client.get(node_ip, port_address, uid, PID_DEVICE_HOURS))
+    if PID_LAMP_HOURS in supported:
+        row["lamp_hours"] = _u32(await client.get(node_ip, port_address, uid, PID_LAMP_HOURS))
+    if PID_LAMP_STRIKES in supported:
+        row["lamp_strikes"] = _u32(
+            await client.get(node_ip, port_address, uid, PID_LAMP_STRIKES)
+        )
+    if PID_LAMP_STATE in supported:
+        reply = await client.get(node_ip, port_address, uid, PID_LAMP_STATE)
+        if reply and reply["data"]:
+            row["lamp_state"] = LAMP_STATES.get(reply["data"][0], f"state {reply['data'][0]}")
+    if PID_STATUS_MESSAGES in supported:
+        reply = await client.get(
+            node_ip, port_address, uid, PID_STATUS_MESSAGES, bytes([STATUS_ADVISORY])
+        )
+        for kind, sid, d1, d2 in parse_status_messages(reply["data"]) if reply else []:
+            text = STATUS_IDS.get(sid, "")
+            if not text and PID_STATUS_ID_DESCRIPTION in supported:
+                described = await client.get(
+                    node_ip, port_address, uid, PID_STATUS_ID_DESCRIPTION, struct.pack(">H", sid)
+                )
+                text = _text(described["data"]) if described else ""
+            row["status_messages"].append(
+                {
+                    "type": STATUS_TYPES.get(kind, f"type {kind}"),
+                    "id": sid,
+                    "text": text or f"status 0x{sid:04X}",
+                    "data": [d1, d2],
+                }
+            )
 
 
 async def read(

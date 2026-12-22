@@ -83,6 +83,13 @@
             · {{ deviceText(f.device) }}
           </span>
           <span
+            v-if="f.device && rdmHealth(f.device, t).text"
+            :class="rdmHealth(f.device, t).alert ? 'text-negative' : 'text-grey-7'"
+            :data-testid="`lighting-rdm-health-${f.device.uid}`"
+          >
+            · {{ rdmHealth(f.device, t).text }}
+          </span>
+          <span
             v-if="f.status === 'footprint'"
             class="text-warning"
           >
@@ -101,6 +108,13 @@
             :label="t(`lightingRdm.device.${d.status}`)"
           />
           <span>{{ deviceText(d) }}</span>
+          <span
+            v-if="rdmHealth(d, t).text"
+            :class="rdmHealth(d, t).alert ? 'text-negative' : 'text-grey-7'"
+            :data-testid="`lighting-rdm-health-${d.uid}`"
+          >
+            {{ rdmHealth(d, t).text }}
+          </span>
           <span v-if="d.address != null">{{ uni.number }}/{{ d.address }}{{ d.last && d.last !== d.address ? `-${d.last}` : '' }}</span>
           <span
             v-if="d.overlaps.length"
@@ -146,6 +160,7 @@ import { useI18n } from 'vue-i18n';
 import LightingRdmSetDialog from '@/components/LightingRdmSetDialog.vue';
 import { useLightingNetworkStore } from '@/stores/lightingNetwork';
 import { artnetLabel, patchLabel } from '@/utils/lightingNetwork';
+import { rdmHealth } from '@/utils/rdmHealth';
 
 const props = defineProps({
   report: { type: Object, required: true },

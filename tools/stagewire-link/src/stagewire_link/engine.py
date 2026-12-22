@@ -172,7 +172,9 @@ HEARTBEAT_SECONDS = 30
 # 37: `lighting.identify` (start/stop) / `lighting.identify.status`: flash one fixture's identify
 # channels over sACN at priority 200 while repeating the console's frame (lighting_identify.py);
 # stops on request, when its time runs out, or when the connection to Stagewire drops.
-LINK_PROTOCOL = 37
+# 38: the RDM check also reads device and lamp hours, lamp strikes and state, and status messages
+# (only PIDs the device lists in SUPPORTED_PARAMETERS) for the lamp check (#398).
+LINK_PROTOCOL = 38
 
 # A Shure scan's progress goes to Stagewire at most this often (plus its first and last update).
 SHURE_PROGRESS_SECONDS = 0.25
