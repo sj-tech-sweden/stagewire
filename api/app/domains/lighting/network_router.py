@@ -401,3 +401,66 @@ async def lighting_export(
         media_type=result.media_type,
         headers={"Content-Disposition": f'attachment; filename="{result.filename}"'},
     )
+
+
+@router.post("/jobs/{job_id}/lighting/monitor", dependencies=[Depends(require_editor)])
+async def watch_monitor(
+    job_id: uuid.UUID, body: network.MonitorBody, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Start or renew the live DMX monitor on the job's linked Link (protocol 39).
+
+    Link listens only. It keeps a universe for ``seconds`` after the last call, so the view renews
+    while it is open and Link stops on its own when nobody watches. Frames go to the job room as
+    ``lighting.monitor.frame``, so everyone on the job who has the view open sees them.
+    """
+    from app.domains.sync.schemas import LIGHTING_MONITOR_MIN_PROTOCOL
+    from app.domains.sync.ws import publish_utility_event
+
+    utility = await _linked_utility(
+        db, job_id, body.utility_id, LIGHTING_MONITOR_MIN_PROTOCOL, "live DMX monitor"
+    )
+    universes = [
+        {
+            "universe": u,
+            "artnet_port_address": u - body.artnet_base if u - body.artnet_base >= 0 else None,
+        }
+        for u in sorted(set(body.universes))
+        if 1 <= u <= 63999
+    ]
+    await publish_utility_event(
+        utility.id,
+        {
+            "type": "lighting.monitor",
+            "utility_only": True,
+            "payload": {
+                "action": "watch",
+                "job_id": str(job_id),
+                "universes": universes,
+                "seconds": body.seconds,
+                "context": network.sign_monitor_context(job_id, utility.id),
+            },
+        },
+    )
+    return {"utility_id": str(utility.id), "universes": universes, "seconds": body.seconds}
+
+
+@router.post("/jobs/{job_id}/lighting/monitor/stop", dependencies=[Depends(require_editor)])
+async def stop_monitor(
+    job_id: uuid.UUID, body: network.MonitorStopBody, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Stop watching some universes (or all, with none named) before they time out."""
+    from app.domains.sync.schemas import LIGHTING_MONITOR_MIN_PROTOCOL
+    from app.domains.sync.ws import publish_utility_event
+
+    utility = await _linked_utility(
+        db, job_id, body.utility_id, LIGHTING_MONITOR_MIN_PROTOCOL, "live DMX monitor"
+    )
+    await publish_utility_event(
+        utility.id,
+        {
+            "type": "lighting.monitor",
+            "utility_only": True,
+            "payload": {"action": "stop", "universes": [{"universe": u} for u in body.universes]},
+        },
+    )
+    return {"ok": True}

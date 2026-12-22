@@ -747,3 +747,67 @@ async def identify_target(db: AsyncSession, job_id: uuid.UUID, body: IdentifyBod
 
 def identify_cache_key(job_id: uuid.UUID | str) -> str:
     return f"stagewire:lighting:identify:{job_id}"
+
+
+# --- Live DMX monitor (Link protocol 39, #399) ----------------------------------------------------
+# Link listens to a few universes while someone has the view open and sends the levels as they
+# change (``lighting.monitor.frame``). Frames are not stored: the job room gets them as they come.
+# The context is signed for the job and the Link, so a frame can only reach the job room of the job
+# that asked that Link; it carries no request id, since one watch is renewed many times.
+
+MONITOR_MAX_UNIVERSES = 4
+
+
+class MonitorBody(BaseModel):
+    utility_id: uuid.UUID
+    universes: list[int] = Field(min_length=1, max_length=MONITOR_MAX_UNIVERSES)
+    artnet_base: int = Field(default=1, ge=0, le=1)
+    # How long Link keeps listening unless the view renews it; the web renews every 10 s.
+    seconds: int = Field(default=30, ge=5, le=60)
+
+
+class MonitorStopBody(BaseModel):
+    utility_id: uuid.UUID
+    universes: list[int] = Field(default_factory=list, max_length=MONITOR_MAX_UNIVERSES)
+
+
+class MonitorSource(BaseModel):
+    kind: str = ""
+    name: str = ""
+    ip: str = ""
+    priority: int | None = None
+
+
+class MonitorFrame(BaseModel):
+    """``lighting.monitor.frame`` as Link sends it: the whole universe or the changed channels."""
+
+    job_id: str = ""
+    context: dict = Field(default_factory=dict)
+    universe: int = Field(ge=1, le=63999)
+    sources: list[MonitorSource] = Field(default_factory=list)
+    fight: bool = False
+    levels: list[int] | None = Field(default=None, max_length=512)
+    changes: list[list[int]] | None = Field(default=None, max_length=512)
+
+
+def _monitor_signature(job_id: str, utility_id: str) -> str:
+    key = get_settings().jwt_secret_key.encode()
+    message = "|".join(["lighting.monitor", job_id, utility_id]).encode()
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def sign_monitor_context(job_id: uuid.UUID, utility_id: uuid.UUID) -> dict:
+    return {"job_id": str(job_id), "sig": _monitor_signature(str(job_id), str(utility_id))}
+
+
+def verified_monitor_job(frame: MonitorFrame, utility_id: str) -> uuid.UUID | None:
+    context = frame.context or {}
+    if not context.get("job_id") or not context.get("sig"):
+        return None
+    expected = _monitor_signature(str(context["job_id"]), str(utility_id))
+    if not hmac.compare_digest(expected, str(context["sig"])):
+        return None
+    try:
+        return uuid.UUID(str(context["job_id"]))
+    except ValueError:
+        return None

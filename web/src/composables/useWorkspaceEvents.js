@@ -101,6 +101,9 @@ export function useWorkspaceEvents({
     } else if (event.type === 'lighting.identify.status') {
       // Identify (Link protocol 37): what Link is flashing now, for everyone on the job.
       useLightingNetworkStore().applyIdentify(event, jobId);
+    } else if (event.type === 'lighting.monitor.frame') {
+      // Live DMX monitor (Link protocol 39): levels as the console sends them, realtime only.
+      useLightingNetworkStore().applyMonitor(event, jobId);
     } else if (/^lighting\.check\.(upsert|delete|reset)$/.test(event.type)) {
       // The lamp check (#398): a co-editor marked a fixture, cleared it or started over.
       useLightingChecksStore().applyEvent(event, jobId);

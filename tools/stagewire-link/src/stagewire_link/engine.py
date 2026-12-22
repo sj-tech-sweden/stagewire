@@ -174,7 +174,9 @@ HEARTBEAT_SECONDS = 30
 # stops on request, when its time runs out, or when the connection to Stagewire drops.
 # 38: the RDM check also reads device and lamp hours, lamp strikes and state, and status messages
 # (only PIDs the device lists in SUPPORTED_PARAMETERS) for the lamp check (#398).
-LINK_PROTOCOL = 38
+# 39: `lighting.monitor` (watch/stop) / `lighting.monitor.frame`: live DMX levels per universe while
+# someone has the view open (lighting_monitor.py, #399). Listen only.
+LINK_PROTOCOL = 39
 
 # A Shure scan's progress goes to Stagewire at most this often (plus its first and last update).
 SHURE_PROGRESS_SECONDS = 0.25
@@ -277,6 +279,10 @@ class SyncEngine:
         self._lighting_rdm_busy_replies: set[asyncio.Task] = set()
         # Identify output (lighting_identify.Identify.run); one at a time, replaced by a new start.
         self._lighting_identify_task: asyncio.Task | None = None
+        # Live DMX monitor (lighting_monitor.Monitor): one per Link, renewed by `lighting.monitor`.
+        self._lighting_monitor = None
+        self._lighting_monitor_task: asyncio.Task | None = None
+        self._lighting_monitor_echo: dict = {}
         # Live mic names (see live_names.py). Everything here works without Stagewire: the plan
         # tables and the channel snapshot are cached on disk, and the running song is read from
         # Ontime on the LAN by a loop that outlives any one websocket.
@@ -489,6 +495,8 @@ class SyncEngine:
             "lighting_rdm_set": True,
             # protocol 37: flash a fixture to identify it (sACN, priority 200).
             "lighting_identify": True,
+            # protocol 39: live DMX monitor, listen only.
+            "lighting_monitor": True,
         }
         # Shure (issue #198): only announce it when the plugin is enabled, so Stagewire does not
         # expect receiver names/status from a Link that cannot talk on TCP 2202.
@@ -747,6 +755,8 @@ class SyncEngine:
             return self._handle_lighting_rdm_set(websocket, payload)
         if event_type == "lighting.identify":
             return self._handle_lighting_identify(websocket, payload)
+        if event_type == "lighting.monitor":
+            return self._handle_lighting_monitor(websocket, payload)
         if event_type == "ontime.fetch":
             return await self._handle_ontime_fetch(websocket, payload)
         if event_type == "ontime.watch":
@@ -2726,6 +2736,56 @@ class SyncEngine:
         except Exception as exc:  # noqa: BLE001 - the socket closed mid-change
             logger.info("RDM address change result not sent: %s", exc)
 
+    def lighting_monitor(self):
+        """The monitor to use (tests replace this to feed packets without sockets)."""
+        from .lighting_monitor import Monitor
+
+        return Monitor()
+
+    def _handle_lighting_monitor(self, websocket, payload: dict) -> bool:
+        """Watch (start or renew) or stop universes; one monitor task serves them all.
+
+        Every `lighting.monitor.frame` echoes the job_id and signed context of the latest watch,
+        so the API can tell which job room it belongs to without a database lookup.
+        """
+        universes = payload.get("universes") if isinstance(payload.get("universes"), list) else []
+        if str(payload.get("action") or "watch") == "stop":
+            if self._lighting_monitor is not None:
+                self._lighting_monitor.stop(
+                    [int(u["universe"]) for u in universes if isinstance(u, dict)] or None
+                )
+            return False
+        context = payload.get("context") if isinstance(payload.get("context"), dict) else {}
+        self._lighting_monitor_echo = {"job_id": str(payload.get("job_id") or ""), "context": context}
+        if self._lighting_monitor is None or self._lighting_monitor_task is None or (
+            self._lighting_monitor_task.done()
+        ):
+            self._lighting_monitor = self.lighting_monitor()
+            self._lighting_monitor_task = None
+        try:
+            self._lighting_monitor.watch(
+                [u for u in universes if isinstance(u, dict)], float(payload.get("seconds") or 30)
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            logger.info("bad lighting.monitor request: %s", exc)
+            return False
+        if self._lighting_monitor_task is None:
+            monitor = self._lighting_monitor
+
+            async def send(update: dict) -> None:
+                try:
+                    await self._send(
+                        websocket,
+                        "lighting.monitor.frame",
+                        {**self._lighting_monitor_echo, **update},
+                    )
+                except Exception as exc:  # noqa: BLE001 - the socket closed
+                    logger.info("monitor frame not sent: %s", exc)
+                    monitor.stop()
+
+            self._lighting_monitor_task = asyncio.create_task(monitor.run(send))
+        return False
+
     def _handle_lighting_identify(self, websocket, payload: dict) -> bool:
         """Start (replacing a running one) or stop identify; the work runs off the socket loop."""
         previous = self._lighting_identify_task
@@ -2895,6 +2955,7 @@ class SyncEngine:
             self._lighting_rdm_task,
             self._lighting_rdm_set_task,
             self._lighting_identify_task,
+            self._lighting_monitor_task,
         ):
             if task is not None and not task.done():
                 task.cancel()
@@ -2904,6 +2965,8 @@ class SyncEngine:
         self._lighting_rdm_task = None
         self._lighting_rdm_set_task = None
         self._lighting_identify_task = None
+        self._lighting_monitor_task = None
+        self._lighting_monitor = None
 
     async def _set(self, console, path, value, value_format, label, errors) -> bool:
         """Write one parameter; return True if writes must stop (permission denied)."""

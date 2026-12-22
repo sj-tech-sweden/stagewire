@@ -15,7 +15,6 @@ with the details.
   - the lighting network check and RDM check on a real rig (#392);
   - the lighting console patch export in grandMA3 and QLC+ 5 (#393).
 - [ ] Mixing Station scenes: see and edit them, and load a scene from an Ontime cue (#185).
-- [ ] Lighting: a live DMX monitor through Link (#399).
 - [ ] Lighting: simple looks from Link for small gigs, an experiment after trying QLC+ (#396).
 - [ ] 3D models from Stockwire in the 3D view (the product's own model, or a generic one) (#418).
 
