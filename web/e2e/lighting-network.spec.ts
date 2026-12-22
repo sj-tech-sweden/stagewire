@@ -44,15 +44,16 @@ const SCAN = {
 async function fakeLightingLink(page: Page, token: string) {
   await page.evaluate(
     ({ url, token, scan }) => {
-      const w = window as unknown as { __lightWs?: WebSocket; __lightAsked?: number[][] };
+      const w = window as unknown as { __lightWs?: WebSocket; __lightAsked?: number[][]; __lightSet?: object[] };
       const ws = new WebSocket(`${url}/api/v1/ws/sync-utilities?token=${encodeURIComponent(token)}`);
       w.__lightWs = ws;
       w.__lightAsked = [];
+      w.__lightSet = [];
       ws.onopen = () =>
         ws.send(
           JSON.stringify({
             type: 'sync.hello',
-            payload: { platform: 'e2e', version: '34', console_model: '', capabilities: { protocol: 35, lighting_scan: true, lighting_rdm: true } },
+            payload: { platform: 'e2e', version: '34', console_model: '', capabilities: { protocol: 36, lighting_scan: true, lighting_rdm: true, lighting_rdm_set: true } },
           }),
         );
       ws.onmessage = (event) => {
@@ -71,6 +72,28 @@ async function fakeLightingLink(page: Page, token: string) {
               { uid: '4d50:00000003', node_ip: '10.0.0.50', port_address: 1, address: 300, footprint: 20, model: 'Spot' },
             ],
           });
+          return;
+        }
+        if (message.type === 'lighting.rdm.set') {
+          // One address change (protocol 36): the device takes it and reads back the new address.
+          const p = message.payload;
+          w.__lightSet!.push({ uid: p.uid, port_address: p.port_address, address: p.address });
+          ws.send(
+            JSON.stringify({
+              type: 'lighting.rdm.set.result',
+              payload: {
+                request_id: p.request_id,
+                job_id: p.job_id,
+                context: p.context,
+                uid: p.uid,
+                ok: true,
+                previous: 300,
+                address: p.address,
+                footprint: 20,
+                node_ip: '10.0.0.50',
+              },
+            }),
+          );
           return;
         }
         if (message.type !== 'lighting.scan') return;
@@ -112,6 +135,13 @@ test('the lighting network check shows what Link heard against the patch', async
     dmx_address: 500,
     footprint: 20,
   });
+  // No RDM device answers at 2/100: the device found at 2/300 can be set to it.
+  await post(request, headers, `/jobs/${job.id}/fixtures`, {
+    fixture_type: 'Wash',
+    universe: 2,
+    dmx_address: 100,
+    footprint: 20,
+  });
   await post(request, headers, `/jobs/${job.id}/graph/universes`, { name: 'Floor', number: 3 });
 
   await page.goto(`/jobs/${job.id}?view=lights`);
@@ -148,6 +178,17 @@ test('the lighting network check shows what Link heard against the patch', async
   await expect(page.getByTestId(`lighting-rdm-fixture-${spot.id}`)).toContainText('Other mode');
   await expect(page.getByTestId('lighting-rdm-device-4d50:00000003')).toContainText('Not in patch');
 
+  // Set that stray device's address by RDM: the only fixture without a device on its universe
+  // (Wash, 2/100) is offered and preselected; the Link gets the fixture's address, and the
+  // read-back outcome shows for everyone on the job.
+  await page.getByTestId('lighting-rdm-set-4d50:00000003').click();
+  await expect(page.getByTestId('lighting-rdm-set-device')).toContainText('4d50:00000003');
+  await expect(page.getByTestId('lighting-rdm-set-target')).toHaveText('Move it from 2/300 to 2/100-119');
+  await page.getByTestId('lighting-rdm-set-go').click();
+  await expect(page.getByTestId('lighting-rdm-set-result')).toContainText('address changed from 300 to 2/100');
+  const set = await page.evaluate(() => (window as unknown as { __lightSet: object[] }).__lightSet);
+  expect(set).toEqual([{ uid: '4d50:00000003', port_address: 1, address: 100 }]);
+
   // One job's lighting per Link: linking the same Link to another job moves it, and this job's
   // tab hears about it live.
   const other = await post(request, headers, '/jobs', { title: `Light other ${Date.now()}` });
@@ -158,7 +199,7 @@ test('the lighting network check shows what Link heard against the patch', async
   // Console export on the same tab: neither fixture is in the QLC+ library, so the summary says
   // 0 of 2 matched and lists them as generic dimmers; the download is a .qxw. MA3 gets an MVR.
   await page.getByTestId('lighting-export-qlc').click();
-  await expect(page.getByTestId('lighting-export-matched')).toContainText('0 of 2');
+  await expect(page.getByTestId('lighting-export-matched')).toContainText('0 of 3');
   await expect(page.getByTestId('lighting-export-notes')).toContainText('generic dimmer');
   let download = page.waitForEvent('download');
   await page.getByTestId('lighting-export-download').click();

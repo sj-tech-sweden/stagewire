@@ -27,6 +27,7 @@
 - [x] DMX chains per universe: a signal-flow editor on the Lights tab builds each universe's tree of steps (source → fixtures/devices, with branching) on top of the existing API.
 - [x] Lighting network check through Link (read-only): Art-Net nodes, and per universe who sends it, slot count and conflicts, compared with the patch.
 - [x] RDM patch check through Link (read-only): fixture address, mode and footprint read by RDM, compared with the patch by exact address.
+- [x] Set one RDM device's DMX address to its fixture's patch address (picked and confirmed per device, read back).
 - [x] Patch export for the lighting console: MVR for grandMA3, and a QLC+ 5 workspace (small and medium gigs). See [docs/lighting-console-export.md](docs/lighting-console-export.md).
 
 # Test suite: merge candidates (2026-12-11)

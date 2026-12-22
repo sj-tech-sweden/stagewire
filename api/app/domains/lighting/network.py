@@ -513,3 +513,102 @@ async def rdm_report(db: AsyncSession, job_id: uuid.UUID, rdm: RdmResult, artnet
 def planned_port_addresses(planned: dict, artnet_base: int) -> list[int]:
     """The Art-Net port-addresses of the planned universes (what Link asks the nodes about)."""
     return sorted(n - artnet_base for n in planned["universes"] if 0 <= n - artnet_base <= 0x7FFF)
+
+
+# --- Setting one device's address (protocol 36) ----------------------------------------------
+#
+# The editor picks an RDM device and the fixture it should be, and confirms. Stagewire sends the
+# fixture's own patch address (never a typed number), so the device can only be set to where the
+# patch already says a fixture is. The context signs every value the result is trusted for (uid,
+# address, fixture), so a reply can't be replayed against another fixture or address.
+
+
+class RdmSetBody(BaseModel):
+    utility_id: uuid.UUID
+    uid: str = Field(pattern=r"^[0-9a-fA-F]{4}:[0-9a-fA-F]{8}$")
+    # Raw Art-Net port-address the device was reported on (as in the RDM report).
+    port_address: int = Field(ge=0, le=0x7FFF)
+    fixture_id: uuid.UUID
+    artnet_base: int = Field(1, ge=0, le=1)
+
+
+class RdmSetResult(BaseModel):
+    """``lighting.rdm.set.result`` as Link sends it."""
+
+    request_id: str = ""
+    job_id: str = ""
+    context: dict = Field(default_factory=dict)
+    uid: str = ""
+    ok: bool = False
+    previous: int | None = None
+    address: int | None = None
+    footprint: int | None = None
+    node_ip: str = ""
+    error: str = ""
+
+
+def _set_signature(request_id: str, job_id: str, utility_id: str, values: dict) -> str:
+    key = get_settings().jwt_secret_key.encode()
+    message = "|".join(
+        [
+            "lighting.rdm.set",
+            request_id,
+            job_id,
+            utility_id,
+            str(values["uid"]).lower(),
+            str(values["port_address"]),
+            str(values["address"]),
+            str(values["fixture_id"]),
+            str(values["label"]),
+        ]
+    ).encode()
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def sign_set_context(
+    request_id: str, job_id: uuid.UUID, utility_id: uuid.UUID, values: dict
+) -> dict:
+    return {
+        "job_id": str(job_id),
+        **values,
+        "sig": _set_signature(request_id, str(job_id), str(utility_id), values),
+    }
+
+
+def verified_set_context(result: RdmSetResult, utility_id: str) -> tuple[uuid.UUID, dict] | None:
+    """(job id, signed values) when the echoed context is one this server signed for this Link
+    and the reply is about the device it was asked to change."""
+    context = result.context or {}
+    keys = ("uid", "port_address", "address", "fixture_id", "label")
+    if any(k not in context for k in keys) or not context.get("job_id") or not context.get("sig"):
+        return None
+    values = {k: context[k] for k in keys}
+    expected = _set_signature(result.request_id, str(context["job_id"]), str(utility_id), values)
+    if not hmac.compare_digest(expected, str(context["sig"])):
+        return None
+    if result.uid.lower() != str(values["uid"]).lower():
+        return None
+    try:
+        return uuid.UUID(str(context["job_id"])), values
+    except ValueError:
+        return None
+
+
+def set_target(planned: dict, body: RdmSetBody) -> dict:
+    """The fixture's patch address for the device, or ValueError with a reason for the user.
+
+    The fixture must be on the universe the device was reported on (with the chosen Art-Net
+    numbering): a device is only ever moved within its own universe.
+    """
+    fixture = next((f for f in planned["fixtures"] if f["id"] == str(body.fixture_id)), None)
+    if fixture is None:
+        raise ValueError("That fixture has no universe and address in the patch")
+    if fixture["universe"] - body.artnet_base != body.port_address:
+        raise ValueError("That fixture is patched on another universe than the device")
+    return {
+        "uid": body.uid.lower(),
+        "port_address": body.port_address,
+        "address": fixture["address"],
+        "fixture_id": fixture["id"],
+        "label": fixture["label"],
+    }

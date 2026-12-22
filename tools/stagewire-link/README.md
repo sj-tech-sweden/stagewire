@@ -43,7 +43,8 @@ Since protocol 34 Link can check the lighting network for the **Lights** tab: it
 listens to Art-Net (UDP 6454) and sACN (UDP 5568) for a few seconds and reports the nodes and the DMX
 it heard. It never sends DMX. It needs no plugin or setting, only a network card on the lighting
 network. Since protocol 35 it can also read the RDM fixtures on each universe (address, mode,
-footprint) with RDM GET only; it never sets anything. See
+footprint) with RDM GET only. Since protocol 36 it can set ONE device's DMX start address, when an
+editor picks the fixture and confirms in Stagewire, and reads it back. See
 [`docs/lighting-network-check.md`](../../docs/lighting-network-check.md).
 
 ## Install

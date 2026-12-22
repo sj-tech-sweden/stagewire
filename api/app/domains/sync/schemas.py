@@ -106,9 +106,12 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     (LIGHTING_SCAN_MIN_PROTOCOL).
 # 35: `lighting.rdm` / `lighting.rdm.progress` / `lighting.rdm.result`: the read-only RDM patch
 #     check (address, footprint and personality of every RDM device the nodes report).
-LATEST_LINK_PROTOCOL = 35
+# 36: `lighting.rdm.set` / `lighting.rdm.set.result`: set ONE RDM device's DMX start address to a
+#     fixture's patch address (picked and confirmed by an editor), read back after the change.
+LATEST_LINK_PROTOCOL = 36
 LIGHTING_SCAN_MIN_PROTOCOL = 34
 LIGHTING_RDM_MIN_PROTOCOL = 35
+LIGHTING_RDM_SET_MIN_PROTOCOL = 36
 DRIFT_MIN_PROTOCOL = 26
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.

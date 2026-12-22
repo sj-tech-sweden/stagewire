@@ -194,6 +194,7 @@
     <LightingRdmReport
       v-if="rdmReport"
       :report="rdmReport"
+      :job-id="jobId"
     />
 
     <template v-if="report">

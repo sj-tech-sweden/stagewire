@@ -20,6 +20,7 @@ from app.domains.sync.models import SyncAssignment, SyncUtility
 from app.domains.sync.schemas import (
     LATEST_LINK_PROTOCOL,
     LIGHTING_RDM_MIN_PROTOCOL,
+    LIGHTING_RDM_SET_MIN_PROTOCOL,
     LIGHTING_SCAN_MIN_PROTOCOL,
 )
 from app.domains.sync.ws import manager as utility_manager
@@ -192,7 +193,9 @@ async def test_check_request_and_signed_report_reach_the_job_room(
 ) -> None:
     """Editor asks; 404/409 for an unknown, offline or old Link; the Link gets the job's planned
     universes (universe nodes and fixture universes); its answer becomes a report in the job room;
-    a reply with a context signed for another job is dropped."""
+    a reply with a context signed for another job is dropped. Also the RDM read and one RDM
+    address change: the address sent is the fixture's own, a fixture on another universe is
+    refused, and a change result whose signed values were altered is dropped."""
     published: list[tuple[str, str, dict]] = []
 
     async def capture(job_id, kind, payload):
@@ -244,6 +247,21 @@ async def test_check_request_and_signed_report_reach_the_job_room(
             f"{BASE}/jobs/{job_id}/lighting/rdm-check", json={"utility_id": utility_id}
         )
         assert no_rdm.status_code == 409 and "RDM" in no_rdm.json()["detail"]
+        # A protocol-35 Link can read RDM but not change an address.
+        await link.send(
+            "sync.hello", {"capabilities": {"protocol": LIGHTING_RDM_SET_MIN_PROTOCOL - 1}}
+        )
+        await link.wait_for("sync.ready")
+        no_set = await api.post(
+            f"{BASE}/jobs/{job_id}/lighting/rdm-set",
+            json={
+                "utility_id": utility_id,
+                "uid": "4d50:00000009",
+                "port_address": 0,
+                "fixture_id": fixture.json()["id"],
+            },
+        )
+        assert no_set.status_code == 409 and "address change" in no_set.json()["detail"]
 
         await link.send("sync.hello", {"capabilities": {"protocol": LATEST_LINK_PROTOCOL}})
         await link.wait_for("sync.ready")
@@ -284,6 +302,46 @@ async def test_check_request_and_signed_report_reach_the_job_room(
                 "devices": [_dev("u1", 0, 1, 8, model="Bar")],
             },
         )
+        # One RDM address change: device u9 on port-address 0 (Universe 1) to the LED bar's address.
+        set_url = f"{BASE}/jobs/{job_id}/lighting/rdm-set"
+        bar_id = fixture.json()["id"]
+        wrong = await api.post(
+            set_url,
+            json={
+                "utility_id": utility_id,
+                "uid": "4D50:00000009",
+                "port_address": 1,
+                "fixture_id": bar_id,
+            },
+        )
+        assert wrong.status_code == 422 and "another universe" in wrong.json()["detail"]
+        set_asked = await api.post(
+            set_url,
+            json={
+                "utility_id": utility_id,
+                "uid": "4D50:00000009",
+                "port_address": 0,
+                "fixture_id": bar_id,
+            },
+        )
+        assert set_asked.status_code == 200, set_asked.text
+        change = (await link.wait_for("lighting.rdm.set"))["payload"]
+        assert (change["uid"], change["port_address"], change["address"]) == ("4d50:00000009", 0, 1)
+        reply = {
+            "request_id": change["request_id"],
+            "context": change["context"],
+            "uid": "4d50:00000009",
+            "ok": True,
+            "previous": 40,
+            "address": 1,
+            "footprint": 8,
+        }
+        await link.send(
+            "lighting.rdm.set.result",
+            {**reply, "context": {**change["context"], "address": 300}},
+        )
+        await link.send("lighting.rdm.set.result", reply)
+
         other_job = str(uuid.uuid4())
         forged = {**answer, "context": {**scan["context"], "job_id": other_job}}
         await link.send("lighting.scan.result", forged)
@@ -297,8 +355,12 @@ async def test_check_request_and_signed_report_reach_the_job_room(
     assert [(j, k) for j, k, _ in published] == [
         (job_id, "lighting.rdm.progress"),
         (job_id, "lighting.rdm.result"),
+        (job_id, "lighting.rdm.set.result"),
         (job_id, "lighting.network.result"),
     ]
+    changed = next(p for _, k, p in published if k == "lighting.rdm.set.result")
+    assert changed["ok"] and (changed["previous"], changed["read_back"]) == (40, 1)
+    assert changed["fixture_id"] == bar_id and changed["label"] == "LED bar"
     report = next(p for _, k, p in published if k == "lighting.network.result")
     progress = next(p for _, k, p in published if k == "lighting.rdm.progress")
     assert (progress["read"], progress["total"]) == (1, 2)

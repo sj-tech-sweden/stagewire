@@ -10,8 +10,14 @@ What a read does (protocol 35, ``lighting.rdm``):
    MANUFACTURER_LABEL, DEVICE_MODEL_DESCRIPTION and DMX_PERSONALITY_DESCRIPTION for the current
    personality. One request at a time per node port (an RDM line is half duplex), ports in parallel.
 
-Only GET is ever built (see ``build_rdm_get``): Link reads, it never sets an address or a mode. A
-device that does not answer a GET is reported with what is known (its UID) and ``error``.
+A read only ever sends GET. A device that does not answer a GET is reported with what is known (its
+UID) and ``error``.
+
+Setting an address (protocol 36, ``lighting.rdm.set``, see ``set_address``) is the one SET Link
+sends: DMX_START_ADDRESS, for one device the user picked and confirmed in Stagewire. Link finds the
+node itself (a fresh ArtTodRequest for that port-address; the device must be in a node's table) rather
+than trusting a node IP from an older read, then reads DEVICE_INFO back so the result shows what the
+device really took. Never personality, never in bulk.
 
 Raw port-addresses again: the API maps them to universes with the job's Art-Net numbering.
 
@@ -47,13 +53,33 @@ RDM_START = 0xCC
 RDM_SUB_START = 0x01
 CC_GET = 0x20
 CC_GET_RESPONSE = 0x21
+CC_SET = 0x30
+CC_SET_RESPONSE = 0x31
 RESPONSE_ACK = 0x00
+RESPONSE_ACK_TIMER = 0x01
+RESPONSE_NACK = 0x02
 
 PID_DEVICE_INFO = 0x0060
 PID_DEVICE_MODEL_DESCRIPTION = 0x0080
 PID_MANUFACTURER_LABEL = 0x0081
 PID_DEVICE_LABEL = 0x0082
 PID_PERSONALITY_DESCRIPTION = 0x00E1
+PID_DMX_START_ADDRESS = 0x00F0
+
+# E1.20 NACK reason codes a SET of the start address can get, in words for the Lights tab.
+NACK_REASONS = {
+    0x0000: "unknown PID",
+    0x0001: "format error",
+    0x0002: "hardware fault",
+    0x0003: "proxy reject",
+    0x0004: "write protected",
+    0x0005: "unsupported command class",
+    0x0006: "data out of range",
+    0x0007: "buffer full",
+    0x0008: "packet size unsupported",
+    0x0009: "sub-device out of range",
+    0x000A: "proxy buffer full",
+}
 
 # E1.20 reserves manufacturer ids 0x7FF0-0x7FFF for prototyping/experimental use; Link is not a
 # registered RDM manufacturer, so its controller UID lives there with a random device id.
@@ -120,8 +146,18 @@ def _checksum(packet: bytes) -> int:
 def build_rdm_get(
     dest: bytes, source: bytes, tn: int, pid: int, data: bytes = b""
 ) -> bytes:
-    """An RDM GET (no start code, as ArtRdm carries it), checksum included. The only RDM builder:
-    Link never sends SET."""
+    """An RDM GET (no start code, as ArtRdm carries it), checksum included."""
+    return _build_rdm(dest, source, tn, CC_GET, pid, data)
+
+
+def build_set_start_address(dest: bytes, source: bytes, tn: int, address: int) -> bytes:
+    """SET DMX_START_ADDRESS: the only SET Link builds (see the module docstring)."""
+    if not 1 <= address <= 512:
+        raise ValueError("DMX start address must be 1-512")
+    return _build_rdm(dest, source, tn, CC_SET, PID_DMX_START_ADDRESS, struct.pack(">H", address))
+
+
+def _build_rdm(dest: bytes, source: bytes, tn: int, cc: int, pid: int, data: bytes) -> bytes:
     length = 24 + len(data)  # start code .. end of parameter data
     body = (
         bytes([RDM_SUB_START, length])
@@ -129,7 +165,7 @@ def build_rdm_get(
         + source
         + bytes([tn & 0xFF, 0x01, 0x00])  # TN, port id 1, message count
         + struct.pack(">H", 0)  # root device
-        + bytes([CC_GET])
+        + bytes([cc])
         + struct.pack(">HB", pid, len(data))
         + data
     )
@@ -222,7 +258,7 @@ class RdmClient:
             self.tods.append((sender[0], tod))
             return
         reply = parse_artrdm(data)
-        if reply is None or reply["cc"] != CC_GET_RESPONSE:
+        if reply is None or reply["cc"] not in (CC_GET_RESPONSE, CC_SET_RESPONSE):
             return
         future = self.pending.pop((reply["source"], reply["tn"]), None)
         if future is not None and not future.done():
@@ -246,6 +282,23 @@ class RdmClient:
         finally:
             self.pending.pop((uid, tn), None)
         return reply if reply.get("response") == RESPONSE_ACK else None
+
+    async def set_start_address(
+        self, node_ip: str, port_address: int, uid: bytes, address: int
+    ) -> dict | None:
+        """The SET response as it came (ACK, ACK_TIMER or NACK), or None without an answer."""
+        self.tn = (self.tn + 1) & 0xFF
+        tn = self.tn
+        future = asyncio.get_running_loop().create_future()
+        self.pending[(uid, tn)] = future
+        packet = wrap_artrdm(port_address, build_set_start_address(uid, self.source, tn, address))
+        try:
+            await self.endpoint.sendto(packet, (node_ip, ARTNET_PORT))
+            return await asyncio.wait_for(future, GET_TIMEOUT)
+        except (TimeoutError, OSError):
+            return None
+        finally:
+            self.pending.pop((uid, tn), None)
 
 
 async def _read_device(
@@ -391,6 +444,134 @@ async def read(
             (row for chunk in rows for row in chunk),
             key=lambda r: (r["port_address"], r.get("address") or 0, r["uid"]),
         )
+    finally:
+        receiver.cancel()
+        try:
+            endpoint.close()
+        except Exception:
+            logger.debug("closing the RDM socket failed", exc_info=True)
+    return result
+
+
+def parse_uid(text: str) -> bytes | None:
+    """'7a70:00010203' (as ``uid_text`` writes it) back to 6 bytes."""
+    digits = str(text or "").replace(":", "").strip()
+    if len(digits) != 12:
+        return None
+    try:
+        return bytes.fromhex(digits)
+    except ValueError:
+        return None
+
+
+async def set_address(
+    port_address: int,
+    uid_str: str,
+    address: int,
+    *,
+    artnet_factory: Callable[[], Endpoint] | None = None,
+    interfaces: Callable[[], list[str]] | None = None,
+    tod_wait: float = TOD_WAIT_SECONDS,
+    settle: float = 0.3,
+) -> dict:
+    """SET one device's DMX start address, then read DEVICE_INFO back; never raises.
+
+    ``ok`` is true only when the read-back start address equals ``address``: an ACK alone is not
+    trusted, because some fixtures ACK and then clamp or ignore the value.
+    """
+    result: dict = {
+        "uid": uid_str,
+        "port_address": port_address,
+        "requested": address,
+        "ok": False,
+        "previous": None,
+        "address": None,
+        "footprint": None,
+        "node_ip": "",
+        "error": "",
+    }
+    uid = parse_uid(uid_str)
+    if uid is None:
+        result["error"] = "not an RDM UID"
+        return result
+    if not 0 <= port_address <= 0x7FFF or not 1 <= address <= 512:
+        result["error"] = "address out of range"
+        return result
+    try:
+        endpoint = (artnet_factory or open_artnet)()
+    except OSError as exc:
+        result["error"] = f"Art-Net (UDP {ARTNET_PORT}) could not be opened on this computer: {exc}"
+        return result
+    client = RdmClient(endpoint)
+
+    async def receive() -> None:
+        while True:
+            try:
+                data, sender = await endpoint.recvfrom()
+            except OSError:
+                return
+            try:
+                client.feed(data, sender)
+            except Exception:
+                logger.debug("unreadable RDM packet from %s", sender, exc_info=True)
+
+    receiver = asyncio.create_task(receive())
+    try:
+        for target in _broadcasts((interfaces or local_ipv4)()):
+            for packet in build_tod_request([port_address]):
+                try:
+                    await endpoint.sendto(packet, (target, ARTNET_PORT))
+                except OSError as exc:
+                    logger.debug("ArtTodRequest to %s failed: %s", target, exc)
+        await asyncio.sleep(tod_wait)
+        nodes = sorted(
+            {ip for ip, tod in client.tods if tod["port_address"] == port_address and uid in tod["uids"]}
+        )
+        if not nodes:
+            result["error"] = "no node lists this device on that universe now"
+            return result
+        if len(nodes) > 1:
+            # Two nodes outputting the same universe both list it; a SET through either reaches
+            # it, but the answer is only unambiguous through one. Refuse rather than pick.
+            result["error"] = "more than one node lists this device; set it on the fixture"
+            return result
+        node_ip = nodes[0]
+        result["node_ip"] = node_ip
+
+        before = await client.get(node_ip, port_address, uid, PID_DEVICE_INFO)
+        info = parse_device_info(before["data"]) if before else None
+        if info is None:
+            result["error"] = "the device did not answer"
+            return result
+        result["previous"] = info["address"]
+        if info["footprint"] == 0 or info["address"] is None:
+            result["error"] = "the device takes no DMX address"
+            return result
+
+        reply = await client.set_start_address(node_ip, port_address, uid, address)
+        if reply is None:
+            result["error"] = "the device did not answer the change"
+            return result
+        if reply["response"] == RESPONSE_NACK:
+            reason = struct.unpack(">H", reply["data"][:2])[0] if len(reply["data"]) >= 2 else -1
+            result["error"] = f"the device refused: {NACK_REASONS.get(reason, f'reason {reason}')}"
+            return result
+        if reply["response"] == RESPONSE_ACK_TIMER and len(reply["data"]) >= 2:
+            # Estimated wait in tenths of a second; capped so a bad value can't hold the task.
+            await asyncio.sleep(min(struct.unpack(">H", reply["data"][:2])[0] / 10, 5.0))
+        else:
+            await asyncio.sleep(settle)
+
+        after = await client.get(node_ip, port_address, uid, PID_DEVICE_INFO)
+        info = parse_device_info(after["data"]) if after else None
+        if info is None:
+            result["error"] = "the change was sent but the device did not answer the read-back"
+            return result
+        result["address"] = info["address"]
+        result["footprint"] = info["footprint"]
+        result["ok"] = info["address"] == address
+        if not result["ok"]:
+            result["error"] = "the device reports another address after the change"
     finally:
         receiver.cancel()
         try:
