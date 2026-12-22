@@ -12,7 +12,7 @@ from uuid import UUID
 import pypdfium2 as pdfium
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PdfReadError
-from reportlab.graphics.shapes import Drawing, Polygon, PolyLine, Rect, String
+from reportlab.graphics.shapes import Circle, Drawing, Polygon, PolyLine, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4, landscape
@@ -66,6 +66,7 @@ DEFAULT_STAGE_PLOT_OPTIONS = {
     "show_cables": False,
     "show_cableways": False,
     "show_power": False,
+    "show_rigging": False,
 }
 INSTRUMENT_GROUP_COLORS = {
     "drums": "#E53935",
@@ -678,9 +679,45 @@ def _stage_plot_drawing(
             drawing_width,
             drawing_height,
         )
+    if selected_options["show_rigging"]:
+        _draw_rigging_layer(drawing, context.get("rigging") or {}, drawing_points)
     if selected_options["show_power"]:
         _draw_power_layer(drawing, context.get("power") or {}, drawing_points, scale)
     return drawing
+
+
+def _draw_rigging_layer(drawing: Drawing, layer: dict[str, Any], drawing_points: Any) -> None:
+    """Trusses and hang points over the plot (#383, reports/rigging_layer.py): ties from the hung
+    loads, each truss as a thick line (a hang point as a ring) in its capacity colour, and its name,
+    trim and load against capacity by its first point."""
+    for tie in layer.get("ties", []):
+        drawing.add(
+            PolyLine(
+                drawing_points(tie["points"]),
+                strokeColor=colors.HexColor(tie["color"]),
+                strokeWidth=0.5,
+                strokeDashArray=[1.5, 1.5],
+            )
+        )
+    for shape in layer.get("shapes", []):
+        points = drawing_points(shape["points"])
+        colour = colors.HexColor(shape["color"])
+        if shape["kind"] == "line":
+            drawing.add(PolyLine(points, strokeColor=colour, strokeWidth=3, strokeLineCap=1))
+        else:
+            drawing.add(
+                Circle(points[0], points[1], 3, strokeColor=colour, strokeWidth=1.6, fillColor=None)
+            )
+        drawing.add(
+            String(
+                points[0] + 3,
+                points[1] + 4,
+                f"{shape['label']} · {shape['text']}" if shape["label"] else shape["text"],
+                fontName="Helvetica-Bold",
+                fontSize=5,
+                fillColor=colour,
+            )
+        )
 
 
 def _draw_power_layer(
@@ -1319,6 +1356,10 @@ async def render_report_pdf(
         from app.domains.reports.power_layer import attach
 
         await attach(db, context)
+    if stage_plot_options.get("show_rigging"):
+        from app.domains.reports.rigging_layer import attach as attach_rigging
+
+        await attach_rigging(db, context)
     html = _prepare_html(template.body_html, definition, context, template.locale)
     letterhead = await _select_letterhead(db, template)
     # A report that is wide by nature (the console setup sheet) prints landscape; a letterhead's own

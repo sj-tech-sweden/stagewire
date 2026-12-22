@@ -71,6 +71,7 @@
           :data-surfaces="counts.surfaces"
           :data-objects="counts.objects"
           :data-walls="counts.walls"
+          :data-rigging="counts.rigging"
           :data-through="through || ''"
           @pointerdown="onPointerDown"
           @pointerup="onPointerUp"
@@ -223,7 +224,8 @@ import { useI18n } from 'vue-i18n';
 // is still only fetched when the 3D view is first opened
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { cameraFov, objectPose, projectorFov, sceneCentre, surfaceTriangles, viewRays, wallQuads } from '@/utils/scene3d';
+import { cameraFov, objectPose, projectorFov, riggingPose, sceneCentre, surfaceTriangles, viewRays, wallQuads } from '@/utils/scene3d';
+import { RIGGING_STATUS_COLOR } from '@/utils/plotRigging';
 import { keystoneOf } from '@/utils/keystone';
 import { IMAGE_ASPECT, fillDistanceRangeM, fitStatus } from '@/utils/projection';
 import { isPlotElement } from '@/utils/workspace';
@@ -253,6 +255,9 @@ const props = defineProps({
   hasWalls: { type: Boolean, default: true },
   // (deviceId, changes) => Promise: saves an aim edit; null = read only
   saveDevice: { type: Function, default: null },
+  // trusses and hang points drawn on the plot (#383): utils/plotRigging.js riggingOverlay's
+  // shapes (stage cm, trim, capacity status); hung at their trim height, in the status colour
+  rigging: { type: Array, default: () => [] },
 });
 const emit = defineEmits(['update:modelValue']);
 const { t } = useI18n();
@@ -272,7 +277,7 @@ watch(
 const through = ref(null); // the id of the view being looked through, or null = orbit
 const aiming = ref(null); // the id of the view in the aim panel
 const hiddenLines = ref(new Set());
-const counts = reactive({ surfaces: 0, objects: 0, walls: 0 });
+const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0 });
 const results = ref([]);
 const throughView = computed(() => results.value.find((r) => r.id === through.value) || null);
 const aimView = computed(() => results.value.find((r) => r.id === aiming.value && r.lens) || null);
@@ -394,7 +399,7 @@ function scheduleBuild() {
 
 function build() {
   if (!ctx) return;
-  const { Mesh, MeshStandardMaterial, BoxGeometry, ArrowHelper, Vector3, DoubleSide, FrontSide, Group } = three;
+  const { Mesh, MeshStandardMaterial, BoxGeometry, ArrowHelper, Color, Vector3, DoubleSide, FrontSide, Group } = three;
   for (const g of [ctx.content, ctx.roofs, ctx.walls, ctx.views]) disposeGroup(g);
   ctx.targets = [];
   ctx.groups = new Map();
@@ -468,6 +473,36 @@ function build() {
     }
     objects += 1;
   }
+  // Trusses as 30 cm square bars between their ends, hang points as 30 cm cubes, at trim height.
+  // View only: not hit-tested (a projector's throw passes under them, as it would past a truss
+  // the plot knows nothing about the depth of), with a drop line to the floor like hung gear.
+  let rigs = 0;
+  for (const shape of props.rigging) {
+    const pose = riggingPose(shape, { frame: props.frame, surfaces: props.surfaces });
+    if (!pose) continue;
+    const colour = new Color(RIGGING_STATUS_COLOR[shape.status] || RIGGING_STATUS_COLOR.unrated);
+    const material = new MeshStandardMaterial({ color: colour });
+    let mesh;
+    if (pose.kind === 'line' && pose.points.length === 2) {
+      const a = new Vector3(...pose.points[0].position);
+      const b = new Vector3(...pose.points[1].position);
+      const length = Math.max(0.05, a.distanceTo(b));
+      mesh = new Mesh(new BoxGeometry(0.3, 0.3, length), material);
+      mesh.position.copy(a.clone().add(b).multiplyScalar(0.5));
+      mesh.lookAt(b);
+    } else {
+      mesh = new Mesh(new BoxGeometry(0.3, 0.3, 0.3), material);
+      mesh.position.set(...pose.points[0].position);
+    }
+    mesh.userData = { rigging: shape.id, name: shape.name };
+    ctx.content.add(mesh);
+    for (const p of pose.points) {
+      const [px, py, pz] = p.position;
+      if (py - p.floorM > 0.01) ctx.content.add(lineOf([[px, p.floorM, pz], [px, py, pz]], colour.getHex()));
+    }
+    rigs += 1;
+  }
+  counts.rigging = rigs;
   ctx.roofs.visible = showRoofs.value;
   ctx.walls.visible = showWalls.value;
   counts.surfaces = surfaces;
@@ -755,7 +790,7 @@ function stop() {
   aiming.value = null;
 }
 
-watch(() => [props.surfaces, effective.value, props.deviceScale, props.views, props.frame], scheduleBuild, { deep: true });
+watch(() => [props.surfaces, effective.value, props.deviceScale, props.views, props.frame, props.rigging], scheduleBuild, { deep: true });
 // the pages unmount the dialog when it closes, which can cut its hide transition short
 onBeforeUnmount(stop);
 watch(showRoofs, (v) => {

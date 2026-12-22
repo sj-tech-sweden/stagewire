@@ -64,7 +64,10 @@
           flat
           bordered
           class="q-mb-sm"
+          :class="{ 'truss-card--selected': point.id === graph.selectedDeviceId }"
+          :data-selected="point.id === graph.selectedDeviceId ? 'true' : 'false'"
           data-testid="truss-card"
+          @click="graph.selectedDeviceId = point.id"
         >
           <q-card-section class="q-pa-sm">
             <div class="row q-col-gutter-xs items-center">
@@ -116,6 +119,21 @@
               >
                 {{ t('workspace.loadKg') }}: {{ summaryPoint(point.id)?.load_kg ?? 0 }} kg
               </div>
+              <!-- the same selection as the plot's (#383): open it there, drawing it first when it has
+                   no shape yet (editors; a viewer can only look at one already drawn) -->
+              <q-btn
+                v-if="!venueId"
+                flat
+                dense
+                round
+                icon="map"
+                :disable="!auth.canEdit && !shapeOf(point)"
+                :aria-label="t('workspace.showOnPlot')"
+                data-testid="truss-show-on-plot"
+                @click.stop="emit('show-on-plot', point.id)"
+              >
+                <q-tooltip>{{ t('workspace.showOnPlot') }}</q-tooltip>
+              </q-btn>
               <q-btn
                 flat
                 dense
@@ -124,7 +142,7 @@
                 icon="delete"
                 data-edit
                 :aria-label="t('workspace.remove')"
-                @click="removeNode(point)"
+                @click.stop="removeNode(point)"
               />
             </div>
           </q-card-section>
@@ -876,6 +894,7 @@ import { onPowerChanged as onPowerChangedElsewhere } from '@/composables/usePowe
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { cableFor, loadStatusColor, longFeeds, outputsLabel, powerInletLabel, powerTreeRows } from '@/utils/workspace';
+import { shapeOf } from '@/utils/plotRigging';
 
 // A rigging editor serves both a job and a venue's Standard Base Rig: pass `venueId` (and omit
 // `jobId`) for a venue. The shared graph store is scoped to the venue by the parent page, so the
@@ -1326,6 +1345,9 @@ function removeById(id, name) {
 </script>
 
 <style scoped>
+.truss-card--selected {
+  border-color: var(--q-primary);
+}
 .power-node--selected {
   background: rgba(63, 135, 63, 0.18);
 }

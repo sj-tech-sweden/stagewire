@@ -26,6 +26,7 @@ DEFAULT_STAGE_PLOT_OPTIONS = {
     "show_cables": False,
     "show_cableways": False,
     "show_power": False,
+    "show_rigging": False,
 }
 
 
@@ -193,9 +194,10 @@ async def _stage_plot_context(db: AsyncSession, context: JobOrVenue | UUID) -> d
         "cameras": await _camera_specs(db, devices, plot_elements) if context.is_job else {},
         "speaker_levels": await _speaker_levels(db, context, job),
         "devices_by_id": {str(device.id): device for device in devices},
-        # the power tree over the plot (#382): evaluated only when the show_power option is on
-        # (render.render_report_pdf, power_layer.attach), not for every stage plot
-        "power_inputs": (graph_devices, graph_edges, context.as_kwargs()),
+        # the power tree (#382) and the rigging (#383) over the plot: evaluated only when the
+        # show_power / show_rigging option is on (render.render_report_pdf, power_layer.attach,
+        # rigging_layer.attach), not for every stage plot
+        "layer_inputs": (graph_devices, graph_edges, context.as_kwargs()),
     }
 
 

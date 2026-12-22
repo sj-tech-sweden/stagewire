@@ -481,6 +481,7 @@ async def generate_report(
     show_cables: bool | None = None,
     show_cableways: bool | None = None,
     show_power: bool | None = None,
+    show_rigging: bool | None = None,
     locale: str = Query(default="en", pattern="^(en|sv)$"),
     db: AsyncSession = Depends(get_db),
     _user=Depends(get_current_user),
@@ -506,6 +507,7 @@ async def generate_report(
                 "show_cables": show_cables,
                 "show_cableways": show_cableways,
                 "show_power": show_power,
+                "show_rigging": show_rigging,
             }.items()
             if value is not None
         }
@@ -543,6 +545,7 @@ async def preview_report(
     show_cables: bool | None = None,
     show_cableways: bool | None = None,
     show_power: bool | None = None,
+    show_rigging: bool | None = None,
     locale: str = Query(default="en", pattern="^(en|sv)$"),
     db: AsyncSession = Depends(get_db),
     _user=Depends(get_current_user),
@@ -561,6 +564,7 @@ async def preview_report(
         show_cables=show_cables,
         show_cableways=show_cableways,
         show_power=show_power,
+        show_rigging=show_rigging,
         locale=locale,
         db=db,
         _user=_user,
@@ -583,6 +587,7 @@ async def generate_venue_report(
     show_cables: bool | None = None,
     show_cableways: bool | None = None,
     show_power: bool | None = None,
+    show_rigging: bool | None = None,
     locale: str = Query(default="en", pattern="^(en|sv)$"),
     db: AsyncSession = Depends(get_db),
     _user=Depends(get_current_user),
@@ -609,6 +614,7 @@ async def generate_venue_report(
                 "show_cables": show_cables,
                 "show_cableways": show_cableways,
                 "show_power": show_power,
+                "show_rigging": show_rigging,
             }.items()
             if value is not None
         }
@@ -646,6 +652,7 @@ async def preview_venue_report(
     show_cables: bool | None = None,
     show_cableways: bool | None = None,
     show_power: bool | None = None,
+    show_rigging: bool | None = None,
     locale: str = Query(default="en", pattern="^(en|sv)$"),
     db: AsyncSession = Depends(get_db),
     _user=Depends(get_current_user),
@@ -664,6 +671,7 @@ async def preview_venue_report(
         show_cables=show_cables,
         show_cableways=show_cableways,
         show_power=show_power,
+        show_rigging=show_rigging,
         locale=locale,
         db=db,
         _user=_user,

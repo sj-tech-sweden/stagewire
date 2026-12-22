@@ -138,6 +138,12 @@
             :label="t('reports.showPower')"
             data-testid="report-show-power"
           />
+          <q-toggle
+            v-model="generationPlotOptions.show_rigging"
+            class="col-12 col-sm-6"
+            :label="t('reports.showRigging')"
+            data-testid="report-show-rigging"
+          />
         </div>
       </q-card-section>
 
@@ -230,6 +236,7 @@ const generationPlotOptions = ref({
   show_cables: false,
   show_cableways: false,
   show_power: false,
+  show_rigging: false,
 })
 const previewUrl = ref('')
 const selectedType = computed(
@@ -312,6 +319,7 @@ function selectedOptions() {
     options.show_cables = generationPlotOptions.value.show_cables
     options.show_cableways = generationPlotOptions.value.show_cableways
     options.show_power = generationPlotOptions.value.show_power
+    options.show_rigging = generationPlotOptions.value.show_rigging
   }
   return options
 }
@@ -337,6 +345,7 @@ function applyTemplatePlotOptions() {
     show_cables: false,
     show_cableways: false,
     show_power: false,
+    show_rigging: false,
     ...(selectedTemplate.value?.stage_plot_options || {}),
   }
 }

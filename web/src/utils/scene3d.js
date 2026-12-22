@@ -41,6 +41,23 @@ export function objectPose(device, { frame, surfaces = [], deviceScale = 1 } = {
   };
 }
 
+// A truss or a hang point (#383, utils/plotRigging.js shapes: stage cm) in the 3D view: its points
+// in metres on three's axes, hung at its trim height over the floor under each point (the level an
+// item there would stand on). No trim entered: drawn on that floor, so it is still seen where it
+// is. Each point also gives its floor height, for the drop line that shows how high it hangs.
+export function riggingPose(shape, { frame, surfaces = [] } = {}) {
+  if (!shape?.points?.length) return null;
+  const trim = Number(shape.trimCm) || 0;
+  const points = shape.points.map(([sx, sy]) => {
+    const x = sx + (frame?.stageX || 0);
+    const y = sy + (frame?.stageY || 0);
+    const level = itemLevel(surfaces, x, y, null);
+    const floor = levelsAt(surfaces, x, y).find((l) => l.id === level)?.z ?? 0;
+    return { position: [x / 100, (floor + trim) / 100, y / 100], floorM: floor / 100 };
+  });
+  return { kind: shape.kind, points };
+}
+
 // A planar surface as triangles: a flat array of vertex positions (m, three axes, x/y/z per
 // vertex) and the triangle indices into it. Every corner keeps its own height, so a sloped roof
 // or a raked floor comes out sloped.

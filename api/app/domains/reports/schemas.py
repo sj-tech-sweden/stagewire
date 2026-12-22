@@ -41,6 +41,8 @@ class StagePlotOptions(BaseModel):
     show_cableways: bool = False
     # the power tree over the plot (#382, reports/power_layer.py)
     show_power: bool = False
+    # trusses and hang points over the plot (#383, reports/rigging_layer.py)
+    show_rigging: bool = False
 
 
 class ReportTemplateUpdate(BaseModel):

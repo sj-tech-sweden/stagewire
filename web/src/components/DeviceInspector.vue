@@ -150,6 +150,7 @@
         @update:model-value="(v) => save({ attributes: { gear_type: v || '' } })"
       />
       <InspectorElementSection />
+      <InspectorRiggingSection />
       <q-select
         v-if="!isElement && !isVirtual(device) && !isPowerNode(device)"
         :model-value="device.attributes?.power_inlet || 'iec_c13'"
@@ -184,7 +185,11 @@
           @update:model-value="(v) => save({ canvas_y_cm: Math.round(v) })"
         />
       </div>
-      <div class="row q-col-gutter-sm q-mb-sm">
+      <!-- a rigging point has no box: its shape on the plot is a line or a spot (InspectorRiggingSection) -->
+      <div
+        v-if="device.kind !== 'rigging_point'"
+        class="row q-col-gutter-sm q-mb-sm"
+      >
         <CalcInput
           :model-value="device.attributes?.width_cm"
           class="col-6"
@@ -437,6 +442,7 @@ import { apiErrorText } from '@/utils/errors';
 import { isRevisionConflict } from '@/utils/graph';
 import { computed, provide, reactive, ref, toRef, watch } from 'vue';
 import InspectorElementSection from '@/components/inspector/InspectorElementSection.vue';
+import InspectorRiggingSection from '@/components/inspector/InspectorRiggingSection.vue';
 import InspectorShureCard from '@/components/inspector/InspectorShureCard.vue';
 import InspectorPatchSection from '@/components/inspector/InspectorPatchSection.vue';
 import InspectorConnectSection from '@/components/inspector/InspectorConnectSection.vue';

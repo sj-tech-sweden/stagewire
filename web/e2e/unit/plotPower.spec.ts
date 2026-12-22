@@ -48,6 +48,13 @@ test('power nodes get the power tree status; feeds, loads and the outlet link ar
     ['amp2', 'over'],
   ]);
   expect(out.outletLinks).toEqual([{ id: 'outlet:out-1:src', outletId: 'out-1', dst: 'src' }]);
+  // the graph summary (what the job page reads since #383) keys its nodes by graph id: the same
+  const byGraphId = { nodes: summary.nodes.map((n) => ({ ...n, id: n.id.replace('p-', '') })) };
+  expect([...powerOverlay({ devices, edges, summary: byGraphId, connectors }).nodes.values()].map((n) => n.status)).toEqual([
+    'ok',
+    'over',
+    'unpowered',
+  ]);
 });
 
 test('connector labels: rated connectors read as amps and phases', () => {
