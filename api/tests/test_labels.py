@@ -77,6 +77,19 @@ async def test_labels_list_the_boxes_and_print_one_label_per_page_with_a_box_qr(
         assert view.status_code == 200, view.text
         assert view.json()["can_bind_assets"] is False
         assert job.box["id"] in {d["id"] for d in view.json()["graph"]["devices"]}
+        # it is an ordinary share link: listed with the job's links and revocable there
+        listed = (
+            await client.get(f"/api/v1/jobs/{job_id}/share-links", headers=auth_headers)
+        ).json()["items"]
+        assert len(listed) == 1 and listed[0]["can_bind_assets"] is False
+        revoked = await client.delete(
+            f"/api/v1/jobs/{job_id}/share-links/{listed[0]['id']}", headers=auth_headers
+        )
+        assert revoked.status_code == 204
+        view = await client.get(
+            f"/api/v1/jobs/{job_id}/mobile-view", params={"token": query["token"][0]}
+        )
+        assert view.status_code == 401
 
         # 29 mm, strips only: no token is minted, the page is the narrow roll
         drawn.clear()
