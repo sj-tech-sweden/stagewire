@@ -19,6 +19,9 @@ from PIL import Image
 from .settings_ui import settings_port
 from .status import snapshot
 
+# Kept in step with engine.DEFAULT_DOWNLOAD_URL (not imported: the tray must not pull in the engine).
+DEFAULT_DOWNLOAD_URL = "https://github.com/sj-tech-sweden/stagewire/releases/latest"
+
 logger = logging.getLogger(__name__)
 
 
@@ -36,8 +39,17 @@ def status_label(_item=None) -> str:
     model = f" · {current['console_model']}" if current["console_model"] else ""
     return (
         f"Stagewire: {current['stagewire']} · Mixer: {current['mixing_station']}{model}"
-        f" · Video: {current['video']}"
+        f" · Video: {current['video']}{update_suffix(current)}"
     )
+
+
+def update_suffix(current: dict) -> str:
+    return " · Update available" if current.get("update_available") else ""
+
+
+def download_url(current: dict | None = None) -> str:
+    current = current if current is not None else snapshot()
+    return current.get("download_url") or DEFAULT_DOWNLOAD_URL
 
 
 
@@ -53,6 +65,9 @@ def create_icon(on_quit: Callable[[], None]) -> Any:
     def open_settings(_icon=None, _item=None) -> None:
         webbrowser.open(f"http://127.0.0.1:{settings_port()}/")
 
+    def open_download(_icon=None, _item=None) -> None:
+        webbrowser.open(download_url())
+
     def quit(_icon, _item=None) -> None:
         on_quit()
         _icon.stop()
@@ -64,6 +79,8 @@ def create_icon(on_quit: Callable[[], None]) -> Any:
         pystray.MenuItem(f"Utility: {display_name}", None, enabled=False),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Open settings", open_settings, default=True),
+        # Static like the rest of the menu (see above); the title says when an update is out.
+        pystray.MenuItem("Download the latest Link", open_download),
         pystray.MenuItem("Quit", quit),
     )
     icon = pystray.Icon("stagewire-sync", _image(), "Stagewire Sync", menu)
@@ -78,6 +95,7 @@ def create_icon(on_quit: Callable[[], None]) -> Any:
             icon.title = (
                 f"{name} — Stagewire: {current['stagewire']} · "
                 f"Mixer: {current['mixing_station']}{model} · Video: {current['video']}"
+                f"{update_suffix(current)}"
             )
 
     threading.Thread(target=refresh_title, daemon=True).start()

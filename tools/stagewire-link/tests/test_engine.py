@@ -111,6 +111,10 @@ async def test_settings_page_exposes_status_json(monkeypatch, tmp_path: Path) ->
             "shure",  # issue #198: Shure receiver reachability
             "console_model",
             "last_error",
+            # a newer Link is out (sync.ready): the page shows a download link
+            "update_available",
+            "latest_protocol",
+            "download_url",
             "pid",  # lets the restart page tell the new copy of Link from the old one
         }
     finally:
@@ -627,3 +631,38 @@ async def test_sync_restart_calls_the_restart_hook_and_is_ignored_without_one(mo
     await asyncio.sleep(0.5)  # the hook is deferred a moment so the socket can close first
     assert calls == [1]
     assert await SyncEngine(config)._handle(None, {"type": "sync.restart"}) is False
+
+
+
+async def test_sync_ready_says_when_a_newer_link_is_out(config: Config) -> None:
+    """Stagewire's sync.ready names its newest protocol; Link shows an update notice when older."""
+    from stagewire_link import status
+    from stagewire_link.engine import DEFAULT_DOWNLOAD_URL, LINK_PROTOCOL, update_notice
+
+    newer = update_notice(
+        {"latest_protocol": LINK_PROTOCOL + 1, "download_url": "https://x.test/dl"}
+    )
+    assert newer == {
+        "update_available": True,
+        "latest_protocol": LINK_PROTOCOL + 1,
+        "download_url": "https://x.test/dl",
+    }
+    assert update_notice({"latest_protocol": LINK_PROTOCOL})["update_available"] is False
+    # An older Stagewire sends nothing: no notice. A non-http link is replaced by the default page.
+    assert update_notice({})["update_available"] is False
+    assert update_notice({"latest_protocol": True})["update_available"] is False
+    odd = update_notice(
+        {"latest_protocol": LINK_PROTOCOL + 1, "download_url": "javascript:alert(1)"}
+    )
+    assert odd["download_url"] == DEFAULT_DOWNLOAD_URL
+
+    engine = SyncEngine(config)
+    status.update(update_available=False, latest_protocol=0, download_url="")
+    try:
+        ready = {"type": "sync.ready", "payload": {"latest_protocol": LINK_PROTOCOL + 2}}
+        await engine._handle(None, ready)
+        current = status.snapshot()
+        assert current["update_available"] is True
+        assert current["download_url"] == DEFAULT_DOWNLOAD_URL
+    finally:
+        status.update(update_available=False, latest_protocol=0, download_url="")

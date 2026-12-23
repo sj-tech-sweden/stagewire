@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     # Day-of-show share tokens (minted by a logged-in user, consumed without login).
     # Default 1 day; 0 means the token never expires.
     share_token_ttl_minutes: int = 1440
+    # Where a Link that is older than this server is sent to get a new one (sync.ready tells Link).
+    link_download_url: str = "https://github.com/sj-tech-sweden/stagewire/releases/latest"
 
     # Where the SPA lives; used for SAML/SSO post-login redirects.
     effective_frontend_base_url: str = "http://localhost:9010"
