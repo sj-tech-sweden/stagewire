@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
@@ -146,13 +147,47 @@ class SAMLACSRequest(BaseModel):
     relay_state: str = ""
 
 
-class ForgotPasswordRequest(BaseModel):
+class InviteCreate(BaseModel):
+    """An admin invites someone by email; they pick their own name and password from the link."""
+
     email: str
+    role: Literal["admin", "manager", "viewer"] = "viewer"
 
 
-class ResetPasswordRequest(BaseModel):
+class InviteOut(BaseModel):
+    """A pending invite or reset link, as the admin's list shows it (never with the token)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    purpose: Literal["invite", "reset"]
+    email: str
+    role: str
+    user_id: int | None = None
+    expires_at: datetime
+    created_at: datetime
+
+
+class InviteLink(InviteOut):
+    """The answer when a link is made: the only time the raw token is ever returned."""
+
     token: str
-    new_password: str
+
+
+class InviteLookup(BaseModel):
+    """What the public link page shows before the person sets a password."""
+
+    purpose: Literal["invite", "reset"]
+    email: str
+    expires_at: datetime
+
+
+class InviteAccept(BaseModel):
+    token: str
+    password: str
+    # Only used by an invite (a reset keeps the account's name).
+    first_name: str = ""
+    last_name: str = ""
 
 
 class RoleCreate(BaseModel):

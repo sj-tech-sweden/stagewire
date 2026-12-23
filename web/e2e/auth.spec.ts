@@ -134,6 +134,46 @@ test('deleting a user asks for confirmation first', async ({ page, request }) =>
   expect(await exists()).toBe(false);
 });
 
+// Self-hosted instances send no email, so an admin makes an invite link in Settings and passes it
+// on. Covers: the invite dialog makes a link listed under "Links not used yet"; opening it signed out
+// shows the invited email; a short password is refused; the account is made and signed in; and the
+// used link is dead afterwards. A local user's row also offers a password reset link.
+test('an admin invites a user by link and the link works once', async ({ page, browser }) => {
+  await login(page);
+  const email = `invited-${Date.now()}@stagewire.test`;
+  await page.goto('/settings');
+  await page.getByTestId('user-invite').click();
+  await page.getByTestId('invite-email-input').fill(email);
+  await page.getByTestId('invite-make').click();
+  const linkInput = page.getByTestId('made-link');
+  await expect(linkInput).toHaveValue(/\/invite\//);
+  const url = await linkInput.inputValue();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('pending-links')).toContainText(email);
+  await expect(page.getByTestId('user-reset-link').first()).toBeVisible();
+
+  const guest = await browser.newContext();
+  const invitee = await guest.newPage();
+  await invitee.goto(url);
+  await expect(invitee.getByTestId('invite-email')).toHaveText(email);
+  await invitee.getByTestId('invite-first-name').fill('Invited');
+  await invitee.getByTestId('invite-password').fill('short');
+  await invitee.getByTestId('invite-confirm').fill('short');
+  await expect(invitee.getByTestId('invite-submit')).toBeDisabled();
+  await invitee.getByTestId('invite-password').fill('Invited123!');
+  await invitee.getByTestId('invite-confirm').fill('Invited123!');
+  await invitee.getByTestId('invite-submit').click();
+  await expect(
+    invitee.getByRole('main').getByText('Production jobs', { exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+
+  // used once: opening it again says so
+  const again = await guest.newPage();
+  await again.goto(url);
+  await expect(again.getByTestId('invite-invalid')).toBeVisible();
+  await guest.close();
+});
+
 // An unknown address shows the 404 page inside its own layout (a bare q-page logged "QPage needs
 // to be a deep child of QLayout") with translated text and a way home. Also: the runtime config
 // script index.html loads is served (it was a 404 outside the Docker image).

@@ -62,7 +62,7 @@
             </div>
             <q-input
               v-model="form.password"
-              :label="t('auth.setup.confirmPassword')"
+              :label="t('auth.login.password')"
               type="password"
               :hint="t('auth.setup.minLength')"
             />
@@ -109,7 +109,7 @@ const form = ref({ email: '', first_name: '', last_name: '', password: '' })
 const canSubmit = computed(
   () =>
     form.value.email &&
-    form.value.password &&
+    form.value.password.length >= 8 && // MIN_PASSWORD_LENGTH in api/app/domains/auth/router.py
     form.value.password === confirm.value,
 )
 

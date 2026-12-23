@@ -38,7 +38,12 @@ async def test_auth_flow() -> None:
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         setup = await client.post(
             f"{BASE}/auth/setup",
-            json={"email": "a@test.local", "password": "pw", "first_name": "A", "last_name": "B"},
+            json={
+                "email": "a@test.local",
+                "password": "pw-long-enough",
+                "first_name": "A",
+                "last_name": "B",
+            },
         )
         assert setup.status_code == 201
         banned = await client.post(
@@ -46,7 +51,7 @@ async def test_auth_flow() -> None:
         )
         assert banned.status_code == 409
         login = await client.post(
-            f"{BASE}/auth/login", json={"email": "a@test.local", "password": "pw"}
+            f"{BASE}/auth/login", json={"email": "a@test.local", "password": "pw-long-enough"}
         )
         assert login.status_code == 200
         token = login.json()["access_token"]

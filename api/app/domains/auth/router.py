@@ -1,6 +1,8 @@
 import base64
 import json
 import logging
+import secrets
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlparse
@@ -15,14 +17,25 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.domains.auth import ratelimit as login_limit
 from app.domains.auth.deps import get_current_user, require_admin, viewer_allowed
-from app.domains.auth.models import APIKey, AppSetting, Role, User, UserRole, UserSession
+from app.domains.auth.models import (
+    APIKey,
+    AppSetting,
+    Role,
+    User,
+    UserInvite,
+    UserRole,
+    UserSession,
+)
 from app.domains.auth.schemas import (
     APIKeyCreate,
     APIKeyOut,
-    ForgotPasswordRequest,
+    InviteAccept,
+    InviteCreate,
+    InviteLink,
+    InviteLookup,
+    InviteOut,
     OIDCExchangeRequest,
     OIDCProviderConfig,
-    ResetPasswordRequest,
     RoleAssign,
     RoleCreate,
     SAMLAssertionRequest,
@@ -39,7 +52,6 @@ from app.domains.auth.schemas import (
 from app.domains.auth.security import (
     compute_refresh_token_hash,
     create_access_token,
-    decode_token,
     generate_refresh_token,
     hash_api_key,
     hash_api_key_lookup,
@@ -64,6 +76,19 @@ settings = get_settings()
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+# The shortest password the server accepts for a local account. Checked wherever a password is set
+# (first admin, admin-made user, own profile, invite and reset links), never at login, so an
+# account made before the rule still signs in and is asked for nothing until it changes password.
+MIN_PASSWORD_LENGTH = 8
+
+
+def _require_password_rule(password: str) -> None:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters",
+        )
 
 
 def _refresh_cookie_samesite() -> str:
@@ -350,6 +375,7 @@ async def setup_admin(
     count = result.scalar() or 0
     if count and count > 0:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Setup already complete")
+    _require_password_rule(payload.password)
     user = User(
         email=payload.email.strip().lower(),
         password_hash=hash_password(payload.password),
@@ -391,38 +417,6 @@ async def login(
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
     return await _make_token_response(user, response, db)
-
-
-@router.post("/forgot-password", status_code=status.HTTP_204_NO_CONTENT)
-async def forgot_password(
-    payload: ForgotPasswordRequest, db: AsyncSession = Depends(get_db)
-) -> None:
-    normalized = payload.email.strip().lower()
-    result = await db.execute(select(User).where(func.lower(User.email) == normalized))
-    if result.scalar_one_or_none() is None:
-        return
-    # Email sending is out of scope for the first pass; log intent.
-    logger.info("Password reset requested for %s (email send not configured)", normalized)
-
-
-@router.post("/reset-password", status_code=status.HTTP_204_NO_CONTENT)
-async def reset_password(payload: ResetPasswordRequest, db: AsyncSession = Depends(get_db)) -> None:
-    try:
-        claims = decode_token(payload.token)
-    except Exception as err:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired token"
-        ) from err
-    if claims.get("purpose") != "password_reset":
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid token purpose")
-    user = await db.get(User, int(claims["sub"]))
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired token"
-        )
-    user.password_hash = hash_password(payload.new_password)
-    db.add(user)
-    await db.commit()
 
 
 @router.post("/refresh", response_model=Token)
@@ -520,6 +514,8 @@ async def update_me(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Current password is incorrect"
         )
+    if new_password:
+        _require_password_rule(new_password)
     if changes_email:
         result = await db.execute(select(User).where(func.lower(User.email) == normalized_email))
         existing = result.scalar_one_or_none()
@@ -593,6 +589,7 @@ async def create_user(
     result = await db.execute(select(User).where(func.lower(User.email) == normalized_email))
     if result.scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+    _require_password_rule(payload.password)
     user = User(
         email=normalized_email,
         password_hash=hash_password(payload.password),
@@ -630,6 +627,8 @@ async def update_user(
     user = await db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if payload.password:
+        _require_password_rule(payload.password)
     if payload.email is not None:
         normalized = str(payload.email).strip().lower()
         if not normalized:
@@ -682,6 +681,209 @@ async def delete_user(
     await _keep_an_admin(db, user, role=None, active=False)
     await db.delete(user)
     await db.commit()
+
+
+# --- Invite and password reset links -------------------------------------------------------------
+#
+# Stagewire sends no email, so an admin makes a one-time link and passes it on (chat, SMS, mail
+# from their own client). An invite creates a local account for the invited email; a reset sets a
+# new password on an existing local account. See ``UserInvite`` for how the token is stored.
+
+INVITE_TTL = timedelta(days=7)
+RESET_TTL = timedelta(days=1)
+
+
+def _aware(value: datetime) -> datetime:
+    # SQLite (the test suite) hands back naive datetimes; Postgres keeps the zone.
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+async def _new_link(
+    db: AsyncSession,
+    *,
+    purpose: str,
+    email: str,
+    role: str,
+    user_id: int | None,
+    created_by: int | None,
+    ttl: timedelta,
+) -> InviteLink:
+    # An unused link for the same purpose and person is replaced, so only the newest link works
+    # and the list never shows two for one person.
+    old = select(UserInvite).where(UserInvite.purpose == purpose, UserInvite.used_at.is_(None))
+    old = (
+        old.where(UserInvite.user_id == user_id)
+        if user_id
+        else old.where(func.lower(UserInvite.email) == email)
+    )
+    for row in (await db.execute(old)).scalars().all():
+        await db.delete(row)
+    token = secrets.token_urlsafe(32)
+    now = datetime.now(UTC)
+    row = UserInvite(
+        token_hash=compute_refresh_token_hash(token),
+        purpose=purpose,
+        email=email,
+        role=role,
+        user_id=user_id,
+        # API keys act as a synthetic user with id 0, which is not a row
+        created_by=created_by or None,
+        expires_at=now + ttl,
+        created_at=now,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return InviteLink(**InviteOut.model_validate(row).model_dump(), token=token)
+
+
+async def _live_link(db: AsyncSession, token: str) -> UserInvite:
+    """The unused, unexpired link for ``token``; one answer for every kind of bad link."""
+    row = await db.scalar(
+        select(UserInvite).where(UserInvite.token_hash == compute_refresh_token_hash(token))
+    )
+    if row is None or row.used_at is not None or _aware(row.expires_at) < datetime.now(UTC):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This link is not valid any more. Ask your admin for a new one.",
+        )
+    return row
+
+
+@router.get("/invites", response_model=list[InviteOut])
+async def list_invites(
+    db: AsyncSession = Depends(get_db), _: User = Depends(require_admin)
+) -> list[InviteOut]:
+    """Links not used yet and not expired, newest first. Expired and used rows are cleared here."""
+    now = datetime.now(UTC)
+    rows = (await db.execute(select(UserInvite).order_by(UserInvite.created_at.desc()))).scalars()
+    live: list[InviteOut] = []
+    stale = False
+    for row in rows.all():
+        if row.used_at is not None or _aware(row.expires_at) < now:
+            await db.delete(row)
+            stale = True
+        else:
+            live.append(InviteOut.model_validate(row))
+    if stale:
+        await db.commit()
+    return live
+
+
+@router.post("/invites", response_model=InviteLink, status_code=status.HTTP_201_CREATED)
+async def create_invite(
+    payload: InviteCreate,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+) -> InviteLink:
+    email = str(payload.email or "").strip().lower()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email is required")
+    if await db.scalar(select(User.id).where(func.lower(User.email) == email)):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+    return await _new_link(
+        db,
+        purpose="invite",
+        email=email,
+        role=payload.role,
+        user_id=None,
+        created_by=admin.id,
+        ttl=INVITE_TTL,
+    )
+
+
+@router.post(
+    "/users/{user_id}/reset-link", response_model=InviteLink, status_code=status.HTTP_201_CREATED
+)
+async def create_reset_link(
+    user_id: int, db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)
+) -> InviteLink:
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if str(user.auth_source or "local").lower() in {"oidc", "saml"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This account signs in with SSO; its password is set there",
+        )
+    return await _new_link(
+        db,
+        purpose="reset",
+        email=user.email,
+        role=user.role,
+        user_id=user.id,
+        created_by=admin.id,
+        ttl=RESET_TTL,
+    )
+
+
+@router.delete("/invites/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_invite(
+    invite_id: uuid.UUID, db: AsyncSession = Depends(get_db), _: User = Depends(require_admin)
+) -> None:
+    row = await db.get(UserInvite, invite_id)
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Link not found")
+    await db.delete(row)
+    await db.commit()
+
+
+@router.get("/invites/lookup", response_model=InviteLookup)
+async def lookup_invite(token: str, db: AsyncSession = Depends(get_db)) -> InviteLookup:
+    """Public: what the link page shows (whose link, invite or reset) before a password is set."""
+    row = await _live_link(db, token)
+    return InviteLookup(purpose=row.purpose, email=row.email, expires_at=row.expires_at)
+
+
+@router.post("/invites/accept", response_model=Token)
+async def accept_invite(
+    payload: InviteAccept, response: Response, db: AsyncSession = Depends(get_db)
+) -> Token:
+    """Public: use a link. Sets the password, marks the link used and signs the person in."""
+    row = await _live_link(db, payload.token)
+    _require_password_rule(payload.password)
+    now = datetime.now(UTC)
+    if row.purpose == "reset":
+        user = await db.get(User, row.user_id) if row.user_id else None
+        if user is None or not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="This link is not valid any more. Ask your admin for a new one.",
+            )
+        user.password_hash = hash_password(payload.password)
+        # Whoever had the old password may hold a refresh token: sign out every device.
+        await _revoke_sessions(db, user.id)
+        await login_limit.clear(user.email)
+    else:
+        if await db.scalar(select(User.id).where(func.lower(User.email) == row.email.lower())):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
+            )
+        first = payload.first_name.strip()
+        last = payload.last_name.strip()
+        user = User(
+            email=row.email.lower(),
+            password_hash=hash_password(payload.password),
+            first_name=first,
+            last_name=last,
+            full_name=f"{first} {last}".strip() or row.email,
+            role=row.role,
+            is_active=True,
+            is_admin=row.role == "admin",
+            auth_source="local",
+        )
+        db.add(user)
+    row.used_at = now
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        # The same email was registered between the check and the commit.
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
+        ) from exc
+    await db.refresh(user)
+    return await _make_token_response(user, response, db)
 
 
 @router.get("/roles")
