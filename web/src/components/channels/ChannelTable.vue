@@ -461,6 +461,13 @@
       </q-td>
     </template>
   </AdaptiveTable>
+  <div
+    v-if="!channels.length"
+    class="text-caption text-grey-6 q-pa-md"
+    data-testid="channel-table-empty"
+  >
+    {{ t('console.noChannelsHint') }}
+  </div>
 </template>
 
 <script setup>

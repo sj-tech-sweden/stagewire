@@ -194,3 +194,11 @@ body.sw-view-only :is(
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+/* Buttons and tabs read in sentence case everywhere, as most of the app already sets with no-caps
+   (review 2026-12-23: NEW JOB next to Trash, CLOSE next to Cancel). A label that must be upper case
+   says so in its text. */
+.q-btn,
+.q-tab {
+  text-transform: none;
+}

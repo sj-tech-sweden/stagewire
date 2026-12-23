@@ -3,8 +3,9 @@
     <div
       v-if="!isAdmin"
       class="text-center q-mt-xl text-grey"
+      data-testid="admins-only"
     >
-      {{ t('common.errorOccurred') }}
+      {{ t('common.adminsOnly') }}
     </div>
 
     <template v-else>
@@ -1166,11 +1167,11 @@ const $q = useQuasar()
 const authStore = useAuthStore()
 const isAdmin = computed(() => authStore.isAdmin)
 
-const roleOptions = [
-  { label: 'Admin', value: 'admin' },
-  { label: 'Manager', value: 'manager' },
-  { label: 'Viewer', value: 'viewer' },
-]
+// "manager" is the stored role; people meet it as "Editor", the word every view-only message uses
+// ("Ask an admin for editor access").
+const roleOptions = computed(() =>
+  ['admin', 'manager', 'viewer'].map((value) => ({ label: t(`settings.users.roleNames.${value}`), value })),
+)
 
 const languageOptions = SUPPORTED_LOCALES.map((l) => ({
   label: t(`app.language.${l}`),
@@ -1495,7 +1496,16 @@ function blankUser() {
 const userColumns = [
   { name: 'email', label: t('settings.users.email'), field: 'email', align: 'left', min: 200, width: 260, grow: 2, required: true },
   { name: 'name', label: t('settings.users.name'), field: (r) => `${r.first_name} ${r.last_name}`, align: 'left', min: 140, width: 200, grow: 2 },
-  { name: 'role', label: t('settings.users.role'), field: 'role', align: 'left', min: 90, width: 120, grow: 0 },
+  {
+    name: 'role',
+    label: t('settings.users.role'),
+    field: 'role',
+    format: (value) => (value ? t(`settings.users.roleNames.${value}`, value) : ''),
+    align: 'left',
+    min: 90,
+    width: 120,
+    grow: 0,
+  },
   { name: 'active', label: t('settings.users.active'), field: 'is_active', align: 'left', min: 90, width: 120, grow: 0 },
   { name: 'actions', label: '', field: 'actions', align: 'right', min: 96, width: 120, grow: 0 },
 ]

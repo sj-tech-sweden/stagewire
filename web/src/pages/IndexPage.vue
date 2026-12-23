@@ -152,10 +152,14 @@
           <q-input
             v-model="form.title"
             :label="t('jobs.fieldTitle')"
+            outlined
+            dense
             autofocus
           />
           <q-select
             v-model="form.venue_id"
+            outlined
+            dense
             :options="venueOptions"
             :label="t('jobs.fieldVenue')"
             :hint="t('jobs.venueHint')"
@@ -190,10 +194,9 @@
             v-close-popup
             flat
             :label="t('app.actions.cancel')"
-            color="primary"
           />
           <q-btn
-            flat
+            unelevated
             :label="t('jobs.create')"
             color="primary"
             :disable="!form.title"
