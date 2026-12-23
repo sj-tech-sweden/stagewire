@@ -58,6 +58,7 @@ def test_only_reviewed_endpoints_let_a_viewer_write() -> None:
         if getattr(route.endpoint, _VIEWER_ALLOWED_ATTR, False)
     )
     assert allowed == [
+        "DELETE /api/v1/jobs/{job_id}/share-links/{link_id}",  # own links only (share router)
         "POST /api/v1/jobs/{job_id}/graph/lists/{list_id}/wireless-workbench/parse",
         "POST /api/v1/jobs/{job_id}/share",
         "POST /api/v1/reports/jobs/{job_id}/labels/pdf",
