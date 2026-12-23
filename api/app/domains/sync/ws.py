@@ -22,6 +22,7 @@ from jwt import PyJWTError as JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import db as db_mod
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.domains.audio.ws import SENDER_ID, publish_job_event, realtime_bus
 from app.domains.audio.ws import manager as job_manager
@@ -35,6 +36,7 @@ from app.domains.shure.schemas import (
 )
 from app.domains.sync import presence, service
 from app.domains.sync.schemas import (
+    LATEST_LINK_PROTOCOL,
     DriftFixResult,
     DriftResult,
     link_can_restart,
@@ -404,6 +406,10 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                             "payload": {
                                 "utility_id": utility_id,
                                 "heartbeat_seconds": HEARTBEAT_SECONDS,
+                                # So Link itself can say "a newer Link is out" (tray, settings
+                                # page) when it is older than this server knows.
+                                "latest_protocol": LATEST_LINK_PROTOCOL,
+                                "download_url": get_settings().link_download_url,
                             },
                         }
                     )

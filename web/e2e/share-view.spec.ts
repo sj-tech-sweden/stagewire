@@ -103,6 +103,7 @@ test('the workspace shares a QR + link for the crew view, which refuses a missin
 
   await page.goto(`/jobs/${jobId}/workspace`);
   await page.getByTestId('open-share').click();
+  await page.getByTestId('share-create').click();
   await expect(page.getByTestId('share-qr')).toBeVisible();
   const link = await page.getByTestId('share-link').inputValue();
   expect(link).toContain(`/jobs/${jobId}/view?token=`);
@@ -583,6 +584,7 @@ test('a crew share link can bind and unbind an asset only when the creator allow
 
   await page.goto(`/jobs/${jobId}/workspace`);
   await page.getByTestId('open-share').click();
+  await page.getByTestId('share-create').click();
   await expect(page.getByTestId('share-qr')).toBeVisible();
   const readOnlyLink = await page.getByTestId('share-link').inputValue();
   const readOnlyToken = new URL(readOnlyLink).searchParams.get('token');
@@ -603,6 +605,9 @@ test('a crew share link can bind and unbind an asset only when the creator allow
   };
 
   await page.getByTestId('share-allow-asset-binding').click();
+  // A setting change hides the shown link; the next one is made with the new setting.
+  await expect(page.getByTestId('share-qr')).toHaveCount(0);
+  await page.getByTestId('share-create').click();
   await expect.poll(generatedLinkCanBind).toBe(true);
   let link = await page.getByTestId('share-link').inputValue();
   expect(link).not.toBe(readOnlyLink);
@@ -616,6 +621,7 @@ test('a crew share link can bind and unbind an asset only when the creator allow
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('share-qr')).toHaveCount(0);
   await page.getByTestId('open-share').click();
+  await page.getByTestId('share-create').click();
   await expect.poll(generatedLinkCanBind).toBe(true);
   link = await page.getByTestId('share-link').inputValue();
   token = new URL(link).searchParams.get('token');
@@ -907,6 +913,7 @@ test('the share dialog sets how long the link lives, and 0 means it never expire
 
   await page.goto(`/jobs/${jobId}/workspace`);
   await page.getByTestId('open-share').click();
+  await page.getByTestId('share-create').click();
   await expect(page.getByTestId('share-qr')).toBeVisible();
   const field = page.getByTestId('share-lifetime');
   // The hint spells out what 0 means.
@@ -919,6 +926,8 @@ test('the share dialog sets how long the link lives, and 0 means it never expire
   // 2 hours: a new link is minted with exactly that lifetime.
   const before = await page.getByTestId('share-link').inputValue();
   await field.fill('2');
+  await expect(page.getByTestId('share-link')).toHaveCount(0);
+  await page.getByTestId('share-create').click();
   await expect(page.getByTestId('share-link')).not.toHaveValue(before);
   await expect(page.getByTestId('share-qr')).toBeVisible();
   const two = tokenClaims(await page.getByTestId('share-link').inputValue());
@@ -927,16 +936,58 @@ test('the share dialog sets how long the link lives, and 0 means it never expire
   // 0: never expires, and the dialog warns about it.
   const withExpiry = await page.getByTestId('share-link').inputValue();
   await field.fill('0');
+  await expect(page.getByTestId('share-link')).toHaveCount(0);
+  await page.getByTestId('share-create').click();
   await expect(page.getByTestId('share-link')).not.toHaveValue(withExpiry);
   await expect(page.getByTestId('share-lifetime-never')).toBeVisible();
   const never = tokenClaims(await page.getByTestId('share-link').inputValue());
   expect(never.exp).toBeUndefined();
 
-  // Out of range: explained, and the current link is left alone.
-  const current = await page.getByTestId('share-link').inputValue();
+  // Out of range: explained, and no link can be made.
   await field.fill('9999');
   await expect(page.getByText('Enter 0 to 720 hours, or leave empty.')).toBeVisible();
-  await expect(page.getByTestId('share-link')).toHaveValue(current);
+  await expect(page.getByTestId('share-create')).toBeDisabled();
+});
+
+test('a share link can be revoked from the dialog and then stops working', async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const jobId = (await post(request, headers, '/jobs', { title: `Revoke E2E ${Date.now()}` })).id;
+
+  await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('open-share').click();
+  // Opening the dialog makes no link.
+  await expect(page.getByTestId('share-links-empty')).toBeVisible();
+  await page.getByTestId('share-create').click();
+  await expect(page.getByTestId('share-qr')).toBeVisible();
+  const link = await page.getByTestId('share-link').inputValue();
+  const token = new URL(link).searchParams.get('token');
+  const view = () =>
+    request.get(`${API_BASE}/api/v1/jobs/${jobId}/mobile-view`, { params: { token: token! } });
+  expect((await view()).status()).toBe(200);
+
+  const rows = page.getByTestId('share-links').locator('.q-item');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Made by you');
+  await rows.first().getByRole('button', { name: 'Revoke' }).click();
+  await expect(page.getByTestId('share-links-empty')).toBeVisible();
+  await expect(page.getByTestId('share-qr')).toHaveCount(0);
+  expect((await view()).status()).toBe(401);
+
+  // Revoke all also stops links, after a confirm.
+  await page.getByTestId('share-create').click();
+  await expect(page.getByTestId('share-qr')).toBeVisible();
+  const second = new URL(await page.getByTestId('share-link').inputValue()).searchParams.get('token');
+  await page.getByTestId('share-revoke-all').click();
+  await page.getByTestId('share-revoke-all-ok').click();
+  await expect(page.getByTestId('share-links-empty')).toBeVisible();
+  const after = await request.get(`${API_BASE}/api/v1/jobs/${jobId}/mobile-view`, {
+    params: { token: second! },
+  });
+  expect(after.status()).toBe(401);
 });
 
 test('the crew map follows the stage frame when the venue is resized while it is open', async ({ page, request }) => {

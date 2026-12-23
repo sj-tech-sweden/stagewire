@@ -53,7 +53,9 @@
           :placeholder="t('workspace.share.lifetimeDefault')"
           :hint="t('workspace.share.lifetimeHint', { max: MAX_LIFETIME_HOURS })"
           :error="lifetimeInvalid"
-          :error-message="t('workspace.share.lifetimeInvalid', { max: MAX_LIFETIME_HOURS })"
+          :error-message="lifetimeNeverRefused
+            ? t('workspace.share.lifetimeNeverEditorsOnly')
+            : t('workspace.share.lifetimeInvalid', { max: MAX_LIFETIME_HOURS })"
           :disable="loading"
           class="q-mb-md"
           data-testid="share-lifetime"
@@ -73,7 +75,23 @@
           {{ error }}
         </div>
 
-        <div class="text-center q-py-md">
+        <q-btn
+          color="primary"
+          unelevated
+          no-caps
+          icon="qr_code_2"
+          class="full-width"
+          :label="t('workspace.share.createLink')"
+          :loading="loading"
+          :disable="lifetimeInvalid"
+          data-testid="share-create"
+          @click="mint(allowAssetBinding)"
+        />
+
+        <div
+          v-if="loading || link"
+          class="text-center q-py-md"
+        >
           <q-spinner
             v-if="loading"
             color="primary"
@@ -89,6 +107,7 @@
         </div>
 
         <q-input
+          v-if="link"
           :model-value="link"
           readonly
           :disable="loading || !link"
@@ -109,8 +128,87 @@
             />
           </template>
         </q-input>
-        <div class="text-caption text-grey-6 text-center">
+        <div
+          v-if="link"
+          class="text-caption text-grey-6 text-center"
+        >
           {{ t('workspace.share.qrHint') }}
+        </div>
+      </q-card-section>
+
+      <!-- Links that still work, so one can be taken back (a viewer may revoke only their own). -->
+      <q-card-section class="q-pt-none">
+        <div class="row items-center q-mb-xs">
+          <div class="text-subtitle2">
+            {{ t('workspace.share.activeLinks') }}
+          </div>
+          <q-space />
+          <q-btn
+            v-if="auth.canEdit"
+            flat
+            dense
+            no-caps
+            color="negative"
+            :label="t('workspace.share.revokeAll')"
+            data-testid="share-revoke-all"
+            @click="confirmRevokeAll"
+          />
+        </div>
+        <div
+          v-if="!links.length"
+          class="text-caption text-grey-6"
+          data-testid="share-links-empty"
+        >
+          {{ t('workspace.share.noActiveLinks') }}
+        </div>
+        <q-list
+          v-else
+          dense
+          separator
+          data-testid="share-links"
+        >
+          <q-item
+            v-for="item in links"
+            :key="item.id"
+            :data-testid="`share-link-row-${item.id}`"
+          >
+            <q-item-section>
+              <q-item-label>
+                {{ item.expires_at
+                  ? t('workspace.share.expires', { when: formatWhen(item.expires_at) })
+                  : t('workspace.share.neverExpires') }}
+                <q-badge
+                  v-if="item.can_bind_assets"
+                  color="orange"
+                  class="q-ml-xs"
+                  :label="t('workspace.share.assignsAssets')"
+                />
+              </q-item-label>
+              <q-item-label caption>
+                {{ t('workspace.share.madeBy', {
+                  who: item.mine ? t('workspace.share.you') : (item.created_by || '?'),
+                  when: formatWhen(item.created_at),
+                }) }}
+              </q-item-label>
+            </q-item-section>
+            <q-item-section
+              v-if="item.can_revoke"
+              side
+            >
+              <q-btn
+                flat
+                dense
+                no-caps
+                color="negative"
+                :label="t('workspace.share.revoke')"
+                :data-testid="`share-revoke-${item.id}`"
+                @click="revoke(item)"
+              />
+            </q-item-section>
+          </q-item>
+        </q-list>
+        <div class="text-caption text-grey-6 q-mt-xs">
+          {{ t('workspace.share.revokeHint') }}
         </div>
       </q-card-section>
     </q-card>
@@ -155,8 +253,16 @@ const lifetimeValue = computed(() => {
   }
   return { ttl: Math.round(hours * 60), valid: true };
 });
-const lifetimeInvalid = computed(() => !lifetimeValue.value.valid);
-const lifetimeNever = computed(() => lifetimeValue.value.valid && lifetimeValue.value.ttl === 0);
+// Only editors may make a link that never expires (it cannot run out on its own).
+const lifetimeNeverRefused = computed(
+  () => !auth.canEdit && lifetimeValue.value.valid && lifetimeValue.value.ttl === 0,
+);
+const lifetimeInvalid = computed(() => !lifetimeValue.value.valid || lifetimeNeverRefused.value);
+const lifetimeNever = computed(
+  () => auth.canEdit && lifetimeValue.value.valid && lifetimeValue.value.ttl === 0,
+);
+const links = ref([]);
+const shownId = ref('');
 let mintGeneration = 0;
 let restoringPreference = false;
 
@@ -171,34 +277,88 @@ watch(
       loading.value = false;
       return;
     }
-    link.value = '';
-    qrDataUrl.value = '';
+    clearShown();
     restoringPreference = true;
     allowAssetBinding.value = auth.canEdit && localStorage.getItem(preferenceKey()) === 'true';
     lifetimeHours.value = localStorage.getItem(lifetimeKey()) ?? '';
     restoringPreference = false;
-    await mint(allowAssetBinding.value);
+    // Opening the dialog makes no link: every link is listed and stays live until it expires or
+    // is revoked, so one is made only when asked for ("Create link").
+    await loadLinks();
   },
 );
+
+function clearShown() {
+  mintGeneration += 1;
+  loading.value = false;
+  link.value = '';
+  qrDataUrl.value = '';
+  error.value = '';
+}
+
+async function loadLinks() {
+  try {
+    const { data } = await api.get(`/jobs/${props.jobId}/share-links`);
+    links.value = data.items || [];
+  } catch {
+    links.value = [];
+  }
+}
+
+function formatWhen(iso) {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+}
+
+async function revoke(item) {
+  try {
+    await api.delete(`/jobs/${props.jobId}/share-links/${item.id}`);
+    $q.notify({ type: 'positive', message: t('workspace.share.revoked') });
+    if (shownId.value === item.id) clearShown();
+  } catch {
+    $q.notify({ type: 'negative', message: t('workspace.share.revokeFailed') });
+  }
+  await loadLinks();
+}
+
+function confirmRevokeAll() {
+  $q.dialog({
+    title: t('workspace.share.revokeAll'),
+    message: t('workspace.share.revokeAllConfirm'),
+    cancel: true,
+    ok: { label: t('workspace.share.revokeAll'), color: 'negative', 'data-testid': 'share-revoke-all-ok' },
+  }).onOk(async () => {
+    try {
+      await api.post(`/jobs/${props.jobId}/share-links/revoke-all`);
+      clearShown();
+      $q.notify({ type: 'positive', message: t('workspace.share.revokedAll') });
+    } catch {
+      $q.notify({ type: 'negative', message: t('workspace.share.revokeFailed') });
+    }
+    await loadLinks();
+  });
+}
 
 watch(
   allowAssetBinding,
   (enabled) => {
     if (restoringPreference) return;
     localStorage.setItem(preferenceKey(), String(enabled));
-    if (props.modelValue) void mint(enabled);
+    clearShown();
   },
   { flush: 'sync' },
 );
 
-// A new lifetime makes a new link: the old one keeps its old expiry, so replace it right away.
+// A shown link keeps the settings it was made with, so changing a setting hides it: the next
+// "Create link" makes one with the new settings.
 watch(lifetimeHours, (value) => {
   if (restoringPreference) return;
   localStorage.setItem(lifetimeKey(), String(value ?? ''));
-  if (props.modelValue && lifetimeValue.value.valid) void mint(allowAssetBinding.value);
+  clearShown();
 });
 
 async function mint(canBindAssets) {
+  if (lifetimeInvalid.value) return;
   const generation = ++mintGeneration;
   loading.value = true;
   error.value = '';
@@ -222,6 +382,8 @@ async function mint(canBindAssets) {
     if (generation !== mintGeneration) return;
     link.value = url;
     qrDataUrl.value = qr;
+    shownId.value = data.id;
+    void loadLinks();
   } catch {
     if (generation === mintGeneration) error.value = t('workspace.share.invalidOrExpired');
   } finally {

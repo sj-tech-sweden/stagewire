@@ -78,7 +78,10 @@ version once a newer one has migrated the database: to go back, restore the back
 with the old version.
 
 After an update that needs a newer Stagewire Link, the Link utilities page marks old Links as
-**outdated**; install the new Link from the same release.
+**outdated**, and each old Link says so itself: "Update available" in its tray and a download link
+on its settings page. Install the new Link from the same release. The download link points at the
+GitHub releases page; set `LINK_DOWNLOAD_URL` on the API to send your crew somewhere else (for
+example a file share with the Link builds you have tested).
 
 ## Backups
 

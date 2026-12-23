@@ -241,12 +241,15 @@ async def job_ws(websocket: WebSocket, job_id: str, db: AsyncSession = Depends(g
         # A logged-in session was not found — fall back to a read-only, view-scoped share token
         # (used by the day-of-show crew mobile view, which has no user session).
         if user_id is None:
+            from app.domains.share.service import check_share_link
+
             try:
                 claims = verify_share_token(token)
+                if str(claims.get("job_id")) == str(job_id):
+                    await check_share_link(db, claims)  # a revoked link gets no room either
+                    share_job_id = claims.get("job_id")
             except ValueError:
-                claims = None
-            if claims is not None and str(claims.get("job_id")) == str(job_id):
-                share_job_id = claims.get("job_id")
+                share_job_id = None
     # A job in the trash has no room (like REST, which answers 404 for it).
     if user_id is not None or share_job_id is not None:
         from app.domains.audio.models import ProductionJob

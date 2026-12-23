@@ -157,7 +157,10 @@ function render(s){
     badge('Video', s.video) + '<br>' +
     badge('Ontime', s.ontime) +
     (s.console_model ? '<br>Console: ' + s.console_model : '') +
-    (s.last_error ? '<br><span style="color:#ff9d90">' + esc(s.last_error) + '</span>' : '') + '</div>';
+    (s.last_error ? '<br><span style="color:#ff9d90">' + esc(s.last_error) + '</span>' : '') +
+    (s.update_available ? '<br><span style="color:#ffd27a">A newer Link is available. <a href="' +
+      esc(s.download_url) + '" target="_blank" rel="noopener">Download it</a>, then quit and start the new one.</span>' : '') +
+    '</div>';
 }
 async function poll(){ try { const r=await fetch('/status'); render(await r.json()); } catch(e){} }
 poll(); setInterval(poll, 3000);
@@ -297,6 +300,13 @@ def build_server(
                 + (
                     f'<br><span style="color:#ff9d90">{html.escape(current["last_error"])}</span>'
                     if current["last_error"]
+                    else ""
+                )
+                + (
+                    '<br><span style="color:#ffd27a">A newer Link is available. '
+                    f'<a href="{html.escape(current["download_url"])}" target="_blank" '
+                    'rel="noopener">Download it</a>, then quit and start the new one.</span>'
+                    if current["update_available"]
                     else ""
                 )
                 + "</div>"
