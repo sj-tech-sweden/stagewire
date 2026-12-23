@@ -28,3 +28,7 @@ RUN chmod +x ./docker-entrypoint.sh
 EXPOSE 8010
 
 ENTRYPOINT ["./docker-entrypoint.sh"]
+
+# The release this image is (docker-publish.yml passes the release tag); app_version in config.py.
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION

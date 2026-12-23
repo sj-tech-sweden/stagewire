@@ -133,7 +133,18 @@ def _create_refresh_session(db: AsyncSession, user: User) -> str:
     return refresh_token
 
 
+async def _prune_expired_sessions(db: AsyncSession, user_id: int) -> None:
+    """Nothing else removes a refresh session that simply ran out (only logout, using that token
+    or a password change do), so a user's expired sessions are cleared each time they sign in."""
+    await db.execute(
+        delete(UserSession).where(
+            UserSession.user_id == user_id, UserSession.expires_at < datetime.now(UTC)
+        )
+    )
+
+
 async def _make_token_response(user: User, response: Response, db: AsyncSession) -> Token:
+    await _prune_expired_sessions(db, user.id)
     access_token_str = create_access_token(user.id, user.email, user.role)
     refresh_token = _create_refresh_session(db, user)
     await db.commit()
