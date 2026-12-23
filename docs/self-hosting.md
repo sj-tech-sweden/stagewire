@@ -147,3 +147,15 @@ service's `environment` in `docker-compose.yml`. The ones self-hosters most ofte
 - `MAX_UPLOAD_BYTES` (images, default 5 MB) and `MAX_FIXTURE_IMPORT_BYTES` (MVR/CSV, default 512 MB);
 - `JWT_ACCESS_EXPIRE_MINUTES` and `JWT_REFRESH_EXPIRE_DAYS` (how long people stay signed in);
 - `SHARE_TOKEN_TTL_MINUTES` (default lifetime of a crew share link).
+
+### Content-Security-Policy
+
+The web container sends a strict Content-Security-Policy: scripts only from the app itself, and
+network calls only to the app and the API in `API_BASE_URL`. It is written when the container starts
+(`web/docker-entrypoint.d/41-security-headers.sh`). Settings for the `web` service:
+
+- `CSP_REPORT_ONLY=true` reports violations in the browser console instead of blocking them. Use it
+  to try a new setup first.
+- `CSP_FRAME_ANCESTORS` says who may show Stagewire inside a frame, for example `'self'`. If you
+  leave it unset, there is no rule.
+- `CSP_EXTRA_CONNECT` adds more origins the browser may call directly, separated by spaces.
