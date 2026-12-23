@@ -1,7 +1,12 @@
 /* Stagewire global styles — mirrors the Stockwire Rental design system
    (design/tokens/tokens.css). Brand palette is also set in quasar.config.js. */
 
-@import url('https://fonts.googleapis.com/css2?family=Raleway:wght@400;600;700&display=swap');
+/* Raleway is bundled (@fontsource) rather than loaded from Google Fonts: it works offline in the
+   PWA, sends no visitor data to Google, and the Content-Security-Policy can stay 'self' only.
+   Latin subset only: it covers English and Swedish (å ä ö). */
+@import '@fontsource/raleway/latin-400.css';
+@import '@fontsource/raleway/latin-600.css';
+@import '@fontsource/raleway/latin-700.css';
 
 :root {
   /* Brand colors */
