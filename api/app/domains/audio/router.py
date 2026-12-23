@@ -1,4 +1,5 @@
 import logging
+from datetime import timedelta
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -36,7 +37,7 @@ from app.domains.audio.models import (
 )
 from app.domains.audio.speaker_specs import resolve_speaker_specs
 from app.domains.audio.ws import publish_instance_event
-from app.domains.auth.deps import get_current_user
+from app.domains.auth.deps import get_current_user, require_admin, trash_allowed
 
 # ``publish_job_event`` sends to the room of a job id, or of a venue scope (#267)
 from app.domains.graph import audio_native, patching, plot_native, scope
@@ -108,6 +109,61 @@ async def list_jobs(
     return [schemas.ProductionJobRead.model_validate(j) for j in jobs]
 
 
+# --- Trash (see service.trash_job). Declared before "/{job_id}" so "trash" is not read as an id. --
+
+
+def _trash_row(job) -> schemas.TrashedJobRead:
+    return schemas.TrashedJobRead(
+        id=job.id,
+        title=job.title,
+        venue_name=job.venue_name or "",
+        event_date=job.event_date,
+        deleted_at=job.deleted_at,
+        deleted_by=job.deleted_by or "",
+        purge_after=job.deleted_at + timedelta(days=service.TRASH_DAYS),
+    )
+
+
+@router.get("/trash", response_model=list[schemas.TrashedJobRead])
+async def list_trash(db: AsyncSession = Depends(get_db)) -> list[schemas.TrashedJobRead]:
+    """Deleted jobs that can still be restored, most recently deleted first."""
+    return [_trash_row(job) for job in await service.list_trash(db)]
+
+
+@router.post("/{job_id}/restore", response_model=schemas.ProductionJobRead)
+@trash_allowed
+async def restore_job(
+    job_id: UUID, db: AsyncSession = Depends(get_db)
+) -> schemas.ProductionJobRead:
+    job = await service.get_job(db, job_id)
+    if job is None or not service.is_trashed(job):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found in the trash")
+    job = await service.restore_job(db, job)
+    read = schemas.ProductionJobRead.model_validate(job)
+    # back in everyone's job list, at the top like a new job
+    await publish_instance_event("job.create", read.model_dump(mode="json"))
+    return read
+
+
+@router.delete("/trash/{job_id}", status_code=204)
+@trash_allowed
+async def purge_trashed_job(
+    job_id: UUID, db: AsyncSession = Depends(get_db), _admin=Depends(require_admin)
+) -> None:
+    """Admins: remove one trashed job for good, before its 30 days are up."""
+    job = await service.get_job(db, job_id)
+    if job is None or not service.is_trashed(job):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found in the trash")
+    await service.purge_job(db, job)
+
+
+@router.delete("/trash", status_code=204)
+async def empty_trash(db: AsyncSession = Depends(get_db), _admin=Depends(require_admin)) -> None:
+    """Admins: remove every trashed job for good."""
+    for job in await service.list_trash(db):
+        await service.purge_job(db, job)
+
+
 @router.get("/{job_id}", response_model=schemas.ProductionJobRead)
 async def get_job(job_id: UUID, db: AsyncSession = Depends(get_db)) -> schemas.ProductionJobRead:
     job = await service.get_job(db, job_id)
@@ -155,13 +211,16 @@ async def _push_to_rental(db: AsyncSession, stockwire_job_id: str, body: dict) -
 
 
 @router.delete("/{job_id}", status_code=204)
-async def delete_job(job_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
+async def delete_job(
+    job_id: UUID, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)
+) -> None:
+    """Move the job to the trash (restorable for 30 days, see service.trash_job)."""
     job = await service.get_job(db, job_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Production job not found")
     # the whole job, so a job list that has not loaded it can still tell if it was one of its hits
     gone = schemas.ProductionJobRead.model_validate(job).model_dump(mode="json")
-    await service.delete_job(db, job)
+    await service.trash_job(db, job, user.full_name or user.email)
     # Everyone with the job open (and the crew view) is told it is gone, instead of editing on until
     # their writes fail with a 404.
     await publish_job_event(job_id, "job.delete", {"id": str(job_id)})

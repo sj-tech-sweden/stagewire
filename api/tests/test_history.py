@@ -273,10 +273,20 @@ def test_timestamps_never_count_as_an_outside_change():
 
 @pytest.mark.asyncio
 async def test_deleting_a_job_purges_its_history(auth_headers):
+    """Moving a job to the trash keeps its history (a restore brings it back whole); removing it
+    from the trash for good purges it."""
     from sqlalchemy import func, select
 
     from app.core import db as db_mod
     from app.domains.history.models import HistoryEntry
+
+    async def left() -> int:
+        async with db_mod.SessionLocal() as db:
+            return await db.scalar(
+                select(func.count())
+                .select_from(HistoryEntry)
+                .where(HistoryEntry.scope_id == uuid_of(job_id))
+            )
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         h = auth_headers
@@ -284,13 +294,10 @@ async def test_deleting_a_job_purges_its_history(auth_headers):
         await post("channel-lists", {"name": "FOH"})
         assert len((await _history(client, h, api))["entries"]) == 1
         assert (await client.delete(api, headers=h)).status_code == 204
-        async with db_mod.SessionLocal() as db:
-            left = await db.scalar(
-                select(func.count())
-                .select_from(HistoryEntry)
-                .where(HistoryEntry.scope_id == uuid_of(job_id))
-            )
-        assert left == 0
+        assert await left() == 1
+        purged = await client.delete(f"/api/v1/jobs/trash/{job_id}", headers=h)
+        assert purged.status_code == 204
+        assert await left() == 0
 
 
 def uuid_of(value):

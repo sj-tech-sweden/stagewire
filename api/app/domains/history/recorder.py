@@ -45,7 +45,9 @@ TRACKED: dict[type, frozenset[str]] = {
     VenuePowerOutlet: frozenset({"insert", "update", "delete"}),
 }
 # columns that change on every write and must not be restored verbatim (optimistic-lock counter)
-SKIP_COLUMNS = frozenset({"revision"})
+# Trashing and restoring a job (``deleted_at``/``deleted_by``) is not an edit of the job either:
+# it has its own trash list, and an undo entry for it would hide or show the whole job.
+SKIP_COLUMNS = frozenset({"revision", "deleted_at", "deleted_by"})
 
 
 def scope_of(obj: Any) -> tuple[str, uuid.UUID] | None:

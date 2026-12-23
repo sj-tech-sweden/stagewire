@@ -1,12 +1,17 @@
-FROM node:26-slim AS base
+# The build stages run on the builder's own platform ($BUILDPLATFORM): their output is static files,
+# so a multi-arch image (amd64 + arm64) only needs the final nginx stage per platform, not an
+# emulated npm build.
+FROM --platform=$BUILDPLATFORM node:26-slim AS base
 WORKDIR /app
 ENV NODE_ENV=development
 
 FROM base AS deps
-COPY package.json ./
+# `npm ci` installs exactly package-lock.json, so an image runs the versions CI tested (`npm install`
+# without the lock resolved whatever was newest on the day of the build).
+COPY package.json package-lock.json ./
 # the label printer library is patched (patch-package on postinstall): the patches must be here
 COPY patches ./patches
-RUN npm install
+RUN npm ci
 # PWA mode (service worker build tools) has its own package.json; installed here so the build
 # step does not install it on every source change
 COPY src-pwa/package.json src-pwa/package-lock.json ./src-pwa/

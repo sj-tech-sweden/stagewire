@@ -277,7 +277,7 @@ async def copy_job(
 
             stale = await db.get(ProductionJob, new_job_id)
             if stale is not None:
-                await audio_service.delete_job(db, stale)
+                await audio_service.purge_job(db, stale)
         raise
 
 
