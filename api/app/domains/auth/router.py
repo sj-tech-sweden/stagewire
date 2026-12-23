@@ -67,6 +67,7 @@ from app.domains.auth.sso import (
     get_saml_provider,
     list_enabled_providers,
     load_sso_config,
+    oidc_login_secrets,
     parse_saml_response,
     upsert_external_user,
     verify_oidc_state,
@@ -226,8 +227,8 @@ async def update_sso_config(
 
 @router.get("/sso/oidc/authorize/{provider}")
 async def oidc_authorize(
-    provider: str, redirect_uri: str, response: Response, db: AsyncSession = Depends(get_db)
-) -> dict:
+    provider: str, redirect_uri: str, db: AsyncSession = Depends(get_db)
+) -> RedirectResponse:
     config = await load_sso_config(db)
     if not config.enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SSO not enabled")
@@ -237,16 +238,20 @@ async def oidc_authorize(
             status_code=status.HTTP_400_BAD_REQUEST, detail="redirect_uri is required"
         )
     authorize_url, state = build_oidc_authorize_url(oidc, redirect_uri)
-    response.set_cookie(
+    redirect = RedirectResponse(url=authorize_url, status_code=status.HTTP_303_SEE_OTHER)
+    # Set on the redirect itself: a cookie set on the injected ``response`` is dropped when the
+    # endpoint returns its own Response, which left the state unbound to the browser before.
+    # Same SameSite rule as the refresh cookie, since the web app may call the API cross-origin.
+    redirect.set_cookie(
         key="oidc_state",
         value=state,
         httponly=True,
         secure=settings.secure_cookies,
-        samesite="lax",
+        samesite=_refresh_cookie_samesite(),
         path="/api/v1/auth",
         max_age=600,
     )
-    return RedirectResponse(url=authorize_url, status_code=status.HTTP_303_SEE_OTHER)
+    return redirect
 
 
 @router.get("/sso/saml/redirect/{provider}")
@@ -276,7 +281,10 @@ async def oidc_exchange(
         )
     response.delete_cookie("oidc_state", path="/api/v1/auth")
     oidc = get_oidc_provider(payload.provider, config)
-    claims = await exchange_oidc_code(oidc, payload.code, payload.redirect_uri)
+    nonce, code_verifier = oidc_login_secrets(payload.state)
+    claims = await exchange_oidc_code(
+        oidc, payload.code, payload.redirect_uri, nonce=nonce, code_verifier=code_verifier
+    )
     identity = claims_to_identity(oidc, claims)
     user = await upsert_external_user(
         db,

@@ -291,19 +291,57 @@ def _sign_state(token: str, timestamp: int) -> str:
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
+def _derive_from_state(purpose: str, token: str) -> str:
+    """A per-login secret tied to the state's random token, keyed by the server secret.
+
+    The nonce and the PKCE code verifier are derived rather than stored, so the callback can
+    rebuild them on any API worker from the state alone; without the server key the state does not
+    reveal them. The hex digest (64 chars) is a valid PKCE verifier (43-128 unreserved chars).
+    """
+    key = settings.jwt_secret_key.encode("utf-8")
+    return hmac.new(key, f"oidc-{purpose}:{token}".encode(), hashlib.sha256).hexdigest()
+
+
+def _pkce_challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).decode().rstrip("=")
+
+
+def _state_token(state: str) -> str | None:
+    try:
+        padded = state + ("=" * ((-len(state)) % 4))
+        parts = base64.urlsafe_b64decode(padded).decode("utf-8").split(":")
+    except Exception:
+        return None
+    return parts[0] if len(parts) == 3 else None
+
+
+def oidc_login_secrets(state: str) -> tuple[str, str]:
+    """The ``(nonce, code_verifier)`` of the login that ``state`` (already verified) belongs to."""
+    token = _state_token(state)
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Invalid or expired OIDC state"
+        )
+    return _derive_from_state("nonce", token), _derive_from_state("pkce", token)
+
+
 def build_oidc_authorize_url(provider: OIDCProvider, redirect_uri: str) -> tuple[str, str]:
     token = secrets.token_urlsafe(16)
     timestamp = int(datetime.now(UTC).timestamp())
     signature = _sign_state(token, timestamp)
     state_payload = f"{token}:{timestamp}:{signature}"
     state = base64.urlsafe_b64encode(state_payload.encode()).decode().rstrip("=")
+    # The nonce is checked against the id_token (replay), PKCE (S256) binds the code to this login.
     params = {
         "client_id": provider.client_id,
         "response_type": "code",
         "scope": provider.scopes,
         "redirect_uri": redirect_uri,
         "state": state,
-        "nonce": secrets.token_urlsafe(16),
+        "nonce": _derive_from_state("nonce", token),
+        "code_challenge": _pkce_challenge(_derive_from_state("pkce", token)),
+        "code_challenge_method": "S256",
     }
     from urllib.parse import urlencode
 
@@ -311,10 +349,11 @@ def build_oidc_authorize_url(provider: OIDCProvider, redirect_uri: str) -> tuple
 
 
 def verify_oidc_state(provided_state: str | None, expected_state: str | None) -> bool:
-    if not provided_state:
+    """The state came back to the browser that started the login (cookie) and is ours and fresh."""
+    if not provided_state or not expected_state:
         return False
     try:
-        if expected_state is not None and not hmac.compare_digest(provided_state, expected_state):
+        if not hmac.compare_digest(provided_state, expected_state):
             return False
         missing_padding = (-len(provided_state)) % 4
         padded = provided_state + ("=" * missing_padding)
@@ -334,7 +373,12 @@ def verify_oidc_state(provided_state: str | None, expected_state: str | None) ->
 
 
 async def exchange_oidc_code(
-    provider: OIDCProvider, code: str, redirect_uri: str
+    provider: OIDCProvider,
+    code: str,
+    redirect_uri: str,
+    *,
+    nonce: str,
+    code_verifier: str,
 ) -> dict[str, Any]:
     token_payload = {
         "grant_type": "authorization_code",
@@ -342,6 +386,7 @@ async def exchange_oidc_code(
         "client_secret": provider.client_secret,
         "code": code,
         "redirect_uri": redirect_uri,
+        "code_verifier": code_verifier,
     }
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await client.post(
@@ -393,6 +438,13 @@ async def exchange_oidc_code(
     if claims is None:
         detail = f"Invalid OIDC token: {last_err}" if last_err else "Invalid OIDC token"
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail)
+    # The id_token must carry the nonce this login sent (OIDC Core 3.1.2.1 / 3.1.3.7), so a token
+    # issued for another login cannot be replayed into this one.
+    token_nonce = claims.get("nonce")
+    if not isinstance(token_nonce, str) or not hmac.compare_digest(token_nonce, nonce):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid OIDC token: nonce mismatch"
+        )
     return claims
 
 
