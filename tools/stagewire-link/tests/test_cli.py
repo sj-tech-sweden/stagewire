@@ -1,5 +1,7 @@
 """A bare launch (double-clicking the macOS .app) must pick a sensible command."""
 
+import re
+
 from stagewire_link import cli
 
 
@@ -93,8 +95,12 @@ def test_restart_button_and_route_exist_only_when_link_is_running(monkeypatch, t
     called = []
     server, base, request = _server(on_restart=lambda: called.append(1))
     try:
-        assert "Restart Link" in request.urlopen(base + "/").read().decode()
-        reply = request.urlopen(request.Request(base + "/restart", data=b"", method="POST"))
+        page = request.urlopen(base + "/").read().decode()
+        assert "Restart Link" in page
+        token = re.search(r'name="form_token" value="([^"]+)"', page).group(1)
+        reply = request.urlopen(
+            request.Request(base + "/restart", data=f"form_token={token}".encode(), method="POST")
+        )
         body = reply.read().decode()
         assert "Restarting" in body
         # the page must know which process it is leaving, or it cannot tell the new copy apart
@@ -112,9 +118,13 @@ def test_restart_button_and_route_exist_only_when_link_is_running(monkeypatch, t
         server.shutdown()
     server, base, request = _server(on_restart=None)
     try:
-        assert "Restart Link" not in request.urlopen(base + "/").read().decode()
+        page = request.urlopen(base + "/").read().decode()
+        assert "Restart Link" not in page
+        token = re.search(r'name="form_token" value="([^"]+)"', page).group(1)
         try:
-            request.urlopen(request.Request(base + "/restart", data=b"", method="POST"))
+            request.urlopen(
+                request.Request(base + "/restart", data=f"form_token={token}".encode(), method="POST")
+            )
             raise AssertionError("expected 404")
         except urllib.error.HTTPError as exc:
             assert exc.code == 404

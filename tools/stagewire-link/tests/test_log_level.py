@@ -123,7 +123,11 @@ def test_settings_page_keeps_the_saved_level_when_the_locked_dropdown_is_not_sen
     url = f"http://127.0.0.1:{server.server_address[1]}/settings"
     try:
         # the form as a browser sends it while the dropdown is disabled: no log_level field
-        body = urllib.parse.urlencode({"stagewire_ws_url": "ws://x", "utility_token": "t"}).encode()
+        page = urllib.request.urlopen(url.replace("/settings", "/")).read().decode()
+        token = page.split('name="form_token" value="', 1)[1].split('"', 1)[0]
+        body = urllib.parse.urlencode(
+            {"stagewire_ws_url": "ws://x", "utility_token": "t", "form_token": token}
+        ).encode()
         urllib.request.urlopen(url, data=body).read()
     finally:
         server.shutdown()

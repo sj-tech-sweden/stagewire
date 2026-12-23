@@ -55,3 +55,6 @@ api/test_stagewire.db*
 
 # Local agent workspace
 .claude/
+
+# Valkey / Redis dumps from local runs
+*.rdb

@@ -3,11 +3,19 @@
 The binary has no native GUI and no developer account for signing one, so it
 serves a one-page form on 127.0.0.1. Settings are saved as JSON next to the
 config file and read by ``Config.load()``; environment variables still override.
+
+Any web page the operator opens can send requests to 127.0.0.1, so the page guards itself: it
+answers only when the Host header names this machine (a DNS-rebinding page has its own name there),
+every POST must carry the form token that only this page knows, and every value drawn into the page
+is HTML-escaped. Without that, a page opened on the venue laptop could repoint Link at another
+server, restart it and have it take orders from there.
 """
 
+import hmac
 import html
 import json
 import os
+import secrets
 import threading
 import webbrowser
 from collections.abc import Callable
@@ -73,18 +81,6 @@ setInterval(async () => {
 }, 400);
 </script></body>"""
 
-PAGE = """<!doctype html><meta charset="utf-8"><title>Restarting Link</title>
-<body style="font-family:system-ui,sans-serif;background:#0c1114;color:#e6efea;max-width:560px;margin:3rem auto;padding:0 1rem">
-<h1>Restarting Link…</h1><p>This page reloads when Link is back.</p>
-<script>
-// the old copy answers until it exits, so wait for it to go away first, then for the new one
-let down = false;
-setInterval(async () => {
-  try { await fetch('/status', {cache: 'no-store'}); if (down) location.href = '/'; }
-  catch (e) { down = true; }
-}, 700);
-</script></body>"""
-
 PAGE = """<!doctype html>
 <html lang="en">
 <head>
@@ -108,6 +104,7 @@ small{color:#9ab}
 @@msg@@
 @@restart@@
 <form method="post" action="/settings">
+<input type="hidden" name="form_token" value="@@form_token@@">
 <label>Stagewire WebSocket URL</label>
 <input name="stagewire_ws_url" value="@@stagewire_ws_url@@" required>
 <label>Utility token (from Stagewire → Sync utilities)</label>
@@ -149,14 +146,14 @@ small{color:#9ab}
 <script>
 const esc=(t)=>String(t).replace(/[&<>"]/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function render(s){
-  const badge=(name,v)=>`<span class="dot ${v==='connected'?'up':v==='unknown'?'unknown':'down'}"></span>${name}: ${v}`;
+  const badge=(name,v)=>`<span class="dot ${v==='connected'?'up':v==='unknown'?'unknown':'down'}"></span>${name}: ${esc(v)}`;
   document.getElementById('status').innerHTML =
-    '<div class="status">' + (s.utility_name ? 'Utility: <b>' + s.utility_name + '</b><br>' : '') +
+    '<div class="status">' + (s.utility_name ? 'Utility: <b>' + esc(s.utility_name) + '</b><br>' : '') +
     badge('Stagewire', s.stagewire) + '<br>' +
     badge('Mixing Station', s.mixing_station) + '<br>' +
     badge('Video', s.video) + '<br>' +
     badge('Ontime', s.ontime) +
-    (s.console_model ? '<br>Console: ' + s.console_model : '') +
+    (s.console_model ? '<br>Console: ' + esc(s.console_model) : '') +
     (s.last_error ? '<br><span style="color:#ff9d90">' + esc(s.last_error) + '</span>' : '') +
     (s.update_available ? '<br><span style="color:#ffd27a">A newer Link is available. <a href="' +
       esc(s.download_url) + '" target="_blank" rel="noopener">Download it</a>, then quit and start the new one.</span>' : '') +
@@ -200,6 +197,13 @@ REPORTED_SETTINGS = (
     "video_base_url",
     "ontime_base_url",
 )
+
+
+_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
+
+
+def _esc(value) -> str:
+    return html.escape(str(value if value is not None else ""), quote=True)
 
 
 def reported_settings(path: Path | None = None) -> dict:
@@ -267,10 +271,35 @@ def build_server(
         port = settings_port()
     path = settings_path()
     state = {"message": ""}
+    # Known only to pages this server drew: a page on another site cannot read it, so it cannot post.
+    form_token = secrets.token_urlsafe(32)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args) -> None:
             return
+
+        def _host_ok(self) -> bool:
+            """Only requests addressed to this machine by name or loopback address.
+
+            A DNS-rebinding page reaches 127.0.0.1 under its own host name, which it cannot hide.
+            """
+            host = (self.headers.get("Host") or "").strip().lower()
+            if host.startswith("["):
+                name = host[: host.find("]") + 1]
+            else:
+                name = host.rsplit(":", 1)[0] if ":" in host else host
+            if name in _LOCAL_HOSTS:
+                return True
+            self._send("Open this page as http://127.0.0.1 on this computer.", 403)
+            return False
+
+        def _origin_ok(self) -> bool:
+            """A browser names the page a POST comes from; it must be this page."""
+            origin = self.headers.get("Origin")
+            if origin is None or origin == "null":
+                return origin is None
+            name = origin.split("://", 1)[-1].rsplit(":", 1)[0].lower()
+            return name in _LOCAL_HOSTS
 
         def _send(self, body: str, status: int = 200) -> None:
             payload = body.encode("utf-8")
@@ -288,15 +317,15 @@ def build_server(
             initial = (
                 '<div class="status">'
                 + (
-                    f'Utility: <b>{current["utility_name"]}</b><br>'
+                    f'Utility: <b>{_esc(current["utility_name"])}</b><br>'
                     if current["utility_name"]
                     else ""
                 )
-                + f'Stagewire: {current["stagewire"]}<br>'
-                + f'Mixing Station: {current["mixing_station"]}<br>'
-                + f'Video: {current["video"]}<br>'
-                + f'Ontime: {current["ontime"]}'
-                + (f'<br>Console: {current["console_model"]}' if current["console_model"] else "")
+                + f'Stagewire: {_esc(current["stagewire"])}<br>'
+                + f'Mixing Station: {_esc(current["mixing_station"])}<br>'
+                + f'Video: {_esc(current["video"])}<br>'
+                + f'Ontime: {_esc(current["ontime"])}'
+                + (f'<br>Console: {_esc(current["console_model"])}' if current["console_model"] else "")
                 + (
                     f'<br><span style="color:#ff9d90">{html.escape(current["last_error"])}</span>'
                     if current["last_error"]
@@ -312,14 +341,17 @@ def build_server(
                 + "</div>"
             )
             restart = (
-                '<form method="post" action="/restart"><button type="submit">Restart Link</button>'
+                '<form method="post" action="/restart">'
+                f'<input type="hidden" name="form_token" value="{form_token}">'
+                '<button type="submit">Restart Link</button>'
                 " <small>Applies new connection details.</small></form>"
                 if on_restart
                 else ""
             )
             page = (
                 PAGE.replace("@@restart@@", restart)
-                .replace("@@path@@", str(path))
+                .replace("@@path@@", _esc(path))
+                .replace("@@form_token@@", form_token)
                 .replace("@@msg@@", state["message"])
                 .replace("@@status@@", initial)
             )
@@ -349,8 +381,10 @@ def build_server(
                 ),
             )
             page_values = dict(values)
+            if isinstance(page_values.get("plugins"), list):
+                page_values["plugins"] = ", ".join(page_values["plugins"])
             for key, value in page_values.items():
-                page = page.replace(f"@@{key}@@", str(value))
+                page = page.replace(f"@@{key}@@", _esc(value))
             for key in SYNC_FLAGS:
                 page = page.replace(
                     f"@@{key}_checked@@", "checked" if values.get(key) else ""
@@ -358,6 +392,8 @@ def build_server(
             return page
 
         def do_GET(self) -> None:
+            if not self._host_ok():
+                return
             if self.path == "/status":
                 from .status import snapshot
 
@@ -372,6 +408,14 @@ def build_server(
             self._send(self._page())
 
         def do_POST(self) -> None:
+            if not self._host_ok():
+                return
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            fields = parse_qs(self.rfile.read(length).decode("utf-8"))
+            sent = fields.get("form_token", [""])[0]
+            if not self._origin_ok() or not hmac.compare_digest(sent, form_token):
+                self._send("This form has expired. Reload the settings page and try again.", 403)
+                return
             if self.path == "/restart":
                 if on_restart is None:
                     self._send("Restart is only available while Link is running.", 404)
@@ -380,8 +424,6 @@ def build_server(
                 # after the response is out, so the browser gets its page before we go away
                 threading.Timer(0.5, on_restart).start()
                 return
-            length = int(self.headers.get("Content-Length", "0"))
-            fields = parse_qs(self.rfile.read(length).decode("utf-8"))
             values = {key: fields.get(key, [""])[0].strip() for key in DEFAULTS}
             values["plugins"] = [
                 p.strip() for p in str(values.get("plugins") or "").split(",") if p.strip()
