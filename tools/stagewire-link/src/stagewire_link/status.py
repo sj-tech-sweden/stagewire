@@ -18,6 +18,11 @@ class UtilityStatus:
     shure: str = "unknown"  # issue #198: Shure wireless receiver reachability
     console_model: str = ""
     last_error: str = ""
+    # Told by Stagewire on connect (sync.ready): a newer Link exists for this server. No signing or
+    # self-update; the tray and the settings page only say so and link to the download page.
+    update_available: bool = False
+    latest_protocol: int = 0
+    download_url: str = ""
 
 
 _status = UtilityStatus()

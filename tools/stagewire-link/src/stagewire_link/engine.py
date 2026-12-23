@@ -178,6 +178,29 @@ HEARTBEAT_SECONDS = 30
 # someone has the view open (lighting_monitor.py, #399). Listen only.
 LINK_PROTOCOL = 39
 
+# Where a new Link is downloaded when Stagewire names no other page in sync.ready.
+DEFAULT_DOWNLOAD_URL = "https://github.com/sj-tech-sweden/stagewire/releases/latest"
+
+
+def update_notice(payload: dict) -> dict:
+    """The status fields for the "a newer Link is out" notice, from a sync.ready payload.
+
+    Stagewire sends the newest protocol it knows (``latest_protocol``) and where to get Link
+    (``download_url``). Only an http(s) link is kept, so a bad value cannot become a script link on
+    the settings page. An older Stagewire sends neither: no notice.
+    """
+    latest = payload.get("latest_protocol")
+    if not isinstance(latest, int) or isinstance(latest, bool):
+        return {"update_available": False, "latest_protocol": 0, "download_url": ""}
+    url = str(payload.get("download_url") or "").strip()
+    if not url.lower().startswith(("https://", "http://")) or len(url) > 2000:
+        url = DEFAULT_DOWNLOAD_URL
+    return {
+        "update_available": latest > LINK_PROTOCOL,
+        "latest_protocol": latest,
+        "download_url": url,
+    }
+
 # A Shure scan's progress goes to Stagewire at most this often (plus its first and last update).
 SHURE_PROGRESS_SECONDS = 0.25
 
@@ -560,6 +583,15 @@ class SyncEngine:
         event_type = message.get("type")
         payload = message.get("payload") or {}
         if event_type == "sync.ready":
+            notice = update_notice(payload)
+            if notice["update_available"] and not status.snapshot()["update_available"]:
+                logger.warning(
+                    "a newer Link is available (protocol %s, this is %s): %s",
+                    notice["latest_protocol"],
+                    LINK_PROTOCOL,
+                    notice["download_url"],
+                )
+            status.update(**notice)
             return False
         if event_type == "sync.restart":
             # Stagewire's "Restart Link" button. Deferred a moment so this handler returns and the
