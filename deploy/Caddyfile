@@ -1,0 +1,22 @@
+# One domain for the whole app: the API (REST, WebSockets and uploaded files) under /api and
+# /static, the web app for everything else. Caddy fetches and renews the HTTPS certificate.
+{$STAGEWIRE_DOMAIN} {
+	encode zstd gzip
+
+	@api path /api/* /static/*
+	handle @api {
+		# Large enough for an MVR fixture import with its GDTF files (MAX_FIXTURE_IMPORT_BYTES).
+		request_body {
+			max_size 600MB
+		}
+		reverse_proxy api:8010
+	}
+
+	handle {
+		reverse_proxy web:80
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+	}
+}

@@ -47,6 +47,12 @@ setting an address, identifying a fixture).
 How the data is stored (the graph of devices and connections, derived edges, realtime events and
 revision conflicts) is in [`docs/architecture.md`](./docs/architecture.md).
 
+## Self-hosting
+
+To run your own Stagewire in production (Docker Compose with HTTPS, adding users, updates, backups
+and restore), follow [`docs/self-hosting.md`](./docs/self-hosting.md); the files are in
+[`deploy/`](./deploy). The rest of this README is about developing Stagewire.
+
 ## Default dev ports (non-conflicting with stockwire-rental)
 
 | Service   | Stagewire dev | Stockwire-rental (avoid) |

@@ -1,0 +1,95 @@
+# Stagewire for self-hosting: the app, its database and cache, and Caddy in front for HTTPS.
+# Everything runs on one machine and one domain; the guide is docs/self-hosting.md.
+#
+#   cp .env.example .env      # then fill in the domain and the secrets
+#   docker compose up -d
+#
+# Caddy gets a Let's Encrypt certificate for STAGEWIRE_DOMAIN by itself (ports 80 and 443 must
+# reach this machine) and routes /api and /static to the API and everything else to the web app,
+# so the browser only ever talks to one origin.
+name: stagewire
+
+services:
+  db:
+    image: postgres:19-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: stagewire
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: stagewire
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stagewire -d stagewire"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  valkey:
+    image: valkey/valkey:9-alpine
+    restart: unless-stopped
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    image: ghcr.io/sj-tech-sweden/stagewire-backend:${STAGEWIRE_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+asyncpg://stagewire:${POSTGRES_PASSWORD}@db:5432/stagewire
+      REDIS_URL: redis://valkey:6379/0
+      CORS_ORIGINS: https://${STAGEWIRE_DOMAIN:?set STAGEWIRE_DOMAIN in .env}
+      EFFECTIVE_FRONTEND_BASE_URL: https://${STAGEWIRE_DOMAIN}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in .env}
+      PASSWORD_PEPPER: ${PASSWORD_PEPPER:?set PASSWORD_PEPPER in .env}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:?set API_KEY_PEPPER in .env}
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8010/api/v1/health/ready').status==200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  web:
+    image: ghcr.io/sj-tech-sweden/stagewire-frontend:${STAGEWIRE_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      # The app calls the API on its own domain (Caddy routes /api there).
+      API_BASE_URL: https://${STAGEWIRE_DOMAIN}
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+      - web
+    environment:
+      STAGEWIRE_DOMAIN: ${STAGEWIRE_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  db-data:
+  valkey-data:
+  uploads:
+  caddy-data:
+  caddy-config:

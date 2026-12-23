@@ -126,15 +126,23 @@ def test_alembic_upgrade_head_succeeds_on_postgres() -> None:
     head = ScriptDirectory.from_config(config).get_current_head()
 
     env = {**os.environ, "DATABASE_URL": _async_url(raw_url)}
-    result = subprocess.run(
-        [sys.executable, "-m", "alembic", "upgrade", "head"],
-        cwd=str(API_ROOT),
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
-    assert result.returncode == 0, "alembic upgrade head failed:\n" + result.stderr
+    # Two upgrades at once, as when several API containers start together (each runs the
+    # migrations in its entrypoint): the advisory lock in migrations/env.py makes them take turns.
+    # Without it, on a fresh database one of the two failed with a duplicate type or table.
+    runs = [
+        subprocess.Popen(
+            [sys.executable, "-m", "alembic", "upgrade", "head"],
+            cwd=str(API_ROOT),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(2)
+    ]
+    for run in runs:
+        _, stderr = run.communicate(timeout=300)
+        assert run.returncode == 0, "alembic upgrade head failed:\n" + stderr
 
     sync_url = _sync_url(raw_url)
     engine = create_engine(sync_url)
