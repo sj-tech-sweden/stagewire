@@ -16,8 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.domains.audio.models import ProductionJob
-from app.domains.auth.deps import get_current_user, require_admin, viewer_allowed
-from app.domains.auth.security import create_share_token
+from app.domains.auth.deps import can_edit, get_current_user, require_admin, viewer_allowed
 from app.domains.graph import patching, scope
 from app.domains.reports import labels, schemas
 from app.domains.reports.context import JobOrVenue
@@ -419,9 +418,16 @@ async def label_pdf(
     """Stagebox labels for a QL roll, one label per page (``labels`` module doc): a PDF, or with
     ``format: png`` the same labels as 300 dpi bitmaps for printing over WebUSB.
 
-    The box QR opens the crew share view filtered to that box. It carries a view-only share token
-    (never asset binding), minted here once for all the boxes, as the Share dialog would.
+    The box QR opens the crew share view filtered to that box. It carries a view-only share link
+    (never asset binding), made here once for all the boxes exactly as the Share dialog makes one:
+    it is listed under the job's share links and can be revoked there, and only an editor may make
+    one that never expires.
     """
+    qr = payload.box_label and payload.qr
+    if qr and payload.ttl_minutes == 0 and not can_edit(_user):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Only editors can share a link that never expires"
+        )
     found = {box.id: box for box in await _label_boxes(db, job_id)}
     wanted = [str(i) for i in dict.fromkeys(payload.device_ids)]
     missing = [i for i in wanted if i not in found]
@@ -431,8 +437,17 @@ async def label_pdf(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose what to print")
     job = await db.get(ProductionJob, job_id)
     qr_url = None
-    if payload.box_label and payload.qr:
-        token = create_share_token(job_id, ttl_minutes=payload.ttl_minutes, locale=payload.locale)
+    if qr:
+        from app.domains.share import service as share_service
+
+        _link, token = await share_service.mint_share_link(
+            db,
+            job_id,
+            created_by=_user.id or None,
+            ttl_minutes=payload.ttl_minutes,
+            locale=payload.locale,
+            can_bind_assets=False,
+        )
         base = get_settings().effective_frontend_base_url.rstrip("/")
 
         def qr_url(box: labels.Box) -> str:

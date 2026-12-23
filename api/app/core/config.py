@@ -69,6 +69,13 @@ class Settings(BaseSettings):
     # Day-of-show share tokens (minted by a logged-in user, consumed without login).
     # Default 1 day; 0 means the token never expires.
     share_token_ttl_minutes: int = 1440
+    # Also limit failed sign-ins per client address (LOGIN_ADDRESS_MAX_FAILURES in the window), on
+    # top of the per-account limit. Only turn it on where the API sees the real client address:
+    # behind a proxy that sets X-Forwarded-For, with uvicorn trusting it (FORWARDED_ALLOW_IPS), as
+    # the bundled deploy/docker-compose.yml does. Otherwise every sign-in shares the proxy's
+    # address and one person's typos would lock the whole crew out.
+    login_limit_per_address: bool = False
+    login_address_max_failures: int = 30
     # Where a Link that is older than this server is sent to get a new one (sync.ready tells Link).
     link_download_url: str = "https://github.com/sj-tech-sweden/stagewire/releases/latest"
 

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 
 from app.core.db import get_db
-from app.domains.auth.deps import require_admin
+from app.domains.auth.deps import get_current_user, require_admin
 from app.domains.auth.models import AppSetting
 from app.domains.stockwire.config import (
     GEAR_TYPES,
@@ -105,6 +105,26 @@ async def update_company_settings(
         row.value = value
     await db.commit()
     return CompanySettingsOut(**data)
+
+
+class IntegrationsOut(BaseModel):
+    stockwire: bool
+    netbox: bool
+
+
+@router.get("/integrations", response_model=IntegrationsOut)
+async def integrations_enabled(db=Depends(get_db), _=Depends(get_current_user)) -> IntegrationsOut:
+    """Which integrations are switched on, for every signed-in user.
+
+    The web app hides every Stockwire- and NetBox-connected control while an integration is off.
+    The full settings (URLs, whether a key is stored) stay admin-only; this says only on or off,
+    so managers and viewers see the same features as admins.
+    """
+    from app.domains.netbox import config as netbox_config
+
+    stockwire = await load_integration_config(db)
+    netbox = await netbox_config.load_integration_config(db)
+    return IntegrationsOut(stockwire=bool(stockwire["enabled"]), netbox=bool(netbox["enabled"]))
 
 
 @router.get("/stockwire", response_model=StockwireIntegrationOut)

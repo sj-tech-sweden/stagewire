@@ -26,7 +26,7 @@ test('a failed stockwire status request is retried, so integration controls stil
   });
 
   let failedOnce = false;
-  await page.route('**/api/v1/settings/stockwire', async (route) => {
+  await page.route('**/api/v1/settings/integrations', async (route) => {
     if (route.request().method() === 'GET' && !failedOnce) {
       failedOnce = true;
       await route.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":"busy"}' });

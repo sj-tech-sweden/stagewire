@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { api } from '@/boot/api';
-import { withRetry } from '@/utils/retry';
+import { loadEnabledIntegrations } from '@/utils/integrations';
 
 export const useStockwireStore = defineStore('stockwire', {
   state: () => ({
@@ -37,8 +37,8 @@ export const useStockwireStore = defineStore('stockwire', {
     // default) and the failure is logged instead of surfacing as an unhandled rejection.
     async loadIntegration() {
       try {
-        const { data } = await withRetry(() => api.get('/settings/stockwire'));
-        this.integration = data;
+        const flags = await loadEnabledIntegrations();
+        this.integration = { ...this.integration, enabled: !!flags.stockwire };
       } catch (error) {
         console.warn('Could not load the stockwire integration status', error);
       }

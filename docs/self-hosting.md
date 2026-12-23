@@ -146,7 +146,14 @@ service's `environment` in `docker-compose.yml`. The ones self-hosters most ofte
 
 - `MAX_UPLOAD_BYTES` (images, default 5 MB) and `MAX_FIXTURE_IMPORT_BYTES` (MVR/CSV, default 512 MB);
 - `JWT_ACCESS_EXPIRE_MINUTES` and `JWT_REFRESH_EXPIRE_DAYS` (how long people stay signed in);
-- `SHARE_TOKEN_TTL_MINUTES` (default lifetime of a crew share link).
+- `SHARE_TOKEN_TTL_MINUTES` (default lifetime of a crew share link);
+- `LOGIN_LIMIT_PER_ADDRESS` and `LOGIN_ADDRESS_MAX_FAILURES` (default 30): failed sign-ins are
+  always limited per account (10 in 15 minutes); with this on they are also limited per client
+  address, which stops one address trying a password on every account. The bundled compose file
+  turns it on and sets `FORWARDED_ALLOW_IPS` so the API sees real client addresses through Caddy.
+  Behind another proxy, turn it on only if that proxy sets `X-Forwarded-For` and the API trusts it;
+  otherwise everyone shares the proxy's address. A whole crew behind one venue NAT shares one
+  address too, so keep the limit well above what a crew mistypes in 15 minutes.
 
 ### Content-Security-Policy
 

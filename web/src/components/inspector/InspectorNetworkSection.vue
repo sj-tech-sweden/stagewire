@@ -84,14 +84,14 @@
           {{ t(`workspace.network.netboxStatus.${attrs.netbox_sync_status}`) }}
         </q-chip>
         <q-btn
-          v-if="attrs.netbox_url"
+          v-if="netboxUrl"
           dense
           flat
           no-caps
           icon="open_in_new"
           color="primary"
           :label="t('workspace.network.netboxOpen')"
-          :href="attrs.netbox_url"
+          :href="netboxUrl"
           target="_blank"
           rel="noopener"
         />
@@ -195,7 +195,8 @@
 // The inspector's network section: protocols, IP/subnet, web UI link and the NetBox VLAN/prefix/IP assignment.
 // Split out of DeviceInspector.vue (#378): the page keeps the state and provides it; this file is
 // the markup only, unchanged from when it lived in the page.
-import { inject } from 'vue';
+import { computed, inject } from 'vue';
+import { safeHttpUrl } from '@/utils/safeUrl';
 import { DEVICE_INSPECTOR } from '@/components/inspector/context';
 
 const {
@@ -224,4 +225,6 @@ const {
   selectedVlanId,
   t,
 } = inject(DEVICE_INSPECTOR);
+// only an http(s) link opens from here, whatever the synced attribute holds
+const netboxUrl = computed(() => safeHttpUrl(attrs.value?.netbox_url));
 </script>

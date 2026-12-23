@@ -11,6 +11,11 @@ request can share one client address, and a per-IP limit would lock the whole cr
 The cost of the per-account key is that someone can keep one account locked by failing on purpose;
 the window is short, and an admin can still sign in on their own account.
 
+With ``LOGIN_LIMIT_PER_ADDRESS`` on (the bundled self-hosting setup, where Caddy passes on the real
+client address), failures are also counted per client address, with a higher limit
+(``LOGIN_ADDRESS_MAX_FAILURES``): that stops one address trying a password across every account,
+which the per-account limit cannot see.
+
 The counter lives in Valkey so every API worker sees the same count (Samuel may run several). When
 Valkey is off (tests, local dev without it) or unreachable, each worker counts in-process instead:
 weaker with several workers, but never "no limit at all".
@@ -34,6 +39,23 @@ def _key(email: str) -> str:
     # hashed so the Valkey keyspace does not list everyone's email address
     digest = hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()[:32]
     return f"stagewire:login-fail:{digest}"
+
+
+def _address_key(address: str | None) -> str | None:
+    from app.core.config import get_settings
+
+    if not address or not get_settings().login_limit_per_address:
+        return None
+    digest = hashlib.sha256(address.encode("utf-8")).hexdigest()[:32]
+    return f"stagewire:login-fail-addr:{digest}"
+
+
+def _too_many() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail="Too many failed sign-ins. Wait a few minutes and try again.",
+        headers={"Retry-After": str(LOGIN_WINDOW_SECONDS)},
+    )
 
 
 def _bus():
@@ -60,23 +82,30 @@ async def _failures(key: str) -> int:
     return _local_count(key)
 
 
-async def check(email: str) -> None:
-    """Refuse (429) while this account is over its limit."""
+async def check(email: str, address: str | None = None) -> None:
+    """Refuse (429) while this account, or this client address, is over its limit."""
+    from app.core.config import get_settings
+
     if await _failures(_key(email)) >= LOGIN_MAX_FAILURES:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many failed sign-ins. Wait a few minutes and try again.",
-            headers={"Retry-After": str(LOGIN_WINDOW_SECONDS)},
-        )
+        raise _too_many()
+    address_key = _address_key(address)
+    if address_key and await _failures(address_key) >= get_settings().login_address_max_failures:
+        raise _too_many()
 
 
-async def record_failure(email: str) -> None:
-    key = _key(email)
+async def _count(key: str) -> None:
     if await _bus().incr(key, LOGIN_WINDOW_SECONDS) is not None:
         return
     count = _local_count(key)
     started = _local.get(key, (time.monotonic(), 0))[0]
     _local[key] = (started, count + 1)
+
+
+async def record_failure(email: str, address: str | None = None) -> None:
+    await _count(_key(email))
+    address_key = _address_key(address)
+    if address_key:
+        await _count(address_key)
 
 
 async def clear(email: str) -> None:

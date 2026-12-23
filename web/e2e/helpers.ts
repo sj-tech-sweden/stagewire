@@ -57,15 +57,14 @@ export async function setStockwireEnabled(request: APIRequestContext, enabled: b
 // Show this page the Stockwire integration as disabled, without changing the server setting.
 // Turning it off for real is app-wide: every other test running at the same time (tests run in
 // parallel, see fullyParallel in playwright.config.ts) would lose its Stockwire controls mid-test.
-// The UI only learns the state from GET /settings/stockwire, so answering that is enough to test
+// The UI only learns the state from GET /settings/integrations, so answering that is enough to test
 // what a disabled integration hides. Call it before the page loads the app. The answer is fixed
-// rather than the server's with `enabled` flipped: a fetch still in flight when the test ends fails it.
+// rather than the server's with a flag flipped: a fetch still in flight when the test ends fails it.
+// NetBox is answered as off too (CI seeds it off).
 export async function showStockwireDisabled(page: Page): Promise<void> {
-  await page.route('**/api/v1/settings/stockwire', (route) =>
+  await page.route('**/api/v1/settings/integrations', (route) =>
     route.request().method() === 'GET'
-      ? route.fulfill({
-          json: { enabled: false, base_url: '', has_api_key: false, public_url: '', deeplink_ready: false },
-        })
+      ? route.fulfill({ json: { stockwire: false, netbox: false } })
       : route.continue(),
   );
 }

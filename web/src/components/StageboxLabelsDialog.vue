@@ -218,6 +218,7 @@ import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { togglePick } from '@/utils/bulkRows';
 import { LINK_LIFETIMES, defaultPicks, sortBoxes } from '@/utils/labels';
+import { useAuthStore } from '@/stores/auth';
 import {
   connectPrinter,
   isConnected,
@@ -261,8 +262,10 @@ const OPTIONS_KEY = 'sw_label_options';
 const defaults = { roll_mm: 62, pitch_mm: 20, box_label: true, qr: true, strips: true, cables: false, ttl_minutes: null };
 const options = reactive({ ...defaults });
 
+const auth = useAuthStore();
+// A never-expiring link is for editors only, as in the Share dialog (the API refuses it too).
 const lifetimeOptions = computed(() =>
-  LINK_LIFETIMES.map((value) => ({
+  LINK_LIFETIMES.filter((value) => value !== 0 || auth.canEdit).map((value) => ({
     value,
     label:
       value === null
@@ -281,6 +284,7 @@ watch(
     connected.value = isConnected();
     try {
       Object.assign(options, defaults, JSON.parse(localStorage.getItem(OPTIONS_KEY) || '{}'));
+      if (options.ttl_minutes === 0 && !auth.canEdit) options.ttl_minutes = null;
     } catch {
       Object.assign(options, defaults);
     }

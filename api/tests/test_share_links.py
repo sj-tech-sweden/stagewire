@@ -124,3 +124,19 @@ async def test_viewers_share_expiring_links_and_revoke_only_their_own(auth_heade
         )
         assert res.status_code == 204
         assert (await _view(client, job_id, mine.json()["token"])).status_code == 401
+
+
+async def test_a_viewer_cannot_print_a_never_expiring_link_on_box_labels(auth_headers):
+    """The label QR is a share link like any other, so the Share dialog's viewer rule holds."""
+    from test_viewer_read_only import _user
+
+    viewer = await _user("labels-viewer@test.local", "viewer")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job_id = await _job(client, auth_headers)
+        res = await client.post(
+            f"{BASE}/reports/jobs/{job_id}/labels/pdf",
+            json={"device_ids": [str(UUID(int=1))], "ttl_minutes": 0},
+            headers=viewer,
+        )
+        assert res.status_code == 403
+        assert "never expires" in res.json()["detail"]
