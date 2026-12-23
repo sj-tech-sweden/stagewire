@@ -203,6 +203,19 @@ class ProductionJobRead(ProductionJobBase):
         return effective_surfaces(job_source(self))
 
 
+class TrashedJobRead(BaseModel):
+    """A job in the trash, as the trash list shows it."""
+
+    id: UUID
+    title: str
+    venue_name: str = ""
+    event_date: datetime | None = None
+    deleted_at: datetime
+    deleted_by: str = ""
+    # when it is removed for good unless restored first
+    purge_after: datetime
+
+
 class AudioChannelPatchBase(BaseModel):
     channel_number: int
     source_label: str = ""

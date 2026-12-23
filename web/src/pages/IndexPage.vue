@@ -5,6 +5,18 @@
         {{ t('jobs.title') }}
       </div>
       <q-space />
+      <!-- deleted jobs, restorable for 30 days (components/JobTrashDialog.vue) -->
+      <q-btn
+        v-if="!offline.active"
+        flat
+        no-caps
+        icon="delete_outline"
+        class="q-mr-sm"
+        :label="$q.screen.gt.xs ? t('jobs.trash.title') : undefined"
+        data-view-ok
+        data-testid="job-trash-open"
+        @click="trashOpen = true"
+      />
       <q-btn
         v-if="auth.canEdit"
         color="primary"
@@ -198,6 +210,7 @@
       :source="copyFrom"
       @update:model-value="(open) => { if (!open) copyFrom = null }"
     />
+    <JobTrashDialog v-model="trashOpen" />
   </q-page>
 </template>
 
@@ -214,6 +227,7 @@ import { useStockwireStore } from '@/stores/stockwire';
 import DateTimePicker from '@/components/DateTimePicker.vue';
 import SavedJobsList from '@/components/offline/SavedJobsList.vue';
 import CopyJobDialog from '@/components/jobs/CopyJobDialog.vue';
+import JobTrashDialog from '@/components/JobTrashDialog.vue';
 import { subscribeInstance } from '@/utils/instanceSocket';
 import { useOfflineStore } from '@/stores/offline';
 import { formatDateTime } from '@/utils/datetime';
@@ -265,6 +279,7 @@ watch(dialog, (open) => {
 
 // "Copy job" (#381): the job the dialog copies, or null while it is closed
 const copyFrom = ref(null);
+const trashOpen = ref(false);
 
 onMounted(() => store.fetchJobs());
 // the list follows jobs made, copied, renamed and deleted by anyone (#381); a reconnect reads it again

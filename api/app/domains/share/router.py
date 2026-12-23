@@ -83,8 +83,7 @@ async def create_share_link(
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Only editors can share a link that never expires"
         )
-    if await db.get(ProductionJob, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    await _require_live_job(db, job_id)
     link, token = await share_service.mint_share_link(
         db,
         job_id,
@@ -117,8 +116,7 @@ async def list_share_links(
 ) -> dict:
     """The job's share links that still work, newest first (old links made before this list
     existed are not shown; "revoke all" stops them too)."""
-    if await db.get(ProductionJob, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    await _require_live_job(db, job_id)
     links = await share_service.list_live_links(db, job_id)
     creator_ids = {link.created_by for link in links if link.created_by is not None}
     creators = (
@@ -156,8 +154,7 @@ async def revoke_all_share_links(
 
     Editors only (a viewer is refused by ``get_current_user``, this is not ``viewer_allowed``).
     """
-    if await db.get(ProductionJob, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    await _require_live_job(db, job_id)
     return {"revoked": await share_service.revoke_all_links(db, job_id)}
 
 
@@ -173,9 +170,7 @@ async def mobile_view(
     """
     claims = await _verify_view_token(db, token, job_id)
 
-    job = await db.get(ProductionJob, job_id)
-    if job is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    job = await _require_live_job(db, job_id)
 
     graph = await read_job_graph(db, job_id)
     # The full job carries the stage/venue geometry the crew view redraws as the same stage frame
@@ -188,6 +183,15 @@ async def mobile_view(
         "locale": claims.get("locale"),
         "can_bind_assets": claims.get("can_bind_assets") is True,
     }
+
+
+async def _require_live_job(db: AsyncSession, job_id: UUID) -> ProductionJob:
+    """The job, or 404 when it does not exist or is in the trash: a crew link stops working while
+    its job is trashed (these token routes do not pass get_current_user, which checks that)."""
+    job = await db.get(ProductionJob, job_id)
+    if job is None or job.deleted_at is not None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    return job
 
 
 async def _verify_view_token(db: AsyncSession, token: str, job_id: UUID) -> dict:
@@ -227,8 +231,7 @@ async def crew_sheets(
     from app.domains.video import schemas as video_schemas
     from app.domains.video import service as video_service
 
-    if await db.get(ProductionJob, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    await _require_live_job(db, job_id)
     sound = []
     for row in await audio_service.list_channel_lists(db, job_id):
         sound.append(
@@ -267,8 +270,7 @@ async def mic_switch(
     endpoint when it hears ``micplan.upsert``.
     """
     await _verify_view_token(db, token, job_id)
-    if await db.get(ProductionJob, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    await _require_live_job(db, job_id)
     from app.domains.micplan import service as micplan_service
 
     return {"lists": await micplan_service.crew_switches(db, job_id)}
@@ -286,8 +288,7 @@ async def mic_plan(
     announces ``micplan.upsert`` (ids), so the crew view re-reads this endpoint when it hears that.
     """
     await _verify_view_token(db, token, job_id)
-    if await db.get(ProductionJob, job_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    await _require_live_job(db, job_id)
     from app.domains.micplan import service as micplan_service
 
     return {"lists": await micplan_service.crew_plan(db, job_id)}
@@ -308,6 +309,7 @@ async def bind_shared_asset(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await _authorize_asset_binding(db, token, job_id)
+    await _require_live_job(db, job_id)
     return await bind_asset_for_job(db, job_id, device_id, payload, payload.expected_revision)
 
 
@@ -319,6 +321,7 @@ async def shared_product_assets(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await _authorize_asset_binding(db, token, job_id)
+    await _require_live_job(db, job_id)
     device = await db.get(GraphDevice, device_id)
     if device is None or device.job_id != job_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Device not found")
@@ -350,4 +353,5 @@ async def unbind_shared_asset(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await _authorize_asset_binding(db, token, job_id)
+    await _require_live_job(db, job_id)
     return await unbind_asset_for_job(db, job_id, device_id, expected_revision)

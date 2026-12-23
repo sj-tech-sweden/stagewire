@@ -1,7 +1,7 @@
 """share_links: revocable crew share links
 
 Revision ID: s1h2a3r4e5l6
-Revises: i1n2v3i4t5e6
+Revises: t1r2a3s4h5j6
 Create Date: 2026-12-23
 
 Each new share token carries a jti that names a share_links row, so a link can be listed and
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "s1h2a3r4e5l6"
-down_revision: str | None = "i1n2v3i4t5e6"
+down_revision: str | None = "t1r2a3s4h5j6"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

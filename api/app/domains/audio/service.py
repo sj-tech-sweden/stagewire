@@ -1,8 +1,9 @@
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.audio.models import (
@@ -37,7 +38,7 @@ async def list_jobs(
 
     Returns the page and the total number of matches, so a list can say how many there are.
     """
-    query = select(ProductionJob)
+    query = select(ProductionJob).where(ProductionJob.deleted_at.is_(None))
     if search and search.strip():
         like = f"%{search.strip().lower()}%"
         query = query.where(
@@ -94,12 +95,76 @@ async def update_job(db: AsyncSession, job: ProductionJob, data: dict) -> Produc
     return job
 
 
-async def delete_job(db: AsyncSession, job: ProductionJob) -> None:
+async def purge_job(db: AsyncSession, job: ProductionJob) -> None:
+    """Remove a job for good, with everything that hangs off it (cascades) and its undo history."""
     from app.domains.history import service as history
 
     await history.purge(db, "job", job.id)
     await db.delete(job)
     await db.commit()
+
+
+# --- Trash ----------------------------------------------------------------------------------------
+#
+# Deleting a job moves it to the trash: ``deleted_at`` is set and the job disappears from the job
+# list, its own routes (``auth.deps.get_current_user`` answers 404 for any request naming a trashed
+# ``job_id``), its socket and the crew view. Its data, undo history included, stays, so a restore
+# brings back exactly what was there. After TRASH_DAYS it is purged; there is no scheduler, so the
+# purge runs whenever the job list or the trash is read.
+#
+# What talks to the job from outside is cut loose on trash, as a hard delete did through the
+# cascades: its Link assignments (sound, video, lighting) and its paired display screens. A
+# restored job is linked to Links and screens again by hand.
+
+TRASH_DAYS = 30
+
+
+def is_trashed(job: ProductionJob | None) -> bool:
+    return job is not None and job.deleted_at is not None
+
+
+async def trash_job(db: AsyncSession, job: ProductionJob, deleted_by: str) -> None:
+    from app.domains.display.models import DisplayScreen
+    from app.domains.lighting.models import LightingSyncAssignment
+    from app.domains.sync.models import SyncAssignment
+    from app.domains.video.sync_models import VideoSyncAssignment
+
+    for model in (SyncAssignment, VideoSyncAssignment, LightingSyncAssignment, DisplayScreen):
+        await db.execute(delete(model).where(model.job_id == job.id))
+    job.deleted_at = datetime.now(UTC)
+    job.deleted_by = deleted_by[:255]
+    await db.commit()
+
+
+async def restore_job(db: AsyncSession, job: ProductionJob) -> ProductionJob:
+    job.deleted_at = None
+    job.deleted_by = ""
+    await db.commit()
+    await db.refresh(job)
+    return job
+
+
+async def purge_expired_trash(db: AsyncSession) -> int:
+    """Purge jobs that have been in the trash longer than TRASH_DAYS; returns how many."""
+    cutoff = datetime.now(UTC) - timedelta(days=TRASH_DAYS)
+    expired = (
+        await db.execute(select(ProductionJob).where(ProductionJob.deleted_at < cutoff))
+    ).scalars()
+    count = 0
+    for job in expired.all():
+        await purge_job(db, job)
+        count += 1
+    return count
+
+
+async def list_trash(db: AsyncSession) -> list[ProductionJob]:
+    await purge_expired_trash(db)
+    result = await db.execute(
+        select(ProductionJob)
+        .where(ProductionJob.deleted_at.is_not(None))
+        .order_by(ProductionJob.deleted_at.desc())
+    )
+    return list(result.scalars().all())
 
 
 # Channel lists, channels, outputs and patch points are graph nodes (graph/audio_native.py). These

@@ -40,12 +40,28 @@
     {
       "groupName": "frontend dependencies",
       "description": "Group all npm/frontend dependency updates into a single PR",
-      "matchManagers": ["npm"]
+      "matchManagers": [
+        "npm"
+      ]
     },
     {
       "groupName": "backend dependencies",
       "description": "Group all Python/backend dependency updates into a single PR",
-      "matchManagers": ["pep621"]
+      "matchManagers": [
+        "pep621"
+      ]
     }
-  ]
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on monday"
+    ]
+  },
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": [
+      "security"
+    ]
+  }
 }

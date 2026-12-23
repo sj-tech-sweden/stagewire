@@ -2,7 +2,7 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import pool
+from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
@@ -47,10 +47,28 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+# Every API container runs `alembic upgrade head` when it starts (docker-entrypoint.sh). With more
+# than one container starting at once (a scaled-out deploy, a rolling update), two upgrades would
+# run the same DDL side by side and one fails half-way. A Postgres advisory lock makes them take
+# turns: the second waits, then finds the schema already at head and does nothing. The key is
+# arbitrary but fixed ("stgwire" in hex) so every container uses the same one.
+MIGRATION_LOCK_KEY = 0x737467776972
+
+
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
-    with context.begin_transaction():
-        context.run_migrations()
+    locked = connection.dialect.name == "postgresql"
+    if locked:
+        # A session lock (not a transaction lock): it must outlive the transaction Alembic opens.
+        connection.execute(text("SELECT pg_advisory_lock(:key)"), {"key": MIGRATION_LOCK_KEY})
+        connection.commit()
+    try:
+        context.configure(connection=connection, target_metadata=target_metadata)
+        with context.begin_transaction():
+            context.run_migrations()
+    finally:
+        if locked:
+            connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": MIGRATION_LOCK_KEY})
+            connection.commit()
 
 
 async def run_migrations_online() -> None:
