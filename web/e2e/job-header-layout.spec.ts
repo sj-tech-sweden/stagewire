@@ -73,8 +73,11 @@ test('phone header moves secondary actions into a labelled menu', async ({ page,
   ).json();
   await page.goto(`/venues/${venue.id}/base-rig`);
   await expect(page.getByTestId('workspace-canvas')).toBeVisible();
-  await expect(page.getByTestId('audience-edit-points')).toBeHidden();
-  await page.getByTestId('more-tools').click();
+  // the base rig has the same toolbar: nothing folded away, the audience tools in Add
+  await expect(page.getByTestId('more-tools')).toHaveCount(0);
+  await expect(page.getByTestId('open-3d')).toBeVisible();
+  await page.getByTestId('add-menu').click();
   await expect(page.getByTestId('audience-edit-points')).toBeVisible();
+  await page.keyboard.press('Escape');
   expect(await noSideScroll()).toBeLessThanOrEqual(1);
 });

@@ -200,7 +200,7 @@ test('a venue base rig has the speaker level layer and saves its target level on
 
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(`/venues/${venue.id}/base-rig`);
-  await page.getByTestId('layer-coverage').click();
+  await toggleOverlay(page, 'layer-coverage');
   await expect(page.getByTestId('coverage-stats')).toContainText(/dB/);
 
   await page.getByTestId('open-acoustics').click();

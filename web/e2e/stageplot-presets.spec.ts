@@ -175,7 +175,8 @@ test('a venue base rig places a preset and exposes the same overrides', async ({
     (await (await request.get(`${API_BASE}/api/v1/venues/${venueId}/graph`, { headers })).json()).devices;
 
   await page.goto(`/venues/${venueId}/base-rig`);
-  await page.getByRole('button', { name: 'Add object' }).click();
+  await page.getByTestId('add-menu').click();
+  await page.getByTestId('add-object').click();
   await page.getByTestId('add-preset-drum_kit').click();
   await expect.poll(async () => (await rig()).find((d) => d.attributes?.preset_id === 'drum_kit')?.id).toBeTruthy();
   await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-preset-icons', '1');

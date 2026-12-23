@@ -205,17 +205,22 @@
         class="col-12"
         :class="$q.screen.lt.sm ? '' : 'col-9'"
       >
+        <!-- The same one-row toolbar as the job's stage plot (WorkspaceCanvasMode.vue): how the mouse
+             works, zoom, Add, Show, gear size, then the two big views. The actions on the selected
+             item and the drawing controls sit in the row under it. -->
         <div
-          class="row q-gutter-sm q-mb-sm items-center wrap canvas-toolbar"
+          class="row q-gutter-xs q-mb-xs items-center canvas-toolbar"
+          data-testid="canvas-toolbar"
         >
-          <q-btn
+          <q-btn-toggle
+            v-model="pointerMode"
+            data-view-ok
             dense
             no-caps
-            icon="cable"
-            :color="connectMode ? 'primary' : undefined"
-            data-edit
-            :label="t('workspace.connectTool')"
-            @click="connectMode = !connectMode"
+            clearable
+            toggle-color="primary"
+            data-testid="pointer-mode"
+            :options="pointerModes"
           />
           <q-btn
             dense
@@ -231,46 +236,10 @@
           />
           <q-btn
             dense
-            no-caps
-            icon="pan_tool"
-            :color="handTool ? 'primary' : undefined"
-            :label="t('workspace.handTool')"
-            data-testid="hand-tool"
-            @click="handTool = !handTool"
-          >
-            <q-tooltip>{{ t('workspace.handToolHint') }}</q-tooltip>
-          </q-btn>
-          <q-btn
-            dense
             icon="fit_screen"
             aria-label="fit"
             @click="fitCanvas"
           />
-          <div
-            v-show="!$q.screen.lt.sm || moreTools"
-            class="canvas-toolbar__more"
-            data-testid="canvas-tools-more-a"
-          >
-            <q-btn
-              dense
-              no-caps
-              icon="aspect_ratio"
-              :label="t('workspace.gearSize')"
-            >
-              <q-menu>
-                <div class="q-pa-md">
-                  <q-slider
-                    v-model="deviceScale"
-                    :min="0.4"
-                    :max="3"
-                    :step="0.1"
-                    style="width: 180px"
-                    label
-                  />
-                </div>
-              </q-menu>
-            </q-btn>
-          </div>
           <q-separator
             vertical
             class="q-mx-xs"
@@ -278,224 +247,289 @@
           <q-btn-dropdown
             dense
             no-caps
-            icon="speaker"
-            data-edit
-            :label="t('workspace.addGearElement')"
+            color="primary"
+            icon="add_circle"
+            :label="t('workspace.addMenu')"
+            data-testid="add-menu"
           >
-            <q-list>
-              <template
-                v-for="group in gearGroups"
-                :key="group"
-              >
-                <q-item-label header>
-                  {{ t(`workspace.gearGroup.${group}`) }}
-                </q-item-label>
-                <q-item
-                  v-for="gear in GEAR_ELEMENTS.filter((g) => g.group === group)"
-                  :key="gear.type"
-                  v-close-popup
-                  clickable
-                  :data-testid="`add-gear-${gear.type}`"
-                  @click="venueAddCatalog(gear)"
-                >
-                  <q-item-section avatar>
-                    <StagePlotIcon
-                      v-if="gear.iconId"
-                      :path="stagePlotIcon(gear.iconId)"
-                      :color="gear.color"
-                      :size="22"
-                    />
-                    <q-icon
-                      v-else
-                      :name="gear.icon"
-                      :style="{ color: gear.color }"
-                    />
-                  </q-item-section>
-                  <q-item-section>{{ objectLabel(gear) }}</q-item-section>
-                </q-item>
-              </template>
-            </q-list>
-          </q-btn-dropdown>
-          <q-btn-dropdown
-            dense
-            no-caps
-            icon="category"
-            data-edit
-            :label="t('workspace.addObject')"
-            data-testid="add-object"
-          >
-            <q-list style="max-height: 60vh">
-              <template
-                v-for="category in PRESET_CATEGORIES"
-                :key="category.id"
-              >
-                <q-item-label header>
-                  {{ t(category.labelKey) }}
-                </q-item-label>
-                <q-item
-                  v-for="preset in addablePresetsByCategory(category.id)"
-                  :key="preset.id"
-                  v-close-popup
-                  clickable
-                  :data-testid="`add-preset-${preset.id}`"
-                  @click="venueAddPreset(preset)"
-                >
-                  <q-item-section avatar>
-                    <StagePlotIcon
-                      :path="preset.icon"
-                      :color="category.color"
-                    />
-                  </q-item-section>
-                  <q-item-section>{{ t(preset.labelKey) }}</q-item-section>
-                </q-item>
-              </template>
-              <q-item-label header>
-                {{ t('workspace.basicObjects') }}
-              </q-item-label>
+            <q-list style="min-width: 220px">
               <q-item
-                v-for="object in OBJECT_TYPES"
-                :key="object.type"
-                v-close-popup
                 clickable
-                :data-testid="`add-object-${object.type}`"
-                @click="venueAddCatalog(object)"
+                data-edit
+                data-testid="add-gear-element"
               >
                 <q-item-section avatar>
-                  <q-icon
-                    :name="object.icon"
-                    :style="{ color: object.color }"
-                  />
+                  <q-icon name="speaker" />
                 </q-item-section>
-                <q-item-section>{{ objectLabel(object) }}</q-item-section>
+                <q-item-section>{{ t('workspace.addMenuGear') }}</q-item-section>
+                <q-item-section side>
+                  <q-icon name="chevron_right" />
+                </q-item-section>
+                <q-menu
+                  :anchor="compact ? 'bottom start' : 'top end'"
+                  self="top start"
+                >
+                  <q-list style="max-height: 60vh; min-width: 240px">
+                    <template
+                      v-for="group in gearGroups"
+                      :key="group"
+                    >
+                      <q-item-label header>
+                        {{ t(`workspace.gearGroup.${group}`) }}
+                      </q-item-label>
+                      <q-item
+                        v-for="gear in GEAR_ELEMENTS.filter((g) => g.group === group)"
+                        :key="gear.type"
+                        v-close-popup="-1"
+                        clickable
+                        :data-testid="`add-gear-${gear.type}`"
+                        @click="venueAddCatalog(gear)"
+                      >
+                        <q-item-section avatar>
+                          <StagePlotIcon
+                            v-if="gear.iconId"
+                            :path="stagePlotIcon(gear.iconId)"
+                            :color="gear.color"
+                            :size="22"
+                          />
+                          <q-icon
+                            v-else
+                            :name="gear.icon"
+                            :style="{ color: gear.color }"
+                          />
+                        </q-item-section>
+                        <q-item-section>{{ objectLabel(gear) }}</q-item-section>
+                      </q-item>
+                    </template>
+                  </q-list>
+                </q-menu>
+              </q-item>
+              <q-item
+                clickable
+                data-edit
+                data-testid="add-object"
+              >
+                <q-item-section avatar>
+                  <q-icon name="category" />
+                </q-item-section>
+                <q-item-section>{{ t('workspace.addMenuObject') }}</q-item-section>
+                <q-item-section side>
+                  <q-icon name="chevron_right" />
+                </q-item-section>
+                <q-menu
+                  :anchor="compact ? 'bottom start' : 'top end'"
+                  self="top start"
+                >
+                  <q-list style="max-height: 60vh; min-width: 240px">
+                    <template
+                      v-for="category in PRESET_CATEGORIES"
+                      :key="category.id"
+                    >
+                      <q-item-label header>
+                        {{ t(category.labelKey) }}
+                      </q-item-label>
+                      <q-item
+                        v-for="preset in addablePresetsByCategory(category.id)"
+                        :key="preset.id"
+                        v-close-popup="-1"
+                        clickable
+                        :data-testid="`add-preset-${preset.id}`"
+                        @click="venueAddPreset(preset)"
+                      >
+                        <q-item-section avatar>
+                          <StagePlotIcon
+                            :path="preset.icon"
+                            :color="category.color"
+                          />
+                        </q-item-section>
+                        <q-item-section>{{ t(preset.labelKey) }}</q-item-section>
+                      </q-item>
+                    </template>
+                    <q-item-label header>
+                      {{ t('workspace.basicObjects') }}
+                    </q-item-label>
+                    <q-item
+                      v-for="object in OBJECT_TYPES"
+                      :key="object.type"
+                      v-close-popup="-1"
+                      clickable
+                      :data-testid="`add-object-${object.type}`"
+                      @click="venueAddCatalog(object)"
+                    >
+                      <q-item-section avatar>
+                        <q-icon
+                          :name="object.icon"
+                          :style="{ color: object.color }"
+                        />
+                      </q-item-section>
+                      <q-item-section>{{ objectLabel(object) }}</q-item-section>
+                    </q-item>
+                  </q-list>
+                </q-menu>
+              </q-item>
+              <q-item
+                v-close-popup
+                clickable
+                data-edit
+                data-testid="draw-way"
+                @click="startDrawWay"
+              >
+                <q-item-section avatar>
+                  <q-icon name="timeline" />
+                </q-item-section>
+                <q-item-section>{{ t('cables.drawWay') }}</q-item-section>
+              </q-item>
+              <q-separator />
+              <q-item-label header>
+                {{ t('stagePlot.audienceDraw') }}
+              </q-item-label>
+              <q-item
+                v-close-popup
+                clickable
+                data-testid="audience-draw"
+                @click="startAudience"
+              >
+                <q-item-section avatar>
+                  <q-icon name="groups" />
+                </q-item-section>
+                <q-item-section>{{ t('workspace.addMenuAudienceDraw') }}</q-item-section>
+              </q-item>
+              <q-item
+                v-close-popup
+                clickable
+                data-testid="audience-edit-points"
+                @click="audiencePointsOpen = true"
+              >
+                <q-item-section avatar>
+                  <q-icon name="edit_location_alt" />
+                </q-item-section>
+                <q-item-section>{{ t('stagePlot.audienceEditPoints') }}</q-item-section>
               </q-item>
             </q-list>
           </q-btn-dropdown>
+          <q-btn-dropdown
+            dense
+            no-caps
+            icon="visibility"
+            :label="t('workspace.showMenu')"
+            data-testid="show-menu"
+          >
+            <template #label>
+              <q-badge
+                v-if="activeOverlays.length"
+                color="primary"
+                rounded
+                class="q-ml-xs"
+                data-testid="show-menu-count"
+              >
+                {{ activeOverlays.length }}
+              </q-badge>
+            </template>
+            <q-list
+              data-view-ok
+              dense
+              class="q-py-xs"
+              style="min-width: 220px"
+            >
+              <template
+                v-for="group in OVERLAY_GROUPS"
+                :key="group.key"
+              >
+                <q-item-label header>
+                  {{ t(group.label) }}
+                </q-item-label>
+                <q-item
+                  v-for="overlay in OVERLAYS.filter((o) => o.group === group.key)"
+                  :key="overlay.key"
+                >
+                  <q-checkbox
+                    v-model="overlay.flag.value"
+                    dense
+                    :label="t(overlay.label)"
+                    :data-testid="overlay.testid"
+                  />
+                </q-item>
+              </template>
+            </q-list>
+          </q-btn-dropdown>
           <q-separator
             vertical
             class="q-mx-xs"
           />
-          <!-- Phones: the secondary tools (gear size, layers, views, audience) fold behind this toggle so
-               the plot is not pushed below seven rows of buttons; JobWorkspacePage does the same. -->
+          <q-btn-dropdown
+            dense
+            no-caps
+            icon="aspect_ratio"
+            :label="compact ? undefined : t('workspace.gearSize')"
+            :aria-label="t('workspace.gearSize')"
+            data-testid="gear-size-menu"
+          >
+            <div class="q-pa-md">
+              <q-slider
+                v-model="deviceScale"
+                :min="0.4"
+                :max="3"
+                :step="0.1"
+                style="width: 180px"
+                label
+              />
+            </div>
+          </q-btn-dropdown>
+          <q-space v-if="!compact" />
           <q-btn
-            v-if="$q.screen.lt.sm"
             dense
             no-caps
             icon="tune"
-            :color="moreTools ? 'primary' : undefined"
-            :label="t('workspace.moreTools')"
-            :aria-expanded="moreTools ? 'true' : 'false'"
-            data-testid="more-tools"
-            @click="moreTools = !moreTools"
+            :label="compact ? undefined : t('acoustics.open')"
+            :aria-label="t('acoustics.open')"
+            data-testid="open-acoustics"
+            @click="acousticsOpen = true"
           />
-          <div
-            v-show="!$q.screen.lt.sm || moreTools"
-            class="canvas-toolbar__more"
-            data-testid="canvas-tools-more-b"
+          <q-btn
+            dense
+            no-caps
+            icon="view_in_ar"
+            :label="compact ? undefined : t('placement.view3d')"
+            :aria-label="t('placement.view3d')"
+            data-testid="open-3d"
+            @click="viewer3dOpen = true"
+          />
+        </div>
+        <div
+          class="row q-gutter-xs q-mb-sm items-center"
+          data-testid="active-overlays"
+        >
+          <template v-if="activeOverlays.length">
+            <span class="text-caption text-grey-6">{{ t('workspace.showingOverlays') }}</span>
+            <q-chip
+              v-for="overlay in activeOverlays"
+              :key="overlay.key"
+              dense
+              removable
+              color="primary"
+              text-color="white"
+              :data-testid="`overlay-chip-${overlay.key}`"
+              @remove="overlay.flag.value = false"
+            >
+              {{ t(overlay.label) }}
+            </q-chip>
+          </template>
+          <q-chip
+            v-if="showCoverage && coverage?.speaker_count"
+            dense
+            square
+            data-testid="coverage-stats"
           >
-            <q-btn
-              dense
-              no-caps
-              :color="showOutlets ? 'primary' : undefined"
-              @click="showOutlets = !showOutlets"
-            >
-              <StagePlotIcon
-                :path="OUTLET_ICON"
-                :size="18"
-                class="q-mr-xs"
-              />
-              {{ t('workspace.layerOutlets') }}
-            </q-btn>
-            <q-btn
-              dense
-              no-caps
-              icon="groups"
-              :color="showAudience ? 'primary' : undefined"
-              :label="t('workspace.layerAudience')"
-              @click="showAudience = !showAudience"
-            />
-            <q-btn
-              dense
-              no-caps
-              icon="surround_sound"
-              :color="showCoverage ? 'primary' : undefined"
-              :label="t('workspace.layerSpeakerCoverage')"
-              data-testid="layer-coverage"
-              @click="showCoverage = !showCoverage"
-            />
-            <q-chip
-              v-if="showCoverage && coverage?.speaker_count"
-              dense
-              square
-              data-testid="coverage-stats"
-            >
-              {{ t('acoustics.chip', { avg: coverage.avg_db, pct: coverage.covered_pct, target: minSpl }) }}
-            </q-chip>
-            <q-btn
-              dense
-              no-caps
-              icon="graphic_eq"
-              :color="showModes ? 'primary' : undefined"
-              :label="t('workspace.layerModes')"
-              data-testid="layer-modes"
-              @click="showModes = !showModes"
-            />
-            <q-chip
-              v-if="showModes && activeMode"
-              dense
-              square
-              data-testid="mode-stats"
-            >
-              {{ t('acoustics.modeOverlayChip', { mode: activeMode.replaceAll(',', ', ') }) }}
-            </q-chip>
-            <q-btn
-              dense
-              no-caps
-              icon="tune"
-              :label="t('acoustics.open')"
-              data-testid="open-acoustics"
-              @click="acousticsOpen = true"
-            />
-            <q-btn
-              dense
-              no-caps
-              icon="view_in_ar"
-              :label="t('placement.view3d')"
-              data-testid="open-3d"
-              @click="viewer3dOpen = true"
-            />
-            <q-btn
-              dense
-              no-caps
-              icon="cable"
-              :color="showCables ? 'primary' : undefined"
-              :label="t('workspace.layerCables')"
-              @click="showCables = !showCables"
-            />
-            <q-btn
-              dense
-              no-caps
-              icon="timeline"
-              :color="drawingWay ? 'primary' : undefined"
-              :label="t('cables.drawWay')"
-              @click="drawingWay ? cancelDrawWay() : startDrawWay()"
-            />
-            <q-btn
-              dense
-              no-caps
-              icon="edit"
-              :color="audienceDrawing ? 'primary' : undefined"
-              :label="t('stagePlot.audienceDraw')"
-              @click="startAudience"
-            />
-            <q-btn
-              dense
-              no-caps
-              icon="pin_drop"
-              :label="t('stagePlot.audienceEditPoints')"
-              data-testid="audience-edit-points"
-              @click="audiencePointsOpen = true"
-            />
-          </div>
+            {{ t('acoustics.chip', { avg: coverage.avg_db, pct: coverage.covered_pct, target: minSpl }) }}
+          </q-chip>
+          <q-chip
+            v-if="showModes && activeMode"
+            dense
+            square
+            data-testid="mode-stats"
+          >
+            {{ t('acoustics.modeOverlayChip', { mode: activeMode.replaceAll(',', ', ') }) }}
+          </q-chip>
           <template v-if="audienceDrawing">
             <q-btn
               dense
@@ -504,6 +538,7 @@
               color="positive"
               :label="t('stagePlot.audienceFinish')"
               :disable="audienceDraft.length < 3"
+              data-testid="audience-finish"
               @click="finishAudience"
             />
             <q-btn
@@ -515,6 +550,16 @@
               @click="clearAudienceDraft"
             />
           </template>
+          <q-btn
+            v-if="drawingWay"
+            dense
+            no-caps
+            flat
+            :label="t('common.cancel')"
+            data-testid="draw-way-cancel"
+            @click="cancelDrawWay"
+          />
+          <q-space />
           <q-btn
             dense
             outline
@@ -863,6 +908,7 @@ import { useGraphStore } from '@/stores/graph';
 import { useSelectionStore } from '@/stores/selection';
 import { useHistoryStore } from '@/stores/history';
 import { useNetboxStore } from '@/stores/netbox';
+import { useAuthStore } from '@/stores/auth';
 import { useVenueSocket } from '@/composables/useVenueSocket';
 import HistoryControls from '@/components/HistoryControls.vue';
 import LiveStatusChip from '@/components/LiveStatusChip.vue';
@@ -896,6 +942,7 @@ import CableRoutingPanel from '@/components/CableRoutingPanel.vue';
 import { powerChanged } from '@/composables/usePowerRealtime';
 import { useGoneNotice } from '@/composables/useGoneNotice';
 const $q = useQuasar();
+const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
@@ -1782,7 +1829,49 @@ function goBack() {
 // background is covered by an item.
 const handTool = ref(false);
 // phones only: shows the plot tools that are folded away to keep the plot large (see the toolbar)
-const moreTools = ref(false);
+// The plot toolbar (same layout as the job's stage plot): Select / Hand / Connect is one choice,
+// and the Show menu lists the overlays; see WorkspaceCanvasMode.vue.
+const compact = computed(() => $q.screen.lt.sm);
+const pointerMode = computed({
+  get: () => (connectMode.value ? 'connect' : handTool.value ? 'hand' : 'select'),
+  set: (mode) => {
+    connectMode.value = mode === 'connect';
+    handTool.value = mode === 'hand';
+  },
+});
+const pointerModes = computed(() => [
+  {
+    value: 'select',
+    icon: 'near_me',
+    label: compact.value ? undefined : t('workspace.toolSelect'),
+    attrs: { 'data-testid': 'select-tool', 'aria-label': t('workspace.toolSelect') },
+  },
+  {
+    value: 'hand',
+    icon: 'pan_tool',
+    label: compact.value ? undefined : t('workspace.handTool'),
+    attrs: { 'data-testid': 'hand-tool', title: t('workspace.handToolHint'), 'aria-label': t('workspace.handTool') },
+  },
+  {
+    value: 'connect',
+    icon: 'cable',
+    label: compact.value ? undefined : t('workspace.toolConnect'),
+    disable: !auth.canEdit,
+    attrs: { 'data-testid': 'connect-tool', title: t('workspace.toolConnectHint'), 'aria-label': t('workspace.toolConnect') },
+  },
+]);
+const OVERLAY_GROUPS = [
+  { key: 'plot', label: 'workspace.showMenuPlot' },
+  { key: 'sight', label: 'workspace.showMenuSight' },
+];
+const OVERLAYS = [
+  { key: 'cables', group: 'plot', label: 'workspace.layerCables', testid: 'layer-cables', flag: showCables },
+  { key: 'outlets', group: 'plot', label: 'workspace.layerOutlets', testid: 'layer-outlets', flag: showOutlets },
+  { key: 'audience', group: 'plot', label: 'workspace.layerAudience', testid: 'layer-audience', flag: showAudience },
+  { key: 'coverage', group: 'sight', label: 'workspace.layerSpeakerCoverage', testid: 'layer-coverage', flag: showCoverage },
+  { key: 'modes', group: 'sight', label: 'workspace.layerModes', testid: 'layer-modes', flag: showModes },
+];
+const activeOverlays = computed(() => OVERLAYS.filter((o) => o.flag.value));
 const spaceHeld = ref(false);
 const typing = (event) =>
   ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName) || event.target?.isContentEditable;
@@ -1817,10 +1906,3 @@ onBeforeUnmount(() => {
 });
 onMounted(load);
 </script>
-
-<style scoped>
-/* the plot tools folded away on phones; elsewhere they are plain toolbar items */
-.canvas-toolbar__more {
-  display: contents;
-}
-</style>
