@@ -59,8 +59,8 @@ const NO_REFRESH_PATHS = [
   '/auth/logout',
   '/auth/setup',
   '/auth/bootstrap-status',
-  '/auth/forgot-password',
-  '/auth/reset-password',
+  '/auth/invites/lookup',
+  '/auth/invites/accept',
   '/auth/sso/providers',
   '/auth/sso/oidc/',
   '/auth/sso/saml/',
@@ -96,7 +96,7 @@ function redirectToLogin() {
   // and drop both the reason and the page to come back to).
   const path = window.location.pathname || ''
   // Avoid bouncing if we are already on an auth screen.
-  if (path.startsWith('/login') || path.startsWith('/setup')) return
+  if (path.startsWith('/login') || path.startsWith('/setup') || path.startsWith('/invite/')) return
   // The crew share view needs no session; a failed background refresh of a stale user token
   // must not hijack it (the caller has already cleared the stale session).
   if (isShareViewLocation(window.location)) return

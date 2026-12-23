@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import os
 import secrets
@@ -28,18 +29,42 @@ def _get_password_pepper_bytes() -> bytes:
     raise RuntimeError("PASSWORD_PEPPER must be set outside development/test environments")
 
 
+def _long_password_key(pw: bytes) -> bytes:
+    """bcrypt reads at most 72 bytes (bcrypt 5 refuses more), so a longer password is first
+    stretched to 32 bytes with PBKDF2 and the pepper. The key is base64-encoded because bcrypt stops
+    at a NUL byte, which a raw key can contain."""
+    return base64.b64encode(
+        hashlib.pbkdf2_hmac("sha256", pw, _get_password_pepper_bytes(), 310_000, dklen=32)
+    )
+
+
 def hash_password(password: str) -> str:
     pw = password.encode("utf-8")
     if len(pw) > 72:
-        pw = hashlib.pbkdf2_hmac("sha256", pw, _get_password_pepper_bytes(), 310_000, dklen=32)
+        pw = _long_password_key(pw)
     return bcrypt.hashpw(pw, bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    try:
-        return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
-    except Exception:
-        return False
+    """Check ``plain`` the same way ``hash_password`` stored it.
+
+    A password over 72 bytes must go through the same PBKDF2 step as when it was hashed: before
+    2026-12-23 only the hashing did that, so such a password could be set but never signed in with.
+    Hashes from then (the raw, un-encoded key) are still accepted, so nobody is locked out.
+    """
+    pw = plain.encode("utf-8")
+    stored = hashed.encode("utf-8")
+    candidates = [pw]
+    if len(pw) > 72:
+        key = _long_password_key(pw)
+        candidates = [key, base64.b64decode(key)]
+    for candidate in candidates:
+        try:
+            if bcrypt.checkpw(candidate, stored):
+                return True
+        except Exception:  # noqa: BLE001 - a malformed hash or input is simply "no match"
+            continue
+    return False
 
 
 def create_access_token(user_id: int, email: str, role: str) -> str:

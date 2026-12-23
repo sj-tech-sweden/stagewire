@@ -30,7 +30,10 @@ export default route(function (/* ctx */) {
     const publicRoutes = ['/login', '/setup', '/display']
     const isPublicShareView = isShareViewPath(to.path)
 
-    if (publicRoutes.includes(to.path) || isPublicShareView) {
+    // an invite / password reset link is opened by someone with no account (or no password) yet
+    const isInviteLink = to.path.startsWith('/invite/')
+
+    if (publicRoutes.includes(to.path) || isPublicShareView || isInviteLink) {
       return true
     }
 

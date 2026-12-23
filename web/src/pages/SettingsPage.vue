@@ -59,6 +59,15 @@
             </div>
             <q-space />
             <q-btn
+              flat
+              color="primary"
+              icon="person_add"
+              class="q-mr-sm"
+              :label="t('settings.users.invite')"
+              data-testid="user-invite"
+              @click="openInvite"
+            />
+            <q-btn
               color="primary"
               icon="add"
               :label="t('settings.users.newUser')"
@@ -104,6 +113,17 @@
                   @click="openEditUser(u)"
                 />
                 <q-btn
+                  v-if="isLocalUser(u)"
+                  dense
+                  flat
+                  round
+                  icon="lock_reset"
+                  data-testid="user-reset-link"
+                  @click="makeResetLink(u)"
+                >
+                  <q-tooltip>{{ t('settings.users.resetLink') }}</q-tooltip>
+                </q-btn>
+                <q-btn
                   dense
                   flat
                   round
@@ -142,6 +162,16 @@
                   @click="openEditUser(props.row)"
                 />
                 <q-btn
+                  v-if="isLocalUser(props.row)"
+                  flat
+                  dense
+                  icon="lock_reset"
+                  data-testid="user-reset-link"
+                  @click="makeResetLink(props.row)"
+                >
+                  <q-tooltip>{{ t('settings.users.resetLink') }}</q-tooltip>
+                </q-btn>
+                <q-btn
                   flat
                   dense
                   icon="delete"
@@ -179,8 +209,10 @@
                 </div>
                 <q-input
                   v-model="userForm.password"
-                  :label="editingUser ? t('settings.users.newPasswordOptional') : t('auth.setup.confirmPassword')"
+                  :label="editingUser ? t('settings.users.newPasswordOptional') : t('auth.login.password')"
                   type="password"
+                  autocomplete="new-password"
+                  :hint="t('auth.setup.minLength')"
                 />
                 <q-select
                   v-model="userForm.role"
@@ -214,6 +246,135 @@
                   color="primary"
                   :loading="savingUser"
                   @click="saveUser"
+                />
+              </q-card-actions>
+            </q-card>
+          </q-dialog>
+
+          <!-- Invite and password reset links not used yet. Stagewire sends no email, so the admin
+               copies a link and passes it on; a link works once and until it expires. -->
+          <div
+            v-if="pendingLinks.length"
+            class="q-mt-lg"
+            data-testid="pending-links"
+          >
+            <div class="text-subtitle2 q-mb-sm">
+              {{ t('settings.users.pendingLinks') }}
+            </div>
+            <q-list
+              bordered
+              separator
+            >
+              <q-item
+                v-for="l in pendingLinks"
+                :key="l.id"
+              >
+                <q-item-section>
+                  <q-item-label>{{ l.email }}</q-item-label>
+                  <q-item-label caption>
+                    {{ l.purpose === 'reset' ? t('settings.users.kindReset') : t('settings.users.kindInvite', { role: l.role }) }}
+                    · {{ t('settings.users.expires', { when: formatWhen(l.expires_at) }) }}
+                  </q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <q-btn
+                    flat
+                    dense
+                    color="negative"
+                    icon="link_off"
+                    data-testid="link-revoke"
+                    @click="revokeLink(l)"
+                  >
+                    <q-tooltip>{{ t('settings.users.revoke') }}</q-tooltip>
+                  </q-btn>
+                </q-item-section>
+              </q-item>
+            </q-list>
+          </div>
+
+          <q-dialog v-model="inviteDialog">
+            <q-card style="min-width: min(420px, 92vw)">
+              <q-card-section class="text-h6">
+                {{ t('settings.users.invite') }}
+              </q-card-section>
+              <q-card-section class="q-gutter-md">
+                <div class="text-caption text-grey-7">
+                  {{ t('settings.users.inviteHelp') }}
+                </div>
+                <q-input
+                  v-model="inviteForm.email"
+                  :label="t('settings.users.email')"
+                  type="email"
+                  autofocus
+                  data-testid="invite-email-input"
+                />
+                <q-select
+                  v-model="inviteForm.role"
+                  :options="roleOptions"
+                  :label="t('settings.users.role')"
+                  emit-value
+                  map-options
+                />
+              </q-card-section>
+              <q-card-actions align="right">
+                <q-btn
+                  v-close-popup
+                  flat
+                  :label="t('app.actions.cancel')"
+                  color="primary"
+                />
+                <q-btn
+                  flat
+                  color="primary"
+                  :label="t('settings.users.makeLink')"
+                  :disable="!inviteForm.email"
+                  :loading="makingLink"
+                  data-testid="invite-make"
+                  @click="makeInvite"
+                />
+              </q-card-actions>
+            </q-card>
+          </q-dialog>
+
+          <q-dialog v-model="linkDialog">
+            <q-card
+              v-if="madeLink"
+              style="min-width: min(480px, 92vw)"
+            >
+              <q-card-section class="text-h6">
+                {{ madeLink.purpose === 'reset' ? t('settings.users.resetLink') : t('settings.users.invite') }}
+              </q-card-section>
+              <q-card-section class="q-gutter-sm">
+                <div class="text-body2">
+                  {{ t('settings.users.linkFor', { email: madeLink.email }) }}
+                </div>
+                <q-input
+                  :model-value="madeLink.url"
+                  readonly
+                  outlined
+                  dense
+                  data-testid="made-link"
+                >
+                  <template #append>
+                    <q-btn
+                      flat
+                      dense
+                      icon="content_copy"
+                      data-testid="made-link-copy"
+                      @click="copyLink"
+                    />
+                  </template>
+                </q-input>
+                <div class="text-caption text-grey-7">
+                  {{ t('settings.users.linkOnce', { when: formatWhen(madeLink.expires_at) }) }}
+                </div>
+              </q-card-section>
+              <q-card-actions align="right">
+                <q-btn
+                  v-close-popup
+                  flat
+                  color="primary"
+                  :label="t('app.actions.close')"
                 />
               </q-card-actions>
             </q-card>
@@ -990,7 +1151,8 @@ import AsyncBtn from '@/components/AsyncBtn.vue'
 import AdaptiveTable from '@/components/AdaptiveTable.vue'
 import ChannelTemplatesEditor from '@/components/ChannelTemplatesEditor.vue'
 import { computed, onMounted, ref, watch } from 'vue'
-import { useQuasar } from 'quasar'
+import { copyToClipboard, useQuasar } from 'quasar'
+import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { api } from '@/boot/api'
 import { apiErrorText } from '@/utils/errors'
@@ -1307,6 +1469,7 @@ async function saveMapping() {
   }
 }
 
+const router = useRouter()
 const tab = ref('users')
 
 /* ---------------- Users ---------------- */
@@ -1381,8 +1544,87 @@ async function saveUser() {
     }
     userDialog.value = false
     await loadUsers()
+  } catch (err) {
+    // e.g. a password shorter than the server's minimum: say why instead of nothing happening
+    $q.notify({ type: 'negative', message: apiErrorText(err, t('settings.users.failed')) })
   } finally {
     savingUser.value = false
+  }
+}
+
+/* ---- Invite and password reset links (no email: the admin copies the link) ---- */
+const pendingLinks = ref([])
+const inviteDialog = ref(false)
+const inviteForm = ref({ email: '', role: 'viewer' })
+const linkDialog = ref(false)
+const madeLink = ref(null)
+const makingLink = ref(false)
+
+// SSO accounts set their password at the identity provider, so they get no reset link.
+const isLocalUser = (u) => !['oidc', 'saml'].includes(String(u.auth_source || 'local').toLowerCase())
+
+const formatWhen = (iso) => (iso ? new Date(iso).toLocaleString() : '')
+
+async function loadLinks() {
+  try {
+    const { data } = await api.get('/auth/invites')
+    pendingLinks.value = data
+  } catch {
+    pendingLinks.value = []
+  }
+}
+
+function showLink(data) {
+  // The router runs in history mode, so the link is the app's own origin plus the route.
+  const url = new URL(router.resolve(`/invite/${data.token}`).href, window.location.origin).href
+  madeLink.value = { ...data, url }
+  linkDialog.value = true
+}
+
+function openInvite() {
+  inviteForm.value = { email: '', role: 'viewer' }
+  inviteDialog.value = true
+}
+
+async function makeInvite() {
+  makingLink.value = true
+  try {
+    const { data } = await api.post('/auth/invites', inviteForm.value)
+    inviteDialog.value = false
+    showLink(data)
+    await loadLinks()
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) })
+  } finally {
+    makingLink.value = false
+  }
+}
+
+async function makeResetLink(row) {
+  try {
+    const { data } = await api.post(`/auth/users/${row.id}/reset-link`)
+    showLink(data)
+    await loadLinks()
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) })
+  }
+}
+
+async function revokeLink(row) {
+  try {
+    await api.delete(`/auth/invites/${row.id}`)
+  } catch (err) {
+    $q.notify({ type: 'negative', message: apiErrorText(err) })
+  }
+  await loadLinks()
+}
+
+async function copyLink() {
+  try {
+    await copyToClipboard(madeLink.value.url)
+    $q.notify({ type: 'positive', message: t('settings.users.copied') })
+  } catch {
+    /* the link stays visible to copy by hand */
   }
 }
 
@@ -1507,6 +1749,7 @@ async function saveSso() {
 onMounted(() => {
   if (isAdmin.value) {
     loadUsers()
+    loadLinks()
     loadSso()
     loadCompany()
     loadStockwire()
@@ -1518,6 +1761,7 @@ onMounted(() => {
 watch(isAdmin, (v) => {
   if (v) {
     loadUsers()
+    loadLinks()
     loadSso()
     loadCompany()
     loadStockwire()

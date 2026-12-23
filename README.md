@@ -99,6 +99,12 @@ as soon as you log in.**
 After logging in as an admin:
 
 - Change your password or manage users under **Admin Settings → Users**.
+- **Invite people by link.** Stagewire sends no email. **Invite user** makes a one-time link
+  (valid 7 days) for an email address and a role; send it to the person yourself and they choose
+  their own name and password. When someone forgets their password, the key button on their row
+  makes a one-time **password reset link** (valid 1 day) that also signs out their other devices.
+  Unused links are listed under the users and can be revoked. SSO accounts get no reset link.
+- Passwords must be at least 8 characters (checked by the API wherever a password is set).
 - Configure single sign-on (OIDC / SAML) under **Admin Settings → SSO**. SSO
   providers are stored in the database (`AppSetting` key `sso_config`) and only
   appear on the login page when **SSO is enabled** and the individual provider is

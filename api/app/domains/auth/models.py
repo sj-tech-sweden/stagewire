@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 
 from sqlalchemy import (
@@ -7,6 +8,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -106,3 +108,34 @@ __all__ = [
     "APIKey",
     "AppSetting",
 ]
+
+
+class UserInvite(Base):
+    """A one-time link that lets someone set their own password: an invite or a password reset.
+
+    Stagewire sends no email (self-hosted instances often have none), so an admin makes the link
+    and passes it on however they like. Only the SHA-256 of the token is stored, like refresh
+    sessions, so a database dump cannot be turned into working links. A link works once
+    (``used_at``) and until ``expires_at``; deleting the row revokes it.
+
+    ``purpose`` is ``invite`` (creates a new local account for ``email`` with ``role``) or
+    ``reset`` (sets a new password on ``user_id``, which must still be a local account). A reset
+    row goes with its user (CASCADE); ``created_by`` is only kept for the list and may be gone.
+    """
+
+    __tablename__ = "user_invites"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    purpose: Mapped[str] = mapped_column(String(16))
+    email: Mapped[str] = mapped_column(String(320))
+    role: Mapped[str] = mapped_column(String(32), default="viewer")
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
