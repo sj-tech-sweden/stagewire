@@ -10,7 +10,8 @@ async def test_health_live() -> None:
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get(f"{BASE}/health/live")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    # "dev" outside a release image (APP_VERSION, see core/config.py)
+    assert response.json() == {"status": "ok", "version": "dev"}
 
 
 async def test_health_ready_reflects_the_database_and_valkey(monkeypatch) -> None:

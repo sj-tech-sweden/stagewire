@@ -10,6 +10,7 @@ export default {
     toVenues: "Go to venues",
   },
   app: {
+    version: "Stagewire {version}",
     notFound: { title: "Page not found", home: "Go home" },
     calcInvalid: "Not a number or calculation",
     calcHint: "Accepts a calculation, e.g. 1200-350 or (420+60)/2 or 2m+35",

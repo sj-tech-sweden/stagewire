@@ -16,7 +16,13 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Stagewire API"
+    # The release this build is (the release tag, e.g. stagewire-v1.27.0). The release image sets it
+    # at build time (APP_VERSION build argument); a local run says "dev". Shown in the app's user
+    # menu and by /health/live, so a self-hoster can tell which version they run.
+    app_version: str = "dev"
     app_env: str = "development"
+    # Log level for Stagewire's own loggers (DEBUG, INFO, WARNING, ...). See core/logging.py.
+    log_level: str = "INFO"
     app_host: str = "0.0.0.0"
     app_port: int = 8010
 

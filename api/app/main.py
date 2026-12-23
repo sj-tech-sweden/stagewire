@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
 from app.core.db import init_db
+from app.core.logging import configure_logging
 from app.core.security import UploadStaticFiles, add_cors
 from app.domains.audio.console_router import router as console_router
 from app.domains.audio.router import router as audio_router
@@ -70,10 +71,17 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    configure_logging(settings.log_level)
+    # The interactive API docs are for development; a production instance does not publish its
+    # whole API surface to anyone who finds it (set APP_ENV to something else to get them back).
+    docs = not settings.is_production
     app = FastAPI(
         title=settings.app_name,
-        version="0.1.0",
+        version=settings.app_version,
         lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
     )
     add_cors(app)
     app.add_exception_handler(DisplayError, display_error_handler)
@@ -135,7 +143,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/v1/health/live")
     async def health_live() -> dict:
-        return {"status": "ok"}
+        return {"status": "ok", "version": settings.app_version}
 
     @app.get("/api/v1/health/ready")
     async def health_ready() -> JSONResponse:

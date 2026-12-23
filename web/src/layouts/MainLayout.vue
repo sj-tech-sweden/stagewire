@@ -117,6 +117,16 @@
                 </q-item-section>
                 <q-item-section>{{ t('app.actions.logout') }}</q-item-section>
               </q-item>
+              <!-- which release this server runs (APP_VERSION), for support and self-hosters -->
+              <q-item
+                v-if="serverVersion"
+                dense
+                data-testid="app-version"
+              >
+                <q-item-section class="text-caption text-grey-6">
+                  {{ t('app.version', { version: serverVersion }) }}
+                </q-item-section>
+              </q-item>
             </q-list>
           </q-btn-dropdown>
         </div>
@@ -201,6 +211,16 @@
                   <q-icon name="logout" />
                 </q-item-section>
                 <q-item-section>{{ t('app.actions.logout') }}</q-item-section>
+              </q-item>
+              <!-- which release this server runs (APP_VERSION), for support and self-hosters -->
+              <q-item
+                v-if="serverVersion"
+                dense
+                data-testid="app-version"
+              >
+                <q-item-section class="text-caption text-grey-6">
+                  {{ t('app.version', { version: serverVersion }) }}
+                </q-item-section>
               </q-item>
             </q-list>
           </q-btn-dropdown>
@@ -303,6 +323,7 @@ import { modeIcon } from '@/utils/theme'
 import { setViewOnly } from '@/utils/viewOnly'
 import { useOfflineStore } from '@/stores/offline'
 import OfflineBanner from '@/components/offline/OfflineBanner.vue'
+import { api } from '@/boot/api'
 
 const { t, locale } = useI18n({ useScope: 'global' })
 const router = useRouter()
@@ -341,6 +362,13 @@ async function switchLocale(l) {
   locale.value = l
   await authStore.setLanguage(l)
 }
+
+// The server's release (api /health/live); empty while unknown or offline, so the item hides.
+const serverVersion = ref('')
+api
+  .get('/health/live')
+  .then(({ data }) => (serverVersion.value = data?.version || ''))
+  .catch(() => {})
 
 async function logout() {
   await authStore.logout()

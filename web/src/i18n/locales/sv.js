@@ -10,6 +10,7 @@ export default {
     toVenues: "Till lokalerna",
   },
   app: {
+    version: "Stagewire {version}",
     notFound: { title: "Sidan finns inte", home: "Till startsidan" },
     calcInvalid: "Inte ett tal eller en beräkning",
     calcHint: "Du kan skriva en uträkning, t.ex. 1200-350 eller (420+60)/2 eller 2m+35",

@@ -43,6 +43,9 @@ jobs:
           file: ${{ matrix.dockerfile }}
           target: ${{ matrix.target }}
           platforms: linux/amd64,linux/arm64
+          # the API reports it (/health/live, the user menu); the web image ignores it
+          build-args: |
+            APP_VERSION=${{ github.ref_name }}
           push: true
           tags: |
             ghcr.io/sj-tech-sweden/${{ matrix.image }}:latest
