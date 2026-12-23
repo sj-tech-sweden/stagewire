@@ -64,6 +64,7 @@
       :job-id="jobId"
       :job="job"
       @saved="reloadJob"
+      @trash="trashJob"
     />
     <!-- #381: a new job from this one, or this (Stockwire, untouched) job filled from an earlier one -->
     <CopyJobDialog
@@ -976,7 +977,13 @@ onBeforeUnmount(() => clearTimeout(unsentTimer));
 // Live-sync status: a badge while the socket is down, and a full reload when it comes back, since
 // what others changed in the meantime was never delivered (useLiveStatus).
 const live = useLiveStatus(onHistoryRestore);
-const notifyGone = useGoneNotice();
+const goneNotice = useGoneNotice();
+// Set while this tab moves its own job to the trash: the socket's job.delete for it must not pop the
+// "deleted elsewhere" notice over the way back to the job list.
+let trashingSelf = false;
+const notifyGone = (...args) => {
+  if (!trashingSelf) goneNotice(...args);
+};
 const mixerLevels = useMixerLevelsStore();
 const onEvent = useWorkspaceEvents({
   jobId,
@@ -1613,6 +1620,19 @@ function onFilled() {
   onHistoryRestore();
 }
 const stockwireStore = useStockwireStore();
+
+async function trashJob() {
+  trashingSelf = true;
+  try {
+    await api.delete(`/jobs/${jobId}`);
+  } catch (err) {
+    trashingSelf = false;
+    $q.notify({ type: 'negative', message: apiErrorText(err) });
+    return;
+  }
+  $q.notify({ type: 'positive', message: t('jobs.trash.moved', { title: job.value?.title || '' }) });
+  await router.replace('/');
+}
 
 async function reloadJob() {
   try {

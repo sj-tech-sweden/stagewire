@@ -1,3 +1,5 @@
+import uuid
+
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWTError as JWTError
@@ -20,6 +22,40 @@ bearer = HTTPBearer(auto_error=False)
 EDITOR_ROLES = frozenset({"admin", "manager"})
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _VIEWER_ALLOWED_ATTR = "__stagewire_viewer_allowed__"
+
+
+_TRASH_ALLOWED_ATTR = "__stagewire_trash_allowed__"
+
+
+def trash_allowed(endpoint):
+    """Mark an endpoint that may name a job in the trash (restore, purge). Every other request that
+    names a trashed job in its ``job_id`` gets 404 from ``get_current_user``. Put it under the
+    ``@router.<method>`` decorator, like ``viewer_allowed``."""
+    setattr(endpoint, _TRASH_ALLOWED_ATTR, True)
+    return endpoint
+
+
+async def _refuse_trashed_job(request: Request, db: AsyncSession) -> None:
+    """404 for a request about a job in the trash (``audio.service.trash_job``).
+
+    Checked here, where every authenticated route passes, so a trashed job is gone from every
+    job-scoped route at once (path ``/jobs/{job_id}/...`` or a ``job_id`` query parameter) without
+    each of them having to remember to look.
+    """
+    raw = request.path_params.get("job_id") or request.query_params.get("job_id")
+    if not raw or getattr(request.scope.get("endpoint"), _TRASH_ALLOWED_ATTR, False):
+        return
+    try:
+        job_id = uuid.UUID(str(raw))
+    except ValueError:
+        return
+    from app.domains.audio.models import ProductionJob  # the audio domain imports this module
+
+    job = await db.get(ProductionJob, job_id)
+    if job is not None and job.deleted_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="This job is in the trash"
+        )
 
 
 def viewer_allowed(endpoint):
@@ -53,6 +89,14 @@ async def get_current_user(
     request: Request,
     creds: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: AsyncSession = Depends(get_db),
+) -> User:
+    user = await _resolve_user(request, creds, db)
+    await _refuse_trashed_job(request, db)
+    return user
+
+
+async def _resolve_user(
+    request: Request, creds: HTTPAuthorizationCredentials | None, db: AsyncSession
 ) -> User:
     token = creds.credentials if creds else None
     if token:

@@ -212,3 +212,32 @@ test('creating a job is safe against a double click and says why it failed', asy
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 });
+
+// Deleting a job moves it to the trash (restorable for 30 days). Covers: "Move to trash" in the job
+// details goes back to the job list without the "deleted elsewhere" notice, the job leaves the list,
+// the Trash dialog lists it with Restore, and restoring brings it back to the list.
+test('a job moved to the trash can be restored from the job list', async ({ page, request }) => {
+  await login(page);
+  const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  const headers = { Authorization: `Bearer ${token}` };
+  const title = `Trash me ${Date.now()}`;
+  const job = await (await request.post(`${API_BASE}/api/v1/jobs`, { headers, data: { title } })).json();
+
+  await page.goto(`/jobs/${job.id}`);
+  await page.getByTestId('open-job-details').click();
+  await page.getByTestId('job-move-to-trash').click();
+  await page.getByTestId('job-trash-move-confirm').click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByTestId('gone-leave')).toHaveCount(0);
+  await page.getByTestId('job-search').fill(title);
+  await expect(page.getByText(title)).toHaveCount(0);
+
+  await page.getByTestId('job-trash-open').click();
+  const row = page.getByTestId('job-trash-row').filter({ hasText: title });
+  await expect(row).toBeVisible();
+  await row.getByTestId('job-trash-restore').click();
+  await expect(row).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  // back in the list (the "restored" notice names it too, so look in the list itself)
+  await expect(page.getByRole('main').locator('.q-item', { hasText: title })).toBeVisible();
+});

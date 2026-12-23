@@ -281,6 +281,19 @@
         </template>
       </q-card-section>
       <q-card-actions align="right">
+        <!-- moves the job to the trash (restorable for 30 days); the workspace does the delete, so
+             it can leave the page without its own socket reporting the job as gone -->
+        <q-btn
+          flat
+          no-caps
+          color="negative"
+          icon="delete_outline"
+          :label="t('jobs.trash.moveToTrash')"
+          data-edit
+          data-testid="job-move-to-trash"
+          @click="askTrash"
+        />
+        <q-space />
         <q-btn
           v-close-popup
           flat
@@ -318,6 +331,7 @@ import AsyncBtn from '@/components/AsyncBtn.vue';
 import { apiErrorText } from '@/utils/errors';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import DateTimePicker from '@/components/DateTimePicker.vue';
 import DatePicker from '@/components/DatePicker.vue';
@@ -336,7 +350,7 @@ const props = defineProps({
   jobId: { type: String, required: true },
   job: { type: Object, default: null },
 });
-const emit = defineEmits(['update:modelValue', 'saved']);
+const emit = defineEmits(['update:modelValue', 'saved', 'trash']);
 const { t } = useI18n();
 const venues = useVenuesStore();
 const stockwire = useStockwireStore();
@@ -378,6 +392,20 @@ let timer = null;
 
 const venueOptions = computed(() => venues.venues.map((v) => ({ value: v.id, label: v.name })));
 const failure = (err) => apiErrorText(err) || t('stockwire.noIntegration');
+const $q = useQuasar();
+
+function askTrash() {
+  $q.dialog({
+    title: t('jobs.trash.moveToTrash'),
+    message: t('jobs.trash.moveConfirm', { title: props.job?.title || '' }),
+    cancel: true,
+    persistent: true,
+    ok: { label: t('jobs.trash.moveToTrash'), color: 'negative', 'data-testid': 'job-trash-move-confirm' },
+  }).onOk(() => {
+    emit('update:modelValue', false);
+    emit('trash');
+  });
+}
 
 watch(
   () => props.modelValue,
