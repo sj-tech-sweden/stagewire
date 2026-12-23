@@ -10,13 +10,15 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.domains.audio.models import ProductionJob
 from app.domains.audio.schemas import ProductionJobRead
 from app.domains.auth.deps import can_edit, get_current_user, viewer_allowed
-from app.domains.auth.security import create_share_token, verify_share_token
+from app.domains.auth.models import User
+from app.domains.auth.security import verify_share_token
 from app.domains.graph import schemas as graph_schemas
 from app.domains.graph.models import GraphDevice
 from app.domains.graph.router import (
@@ -24,6 +26,8 @@ from app.domains.graph.router import (
     read_job_graph,
     unbind_asset_for_job,
 )
+from app.domains.share import service as share_service
+from app.domains.share.models import ShareLink
 from app.domains.stockwire.router import _catalog_client
 
 router = APIRouter(prefix="/jobs/{job_id}", tags=["share"])
@@ -75,15 +79,86 @@ async def create_share_link(
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Only editors can share a link that assigns assets"
         )
+    if ttl_minutes == 0 and not can_edit(_user):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Only editors can share a link that never expires"
+        )
     if await db.get(ProductionJob, job_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
-    token = create_share_token(
+    link, token = await share_service.mint_share_link(
+        db,
         job_id,
+        created_by=_user.id,
         ttl_minutes=ttl_minutes,
         locale=locale,
         can_bind_assets=allow_asset_binding,
     )
-    return {"token": token}
+    return {"token": token, "id": str(link.id)}
+
+
+def _link_out(link: ShareLink, creators: dict[int, User], me: User) -> dict:
+    creator = creators.get(link.created_by) if link.created_by is not None else None
+    return {
+        "id": str(link.id),
+        "created_at": link.created_at.isoformat(),
+        "expires_at": link.expires_at.isoformat() if link.expires_at else None,
+        "can_bind_assets": link.can_bind_assets,
+        "created_by": (creator.full_name or creator.email) if creator else None,
+        "mine": link.created_by == me.id,
+        "can_revoke": link.created_by == me.id or can_edit(me),
+    }
+
+
+@router.get("/share-links")
+async def list_share_links(
+    job_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict:
+    """The job's share links that still work, newest first (old links made before this list
+    existed are not shown; "revoke all" stops them too)."""
+    if await db.get(ProductionJob, job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    links = await share_service.list_live_links(db, job_id)
+    creator_ids = {link.created_by for link in links if link.created_by is not None}
+    creators = (
+        {u.id: u for u in (await db.scalars(select(User).where(User.id.in_(creator_ids)))).all()}
+        if creator_ids
+        else {}
+    )
+    return {"items": [_link_out(link, creators, user) for link in links]}
+
+
+@router.delete("/share-links/{link_id}", status_code=204)
+@viewer_allowed
+async def revoke_share_link(
+    job_id: UUID,
+    link_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> None:
+    """Revoke one link. Editors may revoke any link; a viewer only the links they made."""
+    link = await db.get(ShareLink, link_id)
+    if link is None or link.job_id != job_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
+    if link.created_by != user.id and not can_edit(user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only editors can revoke others' links")
+    await share_service.revoke_link(db, link)
+
+
+@router.post("/share-links/revoke-all")
+async def revoke_all_share_links(
+    job_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _user: User = Depends(get_current_user),
+) -> dict:
+    """Revoke every share link of the job, including old links made before links were listed.
+
+    Editors only (a viewer is refused by ``get_current_user``, this is not ``viewer_allowed``).
+    """
+    if await db.get(ProductionJob, job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    return {"revoked": await share_service.revoke_all_links(db, job_id)}
 
 
 @router.get("/mobile-view")
@@ -96,12 +171,7 @@ async def mobile_view(
 
     Authenticated solely by the share token; no user session is required.
     """
-    try:
-        claims = verify_share_token(token)
-    except ValueError as exc:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
-    if str(claims.get("job_id")) != str(job_id):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token is for a different job")
+    claims = await _verify_view_token(db, token, job_id)
 
     job = await db.get(ProductionJob, job_id)
     if job is None:
@@ -120,14 +190,16 @@ async def mobile_view(
     }
 
 
-def _verify_view_token(token: str, job_id: UUID) -> dict:
-    """The claims of a share token that is valid and scoped to this job (401 otherwise)."""
+async def _verify_view_token(db: AsyncSession, token: str, job_id: UUID) -> dict:
+    """The claims of a share token that is valid, not revoked and scoped to this job (401
+    otherwise)."""
     try:
         claims = verify_share_token(token)
+        if str(claims.get("job_id")) != str(job_id):
+            raise ValueError("Token is for a different job")
+        await share_service.check_share_link(db, claims)
     except ValueError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
-    if str(claims.get("job_id")) != str(job_id):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token is for a different job")
     return claims
 
 
@@ -145,7 +217,7 @@ async def crew_sheets(
     fixtures with their DMX flags, and the video lists with their patch sheets. Each section is
     empty when the job has no data for it; the page hides tabs for empty sections.
     """
-    _verify_view_token(token, job_id)
+    await _verify_view_token(db, token, job_id)
     # imported here: these routers import much of the app and the share router must stay light
     from app.domains.audio import console_router
     from app.domains.audio import service as audio_service
@@ -194,7 +266,7 @@ async def mic_switch(
     job socket reaches crew too, so the plan itself is never broadcast; the crew view re-reads this
     endpoint when it hears ``micplan.upsert``.
     """
-    _verify_view_token(token, job_id)
+    await _verify_view_token(db, token, job_id)
     if await db.get(ProductionJob, job_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
     from app.domains.micplan import service as micplan_service
@@ -213,7 +285,7 @@ async def mic_plan(
     Read-only and token-scoped like ``/mic-switch``. The job socket reaches crew too and only ever
     announces ``micplan.upsert`` (ids), so the crew view re-reads this endpoint when it hears that.
     """
-    _verify_view_token(token, job_id)
+    await _verify_view_token(db, token, job_id)
     if await db.get(ProductionJob, job_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
     from app.domains.micplan import service as micplan_service
@@ -221,13 +293,8 @@ async def mic_plan(
     return {"lists": await micplan_service.crew_plan(db, job_id)}
 
 
-def _authorize_asset_binding(token: str, job_id: UUID) -> None:
-    try:
-        claims = verify_share_token(token)
-    except ValueError as exc:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
-    if str(claims.get("job_id")) != str(job_id):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token is for a different job")
+async def _authorize_asset_binding(db: AsyncSession, token: str, job_id: UUID) -> None:
+    claims = await _verify_view_token(db, token, job_id)
     if claims.get("can_bind_assets") is not True:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Share token cannot bind Stockwire assets")
 
@@ -240,7 +307,7 @@ async def bind_shared_asset(
     token: str = Query(..., description="Share token with asset-binding permission"),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    _authorize_asset_binding(token, job_id)
+    await _authorize_asset_binding(db, token, job_id)
     return await bind_asset_for_job(db, job_id, device_id, payload, payload.expected_revision)
 
 
@@ -251,7 +318,7 @@ async def shared_product_assets(
     token: str = Query(..., description="Share token with asset-binding permission"),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    _authorize_asset_binding(token, job_id)
+    await _authorize_asset_binding(db, token, job_id)
     device = await db.get(GraphDevice, device_id)
     if device is None or device.job_id != job_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Device not found")
@@ -282,5 +349,5 @@ async def unbind_shared_asset(
     expected_revision: int = Query(..., ge=1),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    _authorize_asset_binding(token, job_id)
+    await _authorize_asset_binding(db, token, job_id)
     return await unbind_asset_for_job(db, job_id, device_id, expected_revision)

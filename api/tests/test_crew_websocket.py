@@ -58,3 +58,14 @@ async def test_a_crew_socket_may_ask_for_meters_and_cannot_flood_the_cache(monke
     assert writes == [job_socket.meters_watch_key(job_id)]
     # leaving the socket leaves the meters room too
     assert job_socket.meters_room(job_id) not in job_socket.manager.rooms
+
+
+async def test_a_revoked_share_link_gets_no_job_room():
+    """A token whose share_links row is gone or revoked is refused like a bad token."""
+    import uuid
+
+    job_id = "44444444-4444-4444-4444-444444444444"
+    revoked = LiveSocket(token=create_share_token(job_id, jti=str(uuid.uuid4())))
+    revoked.start(job_ws, job_id)
+    await revoked.connection_refused()
+    assert revoked.closed_code == 1008

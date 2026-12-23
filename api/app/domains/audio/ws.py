@@ -241,12 +241,15 @@ async def job_ws(websocket: WebSocket, job_id: str, db: AsyncSession = Depends(g
         # A logged-in session was not found — fall back to a read-only, view-scoped share token
         # (used by the day-of-show crew mobile view, which has no user session).
         if user_id is None:
+            from app.domains.share.service import check_share_link
+
             try:
                 claims = verify_share_token(token)
+                if str(claims.get("job_id")) == str(job_id):
+                    await check_share_link(db, claims)  # a revoked link gets no room either
+                    share_job_id = claims.get("job_id")
             except ValueError:
-                claims = None
-            if claims is not None and str(claims.get("job_id")) == str(job_id):
-                share_job_id = claims.get("job_id")
+                share_job_id = None
     # The session was only needed to look the account up. Authenticating began a transaction on it,
     # and a socket can stay open for hours: hand the connection back now instead of holding it
     # (idle in transaction) until the tab closes. See tests/test_ws_idle_session.py.

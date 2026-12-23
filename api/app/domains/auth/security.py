@@ -89,6 +89,7 @@ def create_share_token(
     ttl_minutes: int | None = None,
     locale: str | None = None,
     can_bind_assets: bool = False,
+    jti: str | None = None,
 ) -> str:
     """Mint a job-scoped, login-free share token for the day-of-show crew view.
 
@@ -100,6 +101,8 @@ def create_share_token(
     the language the creator was using — a crew member opening the link sees the UI in
     that language even on a phone whose browser defaults to something else. Unknown or
     missing locales are dropped so the view falls back to its own default.
+
+    ``jti`` names the ``share_links`` row that makes the link revocable (``share.service``).
     """
     if ttl_minutes is None:
         ttl_minutes = settings.share_token_ttl_minutes
@@ -108,6 +111,8 @@ def create_share_token(
         "scope": "view",
         "iat": datetime.now(UTC),
     }
+    if jti:
+        payload["jti"] = jti
     if can_bind_assets:
         payload["can_bind_assets"] = True
     normalized_locale = _normalize_share_locale(locale)
