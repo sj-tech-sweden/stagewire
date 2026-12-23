@@ -69,3 +69,42 @@ async def test_a_revoked_share_link_gets_no_job_room():
     revoked.start(job_ws, job_id)
     await revoked.connection_refused()
     assert revoked.closed_code == 1008
+
+
+async def test_crew_sockets_get_only_what_the_crew_view_uses():
+    """Review 2026-12-23 (S4): the job room's events carry the whole job (notes, customer,
+    Stockwire ids). A crew socket hears only "the job changed" and the events its view uses."""
+    import json
+
+    from app.domains.audio.ws import ConnectionManager
+
+    class Fake:
+        def __init__(self) -> None:
+            self.sent: list[dict] = []
+
+        async def send_text(self, text: str) -> None:
+            self.sent.append(json.loads(text))
+
+    room = ConnectionManager()
+    editor, crew = Fake(), Fake()
+    await room.connect(editor, "job")
+    await room.connect(crew, "job")
+    room.crew.add(crew)
+
+    job = {"id": "job", "title": "Gig", "notes": "door code 1234", "company_name": "Client AB"}
+    await room.broadcast("job", {"type": "job.update", "payload": job})
+    await room.broadcast("job", {"type": "readiness.ack", "payload": {"key": "x"}})
+    await room.broadcast("job", {"type": "graph.device.upsert", "payload": {"id": "d1"}})
+
+    assert [m["type"] for m in editor.sent] == [
+        "job.update",
+        "readiness.ack",
+        "graph.device.upsert",
+    ]
+    assert editor.sent[0]["payload"]["notes"] == "door code 1234"
+    assert crew.sent == [
+        {"type": "job.update", "payload": {"id": "job"}},
+        {"type": "graph.device.upsert", "payload": {"id": "d1"}},
+    ]
+    room.forget(crew)
+    assert not room.crew

@@ -32,9 +32,32 @@ realtime_bus = RealtimeBus(
 )
 
 
+# What a crew socket (a share link, no account) is sent. The crew view refetches its own
+# token-scoped endpoints when it hears these, and draws device and edge payloads directly; it never
+# needs anything else in the job room (job notes, customer, Stockwire ids, Link and readiness
+# events). Job-level events are cut down to the id, so the crew learns "the job changed" only.
+CREW_EVENT_PREFIXES = ("list.", "channel.", "lighting.", "graph.device.", "graph.edge.", "device.")
+CREW_EVENT_TYPES = frozenset({"mixer.levels", "job.delete", "history.restore", "micplan.upsert"})
+CREW_ID_ONLY_TYPES = frozenset({"job.update", "stockwire.job.upsert"})
+
+
+def crew_message(message: dict) -> dict | None:
+    """The form of a job-room message a crew socket gets, or None when it gets none."""
+    kind = str(message.get("type") or "")
+    if kind in CREW_ID_ONLY_TYPES:
+        payload = message.get("payload")
+        job_id = payload.get("id") if isinstance(payload, dict) else None
+        return {"type": kind, "payload": {"id": job_id}}
+    if kind in CREW_EVENT_TYPES or kind.startswith(CREW_EVENT_PREFIXES):
+        return message
+    return None
+
+
 class ConnectionManager:
     def __init__(self) -> None:
         self.rooms: dict[str, set[WebSocket]] = {}
+        # sockets opened with a crew share link: they get ``crew_message`` forms only
+        self.crew: set[WebSocket] = set()
 
     async def connect(self, websocket: WebSocket, job_id: str) -> None:
         self.rooms.setdefault(job_id, set()).add(websocket)
@@ -45,6 +68,9 @@ class ConnectionManager:
             room.discard(websocket)
             if not room:
                 self.rooms.pop(job_id, None)
+
+    def forget(self, websocket: WebSocket) -> None:
+        self.crew.discard(websocket)
 
     async def broadcast(self, job_id: str, message: dict) -> None:
         room = self.rooms.get(job_id)
@@ -59,10 +85,17 @@ class ConnectionManager:
         except (TypeError, ValueError):
             logger.warning("realtime message for %s is not JSON serializable; skipping", job_id)
             return
+        crew_data: str | None = None
+        if self.crew & room:
+            crew = crew_message(message)
+            crew_data = json.dumps(crew) if crew is not None else None
         stale: list[WebSocket] = []
         for websocket in list(room):
+            text = crew_data if websocket in self.crew else data
+            if text is None:
+                continue
             try:
-                await websocket.send_text(data)
+                await websocket.send_text(text)
             except Exception:
                 stale.append(websocket)
         for websocket in stale:
@@ -269,6 +302,8 @@ async def job_ws(websocket: WebSocket, job_id: str, db: AsyncSession = Depends(g
         return
 
     await websocket.accept()
+    if user_id is None:
+        manager.crew.add(websocket)
     await manager.connect(websocket, job_id)
     state: dict[str, float] = {}
     try:
@@ -279,6 +314,7 @@ async def job_ws(websocket: WebSocket, job_id: str, db: AsyncSession = Depends(g
     finally:
         manager.disconnect(websocket, job_id)
         manager.disconnect(websocket, meters_room(job_id))
+        manager.forget(websocket)
 
 
 @router.websocket("/ws/venues/{venue_id}")
