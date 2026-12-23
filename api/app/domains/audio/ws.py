@@ -247,6 +247,16 @@ async def job_ws(websocket: WebSocket, job_id: str, db: AsyncSession = Depends(g
                 claims = None
             if claims is not None and str(claims.get("job_id")) == str(job_id):
                 share_job_id = claims.get("job_id")
+    # A job in the trash has no room (like REST, which answers 404 for it).
+    if user_id is not None or share_job_id is not None:
+        from app.domains.audio.models import ProductionJob
+
+        try:
+            room_job = await db.get(ProductionJob, uuid.UUID(str(job_id)))
+        except ValueError:
+            room_job = None
+        if room_job is not None and room_job.deleted_at is not None:
+            user_id = share_job_id = None
     # The session was only needed to look the account up. Authenticating began a transaction on it,
     # and a socket can stay open for hours: hand the connection back now instead of holding it
     # (idle in transaction) until the tab closes. See tests/test_ws_idle_session.py.

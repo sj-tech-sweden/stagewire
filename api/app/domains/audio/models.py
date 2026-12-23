@@ -35,6 +35,13 @@ class ProductionJob(Base):
     start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    # Trash: a deleted job is only marked (``deleted_at``) and hidden everywhere; it can be restored
+    # for ``service.TRASH_DAYS`` days, then it is removed for good. ``deleted_by`` is the name shown
+    # in the trash list. See ``service.trash_job``.
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    deleted_by: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     stage_width_cm: Mapped[float] = mapped_column(Float, default=0.0)
     stage_height_cm: Mapped[float] = mapped_column(Float, default=0.0)
     venue_id: Mapped[uuid.UUID | None] = mapped_column(
