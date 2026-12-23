@@ -1325,14 +1325,12 @@ const testingNetbox = ref(false)
 const netboxTestResult = ref(null)
 const provisioningNetbox = ref(false)
 const provisionResult = ref(null)
-const netboxDeviceStatusOptions = [
-  { label: 'Active', value: 'active' },
-  { label: 'Planned', value: 'planned' },
-  { label: 'Staged', value: 'staged' },
-  { label: 'Offline', value: 'offline' },
-  { label: 'Deprecated', value: 'deprecated' },
-  { label: 'Inventory', value: 'inventory' },
-]
+const netboxDeviceStatusOptions = computed(() =>
+  ['active', 'planned', 'staged', 'offline', 'deprecated', 'inventory'].map((value) => ({
+    label: t(`settings.netbox.deviceStatusNames.${value}`),
+    value,
+  })),
+)
 
 const provisionResultText = computed(() => {
   const r = provisionResult.value
@@ -1425,13 +1423,13 @@ const savingMapping = ref(false)
 const gearTypeOptions = [
   { label: t('stockwire.selectMixer'), value: 'mixer' },
   { label: t('stockwire.selectSource'), value: 'microphone' },
-  { label: 'DI', value: 'di' },
-  { label: 'Wireless', value: 'wireless' },
-  { label: 'Stagebox', value: 'stagebox' },
+  { label: t('stockwire.gearTypeNames.di'), value: 'di' },
+  { label: t('stockwire.gearTypeNames.wireless'), value: 'wireless' },
+  { label: t('stockwire.gearTypeNames.stagebox'), value: 'stagebox' },
   { label: t('stockwire.selectStand'), value: 'stand' },
-  { label: 'Speaker', value: 'speaker' },
-  { label: 'Monitor', value: 'monitor' },
-  { label: 'Other', value: 'other' },
+  { label: t('stockwire.gearTypeNames.speaker'), value: 'speaker' },
+  { label: t('stockwire.gearTypeNames.monitor'), value: 'monitor' },
+  { label: t('stockwire.gearTypeNames.other'), value: 'other' },
 ]
 const categoryColumns = [
   { name: 'categoryId', label: t('stockwire.category'), field: 'categoryId', align: 'left', min: 220, width: 320, grow: 3, required: true },

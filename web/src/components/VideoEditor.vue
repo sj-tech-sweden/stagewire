@@ -723,8 +723,8 @@ const allSourceGroups = computed(() => {
     {
       label: t('video.sourceGroupSpecial'),
       options: [
-        { label: 'Program', value: 'program', icon: 'live_tv' },
-        { label: 'Preview', value: 'preview', icon: 'visibility' },
+        { label: t('video.busProgram'), value: 'program', icon: 'live_tv' },
+        { label: t('video.busPreview'), value: 'preview', icon: 'visibility' },
       ],
     },
     { label: t('video.sourceGroupInputs'), options: ofRows('video_input') },

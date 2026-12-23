@@ -16,6 +16,12 @@ export function formatLength(cm) {
   return v < 100 ? `${v} cm` : `${(v / 100).toFixed(2).replace(/\.?0+$/, '')} m`;
 }
 
+// A ruler label: always in metres with the unit, so a zoomed-in ruler (ticks every 50 cm) reads
+// "0.5m 1m 1.5m" and not bare centimetres that look like metres.
+export function rulerLabel(cm) {
+  return `${Number((cm / 100).toFixed(2))}m`;
+}
+
 // The rectangle (cm) a placed device covers. Devices rotate about their top-left corner, so a
 // rotated device is measured by the bounding box of its four corners.
 export function deviceRectCm(device, scale = 1, fallback = { w: 60, h: 60 }) {
