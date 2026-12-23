@@ -1,65 +1,6 @@
-/* Stagewire global styles — mirrors the Stockwire Rental design system
-   (design/tokens/tokens.css). Brand palette is also set in quasar.config.js. */
-
-/* Raleway is bundled (@fontsource) rather than loaded from Google Fonts: it works offline in the
-   PWA, sends no visitor data to Google, and the Content-Security-Policy can stay 'self' only.
-   Latin subset only: it covers English and Swedish (å ä ö). */
-@import '@fontsource/raleway/latin-400.css';
-@import '@fontsource/raleway/latin-600.css';
-@import '@fontsource/raleway/latin-700.css';
-
-:root {
-  /* Brand colors */
-  --ec-primary: #3f873f;
-  --ec-primary-600: #2d9148;
-  --ec-accent: #35a853;
-  --ec-profile-blue: #4f80ff;
-
-  /* Semantic colors */
-  --ec-success: #3f873f;
-  --ec-warning: #f7b84b;
-  --ec-danger: #e65656;
-  --ec-info: #3f873f;
-
-  /* Surfaces */
-  --ec-surface-900: #0c1114;
-  --ec-surface-800: #11181d;
-  --ec-surface-700: #182228;
-
-  /* Text */
-  --ec-text-primary: #e9f1ee;
-  --ec-text-secondary: #a8bab1;
-
-  /* Border */
-  --ec-border-subtle: #243138;
-
-  /* Typography */
-  --ec-font-heading: 'Raleway', Arial, sans-serif;
-  --ec-font-body: 'Myriad Pro', 'Myriad Roman', Arial, sans-serif;
-  --ec-font-numeric: 'Myriad Pro', 'Myriad Roman', Arial, sans-serif;
-
-  --ec-font-regular: 400;
-  --ec-font-semibold: 600;
-  --ec-font-bold: 700;
-
-  /* Spacing */
-  --ec-space-xs: 4px;
-  --ec-space-sm: 8px;
-  --ec-space-md: 16px;
-  --ec-space-lg: 24px;
-  --ec-space-xl: 32px;
-  --ec-space-2xl: 48px;
-
-  /* Radius */
-  --ec-radius-sm: 4px;
-  --ec-radius-md: 8px;
-  --ec-radius-lg: 12px;
-  --ec-radius-xl: 16px;
-
-  /* Shadows */
-  --ec-shadow-card: 0 1px 0 rgba(0, 0, 0, 0.25);
-  --ec-shadow-elevated: 0 4px 12px rgba(0, 0, 0, 0.35);
-}
+/* Stagewire global styles. The colours, fonts, spacing and corners (--ec-*) come from the shared
+   package @sj-tech-sweden/ui (tokens.css and fonts.css, loaded in quasar.config.js). Change them
+   there. Only values that belong to this app are set here. */
 
 /* Dark theme (default) */
 html.q-dark,
@@ -67,11 +8,6 @@ body.q-dark,
 html.body--dark,
 body.body--dark,
 body {
-  --ec-bg: radial-gradient(circle at top left, #14222a 0%, #0c1114 55%, #090d10 100%);
-  --ec-surface: var(--ec-surface-700);
-  --ec-drawer-bg: var(--ec-surface-800);
-  --ec-drawer-text: #b8ccc4;
-  --ec-text: var(--ec-text-primary);
   /* Signal-flow edge labels: light text on a dark halo so they stay legible over arrows and nodes. */
   --ec-flow-edge-label: #e9f1ee;
   --ec-flow-edge-halo: #0c1114;
@@ -84,11 +20,6 @@ html:not(.q-dark):not(.body--dark),
 body:not(.q-dark):not(.body--dark),
 html.body--light,
 body.body--light {
-  --ec-bg: linear-gradient(90deg, #f7fcf7, #f3f9f3 40%);
-  --ec-surface: #ffffff;
-  --ec-drawer-bg: #f6faf6;
-  --ec-drawer-text: #2f3a3a;
-  --ec-text: #111827;
   --ec-flow-edge-label: #37474f;
   --ec-flow-edge-halo: #f7fcf7;
 }

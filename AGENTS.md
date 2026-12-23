@@ -196,19 +196,23 @@ What is still open, on hold or decided against is in [`ROADMAP.md`](ROADMAP.md).
 
 ## 9. Shared design system (with stockwire-rental)
 
-The web frontend reuses the **Stockwire Rental design system** so both apps feel
-like one product:
+**Design lives in the shared repository [sj-tech-sweden/ui](https://github.com/sj-tech-sweden/ui)**, which
+Stockwire Rental, Stagewire and HyperDeck Tools all use as the npm package `@sj-tech-sweden/ui`.
 
-- Quasar brand palette in `web/quasar.config.js` (`framework.config.brand`):
-  cable-green `primary #3F873F`, `secondary #26A69A`, `accent #35A853`,
-  `dark #0C1114`, plus positive/negative/info/warning.
+- **Change design there, not here.** Colours, fonts, spacing, corners, shadows, icons, logos and shared
+  component styles are updated in the `ui` repository. This app then takes the new version. Never
+  copy or override a shared value in this repository.
+- **Move as many design components as possible to `ui`.** Before you build or restyle a component, check
+  whether `ui` has it. If it could be useful in another app, add it to `ui` and use it from there. When
+  you work on a design component that still lives here, move it if you can.
+- **Keep here only what belongs to this app:** screens, business logic, API calls and translations.
+  A shared component gets its text and data from the app.
+
+In this app:
+
+- `web/quasar.config.js` loads the Quasar brand palette and the design tokens (`--ec-*`) from the package.
+  `web/src/css/app.css` holds only what belongs to Stagewire.
 - Dark mode is the default (`src/boot/theme.js` calls `Dark.set(true)`).
-- Design tokens (CSS custom properties `--ec-*`: colors, surfaces, typography,
-  spacing, radius, shadows) live in `web/src/css/app.css`, copied from
-  `stockwire-rental/design/tokens/tokens.css`.
-
-When the Stockwire Rental design tokens change, re-sync those two files. Do not
-fork the palette per app.
 
 ## 10. Responsiveness (mobile-first frontend)
 

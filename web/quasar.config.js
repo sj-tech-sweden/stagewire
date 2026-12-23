@@ -2,20 +2,11 @@ module.exports = function (/* ctx */) {
   return {
     boot: ['api', 'saml-sso', 'theme', 'icons', 'i18n', 'errors', 'vue-konva'],
 
-    css: ['app.css'],
+    css: ['~@sj-tech-sweden/ui/fonts.css', '~@sj-tech-sweden/ui/tokens.css', 'app.css'],
 
     framework: {
       config: {
-        brand: {
-          primary: '#3F873F',
-          secondary: '#26A69A',
-          accent: '#35A853',
-          dark: '#0C1114',
-          positive: '#3F873F',
-          negative: '#E65656',
-          info: '#3F873F',
-          warning: '#F7B84B',
-        },
+        brand: require('@sj-tech-sweden/ui/brand.json'),
       },
       plugins: ['Dark', 'Notify', 'Dialog'],
       lang: 'en-US',
