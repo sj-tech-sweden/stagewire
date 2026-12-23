@@ -378,15 +378,9 @@ const resolvedVenueId = ref(null);
 const groups = ref([]);
 const outlets = ref([]);
 
-const KIND_OPTIONS = [
-  { value: 'incoming', label: 'Incoming (mains)' },
-  { value: 'generator', label: 'Generator' },
-  { value: 'panel', label: 'Panel' },
-  { value: 'breakout', label: 'Breakout' },
-  { value: 'group', label: 'Circuit' },
-];
+const KINDS = ['incoming', 'generator', 'panel', 'breakout', 'group'];
 // i18n keys hold human labels per kind; reuse them so the UI and the kind select agree.
-const kindOptions = computed(() => KIND_OPTIONS.map((k) => ({ value: k.value, label: kindLabel(k.value) })));
+const kindOptions = computed(() => KINDS.map((value) => ({ value, label: kindLabel(value) })));
 const KIND_ICONS = {
   incoming: 'electrical_services',
   generator: 'bolt',

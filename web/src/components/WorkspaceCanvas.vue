@@ -524,6 +524,7 @@ import {
   formatLength,
   neighbourGaps,
   rectPolygon,
+  rulerLabel,
   shortestLink,
   tickStep,
 } from '@/utils/plotMeasure';
@@ -1271,7 +1272,7 @@ const rulerTicks = computed(() => {
   if (!props.frame) return { lines, labels };
   const step = tickStep(curZoom.value);
   const ink = $q.dark.isActive ? '#90a4ae' : '#546e7a';
-  const text = (v) => (step >= 100 ? `${v / 100}m` : `${v}`);
+  const text = rulerLabel;
   const { x: x0, y: y0 } = viewOrigin.value;
   const mark = (id, points, color = ink) =>
     lines.push({ id, config: { points, stroke: color, strokeWidth: 1, listening: false } });
