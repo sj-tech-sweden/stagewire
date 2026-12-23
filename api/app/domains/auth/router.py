@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -863,6 +863,19 @@ async def accept_invite(
     row = await _live_link(db, payload.token)
     _require_password_rule(payload.password)
     now = datetime.now(UTC)
+    # Claim the link before using it: of two requests with the same link at the same moment only
+    # one sees it unused, so a link sets one password once.
+    claimed = await db.execute(
+        update(UserInvite)
+        .where(UserInvite.id == row.id, UserInvite.used_at.is_(None))
+        .values(used_at=now)
+    )
+    if claimed.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This link is not valid any more. Ask your admin for a new one.",
+        )
     if row.purpose == "reset":
         user = await db.get(User, row.user_id) if row.user_id else None
         if user is None or not user.is_active:
