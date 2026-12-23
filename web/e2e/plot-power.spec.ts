@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext } from '@playwright/test';
-import { ensureAdmin, login, API_BASE } from './helpers';
+import { ensureAdmin, login, API_BASE, toggleOverlay } from './helpers';
 
 // The power tree on the stage plot (issue #382). One flow covers:
 // - the "Power tree" layer is off by default and draws nothing;
@@ -69,7 +69,7 @@ test('the power tree is drawn on the stage plot with status, feeds and loads', a
   await page.getByTestId('mode-tab-power').click();
   const row = page.getByTestId('power-node').filter({ has: page.locator('input[value="Distro SL"]') });
   await row.getByTestId('power-show-on-plot').click();
-  await expect(page.getByTestId('layer-power-tree')).toHaveClass(/bg-primary/);
+  await expect(page.getByTestId('overlay-chip-power')).toBeVisible();
   const distro = (await devices()).find((d) => d.name === 'Distro SL');
   await expect(canvas).toHaveAttribute('data-selected', distro.id);
   await expect(canvas).toHaveAttribute('data-canvas-devices', '3');
@@ -79,7 +79,7 @@ test('the power tree is drawn on the stage plot with status, feeds and loads', a
   await expect(canvas).toHaveAttribute('data-power-runs', '1');
   await expect(canvas).toHaveAttribute('data-power-labels', '16A 1P · L1');
   await expect(canvas).toHaveAttribute('data-power-loads', '1');
-  await page.getByTestId('layer-power-tree-loads').click();
+  await toggleOverlay(page, 'layer-power-tree-loads');
   await expect(canvas).toHaveAttribute('data-power-loads', '0');
 
   // picked on the Rigging & power tab, picked on the plot (and shown picked on the tab)
@@ -95,7 +95,7 @@ test('the power tree is drawn on the stage plot with status, feeds and loads', a
   const mainsNode = (await devices()).find((d) => d.name === 'Mains');
   await expect(canvas).toHaveAttribute('data-selected', mainsNode.id);
 
-  await page.getByTestId('layer-power-tree').click();
+  await toggleOverlay(page, 'layer-power-tree');
   await expect(canvas).toHaveAttribute('data-power-nodes', '');
   await expect(canvas).toHaveAttribute('data-power-runs', '0');
 });

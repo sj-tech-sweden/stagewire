@@ -2,19 +2,23 @@
   <div
     class="column items-stretch"
   >
+    <!-- One toolbar row (review 2026-12-23, layout picked by Samuel): how the mouse works (select,
+         hand, connect), zoom, everything you can add, everything you can show, the stage and gear
+         size, then the two big views. Before, ~20 buttons wrapped into two rows that mixed tools,
+         add actions and layer switches, with "Rigging" in it twice. -->
     <div
       class="row items-center q-gutter-xs q-mb-xs canvas-toolbar"
       data-testid="canvas-toolbar"
     >
-      <q-btn
+      <q-btn-toggle
+        v-model="pointerMode"
+        data-view-ok
         dense
         no-caps
-        icon="cable"
-        :color="connectMode ? 'primary' : undefined"
-        data-edit
-        :label="t('workspace.connectTool')"
-        data-testid="connect-tool"
-        @click="connectMode = !connectMode"
+        clearable
+        toggle-color="primary"
+        data-testid="pointer-mode"
+        :options="pointerModes"
       />
       <q-btn
         dense
@@ -35,390 +39,358 @@
         data-testid="canvas-fit"
         @click="fitCanvas"
       />
-      <q-btn
-        dense
-        no-caps
-        icon="pan_tool"
-        :color="handTool ? 'primary' : undefined"
-        :label="t('workspace.handTool')"
-        data-testid="hand-tool"
-        @click="handTool = !handTool"
-      >
-        <q-tooltip>{{ t('workspace.handToolHint') }}</q-tooltip>
-      </q-btn>
       <q-separator
         vertical
         class="q-mx-xs"
       />
-      <div
-        v-show="!$q.screen.lt.sm || moreTools"
-        class="canvas-toolbar__more"
-        data-testid="canvas-tools-more-a"
-      >
-        <q-btn
-          dense
-          no-caps
-          icon="aspect_ratio"
-          :label="t('workspace.gearSize')"
-        >
-          <q-menu>
-            <div class="q-pa-md">
-              <q-slider
-                v-model="deviceScale"
-                :min="0.4"
-                :max="3"
-                :step="0.1"
-                style="width: 180px"
-                label
-                data-testid="gear-size"
-              />
-            </div>
-          </q-menu>
-        </q-btn>
-        <q-btn
-          dense
-          no-caps
-          icon="crop_free"
-          :label="t('workspace.stageVenue')"
-          data-testid="edit-stage-venue"
-          @click="stageVenueOpen = true"
-        />
-        <q-btn
-          dense
-          no-caps
-          icon="add_location_alt"
-          data-edit
-          :label="t('workspace.addOutletOnMap')"
-          data-testid="add-outlet-map"
-          @click="addOutletOnMap"
-        />
-        <q-btn-dropdown
-          dense
-          no-caps
-          icon="groups"
-          :label="t('stagePlot.audienceDraw')"
-          data-testid="audience-menu"
-        >
-          <q-list>
-            <q-item
-              v-close-popup
-              clickable
-              data-testid="audience-draw"
-              @click="startAudience"
-            >
-              <q-item-section>{{ t('stagePlot.audienceDraw') }}</q-item-section>
-            </q-item>
-            <q-item
-              v-close-popup
-              clickable
-              data-testid="audience-edit-points"
-              @click="audiencePointsOpen = true"
-            >
-              <q-item-section>{{ t('stagePlot.audienceEditPoints') }}</q-item-section>
-            </q-item>
-            <q-item
-              v-if="plotFrame.frame.value.audience.length"
-              v-close-popup
-              clickable
-              data-testid="audience-clear"
-              @click="saveAudience([])"
-            >
-              <q-item-section>{{ t('stagePlot.audienceClear') }}</q-item-section>
-            </q-item>
-            <q-item
-              v-if="plotFrame.frame.value.audience.length && plotFrame.job.value?.venue_id"
-              v-close-popup
-              clickable
-              data-testid="audience-save-venue"
-              @click="saveAudienceToVenue"
-            >
-              <q-item-section>{{ t('stagePlot.audienceSaveVenue') }}</q-item-section>
-            </q-item>
-          </q-list>
-        </q-btn-dropdown>
-        <!-- trusses and hang points (#383), drawn like a cableway: a truss takes two clicks (its
-             ends), a hang point one -->
-        <q-btn-dropdown
-          dense
-          no-caps
-          icon="linear_scale"
-          data-edit
-          :label="t('workspace.riggingTool')"
-          data-testid="rigging-menu"
-        >
-          <q-list>
-            <q-item
-              v-close-popup
-              clickable
-              data-testid="rig-draw-truss"
-              @click="plotRigging.start(null, 'line')"
-            >
-              <q-item-section>{{ t('workspace.riggingDrawTruss') }}</q-item-section>
-            </q-item>
-            <q-item
-              v-close-popup
-              clickable
-              data-testid="rig-place-point"
-              @click="plotRigging.start(null, 'point')"
-            >
-              <q-item-section>{{ t('workspace.riggingPlacePoint') }}</q-item-section>
-            </q-item>
-          </q-list>
-        </q-btn-dropdown>
-      </div>
       <q-btn-dropdown
         dense
         no-caps
-        icon="speaker"
-        data-edit
-        :label="t('workspace.addGearElement')"
-        data-testid="add-gear-element"
+        color="primary"
+        icon="add_circle"
+        :label="t('workspace.addMenu')"
+        data-testid="add-menu"
       >
-        <q-list>
-          <template
-            v-for="group in ['audio', 'video', 'lighting']"
-            :key="group"
-          >
-            <q-item-label header>
-              {{ t(`workspace.gearGroup.${group}`) }}
-            </q-item-label>
-            <q-item
-              v-for="gear in GEAR_ELEMENTS.filter((g) => g.group === group)"
-              :key="gear.type"
-              v-close-popup
-              clickable
-              :data-testid="`add-gear-${gear.type}`"
-              @click="addGearElement(gear)"
-            >
-              <q-item-section avatar>
-                <StagePlotIcon
-                  v-if="gear.iconId"
-                  :path="stagePlotIcon(gear.iconId)"
-                  :color="gear.color"
-                  :size="22"
-                />
-                <q-icon
-                  v-else
-                  :name="gear.icon"
-                  :style="{ color: gear.color }"
-                />
-              </q-item-section>
-              <q-item-section>{{ objectLabel(gear) }}</q-item-section>
-            </q-item>
-          </template>
-        </q-list>
-      </q-btn-dropdown>
-      <q-btn-dropdown
-        dense
-        no-caps
-        icon="category"
-        data-edit
-        :label="t('workspace.addObject')"
-        data-testid="add-object"
-      >
-        <!-- Built-in presets grouped by category, then the original basic shapes. The
-             list scrolls so all categories stay reachable on a tablet or phone. -->
-        <q-list style="max-height: 60vh">
-          <template
-            v-for="category in PRESET_CATEGORIES"
-            :key="category.id"
-          >
-            <q-item-label header>
-              {{ t(category.labelKey) }}
-            </q-item-label>
-            <q-item
-              v-for="preset in addablePresetsByCategory(category.id)"
-              :key="preset.id"
-              v-close-popup
-              clickable
-              :data-testid="`add-preset-${preset.id}`"
-              @click="addPreset(preset)"
-            >
-              <q-item-section avatar>
-                <StagePlotIcon
-                  :path="preset.icon"
-                  :color="category.color"
-                />
-              </q-item-section>
-              <q-item-section>{{ t(preset.labelKey) }}</q-item-section>
-            </q-item>
-          </template>
-          <q-item-label header>
-            {{ t('workspace.basicObjects') }}
-          </q-item-label>
+        <q-list style="min-width: 220px">
           <q-item
-            v-for="object in OBJECT_TYPES"
-            :key="object.type"
-            v-close-popup
             clickable
-            :data-testid="`add-object-${object.type}`"
-            @click="addObject(object)"
+            data-edit
+            data-testid="add-gear-element"
           >
             <q-item-section avatar>
-              <q-icon
-                :name="object.icon"
-                :style="{ color: object.color }"
-              />
+              <q-icon name="speaker" />
             </q-item-section>
-            <q-item-section>{{ objectLabel(object) }}</q-item-section>
+            <q-item-section>{{ t('workspace.addMenuGear') }}</q-item-section>
+            <q-item-section side>
+              <q-icon name="chevron_right" />
+            </q-item-section>
+            <q-menu
+              :anchor="compact ? 'bottom start' : 'top end'"
+              self="top start"
+            >
+              <q-list style="max-height: 60vh; min-width: 240px">
+                <template
+                  v-for="group in ['audio', 'video', 'lighting']"
+                  :key="group"
+                >
+                  <q-item-label header>
+                    {{ t(`workspace.gearGroup.${group}`) }}
+                  </q-item-label>
+                  <q-item
+                    v-for="gear in GEAR_ELEMENTS.filter((g) => g.group === group)"
+                    :key="gear.type"
+                    v-close-popup="-1"
+                    clickable
+                    :data-testid="`add-gear-${gear.type}`"
+                    @click="addGearElement(gear)"
+                  >
+                    <q-item-section avatar>
+                      <StagePlotIcon
+                        v-if="gear.iconId"
+                        :path="stagePlotIcon(gear.iconId)"
+                        :color="gear.color"
+                        :size="22"
+                      />
+                      <q-icon
+                        v-else
+                        :name="gear.icon"
+                        :style="{ color: gear.color }"
+                      />
+                    </q-item-section>
+                    <q-item-section>{{ objectLabel(gear) }}</q-item-section>
+                  </q-item>
+                </template>
+              </q-list>
+            </q-menu>
+          </q-item>
+          <q-item
+            clickable
+            data-edit
+            data-testid="add-object"
+          >
+            <q-item-section avatar>
+              <q-icon name="category" />
+            </q-item-section>
+            <q-item-section>{{ t('workspace.addMenuObject') }}</q-item-section>
+            <q-item-section side>
+              <q-icon name="chevron_right" />
+            </q-item-section>
+            <!-- Built-in presets grouped by category, then the original basic shapes. The
+                 list scrolls so all categories stay reachable on a tablet or phone. -->
+            <q-menu
+              :anchor="compact ? 'bottom start' : 'top end'"
+              self="top start"
+            >
+              <q-list style="max-height: 60vh; min-width: 240px">
+                <template
+                  v-for="category in PRESET_CATEGORIES"
+                  :key="category.id"
+                >
+                  <q-item-label header>
+                    {{ t(category.labelKey) }}
+                  </q-item-label>
+                  <q-item
+                    v-for="preset in addablePresetsByCategory(category.id)"
+                    :key="preset.id"
+                    v-close-popup="-1"
+                    clickable
+                    :data-testid="`add-preset-${preset.id}`"
+                    @click="addPreset(preset)"
+                  >
+                    <q-item-section avatar>
+                      <StagePlotIcon
+                        :path="preset.icon"
+                        :color="category.color"
+                      />
+                    </q-item-section>
+                    <q-item-section>{{ t(preset.labelKey) }}</q-item-section>
+                  </q-item>
+                </template>
+                <q-item-label header>
+                  {{ t('workspace.basicObjects') }}
+                </q-item-label>
+                <q-item
+                  v-for="object in OBJECT_TYPES"
+                  :key="object.type"
+                  v-close-popup="-1"
+                  clickable
+                  :data-testid="`add-object-${object.type}`"
+                  @click="addObject(object)"
+                >
+                  <q-item-section avatar>
+                    <q-icon
+                      :name="object.icon"
+                      :style="{ color: object.color }"
+                    />
+                  </q-item-section>
+                  <q-item-section>{{ objectLabel(object) }}</q-item-section>
+                </q-item>
+              </q-list>
+            </q-menu>
+          </q-item>
+          <q-item
+            v-close-popup
+            clickable
+            data-edit
+            data-testid="add-outlet-map"
+            @click="addOutletOnMap"
+          >
+            <q-item-section avatar>
+              <q-icon name="add_location_alt" />
+            </q-item-section>
+            <q-item-section>{{ t('workspace.addMenuOutlet') }}</q-item-section>
+          </q-item>
+          <!-- trusses and hang points (#383), drawn like a cableway: a truss takes two clicks (its
+               ends), a hang point one -->
+          <q-item
+            v-close-popup
+            clickable
+            data-edit
+            data-testid="rig-draw-truss"
+            @click="plotRigging.start(null, 'line')"
+          >
+            <q-item-section avatar>
+              <q-icon name="linear_scale" />
+            </q-item-section>
+            <q-item-section>{{ t('workspace.riggingDrawTruss') }}</q-item-section>
+          </q-item>
+          <q-item
+            v-close-popup
+            clickable
+            data-edit
+            data-testid="rig-place-point"
+            @click="plotRigging.start(null, 'point')"
+          >
+            <q-item-section avatar>
+              <q-icon name="adjust" />
+            </q-item-section>
+            <q-item-section>{{ t('workspace.riggingPlacePoint') }}</q-item-section>
+          </q-item>
+          <q-separator />
+          <q-item-label header>
+            {{ t('stagePlot.audienceDraw') }}
+          </q-item-label>
+          <q-item
+            v-close-popup
+            clickable
+            data-testid="audience-draw"
+            @click="startAudience"
+          >
+            <q-item-section avatar>
+              <q-icon name="groups" />
+            </q-item-section>
+            <q-item-section>{{ t('workspace.addMenuAudienceDraw') }}</q-item-section>
+          </q-item>
+          <q-item
+            v-close-popup
+            clickable
+            data-testid="audience-edit-points"
+            @click="audiencePointsOpen = true"
+          >
+            <q-item-section avatar>
+              <q-icon name="edit_location_alt" />
+            </q-item-section>
+            <q-item-section>{{ t('stagePlot.audienceEditPoints') }}</q-item-section>
+          </q-item>
+          <q-item
+            v-if="plotFrame.frame.value.audience.length"
+            v-close-popup
+            clickable
+            data-testid="audience-clear"
+            @click="saveAudience([])"
+          >
+            <q-item-section avatar>
+              <q-icon name="delete_outline" />
+            </q-item-section>
+            <q-item-section>{{ t('stagePlot.audienceClear') }}</q-item-section>
+          </q-item>
+          <q-item
+            v-if="plotFrame.frame.value.audience.length && plotFrame.job.value?.venue_id"
+            v-close-popup
+            clickable
+            data-testid="audience-save-venue"
+            @click="saveAudienceToVenue"
+          >
+            <q-item-section avatar>
+              <q-icon name="save" />
+            </q-item-section>
+            <q-item-section>{{ t('stagePlot.audienceSaveVenue') }}</q-item-section>
           </q-item>
         </q-list>
       </q-btn-dropdown>
-      <!-- On a phone the ~20 plot tools wrapped into seven rows and left the plot a third of the
-           screen. There the main tools (connect, zoom, fit, hand, add gear, add object) stay and
-           the rest (sizes, audience, layers, views) open with this toggle. The hidden groups are
-           `display: contents`, so on wider screens the toolbar is laid out exactly as before. -->
+      <!-- every on/off overlay in one place; the ones that are on show as chips under the toolbar -->
+      <q-btn-dropdown
+        dense
+        no-caps
+        icon="visibility"
+        :label="t('workspace.showMenu')"
+        data-testid="show-menu"
+      >
+        <template #label>
+          <q-badge
+            v-if="activeOverlays.length"
+            color="primary"
+            rounded
+            class="q-ml-xs"
+            data-testid="show-menu-count"
+          >
+            {{ activeOverlays.length }}
+          </q-badge>
+        </template>
+        <q-list
+          data-view-ok
+          dense
+          class="q-py-xs"
+          style="min-width: 220px"
+        >
+          <template
+            v-for="group in OVERLAY_GROUPS"
+            :key="group.key"
+          >
+            <q-item-label header>
+              {{ t(group.label) }}
+            </q-item-label>
+            <q-item
+              v-for="overlay in overlaysIn(group.key)"
+              :key="overlay.key"
+            >
+              <q-checkbox
+                v-model="plotFrame.show[overlay.key].value"
+                dense
+                :label="t(overlay.label)"
+                :data-testid="overlay.testid"
+              />
+            </q-item>
+          </template>
+        </q-list>
+      </q-btn-dropdown>
+      <q-separator
+        vertical
+        class="q-mx-xs"
+      />
       <q-btn
-        v-if="$q.screen.lt.sm"
+        dense
+        no-caps
+        icon="crop_free"
+        :label="compact ? undefined : t('workspace.stageVenue')"
+        :aria-label="t('workspace.stageVenue')"
+        data-testid="edit-stage-venue"
+        @click="stageVenueOpen = true"
+      />
+      <q-btn-dropdown
+        dense
+        no-caps
+        icon="aspect_ratio"
+        :label="compact ? undefined : t('workspace.gearSize')"
+        :aria-label="t('workspace.gearSize')"
+        data-testid="gear-size-menu"
+      >
+        <div class="q-pa-md">
+          <q-slider
+            v-model="deviceScale"
+            :min="0.4"
+            :max="3"
+            :step="0.1"
+            style="width: 180px"
+            label
+            data-testid="gear-size"
+          />
+        </div>
+      </q-btn-dropdown>
+      <q-space v-if="!compact" />
+      <q-btn
         dense
         no-caps
         icon="tune"
-        :color="moreTools ? 'primary' : undefined"
-        :label="t('workspace.moreTools')"
-        :aria-expanded="moreTools ? 'true' : 'false'"
-        data-testid="more-tools"
-        @click="moreTools = !moreTools"
+        :label="compact ? undefined : t('acoustics.open')"
+        :aria-label="t('acoustics.open')"
+        data-testid="open-acoustics"
+        @click="acousticsOpen = true"
       />
-      <div
-        v-show="!$q.screen.lt.sm || moreTools"
-        class="canvas-toolbar__more"
-        data-testid="canvas-tools-more-b"
+      <q-btn
+        dense
+        no-caps
+        icon="view_in_ar"
+        :label="compact ? undefined : t('placement.view3d')"
+        :aria-label="t('placement.view3d')"
+        data-testid="open-3d"
+        @click="viewer3dOpen = true"
+      />
+    </div>
+    <div
+      v-if="activeOverlays.length || coverageStats || modeStats"
+      class="row items-center q-gutter-xs q-mb-xs"
+      data-testid="active-overlays"
+    >
+      <span class="text-caption text-grey-6">{{ t('workspace.showingOverlays') }}</span>
+      <q-chip
+        v-for="overlay in activeOverlays"
+        :key="overlay.key"
+        dense
+        removable
+        color="primary"
+        text-color="white"
+        :data-testid="`overlay-chip-${overlay.key}`"
+        @remove="plotFrame.show[overlay.key].value = false"
       >
-        <q-btn
-          dense
-          no-caps
-          icon="cable"
-          :color="plotFrame.show.cables.value ? 'primary' : undefined"
-          :label="t('cables.title')"
-          data-testid="layer-cables"
-          @click="plotFrame.show.cables.value = !plotFrame.show.cables.value"
-        />
-        <!-- the power tree over the plot (#382): status per node, feeds, the outlet link; the load
-             lines have a toggle of their own, there can be many -->
-        <q-btn
-          dense
-          no-caps
-          icon="bolt"
-          :color="plotFrame.show.power.value ? 'primary' : undefined"
-          :label="t('workspace.layerPowerTree')"
-          data-testid="layer-power-tree"
-          @click="plotFrame.show.power.value = !plotFrame.show.power.value"
-        />
-        <q-btn
-          v-if="plotFrame.show.power.value"
-          dense
-          no-caps
-          icon="electrical_services"
-          :color="plotFrame.show.powerLoads.value ? 'primary' : undefined"
-          :label="t('workspace.layerPowerLoads')"
-          data-testid="layer-power-tree-loads"
-          @click="plotFrame.show.powerLoads.value = !plotFrame.show.powerLoads.value"
-        />
-        <q-btn
-          dense
-          no-caps
-          icon="linear_scale"
-          :color="plotFrame.show.rigging.value ? 'primary' : undefined"
-          :label="t('workspace.layerRigging')"
-          data-testid="layer-rigging"
-          @click="plotFrame.show.rigging.value = !plotFrame.show.rigging.value"
-        />
-        <q-btn
-          dense
-          no-caps
-          :color="plotFrame.show.outlets.value ? 'primary' : undefined"
-          data-testid="layer-outlets"
-          @click="plotFrame.show.outlets.value = !plotFrame.show.outlets.value"
-        >
-          <StagePlotIcon
-            :path="OUTLET_ICON"
-            :size="18"
-            class="q-mr-xs"
-          />
-          {{ t('workspace.layerOutlets') }}
-        </q-btn>
-        <q-btn
-          dense
-          no-caps
-          icon="groups"
-          :color="plotFrame.show.audience.value ? 'primary' : undefined"
-          :label="t('workspace.layerAudience')"
-          data-testid="layer-audience"
-          @click="plotFrame.show.audience.value = !plotFrame.show.audience.value"
-        />
-        <q-btn
-          dense
-          no-caps
-          icon="surround_sound"
-          :color="plotFrame.show.coverage.value ? 'primary' : undefined"
-          :label="t('workspace.layerSpeakerCoverage')"
-          data-testid="layer-coverage"
-          @click="plotFrame.show.coverage.value = !plotFrame.show.coverage.value"
-        />
-        <q-btn
-          dense
-          no-caps
-          icon="graphic_eq"
-          :color="plotFrame.show.modes.value ? 'primary' : undefined"
-          :label="t('workspace.layerModes')"
-          data-testid="layer-modes"
-          @click="plotFrame.show.modes.value = !plotFrame.show.modes.value"
-        />
-        <q-chip
-          v-if="plotFrame.activeMode.value && plotFrame.show.modes.value"
-          dense
-          square
-          data-testid="mode-stats"
-        >
-          {{ t('acoustics.modeOverlayChip', { mode: plotFrame.activeMode.value.replaceAll(',', ', ') }) }}
-        </q-chip>
-        <q-chip
-          v-if="plotFrame.show.coverage.value && plotFrame.coverage.value?.speaker_count"
-          dense
-          square
-          data-testid="coverage-stats"
-        >
-          {{ t('acoustics.chip', {
-            avg: plotFrame.coverage.value.avg_db,
-            pct: plotFrame.coverage.value.covered_pct,
-            target: plotFrame.minSpl.value,
-          }) }}
-        </q-chip>
-        <q-btn
-          dense
-          no-caps
-          icon="tune"
-          :label="t('acoustics.open')"
-          data-testid="open-acoustics"
-          @click="acousticsOpen = true"
-        />
-        <q-btn
-          dense
-          no-caps
-          icon="view_in_ar"
-          :label="t('placement.view3d')"
-          data-testid="open-3d"
-          @click="viewer3dOpen = true"
-        />
-        <q-btn
-          dense
-          no-caps
-          icon="videocam"
-          :color="plotFrame.show.camera.value ? 'primary' : undefined"
-          :label="t('workspace.layerCamera')"
-          data-testid="layer-camera"
-          @click="plotFrame.show.camera.value = !plotFrame.show.camera.value"
-        />
-        <q-btn
-          dense
-          no-caps
-          icon="cast"
-          :color="plotFrame.show.projector.value ? 'primary' : undefined"
-          :label="t('workspace.layerProjector')"
-          data-testid="layer-projector"
-          @click="plotFrame.show.projector.value = !plotFrame.show.projector.value"
-        />
-      </div>
+        {{ t(overlay.label) }}
+      </q-chip>
+      <q-chip
+        v-if="modeStats"
+        dense
+        square
+        data-testid="mode-stats"
+      >
+        {{ modeStats }}
+      </q-chip>
+      <q-chip
+        v-if="coverageStats"
+        dense
+        square
+        data-testid="coverage-stats"
+      >
+        {{ coverageStats }}
+      </q-chip>
     </div>
     <div
       v-if="rerouteRow"
@@ -603,6 +575,7 @@
 // Split out of JobWorkspacePage.vue (#378): the page keeps the state and provides it; this file is
 // the markup only, unchanged from when it lived in the page.
 import { computed, inject } from 'vue';
+import { useQuasar } from 'quasar';
 import LightingIdentifyBar from '@/components/LightingIdentifyBar.vue';
 import StagePlotIcon from '@/components/StagePlotIcon.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
@@ -613,7 +586,6 @@ import { fixturesOf } from '@/utils/workspace';
 const {
   GEAR_ELEMENTS,
   OBJECT_TYPES,
-  OUTLET_ICON,
   PRESET_CATEGORIES,
   acousticsOpen,
   addGearElement,
@@ -644,7 +616,6 @@ const {
   graph,
   handTool,
   jobId,
-  moreTools,
   move,
   moveOutlet,
   objectLabel,
@@ -678,6 +649,81 @@ const {
   zoomOutStep,
 } = inject(WORKSPACE_PAGE);
 
+const $q = useQuasar();
+// On a phone the buttons after Add and Show drop their labels, so the row wraps to two lines at most
+// instead of the seven it took before the "More tools" fold.
+const compact = computed(() => $q.screen.lt.sm);
+
+// Select, Hand and Connect are one choice: how a click or drag on the plot works. They were two
+// independent toggles before (and both could be on). Clicking the lit option again goes back to
+// Select. Viewers can pan and select but not connect.
+const pointerMode = computed({
+  get: () => (connectMode.value ? 'connect' : handTool.value ? 'hand' : 'select'),
+  set: (mode) => {
+    connectMode.value = mode === 'connect';
+    handTool.value = mode === 'hand';
+  },
+});
+const pointerModes = computed(() => [
+  {
+    value: 'select',
+    icon: 'near_me',
+    label: compact.value ? undefined : t('workspace.toolSelect'),
+    attrs: { 'data-testid': 'select-tool', 'aria-label': t('workspace.toolSelect') },
+  },
+  {
+    value: 'hand',
+    icon: 'pan_tool',
+    label: compact.value ? undefined : t('workspace.handTool'),
+    attrs: { 'data-testid': 'hand-tool', title: t('workspace.handToolHint'), 'aria-label': t('workspace.handTool') },
+  },
+  {
+    value: 'connect',
+    icon: 'cable',
+    label: compact.value ? undefined : t('workspace.toolConnect'),
+    disable: !auth.canEdit,
+    attrs: { 'data-testid': 'connect-tool', title: t('workspace.toolConnectHint'), 'aria-label': t('workspace.toolConnect') },
+  },
+]);
+
+// The overlays in the Show menu, keyed by their plotFrame.show flag. Power loads only make sense
+// with the power tree on, so they are listed (and counted) only then.
+const OVERLAY_GROUPS = [
+  { key: 'plot', label: 'workspace.showMenuPlot' },
+  { key: 'sight', label: 'workspace.showMenuSight' },
+];
+const OVERLAYS = [
+  { key: 'cables', group: 'plot', label: 'cables.title', testid: 'layer-cables' },
+  { key: 'power', group: 'plot', label: 'workspace.layerPowerTree', testid: 'layer-power-tree' },
+  { key: 'powerLoads', group: 'plot', label: 'workspace.layerPowerLoads', testid: 'layer-power-tree-loads', needs: 'power' },
+  { key: 'rigging', group: 'plot', label: 'workspace.layerRigging', testid: 'layer-rigging' },
+  { key: 'outlets', group: 'plot', label: 'workspace.layerOutlets', testid: 'layer-outlets' },
+  { key: 'audience', group: 'plot', label: 'workspace.layerAudience', testid: 'layer-audience' },
+  { key: 'coverage', group: 'sight', label: 'workspace.layerSpeakerCoverage', testid: 'layer-coverage' },
+  { key: 'modes', group: 'sight', label: 'workspace.layerModes', testid: 'layer-modes' },
+  { key: 'camera', group: 'sight', label: 'workspace.layerCamera', testid: 'layer-camera' },
+  { key: 'projector', group: 'sight', label: 'workspace.layerProjector', testid: 'layer-projector' },
+];
+const overlayAvailable = (o) => !o.needs || plotFrame.show[o.needs].value;
+function overlaysIn(group) {
+  return OVERLAYS.filter((o) => o.group === group && overlayAvailable(o));
+}
+const activeOverlays = computed(() => OVERLAYS.filter((o) => overlayAvailable(o) && plotFrame.show[o.key].value));
+const modeStats = computed(() =>
+  plotFrame.activeMode.value && plotFrame.show.modes.value
+    ? t('acoustics.modeOverlayChip', { mode: plotFrame.activeMode.value.replaceAll(',', ', ') })
+    : null,
+);
+const coverageStats = computed(() =>
+  plotFrame.show.coverage.value && plotFrame.coverage.value?.speaker_count
+    ? t('acoustics.chip', {
+      avg: plotFrame.coverage.value.avg_db,
+      pct: plotFrame.coverage.value.covered_pct,
+      target: plotFrame.minSpl.value,
+    })
+    : null,
+);
+
 // Tap to identify: with identify switched on in the bar above, a tap on a fixture still selects
 // it and also flashes it. Viewers can't switch identify on (the toggle is data-edit), and only
 // fixtures from the patch (with a fixture id) flash; any other item is just selected.
@@ -691,10 +737,3 @@ function onSelect(id) {
 }
 </script>
 
-<style scoped>
-/* moved from JobWorkspacePage.vue with this markup */
-/* the plot tools folded away on phones; elsewhere they are plain toolbar items */
-.canvas-toolbar__more {
-  display: contents;
-}
-</style>

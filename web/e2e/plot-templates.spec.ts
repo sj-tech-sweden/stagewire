@@ -79,6 +79,7 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   const pafl = (numbers: number[]) =>
     jobSocket!.send(JSON.stringify({ type: 'mixer.selection', payload: { list_id: list.id, numbers } }));
   await page.goto(`/jobs/${job.id}/workspace`);
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-preset-drum_kit').click();
   const dialog = page.getByTestId('place-item-dialog');
@@ -195,6 +196,7 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
     data: { steps: [{ device_id: box.id, in_port: 'in-xlr3', in_socket: 2 }] },
   });
   expect(chain.status(), await chain.text()).toBeLessThan(300);
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-object-performer').click();
   await expect(dialog).toBeVisible();
@@ -225,6 +227,7 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
 
   // on a phone the dialog fills the screen; Cancel adds nothing
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-preset-drum_kit').click();
   await expect(dialog).toBeVisible();
@@ -235,6 +238,7 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   await page.getByTestId('place-item-cancel').click();
   await expect(dialog).toBeHidden();
   // a channel unticked last time starts ticked again on the next open (same variant)
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-preset-drum_kit').click();
   await expect(page.getByTestId('place-item-tick-0')).toHaveAttribute('aria-checked', 'true');

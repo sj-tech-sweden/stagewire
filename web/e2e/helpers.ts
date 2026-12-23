@@ -143,3 +143,11 @@ export async function placeWithoutChannels(page: Page): Promise<void> {
   await page.getByTestId('place-item-confirm').click();
   await expect(dialog).toBeHidden();
 }
+
+// The stage plot's Show menu holds every on/off overlay (cables, power tree, rigging, outlets,
+// audience, speaker coverage, standing waves, camera and projector views). Flip one and close it.
+export async function toggleOverlay(page: Page, testId: string): Promise<void> {
+  await page.getByTestId('show-menu').click();
+  await page.getByTestId(testId).click();
+  await page.keyboard.press('Escape');
+}

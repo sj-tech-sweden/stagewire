@@ -51,7 +51,7 @@ test('a truss is drawn on the plot with its loads and capacity colour', async ({
   await page.goto(`/jobs/${job.id}?view=canvas`);
   const canvas = page.getByTestId('workspace-canvas');
   await expect(canvas).toHaveAttribute('data-canvas-devices', '2');
-  await expect(page.getByTestId('layer-rigging')).toHaveClass(/bg-primary/);
+  await expect(page.getByTestId('overlay-chip-rigging')).toBeVisible();
   await expect(canvas).toHaveAttribute('data-rigging', '');
 
   // Show on plot for a truss with no shape: the truss tool, for that rigging point
@@ -124,8 +124,9 @@ test('a truss is drawn on the plot with its loads and capacity colour', async ({
 
   // a new hang point straight from the plot's Rigging tool: one click makes it and places it
   await page.getByTestId('inspector-close').first().click();
-  await page.getByTestId('rigging-menu').click();
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('rig-place-point').click();
+  await expect(page.locator('.q-menu')).toHaveCount(0);
   const spot = (await canvas.boundingBox())!;
   await page.mouse.click(spot.x + spot.width * 0.3, spot.y + spot.height * 0.1);
   await expect(canvas).toHaveAttribute('data-rigging', 'Hang point 3:unrated');

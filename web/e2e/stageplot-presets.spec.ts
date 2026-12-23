@@ -49,9 +49,10 @@ test('presets are grouped by category and a placed one keeps its own overrides',
   const { jobId, headers } = await seed(page, request);
   await page.goto(`/jobs/${jobId}/workspace`);
 
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-object').click();
   // every category has a header; the menu scrolls instead of hiding the later ones
-  const menu = page.locator('.q-menu').first();
+  const menu = page.locator('.q-menu').last();
   for (const header of [
     'Percussion & drums',
     'Guitars & bass',
@@ -104,11 +105,13 @@ test('stacking is a visual z-order the user controls from the inspector', async 
   await page.goto(`/jobs/${jobId}/workspace`);
 
   // a desk (basic shape) first, then a laptop preset on top of it
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-object-table').click();
   // wait for the desk to land before placing the laptop: nextStackOrder() reads graph.devices, so
   // firing both creates back-to-back would give them the same stack_order on a slow CI worker
   await expect.poll(async () => (await elements(request, headers, jobId)).length).toBe(1);
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-preset-laptop_tracks').click();
   await placeWithoutChannels(page);
@@ -139,6 +142,7 @@ test('scaling a legacy item keeps its own proportions', async ({ page, request }
 
   // A legacy basic shape (no preset_id) is 160x80; its guessed icon is generic_item (45x45).
   // Scaling must use the stored size, not the guessed preset's default footprint.
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-object-table').click();
   await expect.poll(async () => (await elements(request, headers, jobId)).length).toBe(1);
