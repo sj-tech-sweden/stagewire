@@ -69,6 +69,37 @@ The scene JSON (`scene-Test-scene.json`, 254 KB in the sample) is `consoleMeta:
   Mitigation: patch a **user-prepared base scene** whose Scope has been edited to Name-only and
   preserve its scope fields verbatim.
 
+### 1.2a Live data checked on desks (issue #338)
+
+Checked read-only through the Desktop API: an offline CQ-18 (2026-12-15) and a real **GLD-80**
+(2026-12-23, ST 1 with programme on it).
+
+- **No selected-channel path.** Selection lives only in Mixing Station's UI. Unknown routes such
+  as `/app/selection` answer 200 with the HTML fallback page, so a 200 proves nothing.
+- `GET /console/data/paths` returns a **tree** (`name` / `child` / `val`, where `val` lists the leaf
+  fields), not flat strings. The GLD-80 has 3,795 leaf paths, the CQ-18 3,663.
+- Values: subscribe on the websocket with `POST /console/data/subscribe`
+  `{"path": "ch.N.solo", "format": "val"}`, one call per path (wildcards get no reply). The
+  current value and every change arrive on `/console/data/get/<path>/val` as `{"value": ...}`.
+  `GET /console/data/get/<path>/val` reads once.
+  - `ch.N.solo`: PAFL, boolean. Pressing and releasing PAFL on the GLD-80 pushed both changes at once.
+  - `ch.N.mix.on`: **true = not muted**. A desk mute and unmute arrived as one push each.
+  - `ch.N.mix.lvl`: fader in dB, `-90` = fully down, `0.0` = 0 dB. A fader move sends about
+    25 updates a second, so throttle anything that shows it.
+  - Name is `ch.N.cfg.name`. `ch.N.info.isStereo` / `isActive` also exist.
+- Mixing Station closes a websocket after 30 s without a client message (close 1001 "Connection
+  Idle Timeout"). Send `GET /app/state` every 10 s.
+- **Meter tap (GLD-80): pre-fader and pre-mute.** `/console/metering2` type 0 kept showing the
+  programme level with the fader at -25 dB and with the channel muted. Stagewire's meters
+  therefore show whether signal arrives at the strip, not what it sends on. That suits line check.
+  A stereo strip sends two values (L, R). The CQ-18T's tap is still to be checked on a real desk.
+- `dbfsOffset` is 18 on both desks. `/console/information` has no `model` field. It has
+  `totalChannels`, `channelTypes` and `dbfsOffset`.
+- GLD-80 strip layout (0-based, 89 strips): inputs 1-44 are strips 0-43 (mono). Strips 44 and 45
+  are the stereo inputs (type 1, `monoParent` Input): 45/46 and 47/48. Then FX returns 46-51,
+  mixes 52-61, stereo mixes 62-63, stereo FX sends 64-69, stereo matrices 70-71, main 72 and
+  DCAs 73-88. So input N is strip N-1 only up to 44 (`ConsoleCaps.input_strip` handles this).
+
 ### 1.3 Stagewire hooks
 
 - Console exporters: `api/app/domains/audio/exports/` (`base.py`, `common.py`, registry in
