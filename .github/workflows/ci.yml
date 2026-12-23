@@ -31,6 +31,7 @@ jobs:
       web: ${{ steps.scope.outputs.web }}
       e2e: ${{ steps.scope.outputs.e2e }}
       link: ${{ steps.scope.outputs.link }}
+      images: ${{ steps.scope.outputs.images }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -50,9 +51,13 @@ jobs:
             files="(unknown)"   # a new branch or a force push: test everything
           fi
           echo "Changed files:"; echo "$files"
-          api=false; web=false; link=false; other=false
+          api=false; web=false; link=false; other=false; images=false
           while IFS= read -r f; do
             [ -z "$f" ] && continue
+            # what goes into an image's build: its Dockerfile, lockfiles, entrypoint, nginx config
+            case "$f" in
+              */Dockerfile|*/.dockerignore|api/uv.lock|api/pyproject.toml|api/docker-entrypoint.sh|web/package*.json|web/nginx.conf|web/docker-entrypoint.d/*|web/patches/*) images=true ;;
+            esac
             case "$f" in
               *.md|docs/*|.release-please-manifest.json|LICENSE) ;;
               api/*) api=true ;;
@@ -61,7 +66,7 @@ jobs:
               *) other=true ;;
             esac
           done <<< "$files"
-          if [ "$other" = true ]; then api=true; web=true; link=true; fi
+          if [ "$other" = true ]; then api=true; web=true; link=true; images=true; fi
           e2e=false
           if [ "$api" = true ] || [ "$web" = true ]; then e2e=true; fi
           # api/tests/test_link_protocol.py checks Link's protocol against the server's (AGENTS.md
@@ -73,7 +78,30 @@ jobs:
             echo "web=$web"
             echo "e2e=$e2e"
             echo "link=$link"
+            echo "images=$images"
           } | tee -a "$GITHUB_OUTPUT"
+
+  # Builds both production images (not pushed) when something that goes into them changed, so a
+  # broken Dockerfile or a lockfile the image cannot install is caught on the PR, not at release.
+  images:
+    needs: changes
+    if: needs.changes.outputs.images == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - context: api
+          - context: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build ${{ matrix.context }} image
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          target: production
+          push: false
 
   backend:
     needs: changes
@@ -109,8 +137,12 @@ jobs:
           python-version: "3.15"
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
+      # From uv.lock (`--frozen`), like the image: tests run the exact versions that ship, not
+      # whatever PyPI has newest today. The export carries `-e .` for the app itself.
       - name: Install dependencies
-        run: uv pip install --system -e ".[dev]"
+        run: |
+          uv export --frozen --extra dev --no-hashes --format requirements-txt -o /tmp/requirements.txt
+          uv pip install --system -r /tmp/requirements.txt
       - name: Ruff lint
         run: ruff check app tests
       - name: Ruff format check
