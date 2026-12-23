@@ -26,9 +26,10 @@
           {{ t('workspace.share.dialogHint') }}
         </p>
 
-        <!-- a link that assigns assets is a write a viewer does not have: editors only -->
+        <!-- a link that assigns assets is a write a viewer does not have: editors only; and only
+             while Stockwire is on, since that is what it assigns -->
         <q-toggle
-          v-if="auth.canEdit"
+          v-if="auth.canEdit && stockwire.isEnabled"
           v-model="allowAssetBinding"
           :label="t('workspace.share.allowAssetBinding')"
           class="q-mb-sm"
@@ -222,12 +223,14 @@ import { useQuasar } from 'quasar';
 import QRCode from 'qrcode';
 import { api } from '@/boot/api';
 import { useAuthStore } from '@/stores/auth';
+import { useStockwireStore } from '@/stores/stockwire';
 import { i18n } from '@/i18n';
 
 const { t } = useI18n();
 const $q = useQuasar();
 
 const auth = useAuthStore();
+const stockwire = useStockwireStore();
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   jobId: { type: String, required: true },
@@ -279,7 +282,8 @@ watch(
     }
     clearShown();
     restoringPreference = true;
-    allowAssetBinding.value = auth.canEdit && localStorage.getItem(preferenceKey()) === 'true';
+    allowAssetBinding.value =
+      auth.canEdit && stockwire.isEnabled && localStorage.getItem(preferenceKey()) === 'true';
     lifetimeHours.value = localStorage.getItem(lifetimeKey()) ?? '';
     restoringPreference = false;
     // Opening the dialog makes no link: every link is listed and stays live until it expires or

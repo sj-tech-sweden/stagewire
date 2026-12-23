@@ -281,7 +281,7 @@
             class="q-pa-md text-grey-7"
             data-testid="sync-empty"
           >
-            {{ t('syncUtilities.empty') }}
+            {{ auth.canEdit ? t('syncUtilities.empty') : t('syncUtilities.emptyViewer') }}
           </div>
         </q-card>
       </div>

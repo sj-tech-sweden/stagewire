@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
-import { ensureAdmin, login, API_BASE } from './helpers';
+import { ensureAdmin, login, API_BASE, enableStockwire } from './helpers';
 
 test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
@@ -573,6 +573,8 @@ test('a crew share link can bind and unbind an asset only when the creator allow
   page,
   request,
 }) => {
+  // the asset-binding switch is shown only while Stockwire is on
+  await enableStockwire(request);
   await login(page);
   const headers = await authedHeaders(page);
   const jobId = (await post(request, headers, '/jobs', { title: `Crew asset bind ${Date.now()}` })).id;

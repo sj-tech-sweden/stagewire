@@ -38,8 +38,9 @@
     <div
       v-else-if="!isAdmin"
       class="text-center q-pa-xl text-grey"
+      data-testid="admins-only"
     >
-      {{ t('common.errorOccurred') }}
+      {{ t('common.adminsOnly') }}
     </div>
     <div
       v-else-if="loading"
@@ -1207,7 +1208,6 @@ watch(previewJobId, async (jobId) => {
 
 onMounted(() => {
   if (!isAdmin.value) {
-    pageError.value = t('common.errorOccurred')
     loading.value = false
     return
   }

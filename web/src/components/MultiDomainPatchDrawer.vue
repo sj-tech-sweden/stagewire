@@ -11,12 +11,14 @@
       active-color="primary"
       indicator-color="primary"
       narrow-indicator
+      inline-label
     >
       <q-tab
         v-for="t_ in TABS"
         :key="t_.name"
         :name="t_.name"
-        :label="`${t_.icon} ${t(t_.label)}`"
+        :icon="t_.icon"
+        :label="t(t_.label)"
         no-caps
         :data-testid="`patch-tab-${t_.name}`"
       >
@@ -232,10 +234,10 @@ const props = defineProps({
 });
 
 const TABS = [
-  { name: 'audio', signal: 'audio', icon: '🎤', label: 'workspace.tabAudio' },
-  { name: 'dmx', signal: 'dmx', icon: '💡', label: 'workspace.tabDmx' },
-  { name: 'power', signal: 'power', icon: '🔌', label: 'workspace.tabPower' },
-  { name: 'video', signal: 'video', icon: '📹', label: 'workspace.tabVideo' },
+  { name: 'audio', signal: 'audio', icon: 'mic', label: 'workspace.tabAudio' },
+  { name: 'dmx', signal: 'dmx', icon: 'lightbulb', label: 'workspace.tabDmx' },
+  { name: 'power', signal: 'power', icon: 'power', label: 'workspace.tabPower' },
+  { name: 'video', signal: 'video', icon: 'videocam', label: 'workspace.tabVideo' },
 ];
 
 const { t } = useI18n();

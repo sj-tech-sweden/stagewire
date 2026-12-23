@@ -296,7 +296,11 @@
           @delete-way="removeCableway"
         />
 
-        <div class="q-mt-md">
+        <!-- Not on Ready for show: that tab lists the problems and links to where they are fixed. -->
+        <div
+          v-if="graph.mode !== 'ready'"
+          class="q-mt-md"
+        >
           <MultiDomainPatchDrawer
             :graph="graph"
             :update-edge="(id, changes) => graph.updateEdge(jobId, id, changes)"

@@ -95,9 +95,12 @@
       class="q-pa-md"
       data-testid="readiness-empty"
     >
-      <div class="text-subtitle1 text-positive row items-center q-gutter-sm">
-        <q-icon name="check_circle" />
-        <span>{{ t('readiness.noProblems') }}</span>
+      <div
+        class="text-subtitle1 row items-center q-gutter-sm"
+        :class="emptyJob ? 'text-grey-7' : 'text-positive'"
+      >
+        <q-icon :name="emptyJob ? 'info' : 'check_circle'" />
+        <span>{{ emptyJob ? t('readiness.nothingYet') : t('readiness.noProblems') }}</span>
       </div>
       <div class="text-caption text-grey-6 q-mt-xs">
         {{ t('readiness.checksRan', { checks: checkNames }) }}
@@ -202,6 +205,8 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useReadinessStore } from '@/stores/readiness';
 import { useAuthStore } from '@/stores/auth';
+import { useGraphStore } from '@/stores/graph';
+import { useStockwireStore } from '@/stores/stockwire';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import { apiErrorText } from '@/utils/errors';
@@ -216,6 +221,8 @@ const $q = useQuasar();
 const readiness = useReadinessStore();
 const auth = useAuthStore();
 const syncStore = useSyncUtilitiesStore();
+const graph = useGraphStore();
+const stockwire = useStockwireStore();
 
 const DOMAINS = ['sound', 'lights', 'video', 'power', 'rigging', 'bookings'];
 const groups = computed(() =>
@@ -223,7 +230,15 @@ const groups = computed(() =>
     (g) => g.findings.length,
   ),
 );
-const checkNames = computed(() => readiness.checks.map((c) => t(`readiness.check.${c}`)).join(', '));
+// Stockwire bookings are not checked in any useful sense while the integration is off.
+const checkNames = computed(() =>
+  readiness.checks
+    .filter((c) => c !== 'bookings' || stockwire.isEnabled)
+    .map((c) => t(`readiness.check.${c}`))
+    .join(', '),
+);
+// An empty job has no problems only because it has nothing in it: say so instead of "ready".
+const emptyJob = computed(() => !graph.loading && !graph.devices.length);
 
 function when(iso) {
   const date = new Date(iso);
