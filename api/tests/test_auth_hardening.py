@@ -119,6 +119,27 @@ async def test_failed_sign_ins_are_rate_limited_per_account(auth_headers) -> Non
         assert ghost.status_code == 429
 
 
+async def test_with_the_per_address_limit_one_address_cannot_spray_every_account(
+    auth_headers, monkeypatch
+) -> None:
+    """Review 2026-12-23 (S5): one password tried across many accounts from one address is
+    stopped once the address has LOGIN_ADDRESS_MAX_FAILURES failures, whatever the account."""
+    from app.core.config import get_settings
+    from app.domains.auth import ratelimit
+
+    ratelimit.reset_local()
+    monkeypatch.setattr(get_settings(), "login_limit_per_address", True)
+    monkeypatch.setattr(get_settings(), "login_address_max_failures", 3)
+    await _add_user("sprayed@test.local")
+    async with _client() as c:
+        for n in range(3):
+            body = {"email": f"spray{n}@test.local", "password": "Summer2026"}
+            assert (await c.post(f"{BASE}/auth/login", json=body)).status_code == 401
+        ok = {"email": "sprayed@test.local", "password": "oldpassword"}
+        assert (await c.post(f"{BASE}/auth/login", json=ok)).status_code == 429
+    ratelimit.reset_local()
+
+
 async def test_the_last_admin_stays(auth_headers) -> None:
     async with _client(auth_headers) as c:
         me = (await c.get(f"{BASE}/auth/me")).json()

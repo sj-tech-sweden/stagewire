@@ -54,6 +54,10 @@ services:
       PASSWORD_PEPPER: ${PASSWORD_PEPPER:?set PASSWORD_PEPPER in .env}
       API_KEY_PEPPER: ${API_KEY_PEPPER:?set API_KEY_PEPPER in .env}
       UPLOAD_DIR: /app/uploads
+      # The API is reachable only through Caddy, which sets X-Forwarded-For: trust it, so the API
+      # sees each client's real address, and limit failed sign-ins per address as well.
+      FORWARDED_ALLOW_IPS: "*"
+      LOGIN_LIMIT_PER_ADDRESS: "true"
     volumes:
       - uploads:/app/uploads
     healthcheck:

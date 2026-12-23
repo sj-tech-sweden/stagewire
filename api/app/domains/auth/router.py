@@ -422,15 +422,16 @@ async def setup_admin(
 
 @router.post("/login", response_model=Token)
 async def login(
-    payload: UserLogin, response: Response, db: AsyncSession = Depends(get_db)
+    payload: UserLogin, request: Request, response: Response, db: AsyncSession = Depends(get_db)
 ) -> Token:
     identifier = str(payload.email or "").strip().lower()
+    address = request.client.host if request.client else None
     # Checked before the password, so guesses made while locked out learn nothing (ratelimit.py).
-    await login_limit.check(identifier)
+    await login_limit.check(identifier, address)
     result = await db.execute(select(User).where(func.lower(User.email) == identifier))
     user = result.scalar_one_or_none()
     if user is None or not verify_password(payload.password, user.password_hash or ""):
-        await login_limit.record_failure(identifier)
+        await login_limit.record_failure(identifier, address)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     await login_limit.clear(identifier)
     if not user.is_active:
