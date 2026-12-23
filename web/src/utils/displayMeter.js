@@ -1,8 +1,9 @@
 // Meter maths for the display screens (issue #341), kept out of the component so it can be unit
 // tested. Link sends whole dB on Mixing Station's meter scale: silence is sent as the floor (-60),
 // and Allen & Heath desks (GLD, CQ) put full scale at +18 (`dbfsOffset` in /console/information).
-// The tap is Mixing Station's channel meter, believed pre-fader by default (to confirm on a desk,
-// issue #338), so it can differ from a CQ's own post-fader meters.
+// The tap is Mixing Station's channel meter, pre-fader and pre-mute (checked on a GLD-80, issue
+// #338), so it shows signal arriving even with the fader down or the channel muted. It can differ
+// from a CQ's own post-fader meters.
 
 export const METER_FLOOR_DB = -60;
 export const METER_FULL_SCALE_DB = 18;
