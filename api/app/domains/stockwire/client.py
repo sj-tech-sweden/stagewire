@@ -83,13 +83,27 @@ class StockwireClient:
     async def get_video_specs(self, product_id: str | int) -> dict | None:
         """Best-effort lookup of structured ``specs.video`` for a product.
 
-        Returns None when the rental instance is older than the video-spec
-        endpoint or the product has no video spec; local/manual config still works.
+        Reads the product through the authenticated inventory API with the integration's API
+        key, so products that are not public in stockwire-rental give their full specs. Only
+        without a key, or when that read fails, does it fall back to the unauthenticated
+        ``/public/.../video-specs`` endpoint. Returns None when there is no video spec;
+        local/manual config still works.
         """
+        if self.token:
+            try:
+                async with self._client(timeout=10.0) as client:
+                    response = await client.get(f"/api/v1/inventory/products/{product_id}")
+                    if response.status_code == 404:
+                        return None
+                    response.raise_for_status()
+                    product = response.json()
+                specs = product.get("specs") if isinstance(product, dict) else None
+                video = specs.get("video") if isinstance(specs, dict) else None
+                return {"video": video} if isinstance(video, dict) and video else None
+            except (httpx.HTTPError, ValueError):
+                pass
         try:
-            async with httpx.AsyncClient(
-                base_url=self.base_url, headers=self._headers(), timeout=10.0
-            ) as client:
+            async with self._client(timeout=10.0) as client:
                 response = await client.get(f"/api/v1/public/products/{product_id}/video-specs")
                 if response.status_code == 404:
                     return None

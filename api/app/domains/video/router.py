@@ -100,13 +100,18 @@ async def apply_rental_video_specs(
     """Best-effort apply of the device's Stockwire ``specs.video``; manual config stays intact."""
     await _job_or_404(db, job_id)
     from app.domains.stockwire.client import StockwireClient
+    from app.domains.stockwire.config import load_integration_config
     from app.domains.video import capabilities, integration
 
     device = await _device_or_404(db, job_id, device_id)
     product_id = device.stockwire_product_id
     if not product_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Device has no Stockwire product")
-    payload = await StockwireClient().get_video_specs(product_id)
+    # The saved integration key and URL, like every other Stockwire read: products that are not
+    # public in stockwire-rental only give their full specs to an authenticated request.
+    cfg = await load_integration_config(db)
+    sw = StockwireClient(base_url=cfg["base_url"], token=cfg["api_key"])
+    payload = await sw.get_video_specs(product_id)
     config = capabilities.from_rental(payload)
     if config is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No video spec available for this product")
