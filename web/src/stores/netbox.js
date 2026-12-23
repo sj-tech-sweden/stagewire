@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { api } from '@/boot/api';
-import { withRetry } from '@/utils/retry';
+import { loadEnabledIntegrations } from '@/utils/integrations';
 
 // NetBox IPAM/DCIM integration store. Mirrors the Stockwire store: it owns the
 // integration config (so every NetBox-dependent control can be hidden when the
@@ -35,9 +35,9 @@ export const useNetboxStore = defineStore('netbox', {
     // every attempt fails, so the integration stays disabled instead of raising an unhandled error.
     async loadIntegration() {
       try {
-        const { data } = await withRetry(() => api.get('/netbox'));
-        this.integration = data;
-        return data;
+        const flags = await loadEnabledIntegrations();
+        this.integration = { ...this.integration, enabled: !!flags.netbox };
+        return this.integration;
       } catch (error) {
         console.warn('Could not load the NetBox integration status', error);
         return null;
