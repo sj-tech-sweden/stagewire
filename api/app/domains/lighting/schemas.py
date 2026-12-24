@@ -87,7 +87,27 @@ VisualAttribute = Literal[
     "tilt",
     "tilt_fine",
     "zoom",
+    # These three read their meaning from FixtureVisual.ranges (the DMX range per slot or state).
+    "shutter",
+    "color_wheel",
+    "gobo_wheel",
 ]
+# What a cell of a pixel fixture can hold: its own output and colour.
+CellAttribute = Literal[
+    "dimmer",
+    "dimmer_fine",
+    "red",
+    "green",
+    "blue",
+    "white",
+    "amber",
+    "lime",
+    "uv",
+    "cyan",
+    "magenta",
+    "yellow",
+]
+FixtureShape = Literal["par", "moving_head", "bar", "strobe"]
 
 
 class VisualChannel(BaseModel):
@@ -95,6 +115,53 @@ class VisualChannel(BaseModel):
 
     offset: int = Field(..., ge=1, le=512)
     attribute: VisualAttribute
+
+
+class CellChannel(BaseModel):
+    offset: int = Field(..., ge=1, le=512)
+    attribute: CellAttribute
+
+
+class ShutterRange(BaseModel):
+    """A shutter channel's DMX range: open, closed, or strobing from ``hz_from`` (at ``from``) to
+    ``hz_to`` (at ``to``). A value in no range is drawn open."""
+
+    from_: int = Field(..., ge=0, le=255, alias="from")
+    to: int = Field(..., ge=0, le=255)
+    kind: Literal["open", "closed", "strobe"]
+    hz_from: float | None = Field(None, ge=0, le=60)
+    hz_to: float | None = Field(None, ge=0, le=60)
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+
+class ColourSlot(BaseModel):
+    """A colour wheel slot; ``colour2`` for a split (half) colour. A value in no slot is white."""
+
+    from_: int = Field(..., ge=0, le=255, alias="from")
+    to: int = Field(..., ge=0, le=255)
+    colour: str = Field(..., pattern=r"^#[0-9a-fA-F]{6}$")
+    colour2: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+
+class GoboSlot(BaseModel):
+    """A gobo wheel slot: 0 = open, else the gobo's number on the wheel (the view draws a pattern
+    per number; Stagewire has no gobo images). A value in no slot is open."""
+
+    from_: int = Field(..., ge=0, le=255, alias="from")
+    to: int = Field(..., ge=0, le=255)
+    gobo: int = Field(..., ge=0, le=64)
+    name: str = Field("", max_length=60)
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+
+class VisualRanges(BaseModel):
+    shutter: list[ShutterRange] = Field(default_factory=list, max_length=128)
+    color_wheel: list[ColourSlot] = Field(default_factory=list, max_length=128)
+    gobo_wheel: list[GoboSlot] = Field(default_factory=list, max_length=128)
 
 
 class FixtureVisual(BaseModel):
@@ -111,6 +178,15 @@ class FixtureVisual(BaseModel):
     beam_full_deg: float | None = Field(None, gt=0, le=180)
     pan_deg: float | None = Field(None, gt=0, le=720)
     tilt_deg: float | None = Field(None, gt=0, le=720)
+    # shutter / wheel meanings, for the channels of those attributes
+    ranges: VisualRanges = Field(default_factory=VisualRanges)
+    # A pixel fixture's cells, left to right: each cell's own colour/dimmer channels. The
+    # fixture-level channels (master dimmer, shutter, pan/tilt) act on every cell. [] = one beam.
+    cells: list[list[CellChannel]] = Field(default_factory=list, max_length=128)
+    # how the 3D view draws the fixture; None = from its channels (pan/tilt = moving head)
+    shape: FixtureShape | None = None
+    # width, height, depth in mm from the fixture library, for reference (the plot's own size wins)
+    size_mm: list[int] | None = Field(None, min_length=3, max_length=3)
 
     @model_validator(mode="after")
     def _one_channel_per_attribute(self):
@@ -196,3 +272,10 @@ class FixtureImportResult(BaseModel):
     devices_created: int = 0
     cleared: int = 0
     errors: list[str] = []
+
+
+class QlcplusTypeFill(BaseModel):
+    """A QLC+ library fixture to fill a type's 3D layouts from (exact maker and model)."""
+
+    manufacturer: str = Field(..., min_length=1, max_length=255)
+    model: str = Field(..., min_length=1, max_length=255)

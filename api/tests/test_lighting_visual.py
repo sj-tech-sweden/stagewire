@@ -171,3 +171,141 @@ async def test_layout_edits_are_checked(auth_headers):
         # a smaller footprint must not leave a layout channel past it
         assert (await api.patch(url, json={"visual": {"channels": rgbw}})).status_code == 200
         assert (await api.patch(url, json={"footprint": 3})).status_code == 422
+
+
+# A QLC+ moving head: dimmer, shutter with open/strobe/closed, a colour wheel, a gobo wheel with a
+# shake slot of the same image, 16-bit pan, and a two-head pixel mode with one RGB cell per head.
+QXF = b"""<?xml version="1.0" encoding="UTF-8"?>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Manufacturer>Maker</Manufacturer>
+ <Model>Spot 9</Model>
+ <Type>Moving Head</Type>
+ <Channel Name="Dimmer" Preset="IntensityMasterDimmer"/>
+ <Channel Name="Shutter"><Group Byte="0">Shutter</Group>
+  <Capability Min="0" Max="9" Preset="ShutterClose">Closed</Capability>
+  <Capability Min="10" Max="19" Preset="ShutterOpen">Open</Capability>
+  <Capability Min="20" Max="255" Preset="StrobeSlowToFast">Strobe</Capability>
+ </Channel>
+ <Channel Name="Colour"><Group Byte="0">Colour</Group>
+  <Capability Min="0" Max="9" Preset="ColorMacro" Res1="#ffffff">White</Capability>
+  <Capability Min="10" Max="19" Preset="ColorMacro" Res1="#FF0000">Red</Capability>
+  <Capability Min="20" Max="29" Preset="ColorDoubleMacro" Res1="#ff0000"
+   Res2="#0000ff">Red/Blue</Capability>
+ </Channel>
+ <Channel Name="Gobo"><Group Byte="0">Gobo</Group>
+  <Capability Min="0" Max="9" Preset="GoboMacro" Res1="Others/open.png">Open</Capability>
+  <Capability Min="10" Max="19" Preset="GoboMacro" Res1="Others/gobo00001.svg">Dots</Capability>
+  <Capability Min="20" Max="29" Preset="GoboShakeMacro"
+   Res1="Others/gobo00001.svg">Dots shake</Capability>
+  <Capability Min="30" Max="39" Preset="GoboMacro" Res1="Others/gobo00002.svg">Star</Capability>
+ </Channel>
+ <Channel Name="Pan" Preset="PositionPan"/>
+ <Channel Name="Pan fine" Preset="PositionPanFine"/>
+ <Channel Name="Red 1" Preset="IntensityRed"/>
+ <Channel Name="Green 1" Preset="IntensityGreen"/>
+ <Channel Name="Blue 1" Preset="IntensityBlue"/>
+ <Channel Name="Red 2" Preset="IntensityRed"/>
+ <Channel Name="Green 2" Preset="IntensityGreen"/>
+ <Channel Name="Blue 2" Preset="IntensityBlue"/>
+ <Mode Name="Standard">
+  <Physical><Dimensions Weight="10" Width="300" Height="500" Depth="200"/>
+   <Lens Name="Other" DegreesMin="14" DegreesMax="14"/>
+   <Focus Type="Head" PanMax="540" TiltMax="270"/></Physical>
+  <Channel Number="0">Dimmer</Channel><Channel Number="1">Shutter</Channel>
+  <Channel Number="2">Colour</Channel><Channel Number="3">Gobo</Channel>
+  <Channel Number="4">Pan</Channel><Channel Number="5">Pan fine</Channel>
+ </Mode>
+ <Mode Name="Pixels">
+  <Channel Number="0">Dimmer</Channel>
+  <Channel Number="1">Red 1</Channel><Channel Number="2">Green 1</Channel>
+  <Channel Number="3">Blue 1</Channel>
+  <Channel Number="4">Red 2</Channel><Channel Number="5">Green 2</Channel>
+  <Channel Number="6">Blue 2</Channel>
+  <Head><Channel>1</Channel><Channel>2</Channel><Channel>3</Channel></Head>
+  <Head><Channel>4</Channel><Channel>5</Channel><Channel>6</Channel></Head>
+ </Mode>
+</FixtureDefinition>"""
+
+
+def test_qlcplus_definitions_give_ranges_cells_and_shape() -> None:
+    from app.domains.lighting import qlcplus
+    from app.domains.lighting.schemas import FixtureVisual
+
+    parsed = qlcplus.parse_qxf(QXF)
+    assert parsed["manufacturer"] == "Maker" and parsed["type"] == "Moving Head"
+    std = parsed["modes"]["Standard"]
+    assert std["footprint"] == 6
+    assert std["shape"] == "moving_head"
+    assert std["size_mm"] == [300, 500, 200]
+    assert std["beam_deg"] == 14 and "beam_full_deg" not in std
+    assert std["pan_deg"] == 540 and "tilt_deg" not in std  # no tilt channel in this mode
+    assert [c["attribute"] for c in std["channels"]] == [
+        "dimmer",
+        "shutter",
+        "color_wheel",
+        "gobo_wheel",
+        "pan",
+        "pan_fine",
+    ]
+    shutter = std["ranges"]["shutter"]
+    assert [r["kind"] for r in shutter] == ["closed", "open", "strobe"]
+    assert shutter[2]["hz_from"] < shutter[2]["hz_to"]
+    wheel = std["ranges"]["color_wheel"]
+    assert wheel[1]["colour"] == "#ff0000" and wheel[2]["colour2"] == "#0000ff"
+    gobos = std["ranges"]["gobo_wheel"]
+    assert [g["gobo"] for g in gobos] == [0, 1, 1, 2]  # the shake slot is the same gobo
+
+    pixels = parsed["modes"]["Pixels"]
+    assert pixels["channels"] == [{"offset": 1, "attribute": "dimmer"}]
+    assert [[c["offset"] for c in cell] for cell in pixels["cells"]] == [[2, 3, 4], [5, 6, 7]]
+    for visual in parsed["modes"].values():
+        FixtureVisual.model_validate(qlcplus.mode_visual(visual))
+
+    assert qlcplus.parse_qxf(b"<nope/>") is None
+    assert qlcplus.parse_qxf(b"not xml") is None
+
+
+def test_the_bundled_qlcplus_library_is_searchable() -> None:
+    from app.domains.lighting import qlcplus
+
+    assert len(qlcplus.library()) > 1000
+    hits = qlcplus.search("generic rgb", limit=5)
+    assert hits and all("rgb" in (h["manufacturer"] + h["model"]).lower() for h in hits)
+    first = hits[0]
+    assert qlcplus.find(first["manufacturer"].upper(), first["model"]) is not None
+    assert qlcplus.find("No such maker", "Nothing") is None
+
+
+async def test_fill_a_type_from_the_qlcplus_library(auth_headers, monkeypatch):
+    from app.domains.lighting import qlcplus
+
+    entry = qlcplus.parse_qxf(QXF)
+    monkeypatch.setattr(qlcplus, "find", lambda maker, model: entry if model == "Spot 9" else None)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as api:
+        assert (await api.get(f"{BASE}/lighting/qlcplus-library?q=a")).json() == []
+        assert (await api.get(f"{BASE}/lighting/qlcplus-library?q=generic")).json()
+        job_id = await _job(api, auth_headers, "QLC fill")
+        types_url = f"{BASE}/jobs/{job_id}/fixture-types"
+        ftype = (await api.post(types_url, json={"name": "Spot"})).json()
+        # the type's own "standard" mode is one channel short: what lies past it is dropped
+        await api.post(
+            f"{BASE}/jobs/{job_id}/fixture-types/{ftype['id']}/modes",
+            json={"name": "standard", "footprint": 5},
+        )
+        url = f"{BASE}/jobs/{job_id}/fixture-types/{ftype['id']}/from-qlcplus"
+        missing = await api.post(url, json={"manufacturer": "Maker", "model": "Nope"})
+        assert missing.status_code == 404
+        filled = await api.post(url, json={"manufacturer": "Maker", "model": "Spot 9"})
+        assert filled.status_code == 200, filled.text
+        body = filled.json()
+        assert body["manufacturer"] == "Maker"
+        modes = {m["name"]: m for m in body["modes"]}
+        assert set(modes) == {"standard", "Pixels"}
+        std = modes["standard"]
+        assert std["footprint"] == 5
+        assert "pan_fine" not in [c["attribute"] for c in std["visual"]["channels"]]
+        assert std["visual"]["ranges"]["shutter"][1]["kind"] == "open"
+        assert modes["Pixels"]["footprint"] == 7
+        assert len(modes["Pixels"]["visual"]["cells"]) == 2

@@ -25,6 +25,13 @@
         <div class="text-caption text-grey-6">
           {{ t('fixtureVisual.hint') }}
         </div>
+        <div
+          v-if="libraryNote"
+          class="text-caption text-teal"
+          data-testid="fixture-visual-library"
+        >
+          {{ libraryNote }}
+        </div>
         <div class="text-subtitle2">
           {{ t('fixtureVisual.presets') }}
         </div>
@@ -215,6 +222,18 @@ const hasZoom = computed(() => used('zoom'));
 const hasPan = computed(() => used('pan'));
 const hasTilt = computed(() => used('tilt'));
 
+// what the layout has from the QLC+ library that this dialog shows but does not edit
+const libraryNote = computed(() => {
+  const v = props.mode?.visual || {};
+  const parts = [];
+  const r = v.ranges || {};
+  for (const a of ['shutter', 'color_wheel', 'gobo_wheel']) {
+    if (r[a]?.length) parts.push(t(`fixtureVisual.rangesOf.${a}`, { n: r[a].length }));
+  }
+  if (v.cells?.length > 1) parts.push(t('fixtureVisual.cellsOf', { n: v.cells.length }));
+  return parts.length ? t('fixtureVisual.fromLibrary', { what: parts.join(', ') }) : '';
+});
+
 function reset() {
   const v = props.mode?.visual || {};
   draft.channels = (v.channels || []).map((c) => ({ ...c }));
@@ -250,10 +269,21 @@ const orNull = (v) => (v == null || v === '' ? null : Number(v));
 function save() {
   if (!valid.value) return;
   const channels = [...draft.channels].sort((a, b) => a.offset - b.offset).map((c) => ({ offset: c.offset, attribute: c.attribute }));
+  // what this dialog does not edit (the wheels' and shutter's ranges, pixel cells, shape and size,
+  // from the QLC+ library) is kept; a range whose channel was removed goes with it
+  const kept = props.mode?.visual || {};
+  const ranges = Object.fromEntries(Object.entries(kept.ranges || {}).filter(([a]) => channels.some((c) => c.attribute === a)));
+  const extra = {
+    ...(Object.keys(ranges).length ? { ranges } : {}),
+    ...(kept.cells?.length ? { cells: kept.cells } : {}),
+    ...(kept.shape ? { shape: kept.shape } : {}),
+    ...(kept.size_mm ? { size_mm: kept.size_mm } : {}),
+  };
   emit(
     'save',
-    channels.length
+    channels.length || extra.cells
       ? {
+          ...extra,
           channels,
           beam_deg: orNull(draft.beam_deg),
           beam_full_deg: hasZoom.value ? orNull(draft.beam_full_deg) : null,

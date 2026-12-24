@@ -451,7 +451,9 @@ async def update_mode(db: AsyncSession, mode: FixtureMode, data: dict) -> Fixtur
     if "visual" in data:
         data = {**data, "visual": data["visual"] or {}}
     visual = data.get("visual", mode.visual) or {}
-    if any(int(c["offset"]) > footprint for c in visual.get("channels") or []):
+    offsets = [c["offset"] for c in visual.get("channels") or []]
+    offsets += [c["offset"] for cell in visual.get("cells") or [] for c in cell]
+    if any(int(o) > footprint for o in offsets):
         raise ValueError("A 3D view channel lies past the mode's channel count")
     for key, value in data.items():
         setattr(mode, key, value)
@@ -511,3 +513,45 @@ async def import_stockwire_type(
     await db.commit()
     await db.refresh(fixture_type)
     return fixture_type
+
+
+async def apply_qlcplus(db: AsyncSession, fixture_type: FixtureType, entry: dict) -> FixtureType:
+    """Fill a type's 3D layouts from a QLC+ library fixture (qlcplus.find), on an editor's ask.
+
+    Every library mode lands on the type's mode of the same name (case ignored), created with the
+    library's channel count when the type has none of that name. The layout is replaced: the editor
+    picked this fixture, so its profile wins over an earlier layout. A mode the library does not
+    have is left as it is. The maker is filled only when the type has none.
+    """
+    from app.domains.lighting import qlcplus
+    from app.domains.lighting.schemas import FixtureVisual
+
+    if not fixture_type.manufacturer:
+        fixture_type.manufacturer = entry["manufacturer"]
+    for name, library_visual in entry["modes"].items():
+        visual = qlcplus.mode_visual(library_visual)
+        if len(visual.get("cells") or []) > 128:
+            # more cells than a layout keeps (a big LED matrix): drawn as one beam instead
+            visual.pop("cells")
+        visual = FixtureVisual.model_validate(visual).model_dump(exclude_none=True)
+        mode = next((m for m in fixture_type.modes if m.name.lower() == name.lower()), None)
+        if mode is None:
+            mode = await ensure_mode(db, fixture_type, name, library_visual["footprint"])
+        if mode.footprint < library_visual["footprint"]:
+            # the type's own mode is shorter than QLC+ says: keep its count, drop what lies past it
+            visual = _trim_visual(visual, mode.footprint)
+        mode.visual = visual
+    await db.commit()
+    await db.refresh(fixture_type)
+    return fixture_type
+
+
+def _trim_visual(visual: dict, footprint: int) -> dict:
+    visual = dict(visual)
+    visual["channels"] = [c for c in visual.get("channels") or [] if c["offset"] <= footprint]
+    if visual.get("cells"):
+        visual["cells"] = [
+            [c for c in cell if c["offset"] <= footprint] for cell in visual["cells"]
+        ]
+        visual["cells"] = [cell for cell in visual["cells"] if cell]
+    return visual

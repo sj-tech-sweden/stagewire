@@ -268,3 +268,22 @@ and colour wheels are not drawn.
   Link keeps. Universes past that are named in the view's status line.
 - Watching needs an editor (as the monitor table does). A viewer sees the light while an editor has
   it running. The view stops renewing when closed and Link stops 30 s later.
+
+### Fixture profiles from the QLC+ library, and simple looks
+
+- **Fill from the QLC+ library.** Each fixture type in the fixture library has a search box that looks
+  up the QLC+ fixture definitions bundled with the API (Apache-2.0, about 1,800 fixtures, see
+  `api/app/domains/lighting/data/README.md`). Picking a fixture sets every mode's 3D layout: dimmer,
+  colours, pan/tilt, zoom, the shutter's strobe ranges, colour and gobo wheel slots, pixel cells, the
+  shape and the size. Modes the type lacks are added with the library's channel count; a type's own
+  shorter mode keeps its count and drops what lies past it. Regenerate the data with
+  `api/scripts/make_qlcplus_visuals.py` from a checkout of the QLC+ `resources/fixtures` folder.
+- **What the 3D view draws from that.** A strobe flashes at its rate, a closed shutter is dark, a colour
+  wheel tints the beam, a gobo shows as a pattern in the spot and as rays in haze (a pattern per slot
+  number: the real gobo picture is not drawn), a pixel bar shows a beam per cell, and a moving head's
+  yoke and head turn with pan and tilt.
+- **Simple looks** ("Looks" in the 3D view). A colour, level, effect (steady, rainbow, chase, sweep),
+  strobe, and for moving heads a position and gobo, per kind of fixture. Nothing is sent to the rig and
+  no Link is needed; every patched fixture is drawn. Looks are saved in the browser, per job.
+- No open library of fixture 3D models was found. GDTF Share has models, but its terms forbid
+  redistribution, so it could only ever be an import with each organisation's own login.

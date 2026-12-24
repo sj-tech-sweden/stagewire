@@ -1,14 +1,21 @@
 import { test, expect } from '@playwright/test';
 import * as THREE from 'three';
 import {
+  STALE_MS,
   VISUAL_PRESETS,
   applyPreset,
   beamDirection,
+  fixtureShapeOf,
   fixtureState,
+  freshLevels,
+  hasLayout,
+  layoutChannels,
   liveFixtures,
   presetFootprint,
+  shutterAt,
 } from '../../src/utils/fixtureVisual';
-import { createLiveLight } from '../../src/utils/liveLight3d';
+import { createLiveLight, strobeGate } from '../../src/utils/liveLight3d';
+import { cellOrigins, fixtureBody, turnHead } from '../../src/utils/liveShapes';
 
 // Live light in the 3D view: what a fixture shows from its mode's layout and the levels Link heard,
 // which way its beam leaves, and the beam layer easing towards that and landing on a surface.
@@ -134,4 +141,141 @@ test('the beam layer eases to its target and lands on the floor', () => {
   expect(layer.count()).toBe(0);
   expect(layer.litCount()).toBe(0);
   layer.dispose();
+});
+
+// A spot as the QLC+ library gives it: dimmer, shutter, colour wheel, gobo wheel.
+const spot = {
+  channels: layout('dimmer', 'shutter', 'color_wheel', 'gobo_wheel').channels,
+  ranges: {
+    shutter: [
+      { from: 0, to: 9, kind: 'closed' },
+      { from: 10, to: 19, kind: 'open' },
+      { from: 20, to: 255, kind: 'strobe', hz_from: 1, hz_to: 20 },
+    ],
+    color_wheel: [
+      { from: 0, to: 9, colour: '#ffffff' },
+      { from: 10, to: 19, colour: '#ff0000' },
+    ],
+    gobo_wheel: [
+      { from: 0, to: 9, gobo: 0 },
+      { from: 10, to: 19, gobo: 1 },
+      { from: 20, to: 29, gobo: 2 },
+    ],
+  },
+};
+
+test('shutter, colour wheel and gobo wheel from their DMX ranges', () => {
+  const open = fixtureState(spot, universe({ 1: 255, 2: 15, 3: 15, 4: 25 }), 1);
+  expect(open.intensity).toBe(1);
+  expect(open.colour).toEqual([1, 0, 0]);
+  expect(open.gobo).toBe(2);
+  expect(open.strobeHz).toBe(0);
+  expect(fixtureState(spot, universe({ 1: 255, 2: 5 }), 1).intensity).toBe(0);
+  const strobe = fixtureState(spot, universe({ 1: 255, 2: 255 }), 1);
+  expect(strobe.intensity).toBe(1);
+  expect(strobe.strobeHz).toBeCloseTo(20, 5);
+  expect(shutterAt(spot.ranges.shutter, 20).strobeHz).toBeCloseTo(1, 5);
+  // a value no range names, or a shutter with no ranges, is open: never hide light that is there
+  expect(shutterAt([], 100)).toEqual({ open: true, strobeHz: 0 });
+  expect(fixtureState(layout('dimmer', 'shutter'), universe({ 1: 255 }), 1).intensity).toBe(1);
+});
+
+test('pixel cells each show their own colour, under the master dimmer and shutter', () => {
+  const bar = {
+    channels: layout('dimmer', 'shutter').channels,
+    ranges: { shutter: spot.ranges.shutter },
+    cells: [
+      [{ offset: 3, attribute: 'red' }, { offset: 4, attribute: 'green' }, { offset: 5, attribute: 'blue' }],
+      [{ offset: 6, attribute: 'red' }, { offset: 7, attribute: 'green' }, { offset: 8, attribute: 'blue' }],
+    ],
+  };
+  expect(hasLayout({ channels: [], cells: bar.cells })).toBe(true);
+  expect(layoutChannels(bar)).toBe(8);
+  const lit = fixtureState(bar, universe({ 1: 128, 2: 15, 3: 255, 8: 255 }), 1);
+  expect(lit.cells.map((c) => c.colour)).toEqual([[1, 0, 0], [0, 0, 1]]);
+  expect(lit.cells[0].intensity).toBeCloseTo(128 / 255, 5);
+  const closed = fixtureState(bar, universe({ 1: 255, 2: 0, 3: 255 }), 1);
+  expect(closed.cells.every((c) => c.intensity === 0)).toBe(true);
+  expect(fixtureShapeOf(bar)).toBe('bar');
+  expect(fixtureShapeOf(layout('pan', 'tilt'))).toBe('moving_head');
+  expect(fixtureShapeOf({ ...layout('dimmer'), shape: 'strobe' })).toBe('strobe');
+  expect(fixtureShapeOf(layout('dimmer'))).toBe('par');
+  // a bar's cells sit evenly along its front
+  expect(cellOrigins([1, 0.1, 0.1], 4).map((p) => p[0])).toEqual([-0.375, -0.125, 0.125, 0.375]);
+});
+
+test('a frame older than the stale limit is not drawn', () => {
+  const frame = { at: 1000, levels: universe({ 1: 255 }) };
+  expect(freshLevels(frame, 1000 + STALE_MS - 1)).toBe(frame.levels);
+  expect(freshLevels(frame, 1000 + STALE_MS)).toBeNull();
+  expect(freshLevels(undefined, 0)).toBeNull();
+  // longer than Link's 5 s keyframe, so a look that holds still stays lit
+  expect(STALE_MS).toBeGreaterThan(5000);
+});
+
+test('the drawn moving head points where its beam goes, standing and hung', () => {
+  for (const hung of [false, true]) {
+    const parts = fixtureBody(THREE, 'moving_head', [0.35, 0.55, 0.3], { hung });
+    for (const [pan, tilt] of [[0, 0], [90, 45], [-120, -60], [200, 100]]) {
+      turnHead(parts, pan, tilt);
+      parts.root.updateMatrixWorld(true);
+      // the head's own axis is +y (the lens end)
+      const axis = new THREE.Vector3(0, 1, 0).transformDirection(parts.head.matrixWorld);
+      const beam = beamDirection({ moving: true, pan, tilt }, hung);
+      expect(axis.x).toBeCloseTo(beam[0], 5);
+      expect(axis.y).toBeCloseTo(beam[1], 5);
+      expect(axis.z).toBeCloseTo(beam[2], 5);
+    }
+  }
+});
+
+test('strobes flash in the layer and heads ease as angles', () => {
+  expect(strobeGate(0, 0)).toBe(1);
+  expect(strobeGate(0.01, 10)).toBe(1);
+  expect(strobeGate(0.05, 10)).toBe(0);
+  const layer = createLiveLight(THREE);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial());
+  floor.updateMatrixWorld(true);
+  const aim = (pan: number, tilt: number) => beamDirection({ moving: true, pan, tilt }, true);
+  layer.setTargets([
+    { id: 's', origin: [0, 5, 0], dir: [0, -1, 0], intensity: 1, colour: [1, 1, 1], beamDeg: 10, strobeHz: 5, gobo: 3 },
+    { id: 'h', origin: [2, 5, 0], intensity: 1, colour: [1, 1, 1], beamDeg: 10, pan: 90, tilt: 30, aim },
+  ]);
+  const seen = new Set();
+  for (let i = 0; i < 30; i += 1) {
+    layer.step(1 / 60, [floor]);
+    seen.add(layer.shown('s') > 0.5 ? 'on' : 'off');
+  }
+  expect([...seen].sort()).toEqual(['off', 'on']);
+  const pose = layer.pose('h');
+  expect(pose.pan).toBeCloseTo(90, 1);
+  expect(pose.tilt).toBeCloseTo(30, 1);
+  const spotMesh = layer.group.children.filter((c) => (c as THREE.Mesh).isMesh)[1] as THREE.Mesh;
+  expect((spotMesh.material as THREE.ShaderMaterial).uniforms.uGobo.value).toBe(3);
+  layer.dispose();
+});
+
+test('simple looks: colour, chase, rainbow cells and head positions', async () => {
+  const { BUILTIN_LOOKS, lookState } = await import('../../src/utils/simpleLooks');
+  const warm = BUILTIN_LOOKS.find((l) => l.id === 'warm');
+  const par = lookState(warm, 'par', 0, 4);
+  expect(par.intensity).toBeCloseTo(0.9, 5);
+  expect(Math.max(...par.colour)).toBe(1);
+  // a kind the look leaves out is dark
+  expect(lookState(warm, 'strobe', 0, 1).intensity).toBe(0);
+  const party = BUILTIN_LOOKS.find((l) => l.id === 'party');
+  expect(lookState(party, 'strobe', 0, 1).strobeHz).toBeGreaterThan(0);
+  // a chase is brightest at a different fixture as time goes on
+  const levels = (t: number) => [0, 1, 2, 3].map((i) => lookState(party, 'par', i, 4, { timeS: t }).intensity);
+  expect(levels(0).indexOf(Math.max(...levels(0)))).not.toBe(levels(0.5).indexOf(Math.max(...levels(0.5))));
+  // a rainbow bar's cells differ from each other
+  const bar = lookState(party, 'bar', 0, 1, { cells: 4 });
+  expect(bar.cells).toHaveLength(4);
+  expect(bar.cells[0].colour).not.toEqual(bar.cells[2].colour);
+  const blueAmber = BUILTIN_LOOKS.find((l) => l.id === 'blueAmber');
+  const [a, b] = [0, 1].map((i) => lookState(blueAmber, 'moving_head', i, 2));
+  expect(a.moving).toBe(true);
+  expect(a.pan).toBe(-b.pan); // crossed
+  expect(a.tilt).toBeGreaterThan(0);
+  expect(a.gobo).toBe(2);
 });

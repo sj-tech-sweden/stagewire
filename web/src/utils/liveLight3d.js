@@ -13,6 +13,12 @@
 // cost more than the rest of the scene. While live light is on the view's own lights are dimmed so
 // the beams read.
 //
+// A strobing fixture flashes here at its rate (the monitor's ten frames a second could never show
+// it), a gobo is drawn as a pattern in the spot and as rays in the cone (a pattern per slot number:
+// the real gobo's picture is not known), and a moving head's pan and tilt are eased as angles and
+// turned into a direction by the caller's `aim`, so a drawn head that turns with them
+// (`pose(id)`) and its beam always agree.
+//
 // Values arrive about ten times a second (the monitor's tick), so each beam eases towards its
 // target: fast enough that a chase still looks like a chase, slow enough that moves are smooth.
 
@@ -42,12 +48,39 @@ function glowTexture(THREE) {
   return texture;
 }
 
+// A gobo pattern by slot number (1, 2, ...; 0 is open), on a disc of radius 1: six kinds (star,
+// dots, rings, bars, break-up, blades) with a count that changes every six slots, so the slots of
+// one wheel look different from each other.
+const GOBO = `
+float gobo(vec2 p, float g) {
+  if (g < 0.5) return 1.0;
+  float k = mod(g - 1.0, 6.0);
+  float n = 4.0 + mod(floor((g - 1.0) / 6.0), 3.0) * 2.0;
+  float r = length(p);
+  float a = atan(p.y, p.x);
+  float v;
+  if (k < 0.5) v = smoothstep(-0.2, 0.2, cos(a * n)) * step(0.12, r) + step(r, 0.12);
+  else if (k < 1.5) {
+    float s = 6.2831853 / (n + 2.0);
+    float b = mod(a + s * 0.5, s) - s * 0.5;
+    vec2 q = vec2(cos(b), sin(b)) * r - vec2(0.55, 0.0);
+    v = 1.0 - smoothstep(0.16, 0.22, length(q));
+  }
+  else if (k < 2.5) v = smoothstep(-0.25, 0.25, sin(r * n * 4.0));
+  else if (k < 3.5) v = smoothstep(-0.3, 0.3, sin(p.x * n * 3.0));
+  else if (k < 4.5) v = smoothstep(0.1, 0.4, sin(p.x * 9.0 + sin(p.y * 7.0) * 2.0) * sin(p.y * 8.0 + cos(p.x * 6.0) * 2.0) + 0.2);
+  else v = smoothstep(-0.1, 0.1, sin(a * (n - 1.0) + r * 5.0));
+  return clamp(v, 0.0, 1.0);
+}`;
+
 const BEAM_VERTEX = `
 varying float vT;
+varying float vAngle;
 varying vec3 vNormal;
 varying vec3 vView;
 void main() {
   vT = -position.z;
+  vAngle = atan(position.y, position.x);
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   vNormal = normalize(normalMatrix * normal);
   vView = normalize(-mv.xyz);
@@ -56,13 +89,18 @@ void main() {
 const BEAM_FRAGMENT = `
 uniform vec3 uColour;
 uniform float uIntensity;
+uniform float uGobo;
 varying float vT;
+varying float vAngle;
 varying vec3 vNormal;
 varying vec3 vView;
+${GOBO}
 void main() {
   // brightest at the lens, fading along the beam; soft at the cone's silhouette
   float edge = pow(abs(dot(normalize(vNormal), normalize(vView))), 0.9);
   float a = uIntensity * 0.6 * pow(max(0.0, 1.0 - vT), 1.1) * edge;
+  // a gobo shows in the air as rays: its pattern near the rim, along the beam
+  a *= mix(1.0, 0.15 + 0.85 * gobo(vec2(cos(vAngle), sin(vAngle)) * 0.8, uGobo), step(0.5, uGobo));
   gl_FragColor = vec4(uColour, a);
 }`;
 const SPOT_VERTEX = `
@@ -74,14 +112,23 @@ void main() {
 const SPOT_FRAGMENT = `
 uniform vec3 uColour;
 uniform float uIntensity;
+uniform float uGobo;
 varying vec2 vUv;
+${GOBO}
 void main() {
-  float d = length(vUv - 0.5) * 2.0;
-  float a = uIntensity * 0.85 * (1.0 - smoothstep(0.55, 1.0, d));
+  vec2 p = (vUv - 0.5) * 2.0;
+  float d = length(p);
+  // a gobo's edge is hard: the spot is the pattern, with a crisper rim than an open beam
+  float rim = uGobo > 0.5 ? 1.0 - smoothstep(0.85, 1.0, d) : 1.0 - smoothstep(0.55, 1.0, d);
+  float a = uIntensity * 0.85 * rim * gobo(p / 0.95, uGobo);
   gl_FragColor = vec4(uColour, a);
 }`;
 
 const lerp = (a, b, k) => a + (b - a) * k;
+// A strobe flash lasts this share of its period (at least one 60 Hz frame, so a fast strobe still
+// shows), the way a real strobe is a short flash and a long dark.
+const STROBE_DUTY = 0.3;
+export const strobeGate = (clock, hz) => (hz > 0 ? ((clock * hz) % 1 < Math.max(STROBE_DUTY, hz / 60) ? 1 : 0) : 1);
 
 export function createLiveLight(THREE) {
   const {
@@ -156,7 +203,7 @@ export function createLiveLight(THREE) {
     return new ShaderMaterial({
       vertexShader,
       fragmentShader,
-      uniforms: { uColour: { value: new Color(1, 1, 1) }, uIntensity: { value: 0 } },
+      uniforms: { uColour: { value: new Color(1, 1, 1) }, uIntensity: { value: 0 }, uGobo: { value: 0 } },
       transparent: true,
       depthWrite: false,
       blending: AdditiveBlending,
@@ -171,8 +218,10 @@ export function createLiveLight(THREE) {
       lens: new Sprite(
         new SpriteMaterial({ map: glow, color: 0xffffff, blending: AdditiveBlending, depthWrite: false, transparent: true }),
       ),
-      now: null, // { intensity, colour [3], dir Vector3, beamDeg }
+      now: null, // { intensity, colour [3], dir Vector3, beamDeg, pan, tilt }
       target: null,
+      gate: 1, // a strobe's flash: 1 lit, 0 dark
+      goboShown: 0,
       origin: new Vector3(),
       hit: null,
       castFor: null,
@@ -197,20 +246,27 @@ export function createLiveLight(THREE) {
   }
 
   // The fixtures to draw: [{ id, origin [x,y,z] world, dir [x,y,z] world (unit), intensity,
-  // colour [r,g,b], beamDeg }]. Ones not listed any more are removed.
+  // colour [r,g,b], beamDeg, strobeHz, gobo, pan, tilt, aim }]. With `aim` (a moving head), pan and
+  // tilt are what is eased and aim(pan, tilt) gives the world direction; `dir` is then ignored.
+  // Ones not listed any more are removed.
   function setTargets(list) {
     const seen = new Set();
     for (const f of list) {
       seen.add(f.id);
       const beam = beams.get(f.id) || make(f.id);
       beam.origin.set(...f.origin);
+      beam.aim = typeof f.aim === 'function' ? f.aim : null;
       const target = {
         intensity: f.intensity,
         colour: f.colour,
-        dir: new Vector3(...f.dir).normalize(),
+        dir: new Vector3(...(beam.aim ? beam.aim(f.pan || 0, f.tilt || 0) : f.dir)).normalize(),
         beamDeg: f.beamDeg,
+        pan: f.pan || 0,
+        tilt: f.tilt || 0,
       };
       beam.target = target;
+      beam.strobeHz = Number(f.strobeHz) || 0;
+      beam.gobo = Number(f.gobo) || 0;
       if (!beam.now) beam.now = { ...target, dir: target.dir.clone(), colour: [...target.colour] };
     }
     const gone = [...beams.keys()].filter((id) => !seen.has(id));
@@ -239,7 +295,8 @@ export function createLiveLight(THREE) {
   }
 
   function place(beam, targets) {
-    const { intensity, colour, dir, beamDeg } = beam.now;
+    const { colour, dir, beamDeg } = beam.now;
+    const intensity = beam.now.intensity * beam.gate;
     const visible = intensity > MIN_VISIBLE;
     beam.cone.visible = visible;
     beam.spot.visible = false;
@@ -257,6 +314,8 @@ export function createLiveLight(THREE) {
     beam.cone.quaternion.copy(tmp.q);
     beam.cone.scale.set(radius, radius, length);
     beam.cone.material.uniforms.uColour.value.setRGB(...colour);
+    beam.cone.material.uniforms.uGobo.value = beam.gobo;
+    beam.spot.material.uniforms.uGobo.value = beam.gobo;
     // a long beam spreads the same light thinner; keep it readable but dimmer
     beam.cone.material.uniforms.uIntensity.value = haze * intensity * Math.min(1, 8 / Math.max(1, length));
     beam.length = length;
@@ -284,18 +343,29 @@ export function createLiveLight(THREE) {
 
   // Ease every beam towards its target over `dt` seconds and lay it out; true when anything moved
   // (the view then renders a frame). `targets` are the meshes a beam can land on.
+  let clock = 0;
   function step(dt, targets) {
     const k = 1 - Math.exp(-Math.max(0, dt) / EASE_SECONDS);
+    clock += Math.max(0, dt);
     let moved = false;
     for (const beam of beams.values()) {
       const { now, target } = beam;
       if (!now || !target) continue;
-      const before = [now.intensity, ...now.colour, now.dir.x, now.dir.y, now.dir.z, now.beamDeg];
+      const before = [now.intensity, ...now.colour, now.dir.x, now.dir.y, now.dir.z, now.beamDeg, beam.gate, beam.goboShown];
       now.intensity = lerp(now.intensity, target.intensity, k);
       now.colour = now.colour.map((c, i) => lerp(c, target.colour[i], k));
-      now.dir.lerp(target.dir, k).normalize();
+      if (beam.aim) {
+        now.pan = lerp(now.pan, target.pan, k);
+        now.tilt = lerp(now.tilt, target.tilt, k);
+        now.dir.set(...beam.aim(now.pan, now.tilt)).normalize();
+      } else {
+        now.dir.lerp(target.dir, k).normalize();
+      }
       now.beamDeg = lerp(now.beamDeg, target.beamDeg, k);
-      const after = [now.intensity, ...now.colour, now.dir.x, now.dir.y, now.dir.z, now.beamDeg];
+      // a flash is on or off, never eased
+      beam.gate = strobeGate(clock, beam.strobeHz);
+      beam.goboShown = beam.gobo;
+      const after = [now.intensity, ...now.colour, now.dir.x, now.dir.y, now.dir.z, now.beamDeg, beam.gate, beam.goboShown];
       const changed = !beam.placed || before.some((v, i) => Math.abs(v - after[i]) > 1e-4);
       if (changed) {
         place(beam, targets);
@@ -310,9 +380,10 @@ export function createLiveLight(THREE) {
   // The pool's lights on the brightest beams now (ties keep their order, so a light doesn't hop
   // between equal beams from frame to frame); the rest off.
   function aimLights() {
+    const shown = (b) => b.now.intensity * b.gate;
     const lit = [...beams.values()]
-      .filter((b) => b.now && b.now.intensity > MIN_VISIBLE && b.placed)
-      .sort((a, b) => b.now.intensity - a.now.intensity)
+      .filter((b) => b.now && shown(b) > MIN_VISIBLE && b.placed)
+      .sort((a, b) => shown(b) - shown(a))
       .slice(0, LIGHT_POOL);
     lights.forEach((light, i) => {
       const beam = lit[i];
@@ -320,7 +391,8 @@ export function createLiveLight(THREE) {
         light.intensity = 0;
         return;
       }
-      const { intensity, colour, dir, beamDeg } = beam.now;
+      const { colour, dir, beamDeg } = beam.now;
+      const intensity = shown(beam);
       const reach = beam.length || MAX_REACH_M * 0.5;
       light.position.copy(beam.origin);
       light.target.position.copy(beam.origin).addScaledVector(dir, reach);
@@ -364,6 +436,16 @@ export function createLiveLight(THREE) {
     setHaze,
     dispose,
     count: () => beams.size,
+    // a moving head's eased pan and tilt now (degrees), so its drawn head turns with its beam
+    pose: (id) => {
+      const now = beams.get(id)?.now;
+      return now ? { pan: now.pan || 0, tilt: now.tilt || 0 } : null;
+    },
+    // the brightness shown now (with a strobe's flash), for tests
+    shown: (id) => {
+      const beam = beams.get(id);
+      return beam?.now ? beam.now.intensity * beam.gate : 0;
+    },
     // how many of the pool's lights are on, for tests and the scene's data attributes
     litCount: () => lights.filter((l) => l.intensity > 0).length,
   };

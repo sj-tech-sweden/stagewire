@@ -42,6 +42,20 @@
         >
           <q-tooltip>{{ t('liveLight.toggleHint') }}</q-tooltip>
         </q-toggle>
+        <q-btn
+          v-if="live.fixtures.value.length"
+          flat
+          dense
+          no-caps
+          icon="palette"
+          :color="look ? 'amber' : undefined"
+          :label="t('looks.button')"
+          data-view-ok
+          data-testid="viewer-3d-looks"
+          @click="toggleLooks"
+        >
+          <q-tooltip>{{ t('looks.buttonHint') }}</q-tooltip>
+        </q-btn>
         <q-toggle
           v-if="modelsAvailable"
           v-model="showModels"
@@ -80,16 +94,22 @@
         </template>
       </div>
       <div
-        v-if="live.on.value"
+        v-if="lightOn"
         class="q-px-md text-caption"
-        data-testid="viewer-3d-live-status"
+        :data-testid="look ? 'viewer-3d-look-status' : 'viewer-3d-live-status'"
       >
-        <span class="text-amber-6">{{ liveSummary }}</span>
-        <span
-          v-for="(note, i) in liveNotes"
-          :key="i"
-          class="text-grey-6"
-        > · {{ note }}</span>
+        <template v-if="look">
+          <span class="text-amber-6">{{ t('looks.summary', { name: look.name, n: lit.length }) }}</span>
+          <span class="text-grey-6"> · {{ t('looks.noDmx') }}</span>
+        </template>
+        <template v-else>
+          <span class="text-amber-6">{{ liveSummary }}</span>
+          <span
+            v-for="(note, i) in liveNotes"
+            :key="i"
+            class="text-grey-6"
+          > · {{ note }}</span>
+        </template>
         <span class="inline-block q-ml-md text-grey-6 haze">
           {{ t('liveLight.haze') }}
           <q-slider
@@ -137,12 +157,21 @@
           </div>
         </div>
         <div
-          v-if="results.length || aimView"
+          v-if="results.length || aimView || look"
           class="views-panel"
           :class="$q.screen.lt.sm ? 'views-panel--below' : 'views-panel--side'"
         >
+          <LookPanel
+            v-if="look && !aimView"
+            v-model="look"
+            :kinds="lookKinds"
+            :saved="savedLooks"
+            @save="saveLook"
+            @delete="deleteLook"
+            @close="toggleLooks"
+          />
           <AimPanel
-            v-if="aimView && aimDevice"
+            v-else-if="aimView && aimDevice"
             :view="aimView"
             :device="aimDevice"
             :readonly="!saveDevice"
@@ -283,11 +312,14 @@ import { keystoneOf } from '@/utils/keystone';
 import { IMAGE_ASPECT, fillDistanceRangeM, fitStatus } from '@/utils/projection';
 import { isPlotElement } from '@/utils/workspace';
 import AimPanel from '@/components/AimPanel.vue';
+import LookPanel from '@/components/LookPanel.vue';
+import { BUILTIN_LOOKS, loadLooks, lookState, saveLooks } from '@/utils/simpleLooks';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { api } from '@/boot/api';
 import { createModelLibrary } from '@/utils/modelLibrary';
 import { useLiveLight } from '@/composables/useLiveLight';
-import { beamDirection, fixtureState } from '@/utils/fixtureVisual';
+import { STALE_MS, beamDirection, fixtureShapeOf, fixtureState, freshLevels } from '@/utils/fixtureVisual';
+import { cellOrigins, fixtureBody, headCentre, lightLenses, turnHead } from '@/utils/liveShapes';
 import { createLiveLight } from '@/utils/liveLight3d';
 import { sizeZOf } from '@/utils/placement';
 
@@ -385,7 +417,7 @@ const aimDevice = computed(() => effective.value.find((d) => d.id === aiming.val
 // Link sends only changes, and the whole universe every 5 s (lighting_monitor KEYFRAME_SECONDS), so
 // a look that holds still sends nothing for up to 5 s: the limit must be longer than that. A console
 // that stops sending is caught by Link itself, which then reports no source and zero levels.
-const STALE_MS = 8000;
+// (STALE_MS and freshLevels live in utils/fixtureVisual.js.)
 const live = useLiveLight(toRef(props, 'jobId'), effective);
 const nowTick = ref(Date.now());
 // how much of each beam shows in the air (0 clean air .. 1 thick haze); kept per browser
@@ -394,9 +426,39 @@ watch(haze, (v) => {
   localStorage.setItem('sw.liveHaze', String(v));
   ctx?.live.setHaze(v);
 });
-const liveIds = computed(() => new Set(live.drawable.value.map((f) => f.device.id)));
+// --- simple looks: the rig lit from a look set here (utils/simpleLooks.js), with no desk or Link;
+// only this view changes. Every patched fixture is drawn, a mode with no 3D layout as a par.
+const look = ref(null);
+const savedLooks = ref([]);
+const lightOn = computed(() => live.on.value || !!look.value);
+// the fixtures the light layer draws now
+const lit = computed(() => (look.value ? live.fixtures.value : live.drawable.value));
+const lookKinds = computed(() => [...new Set(live.fixtures.value.map((f) => fixtureShapeOf(f.visual)))]);
+function toggleLooks() {
+  if (look.value) {
+    look.value = null;
+  } else {
+    savedLooks.value = loadLooks(props.jobId);
+    if (live.on.value) live.stop();
+    look.value = { ...JSON.parse(JSON.stringify(savedLooks.value[0] || BUILTIN_LOOKS[0])), name: savedLooks.value[0]?.name || t(`looks.builtin.${BUILTIN_LOOKS[0].id}`) };
+    aiming.value = null;
+  }
+  applyLive();
+  scheduleBuild();
+}
+function saveLook(name) {
+  const entry = { ...JSON.parse(JSON.stringify(look.value)), id: `saved-${Date.now()}`, name };
+  savedLooks.value = [...savedLooks.value.filter((l) => l.name !== name), entry];
+  saveLooks(props.jobId, savedLooks.value);
+  look.value = entry;
+}
+function deleteLook(id) {
+  savedLooks.value = savedLooks.value.filter((l) => l.id !== id);
+  saveLooks(props.jobId, savedLooks.value);
+}
+const liveIds = computed(() => new Set(lit.value.map((f) => f.device.id)));
 function fixtureAim(id) {
-  if (!id || !live.on.value || !liveIds.value.has(id)) return null;
+  if (!id || !live.on.value || look.value || !liveIds.value.has(id)) return null;
   const d = effective.value.find((x) => x.id === id);
   const pose = d && ctx?.poses?.get(id);
   if (!pose) return null;
@@ -434,33 +496,81 @@ const liveNotes = computed(() => {
   return notes;
 });
 
-// What each drawn fixture shows now, as beams for the live layer (world axes).
+// What each drawn fixture shows now, as beams for the live layer (world axes): one per fixture, or
+// one per pixel cell (ids "device#cell") for a fixture with cells. Also counts the fixtures placed.
+let liveShown = new Map(); // beam id -> { colour } of its target, for lighting the drawn lenses
 function liveTargets() {
   const { Quaternion, Vector3 } = three;
   const frames = live.frames();
   const now = Date.now();
-  const q = new Quaternion();
   const v = new Vector3();
   const out = [];
-  for (const f of live.drawable.value) {
+  let placed = 0;
+  // a look spreads its effects over each kind's fixtures in plot order (left to right)
+  const kindOf = new Map(lit.value.map((f) => [f.device.id, fixtureShapeOf(f.visual)]));
+  const order = {};
+  if (look.value) {
+    const byX = [...lit.value].sort((a, b) => (ctx.poses?.get(a.device.id)?.position[0] ?? 0) - (ctx.poses?.get(b.device.id)?.position[0] ?? 0));
+    for (const f of byX) (order[kindOf.get(f.device.id)] ||= []).push(f.device.id);
+  }
+  for (const f of lit.value) {
     const group = ctx.groups.get(f.device.id);
     const pose = ctx.poses?.get(f.device.id);
     if (!group || !pose || !group.visible) continue;
-    const frame = frames[f.universe];
-    const levels = frame && now - frame.at < STALE_MS ? frame.levels : null;
-    const state = fixtureState(f.visual, levels, f.address);
+    placed += 1;
+    const kind = kindOf.get(f.device.id);
+    const state = look.value
+      ? lookState(look.value, kind, order[kind].indexOf(f.device.id), order[kind].length, {
+          cells: f.visual?.cells?.length || 0,
+          timeS: now / 1000,
+          beamDeg: f.visual?.beam_deg,
+        })
+      : fixtureState(f.visual, freshLevels(frames[f.universe], now), f.address);
     // a moving head 1 m or more above its floor hangs, so it points down at pan/tilt centre
     const hung = pose.bottomCm - pose.floorCm >= 100;
     const [, h, depth] = pose.size;
-    // the lens: a fixed fixture's front face; a moving head's head, a quarter of its height from
-    // the middle away from its base (where the drawn head sits, utils/baseModels.js movingHead)
-    const local = state.moving ? [0, (hung ? -h : h) / 4, 0] : [0, 0, -depth / 2];
+    const q = group.getWorldQuaternion(new Quaternion());
+    const common = { beamDeg: state.beamDeg, strobeHz: state.strobeHz, gobo: state.gobo };
+    if (state.cells) {
+      const origins = cellOrigins(pose.size, state.cells.length);
+      const dir = v.set(0, 0, -1).applyQuaternion(q).toArray();
+      state.cells.forEach((cell, i) => {
+        const origin = group.localToWorld(new Vector3(...origins[i])).toArray();
+        out.push({ ...common, id: `${f.device.id}#${i}`, origin, dir, intensity: cell.intensity, colour: cell.colour });
+      });
+      continue;
+    }
+    // the lens: a fixed fixture's front face; a moving head's head (utils/liveShapes.js)
+    const local = state.moving ? [0, headCentre(h, hung), 0] : [0, 0, -depth / 2];
     const origin = group.localToWorld(v.set(...local)).toArray();
-    group.getWorldQuaternion(q);
-    const dir = v.set(...beamDirection(state, hung)).applyQuaternion(q).toArray();
-    out.push({ id: f.device.id, origin, dir, intensity: state.intensity, colour: state.colour, beamDeg: state.beamDeg });
+    const target = { ...common, id: f.device.id, origin, intensity: state.intensity, colour: state.colour };
+    if (state.moving) {
+      // pan and tilt are eased as angles, so the drawn head and the beam turn together
+      const turned = new Vector3();
+      target.pan = state.pan;
+      target.tilt = state.tilt;
+      target.aim = (pan, tilt) => turned.set(...beamDirection({ moving: true, pan, tilt }, hung)).applyQuaternion(q).toArray();
+    } else {
+      target.dir = v.set(...beamDirection(state, hung)).applyQuaternion(q).toArray();
+    }
+    out.push(target);
   }
+  counts.live = placed;
+  liveShown = new Map(out.map((t) => [t.id, t]));
   return out;
+}
+
+// Turn the drawn moving heads with their beams and light the drawn lenses in their colour.
+function liveBodies() {
+  for (const [id, parts] of ctx.bodies) {
+    const pose = ctx.live.pose(id);
+    if (pose) turnHead(parts, pose.pan, pose.tilt);
+    const ids = liveShown.has(id) ? [id] : [...liveShown.keys()].filter((k) => k.startsWith(`${id}#`));
+    lightLenses(
+      parts,
+      ids.map((k) => ({ shown: ctx.live.shown(k), colour: liveShown.get(k).colour })),
+    );
+  }
 }
 
 let liveFrame = null;
@@ -472,17 +582,19 @@ function liveTick(ts) {
   liveLast = ts;
   if (Date.now() - nowTick.value >= 1000) nowTick.value = Date.now();
   ctx.live.setTargets(liveTargets());
-  counts.live = ctx.live.count();
   counts.liveLit = ctx.live.litCount();
   // beams land on the room (floors, risers, walls when shown, roofs when shown), never on gear
   const landOn = ctx.targets.filter((m) => !m.userData.deviceId && (showRoofs.value || m.userData.surface !== 'roof'));
-  if (ctx.live.step(dt, landOn)) render();
+  if (ctx.live.step(dt, landOn)) {
+    liveBodies();
+    render();
+  }
 }
 
 // Dim the view's own lights while live light is on, so the beams read as light on a dark stage.
 function applyLive() {
   if (!ctx) return;
-  const on = live.on.value;
+  const on = lightOn.value;
   ctx.ambient.intensity = on ? 0.18 : 0.7;
   ctx.sun.intensity = on ? 0.3 : 1.2;
   ctx.scene.background.setHex(on ? 0x05070a : 0x0c1114);
@@ -502,6 +614,7 @@ function applyLive() {
 }
 
 async function setLive(on) {
+  if (on) look.value = null;
   if (on) await live.start();
   else live.stop();
   applyLive();
@@ -605,21 +718,21 @@ function lineOf(points, colour, loop = false) {
   return new Kind(geometry, new LineBasicMaterial({ color: colour }));
 }
 
-// While live light is on, a lit fixture with no model of its own is drawn as the built-in par can
-// or moving head (utils/baseModels.js) instead of a box, so the rig reads as a rig. A hung moving
-// head is drawn upside down, base up, as it hangs from a truss.
+// While live light is on, a lit fixture with no model of its own is drawn as its shape instead of a
+// box, so the rig reads as a rig: the par can of utils/baseModels.js, or a moving head whose yoke and
+// head turn with pan and tilt, a bar with a lens per pixel cell, or a strobe (utils/liveShapes.js).
+// A hung moving head is drawn upside down, base up, as it hangs from a truss.
 function fixtureShape(d, pose, sizeCm) {
-  const fixture = live.drawable.value.find((f) => f.device.id === d.id);
+  const fixture = lit.value.find((f) => f.device.id === d.id);
   if (!fixture) return null;
-  const moving = fixture.visual.channels.some((c) => c.attribute === 'pan' || c.attribute === 'tilt');
-  const shape = ctx.library.objectFor({ base: moving ? 'moving_head' : 'par_light', turn: 0 }, sizeCm);
-  if (shape && moving && pose.bottomCm - pose.floorCm >= 100) {
-    const flipped = new three.Group();
-    flipped.rotation.z = Math.PI;
-    flipped.add(shape);
-    return flipped;
-  }
-  return shape;
+  const kind = fixtureShapeOf(fixture.visual);
+  if (kind === 'par') return ctx.library.objectFor({ base: 'par_light', turn: 0 }, sizeCm);
+  const parts = fixtureBody(three, kind, pose.size, {
+    hung: pose.bottomCm - pose.floorCm >= 100,
+    cells: fixture.visual?.cells?.length || 0,
+  });
+  ctx.bodies.set(d.id, parts);
+  return parts.root;
 }
 
 // Rebuilding on every slider tick would do the work many times per frame; once a frame is plenty.
@@ -638,6 +751,7 @@ function build() {
   for (const g of [ctx.content, ctx.roofs, ctx.walls, ctx.views]) disposeGroup(g);
   ctx.targets = [];
   ctx.groups = new Map();
+  ctx.bodies = new Map();
   let surfaces = 0;
   for (const s of props.surfaces) {
     if (!s.polygon || s.polygon.length < 3) continue;
@@ -688,7 +802,7 @@ function build() {
     const sizeCm = { w: pose.size[0] * 100, h: pose.size[1] * 100, d: pose.size[2] * 100 };
     const model = showModels.value && d.stockwire_product_id ? models.value[String(d.stockwire_product_id)] : null;
     let drawn = model ? ctx.library.objectFor(model, sizeCm) : null;
-    if (!drawn && live.on.value) drawn = fixtureShape(d, pose, sizeCm);
+    if (!drawn && lightOn.value) drawn = fixtureShape(d, pose, sizeCm);
     if (drawn) {
       // still hit by the raycaster (it ignores colour), but draws nothing
       box.material.colorWrite = false;
@@ -1039,6 +1153,7 @@ async function start() {
     views,
     targets: [],
     groups: new Map(),
+    bodies: new Map(),
     poses: new Map(),
     observer,
     throughCamera: null,

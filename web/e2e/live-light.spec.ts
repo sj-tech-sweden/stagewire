@@ -161,6 +161,37 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
       return types.find((t: { id: string }) => t.id === par.id).modes[0].visual.channels.map((c: { attribute: string }) => c.attribute);
     })
     .toEqual(['dimmer', 'red', 'green', 'blue']);
+
+  // Another type's layouts from the bundled QLC+ library: its modes come with it, pixel cells too.
+  const bar = await call(request, 'post', headers, `/jobs/${job.id}/fixture-types`, { name: 'Sky bar' });
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.getByTestId('open-library').click();
+  await page.getByTestId('library-type').filter({ hasText: 'Sky bar' }).click();
+  await page.getByRole('combobox', { name: 'Fill 3D layouts from the QLC+ library' }).locator('visible=true').fill('boomtone sky');
+  await page.getByRole('option', { name: /Sky bar 288 LED/ }).click();
+  const barModes = async () =>
+    (await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/fixture-types`, { headers })).json()).find(
+      (t: { id: string }) => t.id === bar.id,
+    ).modes;
+  await expect.poll(async () => (await barModes()).find((m: { name: string }) => m.name === '24 channels')?.visual.cells?.length).toBe(8);
+  const barMode = (await barModes()).find((m: { name: string }) => m.name === '24 channels');
+  await call(request, 'post', headers, `/jobs/${job.id}/fixtures`, {
+    device_name: 'Bar 1',
+    fixture_type_id: bar.id,
+    fixture_mode_id: barMode.id,
+    universe: 2,
+    dmx_address: 100,
+  });
+  const barNode = (await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/graph`, { headers })).json()).devices.find(
+    (d: { name: string }) => d.name === 'Bar 1',
+  );
+  await call(request, 'patch', headers, `/jobs/${job.id}/graph/devices/${barNode.id}`, {
+    canvas_x_cm: 500,
+    canvas_y_cm: 600,
+    canvas_elevation_cm: 0,
+    expected_revision: barNode.revision,
+  });
   await page.keyboard.press('Escape');
 
   await page.goto(`/jobs/${job.id}`);
@@ -172,17 +203,39 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
   // asked once for the universes with a layout (3 has none, so it is not watched)
   await expect.poll(() => page.evaluate(() => (window as unknown as { __watched: number[][] }).__watched[0])).toEqual([1, 2]);
   const status = page.getByTestId('viewer-3d-live-status');
-  await expect(status).toContainText('Live on U1, U2 · fixtures drawn: 6');
+  await expect(status).toContainText('Live on U1, U2 · fixtures drawn: 7');
   await expect(status).toContainText('without a 3D layout, so dark: 1');
   if ((await viewer.getAttribute('data-webgl')) === 'true') {
-    await expect(viewer).toHaveAttribute('data-live', '6');
-    // the brightest beams light the stage for real (the pool has 8 lights; all 6 are lit here)
+    await expect(viewer).toHaveAttribute('data-live', '7');
+    // the brightest beams light the stage for real (the pool has 8 lights; the 6 lit fixtures
+    // get one each, the bar is dark: the console sends it nothing)
     await expect(viewer).toHaveAttribute('data-live-lit', '6');
-    // a look that holds still: Link sends nothing new until its 5 s keyframe, and the light stays
-    await page.waitForTimeout(4000);
-    await expect(viewer).toHaveAttribute('data-live-lit', '6');
+    // a look that holds still stays lit between Link's keyframes: unit/fixtureVisual.spec.ts
+    // ("a frame older than the stale limit is not drawn")
   }
   // the haze slider is there for everyone (it only changes this browser's view)
   await expect(page.getByTestId('viewer-3d-haze')).toBeVisible();
+
+  // Simple looks: the rig lit from a look set here, no desk; every patched fixture is drawn, the
+  // blinder with no layout too, and live light goes off.
+  await page.getByTestId('viewer-3d-looks').click();
+  const lookStatus = page.getByTestId('viewer-3d-look-status');
+  await expect(lookStatus).toContainText('Look: Warm wash · fixtures drawn: 8');
+  await expect(page.getByTestId('viewer-3d-live-status')).toHaveCount(0);
+  await expect(page.getByTestId('look-group')).toHaveCount(3); // pars, heads, bars
+  if ((await viewer.getAttribute('data-webgl')) === 'true') await expect(viewer).toHaveAttribute('data-live', '8');
+  await page.getByTestId('look-builtin-party').click();
+  await expect(lookStatus).toContainText('Look: Party');
+  // an edit makes it a look of its own, which can be saved and picked again
+  await page.getByTestId('look-colour-par').nth(3).click();
+  await expect(lookStatus).toContainText('Look: Custom');
+  await page.getByTestId('look-name').fill('Opening');
+  await page.getByTestId('look-save').click();
+  await expect(lookStatus).toContainText('Look: Opening');
+  await page.getByTestId('look-close').click();
+  await expect(lookStatus).toHaveCount(0);
+  await page.getByTestId('viewer-3d-looks').click();
+  await expect(page.getByTestId('look-saved')).toHaveText(/Opening/);
+  await expect(lookStatus).toContainText('Look: Opening');
 });
 
