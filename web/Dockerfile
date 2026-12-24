@@ -8,7 +8,9 @@ ENV NODE_ENV=development
 FROM base AS deps
 # `npm ci` installs exactly package-lock.json, so an image runs the versions CI tested (`npm install`
 # without the lock resolved whatever was newest on the day of the build).
-COPY package.json package-lock.json ./
+# .npmrc too (legacy-peer-deps): without it `npm ci` here checks peers more strictly than CI and
+# Renovate, which write the lockfile with it, and refuses a lockfile they made
+COPY package.json package-lock.json .npmrc ./
 # the label printer library is patched (patch-package on postinstall): the patches must be here
 COPY patches ./patches
 RUN npm ci
