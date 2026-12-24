@@ -411,14 +411,28 @@ async def watch_monitor(
 
     Link listens only. It keeps a universe for ``seconds`` after the last call, so the view renews
     while it is open and Link stops on its own when nobody watches. Frames go to the job room as
-    ``lighting.monitor.frame``, so everyone on the job who has the view open sees them.
+    ``lighting.monitor.frame``, so everyone on the job who has the view open sees them. The DMX
+    monitor table and the 3D view's live light both use it; a Link from protocol 40 keeps up to
+    16 universes, an older one 4.
     """
-    from app.domains.sync.schemas import LIGHTING_MONITOR_MIN_PROTOCOL
+    from app.domains.sync.schemas import (
+        LIGHTING_MONITOR_MIN_PROTOCOL,
+        LIGHTING_MONITOR_WIDE_PROTOCOL,
+    )
     from app.domains.sync.ws import publish_utility_event
 
     utility = await _linked_utility(
         db, job_id, body.utility_id, LIGHTING_MONITOR_MIN_PROTOCOL, "live DMX monitor"
     )
+    protocol = (utility.capabilities or {}).get("protocol") or 0
+    if (
+        protocol < LIGHTING_MONITOR_WIDE_PROTOCOL
+        and len(set(body.universes)) > network.MONITOR_OLD_MAX_UNIVERSES
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This Link watches at most 4 universes at once; update it to watch up to 16",
+        )
     universes = [
         {
             "universe": u,

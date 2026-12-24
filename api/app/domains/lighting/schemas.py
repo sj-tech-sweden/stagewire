@@ -1,6 +1,7 @@
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class FixtureBase(BaseModel):
@@ -63,6 +64,138 @@ class IdentifyChannel(BaseModel):
     value: int = Field(255, ge=0, le=255)
 
 
+# The channel attributes the 3D view understands (live lighting). Kept small on purpose: what a
+# basic visualiser can show (output, colour, where the beam points, how wide). A "_fine" channel is
+# the low byte of the one before it (16-bit). Shutter, gobos and colour wheels are left out: their
+# DMX ranges differ per fixture, so a wrong reading would show light that is not there. Keep in
+# step with web/src/utils/fixtureVisual.js VISUAL_ATTRIBUTES.
+VisualAttribute = Literal[
+    "dimmer",
+    "dimmer_fine",
+    "red",
+    "green",
+    "blue",
+    "white",
+    "amber",
+    "lime",
+    "uv",
+    "cyan",
+    "magenta",
+    "yellow",
+    "pan",
+    "pan_fine",
+    "tilt",
+    "tilt_fine",
+    "zoom",
+    # These three read their meaning from FixtureVisual.ranges (the DMX range per slot or state).
+    "shutter",
+    "color_wheel",
+    "gobo_wheel",
+]
+# What a cell of a pixel fixture can hold: its own output and colour.
+CellAttribute = Literal[
+    "dimmer",
+    "dimmer_fine",
+    "red",
+    "green",
+    "blue",
+    "white",
+    "amber",
+    "lime",
+    "uv",
+    "cyan",
+    "magenta",
+    "yellow",
+]
+FixtureShape = Literal["par", "moving_head", "bar", "strobe"]
+
+
+class VisualChannel(BaseModel):
+    """One channel the 3D view reads: ``offset`` is 1-based within the mode."""
+
+    offset: int = Field(..., ge=1, le=512)
+    attribute: VisualAttribute
+
+
+class CellChannel(BaseModel):
+    offset: int = Field(..., ge=1, le=512)
+    attribute: CellAttribute
+
+
+class ShutterRange(BaseModel):
+    """A shutter channel's DMX range: open, closed, or strobing from ``hz_from`` (at ``from``) to
+    ``hz_to`` (at ``to``). A value in no range is drawn open."""
+
+    from_: int = Field(..., ge=0, le=255, alias="from")
+    to: int = Field(..., ge=0, le=255)
+    kind: Literal["open", "closed", "strobe"]
+    hz_from: float | None = Field(None, ge=0, le=60)
+    hz_to: float | None = Field(None, ge=0, le=60)
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+
+class ColourSlot(BaseModel):
+    """A colour wheel slot; ``colour2`` for a split (half) colour. A value in no slot is white."""
+
+    from_: int = Field(..., ge=0, le=255, alias="from")
+    to: int = Field(..., ge=0, le=255)
+    colour: str = Field(..., pattern=r"^#[0-9a-fA-F]{6}$")
+    colour2: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+
+class GoboSlot(BaseModel):
+    """A gobo wheel slot: 0 = open, else the gobo's number on the wheel (the view draws a pattern
+    per number; Stagewire has no gobo images). A value in no slot is open."""
+
+    from_: int = Field(..., ge=0, le=255, alias="from")
+    to: int = Field(..., ge=0, le=255)
+    gobo: int = Field(..., ge=0, le=64)
+    name: str = Field("", max_length=60)
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+
+class VisualRanges(BaseModel):
+    shutter: list[ShutterRange] = Field(default_factory=list, max_length=128)
+    color_wheel: list[ColourSlot] = Field(default_factory=list, max_length=128)
+    gobo_wheel: list[GoboSlot] = Field(default_factory=list, max_length=128)
+
+
+class FixtureVisual(BaseModel):
+    """How to draw a fixture of this mode from live DMX. Empty channels = no layout (drawn dark).
+
+    Angles in degrees. ``beam_deg`` is the beam with the zoom channel at 0 (or the only beam
+    without a zoom channel) and ``beam_full_deg`` the beam with it at full, which may be the
+    narrower one; ``pan_deg``/``tilt_deg`` the full travel, so DMX half is the centre. None = the
+    view's default (25 deg beam, 540 pan, 270 tilt).
+    """
+
+    channels: list[VisualChannel] = Field(default_factory=list, max_length=32)
+    beam_deg: float | None = Field(None, gt=0, le=180)
+    beam_full_deg: float | None = Field(None, gt=0, le=180)
+    pan_deg: float | None = Field(None, gt=0, le=720)
+    tilt_deg: float | None = Field(None, gt=0, le=720)
+    # shutter / wheel meanings, for the channels of those attributes
+    ranges: VisualRanges = Field(default_factory=VisualRanges)
+    # A pixel fixture's cells, left to right: each cell's own colour/dimmer channels. The
+    # fixture-level channels (master dimmer, shutter, pan/tilt) act on every cell. [] = one beam.
+    cells: list[list[CellChannel]] = Field(default_factory=list, max_length=128)
+    # how the 3D view draws the fixture; None = from its channels (pan/tilt = moving head)
+    shape: FixtureShape | None = None
+    # width, height, depth in mm from the fixture library, for reference (the plot's own size wins)
+    size_mm: list[int] | None = Field(None, min_length=3, max_length=3)
+
+    @model_validator(mode="after")
+    def _one_channel_per_attribute(self):
+        seen = [c.attribute for c in self.channels]
+        if len(seen) != len(set(seen)):
+            raise ValueError("Each attribute can be on one channel only")
+        return self
+
+
 class FixtureModeCreate(BaseModel):
     name: str = Field("", max_length=128)
     footprint: int = Field(..., ge=1, le=512)
@@ -72,6 +205,7 @@ class FixtureModeUpdate(BaseModel):
     name: str | None = Field(None, max_length=128)
     footprint: int | None = Field(None, ge=1, le=512)
     identify_channels: list[IdentifyChannel] | None = Field(None, max_length=8)
+    visual: FixtureVisual | None = None
 
 
 class FixtureModeRead(BaseModel):
@@ -83,12 +217,18 @@ class FixtureModeRead(BaseModel):
     footprint: int
     position: int = 0
     identify_channels: list[IdentifyChannel] = []
+    visual: FixtureVisual = Field(default_factory=FixtureVisual)
 
     @field_validator("identify_channels", mode="before")
     @classmethod
     def _none_is_empty(cls, value):
         # A mode built in memory (not yet flushed) has no column default applied yet.
         return [] if value is None else value
+
+    @field_validator("visual", mode="before")
+    @classmethod
+    def _none_is_no_layout(cls, value):
+        return {} if value is None else value
 
 
 class FixtureTypeBase(BaseModel):
@@ -132,3 +272,10 @@ class FixtureImportResult(BaseModel):
     devices_created: int = 0
     cleared: int = 0
     errors: list[str] = []
+
+
+class QlcplusTypeFill(BaseModel):
+    """A QLC+ library fixture to fill a type's 3D layouts from (exact maker and model)."""
+
+    manufacturer: str = Field(..., min_length=1, max_length=255)
+    model: str = Field(..., min_length=1, max_length=255)

@@ -35,7 +35,10 @@ from .lighting_net import (
 
 logger = logging.getLogger("stagewire_link.lighting_monitor")
 
-MAX_UNIVERSES = 4
+# 16 from protocol 40 (the 3D view's live light watches every patched universe; the DMX monitor
+# table still shows up to 4). Each universe costs one multicast group and at most ten small
+# updates a second, only the channels that changed.
+MAX_UNIVERSES = 16
 MAX_SECONDS = 60.0
 STALE_SECONDS = 2.5
 TICK_SECONDS = 0.1

@@ -1,0 +1,105 @@
+import { computed, onBeforeUnmount, ref, unref } from 'vue';
+import { useAuthStore } from '@/stores/auth';
+import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
+import { useLightingNetworkStore } from '@/stores/lightingNetwork';
+import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
+import { hasLayout, liveFixtures } from '@/utils/fixtureVisual';
+
+// Live light in the 3D view: asks the job's linked Link to listen to every universe the drawn
+// fixtures are patched on (the live DMX monitor, Link protocol 39) and renews that while the view
+// is on. The levels arrive in the lighting network store from `lighting.monitor.frame`, so the
+// view only reads them; a viewer (read-only) can't start it but sees the light while an editor has
+// it running. Link stops a universe 30 s after the last renewal, so closing the view needs no stop
+// call (which would also cut off the DMX monitor table if someone has the same universe open).
+export const LIVE_MIN_PROTOCOL = 39;
+export const WIDE_PROTOCOL = 40; // up to 16 universes at once, 4 before
+const RENEW_MS = 10000;
+
+export function useLiveLight(jobId, devices) {
+  const store = useLightingNetworkStore();
+  const syncStore = useSyncUtilitiesStore();
+  const library = useFixtureLibraryStore();
+  const auth = useAuthStore();
+  const key = () => String(unref(jobId) ?? '');
+
+  const linkedIds = computed(() => store.links.filter((l) => l.job_id === key()).map((l) => l.utility_id));
+  const linked = computed(() => syncStore.utilities.filter((u) => linkedIds.value.includes(u.id) && u.connected));
+  const utility = computed(() => linked.value.find((u) => (u.capabilities?.protocol ?? 0) >= LIVE_MIN_PROTOCOL) || null);
+  const linkedOld = computed(() => !utility.value && linked.value.length > 0);
+  const cap = computed(() => ((utility.value?.capabilities?.protocol ?? 0) >= WIDE_PROTOCOL ? 16 : 4));
+
+  // mode id -> mode, from the job's fixture library (the modes carry the 3D layout)
+  const modes = computed(() => {
+    const out = {};
+    if (library.ctx?.kind !== 'job' || library.ctx.id !== key()) return out;
+    for (const type of library.types) for (const m of type.modes || []) out[m.id] = m;
+    return out;
+  });
+  const fixtures = computed(() => liveFixtures(unref(devices) || [], modes.value));
+  const drawable = computed(() => fixtures.value.filter((f) => hasLayout(f.visual)));
+  const noLayout = computed(() => fixtures.value.length - drawable.value.length);
+  const universes = computed(() => [...new Set(drawable.value.map((f) => f.universe))].sort((a, b) => a - b));
+  const watched = computed(() => universes.value.slice(0, cap.value));
+  const overCap = computed(() => universes.value.slice(cap.value));
+
+  const on = ref(false);
+  const error = ref('');
+  let timer = null;
+
+  async function prepare() {
+    const loads = [];
+    if (!store.links.length) loads.push(store.loadLinks().catch(() => {}));
+    if (!syncStore.utilities.length) loads.push(syncStore.load().catch(() => {}));
+    if (key()) loads.push(library.fetch({ kind: 'job', id: key() }).catch(() => {}));
+    await Promise.all(loads);
+  }
+
+  async function renew() {
+    if (!on.value || !auth.canEdit || !utility.value || !watched.value.length) return;
+    error.value = await store.watchMonitor(key(), {
+      utilityId: utility.value.id,
+      universes: watched.value,
+      artnetBase: store.reportFor(key())?.artnet_base ?? 1,
+    });
+  }
+
+  async function start() {
+    on.value = true;
+    error.value = '';
+    await prepare();
+    await renew();
+    clearInterval(timer);
+    timer = setInterval(renew, RENEW_MS);
+  }
+
+  function stop() {
+    on.value = false;
+    clearInterval(timer);
+    timer = null;
+  }
+
+  onBeforeUnmount(stop);
+
+  // universe -> { levels, sources, at } as the monitor last heard it
+  const frames = () => store.monitorFor(key());
+
+  return {
+    on,
+    error,
+    utility,
+    linkedOld,
+    canStart: computed(() => auth.canEdit),
+    fixtures,
+    drawable,
+    noLayout,
+    universes,
+    watched,
+    overCap,
+    modes,
+    frames,
+    prepare,
+    start,
+    stop,
+    renew,
+  };
+}

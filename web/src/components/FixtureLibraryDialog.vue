@@ -106,6 +106,40 @@
               color="teal"
               :label="type.source"
             />
+            <q-select
+              :model-value="null"
+              dense
+              outlined
+              use-input
+              hide-dropdown-icon
+              input-debounce="250"
+              :options="qlcOptions"
+              :option-label="(o) => `${o.manufacturer} ${o.model}`"
+              :label="t('fixtureVisual.fromQlc')"
+              :hint="t('fixtureVisual.fromQlcHint')"
+              data-edit
+              data-testid="library-qlcplus"
+              @filter="searchQlc"
+              @update:model-value="(fixture) => fillFromQlc(type, fixture)"
+            >
+              <template #option="scope">
+                <q-item v-bind="scope.itemProps">
+                  <q-item-section>
+                    <q-item-label>{{ scope.opt.manufacturer }} {{ scope.opt.model }}</q-item-label>
+                    <q-item-label caption>
+                      {{ scope.opt.modes.map((m) => m.name).join(' · ') }}
+                    </q-item-label>
+                  </q-item-section>
+                </q-item>
+              </template>
+              <template #no-option>
+                <q-item>
+                  <q-item-section class="text-grey-6">
+                    {{ t('fixtureVisual.fromQlcNone') }}
+                  </q-item-section>
+                </q-item>
+              </template>
+            </q-select>
 
             <div class="text-subtitle2">
               {{ t('workspace.modes') }}
@@ -133,6 +167,21 @@
                 :label="t('lights.colFootprint')"
                 @update:model-value="(v) => saveMode(type, mode, { footprint: v })"
               />
+              <q-btn
+                flat
+                dense
+                round
+                icon="view_in_ar"
+                :color="hasLayout(mode.visual) ? 'amber-7' : 'grey-6'"
+                :aria-label="t('fixtureVisual.open')"
+                data-view-ok
+                data-testid="library-mode-visual"
+                @click="visualFor = { type, mode }"
+              >
+                <q-tooltip>
+                  {{ hasLayout(mode.visual) ? t('fixtureVisual.set', { n: layoutChannels(mode.visual) }) : t('fixtureVisual.unset') }}
+                </q-tooltip>
+              </q-btn>
               <q-btn
                 flat
                 dense
@@ -188,6 +237,13 @@
         </q-expansion-item>
       </div>
     </q-card>
+    <FixtureVisualDialog
+      :model-value="!!visualFor"
+      :mode="visualFor?.mode"
+      :type-name="visualFor?.type.name"
+      @update:model-value="(v) => !v && (visualFor = null)"
+      @save="(visual) => saveMode(visualFor.type, visualFor.mode, { visual })"
+    />
   </q-dialog>
 </template>
 
@@ -198,6 +254,8 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
+import FixtureVisualDialog from '@/components/FixtureVisualDialog.vue';
+import { hasLayout, layoutChannels } from '@/utils/fixtureVisual';
 import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
@@ -213,6 +271,8 @@ const $q = useQuasar();
 const library = useFixtureLibraryStore();
 const newType = ref('');
 const drafts = reactive({});
+// the mode whose 3D layout is open: { type, mode }
+const visualFor = ref(null);
 
 const context = computed(() =>
   props.venueId
@@ -271,6 +331,30 @@ function removeType(type) {
   $q.dialog({ title: t('workspace.deleteType'), message: type.name, cancel: true, persistent: true }).onOk(() =>
     run(() => library.deleteType(context.value, type.id)),
   );
+}
+
+// QLC+ library search: two letters or more, so a viewer typing does not page the whole library
+const qlcOptions = ref([]);
+function searchQlc(query, update, abort) {
+  if (query.trim().length < 2) {
+    abort();
+    return;
+  }
+  library
+    .searchQlcplus(query)
+    .then((rows) => update(() => (qlcOptions.value = rows)))
+    .catch(() => abort());
+}
+
+function fillFromQlc(type, fixture) {
+  if (!fixture) return;
+  run(async () => {
+    await library.fillFromQlcplus(context.value, type.id, fixture);
+    $q.notify({
+      type: 'positive',
+      message: t('fixtureVisual.fromQlcDone', { name: `${fixture.manufacturer} ${fixture.model}` }),
+    });
+  });
 }
 
 function importFromStockwire(product) {
