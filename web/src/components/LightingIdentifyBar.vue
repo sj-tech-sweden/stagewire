@@ -134,25 +134,25 @@
             :key="i"
             class="row q-col-gutter-sm items-center q-mb-xs"
           >
-            <q-input
-              v-model.number="row.offset"
+            <NumberField
+              v-model="row.offset"
+              live
+              nullable
+              integer
               class="col"
-              type="number"
-              min="1"
+              :min="1"
               :max="footprint"
-              outlined
-              dense
               :label="t('lightingIdentify.channel', { n: footprint })"
               :data-testid="`identify-channel-${i}`"
             />
-            <q-input
-              v-model.number="row.value"
+            <NumberField
+              v-model="row.value"
+              live
+              nullable
+              integer
               class="col"
-              type="number"
-              min="1"
-              max="255"
-              outlined
-              dense
+              :min="1"
+              :max="255"
               :label="t('lightingIdentify.level')"
               :data-testid="`identify-level-${i}`"
             />
@@ -211,6 +211,7 @@ import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { useLightingNetworkStore } from '@/stores/lightingNetwork';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { apiErrorText } from '@/utils/errors';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   jobId: { type: String, required: true },

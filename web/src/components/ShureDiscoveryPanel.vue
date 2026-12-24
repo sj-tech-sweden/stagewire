@@ -239,12 +239,12 @@
           :label="t('shure.rfBand')"
           data-testid="shure-manual-band"
         />
-        <q-input
-          v-model.number="manualForm.channel_count"
-          type="number"
+        <NumberField
+          v-model="manualForm.channel_count"
+          live
+          nullable
+          integer
           :min="1"
-          outlined
-          dense
           :label="t('shure.channelCount')"
           data-testid="shure-manual-count"
         />
@@ -275,6 +275,7 @@ import { apiErrorText } from '@/utils/errors';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import { useShureDiscoveryStore } from '@/stores/shureDiscovery';
 import { useAuthStore } from '@/stores/auth';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   // Known in the utility settings dialog; resolved from /sync/utilities elsewhere.

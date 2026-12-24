@@ -145,16 +145,15 @@
               @update:model-value="(name) => patch(s, { name })"
             />
           </div>
-          <q-input
+          <NumberField
             :model-value="Math.round(centreHeight(s))"
-            type="number"
-            dense
+            cm
             class="col-6 col-sm-2"
             :label="heightLabel(s)"
             suffix="cm"
             :disable="s.polygon.length < 3"
             data-testid="surface-height"
-            @change="(e) => setHeight(s, e?.target ? e.target.value : e)"
+            @update:model-value="(v) => setHeight(s, v)"
           />
           <q-select
             :model-value="s.material"
@@ -167,18 +166,17 @@
             data-testid="surface-material"
             @update:model-value="(material) => setMaterial(s, material)"
           />
-          <q-input
+          <NumberField
             v-if="s.material === 'custom'"
             :model-value="s.absorption"
-            type="number"
-            step="0.01"
-            min="0"
-            max="1"
-            dense
+            nullable
+            :step="0.01"
+            :min="0"
+            :max="1"
             class="col-6 col-sm-2"
             :label="t('venues.surfaces.absorption')"
             data-testid="surface-absorption"
-            @update:model-value="(v) => patch(s, { absorption: v === '' ? null : Math.min(1, Math.max(0, Number(v))) })"
+            @update:model-value="(v) => patch(s, { absorption: v })"
           />
           <div
             v-else
@@ -259,6 +257,7 @@ import {
   raise,
   storedFromDerived,
 } from '@/utils/surfaces';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   modelValue: { type: Array, default: () => [] },

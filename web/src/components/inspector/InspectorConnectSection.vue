@@ -36,12 +36,12 @@
         :options="dstPortOptions"
         :label="t('workspace.toPort')"
       />
-      <q-input
-        v-model.number="form.channels"
-        dense
-        outlined
-        type="number"
-        min="1"
+      <NumberField
+        v-model="form.channels"
+        live
+        nullable
+        integer
+        :min="1"
         :label="t('workspace.channels')"
       />
       <q-banner
@@ -145,6 +145,7 @@
 // the markup only, unchanged from when it lived in the page.
 import { inject } from 'vue';
 import { DEVICE_INSPECTOR } from '@/components/inspector/context';
+import NumberField from '@/components/NumberField.vue';
 
 const {
   canPatch,

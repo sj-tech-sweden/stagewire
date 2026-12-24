@@ -379,11 +379,11 @@
             data-testid="video-new-multiview-layout"
             @update:model-value="onPresetPicked"
           />
-          <q-input
-            v-model.number="multiviewForm.windows"
-            type="number"
-            dense
-            outlined
+          <NumberField
+            v-model="multiviewForm.windows"
+            live
+            nullable
+            integer
             class="q-mt-sm"
             :label="t('video.windows')"
             data-testid="video-new-multiview-windows"
@@ -614,6 +614,7 @@ import VideoSectionTab from '@/components/video/VideoSectionTab.vue';
 import VideoSwitcherTab from '@/components/video/VideoSwitcherTab.vue';
 import VideoMultiviewTab from '@/components/video/VideoMultiviewTab.vue';
 import VideoStreamingTab from '@/components/video/VideoStreamingTab.vue';
+import NumberField from '@/components/NumberField.vue';
 import { VIDEO_EDITOR } from '@/components/video/context';
 import {
   flowTree,

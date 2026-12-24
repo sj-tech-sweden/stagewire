@@ -29,18 +29,15 @@
         data-testid="element-color-picker"
         @update:model-value="setColor"
       />
-      <q-input
+      <NumberField
         :model-value="itemScale"
         class="col"
-        dense
-        outlined
-        type="number"
-        min="0.2"
-        max="5"
-        step="0.1"
+        :min="0.2"
+        :max="5"
+        :step="0.1"
         :label="t('stagePlot.presets.scale')"
         data-testid="element-scale"
-        @change="setScale"
+        @update:model-value="setScale"
       />
     </div>
     <StackOrderControl
@@ -188,13 +185,13 @@
         class="row items-center q-col-gutter-sm q-mt-xs"
       >
         <div class="col-auto">
-          <q-input
-            v-model.number="addCount"
-            dense
-            outlined
-            type="number"
-            min="1"
-            max="32"
+          <NumberField
+            v-model="addCount"
+            live
+            nullable
+            integer
+            :min="1"
+            :max="32"
             style="width: 76px"
             :label="t('stagePlot.itemChannelCount')"
             data-testid="element-add-count"
@@ -277,44 +274,38 @@
         {{ t('stagePlot.speakerSection') }}
       </div>
       <div class="row q-col-gutter-sm q-mt-xs">
-        <q-input
+        <NumberField
           :model-value="device.attributes?.coverage_angle_h ?? 0"
+          nullable
           class="col-6"
-          dense
-          outlined
-          type="number"
           :label="t('stagePlot.coverageAngle')"
           data-testid="coverage-angle"
-          @change="(v) => save({ attributes: { coverage_angle_h: Number(v) || 0 } })"
+          @update:model-value="(v) => save({ attributes: { coverage_angle_h: v ?? 0 } })"
         />
-        <q-input
+        <NumberField
           :model-value="device.attributes?.coverage_distance_m ?? 0"
+          nullable
           class="col-6"
-          dense
-          outlined
-          type="number"
           :label="t('stagePlot.coverageDistance')"
           data-testid="coverage-distance"
-          @change="(v) => save({ attributes: { coverage_distance_m: Number(v) || 0 } })"
+          @update:model-value="(v) => save({ attributes: { coverage_distance_m: v ?? 0 } })"
         />
       </div>
       <!-- Inputs of the level map (api audio/acoustics.py); empty means a documented default
            is assumed and the result is flagged as such. Height and tilt are the placement
            fields above (elevation, pitch). -->
       <div class="row q-col-gutter-sm q-mt-xs">
-        <q-input
+        <NumberField
           v-for="field in acousticFields"
           :key="field.key"
           :model-value="device.attributes?.[field.key] ?? 0"
+          nullable
           class="col-6"
-          dense
-          outlined
-          type="number"
           :label="t(field.label)"
           :min="field.min"
           :max="field.max"
           :data-testid="field.testid"
-          @change="(v) => save({ attributes: { [field.key]: clampField(field, v) } })"
+          @update:model-value="(v) => save({ attributes: { [field.key]: clampField(field, v) } })"
         />
       </div>
       <q-select
@@ -365,15 +356,13 @@
         data-testid="element-lens"
         @update:model-value="(v) => linkElement({ linked_lens_device_id: v || null })"
       />
-      <q-input
+      <NumberField
         v-if="device.attributes?.element_type === 'camera'"
         :model-value="device.attributes?.focal_mm"
-        dense
-        outlined
-        type="number"
+        nullable
         :label="t('stagePlot.focalLength')"
         data-testid="element-focal"
-        @change="(v) => save({ attributes: { focal_mm: v === '' ? null : Number(v) } })"
+        @update:model-value="(v) => save({ attributes: { focal_mm: v } })"
       />
     </div>
     <div
@@ -417,6 +406,7 @@ import OpticsFields from '@/components/OpticsFields.vue';
 import PlacementFields from '@/components/PlacementFields.vue';
 import RotationControl from '@/components/RotationControl.vue';
 import StackOrderControl from '@/components/StackOrderControl.vue';
+import NumberField from '@/components/NumberField.vue';
 import { DEVICE_INSPECTOR } from '@/components/inspector/context';
 
 const {

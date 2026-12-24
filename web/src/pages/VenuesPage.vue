@@ -229,21 +229,22 @@
             class="row items-center q-col-gutter-sm"
             data-testid="draw-aids"
           >
-            <q-input
-              v-model.number="drawLength"
-              type="number"
-              min="0"
-              dense
+            <NumberField
+              v-model="drawLength"
+              live
+              nullable
+              cm
+              :min="0"
               clearable
               class="col-6 col-sm-2"
               :label="t('venues.draw.length')"
               suffix="cm"
               data-testid="draw-length"
             />
-            <q-input
-              v-model.number="drawAngle"
-              type="number"
-              dense
+            <NumberField
+              v-model="drawAngle"
+              live
+              nullable
               clearable
               class="col-6 col-sm-2"
               :label="t('venues.draw.angle')"
@@ -335,18 +336,20 @@
               {{ t('venues.venueSize') }}
             </div>
             <div class="row q-gutter-sm">
-              <q-input
-                v-model.number="form.venue_width_cm"
-                type="number"
+              <NumberField
+                v-model="form.venue_width_cm"
+                live
+                nullable
+                cm
                 :label="t('venues.venueWidth')"
-                dense
                 class="col"
               />
-              <q-input
-                v-model.number="form.venue_height_cm"
-                type="number"
+              <NumberField
+                v-model="form.venue_height_cm"
+                live
+                nullable
+                cm
                 :label="t('venues.venueHeight')"
-                dense
                 class="col"
               />
             </div>
@@ -356,58 +359,64 @@
             {{ t('venues.stageSection') }}
           </div>
           <div class="row q-gutter-sm">
-            <q-input
-              v-model.number="form.stage_x_cm"
-              type="number"
+            <NumberField
+              v-model="form.stage_x_cm"
+              live
+              nullable
+              cm
               :label="t('venues.stageX')"
-              dense
               class="col"
             />
-            <q-input
-              v-model.number="form.stage_y_cm"
-              type="number"
+            <NumberField
+              v-model="form.stage_y_cm"
+              live
+              nullable
+              cm
               :label="t('venues.stageY')"
-              dense
               class="col"
             />
           </div>
           <template v-if="form.stage_shape !== 'custom_polygon'">
             <div class="row q-gutter-sm">
-              <q-input
-                v-model.number="form.stage_width_cm"
-                type="number"
+              <NumberField
+                v-model="form.stage_width_cm"
+                live
+                nullable
+                cm
                 :label="t('venues.stageWidth')"
-                dense
                 class="col"
               />
-              <q-input
-                v-model.number="form.stage_height_cm"
-                type="number"
+              <NumberField
+                v-model="form.stage_height_cm"
+                live
+                nullable
+                cm
                 :label="t('venues.stageHeight')"
-                dense
                 class="col"
               />
             </div>
           </template>
 
-          <q-input
-            v-model.number="form.ceiling_height_cm"
-            type="number"
-            min="0"
+          <NumberField
+            v-model="form.ceiling_height_cm"
+            live
+            nullable
+            cm
+            :min="0"
             :label="t('venues.ceilingHeight')"
             :hint="form.surfaces.length ? t('venues.surfaces.ceilingStillUsed') : t('venues.ceilingHeightHint')"
-            dense
             data-test="ceiling-height"
           />
           <div class="text-subtitle2">
             {{ t('venues.stairsSection') }}
           </div>
-          <q-input
-            v-model.number="form.stage_deck_height_cm"
-            type="number"
-            min="0"
+          <NumberField
+            v-model="form.stage_deck_height_cm"
+            live
+            nullable
+            cm
+            :min="0"
             :label="t('venues.deckHeight')"
-            dense
             data-test="deck-height"
           />
           <q-card
@@ -419,32 +428,37 @@
             data-test="stair-row"
           >
             <div class="row q-col-gutter-xs">
-              <CalcInput
+              <NumberField
                 v-model="stair.x"
+                cm
                 class="col-6 col-sm-3"
                 :label="t('venues.stairX')"
               />
-              <CalcInput
+              <NumberField
                 v-model="stair.y"
+                cm
                 class="col-6 col-sm-3"
                 :label="t('venues.stairY')"
               />
-              <CalcInput
+              <NumberField
                 v-model="stair.w"
+                cm
                 class="col-6 col-sm-3"
                 :label="t('venues.stairWidth')"
               />
-              <CalcInput
+              <NumberField
                 v-model="stair.h"
+                cm
                 class="col-6 col-sm-3"
                 :label="t('venues.stairLength')"
               />
-              <q-input
-                v-model.number="stair.steps"
-                type="number"
-                min="1"
-                max="20"
-                dense
+              <NumberField
+                v-model="stair.steps"
+                live
+                nullable
+                integer
+                :min="1"
+                :max="20"
                 class="col-6 col-sm-4"
                 :label="t('venues.stairSteps')"
               />
@@ -687,7 +701,7 @@ import {
   storedFromDerived,
   wallList,
 } from '@/utils/surfaces';
-import CalcInput from '@/components/CalcInput.vue';
+import NumberField from '@/components/NumberField.vue';
 import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';

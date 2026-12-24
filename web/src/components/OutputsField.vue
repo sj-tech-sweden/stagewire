@@ -17,15 +17,15 @@
         data-testid="output-connector"
         @update:model-value="(v) => change(i, { connector: v })"
       />
-      <q-input
+      <NumberField
         :model-value="output.count"
+        live
+        :min="1"
+        integer
         class="col-4 col-sm-2"
-        dense
-        outlined
-        type="number"
         :label="t('workspace.outputCount')"
         data-testid="output-count"
-        @update:model-value="(v) => change(i, { count: Math.max(1, Number(v) || 1) })"
+        @update:model-value="(v) => change(i, { count: v })"
       />
       <q-select
         :model-value="output.phase || null"
@@ -63,6 +63,7 @@
 <script setup>
 import { useI18n } from 'vue-i18n';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   modelValue: { type: Array, default: () => [] },

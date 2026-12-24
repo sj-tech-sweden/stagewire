@@ -31,19 +31,21 @@
           {{ specNote }}
         </div>
         <div class="row q-gutter-sm">
-          <q-input
-            v-model.number="inputs"
+          <NumberField
+            v-model="inputs"
+            live
+            nullable
+            integer
             :label="t('video.switcherInputs')"
-            type="number"
-            dense
             class="col"
             data-testid="switcher-inputs"
           />
-          <q-input
-            v-model.number="outputs"
+          <NumberField
+            v-model="outputs"
+            live
+            nullable
+            integer
             :label="t('video.switcherOutputs')"
-            type="number"
-            dense
             class="col"
             data-testid="switcher-outputs"
           />
@@ -83,6 +85,7 @@ import { useI18n } from 'vue-i18n';
 import { apiErrorText } from '@/utils/errors';
 import { mixerSpecsOf } from '@/utils/workspace';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
+import NumberField from '@/components/NumberField.vue';
 import { useStockwireStore } from '@/stores/stockwire';
 
 // Sets the switcher of one video list: a catalog product (its input and output counts are read from

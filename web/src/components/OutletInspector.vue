@@ -50,33 +50,29 @@
       data-testid="outlet-group"
       @update:model-value="(v) => save({ group_id: v || null })"
     />
-    <q-input
+    <NumberField
       :model-value="outlet.rating_amps"
-      dense
-      outlined
-      type="number"
+      nullable
       class="q-mb-sm"
       :label="t('workspace.powerRating')"
-      @change="(v) => save({ rating_amps: v === '' ? null : Number(v) })"
+      @update:model-value="(v) => save({ rating_amps: v })"
     />
     <div class="row q-col-gutter-sm q-mb-sm">
-      <q-input
+      <NumberField
         :model-value="outlet.x_cm"
+        nullable
+        cm
         class="col-6"
-        dense
-        outlined
-        type="number"
         :label="t('workspace.outletX')"
-        @change="(v) => save({ x_cm: v === '' ? null : Number(v) })"
+        @update:model-value="(v) => save({ x_cm: v })"
       />
-      <q-input
+      <NumberField
         :model-value="outlet.y_cm"
+        nullable
+        cm
         class="col-6"
-        dense
-        outlined
-        type="number"
         :label="t('workspace.outletY')"
-        @change="(v) => save({ y_cm: v === '' ? null : Number(v) })"
+        @update:model-value="(v) => save({ y_cm: v })"
       />
     </div>
     <div class="text-caption text-grey-6 q-mb-sm">
@@ -104,6 +100,7 @@ import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
 import StagePlotIcon from '@/components/StagePlotIcon.vue';
+import NumberField from '@/components/NumberField.vue';
 import { stagePlotIcon } from '@/utils/stagePlotIcons';
 import { useGraphStore } from '@/stores/graph';
 

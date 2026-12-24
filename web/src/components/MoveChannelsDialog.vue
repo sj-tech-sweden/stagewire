@@ -33,12 +33,12 @@
           data-testid="move-channels-pick"
           @filter="filter"
         />
-        <q-input
-          v-model.number="target"
-          dense
-          outlined
-          type="number"
-          min="1"
+        <NumberField
+          v-model="target"
+          live
+          nullable
+          integer
+          :min="1"
           :label="t('workspace.moveToChannel')"
           :hint="t('workspace.moveToChannelHint')"
           data-testid="move-channels-target"
@@ -96,6 +96,7 @@ import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { legacyId } from '@/utils/graphViews';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

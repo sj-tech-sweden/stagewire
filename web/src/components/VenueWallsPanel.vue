@@ -55,19 +55,17 @@
               data-testid="venue-wall-material"
               @update:model-value="(m) => setSide(w.index, m === 'custom' ? { material: 'custom', absorption: absorptionOf(w) } : { material: m })"
             />
-            <q-input
+            <NumberField
               v-if="materialOf(w) === 'custom'"
               :model-value="absorptionOf(w)"
-              type="number"
-              min="0"
-              max="1"
-              step="0.01"
-              dense
-              outlined
+              nullable
+              :min="0"
+              :max="1"
+              :step="0.01"
               style="width: 110px"
               :label="t('venues.surfaces.absorption')"
               data-testid="venue-wall-absorption"
-              @change="(v) => setSide(w.index, { material: 'custom', absorption: Math.min(1, Math.max(0, Number(v) || 0)) })"
+              @update:model-value="(v) => setSide(w.index, { material: 'custom', absorption: v ?? 0 })"
             />
           </div>
         </q-item-section>
@@ -81,6 +79,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
 import { DEFAULT_WALL_MATERIAL, wallList } from '@/utils/surfaces';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   hasWalls: { type: Boolean, default: true },

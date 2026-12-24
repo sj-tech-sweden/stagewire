@@ -50,31 +50,31 @@
             data-testid="bulk-number"
           />
           <template v-if="pattern.number">
-            <q-input
-              v-model.number="pattern.start"
-              dense
-              outlined
-              type="number"
+            <NumberField
+              v-model="pattern.start"
+              live
+              nullable
+              integer
               class="col-4"
               :label="t('bulkRows.start')"
               data-testid="bulk-start"
             />
-            <q-input
-              v-model.number="pattern.step"
-              dense
-              outlined
-              type="number"
+            <NumberField
+              v-model="pattern.step"
+              live
+              nullable
+              integer
               class="col-4"
               :label="t('bulkRows.step')"
               data-testid="bulk-step"
             />
-            <q-input
-              v-model.number="pattern.pad"
-              dense
-              outlined
-              type="number"
-              min="0"
-              max="4"
+            <NumberField
+              v-model="pattern.pad"
+              live
+              nullable
+              integer
+              :min="0"
+              :max="4"
               class="col-4"
               :label="t('bulkRows.pad')"
               data-testid="bulk-pad"
@@ -223,6 +223,7 @@ import { INSTRUMENT_GROUP_KEYS } from '@/utils/instrumentGroups';
 import { bulkFields, INPUT_TYPES, parseAlternate } from '@/utils/bulkRows';
 import ColourField from '@/components/ColourField.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

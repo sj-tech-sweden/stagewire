@@ -174,13 +174,12 @@
   >
     <template #body-cell-number="slot">
       <q-td :props="slot">
-        <q-input
+        <NumberField
           :model-value="slot.row.position"
-          type="number"
-          dense
+          integer
           borderless
           style="width: 56px"
-          @change="(v) => setNumber(slot.row, section.kind, Number(v))"
+          @update:model-value="(v) => setNumber(slot.row, section.kind, v)"
         />
       </q-td>
     </template>
@@ -335,6 +334,7 @@ import AdaptiveTable from '@/components/AdaptiveTable.vue';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
+import NumberField from '@/components/NumberField.vue';
 import { VIDEO_EDITOR } from '@/components/video/context';
 
 const {

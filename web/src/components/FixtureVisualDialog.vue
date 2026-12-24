@@ -62,17 +62,15 @@
           class="row q-col-gutter-xs items-center"
           data-testid="fixture-visual-row"
         >
-          <q-input
-            v-model.number="c.offset"
+          <NumberField
+            v-model="c.offset"
+            live
+            nullable
+            integer
             class="col-3"
-            dense
-            outlined
-            type="number"
-            min="1"
+            :min="1"
             :max="footprint"
             :label="t('fixtureVisual.offset')"
-            :error="!offsetOk(c)"
-            hide-bottom-space
           />
           <q-select
             v-model="c.attribute"
@@ -110,49 +108,45 @@
         />
 
         <div class="row q-col-gutter-sm q-pt-sm">
-          <q-input
-            v-model.number="draft.beam_deg"
+          <NumberField
+            v-model="draft.beam_deg"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="1"
-            max="180"
+            :min="1"
+            :max="180"
             :label="t(hasZoom ? 'fixtureVisual.beamAtZero' : 'fixtureVisual.beam')"
             :placeholder="String(DEFAULT_BEAM_DEG)"
           />
-          <q-input
+          <NumberField
             v-if="hasZoom"
-            v-model.number="draft.beam_full_deg"
+            v-model="draft.beam_full_deg"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="1"
-            max="180"
+            :min="1"
+            :max="180"
             :label="t('fixtureVisual.beamAtFull')"
           />
-          <q-input
+          <NumberField
             v-if="hasPan"
-            v-model.number="draft.pan_deg"
+            v-model="draft.pan_deg"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="1"
-            max="720"
+            :min="1"
+            :max="720"
             :label="t('fixtureVisual.pan')"
             :placeholder="String(DEFAULT_PAN_DEG)"
           />
-          <q-input
+          <NumberField
             v-if="hasTilt"
-            v-model.number="draft.tilt_deg"
+            v-model="draft.tilt_deg"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="1"
-            max="720"
+            :min="1"
+            :max="720"
             :label="t('fixtureVisual.tilt')"
             :placeholder="String(DEFAULT_TILT_DEG)"
           />
@@ -192,6 +186,7 @@
 
 <script setup>
 import { computed, reactive } from 'vue';
+import NumberField from '@/components/NumberField.vue';
 import { useI18n } from 'vue-i18n';
 import {
   DEFAULT_BEAM_DEG,

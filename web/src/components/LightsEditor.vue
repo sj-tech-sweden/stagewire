@@ -144,16 +144,15 @@
         >
           <div class="q-pa-sm">
             <div class="row q-col-gutter-sm">
-              <q-input
+              <NumberField
                 v-for="field in numberFields"
                 :key="field"
                 :model-value="fixture.attributes[field]"
+                nullable
+                integer
                 class="col-4"
-                dense
-                outlined
-                type="number"
                 :label="t(`lights.col${{ universe: 'Universe', dmx_address: 'Address', footprint: 'Footprint' }[field]}`)"
-                @change="(v) => saveAttr(fixture, field, v === '' ? null : Number(v))"
+                @update:model-value="(v) => saveAttr(fixture, field, v)"
               />
               <q-select
                 :model-value="fixture.attributes.fixture_type"
@@ -222,13 +221,13 @@
         :key="field"
       >
         <q-td :props="slot">
-          <q-input
+          <NumberField
             :model-value="slot.row.attributes[field]"
-            dense
+            integer
+            nullable
             borderless
-            type="number"
             :data-testid="`fixture-${field}`"
-            @change="(v) => saveAttr(slot.row, field, v === '' ? null : Number(v))"
+            @update:model-value="(v) => saveAttr(slot.row, field, v)"
           />
         </q-td>
       </template>
@@ -482,6 +481,7 @@ import LightingConsoleExport from '@/components/LightingConsoleExport.vue';
 import LightingIdentifyBar from '@/components/LightingIdentifyBar.vue';
 import LightingLampCheck from '@/components/LightingLampCheck.vue';
 import LightingDmxMonitor from '@/components/LightingDmxMonitor.vue';
+import NumberField from '@/components/NumberField.vue';
 import { useLightingIdentify } from '@/composables/useLightingIdentify';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { dmxFlags } from '@/utils/dmx';

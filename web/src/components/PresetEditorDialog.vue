@@ -374,12 +374,11 @@
                   :testid="`preset-fader-sends-${row.lvl}`"
                   @update:model-value="(v) => setValue('sends', row.lvl, v)"
                 />
-                <q-input
+                <NumberField
                   v-if="row.lvl"
                   :model-value="shown('sends', row.lvl)"
-                  type="number"
-                  outlined
-                  dense
+                  live
+                  nullable
                   suffix="dB"
                   class="strip-num"
                   :data-testid="`preset-param-sends-${row.lvl}`"
@@ -527,15 +526,12 @@
                   class="text-grey-6"
                 > ({{ row.unit }})</span>
               </div>
-              <q-input
+              <NumberField
                 v-for="b in bandColumns"
                 :key="`${row.param}${b.index}`"
                 :model-value="shown('eq', `bands.${b.index}.${row.param}`)"
-                type="number"
-                outlined
-                dense
-                :min="limits('eq', `bands.${b.index}.${row.param}`).min"
-                :max="limits('eq', `bands.${b.index}.${row.param}`).max"
+                live
+                nullable
                 :step="limits('eq', `bands.${b.index}.${row.param}`).delta"
                 :data-testid="`preset-param-eq-bands.${b.index}.${row.param}`"
                 @update:model-value="(v) => setValue('eq', `bands.${b.index}.${row.param}`, v, true)"
@@ -553,11 +549,10 @@
               :key="param.key"
               class="col-6 col-sm-3"
             >
-              <q-input
+              <NumberField
                 :model-value="val('eq', param.key)"
-                type="number"
-                outlined
-                dense
+                live
+                nullable
                 :label="param.label"
                 :suffix="param.unit"
                 :data-testid="`preset-param-eq-${param.key}`"
@@ -575,15 +570,12 @@
               :key="param.key"
               class="col-6 col-sm-4"
             >
-              <q-input
+              <NumberField
                 :model-value="val(tab, param.key)"
-                type="number"
-                outlined
-                dense
+                live
+                nullable
                 :label="param.label"
                 :suffix="param.unit"
-                :min="param.min"
-                :max="param.max"
                 :step="param.step"
                 :data-testid="`preset-param-${tab}-${param.key}`"
                 @update:model-value="(v) => setValue(tab, param.key, v, true)"
@@ -635,6 +627,7 @@ import EqGraph from '@/components/EqGraph.vue';
 import RotaryKnob from '@/components/RotaryKnob.vue';
 import DynamicsCurve from '@/components/DynamicsCurve.vue';
 import ChannelFader from '@/components/ChannelFader.vue';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

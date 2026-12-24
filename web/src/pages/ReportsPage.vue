@@ -278,44 +278,40 @@
                     v-if="selectedLayoutItem"
                     class="row q-col-gutter-xs q-mt-sm"
                   >
-                    <q-input
-                      v-model.number="selectedLayoutItem.x"
+                    <NumberField
+                      v-model="selectedLayoutItem.x"
+                      live
+                      nullable
                       class="col-3"
-                      type="number"
-                      min="0"
-                      max="100"
-                      outlined
-                      dense
+                      :min="0"
+                      :max="100"
                       label="X %"
                     />
-                    <q-input
-                      v-model.number="selectedLayoutItem.y"
+                    <NumberField
+                      v-model="selectedLayoutItem.y"
+                      live
+                      nullable
                       class="col-3"
-                      type="number"
-                      min="0"
-                      max="100"
-                      outlined
-                      dense
+                      :min="0"
+                      :max="100"
                       label="Y %"
                     />
-                    <q-input
-                      v-model.number="selectedLayoutItem.width"
+                    <NumberField
+                      v-model="selectedLayoutItem.width"
+                      live
+                      nullable
                       class="col-3"
-                      type="number"
-                      min="1"
-                      max="100"
-                      outlined
-                      dense
+                      :min="1"
+                      :max="100"
                       :label="t('reports.widthPercent')"
                     />
-                    <q-input
-                      v-model.number="selectedLayoutItem.height"
+                    <NumberField
+                      v-model="selectedLayoutItem.height"
+                      live
+                      nullable
                       class="col-3"
-                      type="number"
-                      min="1"
-                      max="100"
-                      outlined
-                      dense
+                      :min="1"
+                      :max="100"
                       :label="t('reports.heightPercent')"
                     />
                     <q-select
@@ -532,44 +528,40 @@
                     </div>
                   </div>
                   <div class="row q-col-gutter-xs q-mt-sm">
-                    <q-input
-                      v-model.number="marginDraft.top"
+                    <NumberField
+                      v-model="marginDraft.top"
+                      live
+                      nullable
                       class="col-6 col-sm-3"
-                      type="number"
-                      min="0"
-                      max="200"
-                      outlined
-                      dense
+                      :min="0"
+                      :max="200"
                       :label="t('reports.topMm')"
                     />
-                    <q-input
-                      v-model.number="marginDraft.bottom"
+                    <NumberField
+                      v-model="marginDraft.bottom"
+                      live
+                      nullable
                       class="col-6 col-sm-3"
-                      type="number"
-                      min="0"
-                      max="200"
-                      outlined
-                      dense
+                      :min="0"
+                      :max="200"
                       :label="t('reports.bottomMm')"
                     />
-                    <q-input
-                      v-model.number="marginDraft.left"
+                    <NumberField
+                      v-model="marginDraft.left"
+                      live
+                      nullable
                       class="col-6 col-sm-3"
-                      type="number"
-                      min="0"
-                      max="200"
-                      outlined
-                      dense
+                      :min="0"
+                      :max="200"
                       :label="t('reports.leftMm')"
                     />
-                    <q-input
-                      v-model.number="marginDraft.right"
+                    <NumberField
+                      v-model="marginDraft.right"
+                      live
+                      nullable
                       class="col-6 col-sm-3"
-                      type="number"
-                      min="0"
-                      max="200"
-                      outlined
-                      dense
+                      :min="0"
+                      :max="200"
                       :label="t('reports.rightMm')"
                     />
                   </div>
@@ -666,6 +658,7 @@ import { useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue'
 import ReportLayoutEditor from '@/components/ReportLayoutEditor.vue'
+import NumberField from '@/components/NumberField.vue'
 import { useReportsStore } from '@/stores/reports'
 import { useAuthStore } from '@/stores/auth'
 

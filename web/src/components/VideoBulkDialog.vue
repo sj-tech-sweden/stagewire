@@ -9,24 +9,24 @@
         {{ kind === 'inputs' ? t('video.bulkInputs') : t('video.bulkOutputs') }}
       </q-card-section>
       <q-card-section class="q-pt-none row q-col-gutter-sm">
-        <q-input
-          v-model.number="form.count"
+        <NumberField
+          v-model="form.count"
+          live
+          nullable
+          integer
           class="col-6"
-          dense
-          outlined
-          type="number"
-          min="1"
-          max="200"
+          :min="1"
+          :max="200"
           :label="t('video.bulkQuantity')"
           data-testid="video-bulk-count"
         />
-        <q-input
-          v-model.number="form.start"
+        <NumberField
+          v-model="form.start"
+          live
+          nullable
+          integer
           class="col-6"
-          dense
-          outlined
-          type="number"
-          min="1"
+          :min="1"
           :label="t('video.bulkStart')"
           data-testid="video-bulk-start"
         />
@@ -83,6 +83,7 @@ import { computed, reactive, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
+import NumberField from '@/components/NumberField.vue';
 
 // Bulk-adds many video inputs or outputs to a list at once. Like the sound ListBulkDialog it builds
 // the item bodies and emits them; the parent writes them through the existing batch endpoint

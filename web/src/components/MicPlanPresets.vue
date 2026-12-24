@@ -86,24 +86,22 @@
         class="q-ml-sm"
       >
         <div class="row items-center q-gutter-sm">
-          <q-input
+          <NumberField
             :model-value="cfg.fade_ms"
-            type="number"
+            integer
             :min="50"
             :max="5000"
             :step="50"
-            dense
-            outlined
             style="width: 150px"
             :label="t('presets.fadeMs')"
             :disable="busy || !fadeSupported"
             data-testid="presets-fade-ms"
-            @update:model-value="(v) => savePresets({ fade_ms: clampFadeMs(v) })"
+            @update:model-value="(v) => savePresets({ fade_ms: v })"
           >
             <template #append>
               <span class="text-caption">ms</span>
             </template>
-          </q-input>
+          </NumberField>
         </div>
         <div class="text-caption text-grey-7 q-mt-xs">
           {{ t('presets.fadeMsHint') }}
@@ -413,6 +411,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
 import { usePresetState } from '@/composables/usePresetState';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   jobId: { type: String, required: true },
@@ -467,12 +466,6 @@ const fadeSectionOptions = [
   { value: 'delay', label: t('presets.editor.section.delay') },
 ];
 const fadeSections = ref(['eq']);
-
-function clampFadeMs(v) {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return 400;
-  return Math.min(5000, Math.max(50, Math.round(n)));
-}
 
 function toggleFadeSection(value, on) {
   const next = on

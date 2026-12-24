@@ -2,15 +2,13 @@
   <!-- Draw order on the plan: items with a higher number are drawn on top (a laptop "on" a desk).
        Shared by the object and the gear inspector so both offer the same three controls. -->
   <div class="row items-center q-gutter-xs q-mb-sm">
-    <q-input
+    <NumberField
       :model-value="order"
-      dense
-      outlined
-      type="number"
+      nullable
       class="col"
       :label="t('stagePlot.presets.stackOrder')"
       :data-testid="`${testidPrefix}-stack-order`"
-      @change="(v) => emit('set', Number(v) || 0)"
+      @update:model-value="(v) => emit('set', v ?? 0)"
     />
     <q-btn
       dense
@@ -35,6 +33,7 @@
 
 <script setup>
 import { useI18n } from 'vue-i18n';
+import NumberField from '@/components/NumberField.vue';
 
 defineProps({
   order: { type: Number, default: 0 },

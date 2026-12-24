@@ -24,15 +24,15 @@
           <div class="col-auto text-grey-6 point-index">
             {{ i + 1 }}
           </div>
-          <CalcInput
+          <NumberField
             v-model="pt.x"
-            outlined
+            cm
             class="col"
             :label="t('stagePlot.pointX')"
           />
-          <CalcInput
+          <NumberField
             v-model="pt.y"
-            outlined
+            cm
             class="col"
             :label="t('stagePlot.pointY')"
           />
@@ -96,7 +96,7 @@ import AsyncBtn from '@/components/AsyncBtn.vue';
 // Saving with no corners clears the polygon; one or two corners cannot be saved (needs 3+).
 import { nextTick, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import CalcInput from '@/components/CalcInput.vue';
+import NumberField from '@/components/NumberField.vue';
 import { polygonArea } from '@/utils/plotFrame';
 import { formatLength } from '@/utils/plotMeasure';
 
@@ -130,7 +130,7 @@ function lengthTo(i) {
   const b = rows.value[(i + 1) % rows.value.length];
   return formatLength(Math.hypot((Number(b.x) || 0) - (Number(a.x) || 0), (Number(b.y) || 0) - (Number(a.y) || 0)));
 }
-// A field still focused may hold a typed value CalcInput has not committed yet (it commits as focus
+// A field still focused may hold a typed value NumberField has not committed yet (it commits as focus
 // leaves); blur it first so the corners saved are the ones on screen, whatever triggered the save.
 async function save() {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
