@@ -55,11 +55,15 @@ test('phone header moves secondary actions into a labelled menu', async ({ page,
   await page.keyboard.press('Escape');
 
   const noSideScroll = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  // the main tools stay; the rest open with More tools
-  await expect(page.getByTestId('add-gear-element')).toBeVisible();
-  await expect(page.getByTestId('layer-cables')).toBeHidden();
-  await page.getByTestId('more-tools').click();
+  // the plot toolbar is one row that wraps: nothing is folded away, the buttons after Add and
+  // Show drop their labels, and the overlays sit in the Show menu
+  await expect(page.getByTestId('add-menu')).toBeVisible();
+  await expect(page.getByTestId('open-3d')).toBeVisible();
+  await expect(page.getByTestId('more-tools')).toHaveCount(0);
+  await page.getByTestId('show-menu').click();
   await expect(page.getByTestId('layer-cables')).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(await noSideScroll()).toBeLessThanOrEqual(1);
 
   const venue = await (
     await request.post(`${API_BASE}/api/v1/venues`, {
@@ -69,8 +73,11 @@ test('phone header moves secondary actions into a labelled menu', async ({ page,
   ).json();
   await page.goto(`/venues/${venue.id}/base-rig`);
   await expect(page.getByTestId('workspace-canvas')).toBeVisible();
-  await expect(page.getByTestId('audience-edit-points')).toBeHidden();
-  await page.getByTestId('more-tools').click();
+  // the base rig has the same toolbar: nothing folded away, the audience tools in Add
+  await expect(page.getByTestId('more-tools')).toHaveCount(0);
+  await expect(page.getByTestId('open-3d')).toBeVisible();
+  await page.getByTestId('add-menu').click();
   await expect(page.getByTestId('audience-edit-points')).toBeVisible();
+  await page.keyboard.press('Escape');
   expect(await noSideScroll()).toBeLessThanOrEqual(1);
 });

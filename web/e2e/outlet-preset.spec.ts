@@ -36,6 +36,7 @@ test('the outlet object on a venue base rig creates a real venue outlet, not a p
   const venue = await post(request, headers, '/venues', venueBody(`E2E Outlet Rig ${Date.now()}`));
 
   await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-preset-power_drop').click();
 
@@ -57,6 +58,7 @@ test('the outlet object in a job workspace creates an outlet on the job venue', 
   expect(assigned.status(), await assigned.text()).toBeLessThan(300);
 
   await page.goto(`/jobs/${job.id}/workspace`);
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-preset-power_drop').click();
 

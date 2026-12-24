@@ -40,11 +40,13 @@ test('the gear dropdown places the new kinds, and "Add object" no longer offers 
   await page.goto(`/jobs/${jobId}/workspace`);
 
   // gear: a stagebox makes a stagebox device behind it, a condenser mic a device of its own
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-gear-element').click();
   await page.getByTestId('add-gear-stagebox').click();
   await expect
     .poll(async () => (await nodes(request, headers, jobId)).some((n) => n.kind === 'analog_stagebox'))
     .toBe(true);
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-gear-element').click();
   await page.getByTestId('add-gear-mic_condenser').click();
   await placeWithoutChannels(page);
@@ -54,11 +56,16 @@ test('the gear dropdown places the new kinds, and "Add object" no longer offers 
     )
     .toEqual(expect.arrayContaining(['stagebox', 'mic_condenser']));
   // each kind has its own SVG icon in the dropdown
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-gear-element').click();
   await expect(page.getByTestId('add-gear-speaker_side').locator('svg path')).toHaveCount(1);
+  // Escape closes the gear list, then the Add menu
   await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.q-menu')).toHaveCount(0);
 
   // objects: the mics, speakers and stage I/O presets moved to the gear dropdown
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-object').click();
   await expect(page.getByTestId('add-preset-drum_kit')).toBeVisible();
   for (const id of ['stagebox_drop', 'floor_wedge', 'pa_speaker', 'wireless_handheld']) {
@@ -75,6 +82,7 @@ test('an object and a piece of gear can both be turned and brought to the front 
   await page.goto(`/jobs/${jobId}/workspace`);
 
   // the object: a drum kit is selected right after it is added, so its inspector is open
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-preset-drum_kit').click();
   await placeWithoutChannels(page);

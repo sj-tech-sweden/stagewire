@@ -1,5 +1,5 @@
 import { test, expect, Page, APIRequestContext } from '@playwright/test';
-import { ensureAdmin, login, API_BASE } from './helpers';
+import { ensureAdmin, login, API_BASE, toggleOverlay } from './helpers';
 
 test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
@@ -57,7 +57,7 @@ test('the speaker coverage layer shows the level summary and the acoustics dialo
   await page.goto(`/jobs/${jobId}/workspace`);
 
   // the layer reports the average level and how much of the area reaches the target
-  await page.getByTestId('layer-coverage').click();
+  await toggleOverlay(page, 'layer-coverage');
   await expect(page.getByTestId('coverage-stats')).toContainText(/dB/);
 
   await page.getByTestId('open-acoustics').click();
@@ -200,7 +200,7 @@ test('a venue base rig has the speaker level layer and saves its target level on
 
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(`/venues/${venue.id}/base-rig`);
-  await page.getByTestId('layer-coverage').click();
+  await toggleOverlay(page, 'layer-coverage');
   await expect(page.getByTestId('coverage-stats')).toContainText(/dB/);
 
   await page.getByTestId('open-acoustics').click();
@@ -224,7 +224,7 @@ test('hovering the level map reads the level at that point', async ({ page, requ
   await page.setViewportSize({ width: 1400, height: 900 });
   const { jobId } = await seed(page, request);
   await page.goto(`/jobs/${jobId}/workspace`);
-  await page.getByTestId('layer-coverage').click();
+  await toggleOverlay(page, 'layer-coverage');
   await expect(page.getByTestId('coverage-stats')).toContainText(/dB/);
   await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-has-coverage', 'true');
 

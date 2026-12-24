@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext, Locator, Page } from '@playwright/test';
-import { ensureAdmin, login, enableStockwire, showStockwireDisabled, API_BASE, placeWithoutChannels } from './helpers';
+import { ensureAdmin, login, enableStockwire, showStockwireDisabled, API_BASE, placeWithoutChannels, toggleOverlay } from './helpers';
 
 test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
@@ -130,8 +130,8 @@ test('the workspace opens as a canvas with the stage and venue; only placed gear
     .poll(async () => (await graphOf()).devices.find((d: { id: string }) => d.id === mic.id).canvas_x_cm)
     .not.toBeNull();
 
-  await page.getByTestId('layer-coverage').click();
-  await page.getByTestId('layer-outlets').click();
+  await toggleOverlay(page, 'layer-coverage');
+  await toggleOverlay(page, 'layer-outlets');
   await page.getByTestId('canvas-fit').click();
 
   await page.getByTestId('mode-toggle').getByText(/^(all gear|all utrustning)$/i).click();
@@ -1133,6 +1133,7 @@ test('the stage and venue are edited on the canvas, plot objects are added and a
   const job = async () => (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}`, { headers })).json()) as Record<string, number>;
   await expect.poll(async () => [(await job()).stage_width_cm, (await job()).venue_width_cm, (await job()).venue_height_cm]).toEqual([1200, 2000, 1500]);
 
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-object').click();
   await page.getByTestId('add-object-performer').click();
   await placeWithoutChannels(page);
@@ -1213,10 +1214,10 @@ test('the stage and venue are edited on the canvas, plot objects are added and a
   await expect.poll(async () => (await elements())[0]?.width_cm).toBe(120);
 
   const specs = page.waitForResponse((res) => res.url().includes('/camera-specs'));
-  await page.getByTestId('layer-camera').click();
+  await toggleOverlay(page, 'layer-camera');
   await specs;
-  await page.getByTestId('layer-projector').click();
-  await page.getByTestId('layer-coverage').click();
+  await toggleOverlay(page, 'layer-projector');
+  await toggleOverlay(page, 'layer-coverage');
 });
 
 test('a device is created from a Stockwire product with its connectors and power inlet', async ({ page, request }) => {
@@ -2065,6 +2066,7 @@ test('an outlet is added straight from the map, creating the venue for the job w
     await post(request, headers, '/jobs', { title: `E2E Map outlet ${Date.now()}`, stage_width_cm: 1000, stage_height_cm: 600 })
   ).id as string;
   await page.goto(`/jobs/${jobId}/workspace`);
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-outlet-map').click();
   await page.getByRole('button', { name: /^ok$/i }).click();
   await expect(page.getByTestId('outlet-inspector')).toBeVisible();
@@ -2076,6 +2078,7 @@ test('an outlet is added straight from the map, creating the venue for the job w
   await expect.poll(async () => (await outlets()).length).toBe(1);
 
   // the venue now exists, so a second outlet needs no question
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-outlet-map').click();
   await expect.poll(async () => (await outlets()).length).toBe(2);
 });
@@ -2093,6 +2096,7 @@ test('a speaker is added from the gear menu with its coverage and linked to an o
   expect(chain.status()).toBe(200);
   await page.goto(`/jobs/${jobId}/workspace`);
 
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-gear-element').click();
   await page.getByTestId('add-gear-speaker_main').click();
   const elements = async () =>
@@ -2109,6 +2113,7 @@ test('a speaker is added from the gear menu with its coverage and linked to an o
   await expect.poll(async () => (await elements())[0]?.linked_output_point_id).toBeTruthy();
 
   // a camera takes (or makes) a camera device
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-gear-element').click();
   await page.getByTestId('add-gear-camera').click();
   await expect.poll(async () => (await elements()).find((e) => e.element_type === 'camera')?.linked_device_id).toBeTruthy();
@@ -2125,7 +2130,7 @@ test('the audience area is outlined on the map, saved on the job, cleared and ke
   const canvas = page.getByTestId('workspace-canvas');
   await expect(canvas).toBeVisible();
 
-  await page.getByTestId('audience-menu').click();
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('audience-draw').click();
   await expect(page.getByTestId('audience-bar')).toBeVisible();
   await expect(page.getByTestId('audience-finish')).toBeDisabled();
@@ -2137,7 +2142,7 @@ test('the audience area is outlined on the map, saved on the job, cleared and ke
   await page.getByTestId('audience-finish').click();
   await expect.poll(async () => (await job()).audience_polygon.length).toBe(3);
 
-  await page.getByTestId('audience-menu').click();
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('audience-clear').click();
   await expect.poll(async () => (await job()).audience_polygon.length).toBe(0);
 });

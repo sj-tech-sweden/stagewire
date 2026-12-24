@@ -622,7 +622,6 @@ const inspectorHeadroom = computed(() => {
 // The hand tool pans a zoomed-in map by dragging; holding Space does the same until released.
 const handTool = ref(false);
 // phones only: shows the plot tools that are folded away to keep the plot large (see the toolbar)
-const moreTools = ref(false);
 const spaceHeld = ref(false);
 const pan = ref({ x: 0, y: 0 });
 const typing = (event) => ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName) || event.target?.isContentEditable;
@@ -2286,7 +2285,6 @@ provide(WORKSPACE_PAGE, {
   live,
   loadExistingBase,
   loadPlugins,
-  moreTools,
   move,
   moveOutlet,
   objectLabel,

@@ -38,7 +38,8 @@ test('venue base rig can be edited on the canvas and persists', async ({ page, r
   // can't be picked by clicking its label), so select it from the "All gear" DOM table, then rename
   // it in the inspector on the Stage (canvas) tab. Edits commit through the incremental graph route
   // (no separate "Save" step).
-  await page.getByRole('button', { name: 'Add gear' }).click();
+  await page.getByTestId('add-menu').click();
+  await page.getByTestId('add-gear-element').click();
   await page.getByTestId('add-gear-speaker_main').click();
   await page.getByRole('tab', { name: 'All gear' }).click();
   const mainRow = page
@@ -235,6 +236,7 @@ test('audience corners can be typed in as coordinates or calculations and persis
   const venue = await venueRes.json();
 
   await page.goto(`/venues/${venue.id}/base-rig`);
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('audience-edit-points').click();
   const rows = page.getByTestId('polygon-point-row');
   await expect(rows).toHaveCount(3);
@@ -323,7 +325,8 @@ test('the base rig tolerates gear arriving before the venue has loaded', async (
   });
   const venue = await venueRes.json();
   await page.goto(`/venues/${venue.id}/base-rig`);
-  await page.getByRole('button', { name: 'Add gear' }).click();
+  await page.getByTestId('add-menu').click();
+  await page.getByTestId('add-gear-element').click();
   await page.getByTestId('add-gear-speaker_main').click();
 
   // reload with the venue request held back so the gear is there first
@@ -353,10 +356,12 @@ test('the base rig canvas has rulers, a measure tool, distance guides and a hand
   const hand = page.getByTestId('hand-tool');
   await expect(hand).toBeVisible();
   await hand.click();
-  // the tool is a toggle: it shows as active (primary colour) once pressed
+  // Select / Hand / Connect is one switch: Hand lights up once pressed, and pressing it again goes
+  // back to Select
   await expect(hand).toHaveClass(/bg-primary/);
   await hand.click();
   await expect(hand).not.toHaveClass(/bg-primary/);
+  await expect(page.getByTestId('select-tool')).toHaveClass(/bg-primary/);
 });
 
 test('the base rig map is fitted to its column on load, with the free border (#274)', async ({
@@ -444,7 +449,8 @@ test('a selected object can be duplicated on the venue map', async ({ page, requ
   });
   const venue = await venueRes.json();
   await page.goto(`/venues/${venue.id}/base-rig`);
-  await page.getByRole('button', { name: 'Add gear' }).click();
+  await page.getByTestId('add-menu').click();
+  await page.getByTestId('add-gear-element').click();
   await page.getByTestId('add-gear-speaker_main').click();
   // nothing selected yet: the button is disabled
   await expect(page.getByTestId('venue-duplicate')).toBeDisabled();
