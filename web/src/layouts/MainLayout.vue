@@ -1,36 +1,20 @@
 <template>
   <q-layout view="hHh Lpr lff">
-    <q-header
-      elevated
-      class="bg-primary text-white"
+    <EcHeader
+      :title="t('app.name')"
+      logo="/logo.png"
+      menu-label="Menu"
+      @menu="leftDrawerOpen = !leftDrawerOpen"
     >
-      <q-toolbar>
-        <q-btn
-          flat
-          dense
-          round
-          icon="menu"
-          aria-label="Menu"
-          @click="leftDrawerOpen = !leftDrawerOpen"
-        />
-
-        <q-toolbar-title class="row items-center no-wrap">
-          <img
-            src="/logo.png"
-            alt="Stagewire"
-            class="sw-logo q-mr-xs"
-          >
-          <span class="ellipsis">{{ t('app.name') }}</span>
-        </q-toolbar-title>
-
-        <!-- A viewer is read-only everywhere: say so up front instead of letting edits fail -->
+      <!-- A viewer is read-only everywhere: say so up front instead of letting edits fail -->
+      <template #title>
         <q-chip
           v-if="authStore.user && !authStore.canEdit"
           dense
           square
-          color="white"
-          text-color="primary"
+          outline
           icon="visibility"
+          class="text-body2"
           data-testid="view-only-badge"
         >
           {{ t('app.viewOnly') }}
@@ -38,196 +22,148 @@
             {{ t('app.viewOnlyHint') }}
           </q-tooltip>
         </q-chip>
+      </template>
 
-        <q-space />
+      <!-- Desktop: inline actions -->
+      <div class="gt-xs row items-center no-wrap">
+        <EcThemeSwitch
+          :model-value="mode"
+          :label="t('app.theme.label')"
+          :labels="themeLabels"
+          @update:model-value="setMode"
+        />
+        <q-btn-dropdown
+          flat
+          dense
+          icon="language"
+          data-testid="language-switcher"
+          :label="t(`app.language.${locale}`)"
+        >
+          <q-list>
+            <q-item
+              v-for="l in locales"
+              :key="l"
+              v-close-popup
+              clickable
+              :data-testid="`lang-${l}`"
+              @click="switchLocale(l)"
+            >
+              <q-item-section>{{ t(`app.language.${l}`) }}</q-item-section>
+            </q-item>
+          </q-list>
+        </q-btn-dropdown>
+        <q-btn-dropdown
+          flat
+          dense
+          icon="account_circle"
+          :label="userLabel"
+        >
+          <q-list>
+            <q-item
+              v-close-popup
+              clickable
+              @click="logout"
+            >
+              <q-item-section avatar>
+                <q-icon name="logout" />
+              </q-item-section>
+              <q-item-section>{{ t('app.actions.logout') }}</q-item-section>
+            </q-item>
+            <!-- which release this server runs (APP_VERSION), for support and self-hosters -->
+            <q-item
+              v-if="serverVersion"
+              dense
+              data-testid="app-version"
+            >
+              <q-item-section class="text-caption text-grey-6">
+                {{ t('app.version', { version: serverVersion }) }}
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </q-btn-dropdown>
+      </div>
 
-        <!-- Desktop: inline actions -->
-        <div class="gt-xs row items-center no-wrap">
-          <q-btn-dropdown
-            flat
-            dense
-            no-caps
-            :icon="themeIcon"
-            :label="t(`app.theme.${mode}.short`)"
-            content-class="theme-menu"
-          >
-            <q-list dense>
-              <q-item
-                v-for="m in modes"
-                :key="m"
-                v-close-popup
-                clickable
-                :active="mode === m"
-                active-class="text-primary"
-                @click="setMode(m)"
-              >
-                <q-item-section
-                  avatar
-                  style="min-width: 32px"
-                >
-                  <q-icon :name="m === 'light' ? 'light_mode' : m === 'dark' ? 'dark_mode' : 'brightness_auto'" />
-                </q-item-section>
-                <q-item-section>{{ t(`app.theme.${m}.label`) }}</q-item-section>
-                <q-item-section
-                  v-if="mode === m"
-                  side
-                >
-                  <q-icon
-                    name="check"
-                    color="primary"
-                  />
-                </q-item-section>
-              </q-item>
-            </q-list>
-          </q-btn-dropdown>
-          <q-btn-dropdown
-            flat
-            dense
-            icon="language"
-            data-testid="language-switcher"
-            :label="t(`app.language.${locale}`)"
-          >
-            <q-list>
-              <q-item
-                v-for="l in locales"
-                :key="l"
-                v-close-popup
-                clickable
-                :data-testid="`lang-${l}`"
-                @click="switchLocale(l)"
-              >
-                <q-item-section>{{ t(`app.language.${l}`) }}</q-item-section>
-              </q-item>
-            </q-list>
-          </q-btn-dropdown>
-          <q-btn-dropdown
-            flat
-            dense
-            icon="account_circle"
-            :label="userLabel"
-          >
-            <q-list>
-              <q-item
-                v-close-popup
-                clickable
-                @click="logout"
-              >
-                <q-item-section avatar>
-                  <q-icon name="logout" />
-                </q-item-section>
-                <q-item-section>{{ t('app.actions.logout') }}</q-item-section>
-              </q-item>
-              <!-- which release this server runs (APP_VERSION), for support and self-hosters -->
-              <q-item
-                v-if="serverVersion"
-                dense
-                data-testid="app-version"
-              >
-                <q-item-section class="text-caption text-grey-6">
-                  {{ t('app.version', { version: serverVersion }) }}
-                </q-item-section>
-              </q-item>
-            </q-list>
-          </q-btn-dropdown>
-        </div>
+      <!-- Mobile: collapsed kebab menu -->
+      <div class="lt-sm">
+        <q-btn-dropdown
+          flat
+          dense
+          round
+          icon="more_vert"
+        >
+          <q-list>
+            <q-item
+              v-if="isAdmin"
+              v-ripple
+              clickable
+              to="/reports"
+              @click="leftDrawerOpen = false"
+            >
+              <q-item-section avatar>
+                <q-icon name="description" />
+              </q-item-section>
+              <q-item-section>{{ t('reports.title') }}</q-item-section>
+            </q-item>
+            <q-item
+              v-if="isAdmin"
+              v-close-popup
+              clickable
+              @click="goSettings"
+            >
+              <q-item-section avatar>
+                <q-icon name="settings" />
+              </q-item-section>
+              <q-item-section>{{ t('settings.title') }}</q-item-section>
+            </q-item>
+            <q-item-label header>
+              {{ t('app.theme.label') }}
+            </q-item-label>
+            <EcThemeOptions
+              :model-value="mode"
+              :labels="themeLabels"
+              @update:model-value="setMode"
+            />
+            <q-item
+              v-for="l in locales"
+              :key="l"
+              v-close-popup
+              clickable
+              :data-testid="`lang-drawer-${l}`"
+              @click="switchLocale(l)"
+            >
+              <q-item-section avatar>
+                <q-icon name="language" />
+              </q-item-section>
+              <q-item-section>{{ t(`app.language.${l}`) }}</q-item-section>
+            </q-item>
+            <q-item
+              v-close-popup
+              clickable
+              @click="logout"
+            >
+              <q-item-section avatar>
+                <q-icon name="logout" />
+              </q-item-section>
+              <q-item-section>{{ t('app.actions.logout') }}</q-item-section>
+            </q-item>
+            <!-- which release this server runs (APP_VERSION), for support and self-hosters -->
+            <q-item
+              v-if="serverVersion"
+              dense
+              data-testid="app-version"
+            >
+              <q-item-section class="text-caption text-grey-6">
+                {{ t('app.version', { version: serverVersion }) }}
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </q-btn-dropdown>
+      </div>
 
-        <!-- Mobile: collapsed kebab menu -->
-        <div class="lt-sm">
-          <q-btn-dropdown
-            flat
-            dense
-            round
-            icon="more_vert"
-          >
-            <q-list>
-              <q-item
-                v-if="isAdmin"
-                v-ripple
-                clickable
-                to="/reports"
-                @click="leftDrawerOpen = false"
-              >
-                <q-item-section avatar>
-                  <q-icon name="description" />
-                </q-item-section>
-                <q-item-section>{{ t('reports.title') }}</q-item-section>
-              </q-item>
-              <q-item
-                v-if="isAdmin"
-                v-close-popup
-                clickable
-                @click="goSettings"
-              >
-                <q-item-section avatar>
-                  <q-icon name="settings" />
-                </q-item-section>
-                <q-item-section>{{ t('settings.title') }}</q-item-section>
-              </q-item>
-              <q-item-label header>
-                {{ t('app.theme.label') }}
-              </q-item-label>
-              <q-item
-                v-for="m in modes"
-                :key="m"
-                v-close-popup
-                clickable
-                :active="mode === m"
-                active-class="text-primary"
-                @click="setMode(m)"
-              >
-                <q-item-section avatar>
-                  <q-icon :name="m === 'light' ? 'light_mode' : m === 'dark' ? 'dark_mode' : 'brightness_auto'" />
-                </q-item-section>
-                <q-item-section>{{ t(`app.theme.${m}.label`) }}</q-item-section>
-                <q-item-section
-                  v-if="mode === m"
-                  side
-                >
-                  <q-icon
-                    name="check"
-                    color="primary"
-                  />
-                </q-item-section>
-              </q-item>
-              <q-item
-                v-for="l in locales"
-                :key="l"
-                v-close-popup
-                clickable
-                :data-testid="`lang-drawer-${l}`"
-                @click="switchLocale(l)"
-              >
-                <q-item-section avatar>
-                  <q-icon name="language" />
-                </q-item-section>
-                <q-item-section>{{ t(`app.language.${l}`) }}</q-item-section>
-              </q-item>
-              <q-item
-                v-close-popup
-                clickable
-                @click="logout"
-              >
-                <q-item-section avatar>
-                  <q-icon name="logout" />
-                </q-item-section>
-                <q-item-section>{{ t('app.actions.logout') }}</q-item-section>
-              </q-item>
-              <!-- which release this server runs (APP_VERSION), for support and self-hosters -->
-              <q-item
-                v-if="serverVersion"
-                dense
-                data-testid="app-version"
-              >
-                <q-item-section class="text-caption text-grey-6">
-                  {{ t('app.version', { version: serverVersion }) }}
-                </q-item-section>
-              </q-item>
-            </q-list>
-          </q-btn-dropdown>
-        </div>
-      </q-toolbar>
-      <OfflineBanner />
-    </q-header>
+      <template #below>
+        <OfflineBanner />
+      </template>
+    </EcHeader>
 
     <q-drawer
       v-model="leftDrawerOpen"
@@ -316,10 +252,12 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import EcHeader from '@sj-tech-sweden/ui/vue/EcHeader.vue'
+import EcThemeOptions from '@sj-tech-sweden/ui/vue/EcThemeOptions.vue'
+import EcThemeSwitch from '@sj-tech-sweden/ui/vue/EcThemeSwitch.vue'
 import { SUPPORTED_LOCALES, setLocale } from '../i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
-import { modeIcon } from '@/utils/theme'
 import { setViewOnly } from '@/utils/viewOnly'
 import { useOfflineStore } from '@/stores/offline'
 import OfflineBanner from '@/components/offline/OfflineBanner.vue'
@@ -345,9 +283,12 @@ const leftDrawerOpen = ref(false)
 const isAdmin = computed(() => authStore.isAdmin)
 const userLabel = computed(() => authStore.user?.email || t('app.actions.login'))
 
-const modes = computed(() => themeStore.modes)
 const mode = computed(() => themeStore.mode)
-const themeIcon = computed(() => modeIcon(themeStore.mode))
+const themeLabels = computed(() => ({
+  light: t('app.theme.light.label'),
+  dark: t('app.theme.dark.label'),
+  auto: t('app.theme.auto.label'),
+}))
 
 function setMode(m) {
   themeStore.setMode(m)
@@ -375,11 +316,3 @@ async function logout() {
   router.replace('/login')
 }
 </script>
-
-<style scoped>
-.sw-logo {
-  height: 28px;
-  width: auto;
-  object-fit: contain;
-}
-</style>

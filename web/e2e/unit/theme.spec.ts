@@ -6,7 +6,6 @@ import {
   isValidMode,
   readStoredMode,
   getSystemPrefersDark,
-  modeIcon,
 } from '../../src/utils/theme';
 
 test('THEME_MODES lists the three supported modes', () => {
@@ -35,12 +34,6 @@ test('resolveDark maps modes and auto to a boolean', () => {
 test('resolveDark treats unknown modes as auto (follows the OS)', () => {
   expect(resolveDark('banana', false)).toBe(false);
   expect(resolveDark('banana', true)).toBe(true);
-});
-
-test('modeIcon returns the right material icon per mode', () => {
-  expect(modeIcon('light')).toBe('light_mode');
-  expect(modeIcon('dark')).toBe('dark_mode');
-  expect(modeIcon('auto')).toBe('brightness_auto');
 });
 
 test('readStoredMode returns the stored valid mode, else the default', () => {

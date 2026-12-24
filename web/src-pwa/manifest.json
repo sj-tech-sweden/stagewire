@@ -6,7 +6,7 @@
   "description": "Stage plots & patch sheets",
   "display": "standalone",
   "background_color": "#0C1114",
-  "theme_color": "#3F873F",
+  "theme_color": "#182228",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",

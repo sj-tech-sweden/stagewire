@@ -1,107 +1,106 @@
 <template>
   <q-layout view="hHh lpR fFf">
     <q-page-container>
-      <q-page class="flex flex-center bg-grey-2 auth-page">
-        <!-- An invite or password reset link an admin passed on (Stagewire sends no email). The
-             token is in the path; the page asks the API whose link it is, then sets the password
-             and signs the person in. Reachable without a session (see router/index.js). -->
-        <q-card
-          class="auth-card q-pa-lg"
-          style="width: 420px; max-width: 92vw"
-          data-testid="invite-page"
+      <!-- An invite or password reset link an admin passed on (Stagewire sends no email). The
+           token is in the path; the page asks the API whose link it is, then sets the password
+           and signs the person in. Reachable without a session (see router/index.js). -->
+      <EcAuthPage
+        :title="link?.purpose === 'reset' ? t('auth.invite.resetTitle') : t('auth.invite.title')"
+        logo="/logo.png"
+        image="/login-bg.jpeg"
+        data-testid="invite-page"
+      >
+        <template
+          v-if="link"
+          #subtitle
         >
-          <q-card-section class="text-center">
-            <img
-              src="/logo.png"
-              alt="Stagewire"
-              class="sw-logo q-mb-sm"
-            >
-            <div class="text-h5">
-              {{ link?.purpose === 'reset' ? t('auth.invite.resetTitle') : t('auth.invite.title') }}
-            </div>
-            <div
-              v-if="link"
-              class="text-subtitle2 text-grey-7"
-              data-testid="invite-email"
-            >
-              {{ link.email }}
-            </div>
-          </q-card-section>
+          <span data-testid="invite-email">{{ link.email }}</span>
+        </template>
+        <q-inner-loading :showing="loading" />
 
-          <q-inner-loading :showing="loading" />
-
-          <q-banner
-            v-if="invalid"
-            class="bg-negative text-white q-mb-md"
-            data-testid="invite-invalid"
-          >
-            {{ t('auth.invite.invalid') }}
-            <template #action>
-              <q-btn
-                flat
-                :label="t('auth.setup.goToLogin')"
-                @click="router.replace('/login')"
-              />
-            </template>
-          </q-banner>
-          <q-banner
-            v-if="error"
-            class="bg-negative text-white q-mb-md"
-          >
-            {{ error }}
-          </q-banner>
-
-          <template v-if="link">
-            <q-card-section class="q-gutter-md">
-              <div
-                v-if="link.purpose === 'invite'"
-                class="row q-gutter-sm"
-              >
-                <q-input
-                  v-model="form.first_name"
-                  class="col"
-                  :label="t('auth.setup.firstName')"
-                  autofocus
-                  data-testid="invite-first-name"
-                />
-                <q-input
-                  v-model="form.last_name"
-                  class="col"
-                  :label="t('auth.setup.lastName')"
-                />
-              </div>
-              <q-input
-                v-model="form.password"
-                :label="t('auth.login.password')"
-                type="password"
-                autocomplete="new-password"
-                :hint="t('auth.setup.minLength')"
-                :error="!!form.password && form.password.length < MIN_PASSWORD"
-                data-testid="invite-password"
-              />
-              <q-input
-                v-model="confirm"
-                :label="t('auth.setup.confirmPassword')"
-                type="password"
-                autocomplete="new-password"
-                :error="!!confirm && confirm !== form.password"
-                :error-message="t('auth.setup.passwordMismatch')"
-                data-testid="invite-confirm"
-              />
-            </q-card-section>
-            <q-card-actions align="center">
-              <q-btn
-                color="primary"
-                :label="link.purpose === 'reset' ? t('auth.invite.setPassword') : t('auth.invite.createAccount')"
-                :loading="saving"
-                :disable="!canSubmit"
-                data-testid="invite-submit"
-                @click="onSubmit"
-              />
-            </q-card-actions>
+        <q-banner
+          v-if="invalid"
+          class="bg-negative text-white q-mb-md"
+          data-testid="invite-invalid"
+        >
+          {{ t('auth.invite.invalid') }}
+          <template #action>
+            <q-btn
+              flat
+              :label="t('auth.setup.goToLogin')"
+              @click="router.replace('/login')"
+            />
           </template>
-        </q-card>
-      </q-page>
+        </q-banner>
+        <q-banner
+          v-if="error"
+          class="bg-negative text-white q-mb-md"
+        >
+          {{ error }}
+        </q-banner>
+
+        <template v-if="link">
+          <div
+            class="column no-wrap q-mb-lg"
+            style="gap: 16px"
+          >
+            <div
+              v-if="link.purpose === 'invite'"
+              class="row no-wrap"
+              style="gap: 8px"
+            >
+              <q-input
+                v-model="form.first_name"
+                outlined
+                dense
+                class="col"
+                :label="t('auth.setup.firstName')"
+                autofocus
+                data-testid="invite-first-name"
+              />
+              <q-input
+                v-model="form.last_name"
+                outlined
+                dense
+                class="col"
+                :label="t('auth.setup.lastName')"
+              />
+            </div>
+            <q-input
+              v-model="form.password"
+              outlined
+              dense
+              :label="t('auth.login.password')"
+              type="password"
+              autocomplete="new-password"
+              :hint="t('auth.setup.minLength')"
+              :error="!!form.password && form.password.length < MIN_PASSWORD"
+              data-testid="invite-password"
+            />
+            <q-input
+              v-model="confirm"
+              outlined
+              dense
+              :label="t('auth.setup.confirmPassword')"
+              type="password"
+              autocomplete="new-password"
+              :error="!!confirm && confirm !== form.password"
+              :error-message="t('auth.setup.passwordMismatch')"
+              data-testid="invite-confirm"
+            />
+          </div>
+          <q-btn
+            color="primary"
+            unelevated
+            class="full-width"
+            :label="link.purpose === 'reset' ? t('auth.invite.setPassword') : t('auth.invite.createAccount')"
+            :loading="saving"
+            :disable="!canSubmit"
+            data-testid="invite-submit"
+            @click="onSubmit"
+          />
+        </template>
+      </EcAuthPage>
     </q-page-container>
   </q-layout>
 </template>
@@ -110,6 +109,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import EcAuthPage from '@sj-tech-sweden/ui/vue/EcAuthPage.vue'
 import { api } from '@/boot/api'
 import { useAuthStore } from '@/stores/auth'
 import { apiErrorText } from '@/utils/errors'
@@ -168,11 +168,3 @@ async function onSubmit() {
 
 onMounted(load)
 </script>
-
-<style scoped>
-.sw-logo {
-  height: 56px;
-  width: auto;
-  object-fit: contain;
-}
-</style>

@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@quasar/extras": "^2.0.0",
-    "@sj-tech-sweden/ui": "^0.2.0",
+    "@sj-tech-sweden/ui": "^0.3.0",
     "@thermal-label/brother-ql-core": "0.6.3",
     "@thermal-label/brother-ql-web": "0.6.3",
     "axios": "^1.7.7",

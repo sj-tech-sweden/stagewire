@@ -1,25 +1,18 @@
 <template>
   <q-page class="q-pa-md">
-    <div class="row items-center q-mb-md">
-      <div class="col-12 col-sm">
-        <div class="text-h5">
-          {{ t('syncUtilities.title') }}
-        </div>
-        <div class="text-caption text-grey-7">
-          {{ t('syncUtilities.subtitle') }}
-        </div>
-      </div>
-      <div class="col-12 col-sm-auto row justify-end q-gutter-sm q-sm-mt-none">
-        <q-btn
-          v-if="canEdit"
-          color="primary"
-          icon="add"
-          :label="t('syncUtilities.register')"
-          data-testid="sync-register"
-          @click="registerOpen = true"
-        />
-      </div>
-    </div>
+    <EcPageHeader
+      :title="t('syncUtilities.title')"
+      :subtitle="t('syncUtilities.subtitle')"
+    >
+      <q-btn
+        v-if="canEdit"
+        color="primary"
+        icon="add"
+        :label="t('syncUtilities.register')"
+        data-testid="sync-register"
+        @click="registerOpen = true"
+      />
+    </EcPageHeader>
 
     <q-card
       flat
@@ -688,6 +681,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useRoute } from 'vue-router';
+import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useAuthStore } from '@/stores/auth';
 import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vue';

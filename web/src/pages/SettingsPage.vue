@@ -9,9 +9,7 @@
     </div>
 
     <template v-else>
-      <div class="text-h5 q-mb-md">
-        {{ t('settings.title') }}
-      </div>
+      <EcPageHeader :title="t('settings.title')" />
 
       <q-tabs
         v-model="tab"
@@ -1155,6 +1153,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { copyToClipboard, useQuasar } from 'quasar'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue'
 import { api } from '@/boot/api'
 import { apiErrorText } from '@/utils/errors'
 import { useAuthStore } from '@/stores/auth'

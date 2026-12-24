@@ -1,88 +1,78 @@
 <template>
   <q-layout view="hHh lpR fFf">
     <q-page-container>
-      <q-page class="flex flex-center auth-page">
-        <q-card
-          class="auth-card q-pa-lg"
-          style="width: 400px; max-width: 92vw"
+      <EcAuthPage
+        :title="t('app.name')"
+        :subtitle="t('auth.login.subtitle')"
+        logo="/logo.png"
+        image="/login-bg.jpeg"
+      >
+        <q-banner
+          v-if="authStore.error"
+          class="bg-negative text-white q-mb-md"
         >
-          <q-card-section class="text-center">
-            <img
-              src="/logo.png"
-              alt="Stagewire"
-              class="sw-logo q-mb-sm"
-            >
-            <div class="text-h5">
-              {{ t('app.name') }}
-            </div>
-            <div class="text-subtitle2 text-grey-7">
-              {{ t('auth.login.subtitle') }}
-            </div>
-          </q-card-section>
+          {{ authStore.error }}
+        </q-banner>
+        <q-banner
+          v-else-if="route.query.reason === 'expired'"
+          class="bg-warning text-dark q-mb-md"
+          data-testid="session-expired"
+        >
+          {{ t('auth.login.sessionExpired') }}
+        </q-banner>
 
-          <q-banner
-            v-if="authStore.error"
-            class="bg-negative text-white q-mb-md"
-          >
-            {{ authStore.error }}
-          </q-banner>
-          <q-banner
-            v-else-if="route.query.reason === 'expired'"
-            class="bg-warning text-dark q-mb-md"
-            data-testid="session-expired"
-          >
-            {{ t('auth.login.sessionExpired') }}
-          </q-banner>
+        <q-form @submit.prevent="onSubmit">
+          <q-input
+            v-model="email"
+            :label="t('auth.login.email')"
+            type="email"
+            outlined
+            dense
+            autofocus
+            autocomplete="username"
+            class="q-mb-sm"
+            :rules="[(v) => !!v || t('auth.login.required')]"
+          />
+          <q-input
+            v-model="password"
+            :label="t('auth.login.password')"
+            type="password"
+            outlined
+            dense
+            autocomplete="current-password"
+            class="q-mb-md"
+            :rules="[(v) => !!v || t('auth.login.required')]"
+          />
+          <q-btn
+            type="submit"
+            color="primary"
+            unelevated
+            class="full-width"
+            :label="t('auth.login.signIn')"
+            :loading="authStore.loading"
+          />
+        </q-form>
 
-          <q-form
-            class="q-gutter-md"
-            @submit.prevent="onSubmit"
+        <template v-if="providers.length">
+          <q-separator class="q-my-md" />
+          <div class="text-center text-caption q-mb-sm">
+            {{ t('auth.login.sso') }}
+          </div>
+          <q-card-actions
+            align="center"
+            class="column q-gutter-sm"
           >
-            <q-input
-              v-model="email"
-              :label="t('auth.login.email')"
-              type="email"
-              autofocus
-              :rules="[(v) => !!v || t('auth.login.required')]"
-            />
-            <q-input
-              v-model="password"
-              :label="t('auth.login.password')"
-              type="password"
-              :rules="[(v) => !!v || t('auth.login.required')]"
-            />
-          </q-form>
-
-          <q-card-actions align="center">
             <q-btn
+              v-for="p in providers"
+              :key="p.provider"
+              outline
               color="primary"
-              :label="t('auth.login.signIn')"
-              :loading="authStore.loading"
-              @click="onSubmit"
+              :label="t('auth.login.continueWith', { provider: p.display_name })"
+              @click="startSso(p)"
             />
           </q-card-actions>
-
-          <template v-if="providers.length">
-            <q-separator class="q-my-md" />
-            <div class="text-center text-caption text-grey-7 q-mb-sm">
-              {{ t('auth.login.sso') }}
-            </div>
-            <q-card-actions
-              align="center"
-              class="column q-gutter-sm"
-            >
-              <q-btn
-                v-for="p in providers"
-                :key="p.provider"
-                outline
-                color="primary"
-                :label="t('auth.login.continueWith', { provider: p.display_name })"
-                @click="startSso(p)"
-              />
-            </q-card-actions>
-          </template>
-        </q-card>
-      </q-page>
+        </template>
+      </EcAuthPage>
     </q-page-container>
   </q-layout>
 </template>
@@ -91,6 +81,7 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import EcAuthPage from '@sj-tech-sweden/ui/vue/EcAuthPage.vue'
 import { api } from '@/boot/api'
 import { useAuthStore } from '@/stores/auth'
 import { getApiBaseUrl } from '../utils/runtime-config'
@@ -172,21 +163,3 @@ onMounted(async () => {
   }
 })
 </script>
-
-<style scoped>
-.auth-page {
-  background-image:
-    linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55)),
-    url('/login-bg.jpeg');
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-attachment: fixed;
-}
-
-.sw-logo {
-  height: 56px;
-  width: auto;
-  object-fit: contain;
-}
-</style>

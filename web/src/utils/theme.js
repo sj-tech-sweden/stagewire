@@ -50,10 +50,3 @@ export function getSystemPrefersDark() {
   if (typeof window === 'undefined' || !window.matchMedia) return true;
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
-
-// Icon name for each mode, used by the theme switcher in the header.
-export function modeIcon(mode) {
-  if (mode === 'light') return 'light_mode';
-  if (mode === 'dark') return 'dark_mode';
-  return 'brightness_auto';
-}

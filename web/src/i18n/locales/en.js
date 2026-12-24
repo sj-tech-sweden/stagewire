@@ -23,9 +23,9 @@ export default {
     toggleDarkMode: 'Toggle dark mode',
     theme: {
       label: 'Theme',
-      light: { label: 'Light', short: 'Light' },
-      dark: { label: 'Dark', short: 'Dark' },
-      auto: { label: 'Auto', short: 'Auto' },
+      light: { label: 'Light' },
+      dark: { label: 'Dark' },
+      auto: { label: 'Auto' },
     },
     nav: {
       home: "Home",

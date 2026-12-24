@@ -1,17 +1,12 @@
 <template>
   <q-page class="q-pa-md">
-    <div class="row items-center q-mb-md">
-      <div class="text-h5">
-        {{ t('jobs.title') }}
-      </div>
-      <q-space />
+    <EcPageHeader :title="t('jobs.title')">
       <!-- deleted jobs, restorable for 30 days (components/JobTrashDialog.vue) -->
       <q-btn
         v-if="!offline.active"
         flat
         no-caps
         icon="delete_outline"
-        class="q-mr-sm"
         :label="$q.screen.gt.xs ? t('jobs.trash.title') : undefined"
         data-view-ok
         data-testid="job-trash-open"
@@ -25,7 +20,7 @@
         data-testid="new-job"
         @click="dialog = true"
       />
-    </div>
+    </EcPageHeader>
 
     <q-input
       v-model="query"
@@ -222,6 +217,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
+import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue'
 import { apiErrorText } from '@/utils/errors';
 import { useJobsStore } from '@/stores/jobs';
 import { useAuthStore } from '@/stores/auth';

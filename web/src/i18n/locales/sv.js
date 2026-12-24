@@ -23,9 +23,9 @@ export default {
     toggleDarkMode: 'Växla mörkt läge',
     theme: {
       label: 'Tema',
-      light: { label: 'Ljust', short: 'Ljust' },
-      dark: { label: 'Mörkt', short: 'Mörkt' },
-      auto: { label: 'Auto', short: 'Auto' },
+      light: { label: 'Ljust' },
+      dark: { label: 'Mörkt' },
+      auto: { label: 'Auto' },
     },
     nav: {
       home: "Hem",
