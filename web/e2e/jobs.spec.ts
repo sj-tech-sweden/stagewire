@@ -119,7 +119,7 @@ test('the event date and time are chosen together in one picker popup', async ({
   await dialog.locator('input').nth(0).fill(title);
 
   const picker = dialog.locator('.q-input', { hasText: /event date|evenemangsdatum/i });
-  await picker.click();
+  await picker.getByRole('button', { name: 'Pick a date' }).click();
 
   // The combined picker opens a single popup holding BOTH the calendar (q-date) and the clock
   // (q-time) — not two separate icon popups.
@@ -133,7 +133,8 @@ test('the event date and time are chosen together in one picker popup', async ({
   // Pick a date (Today) and a time (14:30 via the clock dial). The q-time needs both an hour and a
   // minute before it emits a complete value, so click hour 14 then minute 30. Both update one field.
   await page.locator('.q-date').getByRole('button', { name: 'Today', exact: true }).first().click();
-  await expect(picker.locator('input')).toHaveValue(expectedDate);
+  // The field puts a space after the date, ready for a time to be typed.
+  await expect(picker.locator('input')).toHaveValue(new RegExp(`^${expectedDate} ?$`));
 
   await page.locator('.q-time .q-time__clock-pos-14').click();
   // The minute ring is labelled in 5-minute steps; pick "30" by its exact text (the position
@@ -142,8 +143,8 @@ test('the event date and time are chosen together in one picker popup', async ({
   // The field now shows date + 24h time once both parts are chosen.
   await expect(picker.locator('input')).toHaveValue(new RegExp(`^${expectedDate} 14:30$`));
 
-  // Close via the popup's OK button and save.
-  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  // Close via the popup's Done button and save.
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await dialog.getByTestId('job-create').click();
   await dialog.waitFor({ state: 'hidden', timeout: 10000 });
 

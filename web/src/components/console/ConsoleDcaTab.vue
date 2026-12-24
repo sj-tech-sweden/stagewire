@@ -32,48 +32,10 @@
             :aria-label="t('workspace.colourPick')"
             data-testid="dca-colour"
           >
-            <q-popup-proxy @hide="commitDcaColour(n)">
-              <q-card
-                class="q-pa-sm"
-                style="width: 260px"
-              >
-                <div class="row q-gutter-xs q-mb-sm">
-                  <q-btn
-                    v-for="preset in PRESET_COLOURS"
-                    :key="preset"
-                    dense
-                    unelevated
-                    round
-                    size="sm"
-                    class="tap-target-dot"
-                    :style="{ background: preset }"
-                    :aria-label="preset"
-                    @click="setDcaColour(n, preset)"
-                  />
-                </div>
-                <q-color
-                  :model-value="dcaColourDraft(n)"
-                  format-model="hex"
-                  no-header
-                  no-footer
-                  default-view="spectrum"
-                  flat
-                  @update:model-value="(v) => (pendingDcaColour = { n, value: v })"
-                  @change="(v) => setDcaColour(n, v)"
-                />
-                <q-btn
-                  v-close-popup
-                  flat
-                  dense
-                  no-caps
-                  icon="format_color_reset"
-                  data-edit
-                  :label="t('workspace.colourClear')"
-                  :disable="!dcaDraft[n].color"
-                  @click="setDcaColour(n, null)"
-                />
-              </q-card>
-            </q-popup-proxy>
+            <ColourMenu
+              :model-value="dcaDraft[n].color"
+              @update:model-value="(v) => setDcaColour(n, v)"
+            />
           </q-btn>
           <q-input
             v-model="dcaDraft[n].name"
@@ -127,21 +89,18 @@
 // the state, drafts and savers (other tabs share them) and provides them; this file is only
 // the tab's markup, so its template is unchanged from when it lived in the panel.
 import { inject } from 'vue';
+import ColourMenu from '@/components/ColourMenu.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import StripPicker from '@/components/StripPicker.vue';
 import { CONSOLE_PANEL } from '@/components/console/context';
 
 const {
-  PRESET_COLOURS,
   busSwatchStyle,
-  commitDcaColour,
-  dcaColourDraft,
   dcaDraft,
   dcaItems,
   dcaNumbers,
   dcaSaver,
   openDcaNotes,
-  pendingDcaColour,
   setDcaColour,
   t,
 } = inject(CONSOLE_PANEL);

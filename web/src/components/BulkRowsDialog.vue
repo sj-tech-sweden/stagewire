@@ -139,59 +139,14 @@
               :hint="t('bulkRows.sourceHint')"
               data-testid="bulk-value"
             />
-            <div
+            <ColourField
               v-else-if="fieldKind === 'colour'"
+              v-model="value"
+              clearable
+              :label="fieldLabel"
+              :hint="value ? undefined : t('workspace.colourUnset')"
               data-testid="bulk-value"
-            >
-              <div class="row items-center q-gutter-xs q-mb-xs">
-                <q-btn
-                  v-for="preset in PRESET_COLOURS"
-                  :key="preset"
-                  dense
-                  unelevated
-                  round
-                  size="sm"
-                  :style="{ background: preset, outline: value === preset ? '2px solid white' : '' }"
-                  :aria-label="preset"
-                  :data-testid="`bulk-colour-preset-${preset.slice(1)}`"
-                  @click="value = preset"
-                />
-                <q-btn
-                  dense
-                  flat
-                  round
-                  size="sm"
-                  icon="palette"
-                  :aria-label="t('workspace.colourPick')"
-                  data-testid="bulk-colour-custom"
-                >
-                  <q-popup-proxy>
-                    <q-color
-                      :model-value="value || '#ffffff'"
-                      format-model="hex"
-                      no-header
-                      no-footer
-                      default-view="spectrum"
-                      flat
-                      @change="(v) => (value = v)"
-                    />
-                  </q-popup-proxy>
-                </q-btn>
-                <q-btn
-                  dense
-                  flat
-                  no-caps
-                  size="sm"
-                  icon="format_color_reset"
-                  :label="t('workspace.colourClear')"
-                  data-testid="bulk-colour-clear"
-                  @click="value = null"
-                />
-              </div>
-              <div class="text-caption text-grey-6">
-                {{ value || t('workspace.colourUnset') }}
-              </div>
-            </div>
+            />
             <q-input
               v-else
               v-model="value"
@@ -266,7 +221,7 @@ import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { INSTRUMENT_GROUP_KEYS } from '@/utils/instrumentGroups';
 import { bulkFields, INPUT_TYPES, parseAlternate } from '@/utils/bulkRows';
-import { PRESET_COLOURS } from '@/utils/colour';
+import ColourField from '@/components/ColourField.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 
 const props = defineProps({

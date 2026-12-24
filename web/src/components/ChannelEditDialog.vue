@@ -137,45 +137,10 @@
             :aria-label="t('workspace.colourPick')"
             data-testid="channel-edit-colour"
           >
-            <q-popup-proxy v-if="channel.attributes.stereo_link_role !== 'secondary'">
-              <q-card
-                class="q-pa-sm"
-                style="width: 260px"
-              >
-                <div class="row q-gutter-xs q-mb-sm">
-                  <q-btn
-                    v-for="preset in PRESET_COLOURS"
-                    :key="preset"
-                    dense
-                    unelevated
-                    round
-                    size="sm"
-                    :style="{ background: preset }"
-                    :aria-label="preset"
-                    @click="form.color_code = preset"
-                  />
-                </div>
-                <q-color
-                  v-model="form.color_code"
-                  format-model="hex"
-                  no-header
-                  no-footer
-                  default-view="spectrum"
-                  flat
-                />
-                <q-btn
-                  v-close-popup
-                  flat
-                  dense
-                  no-caps
-                  icon="format_color_reset"
-                  data-edit
-                  :label="t('workspace.colourClear')"
-                  :disable="!form.color_code"
-                  @click="form.color_code = null"
-                />
-              </q-card>
-            </q-popup-proxy>
+            <ColourMenu
+              v-if="channel.attributes.stereo_link_role !== 'secondary'"
+              v-model="form.color_code"
+            />
           </q-btn>
         </div>
 
@@ -646,7 +611,8 @@ import ShureDiscoveryPanel from '@/components/ShureDiscoveryPanel.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { INSTRUMENT_GROUP_KEYS } from '@/utils/instrumentGroups';
-import { PRESET_COLOURS, colourToHex, normalizeHex, readableTextColour } from '@/utils/colour';
+import { colourToHex, normalizeHex, readableTextColour } from '@/utils/colour';
+import ColourMenu from '@/components/ColourMenu.vue';
 import { applyShureModel, applyShureBand, receiverFromStockwireProduct } from '@/utils/shureReceiverPresets';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';

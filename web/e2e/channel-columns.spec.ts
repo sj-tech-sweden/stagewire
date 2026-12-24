@@ -169,14 +169,14 @@ test('the colour column uses a colour picker that stores #rrggbb, and can be cle
   const swatch = page.getByTestId('channel-colour').first();
   await expect(swatch).toHaveClass(/channel-swatch--unset/);
   await swatch.click();
-  await page.getByTestId('channel-colour-preset-e53935').click();
+  await page.getByTestId('colour-menu').getByRole('button', { name: '#e53935' }).click();
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await channelRows(request, page, jobId))[0].attributes.color_code).toBe('#e53935');
   await expect(swatch).not.toHaveClass(/channel-swatch--unset/);
   await expect(swatch).toHaveCSS('background-color', 'rgb(229, 57, 53)');
   // clear unsets it
   await swatch.click();
-  await page.getByTestId('channel-colour-clear').click();
+  await page.getByTestId('colour-menu').getByRole('button', { name: /clear colour/i }).click();
   await expect.poll(async () => (await channelRows(request, page, jobId))[0].attributes.color_code).toBeNull();
 });
 
@@ -359,7 +359,9 @@ test('channels are moved to another number from the Move channels dialog, live a
   await expect(page.getByTestId('bulk-rows-dialog')).toBeHidden();
   await expect.poll(() => column('input_type')).toMatchObject({ 'Tom 1': 'di', 'Tom 2': 'di' });
   await setColumn(/^Colour$/);
-  await page.getByTestId('bulk-colour-preset-e53935').click();
+  await page.getByTestId('bulk-rows-dialog').getByRole('button', { name: 'Choose colour' }).click();
+  await page.getByRole('button', { name: '#e53935' }).click();
+  await page.keyboard.press('Escape');
   await page.getByTestId('bulk-apply').click();
   await expect(page.getByTestId('bulk-rows-dialog')).toBeHidden();
   await expect.poll(() => column('color_code')).toMatchObject({ 'Tom 1': '#e53935', 'Tom 2': '#e53935' });

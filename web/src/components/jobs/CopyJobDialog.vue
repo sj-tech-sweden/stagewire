@@ -41,8 +41,9 @@
             autofocus
             data-testid="copy-job-title"
           />
-          <DateTimePicker
+          <DateField
             v-model="form.event_date"
+            time
             :label="t('jobs.fieldEventDate')"
           />
           <div>
@@ -122,7 +123,7 @@ import { useRouter } from 'vue-router';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { useVenuesStore } from '@/stores/venues';
-import DateTimePicker from '@/components/DateTimePicker.vue';
+import DateField from '@/components/DateField.vue';
 import { COPY_PARTS, copyPayload } from '@/utils/jobCopy';
 
 const props = defineProps({

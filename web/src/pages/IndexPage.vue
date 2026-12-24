@@ -179,8 +179,9 @@
               </q-item>
             </template>
           </q-select>
-          <DateTimePicker
+          <DateField
             v-model="form.event_date"
+            time
             :label="t('jobs.fieldEventDate')"
           />
         </q-card-section>
@@ -223,7 +224,7 @@ import { useJobsStore } from '@/stores/jobs';
 import { useAuthStore } from '@/stores/auth';
 import { useVenuesStore } from '@/stores/venues';
 import { useStockwireStore } from '@/stores/stockwire';
-import DateTimePicker from '@/components/DateTimePicker.vue';
+import DateField from '@/components/DateField.vue';
 import SavedJobsList from '@/components/offline/SavedJobsList.vue';
 import CopyJobDialog from '@/components/jobs/CopyJobDialog.vue';
 import JobTrashDialog from '@/components/JobTrashDialog.vue';

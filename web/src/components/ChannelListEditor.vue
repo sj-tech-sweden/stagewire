@@ -331,7 +331,7 @@ import MarkdownEditorDialog from "@/components/MarkdownEditorDialog.vue";
 import { api } from "@/boot/api";
 import { CHANNEL_COLUMNS } from "@/utils/columnLayout";
 import { INSTRUMENT_GROUP_KEYS } from "@/utils/instrumentGroups";
-import { PRESET_COLOURS, colourToHex, normalizeHex, readableTextColour } from "@/utils/colour";
+import { colourToHex, normalizeHex, readableTextColour } from "@/utils/colour";
 import ListBulkDialog from "@/components/ListBulkDialog.vue";
 import MoveChannelsDialog from "@/components/MoveChannelsDialog.vue";
 import RipplePatchDialog from "@/components/RipplePatchDialog.vue";
@@ -659,24 +659,11 @@ function swatchStyle(value) {
     ? { background: hex, color: readableTextColour(hex) }
     : { background: "#9e9e9e", color: "#000" };
 }
-// The picker's value follows the drag live, but is only saved once the user lets go (`change`) or
-// closes the popup, so dragging does not write on every tick.
-const pendingColour = ref(null);
-const colourDraft = (row) =>
-  (pendingColour.value?.id === row.id && normalizeHex(pendingColour.value.value)) ||
-  colourToHex(row.attributes.color_code) ||
-  "#ffffff";
 function setColour(row, value) {
-  pendingColour.value = null;
   const hex = value == null ? null : normalizeHex(value);
   if (value != null && !hex) return;
   if ((row.attributes.color_code || null) === hex) return;
   return saveAttr(row, "color_code", hex);
-}
-const pickPreset = (row, hex) => setColour(row, hex);
-// closing the popup saves a drag that never got its release event (e.g. dismissed mid-drag)
-function commitColour(row) {
-  if (pendingColour.value?.id === row.id) setColour(row, pendingColour.value.value);
 }
 
 // Ticking "stereo" pairs the channel with its odd/even neighbour (see stereoPairPlan); unticking
@@ -1418,7 +1405,6 @@ const removeList = () => removeNode(list.value);
 
 // The toolbar, the cards and the table live in components/channels/ (#378) and inject what they use.
 provide(CHANNEL_LIST, {
-  PRESET_COLOURS,
   addChannels,
   addStereoInputs,
   auth,
@@ -1429,9 +1415,7 @@ provide(CHANNEL_LIST, {
   channelSummary,
   channels,
   checkRunning,
-  colourDraft,
   columns,
-  commitColour,
   consoleFollow,
   contextKind,
   editDevice,
@@ -1450,9 +1434,7 @@ provide(CHANNEL_LIST, {
   openFlow,
   openNotes,
   openRipple,
-  pendingColour,
   pick,
-  pickPreset,
   pickRow,
   picked,
   pickedIds,

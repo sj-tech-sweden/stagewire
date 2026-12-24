@@ -291,52 +291,11 @@
                 : slot.row.attributes.color_code || t("workspace.colourUnset")
             }}
           </q-tooltip>
-          <q-popup-proxy
+          <ColourMenu
             v-if="!isSecondaryLeg(slot.row)"
-            @hide="commitColour(slot.row)"
-          >
-            <q-card
-              class="q-pa-sm"
-              style="width: 260px"
-            >
-              <div class="row q-gutter-xs q-mb-sm">
-                <q-btn
-                  v-for="preset in PRESET_COLOURS"
-                  :key="preset"
-                  dense
-                  unelevated
-                  round
-                  size="sm"
-                  :style="{ background: preset }"
-                  :aria-label="preset"
-                  :data-testid="`channel-colour-preset-${preset.slice(1)}`"
-                  @click="pickPreset(slot.row, preset)"
-                />
-              </div>
-              <q-color
-                :model-value="colourDraft(slot.row)"
-                format-model="hex"
-                no-header
-                no-footer
-                default-view="spectrum"
-                flat
-                @update:model-value="(v) => (pendingColour = { id: slot.row.id, value: v })"
-                @change="(v) => setColour(slot.row, v)"
-              />
-              <q-btn
-                v-close-popup
-                flat
-                dense
-                no-caps
-                icon="format_color_reset"
-                data-edit
-                :label="t('workspace.colourClear')"
-                :disable="!slot.row.attributes.color_code"
-                data-testid="channel-colour-clear"
-                @click="setColour(slot.row, null)"
-              />
-            </q-card>
-          </q-popup-proxy>
+            :model-value="slot.row.attributes.color_code"
+            @update:model-value="(v) => setColour(slot.row, v)"
+          />
         </q-btn>
       </q-td>
     </template>
@@ -476,19 +435,17 @@
 // the markup only, unchanged from when it lived in the page.
 import { inject } from 'vue';
 import AdaptiveTable from '@/components/AdaptiveTable.vue';
+import ColourMenu from '@/components/ColourMenu.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import { CHANNEL_LIST } from '@/components/channels/context';
 
 const {
-  PRESET_COLOURS,
   canRipple,
   chain,
   channels,
   checkRunning,
-  colourDraft,
   columns,
-  commitColour,
   editDevice,
   gearItems,
   groupOptions,
@@ -502,9 +459,7 @@ const {
   openFlow,
   openNotes,
   openRipple,
-  pendingColour,
   pick,
-  pickPreset,
   pickRow,
   picked,
   picking,

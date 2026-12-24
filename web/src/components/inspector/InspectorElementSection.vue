@@ -19,29 +19,16 @@
       @update:model-value="setPreset"
     />
     <div class="row q-col-gutter-sm q-mb-sm items-center">
-      <!-- One writer only. A native colour input always yields a valid #rrggbb, which both
-           Konva and the PDF renderer accept; a free-text field could persist "red" and make
-           the printed plan silently fall back to the legacy colour. -->
-      <q-field
+      <!-- One writer only. The field sends nothing but a valid #rrggbb (or null when it is emptied, which
+           is ignored here), which both Konva and the PDF renderer accept. A plain text field could
+           persist "red" and make the printed plan silently fall back to the legacy colour. -->
+      <ColourField
+        :model-value="normalisedColor"
         class="col"
-        dense
-        outlined
         :label="t('stagePlot.presets.color')"
-        stack-label
-      >
-        <template #control>
-          <div class="row items-center q-gutter-xs full-width no-wrap">
-            <input
-              type="color"
-              :value="normalisedColor"
-              :aria-label="t('stagePlot.presets.color')"
-              data-testid="element-color-picker"
-              @change="setColor"
-            >
-            <span class="text-caption text-grey-6">{{ normalisedColor }}</span>
-          </div>
-        </template>
-      </q-field>
+        data-testid="element-color-picker"
+        @update:model-value="setColor"
+      />
       <q-input
         :model-value="itemScale"
         class="col"
@@ -425,6 +412,7 @@
 // Split out of DeviceInspector.vue (#378): the page keeps the state and provides it; this file is
 // the markup only, unchanged from when it lived in the page.
 import { inject } from 'vue';
+import ColourField from '@/components/ColourField.vue';
 import OpticsFields from '@/components/OpticsFields.vue';
 import PlacementFields from '@/components/PlacementFields.vue';
 import RotationControl from '@/components/RotationControl.vue';

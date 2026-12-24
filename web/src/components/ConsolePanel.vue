@@ -890,7 +890,7 @@ import { useI18n } from "vue-i18n";
 import { useQuasar } from "quasar";
 import { api } from "@/boot/api";
 import { apiErrorText } from "@/utils/errors";
-import { PRESET_COLOURS, colourToHex, normalizeHex } from "@/utils/colour";
+import { colourToHex, normalizeHex } from "@/utils/colour";
 import PatchTileGrid from "@/components/PatchTileGrid.vue";
 import NotesDisplay from "@/components/NotesDisplay.vue";
 import MarkdownEditorDialog from "@/components/MarkdownEditorDialog.vue";
@@ -1526,8 +1526,6 @@ const removeTalkbackPreset = (pi) =>
 const updateTalkbackPreset = (pi, changes) =>
   mutateTalkbackPresets((presets) => presets.map((p, i) => (i === pi ? { ...p, ...changes } : p)));
 
-const pendingBusColour = ref(null);
-const pendingDcaColour = ref(null);
 // DCA notes open the shared MarkdownEditorDialog; dcaNotesTarget is the DCA index being edited and is
 // seeded into the editor on open, saving back through the normal DCA saver.
 const dcaNotesOpen = ref(false);
@@ -1541,24 +1539,9 @@ function busSwatchStyle(value) {
   const hex = colourToHex(value);
   return hex ? { background: hex } : { background: "#9e9e9e" };
 }
-const busColourDraft = (bus) =>
-  (pendingBusColour.value?.id === bus.id && normalizeHex(pendingBusColour.value.value)) ||
-  colourToHex(bus.color_code) ||
-  "#ffffff";
 function setBusColour(bus, value) {
-  pendingBusColour.value = null;
   const hex = value == null ? null : normalizeHex(value);
   if (value != null && !hex) return;
-  if ((bus.color_code || null) === hex) return;
-  return updateBus(bus, { color_code: hex });
-}
-const pickBusPreset = (bus, hex) => setBusColour(bus, hex);
-function commitBusColour(bus) {
-  const pending = pendingBusColour.value;
-  if (!pending || pending.id !== bus.id) return;
-  pendingBusColour.value = null;
-  const hex = normalizeHex(pending.value);
-  if (!hex) return;
   if ((bus.color_code || null) === hex) return;
   return updateBus(bus, { color_code: hex });
 }
@@ -1568,25 +1551,9 @@ function dcaSwatchStyle(value) {
   const hex = colourToHex(value);
   return hex ? { background: hex } : { background: "#9e9e9e" };
 }
-const dcaColourDraft = (n) =>
-  (pendingDcaColour.value?.n === n && normalizeHex(pendingDcaColour.value.value)) ||
-  colourToHex(dcaDraft.value?.[n]?.color) ||
-  "#ffffff";
 function setDcaColour(n, value) {
-  pendingDcaColour.value = null;
   const hex = value == null ? null : normalizeHex(value);
   if (value != null && !hex) return;
-  if (!dcaDraft.value?.[n]) return;
-  if ((dcaDraft.value[n].color || null) === hex) return;
-  dcaDraft.value[n].color = hex;
-  dcaSaver.schedule();
-}
-function commitDcaColour(n) {
-  const pending = pendingDcaColour.value;
-  if (!pending || pending.n !== n) return;
-  pendingDcaColour.value = null;
-  const hex = normalizeHex(pending.value);
-  if (!hex) return;
   if (!dcaDraft.value?.[n]) return;
   if ((dcaDraft.value[n].color || null) === hex) return;
   dcaDraft.value[n].color = hex;
@@ -2733,7 +2700,6 @@ provide(CONSOLE_PANEL, {
   // the panel's props, as refs: a moved template read them as `jobId` / `venueId` before
   jobId: computed(() => props.jobId),
   venueId: computed(() => props.venueId),
-  PRESET_COLOURS,
   accLoaded,
   accSaver,
   accessoryRows,
@@ -2749,7 +2715,6 @@ provide(CONSOLE_PANEL, {
   budget,
   bulkBusOpen,
   bulkBusesOpen,
-  busColourDraft,
   busModes,
   busSide,
   busSwatchStyle,
@@ -2760,13 +2725,10 @@ provide(CONSOLE_PANEL, {
   channelOptions,
   clearSelected,
   clickSocket,
-  commitBusColour,
-  commitDcaColour,
   confirmUnpin,
   connectStagebox,
   connectingId,
   currentLayer,
-  dcaColourDraft,
   dcaDraft,
   dcaItems,
   dcaNumbers,
@@ -2836,10 +2798,7 @@ provide(CONSOLE_PANEL, {
   pairTiles,
   patchMode,
   patchTiles,
-  pendingBusColour,
-  pendingDcaColour,
   pendingStrip,
-  pickBusPreset,
   pickedBusIds,
   pickedBuses,
   pickingBuses,
