@@ -48,11 +48,10 @@
       <q-card-section class="scroll col">
         <!-- Ranges are read from the console by themselves; this only shows while that is pending
              or when it could not be done (Link offline, console off). -->
-        <q-banner
+        <EcBanner
           v-if="loaded && !described"
-          dense
-          rounded
-          class="bg-warning text-dark q-mb-sm"
+          tone="warning"
+          class="q-mb-sm"
           data-testid="preset-editor-undescribed"
         >
           <template v-if="reading">
@@ -78,16 +77,14 @@
               @click="describe"
             />
           </template>
-        </q-banner>
-        <q-banner
+        </EcBanner>
+        <EcBanner
           v-if="error"
-          dense
-          rounded
-          class="bg-negative text-white q-mb-sm"
+          tone="danger"
+          class="q-mb-sm"
           data-testid="preset-editor-error"
-        >
-          {{ error }}
-        </q-banner>
+          :text="error"
+        />
         <div
           v-if="!loaded"
           class="text-center q-pa-md"
@@ -247,13 +244,11 @@
             class="q-pa-none"
             data-testid="preset-editor-headamp"
           >
-            <q-banner
-              dense
-              rounded
-              class="bg-warning text-dark q-mb-sm"
-            >
-              {{ t('presets.editor.warn.headamp') }}
-            </q-banner>
+            <EcBanner
+              tone="warning"
+              class="q-mb-sm"
+              :text="t('presets.editor.warn.headamp')"
+            />
             <div class="row items-start q-gutter-md">
               <RotaryKnob
                 v-for="key in present('headamp', ['gain'])"
@@ -285,13 +280,11 @@
             class="q-pa-none"
             data-testid="preset-editor-main"
           >
-            <q-banner
-              dense
-              rounded
-              class="bg-warning text-dark q-mb-sm"
-            >
-              {{ t('presets.editor.warn.main') }}
-            </q-banner>
+            <EcBanner
+              tone="warning"
+              class="q-mb-sm"
+              :text="t('presets.editor.warn.main')"
+            />
             <div class="row items-end justify-center q-gutter-xl">
               <ChannelFader
                 v-if="typeof val('main', 'mix.lvl') === 'number'"
@@ -617,6 +610,7 @@
 </template>
 
 <script setup>
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';

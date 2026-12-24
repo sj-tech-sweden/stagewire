@@ -342,22 +342,16 @@
                  Dante/encryption defaults, an RF band supplies only the band code. Both can
                  be extended by typing a new value or with the + button. -->
         <div class="row items-center q-gutter-sm">
-          <q-select
+          <SearchSelect
             v-model="selectedModelId"
+            :new-label="newPresetLabel"
             :options="modelOptions"
-            option-label="label"
-            option-value="id"
-            emit-value
-            map-options
-            use-input
             clearable
-            dense
-            outlined
             class="col"
             :label="t('shure.presetModel')"
             :hint="t('shure.presetModelHint')"
             data-testid="shure-receiver-model-preset"
-            @new-value="onNewModel"
+            @create="(name) => openNewPreset('model', name)"
           />
           <q-btn
             flat
@@ -371,22 +365,16 @@
           />
         </div>
         <div class="row items-center q-gutter-sm">
-          <q-select
+          <SearchSelect
             v-model="selectedBandId"
+            :new-label="newPresetLabel"
             :options="bandOptions"
-            option-label="label"
-            option-value="id"
-            emit-value
-            map-options
-            use-input
             clearable
-            dense
-            outlined
             class="col"
             :label="t('shure.presetBand')"
             :hint="t('shure.presetBandHint')"
             data-testid="shure-receiver-band-preset"
-            @new-value="onNewBand"
+            @create="(name) => openNewPreset('band', name)"
           />
           <q-btn
             flat
@@ -569,6 +557,7 @@ import { INSTRUMENT_GROUP_KEYS } from '@/utils/instrumentGroups';
 import { colourToHex, normalizeHex, readableTextColour } from '@/utils/colour';
 import ColourMenu from '@/components/ColourMenu.vue';
 import NumberField from '@/components/NumberField.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import { applyShureModel, applyShureBand, receiverFromStockwireProduct } from '@/utils/shureReceiverPresets';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
@@ -659,10 +648,9 @@ const selectedBandId = ref(null);
 const newPresetOpen = ref(false);
 const newPresetSaving = ref(false);
 const newPresetKind = ref('model');
-const pendingPresetDone = ref(null);
 const newPreset = ref(emptyNewPreset());
-const modelOptions = computed(() => shurePresets.modelOptions);
-const bandOptions = computed(() => shurePresets.bandOptions);
+const modelOptions = computed(() => shurePresets.modelOptions.map((option) => ({ ...option, value: option.id })));
+const bandOptions = computed(() => shurePresets.bandOptions.map((option) => ({ ...option, value: option.id })));
 
 watch(selectedModelId, (id) => {
   const row = modelOptions.value.find((option) => option.id === id);
@@ -709,30 +697,15 @@ async function onStockwirePick(value) {
 
 // q-select's @new-value: typing an unknown model OR band opens the preset form with it
 // pre-filled. `done` is kept so the freshly created row can be selected once saved.
-function onNewModel(value, done) {
-  pendingPresetDone.value = done;
-  newPreset.value = { ...emptyNewPreset(), kind: 'model', model: String(value || '').trim() };
-  newPresetKind.value = 'model';
-  newPresetOpen.value = true;
-}
-function onNewBand(value, done) {
-  pendingPresetDone.value = done;
-  newPreset.value = { ...emptyNewPreset(), kind: 'band', code: String(value || '').trim() };
-  newPresetKind.value = 'band';
-  newPresetOpen.value = true;
-}
-function openNewPreset(kind = 'model') {
-  pendingPresetDone.value = null;
-  newPreset.value = { ...emptyNewPreset(), kind };
+const newPresetLabel = (name) => t('workspace.createDeviceNamed', { text: name });
+// `name` is what was typed in the list, if the form was opened from there
+function openNewPreset(kind = 'model', name = '') {
+  newPreset.value = { ...emptyNewPreset(), kind, [kind === 'band' ? 'code' : 'model']: name };
   newPresetKind.value = kind;
   newPresetOpen.value = true;
 }
 function cancelNewPreset() {
   newPresetOpen.value = false;
-  if (pendingPresetDone.value) {
-    pendingPresetDone.value();
-    pendingPresetDone.value = null;
-  }
 }
 async function saveNewPreset() {
   const isBand = newPresetKind.value === 'band';
@@ -763,10 +736,7 @@ async function saveNewPreset() {
       newReceiver.value = applyShureModel(newReceiver.value, created);
     }
     newPresetOpen.value = false;
-    if (pendingPresetDone.value) {
-      pendingPresetDone.value(created.id, 'add-unique');
-      pendingPresetDone.value = null;
-    } else if (isBand) {
+    if (isBand) {
       selectedBandId.value = created.id;
     } else {
       selectedModelId.value = created.id;

@@ -87,11 +87,9 @@
               v-if="p.fits !== undefined"
               class="q-mt-xs"
             >
-              <q-chip
-                dense
-                :color="p.fits ? 'positive' : 'negative'"
-                text-color="white"
+              <EcStatusChip
                 :label="p.fits ? t('stockwire.proposeFits') : t('stockwire.proposeNoFit')"
+                :tone="p.fits ? 'success' : 'danger'"
               />
               <q-chip
                 dense
@@ -147,6 +145,7 @@ import { api } from '@/boot/api';
 import { useStockwireStore } from '@/stores/stockwire';
 import { apiErrorText } from '@/utils/errors';
 import { mixerSpecsOf, proposalFromResponse } from '@/utils/workspace';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import NumberField from '@/components/NumberField.vue';

@@ -82,17 +82,17 @@
       </div>
     </div>
 
-    <q-banner
+    <EcBanner
       v-if="captureError"
-      class="ec-banner ec-banner--danger q-mt-sm rounded-borders"
-      dense
-    >
-      {{ captureError }}
-    </q-banner>
+      tone="danger"
+      class="q-mt-sm"
+      :text="captureError"
+    />
   </div>
 </template>
 
 <script setup>
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 

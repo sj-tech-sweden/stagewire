@@ -149,19 +149,14 @@
       <div class="text-caption text-grey-7 q-mb-xs">
         {{ t('micplan.need.compare', { people: need.one_per_person, own: need.own_mics }) }}
       </div>
-      <q-banner
-        :class="need.missing ? 'bg-orange-2 text-orange-10' : 'bg-green-1 text-green-10'"
-        dense
-        rounded
+      <EcBanner
+        :tone="need.missing ? 'warning' : 'success'"
         class="q-mb-sm"
         data-testid="micneed-pool"
-      >
-        {{
-          need.missing
-            ? t('micplan.need.poolMissing', { pool: need.pool, missing: need.missing })
-            : t('micplan.need.poolOk', { pool: need.pool })
-        }}
-      </q-banner>
+        :text="need.missing
+          ? t('micplan.need.poolMissing', { pool: need.pool, missing: need.missing })
+          : t('micplan.need.poolOk', { pool: need.pool })"
+      />
       <div
         v-if="!need.exact"
         class="text-caption text-orange-9 q-mb-sm"
@@ -221,6 +216,7 @@
 // with the stored connection settings, so a half-typed field name elsewhere is never saved with it.
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({

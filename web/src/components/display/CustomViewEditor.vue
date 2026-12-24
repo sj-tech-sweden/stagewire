@@ -120,17 +120,12 @@
             :hint="t('display.editor.maxSongsHint')"
             data-testid="view-widget-max-songs"
           />
-          <q-select
+          <SearchSelect
             v-if="widget.type === 'custom_fields' || widget.type === 'mic_plan'"
             v-model="widget.fields"
+            allow-new
             class="q-mt-xs"
-            dense
-            outlined
             multiple
-            use-chips
-            use-input
-            new-value-mode="add-unique"
-            hide-dropdown-icon
             :options="fieldOptions"
             :label="t('display.editor.fields')"
             :hint="t('display.editor.fieldsHint')"
@@ -221,6 +216,7 @@ import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import DisplayWidget from '@/components/display/DisplayWidget.vue';
 import NumberField from '@/components/NumberField.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import { liveForType } from '@/utils/displayLive';
 
 // A custom view, edited with a live preview (issue #199). The left column sets what is shown, in

@@ -52,12 +52,11 @@
             @click="addPoint"
           />
         </div>
-        <div
+        <EcEmptyState
           v-if="!points.length"
-          class="text-grey-6"
-        >
-          {{ t('workspace.noTrusses2') }}
-        </div>
+          dense
+          :text="t('workspace.noTrusses2')"
+        />
         <q-card
           v-for="point in points"
           :key="point.id"
@@ -161,12 +160,12 @@
             @click="openCreate"
           />
         </div>
-        <div
+        <EcEmptyState
           v-if="!tree.length"
-          class="text-grey-6"
-        >
-          {{ t('workspace.noPower') }}
-        </div>
+          dense
+          icon="power"
+          :text="t('workspace.noPower')"
+        />
         <q-list
           v-else
           bordered
@@ -216,8 +215,8 @@
               </q-item-label>
             </q-item-section>
             <q-item-section side>
-              <q-badge
-                :color="loadStatusColor(node.status)"
+              <EcStatusChip
+                :tone="loadStatusTone(node.status)"
                 :label="statusLabel(node.status)"
               />
             </q-item-section>
@@ -340,10 +339,9 @@
       class="row items-center q-gutter-sm q-mb-sm"
       data-testid="plug-all"
     >
-      <q-badge
-        color="warning"
-        text-color="black"
+      <EcStatusChip
         :label="`${t('workspace.unplugged')}: ${unplugged.length}`"
+        tone="warning"
       />
       <span class="text-caption">
         {{ t('workspace.cableC13') }}: {{ c13Needed }}
@@ -369,12 +367,11 @@
         @click="plugAll"
       />
     </div>
-    <div
+    <EcEmptyState
       v-if="!loads.length"
-      class="text-grey-6"
-    >
-      {{ t('workspace.noLoads') }}
-    </div>
+      dense
+      :text="t('workspace.noLoads')"
+    />
     <q-list
       v-else
       bordered
@@ -458,15 +455,15 @@
           :style="$q.screen.lt.sm ? { order: 2, paddingLeft: 0, alignItems: 'flex-start' } : null"
         >
           <div :class="$q.screen.lt.sm ? 'row q-gutter-xs' : 'column items-end q-gutter-xs'">
-            <q-badge
+            <EcStatusChip
               v-if="!isPassive(load)"
-              :color="loadStatusColor(load.power_status)"
+              :tone="loadStatusTone(load.power_status)"
               :label="`${t('workspace.powerWord')}: ${statusLabel(load.power_status)}`"
               data-testid="load-power-status"
             />
-            <q-badge
+            <EcStatusChip
               v-if="load.weight_kg || load.rigging_point_id"
-              :color="loadStatusColor(load.rigging_status === 'none' ? 'unpowered' : load.rigging_status)"
+              :tone="loadStatusTone(load.rigging_status === 'none' ? 'unpowered' : load.rigging_status)"
               :label="`${t('workspace.riggingWord')}: ${t(`workspace.riggingStatus.${load.rigging_status}`)}`"
               data-testid="load-rigging-status"
             />
@@ -856,6 +853,8 @@
 
 <script setup>
 import { useConfirm } from '@/composables/useConfirm';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import { apiErrorText } from '@/utils/errors';
@@ -874,7 +873,7 @@ import { onPowerChanged as onPowerChangedElsewhere } from '@/composables/usePowe
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import NumberField from '@/components/NumberField.vue';
-import { cableFor, loadStatusColor, longFeeds, outputsLabel, powerInletLabel, powerTreeRows } from '@/utils/workspace';
+import { cableFor, loadStatusTone, longFeeds, outputsLabel, powerInletLabel, powerTreeRows } from '@/utils/workspace';
 import { shapeOf } from '@/utils/plotRigging';
 
 // A rigging editor serves both a job and a venue's Standard Base Rig: pass `venueId` (and omit

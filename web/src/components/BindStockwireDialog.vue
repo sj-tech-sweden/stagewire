@@ -41,13 +41,12 @@
         </q-item>
       </template>
     </q-select>
-    <q-banner
+    <EcBanner
       v-if="assetListError"
-      class="bg-negative text-white q-mt-sm rounded-borders"
-      dense
-    >
-      {{ assetListError }}
-    </q-banner>
+      tone="danger"
+      class="q-mt-sm"
+      :text="assetListError"
+    />
 
     <q-input
       v-model="code"
@@ -59,17 +58,17 @@
       @update:model-value="selectedAssetId = null"
     />
 
-    <q-banner
+    <EcBanner
       v-if="error"
-      class="bg-negative text-white q-mt-sm rounded-borders"
-      dense
-    >
-      {{ error }}
-    </q-banner>
+      tone="danger"
+      class="q-mt-sm"
+      :text="error"
+    />
 
-    <q-banner
+    <EcBanner
       v-if="bound"
-      class="bg-positive text-white q-mt-sm rounded-borders"
+      tone="success"
+      class="q-mt-sm"
       data-testid="bind-result"
     >
       <div class="text-caption text-white-8">
@@ -102,7 +101,7 @@
       >
         {{ bound.attributes.stockwire_asset_description }}
       </div>
-    </q-banner>
+    </EcBanner>
     <template #actions>
       <q-btn
         flat
@@ -134,6 +133,7 @@ import { useGraphStore } from '@/stores/graph';
 import { useStockwireStore } from '@/stores/stockwire';
 import { apiErrorText } from '@/utils/errors';
 import { getApiBaseUrl } from '@/utils/runtime-config';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import ScanCapture from '@/components/ScanCapture.vue';
 

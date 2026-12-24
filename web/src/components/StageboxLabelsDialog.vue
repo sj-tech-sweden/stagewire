@@ -127,12 +127,11 @@
         v-if="loading"
         color="primary"
       />
-      <div
+      <EcEmptyState
         v-else-if="!boxes.length"
-        class="text-grey-6"
-      >
-        {{ t('labels.noBoxes') }}
-      </div>
+        dense
+        :text="t('labels.noBoxes')"
+      />
       <q-list
         v-else
         dense
@@ -220,6 +219,7 @@ import {
   printBitmaps,
   readLoadedRoll,
 } from '@/utils/brotherPrint';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
 

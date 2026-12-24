@@ -27,20 +27,17 @@
       />
     </div>
     <template v-else-if="availability">
-      <q-banner
+      <EcBanner
         v-if="!availability.configured"
-        class="bg-grey-9 text-white q-mb-md"
-        dense
-      >
-        {{ t('stockwire.notConfigured') }}
-      </q-banner>
-      <q-banner
+        class="q-mb-md"
+        :text="t('stockwire.notConfigured')"
+      />
+      <EcBanner
         v-else-if="availability.missing_dates"
-        class="bg-warning text-black q-mb-md"
-        dense
-      >
-        {{ t('stockwire.missingDates') }}
-      </q-banner>
+        tone="warning"
+        class="q-mb-md"
+        :text="t('stockwire.missingDates')"
+      />
       <q-list
         v-else
         bordered
@@ -62,13 +59,11 @@
             </q-item-label>
           </q-item-section>
           <q-item-section side>
-            <q-chip
-              :color="item.short ? 'negative' : 'positive'"
-              text-color="white"
-              dense
+            <EcStatusChip
+              :tone="item.short ? 'danger' : 'success'"
             >
               {{ item.short ? t('stockwire.shortBy', { n: item.needed - item.available }) : t('stockwire.inStock') }}
-            </q-chip>
+            </EcStatusChip>
           </q-item-section>
         </q-item>
         <q-item v-if="!availability.items.length">
@@ -85,6 +80,8 @@
 import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useStockwireStore } from '@/stores/stockwire';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
 
 // Job-level availability: the minimum Stockwire stock per product across the job's date range

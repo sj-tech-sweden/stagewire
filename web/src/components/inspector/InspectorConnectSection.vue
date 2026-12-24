@@ -44,10 +44,9 @@
         :min="1"
         :label="t('workspace.channels')"
       />
-      <q-banner
+      <EcBanner
         v-if="rejected.length"
-        dense
-        class="bg-negative text-white"
+        tone="danger"
       >
         <div>{{ t('workspace.connectFailed') }}</div>
         <div
@@ -66,7 +65,7 @@
             @click="connect(true)"
           />
         </template>
-      </q-banner>
+      </EcBanner>
       <q-btn
         color="primary"
         no-caps
@@ -145,6 +144,7 @@
 // the markup only, unchanged from when it lived in the page.
 import { inject } from 'vue';
 import { DEVICE_INSPECTOR } from '@/components/inspector/context';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import NumberField from '@/components/NumberField.vue';
 
 const {

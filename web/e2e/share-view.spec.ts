@@ -759,7 +759,7 @@ test('the crew patch tab shows the full patch list, read-only', async ({ page, r
   await table.getByRole('button', { name: 'Monitor Wedge' }).click();
   await expect(detail.getByTestId('inspector-name')).toHaveValue('Monitor Wedge');
   await detail.getByTestId('bind-open').click();
-  await expect(page.locator('.q-banner.bg-negative')).toBeVisible();
+  await expect(page.locator('.ec-banner--danger')).toBeVisible();
   await page.getByTestId('bind-product-device').click();
   await expect(
     page.getByText(/No Stockwire assets found for this product|Inga Stockwire-enheter hittades för denna produkt/),
@@ -983,6 +983,8 @@ test('a share link can be revoked from the dialog and then stops working', async
   await page.getByTestId('share-create').click();
   await expect(page.getByTestId('share-qr')).toBeVisible();
   const second = new URL(await page.getByTestId('share-link').inputValue()).searchParams.get('token');
+  // the new link is in the list, so the empty text below can only come from the revoke
+  await expect(rows).toHaveCount(1);
   await page.getByTestId('share-revoke-all').click();
   await page.getByTestId('share-revoke-all-ok').getByRole('button').last().click();
   await expect(page.getByTestId('share-links-empty')).toBeVisible();

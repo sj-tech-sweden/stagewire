@@ -13,17 +13,15 @@
     @before-show="reset"
   >
     <div class="q-gutter-md">
-      <q-select
+      <SearchSelect
         v-if="intoJob"
         v-model="pickedSource"
+        remote
+        :loading="searching"
         :options="sourceOptions"
         :label="t('jobCopy.fromJob')"
-        use-input
-        emit-value
-        map-options
-        input-debounce="300"
         data-testid="copy-job-source"
-        @filter="onSourceFilter"
+        @search="searchSource"
       />
       <template v-else>
         <q-input
@@ -57,14 +55,13 @@
             class="q-mt-sm"
             data-testid="copy-job-venue"
           />
-          <q-banner
+          <EcBanner
             v-if="form.venueMode !== 'keep'"
-            dense
-            class="bg-warning text-black q-mt-sm"
+            tone="warning"
+            class="q-mt-sm"
             data-testid="copy-job-venue-warning"
-          >
-            {{ t('jobCopy.otherVenueWarning') }}
-          </q-banner>
+            :text="t('jobCopy.otherVenueWarning')"
+          />
         </div>
       </template>
 
@@ -111,8 +108,10 @@ import { useRouter } from 'vue-router';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { useVenuesStore } from '@/stores/venues';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import DateField from '@/components/DateField.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import { COPY_PARTS, copyPayload } from '@/utils/jobCopy';
 
 const props = defineProps({
@@ -167,24 +166,23 @@ const venueOptions = computed(() =>
 
 // the earlier jobs to fill from: a search of the job list, never the job being filled. Only the
 // newest search may answer: an older, slower one would otherwise replace (and reopen) the list.
-let filterSeq = 0;
-async function onSourceFilter(val, update, abort) {
-  const seq = ++filterSeq;
+let searchSeq = 0;
+const searching = ref(false);
+async function searchSource(text) {
+  const seq = ++searchSeq;
+  searching.value = true;
   try {
     const { data } = await api.get('/jobs', {
-      params: { search: val || undefined, newest_first: true, limit: 30 },
+      params: { search: text || undefined, newest_first: true, limit: 30 },
     });
-    if (seq !== filterSeq) {
-      abort();
-      return;
-    }
-    update(() => {
-      sourceOptions.value = data
-        .filter((j) => j.id !== props.intoJob?.id)
-        .map((j) => ({ value: j.id, label: j.venue_name ? `${j.title} · ${j.venue_name}` : j.title }));
-    });
+    if (seq !== searchSeq) return;
+    sourceOptions.value = data
+      .filter((j) => j.id !== props.intoJob?.id)
+      .map((j) => ({ value: j.id, label: j.venue_name ? `${j.title} · ${j.venue_name}` : j.title }));
   } catch {
-    update(() => {});
+    // the list keeps what it had
+  } finally {
+    if (seq === searchSeq) searching.value = false;
   }
 }
 

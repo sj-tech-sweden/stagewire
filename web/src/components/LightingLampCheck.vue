@@ -16,15 +16,12 @@
           <div class="text-subtitle2">
             {{ t('lampCheck.title') }}
           </div>
-          <q-chip
-            dense
-            square
-            :color="faultyCount ? 'negative' : checkedCount === fixtures.length && fixtures.length ? 'positive' : 'grey-4'"
-            :text-color="faultyCount || (checkedCount === fixtures.length && fixtures.length) ? 'white' : 'black'"
+          <EcStatusChip
+            :tone="faultyCount ? 'danger' : checkedCount === fixtures.length && fixtures.length ? 'success' : 'neutral'"
             data-testid="lamp-progress"
           >
             {{ t('lampCheck.progress', { checked: checkedCount, total: fixtures.length, faulty: faultyCount }) }}
-          </q-chip>
+          </EcStatusChip>
         </div>
       </q-item-section>
     </template>
@@ -51,12 +48,12 @@
       />
     </div>
 
-    <div
+    <EcEmptyState
       v-if="!fixtures.length"
-      class="text-caption text-grey-7"
-    >
-      {{ t('lampCheck.empty') }}
-    </div>
+      dense
+      icon="lightbulb"
+      :text="t('lampCheck.empty')"
+    />
 
     <q-list
       bordered
@@ -105,15 +102,13 @@
             v-if="checkOf(row)?.status === 'faulty'"
             class="q-mt-xs"
           >
-            <q-chip
+            <EcStatusChip
               v-if="checkOf(row).stockwire_defect_id"
-              dense
               icon="check"
-              color="grey-3"
               :data-testid="`lamp-sent-${row.attributes.fixture_id}`"
             >
               {{ t('lampCheck.sent', { by: checkOf(row).stockwire_sent_by || '?' }) }}
-            </q-chip>
+            </EcStatusChip>
             <template v-else>
               <q-btn
                 dense
@@ -188,6 +183,8 @@
 </template>
 
 <script setup>
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { computed, onMounted, reactive, ref, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useConfirm } from '@/composables/useConfirm';

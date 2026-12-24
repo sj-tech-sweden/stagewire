@@ -9,10 +9,8 @@
       :back-to="`/jobs/${jobId}`"
     />
 
-    <q-banner
-      dense
-      rounded
-      class="bg-grey-9 q-mb-md"
+    <EcBanner
+      class="q-mb-md"
       data-testid="add-display-hint"
     >
       {{ t('display.manage.addHint') }}
@@ -28,7 +26,7 @@
           @click="copyAddress"
         />
       </template>
-    </q-banner>
+    </EcBanner>
 
     <q-card
       v-if="canEdit"
@@ -132,13 +130,13 @@
       />
     </div>
 
-    <div
+    <EcEmptyState
       v-if="!screens.length"
-      class="text-grey-6"
       data-testid="no-screens"
-    >
-      {{ t('display.manage.empty') }}
-    </div>
+      dense
+      icon="tv"
+      :text="t('display.manage.empty')"
+    />
     <div class="row q-col-gutter-md">
       <div
         v-for="screen in screens"
@@ -169,10 +167,8 @@
                 {{ viewportText(screen) }} · {{ lastSeenText(screen) }}
               </div>
             </div>
-            <q-chip
-              dense
-              :color="statusColor(screen.status)"
-              text-color="white"
+            <EcStatusChip
+              :tone="statusTone(screen.status)"
               :label="t(`display.manage.status.${screen.status}`)"
               data-testid="screen-status"
             />
@@ -366,6 +362,9 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useRoute } from 'vue-router';
 import { useConfirm } from '@/composables/useConfirm';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue';
 import { api } from '@/boot/api';
@@ -434,8 +433,8 @@ function selectedIds() {
   return [...selected.value];
 }
 
-function statusColor(status) {
-  return { online: 'positive', offline: 'grey-7', pairing: 'warning' }[status] || 'grey-7';
+function statusTone(status) {
+  return { online: 'success', pairing: 'warning' }[status] || 'neutral';
 }
 
 function viewportText(screen) {

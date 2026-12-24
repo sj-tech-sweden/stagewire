@@ -120,13 +120,11 @@
     <div class="text-caption text-grey-7 q-mb-sm">
       {{ t('channels.wwbMapHint') }}
     </div>
-    <q-banner
+    <EcBanner
       v-if="wwbParseChannels.length === 0"
-      dense
-      class="bg-grey-2 text-grey-8 q-mb-sm"
-    >
-      {{ t('channels.wwbMapNoChannels') }}
-    </q-banner>
+      class="q-mb-sm"
+      :text="t('channels.wwbMapNoChannels')"
+    />
     <q-list separator>
       <q-item
         v-for="(row, idx) in wwbParseRows"
@@ -181,6 +179,7 @@
 // the markup only, unchanged from when it lived in the page.
 import { inject } from 'vue';
 import { WORKSPACE_PAGE } from '@/components/workspace/context';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
 
 const {

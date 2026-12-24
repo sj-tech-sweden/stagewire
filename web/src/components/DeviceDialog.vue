@@ -44,13 +44,11 @@
           v-else-if="availabilityItem"
           class="row items-center q-gutter-xs"
         >
-          <q-chip
-            :color="availabilityItem.short ? 'negative' : 'positive'"
-            text-color="white"
-            dense
+          <EcStatusChip
+            :tone="availabilityItem.short ? 'danger' : 'success'"
           >
             {{ availabilityItem.short ? t('stockwire.shortBy', { n: availabilityItem.needed - availabilityItem.available }) : t('stockwire.inStock') }}
-          </q-chip>
+          </EcStatusChip>
           <span class="text-caption">
             {{ t('stockwire.available') }}: {{ availabilityItem.available }}
             · {{ t('stockwire.needed') }}: {{ availabilityItem.needed }}
@@ -715,6 +713,7 @@ import {
   presetValues,
   projectorPreset,
 } from '@/utils/opticsPresets';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import AspectInput from '@/components/AspectInput.vue';
 

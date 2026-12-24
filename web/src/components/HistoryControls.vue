@@ -67,13 +67,13 @@
           {{ t('history.intro') }}
         </q-card-section>
         <q-separator />
-        <div
+        <EcEmptyState
           v-if="!history.entries.length"
-          class="q-pa-md text-grey-6"
           data-testid="history-empty"
-        >
-          {{ t('history.empty') }}
-        </div>
+          dense
+          icon="history"
+          :text="t('history.empty')"
+        />
         <q-list
           v-else
           separator
@@ -153,6 +153,7 @@
 // Undo / redo buttons, Ctrl/Cmd+Z shortcuts and the version drawer for the open job or venue.
 // Reloading what the workspace shows after a step is the page's job (`restored` event); the server
 // also broadcasts `history.restore` so other open tabs reload.
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

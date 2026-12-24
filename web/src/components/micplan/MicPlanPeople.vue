@@ -33,12 +33,11 @@
       {{ t('micplan.peopleHint') }}
     </div>
 
-    <div
+    <EcEmptyState
       v-if="plan && !visiblePeople.length"
-      class="text-caption text-grey-7 q-mb-md"
-    >
-      {{ t('micplan.noPeople') }}
-    </div>
+      dense
+      :text="t('micplan.noPeople')"
+    />
 
     <div
       v-else-if="plan"
@@ -64,14 +63,14 @@
               </span>
             </div>
             <!-- Preset ready: this person has a captured preset (and it is not stale vs the scope). -->
-            <q-badge
+            <EcStatusChip
               v-if="presetReady(person)"
-              color="positive"
               class="q-mt-xs"
+              tone="success"
               :data-testid="`micplan-person-ready-${person.key}`"
             >
               {{ t('micplan.peoplePresetReady') }}
-            </q-badge>
+            </EcStatusChip>
           </div>
           <q-btn
             flat
@@ -136,6 +135,8 @@
 <script setup>
 import { computed, inject, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import PersonPresetFooter from '@/components/PersonPresetFooter.vue';
 
 const { t } = useI18n();

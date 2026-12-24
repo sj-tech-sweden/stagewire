@@ -107,28 +107,18 @@
       @discard="graph.clearConflict()"
     />
 
-    <q-banner
+    <EcBanner
       v-if="job?.stockwire_job_id && job?.stockwire_status === 'cancelled'"
-      dense
-      rounded
-      class="bg-negative text-white q-mb-sm"
+      tone="danger"
+      class="q-mb-sm"
       data-testid="stockwire-cancelled"
-    >
-      <template #avatar>
-        <q-icon name="event_busy" />
-      </template>
-      {{ t('stockwire.cancelled') }}
-    </q-banner>
-    <q-banner
+      :text="t('stockwire.cancelled')"
+    />
+    <EcBanner
       v-if="canFillFromEarlier"
-      dense
-      rounded
-      class="bg-info text-white q-mb-sm"
+      class="q-mb-sm"
       data-testid="start-from-earlier"
     >
-      <template #avatar>
-        <q-icon name="content_copy" />
-      </template>
       {{ t('jobCopy.startFromEarlierHint') }}
       <template #action>
         <q-btn
@@ -139,7 +129,7 @@
           @click="fillOpen = true"
         />
       </template>
-    </q-banner>
+    </EcBanner>
     <!-- data-live: the job socket's state (connecting / open / closed). "open" means the server has
          put this page in the job's room, so a test waits for it before another client writes. -->
     <JobHeader />
@@ -199,20 +189,19 @@
       >
         {{ phase }} {{ Math.round(phases[phase].watts) }} W
       </q-chip>
-      <q-chip
+      <EcStatusChip
         v-if="phases.imbalanceLevel === 'warn'"
-        dense
-        color="warning"
-        text-color="black"
         icon="warning"
+        tone="warning"
       >
         {{ t('workspace.imbalance') }} {{ graph.loads.imbalance_pct }}%
-      </q-chip>
+      </EcStatusChip>
     </div>
 
-    <q-banner
+    <EcBanner
       v-if="graph.error"
-      class="bg-negative text-white q-mb-md"
+      tone="danger"
+      class="q-mb-md"
       data-testid="graph-error"
     >
       {{ t('workspace.loadFailed') }}: {{ graph.error }}
@@ -224,7 +213,7 @@
           @click="loadWorkspace"
         />
       </template>
-    </q-banner>
+    </EcBanner>
 
     <div class="row q-col-gutter-md">
       <div
@@ -233,12 +222,11 @@
         @dragover.prevent
         @drop.prevent="onProductDrop"
       >
-        <q-banner
+        <EcEmptyState
           v-if="!graph.devices.length && !graph.loading && graph.mode === 'list'"
-          class="bg-grey-9 text-white rounded-borders"
-        >
-          {{ t('workspace.empty') }}
-        </q-banner>
+          icon="inventory_2"
+          :text="t('workspace.empty')"
+        />
         <template v-else>
           <WorkspaceCanvasMode v-if="graph.mode === 'canvas'" />
           <ChannelListEditor
@@ -414,6 +402,9 @@ import { apiErrorText } from '@/utils/errors';
 import { usePatch } from '@/composables/usePatch';
 import { formatDateTime } from '@/utils/datetime';
 import { isRevisionConflict } from '@/utils/graph';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import OutletInspector from '@/components/OutletInspector.vue';
 import CableRoutingPanel from '@/components/CableRoutingPanel.vue';
 import { buildCableRowsFromGraph, channelEndpoint, isCableEdge } from '@/utils/graphViews';

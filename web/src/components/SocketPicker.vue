@@ -58,10 +58,10 @@
           @click="pickPort(p.port_id)"
         >
           {{ p.label }}
-          <q-badge
+          <EcStatusChip
             class="q-ml-xs"
-            :color="p.used >= p.count ? 'negative' : 'grey-7'"
             :label="`${p.used}/${p.count}`"
+            :tone="p.used >= p.count ? 'danger' : 'neutral'"
           />
         </q-chip>
       </div>
@@ -161,6 +161,7 @@
 </template>
 
 <script setup>
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { computed, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';

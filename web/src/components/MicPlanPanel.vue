@@ -14,22 +14,19 @@
     />
 
     <q-card-section>
-      <q-banner
+      <EcBanner
         v-if="store.errors[listId]"
-        dense
-        rounded
-        class="bg-negative text-white q-mb-md"
+        tone="danger"
+        class="q-mb-md"
         data-testid="micplan-error"
-      >
-        {{ store.errors[listId] }}
-      </q-banner>
+        :text="store.errors[listId]"
+      />
 
       <!-- The rundown changed in Ontime under a plan that was already accepted. -->
-      <q-banner
+      <EcBanner
         v-if="proposal?.reason === 'rundown'"
-        dense
-        rounded
-        class="bg-warning text-dark q-mb-md"
+        tone="warning"
+        class="q-mb-md"
         data-testid="micplan-rundown-changed"
       >
         {{ t('micplan.rundownChangedBanner') }}
@@ -42,7 +39,7 @@
             @click="reviewOpen = true"
           />
         </template>
-      </q-banner>
+      </EcBanner>
 
       <!-- Read-only whole-show overview (song x mic matrix; cards on phones). -->
       <MicPlanOverview />
@@ -86,34 +83,27 @@
       size="lg"
       data-testid="micplan-dialog"
     >
-      <q-banner
+      <EcBanner
         v-if="proposal.reason === 'restore'"
-        dense
-        rounded
-        class="bg-info text-white q-mb-md"
+        class="q-mb-md"
         data-testid="micplan-review-origin"
-      >
-        {{ t('micplan.reviewRestore') }}
-      </q-banner>
-      <q-banner
+        :text="t('micplan.reviewRestore')"
+      />
+      <EcBanner
         v-if="!proposal.feasible"
-        dense
-        rounded
-        class="bg-negative text-white q-mb-md"
+        tone="danger"
+        class="q-mb-md"
         data-testid="micplan-infeasible"
-      >
-        {{ t('micplan.infeasible', { n: proposal.needed_mics ?? '?' }) }}
-      </q-banner>
-      <q-banner
+        :text="t('micplan.infeasible', { n: proposal.needed_mics ?? '?' })"
+      />
+      <EcBanner
         v-for="(warning, index) in proposal.warnings"
         :key="index"
-        dense
-        rounded
-        class="bg-grey-3 text-dark q-mb-xs"
+        tone="warning"
+        class="q-mb-xs"
         data-testid="micplan-warning"
-      >
-        {{ warningText(warning) }}
-      </q-banner>
+        :text="warningText(warning)"
+      />
 
       <div class="text-subtitle2 q-mt-md q-mb-xs">
         {{ t('micplan.assignments') }}
@@ -245,6 +235,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
 import { useGraphStore } from '@/stores/graph';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import MicPlanStatusHeader from '@/components/micplan/MicPlanStatusHeader.vue';
 import MicPlanOverview from '@/components/micplan/MicPlanOverview.vue';

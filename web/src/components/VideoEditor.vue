@@ -123,12 +123,12 @@
       </q-card-section>
     </q-card>
 
-    <div
+    <EcEmptyState
       v-if="!list"
-      class="text-grey-6"
-    >
-      {{ t('workspace.noVideoLists') }}
-    </div>
+      dense
+      icon="videocam"
+      :text="t('workspace.noVideoLists')"
+    />
 
     <template v-else>
       <div class="row items-center q-gutter-sm q-mb-sm">
@@ -578,6 +578,7 @@
 
 <script setup>
 import { useConfirm } from '@/composables/useConfirm';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';

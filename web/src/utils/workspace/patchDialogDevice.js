@@ -69,16 +69,6 @@ export function newChainDeviceBody(name) {
   return deviceCreateBody(form);
 }
 
-// The device options of a step's picker plus, for typed text that is not an existing device,
-// a leading 'Create "<text>"' option (value `new:<text>`), labelled by `label(text)`.
-export function chainDeviceOptions(options, needle, label) {
-  const text = String(needle || '').trim();
-  const lower = text.toLowerCase();
-  const matches = (options || []).filter((o) => String(o.label || '').toLowerCase().includes(lower));
-  if (!text || (options || []).some((o) => String(o.label || '').trim().toLowerCase() === lower)) return matches;
-  return [{ label: label(text), value: newDeviceValue(text), create: true }, ...matches];
-}
-
 // Graph ports for a mixer imported from Stockwire. The import yields editor connector groups
 // (direction in/out/both); the graph PATCH only accepts ports with an id and an in|out direction,
 // so a 'both' group (the GLD-80's etherCON, a dSNAKE port) is expanded to an in and an out port and
@@ -357,8 +347,8 @@ export function powerTreeRows(nodes) {
 export const outputsLabel = (outputs, labelOf = (c) => c) =>
   (outputs || []).map((o) => `${o.count}× ${labelOf(o.connector)}${o.phase ? ` ${o.phase}` : ''}`).join(', ');
 
-export const loadStatusColor = (status) =>
-  ({ ok: 'positive', warn: 'warning', over: 'negative', unpowered: 'grey' })[status] || 'grey';
+export const loadStatusTone = (status) =>
+  ({ ok: 'success', warn: 'warning', over: 'danger' })[status] || 'neutral';
 
 // Standard cord lengths (m) an extension is rented or packed in; a needed length is rounded up.
 export const CORD_LENGTHS = [2, 5, 10, 15, 20, 25, 30, 50];

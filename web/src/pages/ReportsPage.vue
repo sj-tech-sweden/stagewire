@@ -21,12 +21,12 @@
       />
     </EcPageHeader>
 
-    <q-banner
+    <EcBanner
       v-if="pageError"
-      class="bg-negative text-white q-mb-md"
-    >
-      {{ pageError }}
-    </q-banner>
+      tone="danger"
+      class="q-mb-md"
+      :text="pageError"
+    />
 
     <div
       v-else-if="!isAdmin"
@@ -81,10 +81,9 @@
               </div>
               <div class="col-12 text-caption text-grey-7">
                 <span v-if="selectedTemplate">{{ selectedTemplate.domain }} · {{ selectedTemplate.report_type }}</span>
-                <q-badge
+                <EcStatusChip
                   v-if="selectedTemplate?.is_builtin"
                   class="q-ml-sm"
-                  color="secondary"
                   :label="t('reports.builtIn')"
                 />
                 <q-toggle
@@ -614,10 +613,8 @@
         dense
         :label="t('reports.letterheadName')"
       />
-      <q-file
+      <FileField
         v-model="uploadFile"
-        outlined
-        dense
         accept=".pdf,application/pdf"
         class="q-mt-sm"
         :label="t('reports.selectPdfFile')"
@@ -651,7 +648,10 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
 import { useConfirm } from '@/composables/useConfirm';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
+import FileField from '@/components/FileField.vue';
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue'
 import ReportLayoutEditor from '@/components/ReportLayoutEditor.vue'
 import NumberField from '@/components/NumberField.vue'

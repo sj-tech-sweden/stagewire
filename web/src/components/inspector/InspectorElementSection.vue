@@ -226,21 +226,16 @@
           />
         </div>
       </div>
-      <q-select
+      <SearchSelect
         v-if="!readonly"
+        :fill-input="false"
+        :hide-selected="false"
         :model-value="null"
-        dense
-        outlined
-        emit-value
-        map-options
-        use-input
-        input-debounce="0"
         class="q-mt-xs"
         :options="linkOptions"
         :label="t('stagePlot.linkExisting')"
         :disable="linkBusy"
         data-testid="element-channel"
-        @filter="filterLinkOptions"
         @update:model-value="(v) => v && linkChannelIds([...ownIds, v])"
       />
     </div>
@@ -408,6 +403,7 @@ import RotationControl from '@/components/RotationControl.vue';
 import StackOrderControl from '@/components/StackOrderControl.vue';
 import NumberField from '@/components/NumberField.vue';
 import { DEVICE_INSPECTOR } from '@/components/inspector/context';
+import SearchSelect from '@/components/SearchSelect.vue';
 
 const {
   POWER_INLETS,
@@ -424,7 +420,6 @@ const {
   device,
   elementLinks,
   emit,
-  filterLinkOptions,
   gearOptions,
   hasPlotLinks,
   hasTemplate,

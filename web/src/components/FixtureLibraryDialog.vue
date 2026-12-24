@@ -39,12 +39,11 @@
         @update:model-value="importFromStockwire"
       />
     </div>
-    <div
+    <EcEmptyState
       v-if="!library.types.length"
-      class="q-pa-md text-grey-6"
-    >
-      {{ t('workspace.noTypes') }}
-    </div>
+      dense
+      :text="t('workspace.noTypes')"
+    />
     <q-expansion-item
       v-for="type in library.types"
       :key="type.id"
@@ -86,9 +85,8 @@
             @update:model-value="(v) => saveType(type, { power_watts: v })"
           />
         </div>
-        <q-badge
+        <EcStatusChip
           v-if="type.source !== 'manual'"
-          color="teal"
           :label="type.source"
         />
 
@@ -181,6 +179,8 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import NumberField from '@/components/NumberField.vue';

@@ -67,8 +67,8 @@
           >
             <template v-if="placementOf(index)">
               <span class="text-weight-medium">{{ placementOf(index).numbers.join('/') }}</span>
-              <q-badge
-                :color="placementOf(index).reused.every(Boolean) ? 'positive' : 'grey-7'"
+              <EcStatusChip
+                :tone="placementOf(index).reused.every(Boolean) ? 'success' : 'neutral'"
                 :label="placementOf(index).reused.every(Boolean) ? t('placeItem.reused') : t('placeItem.new')"
               />
             </template>
@@ -101,15 +101,12 @@
         >
           {{ summary }}
         </div>
-        <q-banner
+        <EcBanner
           v-if="preview?.beyond?.length"
-          dense
-          rounded
-          class="bg-warning text-dark"
+          tone="warning"
           data-testid="place-item-beyond"
-        >
-          {{ t('placeItem.beyond', { numbers: preview.beyond.join(', ') }) }}
-        </q-banner>
+          :text="t('placeItem.beyond', { numbers: preview.beyond.join(', ') })"
+        />
       </template>
       <div
         v-if="error"
@@ -145,6 +142,8 @@ import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { useChannelTemplatesStore } from '@/stores/channelTemplates';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
 
 // "No channels" is offered as one more variant, so the choice is one tap on a phone too

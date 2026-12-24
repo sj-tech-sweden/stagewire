@@ -24,23 +24,21 @@
       data-testid="micplan-overview"
     >
       <template #title>
-        <q-chip
+        <EcStatusChip
           v-if="matrix.switches"
-          dense
-          color="warning"
-          text-color="dark"
+          tone="warning"
           data-testid="micplan-overview-switches"
         >
           {{ t('micplan.overview.switches', { n: matrix.switches }) }}
-        </q-chip>
+        </EcStatusChip>
       </template>
-      <div
+      <EcEmptyState
         v-if="source === 'none' || !matrix.rows.length"
-        class="text-caption text-grey-7"
         data-testid="micplan-overview-empty"
-      >
-        {{ t('micplan.overview.empty') }}
-      </div>
+        dense
+        icon="mic"
+        :text="t('micplan.overview.empty')"
+      />
       <template v-else>
         <div
           class="text-caption text-grey-7 q-mb-sm"
@@ -185,6 +183,8 @@
 <script setup>
 import { computed, inject, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import CrewMicPlan from '@/components/CrewMicPlan.vue';
 import { buildMatrix, toCrewShape } from '@/utils/micPlanOverview';

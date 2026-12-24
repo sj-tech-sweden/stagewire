@@ -158,11 +158,11 @@
               {{ item.expires_at
                 ? t('workspace.share.expires', { when: formatWhen(item.expires_at) })
                 : t('workspace.share.neverExpires') }}
-              <q-badge
+              <EcStatusChip
                 v-if="item.can_bind_assets"
-                color="orange"
                 class="q-ml-xs"
                 :label="t('workspace.share.assignsAssets')"
+                tone="warning"
               />
             </q-item-label>
             <q-item-label caption>
@@ -205,6 +205,7 @@ import { api } from '@/boot/api';
 import { useAuthStore } from '@/stores/auth';
 import { useStockwireStore } from '@/stores/stockwire';
 import { i18n } from '@/i18n';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
 

@@ -42,14 +42,12 @@
       </q-card-section>
     </q-card>
 
-    <q-banner
+    <EcBanner
       v-if="store.oneTimeToken"
-      class="bg-positive text-white q-mb-md"
+      tone="success"
+      class="q-mb-md"
       data-testid="sync-token-banner"
     >
-      <template #avatar>
-        <q-icon name="key" />
-      </template>
       {{ t('syncUtilities.tokenHint') }}
       <div class="q-mt-sm">
         <code data-testid="sync-token-value">{{ store.oneTimeToken }}</code>
@@ -82,15 +80,15 @@
           @click="store.oneTimeToken = null"
         />
       </template>
-    </q-banner>
+    </EcBanner>
 
-    <q-banner
+    <EcBanner
       v-if="store.error"
-      class="bg-negative text-white q-mb-md"
+      tone="danger"
+      class="q-mb-md"
       data-testid="sync-error"
-    >
-      {{ store.error }}
-    </q-banner>
+      :text="store.error"
+    />
 
     <div
       v-if="store.loading && !store.utilities.length"
@@ -116,9 +114,9 @@
             <div class="text-subtitle1">
               {{ t('syncUtilities.utilities') }}
             </div>
-            <q-badge
-              :color="socketState === 'open' ? 'positive' : 'grey'"
+            <EcStatusChip
               :label="socketState === 'open' ? t('syncUtilities.live') : t('syncUtilities.offline')"
+              :tone="socketState === 'open' ? 'success' : 'neutral'"
               data-testid="sync-socket-state"
             />
           </q-card-section>
@@ -142,16 +140,15 @@
                   <span v-if="utility.console_model"> · {{ utility.console_model }}</span>
                   <span v-if="utility.platform"> · {{ utility.platform }}</span>
                   <span v-if="utility.version"> · v{{ utility.version }}</span>
-                  <q-badge
+                  <EcStatusChip
                     v-if="utility.outdated"
-                    color="warning"
-                    text-color="dark"
                     class="q-ml-xs"
                     :label="t('syncUtilities.outdated')"
+                    tone="warning"
                     :data-testid="`sync-utility-outdated-${utility.id}`"
                   >
                     <q-tooltip>{{ t('syncUtilities.outdatedHint') }}</q-tooltip>
-                  </q-badge>
+                  </EcStatusChip>
                   <span v-if="utility.settings_revision > utility.settings_acked_revision">
                     · {{ t('syncUtilities.settingsPending') }}
                   </span>
@@ -269,13 +266,12 @@
               </q-item-section>
             </q-item>
           </q-list>
-          <div
+          <EcEmptyState
             v-else
-            class="q-pa-md text-grey-7"
+            dense
             data-testid="sync-empty"
-          >
-            {{ auth.canEdit ? t('syncUtilities.empty') : t('syncUtilities.emptyViewer') }}
-          </div>
+            :text="auth.canEdit ? t('syncUtilities.empty') : t('syncUtilities.emptyViewer')"
+          />
         </q-card>
       </div>
 
@@ -673,6 +669,9 @@
 
 <script setup>
 import { useConfirm } from '@/composables/useConfirm';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import { computed, onMounted, ref } from 'vue';

@@ -71,14 +71,13 @@
         @click="placeUnplaced"
       />
     </div>
-    <q-banner
+    <EcBanner
       v-if="fader.overflow"
-      dense
-      rounded
-      class="bg-warning text-black q-mb-sm"
+      tone="warning"
+      class="q-mb-sm"
     >
       {{ t("console.faderOverflow", { n: fader.overflow }) }}
-    </q-banner>
+    </EcBanner>
     <!-- built-in FX nobody has set up are not on the faders by default; add them here -->
     <div
       v-if="hiddenFx.length"
@@ -298,14 +297,13 @@
           @dragend="onDragEnd"
         >
           {{ st.number }} {{ st.label }}
-          <q-badge
+          <EcStatusChip
             v-if="trayPlacements(st.id) > 0"
             class="q-ml-xs"
-            color="grey-7"
             data-testid="console-fader-tray-placed"
           >
             {{ t("console.placedN", { n: trayPlacements(st.id) }) }}
-          </q-badge>
+          </EcStatusChip>
           <!-- tap equivalent of dropping a placed strip back on the tray -->
           <q-btn
             v-if="$q.screen.lt.sm && trayPlacements(st.id) > 0"
@@ -328,6 +326,8 @@
 // The "faders" tab of the console panel, split out of ConsolePanel.vue (#378). The panel keeps
 // the state, drafts and savers (other tabs share them) and provides them; this file is only
 // the tab's markup, so its template is unchanged from when it lived in the panel.
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import { inject } from 'vue';
 import { CONSOLE_PANEL } from '@/components/console/context';
 

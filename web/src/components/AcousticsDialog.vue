@@ -7,13 +7,10 @@
     data-testid="acoustics-dialog"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-banner
-      dense
-      rounded
-      class="bg-grey-9 q-mb-md text-caption"
-    >
-      {{ t('acoustics.disclaimer') }}
-    </q-banner>
+    <EcBanner
+      class="q-mb-md text-caption"
+      :text="t('acoustics.disclaimer')"
+    />
 
     <!-- The level map: its two inputs and what it came out as -->
     <div class="text-subtitle1">
@@ -296,6 +293,7 @@ import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { paintPressure } from '@/utils/acoustics';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
 

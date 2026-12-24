@@ -42,11 +42,9 @@
         :label="t('ripple.through')"
         data-testid="ripple-last"
       />
-      <q-banner
+      <EcBanner
         v-if="refused.length"
-        dense
-        rounded
-        class="bg-negative text-white"
+        tone="danger"
         data-testid="ripple-refused"
       >
         <div>{{ t('ripple.refused') }}</div>
@@ -58,7 +56,7 @@
             {{ reason }}
           </li>
         </ul>
-      </q-banner>
+      </EcBanner>
       <div
         v-else-if="error"
         class="text-negative text-body2"
@@ -67,23 +65,18 @@
         {{ error }}
       </div>
       <template v-else-if="plan">
-        <q-banner
+        <EcBanner
           v-for="o in plan.overflow"
           :key="`${o.device_id}-${o.port_id}`"
-          dense
-          rounded
-          class="bg-warning text-dark"
+          tone="warning"
           data-testid="ripple-overflow"
         >
           {{ t('ripple.overflow', { port: o.label, missing: o.missing }, o.missing) }}
           {{ t('ripple.fitRows', { fits: plan.fits, total: plan.rows.length }, plan.rows.length) }}
-        </q-banner>
-        <q-banner
+        </EcBanner>
+        <EcBanner
           v-for="d in plan.similar || []"
           :key="d.device_id"
-          dense
-          rounded
-          class="bg-blue-grey-9 text-white"
           data-testid="ripple-similar"
         >
           {{ t('ripple.similarAdded', { name: d.name }) }}
@@ -100,25 +93,19 @@
           >
             {{ t('ripple.similarNoCables') }}
           </div>
-        </q-banner>
-        <q-banner
+        </EcBanner>
+        <EcBanner
           v-if="selfClash.length"
-          dense
-          rounded
-          class="bg-negative text-white"
+          tone="danger"
           data-testid="ripple-self-clash"
-        >
-          {{ t('ripple.selfClash', { sockets: selfClash.join(', ') }) }}
-        </q-banner>
-        <q-banner
+          :text="t('ripple.selfClash', { sockets: selfClash.join(', ') })"
+        />
+        <EcBanner
           v-else-if="plan.taken.length"
-          dense
-          rounded
-          class="bg-orange-9 text-white"
+          tone="warning"
           data-testid="ripple-taken"
-        >
-          {{ t('ripple.taken', { sockets: takenText }) }}
-        </q-banner>
+          :text="t('ripple.taken', { sockets: takenText })"
+        />
         <div
           v-if="$q.screen.lt.sm"
           class="column q-gutter-sm"
@@ -255,6 +242,7 @@ import { apiErrorText } from '@/utils/errors';
 import { isCancelled } from '@/utils/patching';
 import { rippleColumns, rippleTable, rowsAfter, similarOffers } from '@/utils/ripple';
 import { usePatch } from '@/composables/usePatch';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
 
 const props = defineProps({

@@ -45,12 +45,12 @@
       />
     </div>
 
-    <div
+    <EcEmptyState
       v-if="!gear.length"
-      class="text-grey-6"
-    >
-      {{ t('workspace.noGear') }}
-    </div>
+      dense
+      icon="speaker"
+      :text="t('workspace.noGear')"
+    />
 
     <q-list
       v-else-if="$q.screen.lt.sm"
@@ -150,9 +150,8 @@
       <template #body-cell-weight="slot">
         <q-td :props="slot">
           {{ effective(slot.row)?.weight_kg_effective ?? '' }}
-          <q-badge
+          <EcStatusChip
             v-if="effective(slot.row)?.weight_source === 'stockwire' && stockwire.isEnabled"
-            color="teal"
             label="SW"
           />
         </q-td>
@@ -160,9 +159,8 @@
       <template #body-cell-power="slot">
         <q-td :props="slot">
           {{ effective(slot.row)?.power_watts_effective ?? '' }}
-          <q-badge
+          <EcStatusChip
             v-if="effective(slot.row)?.power_source === 'stockwire' && stockwire.isEnabled"
-            color="teal"
             label="SW"
           />
         </q-td>
@@ -239,6 +237,8 @@
 
 <script setup>
 import { useConfirm } from '@/composables/useConfirm';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AdaptiveTable from '@/components/AdaptiveTable.vue';
 import { apiErrorText } from '@/utils/errors';
 import { isRevisionConflict } from '@/utils/graph';

@@ -14,32 +14,19 @@
       class="row q-col-gutter-xs items-center q-mb-sm"
       data-testid="bulk-row"
     >
-      <q-select
+      <SearchSelect
         v-model="row.fixture_type"
+        allow-new
         class="col-12 col-sm-4"
-        dense
-        outlined
-        use-input
-        hide-selected
-        fill-input
-        new-value-mode="add-unique"
-        input-debounce="0"
         :options="typeOptions"
         :label="t('lights.fixtureType')"
         data-testid="bulk-type"
-        @filter="filterTypes"
         @update:model-value="() => (row.channel_mode = '')"
       />
-      <q-select
+      <SearchSelect
         v-model="row.channel_mode"
+        allow-new
         class="col-6 col-sm-3"
-        dense
-        outlined
-        use-input
-        hide-selected
-        fill-input
-        new-value-mode="add-unique"
-        input-debounce="0"
         :options="modeNames(row.fixture_type)"
         :label="t('lights.mode')"
         data-testid="bulk-mode"
@@ -178,6 +165,7 @@ import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { modesForType } from '@/utils/workspace';
 import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 
 // Adds several kinds of fixture at once. Each row is a library type (a new name is created in
 // the library, like when adding one fixture), an optional mode (which sets the footprint), a
@@ -211,7 +199,7 @@ const universe = ref(1);
 const startAddress = ref('');
 const spacing = ref(0);
 const busy = ref(false);
-const typeOptions = ref([]);
+const typeOptions = computed(() => library.types.map((type) => type.name));
 
 const total = computed(() =>
   rows.value.reduce((sum, row) => sum + Math.min(200, Math.max(0, Math.floor(Number(row.quantity) || 0))), 0),
@@ -224,16 +212,8 @@ watch(
     rows.value = [blank()];
     startAddress.value = '';
     spacing.value = 0;
-    typeOptions.value = library.types.map((x) => x.name);
   },
 );
-
-function filterTypes(value, update) {
-  update(() => {
-    const needle = value.toLowerCase();
-    typeOptions.value = library.types.map((x) => x.name).filter((n) => n.toLowerCase().includes(needle));
-  });
-}
 
 const modeNames = (type) => modesForType(library.types, type).map((m) => m.name);
 

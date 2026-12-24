@@ -7,10 +7,10 @@
     class="column no-wrap"
   >
     <!-- a venue that cannot be opened (deleted, a bad link, offline) says so instead of a blank page -->
-    <q-banner
+    <EcBanner
       v-if="loadError && !venue"
-      rounded
-      class="bg-negative text-white q-mb-md"
+      tone="danger"
+      class="q-mb-md"
       data-testid="venue-load-error"
     >
       {{ loadError }}
@@ -22,7 +22,7 @@
           to="/venues"
         />
       </template>
-    </q-banner>
+    </EcBanner>
     <ConflictDialog
       :conflict="graph.conflict"
       @resolve="resolveConflict"
@@ -54,25 +54,15 @@
       @saved="load()"
       @select-mode="selectMode"
     />
-    <div class="row items-center q-col-gutter-sm q-mb-md">
-      <q-btn
-        flat
-        round
-        icon="arrow_back"
-        :aria-label="t('venues.baseRig.back')"
-        @click="goBack"
-      />
-      <!-- grows like the job header's title block: the actions wrap under it on a phone, and a long
-           name ellipsizes instead of running under the undo buttons -->
-      <div style="flex: 1 1 14rem; min-width: 0">
-        <div class="text-h6 ellipsis">
-          {{ venue ? venue.name : '' }}
-        </div>
-        <div class="text-caption">
-          {{ t('venues.baseRig.title') }}
-        </div>
-      </div>
-      <LiveStatusChip :state="live.state.value" />
+    <EcPageHeader
+      :title="venue?.name || ''"
+      :subtitle="t('venues.baseRig.title')"
+      :back-label="t('venues.baseRig.back')"
+      @back="goBack"
+    >
+      <template #title>
+        <LiveStatusChip :state="live.state.value" />
+      </template>
       <HistoryControls
         kind="venue"
         :scope-id="venueId"
@@ -134,7 +124,7 @@
         :loading="pushingNetbox"
         @click="syncNetbox"
       />
-    </div>
+    </EcPageHeader>
 
     <div
       v-if="netboxMessage"
@@ -679,9 +669,10 @@
                NetBox are one implementation. Only the venue's outlet / group picker is the page's. -->
           <!-- an empty rig says how to start, rather than "select a device" -->
           <q-card-section v-else-if="!graph.devices.length">
-            <div class="text-grey-7">
-              {{ t('venues.baseRig.noDevices') }}
-            </div>
+            <EcEmptyState
+              dense
+              :text="t('venues.baseRig.noDevices')"
+            />
           </q-card-section>
           <DeviceInspector
             v-else
@@ -893,6 +884,9 @@ import { useHistoryStore } from '@/stores/history';
 import { useNetboxStore } from '@/stores/netbox';
 import { useAuthStore } from '@/stores/auth';
 import { useVenueSocket } from '@/composables/useVenueSocket';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
+import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import HistoryControls from '@/components/HistoryControls.vue';
 import LiveStatusChip from '@/components/LiveStatusChip.vue';

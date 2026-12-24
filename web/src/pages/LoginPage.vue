@@ -7,19 +7,19 @@
         logo="/logo.png"
         image="/login-bg.jpeg"
       >
-        <q-banner
+        <EcBanner
           v-if="authStore.error"
-          class="bg-negative text-white q-mb-md"
-        >
-          {{ authStore.error }}
-        </q-banner>
-        <q-banner
+          tone="danger"
+          class="q-mb-md"
+          :text="authStore.error"
+        />
+        <EcBanner
           v-else-if="route.query.reason === 'expired'"
-          class="bg-warning text-dark q-mb-md"
+          tone="warning"
+          class="q-mb-md"
           data-testid="session-expired"
-        >
-          {{ t('auth.login.sessionExpired') }}
-        </q-banner>
+          :text="t('auth.login.sessionExpired')"
+        />
 
         <q-form @submit.prevent="onSubmit">
           <q-input
@@ -81,6 +81,7 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import EcAuthPage from '@sj-tech-sweden/ui/vue/EcAuthPage.vue'
 import { api } from '@/boot/api'
 import { useAuthStore } from '@/stores/auth'

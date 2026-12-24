@@ -410,15 +410,12 @@
             />
           </div>
         </div>
-        <q-banner
+        <EcBanner
           v-if="auto.error"
-          dense
-          rounded
-          class="bg-negative text-white"
+          tone="danger"
           data-testid="console-auto-error"
-        >
-          {{ auto.error }}
-        </q-banner>
+          :text="auto.error"
+        />
         <div
           v-if="auto.plan"
           data-testid="console-auto-plan"
@@ -850,6 +847,7 @@
 
 <script setup>
 import { useConfirm } from "@/composables/useConfirm";
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from "@/components/AppDialog.vue";
 import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 // The digital-console tools of one channel list: profile (preset / Stockwire / manual), bus-pool
@@ -1030,7 +1028,6 @@ const selPortKey = ref(null);
 const selChannelId = ref(null);
 const gridPage = ref(1);
 const quickOpen = ref(false);
-const channelFilter = ref("");
 const autoOpen = ref(false);
 const auto = reactive({ field: "dsp_source", channels: [], port: null, start: 1, skip: true, append: false, shared: false, plan: null, error: "" });
 const bulkOpen = ref(false);
@@ -2233,12 +2230,8 @@ const selRef = computed(() => selChannel.value?.[modeField.value] || null);
 const selOrphaned = computed(() => !!selChannel.value?.[`${modeField.value}_orphaned`]);
 const channelOptions = computed(() =>
   targetStrips.value
-    .map((c) => ({ value: c.id, label: `${numberedLabel(targetPrefix.value, c.channel_number, c.source_label)}${c[modeField.value] ? ` · ${refLabel(c[modeField.value])}` : ""}`.trim() }))
-    .filter((o) => !channelFilter.value || o.label.toLowerCase().includes(channelFilter.value)),
+    .map((c) => ({ value: c.id, label: `${numberedLabel(targetPrefix.value, c.channel_number, c.source_label)}${c[modeField.value] ? ` · ${refLabel(c[modeField.value])}` : ""}`.trim() })),
 );
-function filterChannels(val, update) {
-  update(() => { channelFilter.value = (val || "").toLowerCase(); });
-}
 function selectPort(p) {
   selPortKey.value = portKey(p);
   gridPage.value = 1;
@@ -2713,7 +2706,6 @@ provide(CONSOLE_PANEL, {
   expansionFacts,
   expansionLimit,
   fader,
-  filterChannels,
   fitCard,
   fxBuiltIn,
   fxConfigured,

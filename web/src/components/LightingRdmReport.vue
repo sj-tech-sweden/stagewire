@@ -36,16 +36,13 @@
       <q-spinner size="14px" />
       <span>{{ t('lightingRdm.set.running', { label: setPending.label, to: `${universeOf(setPending)}/${setPending.address}` }) }}</span>
     </div>
-    <q-banner
+    <EcBanner
       v-else-if="setResult"
-      dense
-      rounded
+      :tone="setResult.ok ? 'success' : 'warning'"
       class="q-mb-sm"
-      :class="setResult.ok ? 'bg-positive text-white' : 'bg-warning text-black'"
       data-testid="lighting-rdm-set-result"
-    >
-      {{ resultText }}
-    </q-banner>
+      :text="resultText"
+    />
     <q-list
       bordered
       separator
@@ -70,9 +67,8 @@
           class="row items-center q-gutter-x-sm text-caption"
           :data-testid="`lighting-rdm-fixture-${f.id}`"
         >
-          <q-badge
-            :color="FIXTURE_COLOR[f.status] || 'grey-6'"
-            :text-color="f.status === 'footprint' || f.status === 'duplicate' ? 'black' : 'white'"
+          <EcStatusChip
+            :tone="FIXTURE_TONE[f.status] || 'neutral'"
             :label="t(`lightingRdm.fixture.${f.status}`)"
           />
           <span>{{ f.label }} {{ patchLabel(f) }}</span>
@@ -102,9 +98,8 @@
           class="row items-center q-gutter-x-sm text-caption"
           :data-testid="`lighting-rdm-device-${d.uid}`"
         >
-          <q-badge
-            :color="DEVICE_COLOR[d.status] || 'grey-6'"
-            :text-color="d.status === 'unread' ? 'white' : 'black'"
+          <EcStatusChip
+            :tone="DEVICE_TONE[d.status] || 'neutral'"
             :label="t(`lightingRdm.device.${d.status}`)"
           />
           <span>{{ deviceText(d) }}</span>
@@ -157,6 +152,8 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import LightingRdmSetDialog from '@/components/LightingRdmSetDialog.vue';
 import { useLightingNetworkStore } from '@/stores/lightingNetwork';
 import { artnetLabel, patchLabel } from '@/utils/lightingNetwork';
@@ -219,8 +216,8 @@ const resultText = computed(() => {
 
 // A match is green; a device at the address in another footprint, or two devices on one address,
 // is a real finding (amber); "no RDM answer" is only a hint (grey).
-const FIXTURE_COLOR = { match: 'positive', footprint: 'warning', duplicate: 'warning', missing: 'grey-6' };
-const DEVICE_COLOR = { unpatched: 'warning', duplicate: 'warning', overlap: 'warning', unread: 'grey-6' };
+const FIXTURE_TONE = { match: 'success', footprint: 'warning', duplicate: 'warning', missing: 'neutral' };
+const DEVICE_TONE = { unpatched: 'warning', duplicate: 'warning', overlap: 'warning', unread: 'neutral' };
 
 const summary = computed(() => {
   const r = props.report;

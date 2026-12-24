@@ -11,15 +11,11 @@
       />
     </EcPageHeader>
 
-    <q-card
+    <EcEmptyState
       v-if="!venues.loading && !venues.venues.length"
-      flat
-      bordered
-    >
-      <q-card-section class="text-grey-7">
-        {{ t('venues.empty') }}
-      </q-card-section>
-    </q-card>
+      icon="place"
+      :text="t('venues.empty')"
+    />
 
     <template v-else>
       <div class="row q-gutter-sm q-mb-md items-center">
@@ -122,12 +118,12 @@
           </q-item-section>
         </q-item>
       </q-list>
-      <div
+      <EcEmptyState
         v-else
-        class="text-grey-7 q-pa-md"
-      >
-        {{ t('venues.noResults') }}
-      </div>
+        dense
+        icon="search_off"
+        :text="t('venues.noResults')"
+      />
     </template>
 
     <q-dialog
@@ -525,19 +521,14 @@
           />
 
           <div>
-            <q-file
+            <FileField
               :model-value="null"
               accept="image/*"
+              icon="image"
               :label="t('venues.uploadFloorPlan')"
-              dense
-              clearable
               :loading="uploading"
               @update:model-value="onFloorPlanPicked"
-            >
-              <template #append>
-                <q-icon name="image" />
-              </template>
-            </q-file>
+            />
             <div
               v-if="form.background_image_url"
               class="row items-center q-gutter-sm q-mt-xs"
@@ -607,19 +598,12 @@
             </div>
             <!-- sockets a job had already patched to something else: the job kept its patch and the
                  venue's hop was added without that socket (issue #267) -->
-            <q-banner
+            <EcBanner
               v-if="propagateConflicts.length"
-              dense
-              rounded
-              class="bg-orange-2 text-grey-10 q-mt-sm"
+              tone="warning"
+              class="q-mt-sm"
               data-testid="venue-propagate-conflicts"
             >
-              <template #avatar>
-                <q-icon
-                  name="warning"
-                  color="orange-9"
-                />
-              </template>
               <div class="text-weight-medium">
                 {{ t('venues.propagateConflicts') }}
               </div>
@@ -631,21 +615,11 @@
               >
                 {{ t('venues.propagateConflict', { job: c.job_title, device: c.device, socket: c.socket, venue: c.venue, owner: c.job }) }}
               </div>
-            </q-banner>
-            <q-banner
-              dense
-              rounded
-              role="status"
-              class="bg-blue-grey-2 text-blue-grey-10 text-weight-medium q-mt-sm"
-            >
-              <template #avatar>
-                <q-icon
-                  name="update"
-                  color="blue-grey-10"
-                />
-              </template>
-              {{ lastPropagatedText }}
-            </q-banner>
+            </EcBanner>
+            <EcBanner
+              class="q-mt-sm"
+              :text="lastPropagatedText"
+            />
           </div>
         </q-card-section>
 
@@ -682,6 +656,8 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useRouter } from 'vue-router';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import { api } from '@/boot/api';
@@ -690,6 +666,7 @@ import { frameFromVenue, polygonBounds, stageAreas } from '@/utils/plotFrame';
 import { useVenuesStore } from '@/stores/venues';
 import { useAuthStore } from '@/stores/auth';
 import VenueGeometryCanvas from '@/components/VenueGeometryCanvas.vue';
+import FileField from '@/components/FileField.vue';
 import SurfaceSectionCanvas from '@/components/SurfaceSectionCanvas.vue';
 import VenueSurfacesPanel from '@/components/VenueSurfacesPanel.vue';
 import VenueWallsPanel from '@/components/VenueWallsPanel.vue';

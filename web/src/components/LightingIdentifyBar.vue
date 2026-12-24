@@ -53,16 +53,12 @@
       {{ t('lightingIdentify.oldLink') }}
     </div>
 
-    <q-banner
+    <EcBanner
       v-if="status.active"
-      dense
-      rounded
-      class="bg-warning text-black q-mt-sm"
+      tone="warning"
+      class="q-mt-sm"
       data-testid="identify-status"
     >
-      <template #avatar>
-        <q-icon name="flare" />
-      </template>
       {{ statusText }}
       <div
         v-if="mirrorNote"
@@ -94,7 +90,7 @@
           @click="stop"
         />
       </template>
-    </q-banner>
+    </EcBanner>
     <div
       v-if="lastEnded"
       class="text-caption text-grey-7 q-mt-xs"
@@ -204,6 +200,7 @@ import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { useLightingNetworkStore } from '@/stores/lightingNetwork';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { apiErrorText } from '@/utils/errors';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
 

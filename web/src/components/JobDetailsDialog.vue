@@ -106,26 +106,20 @@
           {{ t('stockwire.linkedJob') }}
         </div>
         <div class="row items-center q-gutter-sm">
-          <q-chip
-            dense
-            square
-            :color="job?.stockwire_job_id ? 'positive' : 'grey-7'"
-            text-color="white"
+          <EcStatusChip
             icon="link"
+            :tone="job?.stockwire_job_id ? 'success' : 'neutral'"
             data-testid="job-stockwire-status"
           >
             {{ job?.stockwire_job_id ? t('stockwire.linkedAs', { id: job.stockwire_job_id }) : t('stockwire.notLinked') }}
-          </q-chip>
-          <q-chip
+          </EcStatusChip>
+          <EcStatusChip
             v-if="linked && job?.stockwire_status"
-            dense
-            square
-            :color="job.stockwire_status === 'cancelled' ? 'negative' : 'grey-8'"
-            text-color="white"
+            :tone="job.stockwire_status === 'cancelled' ? 'danger' : 'neutral'"
             data-testid="job-stockwire-rental-status"
           >
             {{ t('stockwire.status', { status: job.stockwire_status }) }}
-          </q-chip>
+          </EcStatusChip>
           <template v-if="!job?.stockwire_job_id">
             <q-btn
               dense
@@ -327,6 +321,7 @@
 
 <script setup>
 import { useConfirm } from '@/composables/useConfirm';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import { apiErrorText } from '@/utils/errors';

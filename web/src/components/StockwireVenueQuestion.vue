@@ -16,20 +16,16 @@
       type="radio"
       data-testid="venue-question-choice"
     />
-    <q-select
+    <SearchSelect
       v-if="choice === 'other' && toStockwire"
       v-model="picked"
+      remote
+      :loading="searching"
       class="q-mt-sm"
-      dense
-      outlined
-      use-input
-      emit-value
-      map-options
-      input-debounce="300"
       :options="rentalOptions"
       :label="t('stockwire.pickStockwireVenue')"
       data-testid="venue-question-pick"
-      @filter="filterRental"
+      @search="searchRental"
     />
     <q-select
       v-else-if="choice === 'other'"
@@ -87,6 +83,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AppDialog from '@/components/AppDialog.vue';
 import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import { apiErrorText } from '@/utils/errors';
 import { useStockwireStore } from '@/stores/stockwire';
 import { useVenuesStore } from '@/stores/venues';
@@ -142,19 +139,21 @@ watch(
   },
 );
 
-async function filterRental(text, update) {
+// Only the newest search may answer: a slower, older one would show the wrong venues.
+let searchSeq = 0;
+const searching = ref(false);
+async function searchRental(text) {
+  const seq = ++searchSeq;
+  searching.value = true;
   let rows = [];
   try {
     rows = await stockwire.searchRentalVenues(text);
   } catch {
-    rows = [];
+    // nothing found is what the list says
   }
-  update(() => {
-    rentalOptions.value = rows.map((v) => ({
-      value: v.id,
-      label: v.city ? `${v.name} · ${v.city}` : v.name,
-    }));
-  });
+  if (seq !== searchSeq) return;
+  searching.value = false;
+  rentalOptions.value = rows.map((v) => ({ value: v.id, label: v.city ? `${v.name} · ${v.city}` : v.name }));
 }
 
 async function submit() {

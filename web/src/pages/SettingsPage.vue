@@ -93,12 +93,12 @@
                 <div class="text-caption text-grey-7">
                   {{ `${u.first_name} ${u.last_name}`.trim() }}
                 </div>
-                <q-badge
-                  :color="u.is_active ? 'positive' : 'grey'"
+                <EcStatusChip
                   class="q-mt-xs"
+                  :tone="u.is_active ? 'success' : 'neutral'"
                 >
                   {{ u.is_active ? t('settings.users.isActive') : t('settings.users.isInactive') }}
-                </q-badge>
+                </EcStatusChip>
                 <div class="text-caption q-mt-xs">
                   {{ t('settings.users.role') }}: {{ u.role }}
                 </div>
@@ -147,9 +147,11 @@
           >
             <template #body-cell-active="props">
               <q-td>
-                <q-badge :color="props.value ? 'positive' : 'grey'">
+                <EcStatusChip
+                  :tone="props.value ? 'success' : 'neutral'"
+                >
                   {{ props.value ? t('settings.users.isActive') : t('settings.users.isInactive') }}
-                </q-badge>
+                </EcStatusChip>
               </q-td>
             </template>
             <template #body-cell-actions="props">
@@ -815,24 +817,20 @@
                   :loading="connectingRental"
                   @click="connectRental"
                 />
-                <q-chip
+                <EcStatusChip
                   v-if="connectResult"
-                  :color="connectResult.ok ? 'positive' : 'negative'"
                   :icon="connectResult.ok ? 'check' : 'error'"
-                  square
-                  dense
+                  :tone="connectResult.ok ? 'success' : 'danger'"
                 >
                   {{ connectResultText }}
-                </q-chip>
-                <q-chip
+                </EcStatusChip>
+                <EcStatusChip
                   v-if="testResult"
-                  :color="testResult.ok ? 'positive' : 'negative'"
                   :icon="testResult.ok ? 'check' : 'error'"
-                  square
-                  dense
+                  :tone="testResult.ok ? 'success' : 'danger'"
                 >
                   {{ testResult.ok ? `${testResult.latency_ms} ms` : testResult.detail }}
-                </q-chip>
+                </EcStatusChip>
               </div>
             </div>
           </q-card>
@@ -909,20 +907,13 @@
                   class="q-ma-xs q-pa-xs"
                 >
                   <q-card-section class="q-gutter-xs">
-                    <q-select
-                      :model-value="row.categoryId"
+                    <SearchSelect
+                      v-model="row.categoryId"
                       :options="stockwireCategories"
-                      option-value="id"
-                      option-label="path"
-                      emit-value
-                      map-options
-                      dense
-                      use-input
-                      input-debounce="0"
                       :label="t('stockwire.category')"
                     />
                     <q-select
-                      :model-value="row.gearType"
+                      v-model="row.gearType"
                       :options="gearTypeOptions"
                       dense
                       emit-value
@@ -954,17 +945,11 @@
               >
                 <template #body-cell-categoryId="cell">
                   <q-td :props="cell">
-                    <q-select
+                    <SearchSelect
                       v-model="cell.row.categoryId"
+                      :outlined="false"
                       :options="stockwireCategories"
-                      option-value="id"
-                      option-label="path"
-                      emit-value
-                      map-options
-                      dense
                       borderless
-                      use-input
-                      input-debounce="0"
                       :placeholder="t('stockwire.searchPlaceholder')"
                     />
                   </q-td>
@@ -1098,32 +1083,26 @@
                   :loading="provisioningNetbox"
                   @click="provisionNetbox"
                 />
-                <q-chip
+                <EcStatusChip
                   v-if="netboxTestResult"
-                  :color="netboxTestResult.ok ? 'positive' : 'negative'"
                   :icon="netboxTestResult.ok ? 'check' : 'error'"
-                  square
-                  dense
+                  :tone="netboxTestResult.ok ? 'success' : 'danger'"
                 >
                   {{ netboxTestResult.ok ? `${netboxTestResult.latency_ms} ms` : netboxTestResult.detail }}
-                </q-chip>
-                <q-chip
+                </EcStatusChip>
+                <EcStatusChip
                   v-if="provisionResult"
-                  :color="provisionResult.ok ? 'positive' : 'negative'"
                   :icon="provisionResult.ok ? 'check' : 'error'"
-                  square
-                  dense
+                  :tone="provisionResult.ok ? 'success' : 'danger'"
                 >
                   {{ provisionResultText }}
-                </q-chip>
-                <q-chip
+                </EcStatusChip>
+                <EcStatusChip
                   v-if="netboxDeviceTypeId"
-                  color="info"
-                  square
-                  dense
+                  tone="info"
                 >
                   {{ t('settings.netbox.deviceType') }}: #{{ netboxDeviceTypeId }}
-                </q-chip>
+                </EcStatusChip>
               </div>
             </div>
           </q-card>
@@ -1135,6 +1114,7 @@
 
 <script setup>
 import { useConfirm } from '@/composables/useConfirm';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import AdaptiveTable from '@/components/AdaptiveTable.vue'
@@ -1144,6 +1124,7 @@ import { copyToClipboard, useQuasar } from 'quasar'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue'
+import SearchSelect from '@/components/SearchSelect.vue';
 import { api } from '@/boot/api'
 import { apiErrorText } from '@/utils/errors'
 import { useAuthStore } from '@/stores/auth'
@@ -1433,7 +1414,7 @@ async function loadCategoryMap() {
       api.get('/settings/stockwire/category-map'),
       api.get('/stockwire/categories'),
     ])
-    stockwireCategories.value = catData.categories || []
+    stockwireCategories.value = (catData.categories || []).map((c) => ({ value: c.id, label: c.path }))
     const mapping = mapData.mapping || {}
     categoryRows.value = Object.entries(mapping).map(([categoryId, gearType], idx) => ({
       idx,

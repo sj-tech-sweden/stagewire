@@ -72,18 +72,15 @@
               {{ show(item.console) }}
             </td>
             <td>
-              <q-chip
+              <EcStatusChip
                 v-if="rowState(item).status === 'stagewire' || rowState(item).status === 'console'"
-                dense
-                square
                 icon="check"
-                color="positive"
-                text-color="white"
+                tone="success"
                 data-testid="sync-drift-resolved"
                 :data-kept="rowState(item).status"
               >
                 {{ t(rowState(item).status === 'stagewire' ? 'syncUtilities.drift.consoleUpdated' : 'syncUtilities.drift.stagewireUpdated') }}
-              </q-chip>
+              </EcStatusChip>
               <div
                 v-else-if="canEdit"
                 class="row no-wrap q-gutter-xs items-center"
@@ -180,6 +177,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AppDialog from '@/components/AppDialog.vue';
 
 const props = defineProps({

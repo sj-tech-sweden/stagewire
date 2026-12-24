@@ -26,13 +26,13 @@
       {{ t('jobs.trash.help') }}
     </div>
     <q-inner-loading :showing="loading" />
-    <div
+    <EcEmptyState
       v-if="!loading && !rows.length"
-      class="text-center text-grey q-mt-md"
       data-testid="job-trash-none"
-    >
-      {{ t('jobs.trash.none') }}
-    </div>
+      dense
+      icon="delete"
+      :text="t('jobs.trash.none')"
+    />
     <q-list
       v-else
       separator
@@ -99,6 +99,7 @@ import { useConfirm } from '@/composables/useConfirm';
 import { api } from '@/boot/api'
 import { useAuthStore } from '@/stores/auth'
 import { apiErrorText } from '@/utils/errors'
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import AppDialog from '@/components/AppDialog.vue';
 
 defineProps({ modelValue: { type: Boolean, default: false } })

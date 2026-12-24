@@ -55,10 +55,10 @@ test('the auto patch dialog keeps its buttons in view with a long plan, and the 
   await page.getByTestId('console-auto-preview').click();
   await expect(page.getByTestId('console-auto-plan-row')).toHaveCount(40);
 
-  await expectFitsViewport(page, dialog, page.getByTestId('console-auto-apply'));
+  await expectFitsViewport(page, dialog.locator('.ec-dialog'), page.getByTestId('console-auto-apply'));
   // the plan is longer than the card, so it is the body that scrolls, not the whole dialog
   const scrolls = await dialog
-    .locator('.console-dialog-body')
+    .locator('.ec-dialog__body')
     .evaluate((el) => el.scrollHeight > el.clientHeight);
   expect(scrolls).toBe(true);
 });
@@ -77,7 +77,7 @@ test('the manual console form keeps Save in view on a short window and on a phon
     await page.getByTestId('console-tab-profile').click();
     await page.getByTestId('console-manual').click();
     await expect(page.getByTestId('console-manual-form')).toBeVisible();
-    await expectFitsViewport(page, page.locator('.console-dialog'), page.getByTestId('console-form-save'));
+    await expectFitsViewport(page, page.getByRole('dialog').locator('.ec-dialog'), page.getByTestId('console-form-save'));
   };
 
   // a short desktop window

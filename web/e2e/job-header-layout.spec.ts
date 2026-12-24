@@ -22,7 +22,7 @@ for (const width of [420, 700, 900, 1100]) {
     const job = await res.json();
     await page.goto(`/jobs/${job.id}/workspace`);
     // The job's name is the header title (it was the word "Workspace").
-    const title = page.getByTestId('job-header-title');
+    const title = page.getByTestId('job-header').getByRole('heading', { level: 1 });
     await expect(title).toHaveText(job.title);
     // A crushed title is ~50px wide; the 18rem basis keeps it well above that.
     expect((await title.boundingBox())!.width).toBeGreaterThan(150);

@@ -71,12 +71,12 @@
       :fixtures="fixtures"
     />
 
-    <div
+    <EcEmptyState
       v-if="!fixtures.length"
-      class="text-grey-6"
-    >
-      {{ t('workspace.noFixtures') }}
-    </div>
+      dense
+      icon="lightbulb"
+      :text="t('workspace.noFixtures')"
+    />
 
     <!-- Phones: one card per fixture with the same editors as the table row. The header has the
          name and delete, the summary says universe, address and status, "Details" has the rest. -->
@@ -154,32 +154,20 @@
                 :label="t(`lights.col${{ universe: 'Universe', dmx_address: 'Address', footprint: 'Footprint' }[field]}`)"
                 @update:model-value="(v) => saveAttr(fixture, field, v)"
               />
-              <q-select
+              <SearchSelect
                 :model-value="fixture.attributes.fixture_type"
+                allow-new
                 class="col-12"
-                dense
-                outlined
-                use-input
-                hide-dropdown-icon
-                input-debounce="0"
-                new-value-mode="add-unique"
                 :options="typeOptions"
                 :label="t('lights.colFixtureType')"
-                @filter="filterTypes"
                 @update:model-value="(v) => saveAttr(fixture, 'fixture_type', v || null)"
               />
-              <q-select
+              <SearchSelect
                 :model-value="fixture.attributes.channel_mode"
+                allow-new
                 class="col-12"
-                dense
-                outlined
-                use-input
-                hide-dropdown-icon
-                input-debounce="0"
-                new-value-mode="add-unique"
-                :options="modeOptions"
+                :options="modeNames(fixture)"
                 :label="t('lights.colChannelMode')"
-                @filter="(v, update) => filterModes(fixture, v, update)"
                 @update:model-value="(v) => chooseMode(fixture, v)"
               />
               <q-input
@@ -247,34 +235,28 @@
       </template>
       <template #body-cell-fixture_type="slot">
         <q-td :props="slot">
-          <q-select
+          <SearchSelect
             :model-value="slot.row.attributes.fixture_type"
-            dense
+            allow-new
+            :outlined="false"
             borderless
-            use-input
             hide-dropdown-icon
-            input-debounce="0"
-            new-value-mode="add-unique"
             :options="typeOptions"
             data-testid="fixture-fixture_type"
-            @filter="filterTypes"
             @update:model-value="(v) => saveAttr(slot.row, 'fixture_type', v || null)"
           />
         </q-td>
       </template>
       <template #body-cell-channel_mode="slot">
         <q-td :props="slot">
-          <q-select
+          <SearchSelect
             :model-value="slot.row.attributes.channel_mode"
-            dense
+            allow-new
+            :outlined="false"
             borderless
-            use-input
             hide-dropdown-icon
-            input-debounce="0"
-            new-value-mode="add-unique"
-            :options="modeOptions"
+            :options="modeNames(slot.row)"
             data-testid="fixture-channel_mode"
-            @filter="(v, update) => filterModes(slot.row, v, update)"
             @update:model-value="(v) => chooseMode(slot.row, v)"
           />
         </q-td>
@@ -466,6 +448,7 @@
 
 <script setup>
 import { useConfirm } from '@/composables/useConfirm';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import AdaptiveTable from '@/components/AdaptiveTable.vue';
 import { apiErrorText } from '@/utils/errors';
 import { isRevisionConflict } from '@/utils/graph';
@@ -483,6 +466,7 @@ import LightingIdentifyBar from '@/components/LightingIdentifyBar.vue';
 import LightingLampCheck from '@/components/LightingLampCheck.vue';
 import LightingDmxMonitor from '@/components/LightingDmxMonitor.vue';
 import NumberField from '@/components/NumberField.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import { useLightingIdentify } from '@/composables/useLightingIdentify';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { dmxFlags } from '@/utils/dmx';
@@ -521,7 +505,7 @@ const graph = useGraphStore();
 
 const library = useFixtureLibraryStore();
 const libraryOpen = ref(false);
-const typeOptions = ref([]);
+const typeOptions = computed(() => library.types.map((type) => type.name));
 const fileInput = ref(null);
 const chainOpen = ref(false);
 const chainNode = ref(null);
@@ -577,23 +561,7 @@ async function saveAttr(node, key, value) {
   }
 }
 
-function filterTypes(value, update) {
-  update(() => {
-    const needle = value.toLowerCase();
-    typeOptions.value = library.types.map((t_) => t_.name).filter((n) => n.toLowerCase().includes(needle));
-  });
-}
-
-const modeOptions = ref([]);
-function filterModes(fixture, value, update) {
-  update(() => {
-    const needle = value.toLowerCase();
-    const current = graph.devices.find((d) => d.id === fixture.id) || fixture;
-    modeOptions.value = modesForType(library.types, current.attributes.fixture_type)
-      .map((m) => m.name)
-      .filter((n) => n.toLowerCase().includes(needle));
-  });
-}
+const modeNames = (fixture) => modesForType(library.types, fixture.attributes.fixture_type).map((m) => m.name);
 
 // A library mode brings its footprint; a name typed in for the first time is created in the
 // library with the row's current footprint.

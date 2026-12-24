@@ -62,44 +62,18 @@
             </template>
           </div>
           <div class="row q-col-gutter-xs items-center">
-            <q-select
+            <SearchSelect
               v-model="step.device_id"
+              :new-label="(text) => t('workspace.createDeviceNamed', { text })"
               class="col"
-              dense
-              outlined
-              emit-value
-              map-options
-              use-input
-              input-debounce="0"
               clearable
-              :options="filtered"
+              :options="deviceOptions"
               :label="t('workspace.stepDevice')"
               :hint="isNewDeviceValue(step.device_id) ? t('workspace.newDeviceHint') : ''"
-              :display-value="stepDeviceLabel(step)"
               data-testid="chain-device"
-              @filter="filterDevices"
+              @create="(name) => useNewDevice(step, name)"
               @update:model-value="clearSockets(step)"
-            >
-              <template #option="scope">
-                <q-item
-                  v-bind="scope.itemProps"
-                  :data-testid="scope.opt.create ? 'chain-device-create' : undefined"
-                >
-                  <q-item-section
-                    v-if="scope.opt.create"
-                    avatar
-                  >
-                    <q-icon
-                      name="add_circle"
-                      color="primary"
-                    />
-                  </q-item-section>
-                  <q-item-section>
-                    <q-item-label>{{ scope.opt.label }}</q-item-label>
-                  </q-item-section>
-                </q-item>
-              </template>
-            </q-select>
+            />
             <q-btn
               flat
               dense
@@ -179,22 +153,15 @@
                 :data-testid="`chain-${field.key}`"
               />
             </template>
-            <q-select
+            <SearchSelect
               v-if="busChannels.length"
               v-model="step.bus_connector"
+              allow-new
               class="col-6 col-sm"
-              dense
-              outlined
               clearable
-              use-input
-              hide-selected
-              fill-input
-              new-value-mode="add-unique"
-              input-debounce="0"
               :options="busChannels"
               :label="t('workspace.busChannel')"
               data-testid="chain-bus-channel"
-              @new-value="(v, done) => done(v.trim(), 'add-unique')"
             />
             <q-select
               v-if="branching && i > 0"
@@ -330,13 +297,14 @@ import ConnectorSelect from '@/components/ConnectorSelect.vue';
 import DeviceEditDialog from '@/components/DeviceEditDialog.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import SocketPicker from '@/components/SocketPicker.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import { matchingOutput, socketLabel } from '@/utils/patching';
 import { pairSidesText } from '@/utils/workspace';
 import { useGraphStore } from '@/stores/graph';
 import {
-  chainDeviceOptions,
   findDeviceByName,
   isNewDeviceValue,
+  newDeviceValue,
   newChainDeviceBody,
   newDeviceName,
 } from '@/utils/workspace';
@@ -391,7 +359,6 @@ const editedId = ref(null);
 const editedDevice = computed(() => graph.devices.find((d) => d.id === editedId.value) || null);
 const $q = useQuasar();
 const steps = ref([]);
-const filtered = ref([]);
 const saving = ref(false);
 
 const blank = () => ({
@@ -531,21 +498,25 @@ function isSoftPatched(i) {
   return !steps.value.slice(i + 1).some((s) => String(s.device_id) === String(props.lock.device_id));
 }
 const softLabel = (step) => (step.softPatched ? step.patch_label : props.lock?.label || step.patch_label);
-// The picker's devices, plus a typed-but-not-yet-created device of any step so it keeps showing its
-// name after it is chosen (it only becomes a real device on Save).
-const options = () => [
-  ...props.devices.map((d) => ({ label: d.name, value: d.id })),
-  ...steps.value
-    .filter((s) => isNewDeviceValue(s.device_id))
-    .map((s) => ({ label: `${newDeviceName(s.device_id)} (${t('workspace.newDeviceTag')})`, value: s.device_id })),
-];
+// The picker's devices, plus the ones the steps already use that are not among them: a typed name (it only
+// becomes a real device on Save) and a device that was just made from a Stockwire product.
+const deviceOptions = computed(() => {
+  const known = new Set(props.devices.map((d) => d.id));
+  const used = [...new Set(steps.value.map((s) => s.device_id))].filter((id) => id && !known.has(id));
+  return [
+    ...props.devices.map((d) => ({ label: d.name, value: d.id })),
+    ...used.map((id) => ({
+      label: isNewDeviceValue(id) ? `${newDeviceName(id)} (${t('workspace.newDeviceTag')})` : deviceName(id),
+      value: id,
+    })),
+  ];
+});
 
 watch(
   () => props.modelValue,
   (open) => {
     if (!open) return;
     steps.value = props.initial.map((s) => ({ ...s }));
-    filtered.value = options();
   },
 );
 
@@ -558,22 +529,15 @@ async function addFromStockwire(step, product) {
   try {
     const created = await graph.createDeviceFromProduct(contextId.value, product);
     await nextTick();
-    filtered.value = options();
-    if (!filtered.value.some((o) => o.value === created.id)) {
-      filtered.value = [...filtered.value, { label: created.name, value: created.id }];
-    }
     step.device_id = created.id;
   } catch (err) {
     $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
 }
 
-function filterDevices(value, update) {
-  update(() => {
-    // typing a name that is not a device offers 'Create "<name>"' first; typing the exact name of an
-    // existing device offers just that device (no duplicate is made)
-    filtered.value = chainDeviceOptions(options(), value, (text) => t('workspace.createDeviceNamed', { text }));
-  });
+function useNewDevice(step, name) {
+  step.device_id = newDeviceValue(name);
+  clearSockets(step);
 }
 
 function parentOptions(i) {
@@ -583,16 +547,6 @@ function parentOptions(i) {
     value: index,
   }));
 }
-
-// The select's own option list is rebuilt for every search, so a device that is only a typed name
-// ("new:Snake 16", not created yet) is no longer among the options once the filter changes; the
-// field would then show nothing. Its label is therefore derived from the value itself.
-const stepDeviceLabel = (step) =>
-  isNewDeviceValue(step.device_id)
-    ? `${newDeviceName(step.device_id)} (${t('workspace.newDeviceTag')})`
-    : step.device_id
-      ? deviceName(step.device_id)
-      : '';
 
 const deviceName = (id) => props.devices.find((d) => d.id === id)?.name || graph.devices.find((d) => d.id === id)?.name || '?';
 

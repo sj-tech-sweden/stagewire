@@ -1754,7 +1754,7 @@ test('the job details and the Stockwire link are edited in the workspace, the ve
   await expect
     .poll(async () => ((await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}`, { headers })).json()) as { title: string }).title)
     .toBe('Renamed show');
-  await expect(page.getByTestId('job-header-title')).toHaveText('Renamed show');
+  await expect(page.getByTestId('job-header').getByRole('heading', { level: 1 })).toHaveText('Renamed show');
 
   await page.getByTestId('edit-stage-venue').click();
   await expect(page.getByLabel(/stage width \(m\)|scenbredd \(m\)/i)).toBeVisible();
@@ -1827,7 +1827,7 @@ test('the job details and the Stockwire link are edited in the workspace, the ve
   await expect(page.getByTestId('stockwire-cancelled')).toBeVisible();
   await expect(page.getByTestId('venue-question')).toContainText('Rental Hall');
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('job-summary-company')).toContainText('Big Customer');
+  await expect(page.getByTestId('job-header')).toContainText('Big Customer');
   await page.getByTestId('open-job-details').click();
   await expect(page.getByTestId('job-stockwire-owned')).toBeVisible();
   await expect(page.getByTestId('job-company')).toBeDisabled();

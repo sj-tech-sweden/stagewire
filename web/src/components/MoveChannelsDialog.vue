@@ -12,20 +12,12 @@
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
     <div class="column q-gutter-sm">
-      <q-select
+      <SearchSelect
         v-model="picked"
-        dense
-        outlined
         multiple
-        use-chips
-        use-input
-        emit-value
-        map-options
-        input-debounce="0"
-        :options="filtered"
+        :options="options"
         :label="t('workspace.moveWhich')"
         data-testid="move-channels-pick"
-        @filter="filter"
       />
       <NumberField
         v-model="target"
@@ -51,15 +43,12 @@
         >
           {{ previewText }}
         </div>
-        <q-banner
+        <EcBanner
           v-if="preview.gaps.length"
-          dense
-          rounded
-          class="bg-warning text-dark"
+          tone="warning"
           data-testid="move-channels-gap"
-        >
-          {{ t('workspace.moveGap', { pairs: preview.gaps.join(', ') }) }}
-        </q-banner>
+          :text="t('workspace.moveGap', { pairs: preview.gaps.join(', ') })"
+        />
       </template>
     </div>
     <template #actions>
@@ -90,8 +79,10 @@ import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { legacyId } from '@/utils/graphViews';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -110,7 +101,6 @@ const target = ref(null);
 const preview = ref(null);
 const error = ref('');
 const busy = ref(false);
-const query = ref('');
 
 const numberOf = (node) => Number(node.attributes?.channel_number) || 0;
 const options = computed(() =>
@@ -118,16 +108,6 @@ const options = computed(() =>
     .sort((a, b) => numberOf(a) - numberOf(b))
     .map((node) => ({ value: legacyId(node), label: `${numberOf(node) || '–'} ${node.name}`.trim() })),
 );
-const filtered = computed(() => {
-  const q = query.value.toLowerCase();
-  return q ? options.value.filter((o) => o.label.toLowerCase().includes(q)) : options.value;
-});
-function filter(value, update) {
-  update(() => {
-    query.value = value || '';
-  });
-}
-
 watch(
   () => props.modelValue,
   (open) => {
