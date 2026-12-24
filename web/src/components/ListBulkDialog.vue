@@ -12,25 +12,25 @@
       </q-card-section>
       <div class="bulk-body">
         <q-card-section class="q-pt-none row q-col-gutter-sm">
-          <q-input
-            v-model.number="form.count"
+          <NumberField
+            v-model="form.count"
+            live
+            nullable
+            integer
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="1"
-            max="200"
+            :min="1"
+            :max="200"
             :label="t('workspace.bulkQuantity')"
             data-testid="list-bulk-count"
           />
-          <q-input
+          <NumberField
             v-if="!outputs"
-            v-model.number="form.start"
+            v-model="form.start"
+            live
+            nullable
+            integer
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="1"
+            :min="1"
             :label="t('workspace.bulkStartNumber')"
             data-testid="list-bulk-start"
           />
@@ -138,6 +138,7 @@
 import { computed, reactive, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
+import NumberField from '@/components/NumberField.vue';
 import { INSTRUMENT_GROUP_KEYS } from '@/utils/instrumentGroups';
 import { OUTPUT_MODES } from '@/utils/workspace';
 

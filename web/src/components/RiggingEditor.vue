@@ -80,28 +80,25 @@
                 data-testid="truss-name"
                 @change="(v) => save(point, { name: v })"
               />
-              <q-input
+              <NumberField
                 :model-value="point.attributes.weight_capacity_kg"
+                nullable
                 class="col-6 col-sm-3"
-                dense
-                outlined
-                type="number"
                 :label="t('workspace.capacity')"
                 data-testid="truss-capacity"
-                @change="(v) => saveAttr(point, 'weight_capacity_kg', v === '' ? null : Number(v))"
+                @update:model-value="(v) => saveAttr(point, 'weight_capacity_kg', v)"
               />
-              <q-input
+              <NumberField
                 :model-value="point.attributes.trim_height_cm"
+                nullable
+                cm
                 class="col-6 col-sm-3"
-                dense
-                outlined
-                type="number"
                 :label="t('workspace.trimHeight')"
                 :hint="summaryPoint(point.id)?.headroom_cm != null
                   ? t('rigging.headroom', { m: (summaryPoint(point.id).headroom_cm / 100).toFixed(2) })
                   : undefined"
                 data-testid="truss-trim"
-                @change="(v) => saveAttr(point, 'trim_height_cm', v === '' ? null : Number(v))"
+                @update:model-value="(v) => saveAttr(point, 'trim_height_cm', v)"
               />
             </div>
             <div class="row items-center q-mt-xs">
@@ -294,12 +291,11 @@
         <div class="text-subtitle1">
           {{ t('workspace.longFeeds') }}
         </div>
-        <q-input
-          v-model.number="threshold"
-          dense
-          outlined
-          type="number"
-          min="1"
+        <NumberField
+          v-model="threshold"
+          live
+          nullable
+          :min="1"
           style="width: 130px"
           :label="t('workspace.feedThreshold')"
           @update:model-value="thresholdTouched = true"
@@ -521,14 +517,13 @@
             data-testid="new-power-outlet"
             @update:model-value="pickOutlet"
           />
-          <q-input
+          <NumberField
             v-if="form.kind === 'extension'"
-            v-model.number="form.length_m"
+            v-model="form.length_m"
+            live
+            nullable
             class="col-12 col-sm-6"
-            dense
-            outlined
-            type="number"
-            min="0"
+            :min="0"
             :label="t('workspace.extensionLength')"
             data-testid="new-power-length"
           />
@@ -571,12 +566,11 @@
             :label="t('workspace.powerFeed')"
             data-testid="new-power-feed"
           />
-          <q-input
-            v-model.number="form.rating_amps"
+          <NumberField
+            v-model="form.rating_amps"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
             :label="t('workspace.powerRating')"
           />
           <q-select
@@ -727,22 +721,20 @@
               />
             </div>
           </div>
-          <q-input
+          <NumberField
             v-if="editForm.kind === 'extension'"
-            v-model.number="editForm.length_m"
+            v-model="editForm.length_m"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="0"
+            :min="0"
             :label="t('workspace.extensionLength')"
           />
-          <q-input
-            v-model.number="editForm.rating_amps"
+          <NumberField
+            v-model="editForm.rating_amps"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
             :label="t('workspace.powerRating')"
           />
           <q-toggle
@@ -789,12 +781,11 @@
           {{ t('workspace.addExtension') }}: {{ editing?.name }}
         </q-card-section>
         <q-card-section class="q-pt-none">
-          <q-input
-            v-model.number="extForm.length_m"
-            dense
-            outlined
-            type="number"
-            min="0"
+          <NumberField
+            v-model="extForm.length_m"
+            live
+            nullable
+            :min="0"
             class="q-mb-sm"
             :label="t('workspace.extensionLength')"
             data-testid="ext-length"
@@ -893,6 +884,7 @@ import PowerPanel from '@/components/PowerPanel.vue';
 import { onPowerChanged as onPowerChangedElsewhere } from '@/composables/usePowerRealtime';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
+import NumberField from '@/components/NumberField.vue';
 import { cableFor, loadStatusColor, longFeeds, outputsLabel, powerInletLabel, powerTreeRows } from '@/utils/workspace';
 import { shapeOf } from '@/utils/plotRigging';
 

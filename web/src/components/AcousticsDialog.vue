@@ -38,27 +38,24 @@
           {{ t('acoustics.levelTitle') }}
         </div>
         <div class="row q-col-gutter-sm q-mt-none">
-          <q-input
+          <NumberField
             :model-value="earCm"
+            nullable
+            cm
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="0"
+            :min="0"
             :label="t('acoustics.earHeight')"
             data-testid="acoustics-ear"
-            @change="(v) => emit('update:earCm', Number(v) || 0)"
+            @update:model-value="(v) => emit('update:earCm', v ?? 0)"
           />
-          <q-input
+          <NumberField
             :model-value="minSpl"
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="0"
+            :min="0"
             :label="t('acoustics.targetSpl')"
             data-testid="acoustics-target"
-            @change="(v) => emit('update:minSpl', Number(v) || 0)"
+            @update:model-value="(v) => emit('update:minSpl', v ?? 0)"
           />
         </div>
         <div class="row items-center q-mt-xs">
@@ -127,13 +124,13 @@
               {{ t('acoustics.missingCeiling') }}
             </div>
             <div class="row q-col-gutter-sm items-center">
-              <q-input
-                v-model.number="ceilingDraft"
+              <NumberField
+                v-model="ceilingDraft"
+                live
+                nullable
+                cm
                 class="col"
-                dense
-                outlined
-                type="number"
-                min="0"
+                :min="0"
                 :label="t('acoustics.ceilingHeight')"
                 data-testid="acoustics-ceiling"
               />
@@ -319,6 +316,7 @@ import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { paintPressure } from '@/utils/acoustics';
+import NumberField from '@/components/NumberField.vue';
 
 // Level-map settings, its result and the room modes (exact for a box room; solved numerically in
 // the background for any other shape, `status: computing` until an acoustics.ready event). Used for a job

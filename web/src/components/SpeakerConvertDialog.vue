@@ -42,14 +42,13 @@
           {{ t('acoustics.convert.specs') }}
         </div>
         <div class="row q-col-gutter-sm q-mt-xs">
-          <q-input
+          <NumberField
             v-for="field in specFields"
             :key="field.key"
             v-model="values[field.key]"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
             :min="field.min"
             :max="field.max"
             :label="t(field.label)"
@@ -82,6 +81,7 @@
 
 <script setup>
 import AsyncBtn from '@/components/AsyncBtn.vue';
+import NumberField from '@/components/NumberField.vue';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { SPEAKER_TARGET_TYPES, suggestSpeakerType } from '@/utils/speakerClassify';

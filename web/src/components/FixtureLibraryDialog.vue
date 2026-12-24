@@ -86,23 +86,19 @@
                 :label="t('workspace.maker')"
                 @change="(v) => saveType(type, { manufacturer: v })"
               />
-              <q-input
+              <NumberField
                 :model-value="type.weight_kg"
+                nullable
                 class="col-6"
-                dense
-                outlined
-                type="number"
                 :label="t('lights.typeWeight')"
-                @change="(v) => saveType(type, { weight_kg: v === '' ? null : Number(v) })"
+                @update:model-value="(v) => saveType(type, { weight_kg: v })"
               />
-              <q-input
+              <NumberField
                 :model-value="type.power_watts"
+                nullable
                 class="col-6"
-                dense
-                outlined
-                type="number"
                 :label="t('lights.typePower')"
-                @change="(v) => saveType(type, { power_watts: v === '' ? null : Number(v) })"
+                @update:model-value="(v) => saveType(type, { power_watts: v })"
               />
             </div>
             <q-badge
@@ -128,16 +124,14 @@
                 :label="t('lights.mode')"
                 @change="(v) => saveMode(type, mode, { name: v })"
               />
-              <q-input
+              <NumberField
                 :model-value="mode.footprint"
+                integer
                 class="col-4"
-                dense
-                outlined
-                type="number"
-                min="1"
-                max="512"
+                :min="1"
+                :max="512"
                 :label="t('lights.colFootprint')"
-                @change="(v) => saveMode(type, mode, { footprint: Number(v) })"
+                @update:model-value="(v) => saveMode(type, mode, { footprint: v })"
               />
               <q-btn
                 flat
@@ -158,14 +152,14 @@
                 :label="t('workspace.modeName')"
                 data-testid="library-mode-name"
               />
-              <q-input
-                v-model.number="drafts[type.id].footprint"
+              <NumberField
+                v-model="drafts[type.id].footprint"
+                live
+                nullable
+                integer
                 class="col-4"
-                dense
-                outlined
-                type="number"
-                min="1"
-                max="512"
+                :min="1"
+                :max="512"
                 :label="t('lights.colFootprint')"
                 data-testid="library-mode-footprint"
               />
@@ -204,6 +198,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

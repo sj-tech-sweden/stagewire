@@ -8,63 +8,51 @@
     data-testid="placement-fields"
   >
     <div class="row q-col-gutter-sm">
-      <q-input
+      <NumberField
         :key="`elevation-${nonce}`"
         :model-value="device.canvas_elevation_cm ?? ''"
+        nullable
+        cm
         class="col-6"
-        dense
-        outlined
-        type="number"
-        min="0"
         :placeholder="String(Math.round(defaultElevation(device)))"
         :label="t('placement.elevation')"
         :disable="readonly"
         data-testid="place-elevation"
-        @change="(v) => emit('save', { canvas_elevation_cm: blankOr(v, 0, 100000) })"
+        @update:model-value="(v) => emit('save', { canvas_elevation_cm: blankOr(v, 0, 100000) })"
       />
-      <q-input
+      <NumberField
         :key="`size-z-${nonce}`"
         :model-value="device.size_z_cm ?? ''"
+        nullable
+        cm
         class="col-6"
-        dense
-        outlined
-        type="number"
-        min="1"
         :placeholder="String(Math.round(sizeZOf({ ...device, size_z_cm: null })))"
         :label="t('placement.sizeZ')"
         :disable="readonly"
         data-testid="place-size-z"
-        @change="(v) => emit('save', { size_z_cm: blankOr(v, 1, 100000) })"
+        @update:model-value="(v) => emit('save', { size_z_cm: blankOr(v, 1, 100000) })"
       />
-      <q-input
+      <NumberField
         :key="`pitch-${nonce}`"
         :model-value="Number(device.canvas_pitch) || 0"
+        nullable
         class="col-6"
-        dense
-        outlined
-        type="number"
-        min="-90"
-        max="90"
         :label="t('placement.pitch')"
         :hint="t('placement.pitchHint')"
         :disable="readonly"
         data-testid="place-pitch"
-        @change="(v) => emit('save', { canvas_pitch: clamp(v, -90, 90) })"
+        @update:model-value="(v) => emit('save', { canvas_pitch: clamp(v, -90, 90) })"
       />
-      <q-input
+      <NumberField
         :key="`roll-${nonce}`"
         :model-value="Number(device.canvas_roll) || 0"
+        nullable
         class="col-6"
-        dense
-        outlined
-        type="number"
-        min="-180"
-        max="180"
         :label="t('placement.roll')"
         :hint="t('placement.rollHint')"
         :disable="readonly"
         data-testid="place-roll"
-        @change="(v) => emit('save', { canvas_roll: clamp(v, -180, 180) })"
+        @update:model-value="(v) => emit('save', { canvas_roll: clamp(v, -180, 180) })"
       />
     </div>
     <div
@@ -85,6 +73,7 @@
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { defaultElevation, sizeZOf, topOf } from '@/utils/placement';
+import NumberField from '@/components/NumberField.vue';
 
 defineProps({
   device: { type: Object, required: true },

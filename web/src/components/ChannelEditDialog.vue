@@ -24,15 +24,14 @@
         class="q-pt-none q-gutter-sm"
       >
         <div class="row q-col-gutter-sm">
-          <q-input
+          <NumberField
             :model-value="channel.attributes.channel_number"
-            type="number"
+            nullable
+            integer
             class="col-6 col-sm-3"
-            dense
-            outlined
             :label="t('channels.fieldChannelNumber')"
             data-testid="channel-edit-number"
-            @change="(v) => (form.channel_number = v === '' || v == null ? null : Number(v))"
+            @update:model-value="(v) => (form.channel_number = v)"
           />
           <q-input
             v-model="form.name"
@@ -160,13 +159,12 @@
             data-testid="channel-edit-wireless-pack"
           />
           <div class="row q-col-gutter-sm q-mt-sm">
-            <q-input
+            <NumberField
               v-model="form.wireless_frequency_mhz"
+              live
+              nullable
               class="col-6"
-              dense
-              outlined
-              type="number"
-              step="0.001"
+              :step="0.001"
               :label="t('channels.fieldWirelessFrequencyMhz')"
               data-testid="channel-edit-wireless-freq"
             />
@@ -472,12 +470,12 @@
               :label="t('shure.rfBand')"
               data-testid="shure-receiver-band"
             />
-            <q-input
-              v-model.number="newReceiver.channel_count"
-              type="number"
+            <NumberField
+              v-model="newReceiver.channel_count"
+              live
+              nullable
+              integer
               :min="1"
-              dense
-              outlined
               :label="t('shure.channelCount')"
               data-testid="shure-receiver-count"
             />
@@ -560,12 +558,12 @@
               data-testid="shure-preset-band"
             />
             <template v-if="newPresetKind === 'model'">
-              <q-input
-                v-model.number="newPreset.channel_count"
-                type="number"
+              <NumberField
+                v-model="newPreset.channel_count"
+                live
+                nullable
+                integer
                 :min="1"
-                dense
-                outlined
                 :label="t('shure.channelCount')"
                 data-testid="shure-preset-count"
               />
@@ -613,6 +611,7 @@ import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { INSTRUMENT_GROUP_KEYS } from '@/utils/instrumentGroups';
 import { colourToHex, normalizeHex, readableTextColour } from '@/utils/colour';
 import ColourMenu from '@/components/ColourMenu.vue';
+import NumberField from '@/components/NumberField.vue';
 import { applyShureModel, applyShureBand, receiverFromStockwireProduct } from '@/utils/shureReceiverPresets';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';

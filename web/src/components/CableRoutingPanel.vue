@@ -66,40 +66,34 @@
           {{ t('cables.routingTitle') }}
         </div>
         <div class="row q-col-gutter-sm q-mb-md">
-          <q-input
+          <NumberField
             :model-value="settings.slack_pct"
+            nullable
             class="col-6 col-sm-3"
-            dense
-            outlined
-            type="number"
-            min="0"
+            :min="0"
             :label="t('cables.slackPct')"
             data-testid="cable-slack-pct"
-            @change="(v) => emit('settings', { slack_pct: Number(v) || 0 })"
+            @update:model-value="(v) => emit('settings', { slack_pct: v ?? 0 })"
           />
-          <q-input
+          <NumberField
             :model-value="settings.slack_m"
+            nullable
             class="col-6 col-sm-3"
-            dense
-            outlined
-            type="number"
-            min="0"
-            step="0.5"
+            :min="0"
+            :step="0.5"
             :label="t('cables.slackM')"
-            @change="(v) => emit('settings', { slack_m: Number(v) || 0 })"
+            @update:model-value="(v) => emit('settings', { slack_m: v ?? 0 })"
           />
-          <q-input
+          <NumberField
             :model-value="settings.cableway_factor"
+            nullable
             class="col-6 col-sm-3"
-            dense
-            outlined
-            type="number"
-            min="0"
-            max="1"
-            step="0.1"
+            :min="0"
+            :max="1"
+            :step="0.1"
             :label="t('cables.cablewayFactor')"
             data-testid="cable-way-factor"
-            @change="(v) => emit('settings', { cableway_factor: Math.min(1, Math.max(0, Number(v) || 0)) })"
+            @update:model-value="(v) => emit('settings', { cableway_factor: v ?? 0 })"
           />
           <q-input
             :model-value="(settings.standard_lengths_m || []).join(', ')"
@@ -260,6 +254,7 @@
 <script setup>
 import { computed } from 'vue';
 import AdaptiveTable from '@/components/AdaptiveTable.vue';
+import NumberField from '@/components/NumberField.vue';
 import { useI18n } from 'vue-i18n';
 import { cableTypeCsv, cablesToCsv } from '@/utils/cables';
 

@@ -183,13 +183,12 @@
                 :label="t('devices.dsnake.name')"
                 data-testid="dsnake-name"
               />
-              <q-input
-                v-model.number="group.max_cable_m"
+              <NumberField
+                v-model="group.max_cable_m"
+                live
+                nullable
                 class="col-5 col-sm-3"
-                dense
-                outlined
-                type="number"
-                min="0"
+                :min="0"
                 suffix="m"
                 :label="t('devices.dsnake.maxCable')"
                 data-testid="dsnake-max-cable"
@@ -209,23 +208,23 @@
               <!-- Channels over the link, always shown and counted per direction as seen from the
                    console: inputs travel stage -> console (microphones), outputs console -> stage
                    (returns, monitors). A number lists those channels as sockets in the soft patch. -->
-              <q-input
-                v-model.number="group.count_in"
+              <NumberField
+                v-model="group.count_in"
+                live
+                nullable
+                integer
                 class="col-6 col-sm-3"
-                dense
-                outlined
-                type="number"
-                min="0"
+                :min="0"
                 :label="t('devices.dsnake.channelsIn')"
                 data-testid="dsnake-count-in"
               />
-              <q-input
-                v-model.number="group.count_out"
+              <NumberField
+                v-model="group.count_out"
+                live
+                nullable
+                integer
                 class="col-6 col-sm-3"
-                dense
-                outlined
-                type="number"
-                min="0"
+                :min="0"
                 :label="t('devices.dsnake.channelsOut')"
                 data-testid="dsnake-count-out"
               />
@@ -288,13 +287,13 @@
               :hint="isNetworkConnector(port.connector) ? t('devices.interfaceNameHint') : null"
               data-testid="port-name"
             />
-            <q-input
-              v-model.number="port.count"
+            <NumberField
+              v-model="port.count"
+              live
+              nullable
+              integer
               class="col-3 col-sm-2"
-              dense
-              outlined
-              type="number"
-              min="0"
+              :min="0"
               :label="t('devices.count')"
               :hint="isNetworkConnector(port.connector) ? t('devices.countHint') : null"
               data-testid="port-count"
@@ -355,22 +354,22 @@
               :label="t('shure.rfBand')"
               data-testid="shure-device-band"
             />
-            <q-input
-              v-model.number="form.shure.channel_count"
+            <NumberField
+              v-model="form.shure.channel_count"
+              live
+              nullable
+              integer
               class="col-6 col-sm-3"
-              dense
-              outlined
-              type="number"
               :min="1"
               :label="t('shure.channelCount')"
               data-testid="shure-device-count"
             />
-            <q-input
-              v-model.number="form.shure.port"
+            <NumberField
+              v-model="form.shure.port"
+              live
+              nullable
+              integer
               class="col-6 col-sm-3"
-              dense
-              outlined
-              type="number"
               :min="1"
               :label="t('shure.port')"
               data-testid="shure-device-port"
@@ -391,54 +390,52 @@
         </div>
 
         <div class="row q-col-gutter-sm q-mt-md">
-          <q-input
+          <NumberField
             v-model="form.weight_kg"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
             :label="t('devices.weight')"
             :hint="hintFor('weight_kg_effective', 'weight_source')"
             data-testid="device-weight"
           />
-          <q-input
+          <NumberField
             v-model="form.power_w"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
             :label="t('devices.power')"
             :hint="hintFor('power_watts_effective', 'power_source')"
             data-testid="device-power"
           />
-          <q-input
+          <NumberField
             v-model="form.width_cm"
+            live
+            nullable
+            cm
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="1"
+            :min="1"
             :label="t('devices.plotWidth')"
             data-testid="device-plot-width"
           />
-          <q-input
+          <NumberField
             v-model="form.depth_cm"
+            live
+            nullable
+            cm
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="1"
+            :min="1"
             :label="t('devices.plotDepth')"
             :hint="t('devices.plotSizeHint')"
             data-testid="device-plot-depth"
           />
-          <q-input
+          <NumberField
             v-model="form.size_z_cm"
+            live
+            nullable
+            cm
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="1"
+            :min="1"
             :label="t('placement.sizeZ')"
             data-testid="device-size-z"
           />
@@ -460,20 +457,20 @@
           v-if="IO_DEVICE_TYPES.includes(form.device_type)"
           class="row q-col-gutter-sm"
         >
-          <q-input
+          <NumberField
             v-model="form.input_override"
+            live
+            nullable
+            integer
             class="col-6"
-            dense
-            outlined
-            type="number"
             :label="t('devices.inputs')"
           />
-          <q-input
+          <NumberField
             v-model="form.output_override"
+            live
+            nullable
+            integer
             class="col-6"
-            dense
-            outlined
-            type="number"
             :label="t('devices.outputs')"
           />
         </div>
@@ -496,12 +493,12 @@
             outlined
             :label="t('devices.channelMode')"
           />
-          <q-input
+          <NumberField
             v-model="form.footprint_channels"
+            live
+            nullable
+            integer
             class="col-6 col-sm-3"
-            dense
-            outlined
-            type="number"
             :label="t('devices.footprint')"
           />
           <q-input
@@ -596,36 +593,32 @@
           v-if="CAMERA_TYPES.includes(form.device_type)"
           class="row q-col-gutter-sm"
         >
-          <q-input
+          <NumberField
             v-model="form.sensor_width_mm"
+            live
+            nullable
             class="col-6 col-sm-3"
-            dense
-            outlined
-            type="number"
             :label="t('devices.sensorWidth')"
           />
-          <q-input
+          <NumberField
             v-model="form.focal_min_mm"
+            live
+            nullable
             class="col-6 col-sm-3"
-            dense
-            outlined
-            type="number"
             :label="t('devices.focalMin')"
           />
-          <q-input
+          <NumberField
             v-model="form.focal_max_mm"
+            live
+            nullable
             class="col-6 col-sm-3"
-            dense
-            outlined
-            type="number"
             :label="t('devices.focalMax')"
           />
-          <q-input
+          <NumberField
             v-model="form.max_distance_m"
+            live
+            nullable
             class="col-6 col-sm-3"
-            dense
-            outlined
-            type="number"
             :label="t('devices.maxDistance')"
           />
         </div>
@@ -645,20 +638,18 @@
           v-if="form.device_type === 'projector'"
           class="row q-col-gutter-sm"
         >
-          <q-input
+          <NumberField
             v-model="form.throw_ratio_min"
+            live
+            nullable
             class="col-4"
-            dense
-            outlined
-            type="number"
             :label="t('devices.throwRatioMin')"
           />
-          <q-input
+          <NumberField
             v-model="form.throw_ratio_max"
+            live
+            nullable
             class="col-4"
-            dense
-            outlined
-            type="number"
             :label="t('devices.throwRatioMax')"
           />
           <AspectInput
@@ -676,15 +667,14 @@
           v-if="form.device_type === 'projector'"
           class="row q-col-gutter-sm"
         >
-          <q-input
+          <NumberField
             v-for="field in PROJECTOR_RANGE_FIELDS"
             :key="field"
             v-model="form[field]"
+            live
+            nullable
             class="col-6 col-sm-3"
-            dense
-            outlined
-            type="number"
-            min="0"
+            :min="0"
             :label="t(`optics.field.${field}`)"
             :data-testid="`device-${field}`"
           />
@@ -740,6 +730,7 @@ import ConnectorSelect from '@/components/ConnectorSelect.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
+import NumberField from '@/components/NumberField.vue';
 import { api } from '@/boot/api';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

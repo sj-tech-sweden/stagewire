@@ -108,16 +108,16 @@
               <q-tooltip>{{ t('display.editor.followHint') }}</q-tooltip>
             </q-toggle>
             <!-- Only meaningful with Follow on (the bounded, scrolling card); empty = no limit. -->
-            <q-input
+            <NumberField
               v-if="widget.type === 'mic_plan'"
-              v-model.number="widget.max_songs"
+              v-model="widget.max_songs"
+              integer
+              live
+              nullable
               class="q-mt-xs"
-              dense
-              outlined
               clearable
-              type="number"
-              min="1"
-              max="50"
+              :min="1"
+              :max="50"
               :disable="!widget.follow"
               :label="t('display.editor.maxSongs')"
               :hint="t('display.editor.maxSongsHint')"
@@ -222,6 +222,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import DisplayWidget from '@/components/display/DisplayWidget.vue';
+import NumberField from '@/components/NumberField.vue';
 import { liveForType } from '@/utils/displayLive';
 
 // A custom view, edited with a live preview (issue #199). The left column sets what is shown, in

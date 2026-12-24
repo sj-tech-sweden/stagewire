@@ -44,16 +44,15 @@
         data-testid="network-subnet"
         @change="(v) => save({ attributes: { network_subnet: v || null } })"
       />
-      <q-input
+      <NumberField
         :model-value="attrs.network_vlan"
-        dense
-        outlined
-        type="number"
-        min="0"
-        max="4095"
+        nullable
+        integer
+        :min="0"
+        :max="4095"
         :label="t('workspace.network.vlan')"
         data-testid="network-vlan"
-        @change="(v) => save({ attributes: { network_vlan: v === '' || v === null ? null : Number(v) } })"
+        @update:model-value="(v) => save({ attributes: { network_vlan: v } })"
       />
       <q-select
         :model-value="attrs.network_protocols || []"
@@ -198,6 +197,7 @@
 import { computed, inject } from 'vue';
 import { safeHttpUrl } from '@/utils/safeUrl';
 import { DEVICE_INSPECTOR } from '@/components/inspector/context';
+import NumberField from '@/components/NumberField.vue';
 
 const {
   assignNetboxIp,

@@ -49,25 +49,25 @@
             data-testid="bulk-mode"
             @update:model-value="(v) => pickMode(row, v)"
           />
-          <q-input
-            v-model.number="row.footprint"
+          <NumberField
+            v-model="row.footprint"
+            live
+            nullable
+            integer
             class="col-3 col-sm-2"
-            dense
-            outlined
-            type="number"
-            min="1"
-            max="512"
+            :min="1"
+            :max="512"
             :label="t('lights.footprint')"
             data-testid="bulk-footprint"
           />
-          <q-input
-            v-model.number="row.quantity"
+          <NumberField
+            v-model="row.quantity"
+            live
+            nullable
+            integer
             class="col-3 col-sm-2"
-            dense
-            outlined
-            type="number"
-            min="1"
-            max="200"
+            :min="1"
+            :max="200"
             :label="t('workspace.bulkQuantity')"
             data-testid="bulk-quantity"
           />
@@ -114,35 +114,35 @@
         />
 
         <div class="row q-col-gutter-sm q-mt-md">
-          <q-input
-            v-model.number="universe"
+          <NumberField
+            v-model="universe"
+            live
+            nullable
+            integer
             class="col-4"
-            dense
-            outlined
-            type="number"
-            min="1"
+            :min="1"
             :label="t('lights.universe')"
             data-testid="bulk-universe"
           />
-          <q-input
+          <NumberField
             v-model="startAddress"
+            live
+            nullable
+            integer
             class="col-4"
-            dense
-            outlined
-            type="number"
-            min="1"
-            max="512"
+            :min="1"
+            :max="512"
             :label="t('workspace.bulkStart')"
             :hint="t('workspace.bulkStartHint')"
             data-testid="bulk-start"
           />
-          <q-input
-            v-model.number="spacing"
+          <NumberField
+            v-model="spacing"
+            live
+            nullable
+            integer
             class="col-4"
-            dense
-            outlined
-            type="number"
-            min="0"
+            :min="0"
             :label="t('workspace.bulkSpacing')"
             :disable="startAddress === '' || startAddress == null"
           />
@@ -181,6 +181,7 @@ import { useI18n } from 'vue-i18n';
 import { useGraphStore } from '@/stores/graph';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { modesForType } from '@/utils/workspace';
+import NumberField from '@/components/NumberField.vue';
 
 // Adds several kinds of fixture at once. Each row is a library type (a new name is created in
 // the library, like when adding one fixture), an optional mode (which sets the footprint), a

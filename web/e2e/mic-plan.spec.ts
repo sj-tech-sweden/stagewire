@@ -1817,7 +1817,9 @@ test('a captured preset opens in an editor with EQ, compressor and gate tabs, ra
     await expect(page.getByTestId('eq-band-1')).toBeVisible();
     await expect(editor).not.toContainText('preamp');
     await expect(editor).not.toContainText('SECRET-E2E');
-    await expect(page.getByTestId('preset-param-eq-bands.1.gain')).toHaveAttribute('max', '15');
+    await page.getByTestId('preset-param-eq-bands.1.gain').fill('99'); // held to the console's own limit
+    await page.getByTestId('preset-param-eq-bands.1.gain').blur();
+    await expect(page.getByTestId('preset-param-eq-bands.1.gain')).toHaveValue('15');
 
     // Compressor and gate: knobs and a transfer curve each.
     await page.getByTestId('preset-tab-dyn').click();
@@ -1827,7 +1829,9 @@ test('a captured preset opens in an editor with EQ, compressor and gate tabs, ra
     await page.getByTestId('preset-tab-gate').click();
     await expect(page.getByTestId('gate-curve')).toBeVisible();
     await expect(page.getByTestId('preset-param-gate-thr')).toHaveValue('-30');
-    await expect(page.getByTestId('preset-param-gate-thr')).toHaveAttribute('max', '18');
+    await page.getByTestId('preset-param-gate-thr').fill('99'); // held to the console's own limit
+    await page.getByTestId('preset-param-gate-thr').blur();
+    await expect(page.getByTestId('preset-param-gate-thr')).toHaveValue('18');
   } finally {
     link.close();
   }
@@ -2100,7 +2104,7 @@ test('headamp, main, sends, delay and config can be edited; routing and the name
     await expect(page.getByTestId('preset-send-2_0')).toBeVisible();
     await expect(page.getByTestId('preset-knob-sends-mix.sends.2_0.pan')).toHaveCount(0); // no pan
     await expect(page.getByTestId('preset-knob-sends-mix.sends.2_5.pan')).toBeVisible(); // stereo
-    await expect(page.getByTestId('preset-send-5_0').locator('input[type=number]')).toHaveCount(0); // on/off only
+    await expect(page.getByTestId('preset-send-5_0').locator('input[inputmode=decimal]')).toHaveCount(0); // on/off only
     await page.getByTestId('preset-param-sends-mix.sends.2_0.lvl').fill('-20');
     await page.getByTestId('preset-param-sends-mix.sends.2_0.on').click();
 

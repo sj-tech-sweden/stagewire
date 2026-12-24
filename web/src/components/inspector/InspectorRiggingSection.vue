@@ -5,20 +5,19 @@
     data-testid="rigging-inspector"
   >
     <div class="row q-col-gutter-sm q-mb-sm">
-      <CalcInput
+      <NumberField
         :model-value="device.attributes?.trim_height_cm ?? null"
+        cm
         class="col-6"
-        outlined
-        clearable
+        nullable
         :label="t('workspace.trimHeight')"
         data-testid="rigging-inspector-trim"
         @update:model-value="(v) => save({ attributes: { trim_height_cm: v } })"
       />
-      <CalcInput
+      <NumberField
         :model-value="device.attributes?.weight_capacity_kg ?? null"
         class="col-6"
-        outlined
-        clearable
+        nullable
         :label="t('workspace.capacity')"
         data-testid="rigging-inspector-capacity"
         @update:model-value="(v) => save({ attributes: { weight_capacity_kg: v } })"
@@ -126,7 +125,7 @@
 // what hangs on it. The load comes from the page's rigging summary through RIGGING_PLOT.
 import { computed, inject } from 'vue';
 import { useI18n } from 'vue-i18n';
-import CalcInput from '@/components/CalcInput.vue';
+import NumberField from '@/components/NumberField.vue';
 import { DEVICE_INSPECTOR } from '@/components/inspector/context';
 import { RIGGING_PLOT } from '@/composables/usePlotRigging';
 import { RIGGING_STATUS_COLOR, loadText, riggingStatus, shapeOf } from '@/utils/plotRigging';

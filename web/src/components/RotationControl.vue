@@ -3,15 +3,13 @@
        (so it is as easy on a phone as with a keyboard). Its icon and label stay right way up at any
        angle; only the box and the facing chevron turn. Shared by every inspector. -->
   <div class="row items-center q-gutter-xs q-mb-sm">
-    <q-input
+    <NumberField
       :model-value="current"
-      dense
-      outlined
-      type="number"
+      nullable
       class="col"
       :label="t('stagePlot.rotation')"
       :data-testid="`${testidPrefix}-rotation`"
-      @change="(v) => set(Number(v) || 0)"
+      @update:model-value="(v) => set(v ?? 0)"
     />
     <q-btn
       dense
@@ -39,6 +37,7 @@
 <script setup>
 import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   rotation: { type: Number, default: 0 },

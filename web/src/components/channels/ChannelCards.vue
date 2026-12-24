@@ -163,22 +163,13 @@
                   :label="t('channels.fieldWirelessPack')"
                   @change="(v) => saveAttr(ch, 'wireless_pack', v)"
                 />
-                <q-input
+                <NumberField
                   :model-value="ch.attributes.wireless_frequency_mhz"
+                  nullable
                   class="col-6"
-                  dense
-                  outlined
-                  type="number"
-                  step="0.001"
+                  :step="0.001"
                   :label="t('channels.fieldWirelessFrequencyMhz')"
-                  @change="
-                    (v) =>
-                      saveAttr(
-                        ch,
-                        'wireless_frequency_mhz',
-                        v === '' || v === null ? null : Number(v),
-                      )
-                  "
+                  @update:model-value=" (v) => saveAttr( ch, 'wireless_frequency_mhz', v, ) "
                 />
                 <q-input
                   :model-value="ch.attributes.wireless_group"
@@ -291,6 +282,7 @@
 import { inject } from 'vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
+import NumberField from '@/components/NumberField.vue';
 import { CHANNEL_LIST } from '@/components/channels/context';
 
 const {

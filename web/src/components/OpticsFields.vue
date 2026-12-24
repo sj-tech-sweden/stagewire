@@ -54,21 +54,18 @@
             :data-testid="`optics-${field}`"
             @update:model-value="(v) => emit('save-linked', { attributes: { [field]: v } })"
           />
-          <q-input
+          <NumberField
             v-else
             :model-value="attrs[field] ?? ''"
+            nullable
             :placeholder="placeholderOf(field)"
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="0"
-            step="any"
+            :min="0"
             :label="t(`optics.field.${field}`)"
             :disable="readonly"
             :data-testid="`optics-${field}`"
             :hint="overriddenHint(field)"
-            @change="(v) => emit('save-linked', { attributes: { [field]: v === '' || v == null ? null : Number.isNaN(Number(v)) ? null : Number(v) } })"
+            @update:model-value="(v) => emit('save-linked', { attributes: { [field]: v } })"
           />
         </template>
       </div>
@@ -91,6 +88,7 @@ import {
   projectorPreset,
 } from '@/utils/opticsPresets';
 import AspectInput from '@/components/AspectInput.vue';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   kind: { type: String, required: true, validator: (v) => ['camera', 'projector'].includes(v) },

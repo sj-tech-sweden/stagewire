@@ -290,15 +290,13 @@ test('measuring helpers: shortest link, neighbour gaps, ticks and stair treads',
   expect(out.treadYs).toEqual([0, 30, 60]);
 });
 
-test('calculator and outline-distance helpers', async ({ page }) => {
+test('outline-distance helpers', async ({ page }) => {
   await login(page);
   const out = await page.evaluate(async () => {
-    const calc = await import('/src/utils/calc.js');
     const m = await import('/src/utils/plotMeasure.js');
     const stage = m.rectPolygon({ x: 0, y: 0, w: 600, h: 400 });
     const bench = { x: 100, y: 550, w: 180, h: 40 };
     return {
-      calc: ['1200-350', '(420+60)/2', '2m+35', '-50', '2*(3', 'abc'].map((s) => calc.evalExpression(s)),
       // straight line up from a bench in front of the stage to the stage edge
       benchUp: m.neighbourGaps(bench, [{ kind: 'stage', points: stage }]).find((g) => g.side === 'up'),
       // a bench beside the stage: the straight guide is horizontal, never a diagonal
@@ -307,7 +305,6 @@ test('calculator and outline-distance helpers', async ({ page }) => {
         .map((g) => [g.side, g.cm]),
     };
   });
-  expect(out.calc).toEqual([850, 240, 235, -50, null, null]);
   expect(out.benchUp).toMatchObject({ cm: 150, kind: 'stage', from: [expect.any(Number), 550] });
   expect(out.beside).toEqual([['left', 100]]);
 });

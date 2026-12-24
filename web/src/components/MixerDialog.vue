@@ -31,19 +31,21 @@
           {{ specNote }}
         </div>
         <div class="row q-gutter-sm">
-          <q-input
-            v-model.number="inputs"
+          <NumberField
+            v-model="inputs"
+            live
+            nullable
+            integer
             :label="t('stockwire.mixerInputs')"
-            type="number"
-            dense
             class="col"
             data-testid="mixer-inputs"
           />
-          <q-input
-            v-model.number="buses"
+          <NumberField
+            v-model="buses"
+            live
+            nullable
+            integer
             :label="t('stockwire.mixerBuses')"
-            type="number"
-            dense
             class="col"
             data-testid="mixer-buses"
           />
@@ -153,6 +155,7 @@ import { useStockwireStore } from '@/stores/stockwire';
 import { apiErrorText } from '@/utils/errors';
 import { mixerSpecsOf, proposalFromResponse } from '@/utils/workspace';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
+import NumberField from '@/components/NumberField.vue';
 
 // Sets the mixer of one channel list: a catalog product (its input and bus counts are read from
 // the product specs) or a typed name for a house console. Saving hands the choice to the editor,

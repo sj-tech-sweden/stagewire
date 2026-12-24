@@ -168,18 +168,18 @@
         v-if="device.canvas_x_cm != null && device.canvas_y_cm != null"
         class="row q-col-gutter-sm q-mb-sm"
       >
-        <CalcInput
+        <NumberField
           :model-value="device.canvas_x_cm"
+          cm
           class="col-6"
-          outlined
           :label="t('workspace.positionX')"
           data-testid="inspector-pos-x"
           @update:model-value="(v) => save({ canvas_x_cm: Math.round(v) })"
         />
-        <CalcInput
+        <NumberField
           :model-value="device.canvas_y_cm"
+          cm
           class="col-6"
-          outlined
           :label="t('workspace.positionY')"
           data-testid="inspector-pos-y"
           @update:model-value="(v) => save({ canvas_y_cm: Math.round(v) })"
@@ -190,21 +190,21 @@
         v-if="device.kind !== 'rigging_point'"
         class="row q-col-gutter-sm q-mb-sm"
       >
-        <CalcInput
+        <NumberField
           :model-value="device.attributes?.width_cm"
+          cm
           class="col-6"
-          outlined
-          clearable
+          nullable
           :label="t('workspace.plotWidth')"
           :placeholder="String(defaultBoxCm(device).w)"
           data-testid="inspector-width"
           @update:model-value="(v) => save({ attributes: { width_cm: v } })"
         />
-        <CalcInput
+        <NumberField
           :model-value="device.attributes?.depth_cm"
+          cm
           class="col-6"
-          outlined
-          clearable
+          nullable
           :label="t('workspace.plotHeight')"
           :placeholder="String(defaultBoxCm(device).h)"
           data-testid="inspector-height"
@@ -478,7 +478,7 @@ import { connectionRows, isCancelled, obviousOwner, patchOwners } from '@/utils/
 import RotationControl from '@/components/RotationControl.vue';
 import PlacementFields from '@/components/PlacementFields.vue';
 import StackOrderControl from '@/components/StackOrderControl.vue';
-import CalcInput from '@/components/CalcInput.vue';
+import NumberField from '@/components/NumberField.vue';
 import DeviceEditDialog from '@/components/DeviceEditDialog.vue';
 import BindStockwireDialog from '@/components/BindStockwireDialog.vue';
 import StockwireAssetSummary from '@/components/StockwireAssetSummary.vue';

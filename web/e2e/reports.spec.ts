@@ -217,7 +217,7 @@ test('letterhead printable-area preview updates before margins are saved', async
   await page.goto('/reports');
   await page.getByText('Preview letterhead', { exact: true }).click();
   const printableArea = page.locator('.letterhead-printable');
-  const top = page.getByRole('spinbutton', { name: 'Top mm' });
+  const top = page.getByRole('textbox', { name: 'Top mm' });
   await expect(top).toHaveValue('20');
   const initialTop = await printableArea.evaluate((element) => element.style.top);
   await top.fill('30');

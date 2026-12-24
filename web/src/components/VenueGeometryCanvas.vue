@@ -214,21 +214,17 @@
           class="text-caption text-grey-6"
           style="width: 22px"
         >{{ i + 1 }}.</span>
-        <q-input
-          dense
-          outlined
-          type="number"
+        <NumberField
           :label="t('venues.geometry.xCm')"
           :model-value="p[0]"
+          cm
           class="col"
           @update:model-value="(v) => onVertexInput('footprint', i, 0, v)"
         />
-        <q-input
-          dense
-          outlined
-          type="number"
+        <NumberField
           :label="t('venues.geometry.yCm')"
           :model-value="p[1]"
+          cm
           class="col"
           @update:model-value="(v) => onVertexInput('footprint', i, 1, v)"
         />
@@ -270,21 +266,17 @@
           class="text-caption text-grey-6"
           style="width: 22px"
         >{{ i + 1 }}.</span>
-        <q-input
-          dense
-          outlined
-          type="number"
+        <NumberField
           :label="t('venues.geometry.xCm')"
           :model-value="p[0]"
+          cm
           class="col"
           @update:model-value="(v) => onVertexInput('stage', i, 0, v)"
         />
-        <q-input
-          dense
-          outlined
-          type="number"
+        <NumberField
           :label="t('venues.geometry.yCm')"
           :model-value="p[1]"
+          cm
           class="col"
           @update:model-value="(v) => onVertexInput('stage', i, 1, v)"
         />
@@ -336,6 +328,7 @@ import {
   removeCorner,
   snapPoint,
 } from '@/utils/surfaces';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   venueWidth: { type: Number, default: 0 },
