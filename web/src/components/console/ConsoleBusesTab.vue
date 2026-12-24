@@ -113,48 +113,10 @@
               <q-tooltip>
                 {{ bus.color_code || t("workspace.colourUnset") }}
               </q-tooltip>
-              <q-popup-proxy @hide="commitBusColour(bus)">
-                <q-card
-                  class="q-pa-sm"
-                  style="width: 260px"
-                >
-                  <div class="row q-gutter-xs q-mb-sm">
-                    <q-btn
-                      v-for="preset in PRESET_COLOURS"
-                      :key="preset"
-                      dense
-                      unelevated
-                      round
-                      size="sm"
-                      class="tap-target-dot"
-                      :style="{ background: preset }"
-                      :aria-label="preset"
-                      @click="pickBusPreset(bus, preset)"
-                    />
-                  </div>
-                  <q-color
-                    :model-value="busColourDraft(bus)"
-                    format-model="hex"
-                    no-header
-                    no-footer
-                    default-view="spectrum"
-                    flat
-                    @update:model-value="(v) => (pendingBusColour = { id: bus.id, value: v })"
-                    @change="(v) => setBusColour(bus, v)"
-                  />
-                  <q-btn
-                    v-close-popup
-                    flat
-                    dense
-                    no-caps
-                    icon="format_color_reset"
-                    data-edit
-                    :label="t('workspace.colourClear')"
-                    :disable="!bus.color_code"
-                    @click="setBusColour(bus, null)"
-                  />
-                </q-card>
-              </q-popup-proxy>
+              <ColourMenu
+                :model-value="bus.color_code"
+                @update:model-value="(v) => setBusColour(bus, v)"
+              />
             </q-btn>
             <q-input
               :model-value="bus.name"
@@ -491,25 +453,23 @@
 // the state, drafts and savers (other tabs share them) and provides them; this file is only
 // the tab's markup, so its template is unchanged from when it lived in the panel.
 import { inject } from 'vue';
+import ColourMenu from '@/components/ColourMenu.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import StripPicker from '@/components/StripPicker.vue';
 import { CONSOLE_PANEL } from '@/components/console/context';
 
 const {
-  PRESET_COLOURS,
   addBus,
   addTalkbackPreset,
   allTap,
   budget,
   bulkBusOpen,
   bulkBusesOpen,
-  busColourDraft,
   busModes,
   busSwatchStyle,
   busTaps,
   buses,
   canRippleBus,
-  commitBusColour,
   inputItems,
   isSendTarget,
   matrixSourceItems,
@@ -518,8 +478,6 @@ const {
   openBusFlow,
   openBusNotes,
   openBusRipple,
-  pendingBusColour,
-  pickBusPreset,
   pickedBusIds,
   pickedBuses,
   pickingBuses,

@@ -749,9 +749,8 @@ const normalisedColor = computed(() =>
       ? resolvedColor.value
       : presetDefaultColor.value,
 );
-function setColor(event) {
-  const value = String(event?.target?.value || event || '');
-  if (HEX.test(value)) save({ attributes: { color: value } });
+function setColor(value) {
+  if (HEX.test(value ?? '')) save({ attributes: { color: value } });
 }
 const itemScale = computed(() => Number(props.device?.attributes?.scale) || 1);
 const itemStackOrder = computed(() => Number(props.device?.attributes?.stack_order) || 0);

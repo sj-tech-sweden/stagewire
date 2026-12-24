@@ -29,20 +29,23 @@
           :disable="linked"
           data-testid="job-venue"
         />
-        <DateTimePicker
+        <DateField
           v-model="form.event_date"
+          time
           :label="t('jobs.fieldEventDate')"
         />
         <div class="row q-col-gutter-sm">
-          <DatePicker
+          <DateField
             v-model="form.start_date"
+            clearable
             class="col-6"
             :label="t('jobs.fieldStartDate')"
             :disable="linked"
             data-testid="job-start-date"
           />
-          <DatePicker
+          <DateField
             v-model="form.end_date"
+            clearable
             class="col-6"
             :label="t('jobs.fieldEndDate')"
             :disable="linked"
@@ -333,8 +336,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
-import DateTimePicker from '@/components/DateTimePicker.vue';
-import DatePicker from '@/components/DatePicker.vue';
+import DateField from '@/components/DateField.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import StockwireVenueQuestion from '@/components/StockwireVenueQuestion.vue';
