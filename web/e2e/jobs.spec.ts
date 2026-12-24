@@ -133,7 +133,8 @@ test('the event date and time are chosen together in one picker popup', async ({
   // Pick a date (Today) and a time (14:30 via the clock dial). The q-time needs both an hour and a
   // minute before it emits a complete value, so click hour 14 then minute 30. Both update one field.
   await page.locator('.q-date').getByRole('button', { name: 'Today', exact: true }).first().click();
-  await expect(picker.locator('input')).toHaveValue(expectedDate);
+  // The field puts a space after the date, ready for a time to be typed.
+  await expect(picker.locator('input')).toHaveValue(new RegExp(`^${expectedDate} ?$`));
 
   await page.locator('.q-time .q-time__clock-pos-14').click();
   // The minute ring is labelled in 5-minute steps; pick "30" by its exact text (the position
