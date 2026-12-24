@@ -3201,6 +3201,8 @@ export default {
     overCap: "this Link watches at most 16 universes at once (4 before its last update): {universes} not shown",
     silent: "nothing heard on {universes}",
     unplaced: "not on the plot: {n}",
+    haze: "Haze",
+    tapToAim: "tap a fixture to aim it",
   },
   fixtureVisual: {
     open: "3D layout",

@@ -176,6 +176,13 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
   await expect(status).toContainText('without a 3D layout, so dark: 1');
   if ((await viewer.getAttribute('data-webgl')) === 'true') {
     await expect(viewer).toHaveAttribute('data-live', '6');
+    // the brightest beams light the stage for real (the pool has 8 lights; all 6 are lit here)
+    await expect(viewer).toHaveAttribute('data-live-lit', '6');
+    // a look that holds still: Link sends nothing new until its 5 s keyframe, and the light stays
+    await page.waitForTimeout(4000);
+    await expect(viewer).toHaveAttribute('data-live-lit', '6');
   }
+  // the haze slider is there for everyone (it only changes this browser's view)
+  await expect(page.getByTestId('viewer-3d-haze')).toBeVisible();
 });
 

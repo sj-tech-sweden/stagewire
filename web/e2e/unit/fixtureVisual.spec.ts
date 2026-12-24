@@ -111,17 +111,27 @@ test('the beam layer eases to its target and lands on the floor', () => {
   // part way after one short frame, there after a long one
   expect(layer.step(0.016, [floor])).toBe(true);
   for (let i = 0; i < 30; i += 1) layer.step(0.05, [floor]);
-  const meshes = layer.group.children as THREE.Mesh[];
-  const [cone, spot] = meshes;
+  const [cone, spot] = layer.group.children.filter((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh[];
   expect(cone.visible).toBe(true);
   // 5 m down to the floor; radius from the 20 deg beam
   expect(cone.scale.z).toBeCloseTo(5, 2);
   expect(cone.scale.x).toBeCloseTo(5 * Math.tan((10 * Math.PI) / 180), 2);
   expect(spot.visible).toBe(true);
   expect(spot.position.y).toBeCloseTo(0.01, 3);
+  // the brightest beam gets a real light, aimed down the beam to the floor
+  expect(layer.litCount()).toBe(1);
+  const light = layer.group.children.find((c) => (c as THREE.SpotLight).isSpotLight && (c as THREE.SpotLight).intensity > 0) as THREE.SpotLight;
+  expect(light.position.y).toBeCloseTo(5, 2);
+  expect(light.target.position.y).toBeCloseTo(0, 2);
   // settled: nothing moves, so the view needs no new frame
   expect(layer.step(0.05, [floor])).toBe(false);
+  // clean air: the cone fades out, the spot stays
+  layer.setHaze(0);
+  layer.step(0.05, [floor]);
+  expect((cone.material as THREE.ShaderMaterial).uniforms.uIntensity.value).toBe(0);
+  expect(spot.visible).toBe(true);
   layer.setTargets([]);
   expect(layer.count()).toBe(0);
+  expect(layer.litCount()).toBe(0);
   layer.dispose();
 });

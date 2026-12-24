@@ -2,10 +2,15 @@
 // (utils/fixtureVisual.js fixtureState) and eased towards it each frame.
 //
 // A beam is a soft additive cone from the lens to the first surface it meets (floor, wall, roof;
-// not other gear, so a beam is never cut short by a box standing in for a model), and a spot where
-// it lands, stretched into an ellipse on a slanted surface. No three.js lights are added: dozens of
-// SpotLights would make every material's shader slower, and a basic visualiser only needs to show
-// where light goes and in what colour. While live light is on the view's own lights are dimmed so
+// not other gear, so a beam is never cut short by a box standing in for a model), a spot where it
+// lands (stretched into an ellipse on a slanted surface) and a glow at the lens. The cone's
+// strength follows the haze setting: in clean air you see the spots, not the beams.
+//
+// The brightest LIGHT_POOL beams also get a real three.js SpotLight, so gear, people and walls in
+// their path are lit in their colour. The pool is fixed (lights are only re-aimed and re-coloured,
+// never added or removed) because changing the number of lights recompiles every material's
+// shader; a light with nothing to do is set to 0. Shadows are off: a shadow map per light would
+// cost more than the rest of the scene. While live light is on the view's own lights are dimmed so
 // the beams read.
 //
 // Values arrive about ten times a second (the monitor's tick), so each beam eases towards its
@@ -14,6 +19,28 @@
 const EASE_SECONDS = 0.07;
 const MAX_REACH_M = 40;
 const MIN_VISIBLE = 0.004;
+export const LIGHT_POOL = 8;
+// SpotLight candela per square metre of throw: a beam lands about as bright at 3 m as at 15 m, the
+// way a designer picks a fixture for its throw (decay 2 would otherwise make far beams vanish).
+const CANDELA_PER_M2 = 1.6;
+// A soft round glow (white centre to clear edge) for the lens, made once as data so it needs no
+// canvas (the unit tests run without a DOM).
+function glowTexture(THREE) {
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const d = Math.hypot(x - size / 2 + 0.5, y - size / 2 + 0.5) / (size / 2);
+      const a = Math.max(0, 1 - d) ** 2.2;
+      const i = (y * size + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = 255;
+      data[i + 3] = Math.round(a * 255);
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size);
+  texture.needsUpdate = true;
+  return texture;
+}
 
 const BEAM_VERTEX = `
 varying float vT;
@@ -66,11 +93,12 @@ export function createLiveLight(THREE) {
     Float32BufferAttribute,
     Group,
     Mesh,
-    MeshBasicMaterial,
     Quaternion,
     Raycaster,
     ShaderMaterial,
-    SphereGeometry,
+    SpotLight,
+    Sprite,
+    SpriteMaterial,
     Vector3,
     Matrix4,
   } = THREE;
@@ -105,11 +133,20 @@ export function createLiveLight(THREE) {
     return g;
   })();
   const disc = new CircleGeometry(0.5, 40);
-  const lens = new SphereGeometry(0.07, 16, 12);
+  const glow = glowTexture(THREE);
 
   const group = new Group();
   group.name = 'live-light';
   const beams = new Map(); // id -> beam
+  // The real lights, re-aimed each frame at the brightest beams.
+  const lights = [];
+  for (let i = 0; i < LIGHT_POOL; i += 1) {
+    const light = new SpotLight(0xffffff, 0, 0, Math.PI / 8, 0.45, 2);
+    light.castShadow = false;
+    group.add(light, light.target);
+    lights.push(light);
+  }
+  let haze = 0.6;
   const caster = new Raycaster();
   caster.far = MAX_REACH_M;
   const tmp = { a: new Vector3(), b: new Vector3(), n: new Vector3(), q: new Quaternion(), m: new Matrix4() };
@@ -131,14 +168,16 @@ export function createLiveLight(THREE) {
     const beam = {
       cone: new Mesh(cone, shader(BEAM_VERTEX, BEAM_FRAGMENT)),
       spot: new Mesh(disc, shader(SPOT_VERTEX, SPOT_FRAGMENT)),
-      lens: new Mesh(lens, new MeshBasicMaterial({ color: 0x222222 })),
+      lens: new Sprite(
+        new SpriteMaterial({ map: glow, color: 0xffffff, blending: AdditiveBlending, depthWrite: false, transparent: true }),
+      ),
       now: null, // { intensity, colour [3], dir Vector3, beamDeg }
       target: null,
       origin: new Vector3(),
       hit: null,
       castFor: null,
     };
-    for (const m of [beam.cone, beam.spot]) {
+    for (const m of [beam.cone, beam.spot, beam.lens]) {
       m.renderOrder = 10;
       m.frustumCulled = false;
     }
@@ -174,7 +213,9 @@ export function createLiveLight(THREE) {
       beam.target = target;
       if (!beam.now) beam.now = { ...target, dir: target.dir.clone(), colour: [...target.colour] };
     }
-    for (const id of [...beams.keys()]) if (!seen.has(id)) drop(id);
+    const gone = [...beams.keys()].filter((id) => !seen.has(id));
+    for (const id of gone) drop(id);
+    if (gone.length) aimLights();
   }
 
   // Where a beam lands: the first surface along it, re-cast only when the beam has moved.
@@ -202,13 +243,11 @@ export function createLiveLight(THREE) {
     const visible = intensity > MIN_VISIBLE;
     beam.cone.visible = visible;
     beam.spot.visible = false;
-    // the lens shows the colour even when the beam is faint, like looking into the fixture
-    beam.lens.position.copy(beam.origin);
-    beam.lens.material.color.setRGB(
-      0.12 + colour[0] * intensity,
-      0.12 + colour[1] * intensity,
-      0.12 + colour[2] * intensity,
-    );
+    // the glow at the lens, just in front of it so the fixture's own body does not hide it
+    beam.lens.visible = visible;
+    beam.lens.position.copy(beam.origin).addScaledVector(dir, 0.06);
+    beam.lens.scale.setScalar(0.18 + 0.32 * intensity);
+    beam.lens.material.color.setRGB(colour[0] * intensity, colour[1] * intensity, colour[2] * intensity);
     if (!visible) return;
     const hit = land(beam, targets);
     const length = hit ? Math.max(0.05, hit.distance) : MAX_REACH_M * 0.5;
@@ -219,7 +258,8 @@ export function createLiveLight(THREE) {
     beam.cone.scale.set(radius, radius, length);
     beam.cone.material.uniforms.uColour.value.setRGB(...colour);
     // a long beam spreads the same light thinner; keep it readable but dimmer
-    beam.cone.material.uniforms.uIntensity.value = intensity * Math.min(1, 8 / Math.max(1, length));
+    beam.cone.material.uniforms.uIntensity.value = haze * intensity * Math.min(1, 8 / Math.max(1, length));
+    beam.length = length;
     if (!hit || !hit.normal) return;
     // The spot: a disc on the surface, stretched along the beam's slant (an ellipse).
     const n = tmp.n.copy(hit.normal);
@@ -263,7 +303,38 @@ export function createLiveLight(THREE) {
         moved = true;
       }
     }
+    if (moved) aimLights();
     return moved;
+  }
+
+  // The pool's lights on the brightest beams now (ties keep their order, so a light doesn't hop
+  // between equal beams from frame to frame); the rest off.
+  function aimLights() {
+    const lit = [...beams.values()]
+      .filter((b) => b.now && b.now.intensity > MIN_VISIBLE && b.placed)
+      .sort((a, b) => b.now.intensity - a.now.intensity)
+      .slice(0, LIGHT_POOL);
+    lights.forEach((light, i) => {
+      const beam = lit[i];
+      if (!beam) {
+        light.intensity = 0;
+        return;
+      }
+      const { intensity, colour, dir, beamDeg } = beam.now;
+      const reach = beam.length || MAX_REACH_M * 0.5;
+      light.position.copy(beam.origin);
+      light.target.position.copy(beam.origin).addScaledVector(dir, reach);
+      light.target.updateMatrixWorld();
+      light.angle = Math.min(Math.PI / 2.2, ((beamDeg / 2) * Math.PI) / 180 * 1.1);
+      light.color.setRGB(...colour);
+      light.intensity = CANDELA_PER_M2 * reach * reach * intensity;
+    });
+  }
+
+  // How much of the beam shows in the air: 0 = clean air (spots only), 1 = thick haze.
+  function setHaze(value) {
+    haze = Math.min(1, Math.max(0, Number(value) || 0));
+    for (const beam of beams.values()) beam.placed = false;
   }
 
   // Lay out again from scratch (after a rebuild of the scene: surfaces may have moved).
@@ -276,10 +347,24 @@ export function createLiveLight(THREE) {
 
   function dispose() {
     for (const id of [...beams.keys()]) drop(id);
+    for (const light of lights) {
+      group.remove(light, light.target);
+      light.dispose();
+    }
     cone.dispose();
     disc.dispose();
-    lens.dispose();
+    glow.dispose();
   }
 
-  return { group, setTargets, step, invalidate, dispose, count: () => beams.size };
+  return {
+    group,
+    setTargets,
+    step,
+    invalidate,
+    setHaze,
+    dispose,
+    count: () => beams.size,
+    // how many of the pool's lights are on, for tests and the scene's data attributes
+    litCount: () => lights.filter((l) => l.intensity > 0).length,
+  };
 }

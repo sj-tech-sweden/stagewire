@@ -247,7 +247,11 @@ The job's 3D view has a "Live light" toggle (job only, shown when the plot has p
 With it on, the job's linked Link listens to every universe the drawn fixtures are patched on (the
 live DMX monitor above, renewed every 10 s) and each fixture's beam follows what it hears: output,
 colour, pan/tilt and zoom. It is a basic visualiser: a soft cone to the first surface the beam
-meets and a spot where it lands. Shutter, gobos and colour wheels are not drawn.
+meets, a spot where it lands and a glow at the lens. The 8 brightest fixtures also light the stage
+and gear for real (three.js spot lights, no shadows), lit fixtures without a Stockwire model are
+drawn as par cans and moving heads, a Haze slider sets how much of the beams shows in the air, and
+an editor can tap a lit fixture to aim it (yaw, pitch, roll, height) like a camera. Shutter, gobos
+and colour wheels are not drawn.
 
 - **Channel layout per fixture mode** (`FixtureMode.visual`): which channel is the dimmer (and its
   fine byte), red/green/blue/white/amber/lime/UV, cyan/magenta/yellow, pan/tilt (and fine), zoom;

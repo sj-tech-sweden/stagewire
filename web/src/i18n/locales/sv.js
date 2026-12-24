@@ -3206,6 +3206,8 @@ export default {
     overCap: "denna Link bevakar högst 16 universum åt gången (4 före senaste uppdateringen): {universes} visas inte",
     silent: "inget hörs på {universes}",
     unplaced: "inte på planen: {n}",
+    haze: "Rök",
+    tapToAim: "tryck på en armatur för att rikta den",
   },
   fixtureVisual: {
     open: "3D-layout",

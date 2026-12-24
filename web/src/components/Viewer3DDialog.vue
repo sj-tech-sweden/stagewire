@@ -11,7 +11,10 @@
       data-testid="viewer-3d-dialog"
     >
       <q-card-section class="row items-center q-py-sm q-gutter-x-md">
-        <div class="text-h6 col">
+        <div
+          class="text-h6"
+          :class="$q.screen.lt.sm ? 'col-12' : 'col'"
+        >
           {{ t('placement.view3dTitle') }}
         </div>
         <q-toggle
@@ -87,6 +90,21 @@
           :key="i"
           class="text-grey-6"
         > · {{ note }}</span>
+        <span class="inline-block q-ml-md text-grey-6 haze">
+          {{ t('liveLight.haze') }}
+          <q-slider
+            v-model="haze"
+            class="inline-block q-ml-sm"
+            style="width: 120px; vertical-align: middle"
+            :min="0"
+            :max="1"
+            :step="0.05"
+            dense
+            color="amber"
+            data-view-ok
+            data-testid="viewer-3d-haze"
+          />
+        </span>
       </div>
       <!-- On a phone the side panel (views list, or the aim panel) goes under the scene. -->
       <div
@@ -106,6 +124,7 @@
           :data-rigging="counts.rigging"
           :data-models="counts.models"
           :data-live="counts.live"
+          :data-live-lit="counts.liveLit"
           :data-through="through || ''"
           @pointerdown="onPointerDown"
           @pointerup="onPointerUp"
@@ -118,7 +137,7 @@
           </div>
         </div>
         <div
-          v-if="results.length"
+          v-if="results.length || aimView"
           class="views-panel"
           :class="$q.screen.lt.sm ? 'views-panel--below' : 'views-panel--side'"
         >
@@ -325,14 +344,21 @@ watch(
 const through = ref(null); // the id of the view being looked through, or null = orbit
 const aiming = ref(null); // the id of the view in the aim panel
 const hiddenLines = ref(new Set());
-const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models: 0, live: 0 });
+const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models: 0, live: 0, liveLit: 0 });
 // Stockwire product id -> its model (null = a box), from the API; only asked for ids not yet known.
 const models = ref({});
 const modelsAvailable = ref(false); // Stockwire is connected: show the toggle
 const showModels = ref(true);
 const results = ref([]);
 const throughView = computed(() => results.value.find((r) => r.id === through.value) || null);
-const aimView = computed(() => results.value.find((r) => r.id === aiming.value && r.lens) || null);
+// A camera or projector (a cast view with its lens), or a lit fixture: aimed with the same panel,
+// placement only (yaw, pitch, roll, elevation), so its beam can be pointed from here.
+const aimView = computed(
+  () =>
+    results.value.find((r) => r.id === aiming.value && r.lens) ||
+    fixtureAim(aiming.value) ||
+    null,
+);
 
 // Unsaved slider values by device id: placement columns at the top, attributes nested, as the
 // PATCH body. Merged over the devices for the scene, dropped once the save is back.
@@ -356,9 +382,32 @@ const aimDevice = computed(() => effective.value.find((d) => d.id === aiming.val
 // --- live light ---------------------------------------------------------------------------------
 // The job's linked Link listens to Art-Net/sACN on the fixtures' universes (useLiveLight) and the
 // beams follow what it hears (utils/liveLight3d.js). A universe not heard for STALE_MS is drawn dark.
-const STALE_MS = 3000;
+// Link sends only changes, and the whole universe every 5 s (lighting_monitor KEYFRAME_SECONDS), so
+// a look that holds still sends nothing for up to 5 s: the limit must be longer than that. A console
+// that stops sending is caught by Link itself, which then reports no source and zero levels.
+const STALE_MS = 8000;
 const live = useLiveLight(toRef(props, 'jobId'), effective);
 const nowTick = ref(Date.now());
+// how much of each beam shows in the air (0 clean air .. 1 thick haze); kept per browser
+const haze = ref(Number(localStorage.getItem('sw.liveHaze') ?? 0.6));
+watch(haze, (v) => {
+  localStorage.setItem('sw.liveHaze', String(v));
+  ctx?.live.setHaze(v);
+});
+const liveIds = computed(() => new Set(live.drawable.value.map((f) => f.device.id)));
+function fixtureAim(id) {
+  if (!id || !live.on.value || !liveIds.value.has(id)) return null;
+  const d = effective.value.find((x) => x.id === id);
+  const pose = d && ctx?.poses?.get(id);
+  if (!pose) return null;
+  return {
+    id,
+    kind: 'fixture',
+    name: d.attributes?.label || d.name,
+    lens: {},
+    elevationCm: Math.round(pose.bottomCm - pose.floorCm),
+  };
+}
 const universeList = (list) => list.map((u) => `U${u}`).join(', ');
 const liveSummary = computed(() =>
   live.drawable.value.length
@@ -378,6 +427,7 @@ const liveNotes = computed(() => {
     return !f || nowTick.value - f.at > STALE_MS || !(f.sources || []).length;
   });
   if (live.utility.value && silent.length) notes.push(t('liveLight.silent', { universes: universeList(silent) }));
+  if (props.saveDevice && counts.live) notes.push(t('liveLight.tapToAim'));
   if (counts.live < live.drawable.value.length) {
     notes.push(t('liveLight.unplaced', { n: live.drawable.value.length - counts.live }));
   }
@@ -402,8 +452,9 @@ function liveTargets() {
     // a moving head 1 m or more above its floor hangs, so it points down at pan/tilt centre
     const hung = pose.bottomCm - pose.floorCm >= 100;
     const [, h, depth] = pose.size;
-    // the lens: a fixed fixture's front face, a moving head's end away from its base
-    const local = state.moving ? [0, hung ? -h / 2 : h / 2, 0] : [0, 0, -depth / 2];
+    // the lens: a fixed fixture's front face; a moving head's head, a quarter of its height from
+    // the middle away from its base (where the drawn head sits, utils/baseModels.js movingHead)
+    const local = state.moving ? [0, (hung ? -h : h) / 4, 0] : [0, 0, -depth / 2];
     const origin = group.localToWorld(v.set(...local)).toArray();
     group.getWorldQuaternion(q);
     const dir = v.set(...beamDirection(state, hung)).applyQuaternion(q).toArray();
@@ -422,6 +473,7 @@ function liveTick(ts) {
   if (Date.now() - nowTick.value >= 1000) nowTick.value = Date.now();
   ctx.live.setTargets(liveTargets());
   counts.live = ctx.live.count();
+  counts.liveLit = ctx.live.litCount();
   // beams land on the room (floors, risers, walls when shown, roofs when shown), never on gear
   const landOn = ctx.targets.filter((m) => !m.userData.deviceId && (showRoofs.value || m.userData.surface !== 'roof'));
   if (ctx.live.step(dt, landOn)) render();
@@ -443,6 +495,8 @@ function applyLive() {
     liveFrame = null;
     ctx.live.setTargets([]);
     counts.live = 0;
+    counts.liveLit = 0;
+    if (aiming.value && !results.value.some((r) => r.id === aiming.value)) aiming.value = null;
   }
   render();
 }
@@ -451,6 +505,8 @@ async function setLive(on) {
   if (on) await live.start();
   else live.stop();
   applyLive();
+  // fixtures are drawn as par cans and moving heads while live light is on
+  scheduleBuild();
 }
 
 function mergeDraft(id, changes) {
@@ -549,6 +605,23 @@ function lineOf(points, colour, loop = false) {
   return new Kind(geometry, new LineBasicMaterial({ color: colour }));
 }
 
+// While live light is on, a lit fixture with no model of its own is drawn as the built-in par can
+// or moving head (utils/baseModels.js) instead of a box, so the rig reads as a rig. A hung moving
+// head is drawn upside down, base up, as it hangs from a truss.
+function fixtureShape(d, pose, sizeCm) {
+  const fixture = live.drawable.value.find((f) => f.device.id === d.id);
+  if (!fixture) return null;
+  const moving = fixture.visual.channels.some((c) => c.attribute === 'pan' || c.attribute === 'tilt');
+  const shape = ctx.library.objectFor({ base: moving ? 'moving_head' : 'par_light', turn: 0 }, sizeCm);
+  if (shape && moving && pose.bottomCm - pose.floorCm >= 100) {
+    const flipped = new three.Group();
+    flipped.rotation.z = Math.PI;
+    flipped.add(shape);
+    return flipped;
+  }
+  return shape;
+}
+
 // Rebuilding on every slider tick would do the work many times per frame; once a frame is plenty.
 let frameRequest = null;
 function scheduleBuild() {
@@ -612,8 +685,10 @@ function build() {
     group.rotation.set(...pose.rotation, pose.order);
     const colour = isPlotElement(d) ? ELEMENT_COLOUR : DOMAIN_COLOUR[d.domain] ?? 0x9e9e9e;
     const box = new Mesh(new BoxGeometry(...pose.size), new MeshStandardMaterial({ color: colour }));
+    const sizeCm = { w: pose.size[0] * 100, h: pose.size[1] * 100, d: pose.size[2] * 100 };
     const model = showModels.value && d.stockwire_product_id ? models.value[String(d.stockwire_product_id)] : null;
-    const drawn = model ? ctx.library.objectFor(model, { w: pose.size[0] * 100, h: pose.size[1] * 100, d: pose.size[2] * 100 }) : null;
+    let drawn = model ? ctx.library.objectFor(model, sizeCm) : null;
+    if (!drawn && live.on.value) drawn = fixtureShape(d, pose, sizeCm);
     if (drawn) {
       // still hit by the raycaster (it ignores colour), but draws nothing
       box.material.colorWrite = false;
@@ -880,7 +955,7 @@ function applyThrough() {
   render();
 }
 
-// A tap (not a drag) on a camera or projector in the scene opens its aim panel.
+// A tap (not a drag) on a camera or projector, or a lit fixture, in the scene opens its aim panel.
 let pressed = null;
 function onPointerDown(e) {
   pressed = { x: e.clientX, y: e.clientY };
@@ -900,7 +975,7 @@ function onPointerUp(e) {
     false,
   )[0];
   const id = hit?.object.userData.deviceId;
-  if (id && results.value.some((r) => r.id === id && r.lens)) aiming.value = id;
+  if (id && (results.value.some((r) => r.id === id && r.lens) || fixtureAim(id))) aiming.value = id;
 }
 
 async function start() {
@@ -951,6 +1026,7 @@ async function start() {
   // A loaded .glb redraws the scene; until then its item shows its fallback (or the box).
   const library = createModelLibrary(three, { mergeGeometries, loadFile: modelFile, onChange: scheduleBuild });
   const liveLayer = createLiveLight(three);
+  liveLayer.setHaze(haze.value);
   scene.add(liveLayer.group);
   ctx = {
     renderer,
@@ -1034,6 +1110,8 @@ watch(
 );
 watch(showRoofs, (v) => {
   if (ctx) ctx.roofs.visible = v;
+  // beams land on roofs only while they are shown
+  ctx?.live.invalidate();
   render();
 });
 // walls take part in the hit test only while shown, so toggling them re-casts the views
