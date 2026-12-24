@@ -125,7 +125,7 @@
                 size="sm"
                 icon="arrow_upward"
                 data-edit
-                class="tap-target"
+                class="ec-tap"
                 :disable="i === 0 || linkBusy"
                 :aria-label="t('stagePlot.channelUp')"
                 data-testid="element-channel-up"
@@ -138,7 +138,7 @@
                 size="sm"
                 icon="arrow_downward"
                 data-edit
-                class="tap-target"
+                class="ec-tap"
                 :disable="i === ownChannels.length - 1 || linkBusy"
                 :aria-label="t('stagePlot.channelDown')"
                 data-testid="element-channel-down"
@@ -151,7 +151,7 @@
                 size="sm"
                 icon="link_off"
                 data-edit
-                class="tap-target"
+                class="ec-tap"
                 :disable="linkBusy"
                 :aria-label="t('stagePlot.channelUnlink')"
                 data-testid="element-channel-unlink"
@@ -165,7 +165,7 @@
                 color="negative"
                 icon="delete"
                 data-edit
-                class="tap-target"
+                class="ec-tap"
                 :aria-label="t('stagePlot.channelDelete')"
                 data-testid="element-channel-delete"
                 @click="deleteChannel(ch)"

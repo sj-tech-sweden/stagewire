@@ -313,7 +313,7 @@
             dense
             round
             icon="close"
-            class="tap-target q-ml-xs"
+            class="ec-tap q-ml-xs"
             :aria-label="t('console.faderUnpin')"
             data-testid="console-fader-tray-unpin"
             @click.stop="confirmUnpin(st)"
