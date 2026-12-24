@@ -63,6 +63,11 @@ class FixtureMode(Base):
     # the mode. Set by an editor once per mode; Stagewire knows no channel layout of its own, and
     # identify refuses a fixture whose mode has none rather than guess a dimmer channel.
     identify_channels: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    # What the 3D view needs to draw the fixture from live DMX (live lighting): {channels: [{offset,
+    # attribute}], beam_deg, beam_full_deg, pan_deg, tilt_deg}. Filled from the GDTF in an MVR
+    # import, or by an editor; {} = no layout, so the 3D view draws the fixture dark rather than
+    # guess which channel is the dimmer. See schemas.FixtureVisual for the attributes.
+    visual: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
     fixture_type: Mapped[FixtureType] = relationship(back_populates="modes")
 

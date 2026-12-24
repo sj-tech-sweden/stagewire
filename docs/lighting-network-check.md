@@ -240,3 +240,50 @@ priority, two Art-Net senders, or sACN and Art-Net at once).
   the view while someone watches.
 - Art-Net numbering follows the job's last network check (Universe 1 = Art-Net 0:0:0 by default).
   Unicast Art-Net to a node's own IP can't be heard by the laptop: such a universe shows a hint.
+
+# Live light in the 3D view (Link protocol 40)
+
+The job's 3D view has a "Live light" toggle (job only, shown when the plot has patched fixtures).
+With it on, the job's linked Link listens to every universe the drawn fixtures are patched on (the
+live DMX monitor above, renewed every 10 s) and each fixture's beam follows what it hears: output,
+colour, pan/tilt and zoom. It is a basic visualiser: a soft cone to the first surface the beam
+meets, a spot where it lands and a glow at the lens. The 8 brightest fixtures also light the stage
+and gear for real (three.js spot lights, no shadows), lit fixtures without a Stockwire model are
+drawn as par cans and moving heads, a Haze slider sets how much of the beams shows in the air, and
+an editor can tap a lit fixture to aim it (yaw, pitch, roll, height) like a camera. Shutter, gobos
+and colour wheels are not drawn.
+
+- **Channel layout per fixture mode** (`FixtureMode.visual`): which channel is the dimmer (and its
+  fine byte), red/green/blue/white/amber/lime/UV, cyan/magenta/yellow, pan/tilt (and fine), zoom;
+  plus the beam angle (at zoom 0 and at full), and the pan/tilt travel. Set in the fixture library
+  ("3D layout" on a mode) from a preset or by hand, or filled from the GDTF files in an MVR import
+  (an import never replaces a layout an editor set). A fixture whose mode has no layout is drawn
+  dark: Stagewire does not guess the dimmer channel.
+- **Aim**: a fixed fixture shines out of its front, so it is aimed with the plot's yaw and pitch. A
+  moving head points away from its base at pan/tilt centre: down when it is 1 m or more above its
+  floor, up when it stands lower; tilt tips it towards its front, pan turns that about the base.
+- A load hung on a truss or point with a trim and no elevation of its own is drawn under the truss
+  in the 3D view (view only, nothing saved).
+- From protocol 40 Link keeps up to 16 universes at once (4 before); the API refuses more than the
+  Link keeps. Universes past that are named in the view's status line.
+- Watching needs an editor (as the monitor table does). A viewer sees the light while an editor has
+  it running. The view stops renewing when closed and Link stops 30 s later.
+
+### Fixture profiles from the QLC+ library, and simple looks
+
+- **Fill from the QLC+ library.** Each fixture type in the fixture library has a search box that looks
+  up the QLC+ fixture definitions bundled with the API (Apache-2.0, about 1,800 fixtures, see
+  `api/app/domains/lighting/data/README.md`). Picking a fixture sets every mode's 3D layout: dimmer,
+  colours, pan/tilt, zoom, the shutter's strobe ranges, colour and gobo wheel slots, pixel cells, the
+  shape and the size. Modes the type lacks are added with the library's channel count; a type's own
+  shorter mode keeps its count and drops what lies past it. Regenerate the data with
+  `api/scripts/make_qlcplus_visuals.py` from a checkout of the QLC+ `resources/fixtures` folder.
+- **What the 3D view draws from that.** A strobe flashes at its rate, a closed shutter is dark, a colour
+  wheel tints the beam, a gobo shows as a pattern in the spot and as rays in haze (a pattern per slot
+  number: the real gobo picture is not drawn), a pixel bar shows a beam per cell, and a moving head's
+  yoke and head turn with pan and tilt.
+- **Simple looks** ("Looks" in the 3D view). A colour, level, effect (steady, rainbow, chase, sweep),
+  strobe, and for moving heads a position and gobo, per kind of fixture. Nothing is sent to the rig and
+  no Link is needed; every patched fixture is drawn. Looks are saved in the browser, per job.
+- No open library of fixture 3D models was found. GDTF Share has models, but its terms forbid
+  redistribution, so it could only ever be an import with each organisation's own login.

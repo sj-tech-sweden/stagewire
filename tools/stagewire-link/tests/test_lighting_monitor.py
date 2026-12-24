@@ -81,7 +81,9 @@ async def test_monitor_expires_universes_and_caps_them() -> None:
         interfaces=lambda: ["10.0.0.2"],
         clock=lambda: now[0],
     )
-    monitor.watch([{"universe": n, "artnet_port_address": n - 1} for n in range(1, 7)], 10)
+    monitor.watch([{"universe": n, "artnet_port_address": n - 1} for n in range(1, MAX_UNIVERSES + 3)], 10)
+    # protocol 40: up to 16 universes at once; the ones past the cap are left out
+    assert MAX_UNIVERSES == 16
     assert sorted(monitor.watches) == list(range(1, MAX_UNIVERSES + 1))
     updates: list[dict] = []
 
@@ -90,7 +92,7 @@ async def test_monitor_expires_universes_and_caps_them() -> None:
 
     task = asyncio.create_task(monitor.run(on_update))
     await asyncio.sleep(0.05)
-    assert {u["universe"] for u in updates} == {1, 2, 3, 4}
+    assert {u["universe"] for u in updates} == set(range(1, MAX_UNIVERSES + 1))
     sockets[1].queue.put_nowait((sacn(1, bytes([42])), ("10.0.0.5", 5568)))
     await asyncio.sleep(0.25)
     # a new source sends the whole universe again

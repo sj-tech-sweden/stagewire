@@ -1,0 +1,241 @@
+import { test, expect, APIRequestContext, Page } from '@playwright/test';
+import { ensureAdmin, login, API_BASE } from './helpers';
+
+// Live light in the 3D view: a mode's 3D layout is set from a preset in the fixture library, and
+// with the toggle on the job's linked Link (a fake in the page, protocol 40) is asked to listen to
+// every universe the fixtures are patched on; the levels it sends light the beams.
+
+test.beforeAll(async ({ request }) => {
+  await ensureAdmin(request);
+});
+
+async function authedHeaders(page: Page) {
+  const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  return { Authorization: `Bearer ${token}` };
+}
+
+async function call(request: APIRequestContext, method: 'post' | 'patch', headers: Record<string, string>, path: string, data: object) {
+  const res = await request[method](`${API_BASE}/api/v1${path}`, { headers, data });
+  expect(res.status(), `${path}: ${await res.text()}`).toBeLessThan(300);
+  return res.json();
+}
+
+// What the fake console sends: universe 1 has four Dimmer+RGB pars (1, 5, 9, 13), universe 2 two
+// 16-bit moving heads (1 and 10: pan, pan fine, tilt, tilt fine, dimmer, R, G, B, W).
+function show(universe: number): number[] {
+  const levels = new Array(512).fill(0);
+  if (universe === 1) {
+    const colours = [
+      [255, 0, 40],
+      [255, 120, 0],
+      [0, 80, 255],
+      [180, 0, 255],
+    ];
+    colours.forEach((rgb, i) => {
+      levels[i * 4] = 255;
+      levels[i * 4 + 1] = rgb[0];
+      levels[i * 4 + 2] = rgb[1];
+      levels[i * 4 + 3] = rgb[2];
+    });
+  } else {
+    // heads tilted a third of the way to the front, panned a little in towards the centre
+    [
+      [140, 0, 80, 0, 255, 0, 0, 0, 255],
+      [116, 0, 80, 0, 255, 0, 160, 255, 80],
+    ].forEach((ch, i) => ch.forEach((v, k) => (levels[i * 9 + k] = v)));
+  }
+  return levels;
+}
+
+async function fakeLink(page: Page, token: string) {
+  await page.evaluate(
+    ({ url, token, frames }) => {
+      const w = window as unknown as { __liveWs?: WebSocket; __watched?: number[][] };
+      const ws = new WebSocket(`${url}/api/v1/ws/sync-utilities?token=${encodeURIComponent(token)}`);
+      w.__liveWs = ws;
+      w.__watched = [];
+      ws.onopen = () =>
+        ws.send(
+          JSON.stringify({
+            type: 'sync.hello',
+            payload: { platform: 'e2e', version: '40', console_model: '', capabilities: { protocol: 40, lighting_monitor: true } },
+          }),
+        );
+      ws.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.type !== 'lighting.monitor' || message.payload.action !== 'watch') return;
+        const p = message.payload;
+        w.__watched!.push(p.universes.map((u: { universe: number }) => u.universe));
+        for (const u of p.universes) {
+          const sources = [{ kind: 'sacn', name: 'FOH desk', ip: '10.0.0.9', priority: 100 }];
+          ws.send(
+            JSON.stringify({
+              type: 'lighting.monitor.frame',
+              payload: { job_id: p.job_id, context: p.context, universe: u.universe, sources, fight: false, levels: frames[u.universe] },
+            }),
+          );
+        }
+      };
+    },
+    { url: API_BASE.replace(/^http/, 'ws'), token, frames: { 1: show(1), 2: show(2) } },
+  );
+  await page.waitForFunction(() => (window as unknown as { __liveWs?: WebSocket }).__liveWs?.readyState === WebSocket.OPEN);
+}
+
+test('fixtures light up in the 3D view from what the linked Link hears', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const utility = await call(request, 'post', headers, '/sync/utilities', { name: `Live link ${Date.now()}` });
+  const job = await call(request, 'post', headers, '/jobs', {
+    title: `Live light ${Date.now()}`,
+    venue_width_cm: 1400,
+    venue_height_cm: 1200,
+    stage_width_cm: 1000,
+    stage_height_cm: 600,
+  });
+  await call(request, 'post', headers, '/lighting/links', { utility_id: utility.id, job_id: job.id });
+
+  const par = await call(request, 'post', headers, `/jobs/${job.id}/fixture-types`, { name: 'LED Par', manufacturer: 'Acme' });
+  const parMode = await call(request, 'post', headers, `/jobs/${job.id}/fixture-types/${par.id}/modes`, { name: '4ch', footprint: 4 });
+  const spot = await call(request, 'post', headers, `/jobs/${job.id}/fixture-types`, { name: 'Wash head', manufacturer: 'Acme' });
+  const spotMode = await call(request, 'post', headers, `/jobs/${job.id}/fixture-types/${spot.id}/modes`, { name: '9ch', footprint: 9 });
+  // the heads' layout through the API (the par's is set through the dialog below)
+  await call(request, 'patch', headers, `/jobs/${job.id}/fixture-types/${spot.id}/modes/${spotMode.id}`, {
+    visual: {
+      channels: ['pan', 'pan_fine', 'tilt', 'tilt_fine', 'dimmer', 'red', 'green', 'blue', 'white'].map((attribute, i) => ({ offset: i + 1, attribute })),
+      beam_deg: 14,
+    },
+  });
+  for (let i = 0; i < 4; i += 1) {
+    await call(request, 'post', headers, `/jobs/${job.id}/fixtures`, {
+      device_name: `Par ${i + 1}`,
+      fixture_type_id: par.id,
+      fixture_mode_id: parMode.id,
+      universe: 1,
+      dmx_address: 1 + i * 4,
+    });
+  }
+  for (let i = 0; i < 2; i += 1) {
+    await call(request, 'post', headers, `/jobs/${job.id}/fixtures`, {
+      device_name: `Head ${i + 1}`,
+      fixture_type_id: spot.id,
+      fixture_mode_id: spotMode.id,
+      universe: 2,
+      dmx_address: 1 + i * 9,
+    });
+  }
+  // a fixture with no layout stays dark, and is named in the status line
+  await call(request, 'post', headers, `/jobs/${job.id}/fixtures`, { device_name: 'Blinder', fixture_type: 'Blinder', universe: 3, dmx_address: 1, footprint: 2 });
+
+  // Place them: pars on a front truss tipped down at the stage, heads hung over it.
+  const graph = await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/graph`, { headers })).json();
+  const place: Record<string, object> = {
+    'Par 1': { canvas_x_cm: 200, canvas_y_cm: 750, canvas_elevation_cm: 550, canvas_pitch: 40 },
+    'Par 2': { canvas_x_cm: 400, canvas_y_cm: 750, canvas_elevation_cm: 550, canvas_pitch: 40 },
+    'Par 3': { canvas_x_cm: 600, canvas_y_cm: 750, canvas_elevation_cm: 550, canvas_pitch: 40 },
+    'Par 4': { canvas_x_cm: 800, canvas_y_cm: 750, canvas_elevation_cm: 550, canvas_pitch: 40 },
+    'Head 1': { canvas_x_cm: 250, canvas_y_cm: 150, canvas_elevation_cm: 600 },
+    'Head 2': { canvas_x_cm: 750, canvas_y_cm: 150, canvas_elevation_cm: 600 },
+    Blinder: { canvas_x_cm: 500, canvas_y_cm: 50, canvas_elevation_cm: 0 },
+  };
+  for (const node of graph.devices) {
+    const where = place[node.name];
+    if (!where) continue;
+    await call(request, 'patch', headers, `/jobs/${job.id}/graph/devices/${node.id}`, { ...where, expected_revision: node.revision });
+  }
+
+  // The par's layout from a preset in the fixture library.
+  await page.goto(`/jobs/${job.id}?view=lights`);
+  await page.getByTestId('open-library').click();
+  await page.getByTestId('library-type').filter({ hasText: 'LED Par' }).click();
+  await page.getByTestId('library-mode-visual').first().click();
+  await page.getByTestId('fixture-visual-preset-drgb').click();
+  await expect(page.getByTestId('fixture-visual-row')).toHaveCount(4);
+  // a preset longer than the mode can't be picked
+  await expect(page.getByTestId('fixture-visual-preset-head16')).toHaveClass(/disabled/);
+  await page.getByTestId('fixture-visual-save').click();
+  await expect
+    .poll(async () => {
+      const types = await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/fixture-types`, { headers })).json();
+      return types.find((t: { id: string }) => t.id === par.id).modes[0].visual.channels.map((c: { attribute: string }) => c.attribute);
+    })
+    .toEqual(['dimmer', 'red', 'green', 'blue']);
+
+  // Another type's layouts from the bundled QLC+ library: its modes come with it, pixel cells too.
+  const bar = await call(request, 'post', headers, `/jobs/${job.id}/fixture-types`, { name: 'Sky bar' });
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.getByTestId('open-library').click();
+  await page.getByTestId('library-type').filter({ hasText: 'Sky bar' }).click();
+  await page.getByRole('combobox', { name: 'Fill 3D layouts from the QLC+ library' }).locator('visible=true').fill('boomtone sky');
+  await page.getByRole('option', { name: /Sky bar 288 LED/ }).click();
+  const barModes = async () =>
+    (await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/fixture-types`, { headers })).json()).find(
+      (t: { id: string }) => t.id === bar.id,
+    ).modes;
+  await expect.poll(async () => (await barModes()).find((m: { name: string }) => m.name === '24 channels')?.visual.cells?.length).toBe(8);
+  const barMode = (await barModes()).find((m: { name: string }) => m.name === '24 channels');
+  await call(request, 'post', headers, `/jobs/${job.id}/fixtures`, {
+    device_name: 'Bar 1',
+    fixture_type_id: bar.id,
+    fixture_mode_id: barMode.id,
+    universe: 2,
+    dmx_address: 100,
+  });
+  const barNode = (await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/graph`, { headers })).json()).devices.find(
+    (d: { name: string }) => d.name === 'Bar 1',
+  );
+  await call(request, 'patch', headers, `/jobs/${job.id}/graph/devices/${barNode.id}`, {
+    canvas_x_cm: 500,
+    canvas_y_cm: 600,
+    canvas_elevation_cm: 0,
+    expected_revision: barNode.revision,
+  });
+  await page.keyboard.press('Escape');
+
+  await page.goto(`/jobs/${job.id}`);
+  await fakeLink(page, utility.token);
+  await page.getByTestId('open-3d').click();
+  const viewer = page.getByTestId('viewer-3d');
+  await expect(viewer).toHaveAttribute('data-webgl', /true|false/);
+  await page.getByTestId('viewer-3d-live').click();
+  // asked once for the universes with a layout (3 has none, so it is not watched)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __watched: number[][] }).__watched[0])).toEqual([1, 2]);
+  const status = page.getByTestId('viewer-3d-live-status');
+  await expect(status).toContainText('Live on U1, U2 · fixtures drawn: 7');
+  await expect(status).toContainText('without a 3D layout, so dark: 1');
+  if ((await viewer.getAttribute('data-webgl')) === 'true') {
+    await expect(viewer).toHaveAttribute('data-live', '7');
+    // the brightest beams light the stage for real (the pool has 8 lights; the 6 lit fixtures
+    // get one each, the bar is dark: the console sends it nothing)
+    await expect(viewer).toHaveAttribute('data-live-lit', '6');
+    // a look that holds still stays lit between Link's keyframes: unit/fixtureVisual.spec.ts
+    // ("a frame older than the stale limit is not drawn")
+  }
+  // the haze slider is there for everyone (it only changes this browser's view)
+  await expect(page.getByTestId('viewer-3d-haze')).toBeVisible();
+
+  // Simple looks: the rig lit from a look set here, no desk; every patched fixture is drawn, the
+  // blinder with no layout too, and live light goes off.
+  await page.getByTestId('viewer-3d-looks').click();
+  const lookStatus = page.getByTestId('viewer-3d-look-status');
+  await expect(lookStatus).toContainText('Look: Warm wash · fixtures drawn: 8');
+  await expect(page.getByTestId('viewer-3d-live-status')).toHaveCount(0);
+  await expect(page.getByTestId('look-group')).toHaveCount(3); // pars, heads, bars
+  if ((await viewer.getAttribute('data-webgl')) === 'true') await expect(viewer).toHaveAttribute('data-live', '8');
+  await page.getByTestId('look-builtin-party').click();
+  await expect(lookStatus).toContainText('Look: Party');
+  // an edit makes it a look of its own, which can be saved and picked again
+  await page.getByTestId('look-colour-par').nth(3).click();
+  await expect(lookStatus).toContainText('Look: Custom');
+  await page.getByTestId('look-name').fill('Opening');
+  await page.getByTestId('look-save').click();
+  await expect(lookStatus).toContainText('Look: Opening');
+  await page.getByTestId('look-close').click();
+  await expect(lookStatus).toHaveCount(0);
+  await page.getByTestId('viewer-3d-looks').click();
+  await expect(page.getByTestId('look-saved')).toHaveText(/Opening/);
+  await expect(lookStatus).toContainText('Look: Opening');
+});
+

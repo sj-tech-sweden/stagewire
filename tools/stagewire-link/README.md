@@ -55,7 +55,8 @@ universe, repeating the console and flashing only the fixture's identify channel
 protocol 38 the RDM read also asks for device and lamp hours, lamp state and status messages, where the
 device lists them as supported, for the lamp check. Since protocol 39 it can show live DMX: while
 someone has the view open in Stagewire, it listens to up to 4 universes and sends the levels as they
-change (listen only). See
+change (listen only). Since protocol 40 it keeps up to 16 universes at once, so the 3D view can
+draw live light for a whole rig. See
 [`docs/lighting-network-check.md`](../../docs/lighting-network-check.md).
 
 ## Install
