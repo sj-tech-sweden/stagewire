@@ -1315,6 +1315,8 @@ test('power inlets show in the device list, a new power connector asks for its r
     }[];
   await expect.poll(async () => (await kinds()).find((k) => k.label === label)).toMatchObject({ power: true, amps: 30, phases: 1 });
 
+  // the list is open until the new connector is chosen, and Escape would only close the list
+  await expect(page.locator('.q-menu')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.getByTestId('open-reports').click();
   await page.getByRole('combobox', { name: /^template$|^mall$/i }).click();
