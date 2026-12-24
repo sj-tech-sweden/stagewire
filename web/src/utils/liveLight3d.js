@@ -75,12 +75,14 @@ float gobo(vec2 p, float g) {
 
 const BEAM_VERTEX = `
 varying float vT;
-varying float vAngle;
+varying vec2 vAround;
 varying vec3 vNormal;
 varying vec3 vView;
 void main() {
   vT = -position.z;
-  vAngle = atan(position.y, position.x);
+  // the way round the cone; its angle is taken per pixel, since an angle interpolated across the
+  // +-180 degree seam would smear the pattern along one line
+  vAround = position.xy;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   vNormal = normalize(normalMatrix * normal);
   vView = normalize(-mv.xyz);
@@ -91,7 +93,7 @@ uniform vec3 uColour;
 uniform float uIntensity;
 uniform float uGobo;
 varying float vT;
-varying float vAngle;
+varying vec2 vAround;
 varying vec3 vNormal;
 varying vec3 vView;
 ${GOBO}
@@ -100,7 +102,8 @@ void main() {
   float edge = pow(abs(dot(normalize(vNormal), normalize(vView))), 0.9);
   float a = uIntensity * 0.6 * pow(max(0.0, 1.0 - vT), 1.1) * edge;
   // a gobo shows in the air as rays: its pattern near the rim, along the beam
-  a *= mix(1.0, 0.15 + 0.85 * gobo(vec2(cos(vAngle), sin(vAngle)) * 0.8, uGobo), step(0.5, uGobo));
+  float around = atan(vAround.y, vAround.x);
+  a *= mix(1.0, 0.15 + 0.85 * gobo(vec2(cos(around), sin(around)) * 0.8, uGobo), step(0.5, uGobo));
   gl_FragColor = vec4(uColour, a);
 }`;
 const SPOT_VERTEX = `

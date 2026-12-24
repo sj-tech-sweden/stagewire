@@ -2,6 +2,7 @@
 the monitor's universe cap per Link protocol."""
 
 import io
+import json
 import zipfile
 from xml.etree import ElementTree
 
@@ -309,3 +310,186 @@ async def test_fill_a_type_from_the_qlcplus_library(auth_headers, monkeypatch):
         assert std["visual"]["ranges"]["shutter"][1]["kind"] == "open"
         assert modes["Pixels"]["footprint"] == 7
         assert len(modes["Pixels"]["visual"]["cells"]) == 2
+
+
+# A GDTF with a shutter (closed, open, strobe in Hz), colour and gobo wheels, and a two-cell pixel
+# mode with a master dimmer, the way GDTF Share serves fixtures.
+WHEEL_GDTF = """<GDTF DataVersion="1.2">
+  <FixtureType Name="Bar 2" LongName="Bar Two" Manufacturer="Maker">
+    <Wheels>
+      <Wheel Name="Colours"><Slot Name="Open" Color="0.3127,0.3290,100"/>
+        <Slot Name="Red" Color="0.64,0.33,21.3"/></Wheel>
+      <Wheel Name="Gobos"><Slot Name="Open"/><Slot Name="Dots" MediaFileName="dots"/>
+        <Slot Name="Star" MediaFileName="star"/></Wheel>
+    </Wheels>
+    <DMXModes>
+      <DMXMode Name="Spot">
+        <DMXChannels>
+          <DMXChannel DMXBreak="1" Offset="1"><LogicalChannel Attribute="Dimmer"/></DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="2"><LogicalChannel Attribute="Shutter1">
+            <ChannelFunction Attribute="Shutter1" DMXFrom="0/1">
+              <ChannelSet Name="Closed" DMXFrom="0/1"/><ChannelSet Name="Open" DMXFrom="10/1"/>
+            </ChannelFunction>
+            <ChannelFunction Attribute="Shutter1Strobe" DMXFrom="20/1" PhysicalFrom="1"
+              PhysicalTo="25"/>
+          </LogicalChannel></DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="3"><LogicalChannel Attribute="Color1">
+            <ChannelFunction Attribute="Color1" Wheel="Colours" DMXFrom="0/1">
+              <ChannelSet Name="Open" DMXFrom="0/1" WheelSlotIndex="1"/>
+              <ChannelSet Name="Red" DMXFrom="10/1" WheelSlotIndex="2"/>
+            </ChannelFunction>
+            <ChannelFunction Attribute="Color1WheelSpin" DMXFrom="128/1"/>
+          </LogicalChannel></DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="4"><LogicalChannel Attribute="Gobo1">
+            <ChannelFunction Attribute="Gobo1" Wheel="Gobos" DMXFrom="0/1">
+              <ChannelSet DMXFrom="0/1" WheelSlotIndex="1"/>
+              <ChannelSet DMXFrom="10/1" WheelSlotIndex="2"/>
+              <ChannelSet DMXFrom="20/1" WheelSlotIndex="3"/>
+            </ChannelFunction>
+          </LogicalChannel></DMXChannel>
+        </DMXChannels>
+      </DMXMode>
+      <DMXMode Name="Pixels">
+        <DMXChannels>
+          <DMXChannel DMXBreak="1" Offset="1" Geometry="Body"><LogicalChannel Attribute="Dimmer"/>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="2" Geometry="Pixel1"><LogicalChannel
+            Attribute="ColorAdd_R"/></DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="3" Geometry="Pixel1"><LogicalChannel
+            Attribute="ColorAdd_G"/></DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="4" Geometry="Pixel2"><LogicalChannel
+            Attribute="ColorAdd_R"/></DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="5" Geometry="Pixel2"><LogicalChannel
+            Attribute="ColorAdd_G"/></DMXChannel>
+        </DMXChannels>
+      </DMXMode>
+    </DMXModes>
+  </FixtureType>
+</GDTF>"""
+
+
+def _gdtf(xml: str = WHEEL_GDTF) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("description.xml", xml)
+    return buffer.getvalue()
+
+
+def test_gdtf_wheels_shutter_and_cells() -> None:
+    from app.domains.lighting.schemas import FixtureVisual
+
+    parsed = importers.parse_gdtf(_gdtf())
+    assert parsed["name"] == "Bar Two" and parsed["manufacturer"] == "Maker"
+    spot = parsed["visuals"]["Spot"]
+    assert [c["attribute"] for c in spot["channels"]] == [
+        "dimmer",
+        "shutter",
+        "color_wheel",
+        "gobo_wheel",
+    ]
+    shutter = spot["ranges"]["shutter"]
+    assert [(r["from"], r["to"], r["kind"]) for r in shutter] == [
+        (0, 9, "closed"),
+        (10, 19, "open"),
+        (20, 255, "strobe"),
+    ]
+    assert shutter[2]["hz_to"] == 25
+    colours = spot["ranges"]["color_wheel"]
+    # the spin's range (128 up) is not a colour, so the red slot ends below it
+    assert [(r["from"], r["to"]) for r in colours] == [(0, 9), (10, 127)]
+    assert colours[1]["colour"].startswith("#ff")
+    assert [g["gobo"] for g in spot["ranges"]["gobo_wheel"]] == [0, 1, 2]
+    pixels = parsed["visuals"]["Pixels"]
+    assert pixels["channels"] == [{"offset": 1, "attribute": "dimmer"}]
+    assert [[c["offset"] for c in cell] for cell in pixels["cells"]] == [[2, 3], [4, 5]]
+    for visual in parsed["visuals"].values():
+        FixtureVisual.model_validate(visual)
+    try:
+        importers.parse_gdtf(b"not a zip")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a broken file must be refused")
+
+
+async def test_fill_a_type_from_gdtf_share_with_the_organisations_login(auth_headers, monkeypatch):
+    import httpx
+
+    from app.domains.lighting import gdtf_share
+
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.rsplit("/", 1)[-1]
+        calls.append(path)
+        if path == "login.php":
+            body = json.loads(request.content)
+            if body != {"user": "acme", "password": "s3cret"}:
+                return httpx.Response(401, json={"result": False, "error": "No"})
+            return httpx.Response(
+                200, json={"result": True}, headers={"Set-Cookie": "PHPSESSID=abc"}
+            )
+        if request.headers.get("cookie") != "PHPSESSID=abc":
+            return httpx.Response(401, json={"result": False, "error": "Unauthorized."})
+        if path == "getList.php":
+            rows = [
+                {
+                    "rid": 7,
+                    "fixture": "Bar 2",
+                    "manufacturer": "Maker",
+                    "revision": "v1",
+                    "uploader": "Manuf.",
+                    "lastModified": 1,
+                    "modes": [{"name": "Spot", "dmxfootprint": 4}],
+                },
+                {"rid": 8, "fixture": "Other", "manufacturer": "Else", "uploader": "User"},
+            ]
+            return httpx.Response(200, json={"result": True, "list": rows})
+        if path == "downloadFile.php" and request.url.params.get("rid") == "7":
+            return httpx.Response(
+                200, content=_gdtf(), headers={"content-type": "application/octet-stream"}
+            )
+        return httpx.Response(404, json={"result": False})
+
+    def client(**kwargs):
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(gdtf_share, "_client", client)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as api:
+        assert (await api.get(f"{BASE}/lighting/gdtf-share?q=bar")).status_code == 409
+        saved = await api.put(
+            f"{BASE}/settings/gdtf-share",
+            json={"enabled": True, "user": "acme", "password": "s3cret"},
+        )
+        assert saved.json() == {"enabled": True, "user": "acme", "has_password": True}
+        assert (await api.get(f"{BASE}/settings/integrations")).json()["gdtf_share"] is True
+        # a save with no password keeps the stored one
+        await api.put(f"{BASE}/settings/gdtf-share", json={"enabled": True, "user": "acme"})
+        assert (await api.post(f"{BASE}/settings/gdtf-share/test")).json() == {
+            "ok": True,
+            "fixtures": 2,
+            "detail": "",
+        }
+        hits = (await api.get(f"{BASE}/lighting/gdtf-share?q=maker bar")).json()
+        assert [(h["rid"], h["uploader"]) for h in hits] == [(7, "manufacturer")]
+        job_id = await _job(api, auth_headers, "GDTF fill")
+        ftype = (await api.post(f"{BASE}/jobs/{job_id}/fixture-types", json={"name": "Bar"})).json()
+        url = f"{BASE}/jobs/{job_id}/fixture-types/{ftype['id']}/from-gdtf-share"
+        assert (await api.post(url, json={"rid": 9})).status_code == 404
+        filled = await api.post(url, json={"rid": 7})
+        assert filled.status_code == 200, filled.text
+        modes = {m["name"]: m for m in filled.json()["modes"]}
+        assert modes["Spot"]["footprint"] == 4
+        assert modes["Spot"]["visual"]["ranges"]["gobo_wheel"][2]["gobo"] == 2
+        assert len(modes["Pixels"]["visual"]["cells"]) == 2
+        assert filled.json()["manufacturer"] == "Maker"
+        # one login for everything: the session is reused while it lasts
+        assert calls.count("login.php") == 1
+        # a wrong login is reported, not a crash
+        await api.put(
+            f"{BASE}/settings/gdtf-share", json={"enabled": True, "user": "acme", "password": "bad"}
+        )
+        test = (await api.post(f"{BASE}/settings/gdtf-share/test")).json()
+        assert test["ok"] is False and "refused the login" in test["detail"]

@@ -69,6 +69,7 @@
       class="q-mb-sm"
       data-testid="look-group"
       :data-kind="kind"
+      :data-position="group(kind)?.position || ''"
     >
       <div class="row items-center no-wrap">
         <q-toggle
@@ -127,7 +128,7 @@
           <q-select
             v-if="kind === 'moving_head'"
             :model-value="group(kind).position"
-            :options="LOOK_POSITIONS.map((p) => ({ value: p, label: t(`looks.position.${p}`) }))"
+            :options="positionOptions"
             emit-value
             map-options
             dense
@@ -140,6 +141,19 @@
             @update:model-value="(v) => change(kind, { position: v })"
           />
         </div>
+        <q-btn
+          v-if="kind === 'moving_head'"
+          :color="picking ? 'amber-8' : 'primary'"
+          :outline="!picking"
+          dense
+          no-caps
+          icon="ads_click"
+          class="full-width q-mt-xs"
+          :label="t(picking ? 'aimAt.picking' : 'looks.aimHeads')"
+          data-view-ok
+          data-testid="look-aim-heads"
+          @click="emit('pick-heads')"
+        />
         <div class="row q-gutter-sm items-center q-mt-xs">
           <q-toggle
             :model-value="group(kind).strobe"
@@ -195,7 +209,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   BUILTIN_LOOKS,
@@ -212,11 +226,20 @@ const props = defineProps({
   // the kinds of fixture in the rig (par, moving_head, bar, strobe), so only those are offered
   kinds: { type: Array, default: () => [] },
   saved: { type: Array, default: () => [] },
+  // waiting for the tap on where the heads should point
+  picking: { type: Boolean, default: false },
 });
-const emit = defineEmits(['update:modelValue', 'save', 'delete', 'close']);
+const emit = defineEmits(['update:modelValue', 'save', 'delete', 'close', 'pick-heads']);
 const { t } = useI18n();
 const name = ref('');
 
+// "at a spot" is set by tapping the spot (Aim heads at a spot), so it is only listed once set
+const positionOptions = computed(() =>
+  [...LOOK_POSITIONS, ...(group('moving_head')?.position === 'point' ? ['point'] : [])].map((p) => ({
+    value: p,
+    label: t(`looks.position.${p}`),
+  })),
+);
 const group = (kind) => props.modelValue?.groups?.[kind] || null;
 // a sweep turns heads, so it is only offered for them
 const effectOptions = (kind) =>
