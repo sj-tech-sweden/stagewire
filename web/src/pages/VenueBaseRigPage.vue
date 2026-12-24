@@ -794,88 +794,73 @@
       :venue-id="venueId"
     />
 
-    <q-dialog
+    <AppDialog
       v-model="wwbParseOpen"
       persistent
+      :title="t('channels.wwbMapTitle')"
+      size="lg"
+      closable
     >
-      <q-card style="width: 720px; max-width: 95vw">
-        <q-card-section class="row items-center q-pb-none">
-          <div class="text-h6">
-            {{ t('channels.wwbMapTitle') }}
-          </div>
-          <q-space />
-          <q-btn
-            flat
-            round
-            dense
-            icon="close"
-            @click="wwbParseOpen = false"
-          />
-        </q-card-section>
-        <q-card-section>
-          <q-select
-            v-model="wwbListId"
-            :options="channelListOptions"
-            emit-value
-            map-options
-            outlined
-            dense
-            :label="t('syncUtilities.channelList')"
-            data-testid="wwb-list-select"
-            class="q-mb-sm"
-          />
-          <div class="text-caption text-grey-7 q-mb-sm">
-            {{ t('channels.wwbMapHint') }}
-          </div>
-          <q-list separator>
-            <q-item
-              v-for="(row, idx) in wwbParseRows"
-              :key="row.index"
-              data-testid="wwb-map-row"
-            >
-              <q-item-section>
-                <div class="text-subtitle2">
-                  {{ row.name || `row ${row.index + 1}` }}
-                </div>
-                <div class="text-caption text-grey-6">
-                  {{ wwbRowHint(row) }}<span v-if="wwbRowGroup(row)">· {{ wwbRowGroup(row) }}</span>
-                </div>
-              </q-item-section>
-              <q-item-section side>
-                <q-select
-                  :model-value="wwbMapping[idx]?.channelId"
-                  :options="wwbChannelOptions(idx)"
-                  :label="t('channels.wwbMapStagewireChannel')"
-                  outlined
-                  dense
-                  clearable
-                  emit-value
-                  map-options
-                  :data-testid="`wwb-map-select-${row.index}`"
-                  @update:model-value="(v) => (wwbMapping[idx].channelId = v)"
-                />
-              </q-item-section>
-            </q-item>
-          </q-list>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            flat
-            color="primary"
-            :label="t('channels.wwbMapCancel')"
-            @click="wwbParseOpen = false"
-          />
-          <q-btn
-            color="primary"
-            unelevated
-            :loading="wwbImporting"
-            :label="t('channels.wwbMapConfirm')"
-            data-testid="wwb-map-confirm"
-            @click="confirmVenueWwb"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+      <q-select
+        v-model="wwbListId"
+        :options="channelListOptions"
+        emit-value
+        map-options
+        outlined
+        dense
+        :label="t('syncUtilities.channelList')"
+        data-testid="wwb-list-select"
+        class="q-mb-sm"
+      />
+      <div class="text-caption text-grey-7 q-mb-sm">
+        {{ t('channels.wwbMapHint') }}
+      </div>
+      <q-list separator>
+        <q-item
+          v-for="(row, idx) in wwbParseRows"
+          :key="row.index"
+          data-testid="wwb-map-row"
+        >
+          <q-item-section>
+            <div class="text-subtitle2">
+              {{ row.name || `row ${row.index + 1}` }}
+            </div>
+            <div class="text-caption text-grey-6">
+              {{ wwbRowHint(row) }}<span v-if="wwbRowGroup(row)">· {{ wwbRowGroup(row) }}</span>
+            </div>
+          </q-item-section>
+          <q-item-section side>
+            <q-select
+              :model-value="wwbMapping[idx]?.channelId"
+              :options="wwbChannelOptions(idx)"
+              :label="t('channels.wwbMapStagewireChannel')"
+              outlined
+              dense
+              clearable
+              emit-value
+              map-options
+              :data-testid="`wwb-map-select-${row.index}`"
+              @update:model-value="(v) => (wwbMapping[idx].channelId = v)"
+            />
+          </q-item-section>
+        </q-item>
+      </q-list>
+      <template #actions>
+        <q-btn
+          flat
+          :label="t('channels.wwbMapCancel')"
+          @click="wwbParseOpen = false"
+        />
+        <q-btn
+          color="primary"
+          unelevated
+          :loading="wwbImporting"
+          :label="t('channels.wwbMapConfirm')"
+          data-testid="wwb-map-confirm"
+          @click="confirmVenueWwb"
+        />
+      </template>
+    </AppDialog>
   </q-page>
 </template>
 
@@ -908,6 +893,7 @@ import { useHistoryStore } from '@/stores/history';
 import { useNetboxStore } from '@/stores/netbox';
 import { useAuthStore } from '@/stores/auth';
 import { useVenueSocket } from '@/composables/useVenueSocket';
+import AppDialog from '@/components/AppDialog.vue';
 import HistoryControls from '@/components/HistoryControls.vue';
 import LiveStatusChip from '@/components/LiveStatusChip.vue';
 import { useLiveStatus } from '@/composables/useLiveStatus';

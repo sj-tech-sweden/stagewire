@@ -683,6 +683,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useRouter } from 'vue-router';
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue';
+import { useConfirm } from '@/composables/useConfirm';
 import { api } from '@/boot/api';
 import { getApiBaseUrl } from '@/utils/runtime-config';
 import { frameFromVenue, polygonBounds, stageAreas } from '@/utils/plotFrame';
@@ -711,6 +712,7 @@ import { apiErrorText } from '@/utils/errors';
 const { t } = useI18n({ useScope: 'global' });
 const auth = useAuthStore();
 const $q = useQuasar();
+const confirm = useConfirm();
 const router = useRouter();
 const venues = useVenuesStore();
 
@@ -1153,11 +1155,9 @@ async function onFloorPlanPicked(file) {
 
 async function propagate(scope) {
   if (!editingId.value) return;
-  $q.dialog({
+  confirm({
     title: t('venues.propagateTitle'),
     message: t('venues.propagateConfirm'),
-    cancel: true,
-    persistent: true,
   }).onOk(async () => {
     propagating.value = true;
     try {
@@ -1178,11 +1178,10 @@ async function propagate(scope) {
 }
 
 function confirmDelete(v) {
-  $q.dialog({
+  confirm({
     title: t('venues.deleteTitle'),
     message: t('venues.deleteConfirm', { name: v.name }),
-    cancel: true,
-    persistent: true,
+    danger: true,
   }).onOk(async () => {
     try {
       await venues.deleteVenue(v.id);

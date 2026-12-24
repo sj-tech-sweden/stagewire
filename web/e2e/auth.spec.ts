@@ -129,7 +129,7 @@ test('deleting a user asks for confirmation first', async ({ page, request }) =>
   expect(await exists()).toBe(true);
   // confirming deletes it
   await row.getByTestId('user-delete').click();
-  await page.getByTestId('user-delete-confirm').click();
+  await page.getByTestId('user-delete-confirm').getByRole('button').last().click();
   await expect(row).toHaveCount(0);
   expect(await exists()).toBe(false);
 });

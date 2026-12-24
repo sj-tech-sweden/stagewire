@@ -1,704 +1,699 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="node ? t('devices.edit') : t('devices.createDevice')"
+    size="lg"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card class="device-card">
-      <q-card-section>
-        <div class="text-h6">
-          {{ node ? t('devices.edit') : t('devices.createDevice') }}
+    <div class="q-gutter-sm">
+      <StockwireProductPicker
+        v-if="stockwire.isEnabled"
+        :model-value="null"
+        :label="t('devices.fromStockwire')"
+        :hint="t('devices.fromStockwireHint')"
+        data-testid="device-from-stockwire"
+        @update:model-value="importProduct"
+      />
+      <div
+        v-if="canShowAvailability && stockwire.isEnabled"
+        class="q-mt-xs"
+        data-testid="device-availability"
+      >
+        <div class="text-subtitle2">
+          {{ t('stockwire.availabilityForJob') }}
         </div>
-      </q-card-section>
-      <q-card-section class="q-pt-none q-gutter-sm">
-        <StockwireProductPicker
-          v-if="stockwire.isEnabled"
-          :model-value="null"
-          :label="t('devices.fromStockwire')"
-          :hint="t('devices.fromStockwireHint')"
-          data-testid="device-from-stockwire"
-          @update:model-value="importProduct"
-        />
         <div
-          v-if="canShowAvailability && stockwire.isEnabled"
-          class="q-mt-xs"
-          data-testid="device-availability"
+          v-if="availLoading"
+          class="text-caption text-grey-6"
         >
-          <div class="text-subtitle2">
-            {{ t('stockwire.availabilityForJob') }}
-          </div>
-          <div
-            v-if="availLoading"
-            class="text-caption text-grey-6"
-          >
-            …
-          </div>
-          <div
-            v-else-if="!availability || !availability.configured"
-            class="text-caption text-grey-6"
-          >
-            {{ t('stockwire.notConfigured') }}
-          </div>
-          <div
-            v-else-if="availability.missing_dates"
-            class="text-caption text-grey-6"
-          >
-            {{ t('stockwire.missingDates') }}
-          </div>
-          <div
-            v-else-if="availabilityItem"
-            class="row items-center q-gutter-xs"
-          >
-            <q-chip
-              :color="availabilityItem.short ? 'negative' : 'positive'"
-              text-color="white"
-              dense
-            >
-              {{ availabilityItem.short ? t('stockwire.shortBy', { n: availabilityItem.needed - availabilityItem.available }) : t('stockwire.inStock') }}
-            </q-chip>
-            <span class="text-caption">
-              {{ t('stockwire.available') }}: {{ availabilityItem.available }}
-              · {{ t('stockwire.needed') }}: {{ availabilityItem.needed }}
-              <span v-if="availabilityItem.total || availabilityItem.reserved">
-                · {{ t('stockwire.availabilityDetail', { total: availabilityItem.total, reserved: availabilityItem.reserved }) }}
-              </span>
-            </span>
-          </div>
-          <div
-            v-else
-            class="text-caption text-grey-6"
-          >
-            {{ t('stockwire.availabilityEmpty') }}
-          </div>
-        </div>
-        <div class="row q-col-gutter-sm">
-          <q-input
-            v-model="form.name"
-            class="col-12 col-sm-7"
-            dense
-            outlined
-            :label="t('devices.name')"
-            data-testid="device-name"
-          />
-          <q-select
-            v-model="form.device_type"
-            class="col-12 col-sm-5"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="typeOptions"
-            :label="t('devices.type')"
-            data-testid="device-type"
-          />
-        </div>
-        <div class="row items-start q-gutter-xs">
-          <NotesDisplay
-            v-if="form.notes"
-            class="col"
-            :notes="form.notes"
-            :rows="3"
-          />
-          <q-btn
-            dense
-            flat
-            no-caps
-            size="sm"
-            :icon="form.notes ? 'edit' : 'add'"
-            :label="form.notes ? undefined : t('channels.fieldNotes')"
-            :aria-label="t('workspace.editNotes')"
-            data-testid="device-edit-notes"
-            @click="notesOpen = true"
-          />
-        </div>
-
-        <PortUsage
-          v-if="node"
-          :device="node"
-          class="q-mt-md"
-        />
-        <div class="text-subtitle2 q-mt-md">
-          {{ t('devices.ports') }}
-        </div>
-        <div class="text-caption text-grey-6 q-mb-xs">
-          {{ t('devices.portsHint') }}
+          …
         </div>
         <div
-          class="row q-gutter-xs q-mb-sm"
-          data-testid="connector-presets"
+          v-else-if="!availability || !availability.configured"
+          class="text-caption text-grey-6"
+        >
+          {{ t('stockwire.notConfigured') }}
+        </div>
+        <div
+          v-else-if="availability.missing_dates"
+          class="text-caption text-grey-6"
+        >
+          {{ t('stockwire.missingDates') }}
+        </div>
+        <div
+          v-else-if="availabilityItem"
+          class="row items-center q-gutter-xs"
         >
           <q-chip
-            v-for="preset in CONNECTOR_PRESETS"
-            :key="preset.label"
+            :color="availabilityItem.short ? 'negative' : 'positive'"
+            text-color="white"
             dense
-            clickable
-            icon="add"
-            data-testid="connector-preset"
-            @click="form.ports = addConnector(form.ports, preset)"
           >
-            {{ preset.label }}
+            {{ availabilityItem.short ? t('stockwire.shortBy', { n: availabilityItem.needed - availabilityItem.available }) : t('stockwire.inStock') }}
           </q-chip>
+          <span class="text-caption">
+            {{ t('stockwire.available') }}: {{ availabilityItem.available }}
+            · {{ t('stockwire.needed') }}: {{ availabilityItem.needed }}
+            <span v-if="availabilityItem.total || availabilityItem.reserved">
+              · {{ t('stockwire.availabilityDetail', { total: availabilityItem.total, reserved: availabilityItem.reserved }) }}
+            </span>
+          </span>
         </div>
-        <!-- dSnake links, in plain words: what the port is for (to the console, an expander for the
-             next box, a monitor feed), instead of a connector row with direction and count. -->
         <div
-          class="q-mb-sm"
-          data-testid="dsnake-links"
+          v-else
+          class="text-caption text-grey-6"
         >
-          <div class="text-subtitle2">
-            {{ t('devices.dsnake.title') }}
-          </div>
-          <div class="text-caption text-grey-6">
-            {{ isMixerForm ? t('devices.dsnake.hintMixer') : t('devices.dsnake.hint') }}
-          </div>
-          <div class="text-caption text-grey-6">
-            {{ t('devices.dsnake.channelsHint') }}
-          </div>
-          <q-card
-            v-for="group in dsnakeGroups"
-            :key="form.ports.indexOf(group)"
-            flat
-            bordered
-            class="q-mt-xs q-pa-sm"
-            data-testid="dsnake-link"
-          >
-            <div class="row q-col-gutter-xs items-start">
-              <q-select
-                v-model="group.role"
-                class="col-12 col-sm-5"
+          {{ t('stockwire.availabilityEmpty') }}
+        </div>
+      </div>
+      <div class="row q-col-gutter-sm">
+        <q-input
+          v-model="form.name"
+          class="col-12 col-sm-7"
+          dense
+          outlined
+          :label="t('devices.name')"
+          data-testid="device-name"
+        />
+        <q-select
+          v-model="form.device_type"
+          class="col-12 col-sm-5"
+          dense
+          outlined
+          emit-value
+          map-options
+          :options="typeOptions"
+          :label="t('devices.type')"
+          data-testid="device-type"
+        />
+      </div>
+      <div class="row items-start q-gutter-xs">
+        <NotesDisplay
+          v-if="form.notes"
+          class="col"
+          :notes="form.notes"
+          :rows="3"
+        />
+        <q-btn
+          dense
+          flat
+          no-caps
+          size="sm"
+          :icon="form.notes ? 'edit' : 'add'"
+          :label="form.notes ? undefined : t('channels.fieldNotes')"
+          :aria-label="t('workspace.editNotes')"
+          data-testid="device-edit-notes"
+          @click="notesOpen = true"
+        />
+      </div>
+
+      <PortUsage
+        v-if="node"
+        :device="node"
+        class="q-mt-md"
+      />
+      <div class="text-subtitle2 q-mt-md">
+        {{ t('devices.ports') }}
+      </div>
+      <div class="text-caption text-grey-6 q-mb-xs">
+        {{ t('devices.portsHint') }}
+      </div>
+      <div
+        class="row q-gutter-xs q-mb-sm"
+        data-testid="connector-presets"
+      >
+        <q-chip
+          v-for="preset in CONNECTOR_PRESETS"
+          :key="preset.label"
+          dense
+          clickable
+          icon="add"
+          data-testid="connector-preset"
+          @click="form.ports = addConnector(form.ports, preset)"
+        >
+          {{ preset.label }}
+        </q-chip>
+      </div>
+      <!-- dSnake links, in plain words: what the port is for (to the console, an expander for the
+             next box, a monitor feed), instead of a connector row with direction and count. -->
+      <div
+        class="q-mb-sm"
+        data-testid="dsnake-links"
+      >
+        <div class="text-subtitle2">
+          {{ t('devices.dsnake.title') }}
+        </div>
+        <div class="text-caption text-grey-6">
+          {{ isMixerForm ? t('devices.dsnake.hintMixer') : t('devices.dsnake.hint') }}
+        </div>
+        <div class="text-caption text-grey-6">
+          {{ t('devices.dsnake.channelsHint') }}
+        </div>
+        <q-card
+          v-for="group in dsnakeGroups"
+          :key="form.ports.indexOf(group)"
+          flat
+          bordered
+          class="q-mt-xs q-pa-sm"
+          data-testid="dsnake-link"
+        >
+          <div class="row q-col-gutter-xs items-start">
+            <q-select
+              v-model="group.role"
+              class="col-12 col-sm-5"
+              dense
+              outlined
+              emit-value
+              map-options
+              :options="dsnakeRoleOptions"
+              :label="t('devices.dsnake.whatFor')"
+              data-testid="dsnake-role"
+              @update:model-value="(role) => onDsnakeRole(group, role)"
+            />
+            <q-input
+              v-model="group.name"
+              class="col-7 col-sm-3"
+              dense
+              outlined
+              :label="t('devices.dsnake.name')"
+              data-testid="dsnake-name"
+            />
+            <NumberField
+              v-model="group.max_cable_m"
+              live
+              nullable
+              class="col-5 col-sm-3"
+              :min="0"
+              suffix="m"
+              :label="t('devices.dsnake.maxCable')"
+              data-testid="dsnake-max-cable"
+            />
+            <div class="col-12 col-sm-1 text-right">
+              <q-btn
+                flat
                 dense
-                outlined
-                emit-value
-                map-options
-                :options="dsnakeRoleOptions"
-                :label="t('devices.dsnake.whatFor')"
-                data-testid="dsnake-role"
-                @update:model-value="(role) => onDsnakeRole(group, role)"
+                round
+                color="negative"
+                icon="close"
+                :aria-label="t('workspace.remove')"
+                data-testid="dsnake-remove"
+                @click="form.ports.splice(form.ports.indexOf(group), 1)"
               />
-              <q-input
-                v-model="group.name"
-                class="col-7 col-sm-3"
-                dense
-                outlined
-                :label="t('devices.dsnake.name')"
-                data-testid="dsnake-name"
-              />
-              <NumberField
-                v-model="group.max_cable_m"
-                live
-                nullable
-                class="col-5 col-sm-3"
-                :min="0"
-                suffix="m"
-                :label="t('devices.dsnake.maxCable')"
-                data-testid="dsnake-max-cable"
-              />
-              <div class="col-12 col-sm-1 text-right">
-                <q-btn
-                  flat
-                  dense
-                  round
-                  color="negative"
-                  icon="close"
-                  :aria-label="t('workspace.remove')"
-                  data-testid="dsnake-remove"
-                  @click="form.ports.splice(form.ports.indexOf(group), 1)"
-                />
-              </div>
-              <!-- Channels over the link, always shown and counted per direction as seen from the
+            </div>
+            <!-- Channels over the link, always shown and counted per direction as seen from the
                    console: inputs travel stage -> console (microphones), outputs console -> stage
                    (returns, monitors). A number lists those channels as sockets in the soft patch. -->
-              <NumberField
-                v-model="group.count_in"
-                live
-                nullable
-                integer
-                class="col-6 col-sm-3"
-                :min="0"
-                :label="t('devices.dsnake.channelsIn')"
-                data-testid="dsnake-count-in"
-              />
-              <NumberField
-                v-model="group.count_out"
-                live
-                nullable
-                integer
-                class="col-6 col-sm-3"
-                :min="0"
-                :label="t('devices.dsnake.channelsOut')"
-                data-testid="dsnake-count-out"
-              />
-            </div>
-            <div class="text-caption text-grey-6 q-mt-xs">
-              {{ t(`devices.dsnake.explain.${group.role || 'none'}`) }}
-            </div>
-          </q-card>
-          <div class="row q-gutter-xs q-mt-xs">
-            <q-btn
-              v-for="kind in dsnakeKinds"
-              :key="kind.role"
-              outline
-              dense
-              no-caps
-              icon="add"
-              data-edit
-              :label="t(`devices.dsnake.add.${isMixerForm ? 'mixer_' : ''}${kind.role}`)"
-              :data-testid="`dsnake-add-${kind.role}`"
-              @click="addDsnake(kind)"
-            />
-          </div>
-        </div>
-        <template
-          v-for="(port, i) in form.ports"
-          :key="i"
-        >
-          <div
-            v-if="!isDsnakeGroup(port)"
-            class="row q-col-gutter-xs items-center"
-          >
-            <q-select
-              v-model="port.direction"
-              class="col-4 col-sm-3"
-              dense
-              outlined
-              emit-value
-              map-options
-              :options="[
-                { label: t('devices.directionIn'), value: 'in' },
-                { label: t('devices.directionOut'), value: 'out' },
-                { label: t('devices.directionBoth'), value: 'both' },
-              ]"
-              :label="t('devices.direction')"
-              data-testid="port-direction"
-            />
-            <ConnectorSelect
-              v-model="port.connector"
-              class="col-4 col-sm-4"
-              :label="t('channels.patchPoint.connector')"
-              data-testid="port-connector"
-            />
-            <q-input
-              v-model="port.name"
-              class="col-4 col-sm-3"
-              dense
-              outlined
-              :label="t('devices.interfaceName')"
-              :placeholder="t('devices.interfaceNameOptional')"
-              :hint="isNetworkConnector(port.connector) ? t('devices.interfaceNameHint') : null"
-              data-testid="port-name"
-            />
             <NumberField
-              v-model="port.count"
+              v-model="group.count_in"
               live
               nullable
               integer
-              class="col-3 col-sm-2"
+              class="col-6 col-sm-3"
               :min="0"
-              :label="t('devices.count')"
-              :hint="isNetworkConnector(port.connector) ? t('devices.countHint') : null"
-              data-testid="port-count"
-            />
-            <q-btn
-              flat
-              dense
-              round
-              color="negative"
-              icon="close"
-              :aria-label="t('workspace.remove')"
-              @click="form.ports.splice(i, 1)"
-            />
-          </div>
-        </template>
-        <q-btn
-          flat
-          no-caps
-          icon="add"
-          data-edit
-          :label="t('devices.addPort')"
-          data-testid="add-port"
-          @click="form.ports.push({ direction: 'in', connector: '', count: 1, name: null })"
-        />
-
-        <!-- Shure wireless receiver (issue #198, phase 6): a first-class device type. These
-             fields write attributes.shure, so the row stays valid for shure-routing / Link. -->
-        <div
-          v-if="form.device_type === 'wireless_receiver'"
-          class="q-mt-md"
-          data-testid="shure-receiver-device"
-        >
-          <div class="text-subtitle2">
-            {{ t('shure.title') }}
-          </div>
-          <div class="row q-col-gutter-xs">
-            <q-input
-              v-model="form.shure.model"
-              class="col-12 col-sm-4"
-              dense
-              outlined
-              :label="t('shure.model')"
-              data-testid="shure-device-model"
-            />
-            <q-input
-              v-model="form.shure.ip"
-              class="col-12 col-sm-4"
-              dense
-              outlined
-              :label="t('shure.ip')"
-              data-testid="shure-device-ip"
-            />
-            <q-input
-              v-model="form.shure.rf_band"
-              class="col-12 col-sm-4"
-              dense
-              outlined
-              :label="t('shure.rfBand')"
-              data-testid="shure-device-band"
+              :label="t('devices.dsnake.channelsIn')"
+              data-testid="dsnake-count-in"
             />
             <NumberField
-              v-model="form.shure.channel_count"
+              v-model="group.count_out"
               live
               nullable
               integer
               class="col-6 col-sm-3"
-              :min="1"
-              :label="t('shure.channelCount')"
-              data-testid="shure-device-count"
-            />
-            <NumberField
-              v-model="form.shure.port"
-              live
-              nullable
-              integer
-              class="col-6 col-sm-3"
-              :min="1"
-              :label="t('shure.port')"
-              data-testid="shure-device-port"
+              :min="0"
+              :label="t('devices.dsnake.channelsOut')"
+              data-testid="dsnake-count-out"
             />
           </div>
-          <div class="row q-gutter-md q-mt-xs">
-            <q-toggle
-              v-model="form.shure.dante"
-              :label="t('shure.dante')"
-              data-testid="shure-device-dante"
-            />
-            <q-toggle
-              v-model="form.shure.encryption"
-              :label="t('shure.encryption')"
-              data-testid="shure-device-encryption"
-            />
+          <div class="text-caption text-grey-6 q-mt-xs">
+            {{ t(`devices.dsnake.explain.${group.role || 'none'}`) }}
           </div>
+        </q-card>
+        <div class="row q-gutter-xs q-mt-xs">
+          <q-btn
+            v-for="kind in dsnakeKinds"
+            :key="kind.role"
+            outline
+            dense
+            no-caps
+            icon="add"
+            data-edit
+            :label="t(`devices.dsnake.add.${isMixerForm ? 'mixer_' : ''}${kind.role}`)"
+            :data-testid="`dsnake-add-${kind.role}`"
+            @click="addDsnake(kind)"
+          />
         </div>
-
-        <div class="row q-col-gutter-sm q-mt-md">
-          <NumberField
-            v-model="form.weight_kg"
-            live
-            nullable
-            class="col-6"
-            :label="t('devices.weight')"
-            :hint="hintFor('weight_kg_effective', 'weight_source')"
-            data-testid="device-weight"
-          />
-          <NumberField
-            v-model="form.power_w"
-            live
-            nullable
-            class="col-6"
-            :label="t('devices.power')"
-            :hint="hintFor('power_watts_effective', 'power_source')"
-            data-testid="device-power"
-          />
-          <NumberField
-            v-model="form.width_cm"
-            live
-            nullable
-            cm
-            class="col-6"
-            :min="1"
-            :label="t('devices.plotWidth')"
-            data-testid="device-plot-width"
-          />
-          <NumberField
-            v-model="form.depth_cm"
-            live
-            nullable
-            cm
-            class="col-6"
-            :min="1"
-            :label="t('devices.plotDepth')"
-            :hint="t('devices.plotSizeHint')"
-            data-testid="device-plot-depth"
-          />
-          <NumberField
-            v-model="form.size_z_cm"
-            live
-            nullable
-            cm
-            class="col-6"
-            :min="1"
-            :label="t('placement.sizeZ')"
-            data-testid="device-size-z"
-          />
+      </div>
+      <template
+        v-for="(port, i) in form.ports"
+        :key="i"
+      >
+        <div
+          v-if="!isDsnakeGroup(port)"
+          class="row q-col-gutter-xs items-center"
+        >
           <q-select
-            v-model="form.power_inlet"
-            class="col-12"
+            v-model="port.direction"
+            class="col-4 col-sm-3"
             dense
             outlined
             emit-value
             map-options
-            clearable
-            :options="POWER_INLETS"
-            :label="t('workspace.powerInlet')"
-            :hint="t('workspace.powerInletHint')"
-            data-testid="power-inlet"
+            :options="[
+              { label: t('devices.directionIn'), value: 'in' },
+              { label: t('devices.directionOut'), value: 'out' },
+              { label: t('devices.directionBoth'), value: 'both' },
+            ]"
+            :label="t('devices.direction')"
+            data-testid="port-direction"
           />
-        </div>
-        <div
-          v-if="IO_DEVICE_TYPES.includes(form.device_type)"
-          class="row q-col-gutter-sm"
-        >
+          <ConnectorSelect
+            v-model="port.connector"
+            class="col-4 col-sm-4"
+            :label="t('channels.patchPoint.connector')"
+            data-testid="port-connector"
+          />
+          <q-input
+            v-model="port.name"
+            class="col-4 col-sm-3"
+            dense
+            outlined
+            :label="t('devices.interfaceName')"
+            :placeholder="t('devices.interfaceNameOptional')"
+            :hint="isNetworkConnector(port.connector) ? t('devices.interfaceNameHint') : null"
+            data-testid="port-name"
+          />
           <NumberField
-            v-model="form.input_override"
+            v-model="port.count"
             live
             nullable
             integer
-            class="col-6"
-            :label="t('devices.inputs')"
-          />
-          <NumberField
-            v-model="form.output_override"
-            live
-            nullable
-            integer
-            class="col-6"
-            :label="t('devices.outputs')"
-          />
-        </div>
-
-        <div
-          v-if="form.device_type === 'fixture'"
-          class="row q-col-gutter-sm"
-        >
-          <q-input
-            v-model="form.fixture_type"
-            class="col-12 col-sm-6"
-            dense
-            outlined
-            :label="t('devices.fixtureType')"
-          />
-          <q-input
-            v-model="form.channel_mode"
-            class="col-6 col-sm-3"
-            dense
-            outlined
-            :label="t('devices.channelMode')"
-          />
-          <NumberField
-            v-model="form.footprint_channels"
-            live
-            nullable
-            integer
-            class="col-6 col-sm-3"
-            :label="t('devices.footprint')"
-          />
-          <q-input
-            v-model="form.default_gel"
-            class="col-12"
-            dense
-            outlined
-            :label="t('devices.defaultGel')"
-          />
-        </div>
-        <div
-          v-if="CAMERA_TYPES.includes(form.device_type)"
-          class="q-gutter-sm"
-          data-testid="sensor-calculator"
-        >
-          <q-select
-            v-model="sensorPreset"
-            :options="sensorPresetOptions"
-            :label="t('devices.sensorPreset')"
-            emit-value
-            map-options
-            clearable
-            dense
-            outlined
-            data-testid="sensor-preset"
-            @update:model-value="applySensorPreset"
-          />
-          <div class="row q-col-gutter-sm">
-            <q-input
-              v-model="sensorAspect"
-              :label="t('devices.sensorAspect')"
-              :hint="t('devices.sensorAspectHint')"
-              dense
-              outlined
-              class="col-4"
-              data-testid="sensor-aspect"
-            />
-            <q-input
-              v-model="sensorDiagonal"
-              :label="t('devices.sensorDiagonal')"
-              :hint="t('devices.sensorDiagonalHint')"
-              dense
-              outlined
-              class="col-5"
-              data-testid="sensor-diagonal"
-            />
-            <q-select
-              :model-value="sensorDiagonalUnit"
-              :options="sensorUnitOptions"
-              emit-value
-              map-options
-              dense
-              outlined
-              class="col-3"
-              @update:model-value="convertSensorDiagonal"
-            />
-          </div>
-          <div class="row items-center q-gutter-sm">
-            <div
-              class="col text-caption"
-              data-testid="sensor-calc-text"
-            >
-              {{ sensorCalcText }}
-            </div>
-            <q-btn
-              v-if="calculatedSensorWidth"
-              flat
-              dense
-              no-caps
-              color="primary"
-              :label="t('devices.useCalculatedWidth')"
-              data-testid="sensor-use-calculated"
-              @click="useCalculatedSensorWidth"
-            />
-          </div>
-        </div>
-        <!-- typical optics for common kit (utils/opticsPresets.js), so a view can be drawn
-             without looking the numbers up; the product's own specs are better when known -->
-        <q-select
-          v-if="CAMERA_TYPES.includes(form.device_type)"
-          :model-value="null"
-          :options="cameraPresetOptions"
-          :label="t('optics.preset.camera')"
-          emit-value
-          map-options
-          dense
-          outlined
-          data-testid="device-camera-preset"
-          @update:model-value="(id) => Object.assign(form, presetValues(cameraPreset(id), CAMERA_FIELDS))"
-        />
-        <div
-          v-if="CAMERA_TYPES.includes(form.device_type)"
-          class="row q-col-gutter-sm"
-        >
-          <NumberField
-            v-model="form.sensor_width_mm"
-            live
-            nullable
-            class="col-6 col-sm-3"
-            :label="t('devices.sensorWidth')"
-          />
-          <NumberField
-            v-model="form.focal_min_mm"
-            live
-            nullable
-            class="col-6 col-sm-3"
-            :label="t('devices.focalMin')"
-          />
-          <NumberField
-            v-model="form.focal_max_mm"
-            live
-            nullable
-            class="col-6 col-sm-3"
-            :label="t('devices.focalMax')"
-          />
-          <NumberField
-            v-model="form.max_distance_m"
-            live
-            nullable
-            class="col-6 col-sm-3"
-            :label="t('devices.maxDistance')"
-          />
-        </div>
-        <q-select
-          v-if="form.device_type === 'projector'"
-          :model-value="null"
-          :options="projectorPresetOptions"
-          :label="t('optics.preset.projector')"
-          emit-value
-          map-options
-          dense
-          outlined
-          data-testid="device-projector-preset"
-          @update:model-value="(id) => Object.assign(form, presetValues(projectorPreset(id), PROJECTOR_FIELDS))"
-        />
-        <div
-          v-if="form.device_type === 'projector'"
-          class="row q-col-gutter-sm"
-        >
-          <NumberField
-            v-model="form.throw_ratio_min"
-            live
-            nullable
-            class="col-4"
-            :label="t('devices.throwRatioMin')"
-          />
-          <NumberField
-            v-model="form.throw_ratio_max"
-            live
-            nullable
-            class="col-4"
-            :label="t('devices.throwRatioMax')"
-          />
-          <AspectInput
-            v-model="form.image_aspect_ratio"
-            class="col-4"
-            dense
-            outlined
-            :label="t('devices.imageAspect')"
-            :hint="t('devices.imageAspectHint')"
-            data-testid="device-image-aspect"
-          />
-        </div>
-        <!-- what the lens can do: the 3D view checks a throw's shift and keystone against these -->
-        <div
-          v-if="form.device_type === 'projector'"
-          class="row q-col-gutter-sm"
-        >
-          <NumberField
-            v-for="field in PROJECTOR_RANGE_FIELDS"
-            :key="field"
-            v-model="form[field]"
-            live
-            nullable
-            class="col-6 col-sm-3"
+            class="col-3 col-sm-2"
             :min="0"
-            :label="t(`optics.field.${field}`)"
-            :data-testid="`device-${field}`"
+            :label="t('devices.count')"
+            :hint="isNetworkConnector(port.connector) ? t('devices.countHint') : null"
+            data-testid="port-count"
+          />
+          <q-btn
+            flat
+            dense
+            round
+            color="negative"
+            icon="close"
+            :aria-label="t('workspace.remove')"
+            @click="form.ports.splice(i, 1)"
           />
         </div>
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          v-close-popup
-          flat
-          no-caps
-          :label="t('common.cancel')"
+      </template>
+      <q-btn
+        flat
+        no-caps
+        icon="add"
+        data-edit
+        :label="t('devices.addPort')"
+        data-testid="add-port"
+        @click="form.ports.push({ direction: 'in', connector: '', count: 1, name: null })"
+      />
+
+      <!-- Shure wireless receiver (issue #198, phase 6): a first-class device type. These
+             fields write attributes.shure, so the row stays valid for shure-routing / Link. -->
+      <div
+        v-if="form.device_type === 'wireless_receiver'"
+        class="q-mt-md"
+        data-testid="shure-receiver-device"
+      >
+        <div class="text-subtitle2">
+          {{ t('shure.title') }}
+        </div>
+        <div class="row q-col-gutter-xs">
+          <q-input
+            v-model="form.shure.model"
+            class="col-12 col-sm-4"
+            dense
+            outlined
+            :label="t('shure.model')"
+            data-testid="shure-device-model"
+          />
+          <q-input
+            v-model="form.shure.ip"
+            class="col-12 col-sm-4"
+            dense
+            outlined
+            :label="t('shure.ip')"
+            data-testid="shure-device-ip"
+          />
+          <q-input
+            v-model="form.shure.rf_band"
+            class="col-12 col-sm-4"
+            dense
+            outlined
+            :label="t('shure.rfBand')"
+            data-testid="shure-device-band"
+          />
+          <NumberField
+            v-model="form.shure.channel_count"
+            live
+            nullable
+            integer
+            class="col-6 col-sm-3"
+            :min="1"
+            :label="t('shure.channelCount')"
+            data-testid="shure-device-count"
+          />
+          <NumberField
+            v-model="form.shure.port"
+            live
+            nullable
+            integer
+            class="col-6 col-sm-3"
+            :min="1"
+            :label="t('shure.port')"
+            data-testid="shure-device-port"
+          />
+        </div>
+        <div class="row q-gutter-md q-mt-xs">
+          <q-toggle
+            v-model="form.shure.dante"
+            :label="t('shure.dante')"
+            data-testid="shure-device-dante"
+          />
+          <q-toggle
+            v-model="form.shure.encryption"
+            :label="t('shure.encryption')"
+            data-testid="shure-device-encryption"
+          />
+        </div>
+      </div>
+
+      <div class="row q-col-gutter-sm q-mt-md">
+        <NumberField
+          v-model="form.weight_kg"
+          live
+          nullable
+          class="col-6"
+          :label="t('devices.weight')"
+          :hint="hintFor('weight_kg_effective', 'weight_source')"
+          data-testid="device-weight"
         />
-        <q-btn
-          :loading="saving"
-          color="primary"
-          no-caps
-          :disable="!form.name.trim()"
-          :label="t('workspace.save')"
-          data-testid="device-save"
-          @click="emit('save', form)"
+        <NumberField
+          v-model="form.power_w"
+          live
+          nullable
+          class="col-6"
+          :label="t('devices.power')"
+          :hint="hintFor('power_watts_effective', 'power_source')"
+          data-testid="device-power"
         />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+        <NumberField
+          v-model="form.width_cm"
+          live
+          nullable
+          cm
+          class="col-6"
+          :min="1"
+          :label="t('devices.plotWidth')"
+          data-testid="device-plot-width"
+        />
+        <NumberField
+          v-model="form.depth_cm"
+          live
+          nullable
+          cm
+          class="col-6"
+          :min="1"
+          :label="t('devices.plotDepth')"
+          :hint="t('devices.plotSizeHint')"
+          data-testid="device-plot-depth"
+        />
+        <NumberField
+          v-model="form.size_z_cm"
+          live
+          nullable
+          cm
+          class="col-6"
+          :min="1"
+          :label="t('placement.sizeZ')"
+          data-testid="device-size-z"
+        />
+        <q-select
+          v-model="form.power_inlet"
+          class="col-12"
+          dense
+          outlined
+          emit-value
+          map-options
+          clearable
+          :options="POWER_INLETS"
+          :label="t('workspace.powerInlet')"
+          :hint="t('workspace.powerInletHint')"
+          data-testid="power-inlet"
+        />
+      </div>
+      <div
+        v-if="IO_DEVICE_TYPES.includes(form.device_type)"
+        class="row q-col-gutter-sm"
+      >
+        <NumberField
+          v-model="form.input_override"
+          live
+          nullable
+          integer
+          class="col-6"
+          :label="t('devices.inputs')"
+        />
+        <NumberField
+          v-model="form.output_override"
+          live
+          nullable
+          integer
+          class="col-6"
+          :label="t('devices.outputs')"
+        />
+      </div>
+
+      <div
+        v-if="form.device_type === 'fixture'"
+        class="row q-col-gutter-sm"
+      >
+        <q-input
+          v-model="form.fixture_type"
+          class="col-12 col-sm-6"
+          dense
+          outlined
+          :label="t('devices.fixtureType')"
+        />
+        <q-input
+          v-model="form.channel_mode"
+          class="col-6 col-sm-3"
+          dense
+          outlined
+          :label="t('devices.channelMode')"
+        />
+        <NumberField
+          v-model="form.footprint_channels"
+          live
+          nullable
+          integer
+          class="col-6 col-sm-3"
+          :label="t('devices.footprint')"
+        />
+        <q-input
+          v-model="form.default_gel"
+          class="col-12"
+          dense
+          outlined
+          :label="t('devices.defaultGel')"
+        />
+      </div>
+      <div
+        v-if="CAMERA_TYPES.includes(form.device_type)"
+        class="q-gutter-sm"
+        data-testid="sensor-calculator"
+      >
+        <q-select
+          v-model="sensorPreset"
+          :options="sensorPresetOptions"
+          :label="t('devices.sensorPreset')"
+          emit-value
+          map-options
+          clearable
+          dense
+          outlined
+          data-testid="sensor-preset"
+          @update:model-value="applySensorPreset"
+        />
+        <div class="row q-col-gutter-sm">
+          <q-input
+            v-model="sensorAspect"
+            :label="t('devices.sensorAspect')"
+            :hint="t('devices.sensorAspectHint')"
+            dense
+            outlined
+            class="col-4"
+            data-testid="sensor-aspect"
+          />
+          <q-input
+            v-model="sensorDiagonal"
+            :label="t('devices.sensorDiagonal')"
+            :hint="t('devices.sensorDiagonalHint')"
+            dense
+            outlined
+            class="col-5"
+            data-testid="sensor-diagonal"
+          />
+          <q-select
+            :model-value="sensorDiagonalUnit"
+            :options="sensorUnitOptions"
+            emit-value
+            map-options
+            dense
+            outlined
+            class="col-3"
+            @update:model-value="convertSensorDiagonal"
+          />
+        </div>
+        <div class="row items-center q-gutter-sm">
+          <div
+            class="col text-caption"
+            data-testid="sensor-calc-text"
+          >
+            {{ sensorCalcText }}
+          </div>
+          <q-btn
+            v-if="calculatedSensorWidth"
+            flat
+            dense
+            no-caps
+            color="primary"
+            :label="t('devices.useCalculatedWidth')"
+            data-testid="sensor-use-calculated"
+            @click="useCalculatedSensorWidth"
+          />
+        </div>
+      </div>
+      <!-- typical optics for common kit (utils/opticsPresets.js), so a view can be drawn
+             without looking the numbers up; the product's own specs are better when known -->
+      <q-select
+        v-if="CAMERA_TYPES.includes(form.device_type)"
+        :model-value="null"
+        :options="cameraPresetOptions"
+        :label="t('optics.preset.camera')"
+        emit-value
+        map-options
+        dense
+        outlined
+        data-testid="device-camera-preset"
+        @update:model-value="(id) => Object.assign(form, presetValues(cameraPreset(id), CAMERA_FIELDS))"
+      />
+      <div
+        v-if="CAMERA_TYPES.includes(form.device_type)"
+        class="row q-col-gutter-sm"
+      >
+        <NumberField
+          v-model="form.sensor_width_mm"
+          live
+          nullable
+          class="col-6 col-sm-3"
+          :label="t('devices.sensorWidth')"
+        />
+        <NumberField
+          v-model="form.focal_min_mm"
+          live
+          nullable
+          class="col-6 col-sm-3"
+          :label="t('devices.focalMin')"
+        />
+        <NumberField
+          v-model="form.focal_max_mm"
+          live
+          nullable
+          class="col-6 col-sm-3"
+          :label="t('devices.focalMax')"
+        />
+        <NumberField
+          v-model="form.max_distance_m"
+          live
+          nullable
+          class="col-6 col-sm-3"
+          :label="t('devices.maxDistance')"
+        />
+      </div>
+      <q-select
+        v-if="form.device_type === 'projector'"
+        :model-value="null"
+        :options="projectorPresetOptions"
+        :label="t('optics.preset.projector')"
+        emit-value
+        map-options
+        dense
+        outlined
+        data-testid="device-projector-preset"
+        @update:model-value="(id) => Object.assign(form, presetValues(projectorPreset(id), PROJECTOR_FIELDS))"
+      />
+      <div
+        v-if="form.device_type === 'projector'"
+        class="row q-col-gutter-sm"
+      >
+        <NumberField
+          v-model="form.throw_ratio_min"
+          live
+          nullable
+          class="col-4"
+          :label="t('devices.throwRatioMin')"
+        />
+        <NumberField
+          v-model="form.throw_ratio_max"
+          live
+          nullable
+          class="col-4"
+          :label="t('devices.throwRatioMax')"
+        />
+        <AspectInput
+          v-model="form.image_aspect_ratio"
+          class="col-4"
+          dense
+          outlined
+          :label="t('devices.imageAspect')"
+          :hint="t('devices.imageAspectHint')"
+          data-testid="device-image-aspect"
+        />
+      </div>
+      <!-- what the lens can do: the 3D view checks a throw's shift and keystone against these -->
+      <div
+        v-if="form.device_type === 'projector'"
+        class="row q-col-gutter-sm"
+      >
+        <NumberField
+          v-for="field in PROJECTOR_RANGE_FIELDS"
+          :key="field"
+          v-model="form[field]"
+          live
+          nullable
+          class="col-6 col-sm-3"
+          :min="0"
+          :label="t(`optics.field.${field}`)"
+          :data-testid="`device-${field}`"
+        />
+      </div>
+    </div>
+    <template #actions>
+      <q-btn
+        v-close-popup
+        flat
+        no-caps
+        :label="t('common.cancel')"
+      />
+      <q-btn
+        :loading="saving"
+        unelevated
+        color="primary"
+        no-caps
+        :disable="!form.name.trim()"
+        :label="t('workspace.save')"
+        data-testid="device-save"
+        @click="emit('save', form)"
+      />
+    </template>
+  </AppDialog>
 
   <!-- Reusable markdown editor for device notes; nested inside the device dialog. -->
   <MarkdownEditorDialog
@@ -720,6 +715,7 @@ import {
   presetValues,
   projectorPreset,
 } from '@/utils/opticsPresets';
+import AppDialog from '@/components/AppDialog.vue';
 import AspectInput from '@/components/AspectInput.vue';
 
 // the projector's lens shift / keystone ranges (devices_native SPEC_FIELDS)
@@ -926,10 +922,3 @@ watch(
   },
 );
 </script>
-
-<style scoped>
-.device-card {
-  width: 760px;
-  max-width: 100vw;
-}
-</style>

@@ -309,55 +309,54 @@
       @saved="onViewSaved"
     />
 
-    <q-dialog v-model="bannerDialog.open">
-      <q-card style="width: min(480px, 95vw)">
-        <q-card-section class="text-h6">
-          {{ t('display.manage.bannerTitle') }}
-        </q-card-section>
-        <q-card-section class="q-gutter-sm">
-          <q-input
-            v-model="bannerDialog.text"
-            dense
-            outlined
-            :label="t('display.manage.bannerText')"
-            data-testid="banner-text"
-          />
-          <q-select
-            v-model="bannerDialog.tone"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="toneOptions"
-            :label="t('display.manage.tone')"
-          />
-          <NumberField
-            v-model="bannerDialog.seconds"
-            live
-            nullable
-            :min="1"
-            :label="t('display.manage.seconds')"
-            :hint="t('display.manage.secondsHint')"
-          />
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
-            :label="t('common.cancel')"
-          />
-          <q-btn
-            color="primary"
-            no-caps
-            :disable="!bannerDialog.text"
-            :label="t('display.manage.sendBanner')"
-            data-testid="banner-send"
-            @click="sendBanner"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <AppDialog
+      v-model="bannerDialog.open"
+      :title="t('display.manage.bannerTitle')"
+    >
+      <div class="q-gutter-sm">
+        <q-input
+          v-model="bannerDialog.text"
+          dense
+          outlined
+          :label="t('display.manage.bannerText')"
+          data-testid="banner-text"
+        />
+        <q-select
+          v-model="bannerDialog.tone"
+          dense
+          outlined
+          emit-value
+          map-options
+          :options="toneOptions"
+          :label="t('display.manage.tone')"
+        />
+        <NumberField
+          v-model="bannerDialog.seconds"
+          live
+          nullable
+          :min="1"
+          :label="t('display.manage.seconds')"
+          :hint="t('display.manage.secondsHint')"
+        />
+      </div>
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          :label="t('common.cancel')"
+        />
+        <q-btn
+          unelevated
+          color="primary"
+          no-caps
+          :disable="!bannerDialog.text"
+          :label="t('display.manage.sendBanner')"
+          data-testid="banner-send"
+          @click="sendBanner"
+        />
+      </template>
+    </AppDialog>
   </q-page>
 </template>
 
@@ -366,6 +365,8 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useRoute } from 'vue-router';
+import { useConfirm } from '@/composables/useConfirm';
+import AppDialog from '@/components/AppDialog.vue';
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue';
 import { api } from '@/boot/api';
 import { useAuthStore } from '@/stores/auth';
@@ -377,6 +378,7 @@ import NumberField from '@/components/NumberField.vue';
 // here; live status and changes arrive on the job room, so a second operator sees them immediately.
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const route = useRoute();
 const auth = useAuthStore();
 const jobId = computed(() => route.params.jobId);
@@ -553,10 +555,11 @@ async function sendBanner() {
 }
 
 function removeScreen(screen) {
-  $q.dialog({
+  confirm({
     title: t('display.manage.removeTitle'),
     message: t('display.manage.removeMessage', { name: screen.name }),
-    cancel: true,
+    okLabel: t('display.manage.removeTitle'),
+    danger: true,
   }).onOk(async () => {
     try {
       await api.delete(`/display/screens/${screen.id}`, { params: { job_id: jobId.value } });
@@ -583,13 +586,13 @@ async function onViewSaved() {
 // and the screens showing it switch to the default view at once.
 function deletePreset(preset) {
   const inUse = screens.value.filter((s) => s.active_preset_id === preset.id).length;
-  $q.dialog({
+  confirm({
     title: t('display.manage.deletePreset'),
     message: inUse
       ? t('display.manage.deletePresetInUse', { name: preset.name, count: inUse }, inUse)
       : t('display.manage.deletePresetMessage', { name: preset.name }),
-    cancel: true,
-    ok: { label: t('common.delete'), color: 'negative', flat: true, 'data-testid': 'preset-delete-confirm' },
+    danger: true,
+    'data-testid': 'preset-delete-confirm',
   }).onOk(async () => {
     try {
       await api.delete(`/display/presets/${preset.id}`, { params: { job_id: jobId.value } });

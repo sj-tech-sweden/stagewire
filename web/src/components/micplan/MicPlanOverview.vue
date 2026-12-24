@@ -16,192 +16,176 @@
       @click="open = true"
     />
 
-    <q-dialog
+    <AppDialog
       v-model="open"
-      :maximized="$q.screen.lt.sm"
+      :title="t('micplan.overview.title')"
+      size="xl"
+      closable
+      data-testid="micplan-overview"
     >
-      <q-card
-        style="min-width: 340px; width: 1100px; max-width: 98vw"
-        data-testid="micplan-overview"
+      <template #title>
+        <q-chip
+          v-if="matrix.switches"
+          dense
+          color="warning"
+          text-color="dark"
+          data-testid="micplan-overview-switches"
+        >
+          {{ t('micplan.overview.switches', { n: matrix.switches }) }}
+        </q-chip>
+      </template>
+      <div
+        v-if="source === 'none' || !matrix.rows.length"
+        class="text-caption text-grey-7"
+        data-testid="micplan-overview-empty"
       >
-        <q-card-section class="row items-center no-wrap">
-          <div class="col text-h6">
-            {{ t('micplan.overview.title') }}
-          </div>
-          <q-chip
-            v-if="matrix.switches"
-            dense
-            color="warning"
-            text-color="dark"
-            data-testid="micplan-overview-switches"
-          >
-            {{ t('micplan.overview.switches', { n: matrix.switches }) }}
-          </q-chip>
-          <q-btn
+        {{ t('micplan.overview.empty') }}
+      </div>
+      <template v-else>
+        <div
+          class="text-caption text-grey-7 q-mb-sm"
+          data-testid="micplan-overview-source"
+          :data-source="source"
+        >
+          {{ source === 'accepted' ? t('micplan.overview.hintAccepted') : t('micplan.overview.hintProposal') }}
+        </div>
+
+        <q-btn-toggle
+          v-model="view"
+          no-caps
+          spread
+          unelevated
+          dense
+          toggle-color="primary"
+          color="grey-3"
+          text-color="dark"
+          class="q-mb-sm"
+          :options="[
+            { label: t('micplan.overview.viewFull'), value: 'full', attrs: { 'data-testid': 'micplan-overview-view-full' } },
+            { label: t('micplan.overview.viewMatrix'), value: 'matrix', attrs: { 'data-testid': 'micplan-overview-view-matrix' } },
+          ]"
+        />
+
+        <!-- Full view: the crew/share view's own component, so the two never drift apart. -->
+        <CrewMicPlan
+          v-if="view === 'full'"
+          :plan="crewPlan"
+          data-testid="micplan-overview-full"
+        />
+
+        <!-- Phone: one card per song, only the mics that carry someone. -->
+        <q-list
+          v-else-if="$q.screen.lt.sm"
+          class="column q-gutter-sm"
+          data-testid="micplan-overview-cards"
+        >
+          <q-card
+            v-for="row in matrix.rows"
+            :key="row.eventId"
             flat
-            round
-            dense
-            icon="close"
-            :aria-label="t('micplan.overview.close')"
-            data-testid="micplan-overview-close"
-            @click="open = false"
-          />
-        </q-card-section>
-
-        <q-card-section class="scroll q-pt-none">
-          <div
-            v-if="source === 'none' || !matrix.rows.length"
-            class="text-caption text-grey-7"
-            data-testid="micplan-overview-empty"
+            bordered
+            :data-testid="`micplan-overview-card-${row.eventId}`"
           >
-            {{ t('micplan.overview.empty') }}
-          </div>
-          <template v-else>
-            <div
-              class="text-caption text-grey-7 q-mb-sm"
-              data-testid="micplan-overview-source"
-              :data-source="source"
-            >
-              {{ source === 'accepted' ? t('micplan.overview.hintAccepted') : t('micplan.overview.hintProposal') }}
-            </div>
-
-            <q-btn-toggle
-              v-model="view"
-              no-caps
-              spread
-              unelevated
+            <q-card-section class="q-pb-xs text-subtitle2">
+              {{ row.title }}
+              <span
+                v-if="row.cue"
+                class="text-caption text-grey-7 q-ml-xs"
+              >{{ row.cue }}</span>
+            </q-card-section>
+            <q-item
+              v-for="cell in row.occupied"
+              :key="cell.number"
               dense
-              toggle-color="primary"
-              color="grey-3"
-              text-color="dark"
-              class="q-mb-sm"
-              :options="[
-                { label: t('micplan.overview.viewFull'), value: 'full', attrs: { 'data-testid': 'micplan-overview-view-full' } },
-                { label: t('micplan.overview.viewMatrix'), value: 'matrix', attrs: { 'data-testid': 'micplan-overview-view-matrix' } },
-              ]"
-            />
-
-            <!-- Full view: the crew/share view's own component, so the two never drift apart. -->
-            <CrewMicPlan
-              v-if="view === 'full'"
-              :plan="crewPlan"
-              data-testid="micplan-overview-full"
-            />
-
-            <!-- Phone: one card per song, only the mics that carry someone. -->
-            <q-list
-              v-else-if="$q.screen.lt.sm"
-              class="column q-gutter-sm"
-              data-testid="micplan-overview-cards"
+              :class="{ 'overview-changed': cell.changed }"
+              :data-testid="`micplan-overview-card-cell-${row.eventId}-${cell.number}`"
+              :data-changed="cell.changed ? 'true' : 'false'"
             >
-              <q-card
+              <q-item-section side>
+                <span class="text-weight-medium">{{ cell.label }}</span>
+              </q-item-section>
+              <q-item-section>
+                {{ cell.name }}
+                <q-item-label
+                  v-if="cell.changed || cell.playsOnly"
+                  caption
+                >
+                  {{ detail(cell) }}
+                </q-item-label>
+              </q-item-section>
+            </q-item>
+            <q-item v-if="!row.occupied.length">
+              <q-item-section class="text-grey-6">
+                —
+              </q-item-section>
+            </q-item>
+          </q-card>
+        </q-list>
+
+        <!-- Desktop: songs down, mics across. -->
+        <div
+          v-else
+          class="overview-scroll"
+        >
+          <table
+            class="overview-table"
+            data-testid="micplan-overview-matrix"
+          >
+            <thead>
+              <tr>
+                <th class="text-left">
+                  {{ t('micplan.overview.song') }}
+                </th>
+                <th
+                  v-for="mic in matrix.mics"
+                  :key="mic.number"
+                  class="text-left"
+                >
+                  {{ mic.label }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
                 v-for="row in matrix.rows"
                 :key="row.eventId"
-                flat
-                bordered
-                :data-testid="`micplan-overview-card-${row.eventId}`"
+                :data-testid="`micplan-overview-row-${row.eventId}`"
               >
-                <q-card-section class="q-pb-xs text-subtitle2">
+                <th class="text-left overview-song">
                   {{ row.title }}
                   <span
                     v-if="row.cue"
                     class="text-caption text-grey-7 q-ml-xs"
                   >{{ row.cue }}</span>
-                </q-card-section>
-                <q-item
-                  v-for="cell in row.occupied"
+                </th>
+                <td
+                  v-for="cell in row.cells"
                   :key="cell.number"
-                  dense
                   :class="{ 'overview-changed': cell.changed }"
-                  :data-testid="`micplan-overview-card-cell-${row.eventId}-${cell.number}`"
+                  :data-testid="`micplan-overview-cell-${row.eventId}-${cell.number}`"
                   :data-changed="cell.changed ? 'true' : 'false'"
                 >
-                  <q-item-section side>
-                    <span class="text-weight-medium">{{ cell.label }}</span>
-                  </q-item-section>
-                  <q-item-section>
-                    {{ cell.name }}
-                    <q-item-label
-                      v-if="cell.changed || cell.playsOnly"
-                      caption
-                    >
-                      {{ detail(cell) }}
-                    </q-item-label>
-                  </q-item-section>
-                </q-item>
-                <q-item v-if="!row.occupied.length">
-                  <q-item-section class="text-grey-6">
-                    —
-                  </q-item-section>
-                </q-item>
-              </q-card>
-            </q-list>
-
-            <!-- Desktop: songs down, mics across. -->
-            <div
-              v-else
-              class="overview-scroll"
-            >
-              <table
-                class="overview-table"
-                data-testid="micplan-overview-matrix"
-              >
-                <thead>
-                  <tr>
-                    <th class="text-left">
-                      {{ t('micplan.overview.song') }}
-                    </th>
-                    <th
-                      v-for="mic in matrix.mics"
-                      :key="mic.number"
-                      class="text-left"
-                    >
-                      {{ mic.label }}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="row in matrix.rows"
-                    :key="row.eventId"
-                    :data-testid="`micplan-overview-row-${row.eventId}`"
+                  {{ cell.name }}
+                  <div
+                    v-if="cell.name && (cell.changed || cell.playsOnly)"
+                    class="text-caption text-grey-7"
                   >
-                    <th class="text-left overview-song">
-                      {{ row.title }}
-                      <span
-                        v-if="row.cue"
-                        class="text-caption text-grey-7 q-ml-xs"
-                      >{{ row.cue }}</span>
-                    </th>
-                    <td
-                      v-for="cell in row.cells"
-                      :key="cell.number"
-                      :class="{ 'overview-changed': cell.changed }"
-                      :data-testid="`micplan-overview-cell-${row.eventId}-${cell.number}`"
-                      :data-changed="cell.changed ? 'true' : 'false'"
-                    >
-                      {{ cell.name }}
-                      <div
-                        v-if="cell.name && (cell.changed || cell.playsOnly)"
-                        class="text-caption text-grey-7"
-                      >
-                        {{ detail(cell) }}
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </template>
-        </q-card-section>
-      </q-card>
-    </q-dialog>
+                    {{ detail(cell) }}
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+    </AppDialog>
   </div>
 </template>
 
 <script setup>
 import { computed, inject, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import AppDialog from '@/components/AppDialog.vue';
 import CrewMicPlan from '@/components/CrewMicPlan.vue';
 import { buildMatrix, toCrewShape } from '@/utils/micPlanOverview';
 

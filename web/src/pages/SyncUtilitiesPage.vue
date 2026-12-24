@@ -595,69 +595,65 @@
       </q-card-section>
     </q-card>
 
-    <q-dialog v-model="registerOpen">
-      <q-card style="min-width: 300px">
-        <q-card-section class="text-h6">
-          {{ t('syncUtilities.register') }}
-        </q-card-section>
-        <q-card-section>
-          <q-input
-            v-model="newUtilityName"
-            outlined
-            autofocus
-            :label="t('syncUtilities.name')"
-            data-testid="sync-new-name"
-            @keyup.enter="createUtility"
-          />
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            :label="t('syncUtilities.cancel')"
-          />
-          <AsyncBtn
-            color="primary"
-            :label="t('syncUtilities.create')"
-            :disable="!newUtilityName.trim()"
-            data-testid="sync-create"
-            :action="createUtility"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <AppDialog
+      v-model="registerOpen"
+      :title="t('syncUtilities.register')"
+      size="sm"
+    >
+      <q-input
+        v-model="newUtilityName"
+        outlined
+        autofocus
+        :label="t('syncUtilities.name')"
+        data-testid="sync-new-name"
+        @keyup.enter="createUtility"
+      />
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          :label="t('syncUtilities.cancel')"
+        />
+        <EcAsyncBtn
+          unelevated
+          color="primary"
+          :label="t('syncUtilities.create')"
+          :disable="!newUtilityName.trim()"
+          data-testid="sync-create"
+          :action="createUtility"
+        />
+      </template>
+    </AppDialog>
 
-    <q-dialog v-model="renameOpen">
-      <q-card style="min-width: 300px">
-        <q-card-section class="text-h6">
-          {{ t('syncUtilities.rename') }}
-        </q-card-section>
-        <q-card-section>
-          <q-input
-            v-model="renameName"
-            outlined
-            autofocus
-            :label="t('syncUtilities.name')"
-            data-testid="sync-rename-name"
-            @keyup.enter="saveRename"
-          />
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            :label="t('syncUtilities.cancel')"
-          />
-          <AsyncBtn
-            color="primary"
-            :label="t('syncUtilities.save')"
-            :disable="!renameName.trim()"
-            data-testid="sync-save-rename"
-            :action="saveRename"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <AppDialog
+      v-model="renameOpen"
+      :title="t('syncUtilities.rename')"
+      size="sm"
+    >
+      <q-input
+        v-model="renameName"
+        outlined
+        autofocus
+        :label="t('syncUtilities.name')"
+        data-testid="sync-rename-name"
+        @keyup.enter="saveRename"
+      />
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          :label="t('syncUtilities.cancel')"
+        />
+        <EcAsyncBtn
+          unelevated
+          color="primary"
+          :label="t('syncUtilities.save')"
+          :disable="!renameName.trim()"
+          data-testid="sync-save-rename"
+          :action="saveRename"
+        />
+      </template>
+    </AppDialog>
 
     <LinkUtilitySettingsDialog
       v-model="settingsOpen"
@@ -676,7 +672,9 @@
 </template>
 
 <script setup>
-import AsyncBtn from '@/components/AsyncBtn.vue';
+import { useConfirm } from '@/composables/useConfirm';
+import AppDialog from '@/components/AppDialog.vue';
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
@@ -691,6 +689,7 @@ import { api } from '@/boot/api';
 
 const { t } = useI18n({ useScope: 'global' });
 const $q = useQuasar();
+const confirm = useConfirm();
 const route = useRoute();
 const store = useSyncUtilitiesStore();
 
@@ -880,11 +879,10 @@ function openSettings(utility, tab = 'audio') {
 
 
 function confirmClearStale(utility) {
-  $q.dialog({
+  confirm({
     title: t('syncUtilities.clearStale'),
     message: t('syncUtilities.clearStaleConfirm', { name: utility.name }),
-    cancel: true,
-    persistent: true,
+    okLabel: t('syncUtilities.clearStale'),
   }).onOk(async () => {
     try {
       await store.clearStale(utility.id);
@@ -915,11 +913,11 @@ async function regenerate(utilityId) {
 }
 
 function revoke(utility) {
-  $q.dialog({
+  confirm({
     title: t('syncUtilities.revoke'),
     message: t('syncUtilities.revokeConfirm', { name: utility.name }),
-    cancel: true,
-    persistent: true,
+    okLabel: t('syncUtilities.revoke'),
+    danger: true,
   }).onOk(async () => {
     try {
       await store.revoke(utility.id);

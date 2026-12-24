@@ -1,86 +1,69 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
+    :title="t('acoustics.convert.title')"
+    closable
+    data-testid="speaker-convert-dialog"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card
-      style="width: 560px; max-width: 100vw"
-      data-testid="speaker-convert-dialog"
-    >
-      <q-card-section class="row items-center">
-        <div class="text-h6 col">
-          {{ t('acoustics.convert.title') }}
-        </div>
-        <q-btn
-          v-close-popup
-          flat
-          round
-          dense
-          icon="close"
-          :aria-label="t('app.actions.close')"
-        />
-      </q-card-section>
+    <div class="text-caption text-grey-5 q-mb-md">
+      {{ t('acoustics.convert.hint') }}
+    </div>
 
-      <q-card-section class="q-pt-none">
-        <div class="text-caption text-grey-5 q-mb-md">
-          {{ t('acoustics.convert.hint') }}
-        </div>
+    <!-- The guess is only a starting point: the user sets the type the device becomes. -->
+    <q-select
+      v-model="targetType"
+      dense
+      outlined
+      emit-value
+      map-options
+      :options="typeOptions"
+      :label="t('acoustics.convert.target')"
+      data-testid="convert-target"
+    />
 
-        <!-- The guess is only a starting point: the user sets the type the device becomes. -->
-        <q-select
-          v-model="targetType"
-          dense
-          outlined
-          emit-value
-          map-options
-          :options="typeOptions"
-          :label="t('acoustics.convert.target')"
-          data-testid="convert-target"
-        />
-
-        <div class="text-subtitle2 q-mt-md">
-          {{ t('acoustics.convert.specs') }}
-        </div>
-        <div class="row q-col-gutter-sm q-mt-xs">
-          <NumberField
-            v-for="field in specFields"
-            :key="field.key"
-            v-model="values[field.key]"
-            live
-            nullable
-            class="col-6"
-            :min="field.min"
-            :max="field.max"
-            :label="t(field.label)"
-            :data-testid="`convert-${field.key}`"
-          />
-        </div>
-        <div class="text-caption text-grey-6 q-mt-sm">
-          {{ t('acoustics.convert.missing') }}
-        </div>
-      </q-card-section>
-
-      <q-card-actions align="right">
-        <q-btn
-          v-close-popup
-          flat
-          no-caps
-          :label="t('app.actions.cancel')"
-        />
-        <AsyncBtn
-          color="primary"
-          no-caps
-          :label="t('acoustics.convert.action')"
-          data-testid="convert-confirm"
-          :action="confirm"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+    <div class="text-subtitle2 q-mt-md">
+      {{ t('acoustics.convert.specs') }}
+    </div>
+    <div class="row q-col-gutter-sm q-mt-xs">
+      <NumberField
+        v-for="field in specFields"
+        :key="field.key"
+        v-model="values[field.key]"
+        live
+        nullable
+        class="col-6"
+        :min="field.min"
+        :max="field.max"
+        :label="t(field.label)"
+        :data-testid="`convert-${field.key}`"
+      />
+    </div>
+    <div class="text-caption text-grey-6 q-mt-sm">
+      {{ t('acoustics.convert.missing') }}
+    </div>
+    <template #actions>
+      <q-btn
+        v-close-popup
+        flat
+        no-caps
+        :label="t('app.actions.cancel')"
+      />
+      <EcAsyncBtn
+        unelevated
+        color="primary"
+        no-caps
+        :label="t('acoustics.convert.action')"
+        data-testid="convert-confirm"
+        :action="confirm"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
-import AsyncBtn from '@/components/AsyncBtn.vue';
+import AppDialog from '@/components/AppDialog.vue';
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import NumberField from '@/components/NumberField.vue';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';

@@ -1,150 +1,143 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
     persistent
+    :title="t('stockwire.mixerDialogTitle', { name: list?.name || '' })"
+    data-testid="mixer-dialog"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card
-      style="min-width: 480px; max-width: 95vw"
-      data-testid="mixer-dialog"
-    >
-      <q-card-section class="text-h6">
-        {{ t('stockwire.mixerDialogTitle', { name: list?.name || '' }) }}
-      </q-card-section>
-      <q-card-section class="q-gutter-md">
-        <div class="text-caption text-grey-7">
-          {{ t('stockwire.mixerDialogHint') }}
-        </div>
-        <StockwireProductPicker
-          :model-value="product"
-          gear-type="mixer"
-          own
-          :label="t('stockwire.mixerPickLabel')"
-          :hint="product?.sku || ''"
-          data-testid="mixer-picker"
-          @update:model-value="choose"
+    <div class="q-gutter-md">
+      <div class="text-caption text-grey-7">
+        {{ t('stockwire.mixerDialogHint') }}
+      </div>
+      <StockwireProductPicker
+        :model-value="product"
+        gear-type="mixer"
+        own
+        :label="t('stockwire.mixerPickLabel')"
+        :hint="product?.sku || ''"
+        data-testid="mixer-picker"
+        @update:model-value="choose"
+      />
+      <div
+        v-if="specNote"
+        class="text-caption text-grey-7"
+      >
+        {{ specNote }}
+      </div>
+      <div class="row q-gutter-sm">
+        <NumberField
+          v-model="inputs"
+          live
+          nullable
+          integer
+          :label="t('stockwire.mixerInputs')"
+          class="col"
+          data-testid="mixer-inputs"
         />
-        <div
-          v-if="specNote"
-          class="text-caption text-grey-7"
+        <NumberField
+          v-model="buses"
+          live
+          nullable
+          integer
+          :label="t('stockwire.mixerBuses')"
+          class="col"
+          data-testid="mixer-buses"
+        />
+      </div>
+      <div class="row items-center q-gutter-sm">
+        <q-btn
+          flat
+          icon="auto_fix_high"
+          data-edit
+          :label="t('stockwire.suggestMixer')"
+          :loading="suggesting"
+          @click="suggest"
+        />
+        <span class="text-caption text-grey-7">
+          {{ t('stockwire.suggestMixerHint', { count: channelCount || inputs || 1 }) }}
+        </span>
+      </div>
+      <div
+        v-if="need"
+        class="text-caption text-grey-7"
+        data-testid="mixer-need"
+      >
+        {{ t('stockwire.proposeNeed', need) }}
+      </div>
+      <q-list
+        v-if="suggestions.length"
+        bordered
+        separator
+      >
+        <q-item
+          v-for="p in suggestions"
+          :key="p.id"
+          clickable
+          @click="applySuggestion(p)"
         >
-          {{ specNote }}
-        </div>
-        <div class="row q-gutter-sm">
-          <NumberField
-            v-model="inputs"
-            live
-            nullable
-            integer
-            :label="t('stockwire.mixerInputs')"
-            class="col"
-            data-testid="mixer-inputs"
-          />
-          <NumberField
-            v-model="buses"
-            live
-            nullable
-            integer
-            :label="t('stockwire.mixerBuses')"
-            class="col"
-            data-testid="mixer-buses"
-          />
-        </div>
-        <div class="row items-center q-gutter-sm">
-          <q-btn
-            flat
-            icon="auto_fix_high"
-            data-edit
-            :label="t('stockwire.suggestMixer')"
-            :loading="suggesting"
-            @click="suggest"
-          />
-          <span class="text-caption text-grey-7">
-            {{ t('stockwire.suggestMixerHint', { count: channelCount || inputs || 1 }) }}
-          </span>
-        </div>
-        <div
-          v-if="need"
-          class="text-caption text-grey-7"
-          data-testid="mixer-need"
-        >
-          {{ t('stockwire.proposeNeed', need) }}
-        </div>
-        <q-list
-          v-if="suggestions.length"
-          bordered
-          separator
-        >
-          <q-item
-            v-for="p in suggestions"
-            :key="p.id"
-            clickable
-            @click="applySuggestion(p)"
-          >
-            <q-item-section>
-              <div class="text-subtitle2">
-                {{ p.name }}
-              </div>
-              <div class="text-caption text-grey-7">
-                {{ [p.brand, p.manufacturer, p.sku].filter(Boolean).join(' · ') }}
+          <q-item-section>
+            <div class="text-subtitle2">
+              {{ p.name }}
+            </div>
+            <div class="text-caption text-grey-7">
+              {{ [p.brand, p.manufacturer, p.sku].filter(Boolean).join(' · ') }}
+            </div>
+            <div
+              v-if="p.fits !== undefined"
+              class="q-mt-xs"
+            >
+              <q-chip
+                dense
+                :color="p.fits ? 'positive' : 'negative'"
+                text-color="white"
+                :label="p.fits ? t('stockwire.proposeFits') : t('stockwire.proposeNoFit')"
+              />
+              <q-chip
+                dense
+                outline
+                :label="p.simple ? t('stockwire.proposeSimple') : t('stockwire.proposeDigital')"
+              />
+              <span
+                v-if="p.headroom"
+                class="text-caption text-grey-7"
+              >
+                {{ t('stockwire.proposeSpare', { strips: p.headroom.strips ?? '–', slots: p.headroom.bus_slots ?? '–' }) }}
+              </span>
+              <div
+                v-for="reason in p.reasons || []"
+                :key="reason"
+                class="text-caption text-negative"
+              >
+                {{ reason }}
               </div>
               <div
-                v-if="p.fits !== undefined"
-                class="q-mt-xs"
+                v-if="p.unknown?.length"
+                class="text-caption text-warning"
               >
-                <q-chip
-                  dense
-                  :color="p.fits ? 'positive' : 'negative'"
-                  text-color="white"
-                  :label="p.fits ? t('stockwire.proposeFits') : t('stockwire.proposeNoFit')"
-                />
-                <q-chip
-                  dense
-                  outline
-                  :label="p.simple ? t('stockwire.proposeSimple') : t('stockwire.proposeDigital')"
-                />
-                <span
-                  v-if="p.headroom"
-                  class="text-caption text-grey-7"
-                >
-                  {{ t('stockwire.proposeSpare', { strips: p.headroom.strips ?? '–', slots: p.headroom.bus_slots ?? '–' }) }}
-                </span>
-                <div
-                  v-for="reason in p.reasons || []"
-                  :key="reason"
-                  class="text-caption text-negative"
-                >
-                  {{ reason }}
-                </div>
-                <div
-                  v-if="p.unknown?.length"
-                  class="text-caption text-warning"
-                >
-                  {{ t('stockwire.proposeUnknown', { what: p.unknown.join(', ') }) }}
-                </div>
+                {{ t('stockwire.proposeUnknown', { what: p.unknown.join(', ') }) }}
               </div>
-            </q-item-section>
-          </q-item>
-        </q-list>
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          flat
-          color="primary"
-          :label="t('app.actions.cancel')"
-          @click="emit('update:modelValue', false)"
-        />
-        <q-btn
-          :loading="saving"
-          flat
-          color="primary"
-          :label="t('app.actions.save')"
-          data-testid="mixer-save"
-          @click="emit('save', { product, inputs, buses })"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+            </div>
+          </q-item-section>
+        </q-item>
+      </q-list>
+    </div>
+    <template #actions>
+      <q-btn
+        flat
+        :label="t('app.actions.cancel')"
+        @click="emit('update:modelValue', false)"
+      />
+      <q-btn
+        :loading="saving"
+        unelevated
+        color="primary"
+        :label="t('app.actions.save')"
+        data-testid="mixer-save"
+        @click="emit('save', { product, inputs, buses })"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -154,6 +147,7 @@ import { api } from '@/boot/api';
 import { useStockwireStore } from '@/stores/stockwire';
 import { apiErrorText } from '@/utils/errors';
 import { mixerSpecsOf, proposalFromResponse } from '@/utils/workspace';
+import AppDialog from '@/components/AppDialog.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import NumberField from '@/components/NumberField.vue';
 

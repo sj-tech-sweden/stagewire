@@ -438,6 +438,7 @@
 </template>
 
 <script setup>
+import { useConfirm } from '@/composables/useConfirm';
 import { apiErrorText } from '@/utils/errors';
 import { isRevisionConflict } from '@/utils/graph';
 import { computed, provide, reactive, ref, toRef, watch } from 'vue';
@@ -534,6 +535,7 @@ const canDuplicate = computed(() => !isVirtual(props.device));
 
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const graph = useGraphStore();
 const stagePlot = useStagePlotStore();
 // the item types that have a channel template ("Add from template…"); a failed load hides it
@@ -657,11 +659,10 @@ function unlinkChannel(channel) {
 // Deleting a channel unlinks it from the item on the server at once (issue #322), so only the
 // channel itself is deleted here.
 function deleteChannel(channel) {
-  $q.dialog({
+  confirm({
     title: t('stagePlot.channelDelete'),
     message: t('stagePlot.channelDeleteAsk', { name: `${channel.number ?? ''} ${channel.name || ''}`.trim() }),
-    cancel: true,
-    persistent: true,
+    danger: true,
   }).onOk(async () => {
     try {
       await graph.deleteDevice(scopeId.value, channel.id);

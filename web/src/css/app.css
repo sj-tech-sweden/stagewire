@@ -117,7 +117,7 @@ body.sw-view-only :is(
     .q-uploader,
     .q-btn.text-negative,
     .q-btn.bg-negative,
-    .q-dialog .q-card__actions .q-btn.bg-primary,
+    .q-dialog :is(.q-card__actions, .ec-dialog__actions) .q-btn.bg-primary,
     .channel-drag-handle,
     [data-edit]
   ):not([data-view-ok], [data-view-ok] *) {

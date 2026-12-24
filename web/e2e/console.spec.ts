@@ -143,7 +143,7 @@ test('the Inputs-page Stereo toggle links a pair, the console tile shows it and 
   await page.getByTestId('console-tab-links').click();
   // tapping a linked tile unlinks it after a confirmation
   await tile.click();
-  await page.getByRole('button', { name: /ok/i }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^unlink/i }).click();
   await expect(tile).toHaveAttribute('data-state', 'free');
 });
 
@@ -1153,7 +1153,7 @@ test('a pair linked from the console tab shows on the Inputs page, and the Input
   // a range unlinks both, and the Inputs page loses its badges
   await page.getByTestId('console-pair-range').fill('1-4');
   await page.getByTestId('console-pair-unlink-range').click();
-  await page.getByRole('button', { name: /ok/i }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^unlink/i }).click();
   await expect(page.getByTestId('console-pair-tile').first()).toHaveAttribute('data-state', 'free');
   await page.getByTestId('console-tab-inputs').click();
   await expect(page.getByTestId('stereo-side')).toHaveCount(0);
@@ -1388,7 +1388,7 @@ test('the dSnake chain shows each box with its slice of the stream, warns, and a
 
   // disconnecting the last hop takes it out of the chain and the capacity warning goes with it
   await card.getByTestId('dsnake-disconnect-AR2412B').click();
-  await page.getByRole('button', { name: 'OK' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
   await expect(card.getByTestId('dsnake-hop-AR2412B')).toHaveCount(0);
   await expect(card.getByTestId('dsnake-issue-dsnake_capacity_in')).toHaveCount(0);
 });

@@ -1,312 +1,292 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('acoustics.title')"
+    size="lg"
+    closable
+    data-testid="acoustics-dialog"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card
-      class="column no-wrap"
-      style="width: 760px; max-width: 100vw; min-height: 60vh"
-      data-testid="acoustics-dialog"
+    <q-banner
+      dense
+      rounded
+      class="bg-grey-9 q-mb-md text-caption"
     >
-      <q-card-section class="row items-center q-pb-none">
-        <div class="text-h6 col">
-          {{ t('acoustics.title') }}
-        </div>
-        <q-btn
-          v-close-popup
-          flat
-          round
-          dense
-          icon="close"
-          :aria-label="t('app.actions.close')"
-          data-testid="acoustics-close"
-        />
-      </q-card-section>
+      {{ t('acoustics.disclaimer') }}
+    </q-banner>
 
-      <q-card-section class="scroll col">
-        <q-banner
-          dense
-          rounded
-          class="bg-grey-9 q-mb-md text-caption"
-        >
-          {{ t('acoustics.disclaimer') }}
-        </q-banner>
+    <!-- The level map: its two inputs and what it came out as -->
+    <div class="text-subtitle1">
+      {{ t('acoustics.levelTitle') }}
+    </div>
+    <div class="row q-col-gutter-sm q-mt-none">
+      <NumberField
+        :model-value="earCm"
+        nullable
+        cm
+        class="col-6"
+        :min="0"
+        :label="t('acoustics.earHeight')"
+        data-testid="acoustics-ear"
+        @update:model-value="(v) => emit('update:earCm', v ?? 0)"
+      />
+      <NumberField
+        :model-value="minSpl"
+        nullable
+        class="col-6"
+        :min="0"
+        :label="t('acoustics.targetSpl')"
+        data-testid="acoustics-target"
+        @update:model-value="(v) => emit('update:minSpl', v ?? 0)"
+      />
+    </div>
+    <div class="row items-center q-mt-xs">
+      <!-- reflections off the roofs and floors (#269, phase 3); a view option, not saved -->
+      <q-toggle
+        :model-value="reflections"
+        dense
+        :label="t('acoustics.reflections')"
+        data-testid="acoustics-reflections"
+        @update:model-value="(v) => emit('update:reflections', v)"
+      />
+      <q-space />
+      <span
+        class="text-caption text-grey-5"
+        data-testid="acoustics-level"
+      >
+        {{ level ? t('acoustics.onLevel', { name: levelName || level }) : t('acoustics.onLowest') }}
+      </span>
+    </div>
+    <div
+      v-if="coverage?.speaker_count"
+      class="q-mt-sm text-body2"
+      data-testid="acoustics-level-summary"
+    >
+      {{ t('acoustics.levelSummary', {
+        avg: coverage.avg_db, min: coverage.min_db, max: coverage.max_db,
+        spread: coverage.spread_db, pct: coverage.covered_pct, target: minSpl,
+      }) }}
+      <div
+        v-if="coverage.assumed_count"
+        class="text-warning"
+      >
+        {{ t('acoustics.assumed', { n: coverage.assumed_count }) }}
+      </div>
+      <div class="text-caption text-grey-5">
+        {{ coverage.audience_only ? t('acoustics.overAudience') : t('acoustics.overVenue') }}
+      </div>
+    </div>
+    <div
+      v-else
+      class="q-mt-sm text-grey-5"
+    >
+      {{ t('acoustics.noSpeakers') }}
+    </div>
 
-        <!-- The level map: its two inputs and what it came out as -->
-        <div class="text-subtitle1">
-          {{ t('acoustics.levelTitle') }}
+    <q-separator class="q-my-md" />
+
+    <!-- Room modes -->
+    <div class="text-subtitle1">
+      {{ t('acoustics.modesTitle') }}
+    </div>
+    <div
+      v-if="modes?.room?.missing?.includes('venue_size')"
+      class="text-grey-5"
+      data-testid="acoustics-missing-size"
+    >
+      {{ t('acoustics.missingSize') }}
+    </div>
+    <template v-else>
+      <div
+        v-if="modes?.room?.missing?.includes('ceiling_height')"
+        class="q-mb-sm"
+        data-testid="acoustics-missing-ceiling"
+      >
+        <div class="text-grey-5 q-mb-xs">
+          {{ t('acoustics.missingCeiling') }}
         </div>
-        <div class="row q-col-gutter-sm q-mt-none">
+        <div class="row q-col-gutter-sm items-center">
           <NumberField
-            :model-value="earCm"
+            v-model="ceilingDraft"
+            live
             nullable
             cm
-            class="col-6"
+            class="col"
             :min="0"
-            :label="t('acoustics.earHeight')"
-            data-testid="acoustics-ear"
-            @update:model-value="(v) => emit('update:earCm', v ?? 0)"
+            :label="t('acoustics.ceilingHeight')"
+            data-testid="acoustics-ceiling"
           />
-          <NumberField
-            :model-value="minSpl"
-            nullable
-            class="col-6"
-            :min="0"
-            :label="t('acoustics.targetSpl')"
-            data-testid="acoustics-target"
-            @update:model-value="(v) => emit('update:minSpl', v ?? 0)"
-          />
+          <div class="col-auto">
+            <q-btn
+              color="primary"
+              no-caps
+              :disable="!(ceilingDraft > 0)"
+              :loading="savingCeiling"
+              :label="t('common.save')"
+              data-testid="acoustics-ceiling-save"
+              @click="saveCeiling"
+            />
+          </div>
         </div>
-        <div class="row items-center q-mt-xs">
-          <!-- reflections off the roofs and floors (#269, phase 3); a view option, not saved -->
-          <q-toggle
-            :model-value="reflections"
-            dense
-            :label="t('acoustics.reflections')"
-            data-testid="acoustics-reflections"
-            @update:model-value="(v) => emit('update:reflections', v)"
-          />
-          <q-space />
+      </div>
+      <div
+        v-else-if="modes?.status === 'computing'"
+        class="row items-center q-gutter-sm text-grey-5"
+        data-testid="acoustics-computing"
+      >
+        <q-spinner size="20px" />
+        <span>{{ t('acoustics.computing') }}</span>
+      </div>
+      <div
+        v-else-if="modes?.status === 'failed'"
+        class="text-warning"
+        data-testid="acoustics-failed"
+      >
+        {{ t('acoustics.solveFailed') }}
+      </div>
+      <template v-else-if="modes">
+        <div class="row items-center q-gutter-sm q-mb-sm">
           <span
-            class="text-caption text-grey-5"
-            data-testid="acoustics-level"
+            v-if="modes.room.solver === 'numeric'"
+            class="text-body2"
+            data-testid="acoustics-numeric"
           >
-            {{ level ? t('acoustics.onLevel', { name: levelName || level }) : t('acoustics.onLowest') }}
+            {{ t('acoustics.roomShape', {
+              l: (modes.room.length_cm / 100).toFixed(1),
+              w: (modes.room.width_cm / 100).toFixed(1),
+              h: (modes.room.height_cm / 100).toFixed(1),
+            }) }}
           </span>
+          <span
+            v-else
+            class="text-body2"
+          >
+            {{ t('acoustics.roomSize', {
+              l: (modes.room.length_cm / 100).toFixed(1),
+              w: (modes.room.width_cm / 100).toFixed(1),
+              h: (modes.room.height_cm / 100).toFixed(1),
+            }) }}
+          </span>
+          <q-btn-toggle
+            v-model="maxHz"
+            dense
+            no-caps
+            toggle-color="primary"
+            :options="[{ label: '100 Hz', value: 100 }, { label: '200 Hz', value: 200 }, { label: '300 Hz', value: 300 }]"
+            data-testid="acoustics-max-hz"
+          />
         </div>
         <div
-          v-if="coverage?.speaker_count"
-          class="q-mt-sm text-body2"
-          data-testid="acoustics-level-summary"
+          v-if="modes.truncated"
+          class="text-warning q-mb-sm"
+          data-testid="acoustics-truncated"
         >
-          {{ t('acoustics.levelSummary', {
-            avg: coverage.avg_db, min: coverage.min_db, max: coverage.max_db,
-            spread: coverage.spread_db, pct: coverage.covered_pct, target: minSpl,
-          }) }}
-          <div
-            v-if="coverage.assumed_count"
-            class="text-warning"
-          >
-            {{ t('acoustics.assumed', { n: coverage.assumed_count }) }}
-          </div>
-          <div class="text-caption text-grey-5">
-            {{ coverage.audience_only ? t('acoustics.overAudience') : t('acoustics.overVenue') }}
-          </div>
+          {{ t('acoustics.truncated', { hz: modes.covered_hz }) }}
         </div>
         <div
-          v-else
-          class="q-mt-sm text-grey-5"
+          v-if="!modes.room.rectangular"
+          class="text-warning q-mb-sm"
         >
-          {{ t('acoustics.noSpeakers') }}
+          {{ t('acoustics.notRectangular') }}
         </div>
 
-        <q-separator class="q-my-md" />
-
-        <!-- Room modes -->
-        <div class="text-subtitle1">
-          {{ t('acoustics.modesTitle') }}
-        </div>
-        <div
-          v-if="modes?.room?.missing?.includes('venue_size')"
-          class="text-grey-5"
-          data-testid="acoustics-missing-size"
-        >
-          {{ t('acoustics.missingSize') }}
-        </div>
-        <template v-else>
-          <div
-            v-if="modes?.room?.missing?.includes('ceiling_height')"
-            class="q-mb-sm"
-            data-testid="acoustics-missing-ceiling"
-          >
-            <div class="text-grey-5 q-mb-xs">
-              {{ t('acoustics.missingCeiling') }}
-            </div>
-            <div class="row q-col-gutter-sm items-center">
-              <NumberField
-                v-model="ceilingDraft"
-                live
-                nullable
-                cm
-                class="col"
-                :min="0"
-                :label="t('acoustics.ceilingHeight')"
-                data-testid="acoustics-ceiling"
-              />
-              <div class="col-auto">
-                <q-btn
-                  color="primary"
-                  no-caps
-                  :disable="!(ceilingDraft > 0)"
-                  :loading="savingCeiling"
-                  :label="t('common.save')"
-                  data-testid="acoustics-ceiling-save"
-                  @click="saveCeiling"
-                />
-              </div>
-            </div>
-          </div>
-          <div
-            v-else-if="modes?.status === 'computing'"
-            class="row items-center q-gutter-sm text-grey-5"
-            data-testid="acoustics-computing"
-          >
-            <q-spinner size="20px" />
-            <span>{{ t('acoustics.computing') }}</span>
-          </div>
-          <div
-            v-else-if="modes?.status === 'failed'"
-            class="text-warning"
-            data-testid="acoustics-failed"
-          >
-            {{ t('acoustics.solveFailed') }}
-          </div>
-          <template v-else-if="modes">
-            <div class="row items-center q-gutter-sm q-mb-sm">
-              <span
-                v-if="modes.room.solver === 'numeric'"
-                class="text-body2"
-                data-testid="acoustics-numeric"
-              >
-                {{ t('acoustics.roomShape', {
-                  l: (modes.room.length_cm / 100).toFixed(1),
-                  w: (modes.room.width_cm / 100).toFixed(1),
-                  h: (modes.room.height_cm / 100).toFixed(1),
-                }) }}
-              </span>
-              <span
-                v-else
-                class="text-body2"
-              >
-                {{ t('acoustics.roomSize', {
-                  l: (modes.room.length_cm / 100).toFixed(1),
-                  w: (modes.room.width_cm / 100).toFixed(1),
-                  h: (modes.room.height_cm / 100).toFixed(1),
-                }) }}
-              </span>
-              <q-btn-toggle
-                v-model="maxHz"
-                dense
-                no-caps
-                toggle-color="primary"
-                :options="[{ label: '100 Hz', value: 100 }, { label: '200 Hz', value: 200 }, { label: '300 Hz', value: 300 }]"
-                data-testid="acoustics-max-hz"
-              />
-            </div>
-            <div
-              v-if="modes.truncated"
-              class="text-warning q-mb-sm"
-              data-testid="acoustics-truncated"
-            >
-              {{ t('acoustics.truncated', { hz: modes.covered_hz }) }}
-            </div>
-            <div
-              v-if="!modes.room.rectangular"
-              class="text-warning q-mb-sm"
-            >
-              {{ t('acoustics.notRectangular') }}
-            </div>
-
-            <div class="row q-col-gutter-md">
-              <div class="col-12 col-sm-6">
-                <q-list
-                  dense
-                  bordered
-                  separator
-                  style="max-height: 320px; overflow: auto"
-                  data-testid="acoustics-modes"
-                >
-                  <q-item
-                    v-for="mode in modes.modes"
-                    :key="mode.id"
-                    clickable
-                    :active="selected === mode.id"
-                    active-class="bg-primary text-white"
-                    :data-testid="`mode-${mode.id.replaceAll(',', '-')}`"
-                    @click="selectMode(mode)"
-                  >
-                    <q-item-section>
-                      <q-item-label>{{ mode.hz }} Hz</q-item-label>
-                      <q-item-label caption>
-                        <template v-if="mode.kind">
-                          {{ t(`acoustics.kind.${mode.kind}`) }} · {{ mode.index.join(', ') }}
-                        </template>
-                        <template v-else>
-                          {{ t('acoustics.kind.numeric', { n: mode.id.slice(1) }) }}
-                        </template>
-                      </q-item-label>
-                    </q-item-section>
-                    <q-item-section
-                      v-if="mode.clustered"
-                      side
-                    >
-                      <q-icon
-                        name="warning"
-                        color="warning"
-                      >
-                        <q-tooltip>{{ t('acoustics.clustered') }}</q-tooltip>
-                      </q-icon>
-                    </q-item-section>
-                  </q-item>
-                </q-list>
-              </div>
-              <div class="col-12 col-sm-6">
-                <div
-                  v-if="selected"
-                  class="text-caption q-mb-xs"
-                >
-                  {{ t('acoustics.pressureHint') }}
-                </div>
-                <div
-                  v-else
-                  class="text-grey-5 text-caption"
-                >
-                  {{ t('acoustics.pickMode') }}
-                </div>
-                <canvas
-                  ref="pressureCanvas"
-                  class="full-width"
-                  :class="{ hidden: !selected }"
-                  data-testid="acoustics-pressure"
-                />
-              </div>
-            </div>
-
-            <div class="text-subtitle2 q-mt-md">
-              {{ t('acoustics.subsTitle') }}
-            </div>
-            <div
-              v-if="!modes.subs.length"
-              class="text-grey-5 text-caption"
-            >
-              {{ t('acoustics.noSubs') }}
-            </div>
+        <div class="row q-col-gutter-md">
+          <div class="col-12 col-sm-6">
             <q-list
-              v-else
               dense
-              data-testid="acoustics-subs"
+              bordered
+              separator
+              style="max-height: 320px; overflow: auto"
+              data-testid="acoustics-modes"
             >
               <q-item
-                v-for="sub in modes.subs"
-                :key="sub.id"
+                v-for="mode in modes.modes"
+                :key="mode.id"
+                clickable
+                :active="selected === mode.id"
+                active-class="bg-primary text-white"
+                :data-testid="`mode-${mode.id.replaceAll(',', '-')}`"
+                @click="selectMode(mode)"
               >
                 <q-item-section>
-                  <q-item-label>{{ sub.label }}</q-item-label>
+                  <q-item-label>{{ mode.hz }} Hz</q-item-label>
                   <q-item-label caption>
-                    {{ t('acoustics.subScore', { score: Math.round((sub.score ?? 0) * 100) }) }}
-                    <template v-if="sub.weak.length">
-                      · {{ t('acoustics.subWeak', { hz: sub.weak.join(', ') }) }}
+                    <template v-if="mode.kind">
+                      {{ t(`acoustics.kind.${mode.kind}`) }} · {{ mode.index.join(', ') }}
+                    </template>
+                    <template v-else>
+                      {{ t('acoustics.kind.numeric', { n: mode.id.slice(1) }) }}
                     </template>
                   </q-item-label>
                 </q-item-section>
+                <q-item-section
+                  v-if="mode.clustered"
+                  side
+                >
+                  <q-icon
+                    name="warning"
+                    color="warning"
+                  >
+                    <q-tooltip>{{ t('acoustics.clustered') }}</q-tooltip>
+                  </q-icon>
+                </q-item-section>
               </q-item>
             </q-list>
-          </template>
-        </template>
-      </q-card-section>
-    </q-card>
-  </q-dialog>
+          </div>
+          <div class="col-12 col-sm-6">
+            <div
+              v-if="selected"
+              class="text-caption q-mb-xs"
+            >
+              {{ t('acoustics.pressureHint') }}
+            </div>
+            <div
+              v-else
+              class="text-grey-5 text-caption"
+            >
+              {{ t('acoustics.pickMode') }}
+            </div>
+            <canvas
+              ref="pressureCanvas"
+              class="full-width"
+              :class="{ hidden: !selected }"
+              data-testid="acoustics-pressure"
+            />
+          </div>
+        </div>
+
+        <div class="text-subtitle2 q-mt-md">
+          {{ t('acoustics.subsTitle') }}
+        </div>
+        <div
+          v-if="!modes.subs.length"
+          class="text-grey-5 text-caption"
+        >
+          {{ t('acoustics.noSubs') }}
+        </div>
+        <q-list
+          v-else
+          dense
+          data-testid="acoustics-subs"
+        >
+          <q-item
+            v-for="sub in modes.subs"
+            :key="sub.id"
+          >
+            <q-item-section>
+              <q-item-label>{{ sub.label }}</q-item-label>
+              <q-item-label caption>
+                {{ t('acoustics.subScore', { score: Math.round((sub.score ?? 0) * 100) }) }}
+                <template v-if="sub.weak.length">
+                  · {{ t('acoustics.subWeak', { hz: sub.weak.join(', ') }) }}
+                </template>
+              </q-item-label>
+            </q-item-section>
+          </q-item>
+        </q-list>
+      </template>
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -316,6 +296,7 @@ import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { paintPressure } from '@/utils/acoustics';
+import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
 
 // Level-map settings, its result and the room modes (exact for a box room; solved numerically in

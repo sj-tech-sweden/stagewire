@@ -212,6 +212,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import { useConfirm } from '@/composables/useConfirm';
 import { api } from '@/boot/api';
 import { useGraphStore } from '@/stores/graph';
 import { graphBase } from '@/utils/patching';
@@ -228,6 +229,7 @@ const graphRoot = computed(() => graphBase(scopeId.value, props.venueId ? "venue
 const emit = defineEmits(['changed']);
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const graph = useGraphStore();
 
 const report = ref({ chains: [], issues: [], limits: {} });
@@ -319,11 +321,11 @@ async function saveCable(hop) {
 }
 
 async function disconnect(edgeId, name) {
-  $q.dialog({
+  confirm({
     title: t('console.dsnake.disconnectTitle'),
     message: t('console.dsnake.disconnectConfirm', { name }),
-    cancel: true,
-    persistent: false,
+    okLabel: t('console.dsnake.disconnectTitle'),
+    danger: true,
   }).onOk(async () => {
     try {
       await graph.deleteEdge(scopeId.value, edgeId);

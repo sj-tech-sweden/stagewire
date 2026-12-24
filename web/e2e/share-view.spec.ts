@@ -984,7 +984,7 @@ test('a share link can be revoked from the dialog and then stops working', async
   await expect(page.getByTestId('share-qr')).toBeVisible();
   const second = new URL(await page.getByTestId('share-link').inputValue()).searchParams.get('token');
   await page.getByTestId('share-revoke-all').click();
-  await page.getByTestId('share-revoke-all-ok').click();
+  await page.getByTestId('share-revoke-all-ok').getByRole('button').last().click();
   await expect(page.getByTestId('share-links-empty')).toBeVisible();
   const after = await request.get(`${API_BASE}/api/v1/jobs/${jobId}/mobile-view`, {
     params: { token: second! },

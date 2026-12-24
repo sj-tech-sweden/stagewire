@@ -553,12 +553,12 @@ test('a mic plan is suggested from the rundown and written only after accept', a
     await page.getByTestId('micplan-overview-view-full').click();
     await expect(page.getByTestId('micplan-overview-matrix')).toHaveCount(0);
     await expect(page.getByTestId('crew-micplan-song-s3')).toContainText('Dan');
-    await page.getByTestId('micplan-overview-close').click();
+    await page.getByTestId('micplan-overview').getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByTestId('micplan-overview-open').click();
     await expect(page.getByTestId('crew-micplan-song-s3')).toBeVisible();
     await page.getByTestId('micplan-overview-view-matrix').click();
     await expect(page.getByTestId('micplan-overview-matrix')).toBeVisible();
-    await page.getByTestId('micplan-overview-close').click();
+    await page.getByTestId('micplan-overview').getByRole('button', { name: 'Close', exact: true }).click();
     // Nothing is left to change, and pressing Suggest says so rather than doing nothing visible.
     await page.getByTestId('micplan-suggest').click();
     await expect(page.getByText('Nothing to change.').first()).toBeVisible();
@@ -704,7 +704,7 @@ test('the mic plan is usable on a phone without sideways scrolling', async ({ pa
       page.getByTestId('micplan-overview-card-s1').locator('[data-changed="true"]'),
     ).not.toHaveCount(0);
     await expect(page.getByTestId('micplan-overview-card-s3')).toContainText('Dan');
-    await page.getByTestId('micplan-overview-close').click();
+    await page.getByTestId('micplan-overview').getByRole('button', { name: 'Close', exact: true }).click();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );

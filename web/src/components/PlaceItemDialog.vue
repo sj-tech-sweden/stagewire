@@ -6,143 +6,137 @@
        (api/app/domains/audio/place_service.py) shows where each channel will go before anything
        is written: an empty channel (from a mixer import, say) is reused first, the rest are added
        after the list. The parent makes the item with the answer in one request (one undo step). -->
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('placeItem.title', { name: itemName })"
+    data-testid="place-item-dialog"
     @update:model-value="(v) => !v && cancel()"
   >
-    <q-card
-      :style="$q.screen.lt.sm ? '' : 'width: 560px; max-width: 92vw'"
-      data-testid="place-item-dialog"
-    >
-      <q-card-section class="text-h6">
-        {{ t('placeItem.title', { name: itemName }) }}
-      </q-card-section>
-      <q-card-section class="q-pt-none column q-gutter-sm">
+    <div class="column q-gutter-sm">
+      <q-select
+        v-model="variantId"
+        dense
+        outlined
+        emit-value
+        map-options
+        :options="variantOptions"
+        :label="t('placeItem.variant')"
+        data-testid="place-item-variant"
+      />
+      <q-list
+        v-if="variantId !== NONE && variant"
+        bordered
+        separator
+        class="rounded-borders"
+        data-testid="place-item-channels"
+      >
+        <q-item
+          v-for="(channel, index) in variant.channels"
+          :key="index"
+          tag="label"
+          class="place-item-row"
+          data-testid="place-item-channel"
+        >
+          <q-item-section side>
+            <q-checkbox
+              v-model="ticked[index]"
+              :data-testid="`place-item-tick-${index}`"
+            />
+          </q-item-section>
+          <q-item-section>
+            <q-item-label>
+              {{ channel.name }}
+              <q-badge
+                v-if="channel.stereo"
+                outline
+                color="secondary"
+                class="q-ml-xs"
+                :label="t('placeItem.stereo')"
+              />
+            </q-item-label>
+            <q-item-label
+              caption
+              lines="1"
+            >
+              {{ channelCaption(channel) }}
+            </q-item-label>
+          </q-item-section>
+          <q-item-section
+            side
+            data-testid="place-item-number"
+          >
+            <template v-if="placementOf(index)">
+              <span class="text-weight-medium">{{ placementOf(index).numbers.join('/') }}</span>
+              <q-badge
+                :color="placementOf(index).reused.every(Boolean) ? 'positive' : 'grey-7'"
+                :label="placementOf(index).reused.every(Boolean) ? t('placeItem.reused') : t('placeItem.new')"
+              />
+            </template>
+          </q-item-section>
+        </q-item>
+      </q-list>
+      <template v-if="variantId !== NONE && pickedChannels.length">
         <q-select
-          v-model="variantId"
+          v-if="lists.length"
+          v-model="listId"
           dense
           outlined
           emit-value
           map-options
-          :options="variantOptions"
-          :label="t('placeItem.variant')"
-          data-testid="place-item-variant"
+          :options="lists"
+          :label="t('placeItem.list')"
+          data-testid="place-item-list"
         />
-        <q-list
-          v-if="variantId !== NONE && variant"
-          bordered
-          separator
-          class="rounded-borders"
-          data-testid="place-item-channels"
-        >
-          <q-item
-            v-for="(channel, index) in variant.channels"
-            :key="index"
-            tag="label"
-            class="place-item-row"
-            data-testid="place-item-channel"
-          >
-            <q-item-section side>
-              <q-checkbox
-                v-model="ticked[index]"
-                :data-testid="`place-item-tick-${index}`"
-              />
-            </q-item-section>
-            <q-item-section>
-              <q-item-label>
-                {{ channel.name }}
-                <q-badge
-                  v-if="channel.stereo"
-                  outline
-                  color="secondary"
-                  class="q-ml-xs"
-                  :label="t('placeItem.stereo')"
-                />
-              </q-item-label>
-              <q-item-label
-                caption
-                lines="1"
-              >
-                {{ channelCaption(channel) }}
-              </q-item-label>
-            </q-item-section>
-            <q-item-section
-              side
-              data-testid="place-item-number"
-            >
-              <template v-if="placementOf(index)">
-                <span class="text-weight-medium">{{ placementOf(index).numbers.join('/') }}</span>
-                <q-badge
-                  :color="placementOf(index).reused.every(Boolean) ? 'positive' : 'grey-7'"
-                  :label="placementOf(index).reused.every(Boolean) ? t('placeItem.reused') : t('placeItem.new')"
-                />
-              </template>
-            </q-item-section>
-          </q-item>
-        </q-list>
-        <template v-if="variantId !== NONE && pickedChannels.length">
-          <q-select
-            v-if="lists.length"
-            v-model="listId"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="lists"
-            :label="t('placeItem.list')"
-            data-testid="place-item-list"
-          />
-          <div
-            v-else
-            class="text-caption text-grey"
-            data-testid="place-item-new-list"
-          >
-            {{ t('placeItem.newList', { name: NEW_LIST }) }}
-          </div>
-          <div
-            v-if="summary"
-            class="text-body2"
-            data-testid="place-item-summary"
-          >
-            {{ summary }}
-          </div>
-          <q-banner
-            v-if="preview?.beyond?.length"
-            dense
-            rounded
-            class="bg-warning text-dark"
-            data-testid="place-item-beyond"
-          >
-            {{ t('placeItem.beyond', { numbers: preview.beyond.join(', ') }) }}
-          </q-banner>
-        </template>
         <div
-          v-if="error"
-          class="text-negative text-body2"
+          v-else
+          class="text-caption text-grey"
+          data-testid="place-item-new-list"
         >
-          {{ error }}
+          {{ t('placeItem.newList', { name: NEW_LIST }) }}
         </div>
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          flat
-          no-caps
-          :label="t('common.cancel')"
-          data-testid="place-item-cancel"
-          @click="cancel"
-        />
-        <q-btn
-          color="primary"
-          no-caps
-          data-edit
-          :label="t('placeItem.add')"
-          data-testid="place-item-confirm"
-          @click="confirm"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+        <div
+          v-if="summary"
+          class="text-body2"
+          data-testid="place-item-summary"
+        >
+          {{ summary }}
+        </div>
+        <q-banner
+          v-if="preview?.beyond?.length"
+          dense
+          rounded
+          class="bg-warning text-dark"
+          data-testid="place-item-beyond"
+        >
+          {{ t('placeItem.beyond', { numbers: preview.beyond.join(', ') }) }}
+        </q-banner>
+      </template>
+      <div
+        v-if="error"
+        class="text-negative text-body2"
+      >
+        {{ error }}
+      </div>
+    </div>
+    <template #actions>
+      <q-btn
+        flat
+        no-caps
+        :label="t('common.cancel')"
+        data-testid="place-item-cancel"
+        @click="cancel"
+      />
+      <q-btn
+        unelevated
+        color="primary"
+        no-caps
+        data-edit
+        :label="t('placeItem.add')"
+        data-testid="place-item-confirm"
+        @click="confirm"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -151,6 +145,7 @@ import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { useChannelTemplatesStore } from '@/stores/channelTemplates';
+import AppDialog from '@/components/AppDialog.vue';
 
 // "No channels" is offered as one more variant, so the choice is one tap on a phone too
 const NONE = '__none__';

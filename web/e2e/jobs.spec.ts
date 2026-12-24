@@ -227,7 +227,7 @@ test('a job moved to the trash can be restored from the job list', async ({ page
   await page.goto(`/jobs/${job.id}`);
   await page.getByTestId('open-job-details').click();
   await page.getByTestId('job-move-to-trash').click();
-  await page.getByTestId('job-trash-move-confirm').click();
+  await page.getByTestId('job-trash-move-confirm').getByRole('button').last().click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId('gone-leave')).toHaveCount(0);
   await page.getByTestId('job-search').fill(title);

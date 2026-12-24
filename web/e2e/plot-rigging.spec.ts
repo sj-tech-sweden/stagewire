@@ -113,7 +113,7 @@ test('a truss is drawn on the plot with its loads and capacity colour', async ({
   // hung in 3D
   await page.getByTestId('open-3d').click();
   await expect(page.getByTestId('viewer-3d')).toHaveAttribute('data-rigging', '1');
-  await page.getByTestId('viewer-3d-close').click();
+  await page.getByTestId('viewer-3d-dialog').getByRole('button', { name: 'Close', exact: true }).click();
 
   // off the plot again; the rigging point and its loads stay
   await expect(canvas).toHaveAttribute('data-selected', truss.id);

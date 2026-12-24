@@ -217,7 +217,7 @@ test('the fader tray can be used by tap on a phone', async ({ page, request }) =
   await unpin.click();
   await expect(page.locator('.q-dialog')).toBeVisible();
   // Quasar's confirm has Cancel then OK; the OK button is the last action
-  await page.locator('.q-dialog .q-card__actions .q-btn').last().click();
+  await page.locator('.q-dialog .ec-dialog__actions .q-btn').last().click();
   await expect(page.getByTestId('console-save-status')).toHaveAttribute('data-status', 'saved');
 });
 

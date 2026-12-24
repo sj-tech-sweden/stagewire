@@ -189,8 +189,8 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, toRef } from 'vue';
-import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import { useConfirm } from '@/composables/useConfirm';
 import { useLightingIdentify } from '@/composables/useLightingIdentify';
 import { useAuthStore } from '@/stores/auth';
 import { useLightingChecksStore } from '@/stores/lightingChecks';
@@ -203,7 +203,7 @@ const props = defineProps({
   fixtures: { type: Array, default: () => [] },
 });
 const { t } = useI18n();
-const $q = useQuasar();
+const confirm = useConfirm();
 const auth = useAuthStore();
 const store = useLightingChecksStore();
 const { armed: identifyArmed, identify } = useLightingIdentify(toRef(props, 'jobId'));
@@ -265,11 +265,11 @@ async function send(row) {
 }
 
 function confirmReset() {
-  $q.dialog({
+  confirm({
     title: t('lampCheck.reset'),
     message: t('lampCheck.resetConfirm'),
-    cancel: true,
-    persistent: true,
+    okLabel: t('lampCheck.reset'),
+    danger: true,
   }).onOk(async () => {
     try {
       await store.reset(props.jobId);

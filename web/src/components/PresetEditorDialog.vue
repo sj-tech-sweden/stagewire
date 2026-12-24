@@ -602,7 +602,7 @@
           :label="t('micplan.close')"
           @click="emit('update:modelValue', false)"
         />
-        <AsyncBtn
+        <EcAsyncBtn
           color="primary"
           no-caps
           icon="save"
@@ -617,7 +617,7 @@
 </template>
 
 <script setup>
-import AsyncBtn from '@/components/AsyncBtn.vue';
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

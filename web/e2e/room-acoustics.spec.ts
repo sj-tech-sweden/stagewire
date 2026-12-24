@@ -109,7 +109,7 @@ test('the level map follows the canvas level and can add reflections', async ({ 
   const reflected = page.waitForRequest((req) => req.url().includes('/coverage-level') && req.url().includes('reflections=true'));
   await page.getByTestId('acoustics-reflections').click();
   await reflected;
-  await page.getByTestId('acoustics-close').click();
+  await page.getByTestId('acoustics-dialog').getByRole('button', { name: 'Close', exact: true }).click();
 
   // the canvas level picker sets the level both maps are drawn for
   const onBalcony = page.waitForRequest((req) => req.url().includes('/coverage-level') && req.url().includes('level=balcony'));

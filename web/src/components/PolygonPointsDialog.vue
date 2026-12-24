@@ -1,95 +1,90 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
+    :title="title"
+    size="sm"
+    data-testid="polygon-points-dialog"
     @update:model-value="(v) => emit('update:modelValue', v)"
     @show="load"
   >
-    <q-card
-      style="width: 460px; max-width: 95vw"
-      data-testid="polygon-points-dialog"
+    <div class="text-caption text-grey q-mb-sm">
+      {{ hint || t('stagePlot.pointsHint') }}
+    </div>
+    <div
+      v-for="(pt, i) in rows"
+      :key="pt.key"
+      class="row items-center q-col-gutter-xs q-mb-xs"
+      data-testid="polygon-point-row"
     >
-      <q-card-section class="text-h6">
-        {{ title }}
-      </q-card-section>
-      <q-card-section class="q-pt-none">
-        <div class="text-caption text-grey q-mb-sm">
-          {{ hint || t('stagePlot.pointsHint') }}
-        </div>
-        <div
-          v-for="(pt, i) in rows"
-          :key="pt.key"
-          class="row items-center q-col-gutter-xs q-mb-xs"
-          data-testid="polygon-point-row"
-        >
-          <div class="col-auto text-grey-6 point-index">
-            {{ i + 1 }}
-          </div>
-          <NumberField
-            v-model="pt.x"
-            cm
-            class="col"
-            :label="t('stagePlot.pointX')"
-          />
-          <NumberField
-            v-model="pt.y"
-            cm
-            class="col"
-            :label="t('stagePlot.pointY')"
-          />
-          <div class="col-auto text-caption text-grey point-len">
-            {{ lengthTo(i) }}
-          </div>
-          <q-btn
-            flat
-            dense
-            round
-            icon="delete"
-            data-edit
-            color="negative"
-            :aria-label="t('stagePlot.removePoint')"
-            @click="rows.splice(i, 1)"
-          />
-        </div>
-        <q-btn
-          dense
-          no-caps
-          outline
-          icon="add"
-          data-edit
-          :label="t('stagePlot.addPoint')"
-          data-testid="polygon-add-point"
-          @click="addPoint"
-        />
-        <div
-          v-if="rows.length >= 3"
-          class="text-caption text-grey q-mt-sm"
-          data-testid="polygon-area"
-        >
-          {{ t('stagePlot.pointsArea', { area: (polygonArea(points()) / 10000).toFixed(1) }) }}
-        </div>
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          flat
-          no-caps
-          :label="t('app.actions.cancel')"
-          @click="emit('update:modelValue', false)"
-        />
-        <AsyncBtn
-          color="primary"
-          no-caps
-          :label="t('app.actions.save')"
-          :disable="rows.length !== 0 && rows.length < 3"
-          data-testid="polygon-save"
-          :action="save"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+      <div class="col-auto text-grey-6 point-index">
+        {{ i + 1 }}
+      </div>
+      <NumberField
+        v-model="pt.x"
+        cm
+        class="col"
+        :label="t('stagePlot.pointX')"
+      />
+      <NumberField
+        v-model="pt.y"
+        cm
+        class="col"
+        :label="t('stagePlot.pointY')"
+      />
+      <div class="col-auto text-caption text-grey point-len">
+        {{ lengthTo(i) }}
+      </div>
+      <q-btn
+        flat
+        dense
+        round
+        icon="delete"
+        data-edit
+        color="negative"
+        :aria-label="t('stagePlot.removePoint')"
+        @click="rows.splice(i, 1)"
+      />
+    </div>
+    <q-btn
+      dense
+      no-caps
+      outline
+      icon="add"
+      data-edit
+      :label="t('stagePlot.addPoint')"
+      data-testid="polygon-add-point"
+      @click="addPoint"
+    />
+    <div
+      v-if="rows.length >= 3"
+      class="text-caption text-grey q-mt-sm"
+      data-testid="polygon-area"
+    >
+      {{ t('stagePlot.pointsArea', { area: (polygonArea(points()) / 10000).toFixed(1) }) }}
+    </div>
+    <template #actions>
+      <q-btn
+        flat
+        no-caps
+        :label="t('app.actions.cancel')"
+        @click="emit('update:modelValue', false)"
+      />
+      <EcAsyncBtn
+        unelevated
+        color="primary"
+        no-caps
+        :label="t('app.actions.save')"
+        :disable="rows.length !== 0 && rows.length < 3"
+        data-testid="polygon-save"
+        :action="save"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
-import AsyncBtn from '@/components/AsyncBtn.vue';
+import AppDialog from '@/components/AppDialog.vue';
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 // Edits a polygon (the audience area) as a list of [x, y] corners in cm, for when dragging is not
 // accurate enough: you type the measured coordinates. Each row also shows the length of the edge
 // that runs from that corner to the next, so the shape can be checked against a tape measure.

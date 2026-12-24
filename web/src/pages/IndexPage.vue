@@ -136,73 +136,70 @@
       {{ t('jobs.noJobs') }}
     </q-card>
 
-    <q-dialog v-model="dialog">
-      <q-card style="min-width: 400px">
-        <q-card-section>
-          <div class="text-h6">
-            {{ t('jobs.createTitle') }}
-          </div>
-        </q-card-section>
-        <q-card-section class="q-gutter-md">
-          <q-input
-            v-model="form.title"
-            :label="t('jobs.fieldTitle')"
-            outlined
-            dense
-            autofocus
-          />
-          <q-select
-            v-model="form.venue_id"
-            outlined
-            dense
-            :options="venueOptions"
-            :label="t('jobs.fieldVenue')"
-            :hint="t('jobs.venueHint')"
-            use-input
-            emit-value
-            map-options
-            clearable
-            input-debounce="0"
-            @filter="onVenueFilter"
-          >
-            <template #no-option="{ inputValue }">
-              <q-item>
-                <q-item-section>
-                  <q-btn
-                    flat
-                    no-caps
-                    color="primary"
-                    :label="t('venues.createNew', { name: inputValue || '' })"
-                    @click="onCreateVenue(inputValue)"
-                  />
-                </q-item-section>
-              </q-item>
-            </template>
-          </q-select>
-          <DateField
-            v-model="form.event_date"
-            time
-            :label="t('jobs.fieldEventDate')"
-          />
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            :label="t('app.actions.cancel')"
-          />
-          <q-btn
-            unelevated
-            :label="t('jobs.create')"
-            color="primary"
-            :disable="!form.title"
-            :loading="creating"
-            data-testid="job-create"
-            @click="create"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <AppDialog
+      v-model="dialog"
+      :title="t('jobs.createTitle')"
+      size="sm"
+    >
+      <div class="q-gutter-md">
+        <q-input
+          v-model="form.title"
+          :label="t('jobs.fieldTitle')"
+          outlined
+          dense
+          autofocus
+        />
+        <q-select
+          v-model="form.venue_id"
+          outlined
+          dense
+          :options="venueOptions"
+          :label="t('jobs.fieldVenue')"
+          :hint="t('jobs.venueHint')"
+          use-input
+          emit-value
+          map-options
+          clearable
+          input-debounce="0"
+          @filter="onVenueFilter"
+        >
+          <template #no-option="{ inputValue }">
+            <q-item>
+              <q-item-section>
+                <q-btn
+                  flat
+                  no-caps
+                  color="primary"
+                  :label="t('venues.createNew', { name: inputValue || '' })"
+                  @click="onCreateVenue(inputValue)"
+                />
+              </q-item-section>
+            </q-item>
+          </template>
+        </q-select>
+        <DateField
+          v-model="form.event_date"
+          time
+          :label="t('jobs.fieldEventDate')"
+        />
+      </div>
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          :label="t('app.actions.cancel')"
+        />
+        <q-btn
+          unelevated
+          :label="t('jobs.create')"
+          color="primary"
+          :disable="!form.title"
+          :loading="creating"
+          data-testid="job-create"
+          @click="create"
+        />
+      </template>
+    </AppDialog>
 
     <CopyJobDialog
       :model-value="!!copyFrom"
@@ -218,6 +215,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
+import AppDialog from '@/components/AppDialog.vue';
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue'
 import { apiErrorText } from '@/utils/errors';
 import { useJobsStore } from '@/stores/jobs';

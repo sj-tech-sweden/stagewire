@@ -4,205 +4,188 @@
        reuses NotesDisplay so what you type renders exactly as it will once saved. Cancelling discards
        the draft. The toolbar lets non-Markdown users apply formatting: each button manipulates the
        textarea selection and inserts the matching markdown syntax. -->
-  <q-dialog
+  <AppDialog
     v-model="open"
+    :title="title || t('workspace.notes')"
     persistent
     maximized
+    closable
   >
-    <q-card class="column">
-      <q-bar class="bg-primary text-white">
-        <div class="text-subtitle1 ellipsis">
-          {{ title || t('workspace.notes') }}
-        </div>
-        <q-space />
-        <q-btn
-          dense
-          flat
-          round
-          icon="close"
-          :aria-label="t('app.actions.cancel')"
-          @click="cancel"
-        />
-      </q-bar>
-
-      <q-card-section class="col column q-pa-md overflow-auto">
-        <!-- Formatting toolbar. Buttons are icon-only with a tooltip label; the actual insertion
+    <div class="fit column no-wrap">
+      <!-- Formatting toolbar. Buttons are icon-only with a tooltip label; the actual insertion
              is handled by applyInline / togglePrefix / toggleNumbered / toggleHeading / insertLink which read
        the textarea selection. -->
-        <div
-          class="row q-gutter-xs wrap q-mb-sm items-center"
-          data-testid="markdown-toolbar"
-        >
-          <q-btn
-            flat
-            dense
-            icon="format_bold"
-            :aria-label="t('workspace.toolbar.bold')"
-            data-testid="markdown-toolbar-bold"
-            @click="applyInline('**', '**', 'bold')"
-          >
-            <q-tooltip>{{ t('workspace.toolbar.bold') }}</q-tooltip>
-          </q-btn>
-          <q-btn
-            flat
-            dense
-            icon="format_italic"
-            :aria-label="t('workspace.toolbar.italic')"
-            data-testid="markdown-toolbar-italic"
-            @click="applyInline('*', '*', 'italic')"
-          >
-            <q-tooltip>{{ t('workspace.toolbar.italic') }}</q-tooltip>
-          </q-btn>
-          <q-btn
-            flat
-            dense
-            icon="format_strikethrough"
-            :aria-label="t('workspace.toolbar.strike')"
-            data-testid="markdown-toolbar-strike"
-            @click="applyInline('~~', '~~', 'strike')"
-          >
-            <q-tooltip>{{ t('workspace.toolbar.strike') }}</q-tooltip>
-          </q-btn>
-          <q-separator vertical />
-          <q-separator vertical />
-          <template
-            v-for="level in headingLevels"
-            :key="level"
-          >
-            <q-btn
-              flat
-              dense
-              :label="`H${level}`"
-              :aria-label="`${t('workspace.toolbar.heading')} ${level}`"
-              :data-testid="`markdown-toolbar-heading-${level}`"
-              @click="toggleHeading(level)"
-            >
-              <q-tooltip>{{ t('workspace.toolbar.heading') }} {{ level }}</q-tooltip>
-            </q-btn>
-          </template>
-          <q-separator vertical />
-          <q-btn
-            flat
-            dense
-            icon="format_list_bulleted"
-            :aria-label="t('workspace.toolbar.bullet')"
-            data-testid="markdown-toolbar-bullet"
-            @click="togglePrefix('- ')"
-          >
-            <q-tooltip>{{ t('workspace.toolbar.bullet') }}</q-tooltip>
-          </q-btn>
-          <q-btn
-            flat
-            dense
-            icon="format_list_numbered"
-            :aria-label="t('workspace.toolbar.numbered')"
-            data-testid="markdown-toolbar-numbered"
-            @click="toggleNumbered()"
-          >
-            <q-tooltip>{{ t('workspace.toolbar.numbered') }}</q-tooltip>
-          </q-btn>
-          <q-btn
-            flat
-            dense
-            icon="format_quote"
-            :aria-label="t('workspace.toolbar.quote')"
-            data-testid="markdown-toolbar-quote"
-            @click="togglePrefix('> ')"
-          >
-            <q-tooltip>{{ t('workspace.toolbar.quote') }}</q-tooltip>
-          </q-btn>
-          <q-separator vertical />
-          <q-btn
-            flat
-            dense
-            icon="link"
-            :aria-label="t('workspace.toolbar.link')"
-            data-testid="markdown-toolbar-link"
-            @click="insertLink"
-          >
-            <q-tooltip>{{ t('workspace.toolbar.link') }}</q-tooltip>
-          </q-btn>
-          <q-btn
-            flat
-            dense
-            icon="code"
-            :aria-label="t('workspace.toolbar.code')"
-            data-testid="markdown-toolbar-code"
-            @click="applyInline('`', '`', 'code')"
-          >
-            <q-tooltip>{{ t('workspace.toolbar.code') }}</q-tooltip>
-          </q-btn>
-          <q-btn
-            flat
-            dense
-            icon="data_object"
-            :aria-label="t('workspace.toolbar.codeBlock')"
-            data-testid="markdown-toolbar-codeblock"
-            @click="applyInline('```\n', '\n```', 'code')"
-          >
-            <q-tooltip>{{ t('workspace.toolbar.codeBlock') }}</q-tooltip>
-          </q-btn>
-        </div>
-
-        <div
-          class="row q-col-gutter-md col-grow"
-          :class="{ column: $q.screen.lt.sm }"
-        >
-          <q-input
-            ref="editorInput"
-            v-model="draft"
-            type="textarea"
-            outlined
-            autogrow
-            class="col"
-            :label="t('workspace.editNotes')"
-            :hint="t('workspace.markdownHint')"
-            data-testid="markdown-editor-input"
-          />
-          <div class="col column">
-            <div class="text-caption text-grey-7 q-mb-xs">
-              {{ t('workspace.preview') }}
-            </div>
-            <div class="notes-preview col q-pa-sm rounded-borders">
-              <NotesDisplay
-                v-if="draft"
-                :notes="draft"
-                :rows="0"
-              />
-              <div
-                v-else
-                class="text-grey-6"
-              >
-                {{ t('workspace.previewEmpty') }}
-              </div>
-            </div>
-          </div>
-        </div>
-      </q-card-section>
-
-      <q-card-actions
-        align="right"
-        class="q-pa-md"
+      <div
+        class="row q-gutter-xs wrap q-mb-sm items-center"
+        data-testid="markdown-toolbar"
       >
         <q-btn
           flat
-          :label="t('app.actions.cancel')"
-          data-testid="markdown-editor-cancel"
-          @click="cancel"
+          dense
+          icon="format_bold"
+          :aria-label="t('workspace.toolbar.bold')"
+          data-testid="markdown-toolbar-bold"
+          @click="applyInline('**', '**', 'bold')"
+        >
+          <q-tooltip>{{ t('workspace.toolbar.bold') }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          flat
+          dense
+          icon="format_italic"
+          :aria-label="t('workspace.toolbar.italic')"
+          data-testid="markdown-toolbar-italic"
+          @click="applyInline('*', '*', 'italic')"
+        >
+          <q-tooltip>{{ t('workspace.toolbar.italic') }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          flat
+          dense
+          icon="format_strikethrough"
+          :aria-label="t('workspace.toolbar.strike')"
+          data-testid="markdown-toolbar-strike"
+          @click="applyInline('~~', '~~', 'strike')"
+        >
+          <q-tooltip>{{ t('workspace.toolbar.strike') }}</q-tooltip>
+        </q-btn>
+        <q-separator vertical />
+        <q-separator vertical />
+        <template
+          v-for="level in headingLevels"
+          :key="level"
+        >
+          <q-btn
+            flat
+            dense
+            :label="`H${level}`"
+            :aria-label="`${t('workspace.toolbar.heading')} ${level}`"
+            :data-testid="`markdown-toolbar-heading-${level}`"
+            @click="toggleHeading(level)"
+          >
+            <q-tooltip>{{ t('workspace.toolbar.heading') }} {{ level }}</q-tooltip>
+          </q-btn>
+        </template>
+        <q-separator vertical />
+        <q-btn
+          flat
+          dense
+          icon="format_list_bulleted"
+          :aria-label="t('workspace.toolbar.bullet')"
+          data-testid="markdown-toolbar-bullet"
+          @click="togglePrefix('- ')"
+        >
+          <q-tooltip>{{ t('workspace.toolbar.bullet') }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          flat
+          dense
+          icon="format_list_numbered"
+          :aria-label="t('workspace.toolbar.numbered')"
+          data-testid="markdown-toolbar-numbered"
+          @click="toggleNumbered()"
+        >
+          <q-tooltip>{{ t('workspace.toolbar.numbered') }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          flat
+          dense
+          icon="format_quote"
+          :aria-label="t('workspace.toolbar.quote')"
+          data-testid="markdown-toolbar-quote"
+          @click="togglePrefix('> ')"
+        >
+          <q-tooltip>{{ t('workspace.toolbar.quote') }}</q-tooltip>
+        </q-btn>
+        <q-separator vertical />
+        <q-btn
+          flat
+          dense
+          icon="link"
+          :aria-label="t('workspace.toolbar.link')"
+          data-testid="markdown-toolbar-link"
+          @click="insertLink"
+        >
+          <q-tooltip>{{ t('workspace.toolbar.link') }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          flat
+          dense
+          icon="code"
+          :aria-label="t('workspace.toolbar.code')"
+          data-testid="markdown-toolbar-code"
+          @click="applyInline('`', '`', 'code')"
+        >
+          <q-tooltip>{{ t('workspace.toolbar.code') }}</q-tooltip>
+        </q-btn>
+        <q-btn
+          flat
+          dense
+          icon="data_object"
+          :aria-label="t('workspace.toolbar.codeBlock')"
+          data-testid="markdown-toolbar-codeblock"
+          @click="applyInline('```\n', '\n```', 'code')"
+        >
+          <q-tooltip>{{ t('workspace.toolbar.codeBlock') }}</q-tooltip>
+        </q-btn>
+      </div>
+
+      <div
+        class="row q-col-gutter-md col-grow"
+        :class="{ column: $q.screen.lt.sm }"
+      >
+        <q-input
+          ref="editorInput"
+          v-model="draft"
+          type="textarea"
+          outlined
+          autogrow
+          class="col"
+          :label="t('workspace.editNotes')"
+          :hint="t('workspace.markdownHint')"
+          data-testid="markdown-editor-input"
         />
-        <AsyncBtn
-          color="primary"
-          :label="t('app.actions.save')"
-          data-testid="markdown-editor-save"
-          :action="save"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+        <div class="col column">
+          <div class="text-caption text-grey-7 q-mb-xs">
+            {{ t('workspace.preview') }}
+          </div>
+          <div class="notes-preview col q-pa-sm rounded-borders">
+            <NotesDisplay
+              v-if="draft"
+              :notes="draft"
+              :rows="0"
+            />
+            <div
+              v-else
+              class="text-grey-6"
+            >
+              {{ t('workspace.previewEmpty') }}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <template #actions>
+      <q-btn
+        flat
+        :label="t('app.actions.cancel')"
+        data-testid="markdown-editor-cancel"
+        @click="cancel"
+      />
+      <EcAsyncBtn
+        unelevated
+        color="primary"
+        :label="t('app.actions.save')"
+        data-testid="markdown-editor-save"
+        :action="save"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
-import AsyncBtn from '@/components/AsyncBtn.vue';
+import AppDialog from '@/components/AppDialog.vue';
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

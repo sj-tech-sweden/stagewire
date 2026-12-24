@@ -1,202 +1,187 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('workspace.library')"
+    size="lg"
+    closable
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card class="library-card column no-wrap">
-      <q-card-section class="row items-center q-pb-none">
-        <div class="text-h6 col">
-          {{ t('workspace.library') }}
-        </div>
-        <q-btn
-          v-close-popup
-          flat
-          round
-          icon="close"
-          :aria-label="t('common.cancel')"
+    <div class="q-gutter-sm">
+      <div class="text-caption text-grey-6">
+        {{ t('lights.subtitle') }}
+      </div>
+      <div class="row q-col-gutter-sm items-center">
+        <q-input
+          v-model="newType"
+          class="col"
+          dense
+          outlined
+          :label="t('workspace.typeName')"
+          data-testid="library-type-name"
+          @keyup.enter="addType"
         />
-      </q-card-section>
-
-      <q-card-section class="q-gutter-sm">
-        <div class="text-caption text-grey-6">
-          {{ t('lights.subtitle') }}
-        </div>
-        <div class="row q-col-gutter-sm items-center">
+        <q-btn
+          color="primary"
+          no-caps
+          icon="add"
+          data-edit
+          :disable="!newType.trim()"
+          :label="t('workspace.addType')"
+          data-testid="library-add-type"
+          @click="addType"
+        />
+      </div>
+      <StockwireProductPicker
+        :model-value="null"
+        gear-type="fixture"
+        :label="t('lights.fromStockwire')"
+        :hint="t('lights.fromStockwireHint')"
+        @update:model-value="importFromStockwire"
+      />
+    </div>
+    <div
+      v-if="!library.types.length"
+      class="q-pa-md text-grey-6"
+    >
+      {{ t('workspace.noTypes') }}
+    </div>
+    <q-expansion-item
+      v-for="type in library.types"
+      :key="type.id"
+      group="types"
+      :label="type.name"
+      :caption="[type.manufacturer, `${type.modes.length} ${t('workspace.modes')}`].filter(Boolean).join(' · ')"
+      data-testid="library-type"
+    >
+      <div class="q-pa-md q-gutter-sm">
+        <div class="row q-col-gutter-sm">
           <q-input
-            v-model="newType"
-            class="col"
+            :model-value="type.name"
+            class="col-12 col-sm-6"
             dense
             outlined
             :label="t('workspace.typeName')"
-            data-testid="library-type-name"
-            @keyup.enter="addType"
+            @change="(v) => saveType(type, { name: v })"
+          />
+          <q-input
+            :model-value="type.manufacturer"
+            class="col-12 col-sm-6"
+            dense
+            outlined
+            :label="t('workspace.maker')"
+            @change="(v) => saveType(type, { manufacturer: v })"
+          />
+          <NumberField
+            :model-value="type.weight_kg"
+            nullable
+            class="col-6"
+            :label="t('lights.typeWeight')"
+            @update:model-value="(v) => saveType(type, { weight_kg: v })"
+          />
+          <NumberField
+            :model-value="type.power_watts"
+            nullable
+            class="col-6"
+            :label="t('lights.typePower')"
+            @update:model-value="(v) => saveType(type, { power_watts: v })"
+          />
+        </div>
+        <q-badge
+          v-if="type.source !== 'manual'"
+          color="teal"
+          :label="type.source"
+        />
+
+        <div class="text-subtitle2">
+          {{ t('workspace.modes') }}
+        </div>
+        <div
+          v-for="mode in type.modes"
+          :key="mode.id"
+          class="row q-col-gutter-xs items-center"
+          data-testid="library-mode"
+        >
+          <q-input
+            :model-value="mode.name"
+            class="col"
+            dense
+            outlined
+            :label="t('lights.mode')"
+            @change="(v) => saveMode(type, mode, { name: v })"
+          />
+          <NumberField
+            :model-value="mode.footprint"
+            integer
+            class="col-4"
+            :min="1"
+            :max="512"
+            :label="t('lights.colFootprint')"
+            @update:model-value="(v) => saveMode(type, mode, { footprint: v })"
+          />
+          <q-btn
+            flat
+            dense
+            round
+            color="negative"
+            icon="close"
+            :aria-label="t('workspace.remove')"
+            @click="run(() => library.deleteMode(context.value, type.id, mode.id))"
+          />
+        </div>
+        <div class="row q-col-gutter-xs items-center">
+          <q-input
+            v-model="drafts[type.id].name"
+            class="col"
+            dense
+            outlined
+            :label="t('workspace.modeName')"
+            data-testid="library-mode-name"
+          />
+          <NumberField
+            v-model="drafts[type.id].footprint"
+            live
+            nullable
+            integer
+            class="col-4"
+            :min="1"
+            :max="512"
+            :label="t('lights.colFootprint')"
+            data-testid="library-mode-footprint"
           />
           <q-btn
             color="primary"
+            dense
             no-caps
             icon="add"
             data-edit
-            :disable="!newType.trim()"
-            :label="t('workspace.addType')"
-            data-testid="library-add-type"
-            @click="addType"
+            :disable="!drafts[type.id].name.trim() || !drafts[type.id].footprint"
+            :label="t('workspace.addMode')"
+            data-testid="library-add-mode"
+            @click="addMode(type)"
           />
         </div>
-        <StockwireProductPicker
-          :model-value="null"
-          gear-type="fixture"
-          :label="t('lights.fromStockwire')"
-          :hint="t('lights.fromStockwireHint')"
-          @update:model-value="importFromStockwire"
+        <q-btn
+          flat
+          no-caps
+          color="negative"
+          icon="delete"
+          data-edit
+          :label="t('workspace.deleteType')"
+          @click="removeType(type)"
         />
-      </q-card-section>
-
-      <q-separator />
-      <div class="col scroll">
-        <div
-          v-if="!library.types.length"
-          class="q-pa-md text-grey-6"
-        >
-          {{ t('workspace.noTypes') }}
-        </div>
-        <q-expansion-item
-          v-for="type in library.types"
-          :key="type.id"
-          group="types"
-          :label="type.name"
-          :caption="[type.manufacturer, `${type.modes.length} ${t('workspace.modes')}`].filter(Boolean).join(' · ')"
-          data-testid="library-type"
-        >
-          <div class="q-pa-md q-gutter-sm">
-            <div class="row q-col-gutter-sm">
-              <q-input
-                :model-value="type.name"
-                class="col-12 col-sm-6"
-                dense
-                outlined
-                :label="t('workspace.typeName')"
-                @change="(v) => saveType(type, { name: v })"
-              />
-              <q-input
-                :model-value="type.manufacturer"
-                class="col-12 col-sm-6"
-                dense
-                outlined
-                :label="t('workspace.maker')"
-                @change="(v) => saveType(type, { manufacturer: v })"
-              />
-              <NumberField
-                :model-value="type.weight_kg"
-                nullable
-                class="col-6"
-                :label="t('lights.typeWeight')"
-                @update:model-value="(v) => saveType(type, { weight_kg: v })"
-              />
-              <NumberField
-                :model-value="type.power_watts"
-                nullable
-                class="col-6"
-                :label="t('lights.typePower')"
-                @update:model-value="(v) => saveType(type, { power_watts: v })"
-              />
-            </div>
-            <q-badge
-              v-if="type.source !== 'manual'"
-              color="teal"
-              :label="type.source"
-            />
-
-            <div class="text-subtitle2">
-              {{ t('workspace.modes') }}
-            </div>
-            <div
-              v-for="mode in type.modes"
-              :key="mode.id"
-              class="row q-col-gutter-xs items-center"
-              data-testid="library-mode"
-            >
-              <q-input
-                :model-value="mode.name"
-                class="col"
-                dense
-                outlined
-                :label="t('lights.mode')"
-                @change="(v) => saveMode(type, mode, { name: v })"
-              />
-              <NumberField
-                :model-value="mode.footprint"
-                integer
-                class="col-4"
-                :min="1"
-                :max="512"
-                :label="t('lights.colFootprint')"
-                @update:model-value="(v) => saveMode(type, mode, { footprint: v })"
-              />
-              <q-btn
-                flat
-                dense
-                round
-                color="negative"
-                icon="close"
-                :aria-label="t('workspace.remove')"
-                @click="run(() => library.deleteMode(context.value, type.id, mode.id))"
-              />
-            </div>
-            <div class="row q-col-gutter-xs items-center">
-              <q-input
-                v-model="drafts[type.id].name"
-                class="col"
-                dense
-                outlined
-                :label="t('workspace.modeName')"
-                data-testid="library-mode-name"
-              />
-              <NumberField
-                v-model="drafts[type.id].footprint"
-                live
-                nullable
-                integer
-                class="col-4"
-                :min="1"
-                :max="512"
-                :label="t('lights.colFootprint')"
-                data-testid="library-mode-footprint"
-              />
-              <q-btn
-                color="primary"
-                dense
-                no-caps
-                icon="add"
-                data-edit
-                :disable="!drafts[type.id].name.trim() || !drafts[type.id].footprint"
-                :label="t('workspace.addMode')"
-                data-testid="library-add-mode"
-                @click="addMode(type)"
-              />
-            </div>
-            <q-btn
-              flat
-              no-caps
-              color="negative"
-              icon="delete"
-              data-edit
-              :label="t('workspace.deleteType')"
-              @click="removeType(type)"
-            />
-          </div>
-        </q-expansion-item>
       </div>
-    </q-card>
-  </q-dialog>
+    </q-expansion-item>
+  </AppDialog>
 </template>
 
 <script setup>
+import { useConfirm } from '@/composables/useConfirm';
 import { apiErrorText } from '@/utils/errors';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
+import AppDialog from '@/components/AppDialog.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import NumberField from '@/components/NumberField.vue';
 
@@ -210,6 +195,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue']);
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const library = useFixtureLibraryStore();
 const newType = ref('');
 const drafts = reactive({});
@@ -268,7 +254,7 @@ function addMode(type) {
 }
 
 function removeType(type) {
-  $q.dialog({ title: t('workspace.deleteType'), message: type.name, cancel: true, persistent: true }).onOk(() =>
+  confirm({ title: t('workspace.deleteType'), message: type.name, danger: true }).onOk(() =>
     run(() => library.deleteType(context.value, type.id)),
   );
 }
@@ -281,11 +267,3 @@ function importFromStockwire(product) {
   });
 }
 </script>
-
-<style scoped>
-.library-card {
-  width: 640px;
-  max-width: 100vw;
-  max-height: 90vh;
-}
-</style>

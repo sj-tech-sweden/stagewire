@@ -156,6 +156,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
+import { useConfirm } from '@/composables/useConfirm';
 import { useHistoryStore } from '@/stores/history';
 import { apiErrorText } from '@/utils/errors';
 import { historyStepLabel } from '@/utils/workspace';
@@ -172,6 +173,7 @@ const tr = { has: (key) => te(key), t: (key) => t(key) };
 const title = (entry) => entryTitle(entry, tr);
 const stepName = (entry) => historyStepLabel(entry, tr);
 const $q = useQuasar();
+const confirm = useConfirm();
 const history = useHistoryStore();
 const drawer = ref(false);
 const now = ref(Date.now());
@@ -198,12 +200,12 @@ async function run(call, message) {
   } catch (err) {
     if (isHistoryConflict(err)) {
       const list = err.response.data.detail.conflicts.map((c) => `• ${c}`).join('\n');
-      $q.dialog({
+      confirm({
         title: t('history.conflictTitle'),
         message: `${t('history.conflictMessage')}\n${list}`,
-        ok: { label: t('history.anyway'), color: 'warning', noCaps: true, 'data-testid': 'history-force' },
-        cancel: { flat: true, noCaps: true },
-        persistent: true,
+        okLabel: t('history.anyway'),
+        danger: true,
+        'data-testid': 'history-force',
       }).onOk(async () => {
         try {
           const data = await call(true);
@@ -253,12 +255,11 @@ async function doRedo() {
 function confirmRestore(entry) {
   const seq = entry ? entry.seq : 0;
   if (seq === history.cursor) return;
-  $q.dialog({
+  confirm({
     title: t('history.restoreTitle'),
     message: entry ? t('history.restoreConfirm', { label: title(entry) }) : t('history.restoreConfirmStart'),
-    ok: { label: t('history.restore'), color: 'primary', noCaps: true, 'data-testid': 'history-restore-ok' },
-    cancel: { flat: true, noCaps: true },
-    persistent: true,
+    okLabel: t('history.restore'),
+    'data-testid': 'history-restore-ok',
   }).onOk(() =>
     run(
       (force) => history.restore(seq, force),

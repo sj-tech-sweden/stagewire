@@ -350,190 +350,175 @@
       </q-card>
     </template>
 
-    <q-dialog
+    <AppDialog
       v-model="multiviewDialogOpen"
-      :maximized="$q.screen.lt.sm"
+      :title="t('video.addMultiview')"
+      size="sm"
     >
-      <q-card style="min-width: min(360px, 90vw)">
-        <q-card-section class="text-h6">
-          {{ t('video.addMultiview') }}
-        </q-card-section>
-        <q-card-section class="q-pt-none">
-          <q-input
-            v-model="multiviewForm.name"
-            dense
-            outlined
-            autofocus
-            :label="t('video.multiviewName')"
-            data-testid="video-new-multiview-name"
-          />
-          <q-select
-            :model-value="multiviewForm.layout"
-            :options="layoutOptions"
-            emit-value
-            map-options
-            dense
-            outlined
-            class="q-mt-sm"
-            :label="t('video.layout')"
-            data-testid="video-new-multiview-layout"
-            @update:model-value="onPresetPicked"
-          />
-          <NumberField
-            v-model="multiviewForm.windows"
-            live
-            nullable
-            integer
-            class="q-mt-sm"
-            :label="t('video.windows')"
-            data-testid="video-new-multiview-windows"
-          />
-          <div class="text-caption text-grey-7 q-mt-sm">
-            {{ t('video.multiviewHint') }}
-          </div>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
-            :label="t('workspace.cancel')"
-          />
-          <AsyncBtn
-            color="primary"
-            no-caps
-            :label="t('video.createMultiview')"
-            data-testid="video-create-multiview"
-            :action="addMultiview"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+      <q-input
+        v-model="multiviewForm.name"
+        dense
+        outlined
+        autofocus
+        :label="t('video.multiviewName')"
+        data-testid="video-new-multiview-name"
+      />
+      <q-select
+        :model-value="multiviewForm.layout"
+        :options="layoutOptions"
+        emit-value
+        map-options
+        dense
+        outlined
+        class="q-mt-sm"
+        :label="t('video.layout')"
+        data-testid="video-new-multiview-layout"
+        @update:model-value="onPresetPicked"
+      />
+      <NumberField
+        v-model="multiviewForm.windows"
+        live
+        nullable
+        integer
+        class="q-mt-sm"
+        :label="t('video.windows')"
+        data-testid="video-new-multiview-windows"
+      />
+      <div class="text-caption text-grey-7 q-mt-sm">
+        {{ t('video.multiviewHint') }}
+      </div>
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          :label="t('workspace.cancel')"
+        />
+        <EcAsyncBtn
+          unelevated
+          color="primary"
+          no-caps
+          :label="t('video.createMultiview')"
+          data-testid="video-create-multiview"
+          :action="addMultiview"
+        />
+      </template>
+    </AppDialog>
 
-    <q-dialog
+    <AppDialog
       v-model="windowPickerOpen"
-      :maximized="$q.screen.lt.sm"
+      :title="t('video.windowPickerTitle')"
+      :subtitle="t('video.windowPickerFor', { n: (selectedWindow?.windowIndex ?? 0) + 1 })"
+      data-testid="windowPickerDialog"
     >
-      <q-card
-        style="width: min(520px, 95vw)"
-        data-testid="windowPickerDialog"
+      <q-input
+        v-model="sourceSearch"
+        data-view-ok
+        dense
+        outlined
+        clearable
+        :placeholder="t('video.searchSources')"
+        data-testid="video-source-search"
       >
-        <q-card-section class="text-h6">
-          {{ t('video.windowPickerTitle') }}
-          <div class="text-caption text-grey-7">
-            {{ t('video.windowPickerFor', { n: (selectedWindow?.windowIndex ?? 0) + 1 }) }}
-          </div>
-        </q-card-section>
-        <q-card-section class="q-pt-none">
-          <q-input
-            v-model="sourceSearch"
-            data-view-ok
-            dense
-            outlined
-            clearable
-            :placeholder="t('video.searchSources')"
-            data-testid="video-source-search"
+        <template #prepend>
+          <q-icon name="search" />
+        </template>
+      </q-input>
+      <q-checkbox
+        v-model="pickerFollow"
+        dense
+        :label="t('video.followSource')"
+        data-testid="video-picker-follow"
+        @update:model-value="onFollowChange"
+      />
+      <q-input
+        v-model="pickerLabel"
+        dense
+        outlined
+        class="q-mt-sm"
+        :label="t('video.windowLabel')"
+        :disable="pickerFollow"
+        data-testid="video-picker-label"
+        @change="pickerFollow = false"
+      />
+      <q-tabs
+        v-model="sourceTab"
+        dense
+        align="justify"
+        active-color="primary"
+        indicator-color="primary"
+        no-caps
+        class="q-mt-sm"
+        data-testid="video-source-tabs"
+      >
+        <q-tab
+          v-for="tab in sourceTabs"
+          :key="tab.name"
+          :name="tab.name"
+          :label="tab.label"
+          :data-testid="`video-source-tab-${tab.name}`"
+        />
+      </q-tabs>
+      <q-separator />
+      <q-tab-panels
+        v-model="sourceTab"
+        animated
+        class="bg-transparent"
+      >
+        <q-tab-panel
+          v-for="(tab, index) in sourceTabs"
+          :key="tab.name"
+          :name="tab.name"
+          class="q-pa-none"
+        >
+          <q-item
+            v-for="option in filteredSourceGroups[index]?.options || []"
+            :key="option.value"
+            clickable
+            :active="pickerSource === option.value"
+            :data-testid="index === 0 ? `video-pick-${option.value}` : `video-pick-${index}-${option.value}`"
+            @click="chooseSource(option.value)"
           >
-            <template #prepend>
-              <q-icon name="search" />
-            </template>
-          </q-input>
-          <q-checkbox
-            v-model="pickerFollow"
-            dense
-            :label="t('video.followSource')"
-            data-testid="video-picker-follow"
-            @update:model-value="onFollowChange"
-          />
-          <q-input
-            v-model="pickerLabel"
-            dense
-            outlined
-            class="q-mt-sm"
-            :label="t('video.windowLabel')"
-            :disable="pickerFollow"
-            data-testid="video-picker-label"
-            @change="pickerFollow = false"
-          />
-          <q-tabs
-            v-model="sourceTab"
-            dense
-            align="justify"
-            active-color="primary"
-            indicator-color="primary"
-            no-caps
-            class="q-mt-sm"
-            data-testid="video-source-tabs"
-          >
-            <q-tab
-              v-for="tab in sourceTabs"
-              :key="tab.name"
-              :name="tab.name"
-              :label="tab.label"
-              :data-testid="`video-source-tab-${tab.name}`"
-            />
-          </q-tabs>
-          <q-separator />
-          <q-tab-panels
-            v-model="sourceTab"
-            animated
-            class="bg-transparent"
-          >
-            <q-tab-panel
-              v-for="(tab, index) in sourceTabs"
-              :key="tab.name"
-              :name="tab.name"
-              class="q-pa-none"
+            <q-item-section
+              v-if="index === 0"
+              avatar
             >
-              <q-item
-                v-for="option in filteredSourceGroups[index]?.options || []"
-                :key="option.value"
-                clickable
-                :active="pickerSource === option.value"
-                :data-testid="index === 0 ? `video-pick-${option.value}` : `video-pick-${index}-${option.value}`"
-                @click="chooseSource(option.value)"
-              >
-                <q-item-section
-                  v-if="index === 0"
-                  avatar
-                >
-                  <q-icon :name="option.icon" />
-                </q-item-section>
-                <q-item-section>{{ option.label }}</q-item-section>
-              </q-item>
-              <div
-                v-if="!(filteredSourceGroups[index]?.options || []).length"
-                class="text-caption text-grey-6 q-pa-md"
-              >
-                {{ t('video.noSourcesInGroup') }}
-              </div>
-            </q-tab-panel>
-          </q-tab-panels>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            flat
-            no-caps
-            :label="t('video.clearSource')"
-            data-testid="video-picker-clear"
-            @click="chooseSource(null)"
-          />
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
-            :label="t('workspace.cancel')"
-          />
-          <AsyncBtn
-            color="primary"
-            no-caps
-            :label="t('workspace.save')"
-            data-testid="video-picker-save"
-            :action="saveWindowPicker"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+              <q-icon :name="option.icon" />
+            </q-item-section>
+            <q-item-section>{{ option.label }}</q-item-section>
+          </q-item>
+          <div
+            v-if="!(filteredSourceGroups[index]?.options || []).length"
+            class="text-caption text-grey-6 q-pa-md"
+          >
+            {{ t('video.noSourcesInGroup') }}
+          </div>
+        </q-tab-panel>
+      </q-tab-panels>
+      <template #actions>
+        <q-btn
+          flat
+          no-caps
+          :label="t('video.clearSource')"
+          data-testid="video-picker-clear"
+          @click="chooseSource(null)"
+        />
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          :label="t('workspace.cancel')"
+        />
+        <EcAsyncBtn
+          unelevated
+          color="primary"
+          no-caps
+          :label="t('workspace.save')"
+          data-testid="video-picker-save"
+          :action="saveWindowPicker"
+        />
+      </template>
+    </AppDialog>
 
     <ChainFlowDialog
       v-model="flowOpen"
@@ -592,7 +577,9 @@
 </template>
 
 <script setup>
-import AsyncBtn from '@/components/AsyncBtn.vue';
+import { useConfirm } from '@/composables/useConfirm';
+import AppDialog from '@/components/AppDialog.vue';
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
@@ -635,6 +622,7 @@ const props = defineProps({
 const scopeId = computed(() => props.venueId || props.jobId);
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const graph = useGraphStore();
 const patcher = usePatch();
 const listId = ref(null);
@@ -1401,7 +1389,7 @@ async function saveChain(steps) {
 }
 
 function removeNode(node) {
-  $q.dialog({ title: t('workspace.remove'), message: node.name, cancel: true, persistent: true }).onOk(
+  confirm({ title: t('workspace.remove'), message: node.name, okLabel: t('workspace.remove'), danger: true }).onOk(
     async () => {
       try {
         await graph.deleteDevice(scopeId.value, node.id);

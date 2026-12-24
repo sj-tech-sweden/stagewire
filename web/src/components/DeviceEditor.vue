@@ -238,6 +238,7 @@
 </template>
 
 <script setup>
+import { useConfirm } from '@/composables/useConfirm';
 import AdaptiveTable from '@/components/AdaptiveTable.vue';
 import { apiErrorText } from '@/utils/errors';
 import { isRevisionConflict } from '@/utils/graph';
@@ -259,6 +260,7 @@ const props = defineProps({
 const scopeId = computed(() => props.venueId || props.jobId);
 const { t, te } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const graph = useGraphStore();
 const stockwire = useStockwireStore();
 const dialogOpen = ref(false);
@@ -379,7 +381,7 @@ async function saveNow(form) {
 }
 
 function remove(device) {
-  $q.dialog({ title: t('workspace.remove'), message: device.name, cancel: true, persistent: true }).onOk(
+  confirm({ title: t('workspace.remove'), message: device.name, okLabel: t('workspace.remove'), danger: true }).onOk(
     async () => {
       try {
         await graph.deleteDevice(scopeId.value, device.id);

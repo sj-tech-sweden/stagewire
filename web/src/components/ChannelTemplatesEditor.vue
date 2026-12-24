@@ -193,6 +193,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
+import { useConfirm } from '@/composables/useConfirm';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import { useChannelTemplatesStore } from '@/stores/channelTemplates';
 import { presetById } from '@/utils/stagePlotPresets';
@@ -201,6 +202,7 @@ import { apiErrorText } from '@/utils/errors';
 
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const store = useChannelTemplatesStore();
 
 // The editor works on a copy; `dirty` is set by any edit and cleared by save/reset. While the copy
@@ -332,11 +334,11 @@ async function save() {
 }
 
 function confirmReset() {
-  $q.dialog({
+  confirm({
     title: t('channelTemplates.reset'),
     message: t('channelTemplates.resetQuestion'),
-    cancel: true,
-    persistent: true,
+    okLabel: t('channelTemplates.reset'),
+    danger: true,
   }).onOk(async () => {
     try {
       await store.reset();

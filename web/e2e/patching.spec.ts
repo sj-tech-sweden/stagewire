@@ -155,11 +155,11 @@ test('patching onto a taken socket asks to move it, and moving takes it over', a
   // cancelling keeps Kick where it is
   await patchMicInto(page, 'Mic Snare', 4);
   await expect(page.getByText(/is used by Ch 1 Kick|används av Ch 1 Kick/)).toBeVisible();
-  await page.getByTestId('patch-move-cancel').click();
+  await page.getByTestId('patch-move-ok').getByRole('button', { name: 'Cancel' }).click();
   expect((await s.node(kick.ch.id)).attributes.dsp_source?.socket).toBe(4);
 
   await page.getByTestId('inspector-patch-section').getByTestId('patch-submit').click();
-  await page.getByTestId('patch-move-ok').click();
+  await page.getByTestId('patch-move-ok').getByRole('button').last().click();
   await expect.poll(async () => (await s.node(snare.ch.id))?.attributes?.dsp_source?.socket).toBe(4);
   expect((await s.node(kick.ch.id)).attributes.dsp_source).toBeFalsy();
 });

@@ -465,6 +465,7 @@
 </template>
 
 <script setup>
+import { useConfirm } from '@/composables/useConfirm';
 import AdaptiveTable from '@/components/AdaptiveTable.vue';
 import { apiErrorText } from '@/utils/errors';
 import { isRevisionConflict } from '@/utils/graph';
@@ -515,6 +516,7 @@ const context = computed(() =>
 );
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const graph = useGraphStore();
 
 const library = useFixtureLibraryStore();
@@ -674,7 +676,7 @@ async function addFixtures(count) {
 onMounted(() => library.fetch(context.value).catch(() => {}));
 
 function remove(fixture) {
-  $q.dialog({ title: t('workspace.remove'), message: fixture.name, cancel: true, persistent: true }).onOk(
+  confirm({ title: t('workspace.remove'), message: fixture.name, okLabel: t('workspace.remove'), danger: true }).onOk(
     async () => {
       try {
         await graph.deleteDevice(scopeId.value, fixture.id);

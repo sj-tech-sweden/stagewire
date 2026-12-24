@@ -409,6 +409,7 @@
 </template>
 
 <script setup>
+import { useConfirm } from '@/composables/useConfirm';
 import { apiErrorText } from '@/utils/errors';
 import { usePatch } from '@/composables/usePatch';
 import { formatDateTime } from '@/utils/datetime';
@@ -528,6 +529,7 @@ const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const graph = useGraphStore();
 const selection = useSelectionStore();
 const consoleFollow = useConsoleFollowStore();
@@ -1383,11 +1385,10 @@ async function ensureVenue() {
   if (current?.venue_id) return current.venue_id;
   const name = current?.venue_name || current?.title || t('workspace.newVenue');
   const confirmed = await new Promise((resolve) => {
-    $q.dialog({
+    confirm({
       title: t('workspace.addOutletOnMap'),
       message: t('workspace.createVenueConfirm', { name }),
-      cancel: true,
-      persistent: true,
+      okLabel: t('workspace.addOutletOnMap'),
     })
       .onOk(() => resolve(true))
       .onCancel(() => resolve(false))
@@ -2112,24 +2113,24 @@ function removeDevice(device) {
   const count = owned.length
     ? graph.devices.filter((d) => d.kind === 'channel' && owned.includes(legacyId(d))).length
     : 0;
-  $q.dialog({
-    title: t('workspace.remove'),
-    message: count ? t('placeItem.deleteQuestion', { name: device.name, n: count }) : device.name,
-    ...(count
-      ? {
-          options: {
-            type: 'radio',
-            model: 'delete',
-            items: [
-              { label: t('placeItem.deleteChannels'), value: 'delete' },
-              { label: t('placeItem.keepChannels'), value: 'keep' },
-            ],
-          },
-        }
-      : {}),
-    cancel: true,
-    persistent: true,
-  }).onOk(async (choice) => {
+  const title = t('workspace.remove');
+  const question = count
+    ? $q.dialog({
+        title,
+        message: t('placeItem.deleteQuestion', { name: device.name, n: count }),
+        options: {
+          type: 'radio',
+          model: 'delete',
+          items: [
+            { label: t('placeItem.deleteChannels'), value: 'delete' },
+            { label: t('placeItem.keepChannels'), value: 'keep' },
+          ],
+        },
+        cancel: true,
+        persistent: true,
+      })
+    : confirm({ title, message: device.name, okLabel: title, danger: true });
+  question.onOk(async (choice) => {
     try {
       await graph.deleteDevice(jobId, device.id, { channels: count ? choice : 'keep' });
       graph.selectedDeviceId = null;

@@ -5,88 +5,82 @@
        stays on odd/even, and the console's built-in stereo inputs never move. The dialog asks for
        a dry run first and shows what will happen, including a gap a pair needs, before the move
        is applied. It is a dialog (not drag and drop) so it works the same by tap on a phone. -->
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('workspace.moveChannelsTitle')"
+    data-testid="move-channels-dialog"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card
-      :style="$q.screen.lt.sm ? '' : 'width: 520px; max-width: 92vw'"
-      data-testid="move-channels-dialog"
-    >
-      <q-card-section class="text-h6">
-        {{ t('workspace.moveChannelsTitle') }}
-      </q-card-section>
-      <q-card-section class="q-pt-none column q-gutter-sm">
-        <q-select
-          v-model="picked"
-          dense
-          outlined
-          multiple
-          use-chips
-          use-input
-          emit-value
-          map-options
-          input-debounce="0"
-          :options="filtered"
-          :label="t('workspace.moveWhich')"
-          data-testid="move-channels-pick"
-          @filter="filter"
-        />
-        <NumberField
-          v-model="target"
-          live
-          nullable
-          integer
-          :min="1"
-          :label="t('workspace.moveToChannel')"
-          :hint="t('workspace.moveToChannelHint')"
-          data-testid="move-channels-target"
-        />
+    <div class="column q-gutter-sm">
+      <q-select
+        v-model="picked"
+        dense
+        outlined
+        multiple
+        use-chips
+        use-input
+        emit-value
+        map-options
+        input-debounce="0"
+        :options="filtered"
+        :label="t('workspace.moveWhich')"
+        data-testid="move-channels-pick"
+        @filter="filter"
+      />
+      <NumberField
+        v-model="target"
+        live
+        nullable
+        integer
+        :min="1"
+        :label="t('workspace.moveToChannel')"
+        :hint="t('workspace.moveToChannelHint')"
+        data-testid="move-channels-target"
+      />
+      <div
+        v-if="error"
+        class="text-negative text-body2"
+        data-testid="move-channels-error"
+      >
+        {{ error }}
+      </div>
+      <template v-else-if="preview">
         <div
-          v-if="error"
-          class="text-negative text-body2"
-          data-testid="move-channels-error"
+          class="text-body2"
+          data-testid="move-channels-preview"
         >
-          {{ error }}
+          {{ previewText }}
         </div>
-        <template v-else-if="preview">
-          <div
-            class="text-body2"
-            data-testid="move-channels-preview"
-          >
-            {{ previewText }}
-          </div>
-          <q-banner
-            v-if="preview.gaps.length"
-            dense
-            rounded
-            class="bg-warning text-dark"
-            data-testid="move-channels-gap"
-          >
-            {{ t('workspace.moveGap', { pairs: preview.gaps.join(', ') }) }}
-          </q-banner>
-        </template>
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          flat
-          no-caps
-          :label="t('common.cancel')"
-          @click="emit('update:modelValue', false)"
-        />
-        <q-btn
-          color="primary"
-          no-caps
-          :label="t('workspace.moveButton')"
-          :loading="busy"
-          :disable="!preview || !!error"
-          data-testid="move-channels-apply"
-          @click="apply"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+        <q-banner
+          v-if="preview.gaps.length"
+          dense
+          rounded
+          class="bg-warning text-dark"
+          data-testid="move-channels-gap"
+        >
+          {{ t('workspace.moveGap', { pairs: preview.gaps.join(', ') }) }}
+        </q-banner>
+      </template>
+    </div>
+    <template #actions>
+      <q-btn
+        flat
+        no-caps
+        :label="t('common.cancel')"
+        @click="emit('update:modelValue', false)"
+      />
+      <q-btn
+        unelevated
+        color="primary"
+        no-caps
+        :label="t('workspace.moveButton')"
+        :loading="busy"
+        :disable="!preview || !!error"
+        data-testid="move-channels-apply"
+        @click="apply"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -96,6 +90,7 @@ import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { legacyId } from '@/utils/graphViews';
+import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({

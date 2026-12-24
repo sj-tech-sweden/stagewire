@@ -1,178 +1,173 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('workspace.bulkFixtures')"
+    size="lg"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card class="bulk-card">
-      <q-card-section class="text-h6">
-        {{ t('workspace.bulkFixtures') }}
-      </q-card-section>
-      <q-card-section class="q-pt-none">
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ t('workspace.bulkHint') }}
-        </div>
-        <div
-          v-for="(row, i) in rows"
-          :key="i"
-          class="row q-col-gutter-xs items-center q-mb-sm"
-          data-testid="bulk-row"
-        >
-          <q-select
-            v-model="row.fixture_type"
-            class="col-12 col-sm-4"
-            dense
-            outlined
-            use-input
-            hide-selected
-            fill-input
-            new-value-mode="add-unique"
-            input-debounce="0"
-            :options="typeOptions"
-            :label="t('lights.fixtureType')"
-            data-testid="bulk-type"
-            @filter="filterTypes"
-            @update:model-value="() => (row.channel_mode = '')"
-          />
-          <q-select
-            v-model="row.channel_mode"
-            class="col-6 col-sm-3"
-            dense
-            outlined
-            use-input
-            hide-selected
-            fill-input
-            new-value-mode="add-unique"
-            input-debounce="0"
-            :options="modeNames(row.fixture_type)"
-            :label="t('lights.mode')"
-            data-testid="bulk-mode"
-            @update:model-value="(v) => pickMode(row, v)"
-          />
-          <NumberField
-            v-model="row.footprint"
-            live
-            nullable
-            integer
-            class="col-3 col-sm-2"
-            :min="1"
-            :max="512"
-            :label="t('lights.footprint')"
-            data-testid="bulk-footprint"
-          />
-          <NumberField
-            v-model="row.quantity"
-            live
-            nullable
-            integer
-            class="col-3 col-sm-2"
-            :min="1"
-            :max="200"
-            :label="t('workspace.bulkQuantity')"
-            data-testid="bulk-quantity"
-          />
-          <q-btn
-            flat
-            dense
-            round
-            color="negative"
-            icon="close"
-            :disable="rows.length === 1"
-            :aria-label="t('workspace.remove')"
-            @click="rows.splice(i, 1)"
-          />
-          <q-input
-            v-model="row.label"
-            class="col-12 col-sm-6"
-            dense
-            outlined
-            :label="t('workspace.bulkLabel')"
-          />
-          <q-input
-            v-model="row.location"
-            class="col-6 col-sm-3"
-            dense
-            outlined
-            :label="t('lights.location')"
-          />
-          <q-input
-            v-model="row.gel"
-            class="col-6 col-sm-3"
-            dense
-            outlined
-            :label="t('lights.gel')"
-          />
-        </div>
-        <q-btn
-          flat
-          no-caps
-          icon="add"
-          data-edit
-          :label="t('workspace.bulkAddKind')"
-          data-testid="bulk-add-kind"
-          @click="rows.push(blank())"
-        />
+    <div class="text-caption text-grey-6 q-mb-sm">
+      {{ t('workspace.bulkHint') }}
+    </div>
+    <div
+      v-for="(row, i) in rows"
+      :key="i"
+      class="row q-col-gutter-xs items-center q-mb-sm"
+      data-testid="bulk-row"
+    >
+      <q-select
+        v-model="row.fixture_type"
+        class="col-12 col-sm-4"
+        dense
+        outlined
+        use-input
+        hide-selected
+        fill-input
+        new-value-mode="add-unique"
+        input-debounce="0"
+        :options="typeOptions"
+        :label="t('lights.fixtureType')"
+        data-testid="bulk-type"
+        @filter="filterTypes"
+        @update:model-value="() => (row.channel_mode = '')"
+      />
+      <q-select
+        v-model="row.channel_mode"
+        class="col-6 col-sm-3"
+        dense
+        outlined
+        use-input
+        hide-selected
+        fill-input
+        new-value-mode="add-unique"
+        input-debounce="0"
+        :options="modeNames(row.fixture_type)"
+        :label="t('lights.mode')"
+        data-testid="bulk-mode"
+        @update:model-value="(v) => pickMode(row, v)"
+      />
+      <NumberField
+        v-model="row.footprint"
+        live
+        nullable
+        integer
+        class="col-3 col-sm-2"
+        :min="1"
+        :max="512"
+        :label="t('lights.footprint')"
+        data-testid="bulk-footprint"
+      />
+      <NumberField
+        v-model="row.quantity"
+        live
+        nullable
+        integer
+        class="col-3 col-sm-2"
+        :min="1"
+        :max="200"
+        :label="t('workspace.bulkQuantity')"
+        data-testid="bulk-quantity"
+      />
+      <q-btn
+        flat
+        dense
+        round
+        color="negative"
+        icon="close"
+        :disable="rows.length === 1"
+        :aria-label="t('workspace.remove')"
+        @click="rows.splice(i, 1)"
+      />
+      <q-input
+        v-model="row.label"
+        class="col-12 col-sm-6"
+        dense
+        outlined
+        :label="t('workspace.bulkLabel')"
+      />
+      <q-input
+        v-model="row.location"
+        class="col-6 col-sm-3"
+        dense
+        outlined
+        :label="t('lights.location')"
+      />
+      <q-input
+        v-model="row.gel"
+        class="col-6 col-sm-3"
+        dense
+        outlined
+        :label="t('lights.gel')"
+      />
+    </div>
+    <q-btn
+      flat
+      no-caps
+      icon="add"
+      data-edit
+      :label="t('workspace.bulkAddKind')"
+      data-testid="bulk-add-kind"
+      @click="rows.push(blank())"
+    />
 
-        <div class="row q-col-gutter-sm q-mt-md">
-          <NumberField
-            v-model="universe"
-            live
-            nullable
-            integer
-            class="col-4"
-            :min="1"
-            :label="t('lights.universe')"
-            data-testid="bulk-universe"
-          />
-          <NumberField
-            v-model="startAddress"
-            live
-            nullable
-            integer
-            class="col-4"
-            :min="1"
-            :max="512"
-            :label="t('workspace.bulkStart')"
-            :hint="t('workspace.bulkStartHint')"
-            data-testid="bulk-start"
-          />
-          <NumberField
-            v-model="spacing"
-            live
-            nullable
-            integer
-            class="col-4"
-            :min="0"
-            :label="t('workspace.bulkSpacing')"
-            :disable="startAddress === '' || startAddress == null"
-          />
-        </div>
-        <div
-          class="text-caption q-mt-md"
-          data-testid="bulk-total"
-        >
-          {{ t('workspace.bulkTotal', { n: total }) }}
-        </div>
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          v-close-popup
-          flat
-          no-caps
-          :label="t('common.cancel')"
-        />
-        <q-btn
-          color="primary"
-          no-caps
-          :disable="!total || busy"
-          :loading="busy"
-          :label="t('workspace.bulkCreate', { n: total })"
-          data-testid="bulk-create"
-          @click="create"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+    <div class="row q-col-gutter-sm q-mt-md">
+      <NumberField
+        v-model="universe"
+        live
+        nullable
+        integer
+        class="col-4"
+        :min="1"
+        :label="t('lights.universe')"
+        data-testid="bulk-universe"
+      />
+      <NumberField
+        v-model="startAddress"
+        live
+        nullable
+        integer
+        class="col-4"
+        :min="1"
+        :max="512"
+        :label="t('workspace.bulkStart')"
+        :hint="t('workspace.bulkStartHint')"
+        data-testid="bulk-start"
+      />
+      <NumberField
+        v-model="spacing"
+        live
+        nullable
+        integer
+        class="col-4"
+        :min="0"
+        :label="t('workspace.bulkSpacing')"
+        :disable="startAddress === '' || startAddress == null"
+      />
+    </div>
+    <div
+      class="text-caption q-mt-md"
+      data-testid="bulk-total"
+    >
+      {{ t('workspace.bulkTotal', { n: total }) }}
+    </div>
+    <template #actions>
+      <q-btn
+        v-close-popup
+        flat
+        no-caps
+        :label="t('common.cancel')"
+      />
+      <q-btn
+        unelevated
+        color="primary"
+        no-caps
+        :disable="!total || busy"
+        :loading="busy"
+        :label="t('workspace.bulkCreate', { n: total })"
+        data-testid="bulk-create"
+        @click="create"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -181,6 +176,7 @@ import { useI18n } from 'vue-i18n';
 import { useGraphStore } from '@/stores/graph';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { modesForType } from '@/utils/workspace';
+import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
 
 // Adds several kinds of fixture at once. Each row is a library type (a new name is created in
@@ -276,10 +272,3 @@ async function create() {
   }
 }
 </script>
-
-<style scoped>
-.bulk-card {
-  width: 760px;
-  max-width: 100vw;
-}
-</style>
