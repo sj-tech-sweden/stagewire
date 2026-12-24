@@ -112,12 +112,15 @@ class SyncUtilitySettingsUpdate(BaseModel):
 #     channels over sACN at priority 200, repeating the console's frame for the rest.
 # 38: the RDM check (`lighting.rdm.result`) carries device/lamp hours and status messages.
 # 39: `lighting.monitor` / `lighting.monitor.frame`: the live DMX monitor (listen only).
-LATEST_LINK_PROTOCOL = 39
+# 40: `lighting.monitor` keeps up to 16 universes at once (was 4), for live light in the 3D view.
+LATEST_LINK_PROTOCOL = 40
 LIGHTING_SCAN_MIN_PROTOCOL = 34
 LIGHTING_RDM_MIN_PROTOCOL = 35
 LIGHTING_RDM_SET_MIN_PROTOCOL = 36
 LIGHTING_IDENTIFY_MIN_PROTOCOL = 37
 LIGHTING_MONITOR_MIN_PROTOCOL = 39
+# Protocol 40 (live lighting in the 3D view): Link watches up to 16 universes at once, not 4.
+LIGHTING_MONITOR_WIDE_PROTOCOL = 40
 DRIFT_MIN_PROTOCOL = 26
 # The first protocol that understands ``sync.restart``. Separate from LATEST_LINK_PROTOCOL: a later
 # bump makes a protocol-7 Link "outdated" but it can still be restarted remotely.

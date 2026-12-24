@@ -50,6 +50,7 @@
       :frame="plotFrame.frame.value"
       :device-scale="deviceScale"
       :rigging="plotRigging.overlay.value.shapes"
+      :job-id="jobId"
     />
     <ReportGenerationDialog
       v-model="reportDialog"

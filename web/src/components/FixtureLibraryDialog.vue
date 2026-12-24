@@ -143,6 +143,21 @@
                 flat
                 dense
                 round
+                icon="view_in_ar"
+                :color="hasLayout(mode.visual) ? 'amber-7' : 'grey-6'"
+                :aria-label="t('fixtureVisual.open')"
+                data-view-ok
+                data-testid="library-mode-visual"
+                @click="visualFor = { type, mode }"
+              >
+                <q-tooltip>
+                  {{ hasLayout(mode.visual) ? t('fixtureVisual.set', { n: mode.visual.channels.length }) : t('fixtureVisual.unset') }}
+                </q-tooltip>
+              </q-btn>
+              <q-btn
+                flat
+                dense
+                round
                 color="negative"
                 icon="close"
                 :aria-label="t('workspace.remove')"
@@ -194,6 +209,13 @@
         </q-expansion-item>
       </div>
     </q-card>
+    <FixtureVisualDialog
+      :model-value="!!visualFor"
+      :mode="visualFor?.mode"
+      :type-name="visualFor?.type.name"
+      @update:model-value="(v) => !v && (visualFor = null)"
+      @save="(visual) => saveMode(visualFor.type, visualFor.mode, { visual })"
+    />
   </q-dialog>
 </template>
 
@@ -204,6 +226,8 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
+import FixtureVisualDialog from '@/components/FixtureVisualDialog.vue';
+import { hasLayout } from '@/utils/fixtureVisual';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -218,6 +242,8 @@ const $q = useQuasar();
 const library = useFixtureLibraryStore();
 const newType = ref('');
 const drafts = reactive({});
+// the mode whose 3D layout is open: { type, mode }
+const visualFor = ref(null);
 
 const context = computed(() =>
   props.venueId

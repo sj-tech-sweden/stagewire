@@ -755,7 +755,11 @@ def identify_cache_key(job_id: uuid.UUID | str) -> str:
 # The context is signed for the job and the Link, so a frame can only reach the job room of the job
 # that asked that Link; it carries no request id, since one watch is renewed many times.
 
-MONITOR_MAX_UNIVERSES = 4
+# A Link before protocol 40 keeps at most 4 universes (the DMX monitor table); from 40 it keeps 16,
+# so the 3D view can follow a whole small or medium rig. The router refuses more than a Link keeps
+# rather than let it drop the rest without a word.
+MONITOR_MAX_UNIVERSES = 16
+MONITOR_OLD_MAX_UNIVERSES = 4
 
 
 class MonitorBody(BaseModel):

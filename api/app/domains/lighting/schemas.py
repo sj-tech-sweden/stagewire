@@ -1,6 +1,7 @@
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class FixtureBase(BaseModel):
@@ -63,6 +64,62 @@ class IdentifyChannel(BaseModel):
     value: int = Field(255, ge=0, le=255)
 
 
+# The channel attributes the 3D view understands (live lighting). Kept small on purpose: what a
+# basic visualiser can show (output, colour, where the beam points, how wide). A "_fine" channel is
+# the low byte of the one before it (16-bit). Shutter, gobos and colour wheels are left out: their
+# DMX ranges differ per fixture, so a wrong reading would show light that is not there. Keep in
+# step with web/src/utils/fixtureVisual.js VISUAL_ATTRIBUTES.
+VisualAttribute = Literal[
+    "dimmer",
+    "dimmer_fine",
+    "red",
+    "green",
+    "blue",
+    "white",
+    "amber",
+    "lime",
+    "uv",
+    "cyan",
+    "magenta",
+    "yellow",
+    "pan",
+    "pan_fine",
+    "tilt",
+    "tilt_fine",
+    "zoom",
+]
+
+
+class VisualChannel(BaseModel):
+    """One channel the 3D view reads: ``offset`` is 1-based within the mode."""
+
+    offset: int = Field(..., ge=1, le=512)
+    attribute: VisualAttribute
+
+
+class FixtureVisual(BaseModel):
+    """How to draw a fixture of this mode from live DMX. Empty channels = no layout (drawn dark).
+
+    Angles in degrees. ``beam_deg`` is the beam with the zoom channel at 0 (or the only beam
+    without a zoom channel) and ``beam_full_deg`` the beam with it at full, which may be the
+    narrower one; ``pan_deg``/``tilt_deg`` the full travel, so DMX half is the centre. None = the
+    view's default (25 deg beam, 540 pan, 270 tilt).
+    """
+
+    channels: list[VisualChannel] = Field(default_factory=list, max_length=32)
+    beam_deg: float | None = Field(None, gt=0, le=180)
+    beam_full_deg: float | None = Field(None, gt=0, le=180)
+    pan_deg: float | None = Field(None, gt=0, le=720)
+    tilt_deg: float | None = Field(None, gt=0, le=720)
+
+    @model_validator(mode="after")
+    def _one_channel_per_attribute(self):
+        seen = [c.attribute for c in self.channels]
+        if len(seen) != len(set(seen)):
+            raise ValueError("Each attribute can be on one channel only")
+        return self
+
+
 class FixtureModeCreate(BaseModel):
     name: str = Field("", max_length=128)
     footprint: int = Field(..., ge=1, le=512)
@@ -72,6 +129,7 @@ class FixtureModeUpdate(BaseModel):
     name: str | None = Field(None, max_length=128)
     footprint: int | None = Field(None, ge=1, le=512)
     identify_channels: list[IdentifyChannel] | None = Field(None, max_length=8)
+    visual: FixtureVisual | None = None
 
 
 class FixtureModeRead(BaseModel):
@@ -83,12 +141,18 @@ class FixtureModeRead(BaseModel):
     footprint: int
     position: int = 0
     identify_channels: list[IdentifyChannel] = []
+    visual: FixtureVisual = Field(default_factory=FixtureVisual)
 
     @field_validator("identify_channels", mode="before")
     @classmethod
     def _none_is_empty(cls, value):
         # A mode built in memory (not yet flushed) has no column default applied yet.
         return [] if value is None else value
+
+    @field_validator("visual", mode="before")
+    @classmethod
+    def _none_is_no_layout(cls, value):
+        return {} if value is None else value
 
 
 class FixtureTypeBase(BaseModel):

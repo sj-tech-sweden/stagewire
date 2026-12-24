@@ -240,3 +240,27 @@ priority, two Art-Net senders, or sACN and Art-Net at once).
   the view while someone watches.
 - Art-Net numbering follows the job's last network check (Universe 1 = Art-Net 0:0:0 by default).
   Unicast Art-Net to a node's own IP can't be heard by the laptop: such a universe shows a hint.
+
+# Live light in the 3D view (Link protocol 40)
+
+The job's 3D view has a "Live light" toggle (job only, shown when the plot has patched fixtures).
+With it on, the job's linked Link listens to every universe the drawn fixtures are patched on (the
+live DMX monitor above, renewed every 10 s) and each fixture's beam follows what it hears: output,
+colour, pan/tilt and zoom. It is a basic visualiser: a soft cone to the first surface the beam
+meets and a spot where it lands. Shutter, gobos and colour wheels are not drawn.
+
+- **Channel layout per fixture mode** (`FixtureMode.visual`): which channel is the dimmer (and its
+  fine byte), red/green/blue/white/amber/lime/UV, cyan/magenta/yellow, pan/tilt (and fine), zoom;
+  plus the beam angle (at zoom 0 and at full), and the pan/tilt travel. Set in the fixture library
+  ("3D layout" on a mode) from a preset or by hand, or filled from the GDTF files in an MVR import
+  (an import never replaces a layout an editor set). A fixture whose mode has no layout is drawn
+  dark: Stagewire does not guess the dimmer channel.
+- **Aim**: a fixed fixture shines out of its front, so it is aimed with the plot's yaw and pitch. A
+  moving head points away from its base at pan/tilt centre: down when it is 1 m or more above its
+  floor, up when it stands lower; tilt tips it towards its front, pan turns that about the base.
+- A load hung on a truss or point with a trim and no elevation of its own is drawn under the truss
+  in the 3D view (view only, nothing saved).
+- From protocol 40 Link keeps up to 16 universes at once (4 before); the API refuses more than the
+  Link keeps. Universes past that are named in the view's status line.
+- Watching needs an editor (as the monitor table does). A viewer sees the light while an editor has
+  it running. The view stops renewing when closed and Link stops 30 s later.

@@ -176,7 +176,9 @@ HEARTBEAT_SECONDS = 30
 # (only PIDs the device lists in SUPPORTED_PARAMETERS) for the lamp check (#398).
 # 39: `lighting.monitor` (watch/stop) / `lighting.monitor.frame`: live DMX levels per universe while
 # someone has the view open (lighting_monitor.py, #399). Listen only.
-LINK_PROTOCOL = 39
+# 40: the monitor keeps up to 16 universes at once (was 4), so Stagewire's 3D view can draw a whole
+# rig's live light from it.
+LINK_PROTOCOL = 40
 
 # Where a new Link is downloaded when Stagewire names no other page in sync.ready.
 DEFAULT_DOWNLOAD_URL = "https://github.com/sj-tech-sweden/stagewire/releases/latest"

@@ -139,11 +139,20 @@ async def find_or_create_type(
 
 
 async def ensure_mode(
-    db: AsyncSession, fixture_type: FixtureType, name: str, footprint: int | None
+    db: AsyncSession,
+    fixture_type: FixtureType,
+    name: str,
+    footprint: int | None,
+    visual: dict | None = None,
 ) -> FixtureMode | None:
-    """The named mode of a type, created with its footprint when it does not exist yet."""
+    """The named mode of a type, created with its footprint when it does not exist yet.
+
+    ``visual`` (the 3D view layout from a GDTF) fills a mode that has none yet; a layout an editor
+    already set is never replaced by an import."""
     for mode in fixture_type.modes:
         if mode.name.lower() == name.lower():
+            if visual and not (mode.visual or {}).get("channels"):
+                mode.visual = visual
             return mode
     if footprint is None:
         return None
@@ -152,6 +161,7 @@ async def ensure_mode(
         name=name,
         footprint=footprint,
         position=len(fixture_type.modes),
+        visual=visual or {},
     )
     db.add(mode)
     await db.flush()
@@ -171,6 +181,7 @@ async def apply_type(
     """
     data = data or {}
     type_modes = data.pop("type_modes", None) or {}
+    type_visuals = data.pop("type_visuals", None) or {}
     fixture_type = None
     if data.get("fixture_type_id"):
         fixture_type = await get_type(db, job_id, data["fixture_type_id"], venue_id=venue_id)
@@ -192,7 +203,7 @@ async def apply_type(
         return data
     data["fixture_type"] = fixture_type.name
     for name, footprint in type_modes.items():
-        await ensure_mode(db, fixture_type, name, footprint)
+        await ensure_mode(db, fixture_type, name, footprint, type_visuals.get(name))
 
     mode = None
     if data.get("fixture_mode_id"):
@@ -428,7 +439,7 @@ async def create_mode(db: AsyncSession, fixture_type: FixtureType, data: dict) -
 
 
 async def update_mode(db: AsyncSession, mode: FixtureMode, data: dict) -> FixtureMode:
-    """Raises ValueError when an identify channel lies past the mode's footprint."""
+    """Raises ValueError when an identify or 3D view channel lies past the mode's footprint."""
     footprint = data.get("footprint") or mode.footprint
     channels = data.get("identify_channels")
     if channels is None:
@@ -437,6 +448,11 @@ async def update_mode(db: AsyncSession, mode: FixtureMode, data: dict) -> Fixtur
         raise ValueError("An identify channel lies past the mode's channel count")
     if "identify_channels" in data and data["identify_channels"] is None:
         data = {**data, "identify_channels": []}
+    if "visual" in data:
+        data = {**data, "visual": data["visual"] or {}}
+    visual = data.get("visual", mode.visual) or {}
+    if any(int(c["offset"]) > footprint for c in visual.get("channels") or []):
+        raise ValueError("A 3D view channel lies past the mode's channel count")
     for key, value in data.items():
         setattr(mode, key, value)
     await db.commit()

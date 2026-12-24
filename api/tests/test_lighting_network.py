@@ -572,9 +572,18 @@ async def test_identify_flashes_the_modes_channels_and_reports_status(
         # port-address; only a frame signed for this job and Link reaches the job room.
         mon_url = f"{BASE}/jobs/{job_id}/lighting/monitor"
         too_many = await api.post(
-            mon_url, json={"utility_id": utility_id, "universes": [1, 2, 3, 4, 5]}
+            mon_url, json={"utility_id": utility_id, "universes": list(range(1, 18))}
         )
         assert too_many.status_code == 422
+        # A Link before protocol 40 keeps only 4 universes: more is refused, not dropped silently.
+        await link.send("sync.hello", {"capabilities": {"protocol": 39}})
+        await link.wait_for("sync.ready")
+        old_wide = await api.post(
+            mon_url, json={"utility_id": utility_id, "universes": [1, 2, 3, 4, 5]}
+        )
+        assert old_wide.status_code == 409 and "16" in old_wide.json()["detail"]
+        await link.send("sync.hello", {"capabilities": {"protocol": LATEST_LINK_PROTOCOL}})
+        await link.wait_for("sync.ready")
         watched = await api.post(mon_url, json={"utility_id": utility_id, "universes": [2]})
         assert watched.status_code == 200, watched.text
         watch = (await link.wait_for("lighting.monitor"))["payload"]
