@@ -83,14 +83,12 @@
         />
       </div>
       <div class="col-8 col-sm-3">
-        <q-input
+        <NumberField
           :model-value="view.windows.length"
-          type="number"
-          dense
-          outlined
+          integer
           :label="t('video.windows')"
           :data-testid="`video-window-count-${vi}`"
-          @change="(v) => setWindowCount(view, v)"
+          @update:model-value="(v) => setWindowCount(view, v)"
         />
       </div>
       <div class="col-4 col-sm-2 row justify-end q-gutter-sm">
@@ -203,6 +201,7 @@
 // the markup only, unchanged from when it lived in the page.
 import { inject } from 'vue';
 import { VIDEO_EDITOR } from '@/components/video/context';
+import NumberField from '@/components/NumberField.vue';
 
 const {
   applySpecs,

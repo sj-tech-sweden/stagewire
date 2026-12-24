@@ -331,12 +331,11 @@
             :options="toneOptions"
             :label="t('display.manage.tone')"
           />
-          <q-input
-            v-model.number="bannerDialog.seconds"
-            dense
-            outlined
-            type="number"
-            min="1"
+          <NumberField
+            v-model="bannerDialog.seconds"
+            live
+            nullable
+            :min="1"
             :label="t('display.manage.seconds')"
             :hint="t('display.manage.secondsHint')"
           />
@@ -372,6 +371,7 @@ import { api } from '@/boot/api';
 import { useAuthStore } from '@/stores/auth';
 import { useJobSocket } from '@/composables/useJobSocket';
 import CustomViewEditor from '@/components/display/CustomViewEditor.vue';
+import NumberField from '@/components/NumberField.vue';
 
 // The operator's view of one job's display screens (issue #199). Screens are paired and claimed
 // here; live status and changes arrive on the job room, so a second operator sees them immediately.

@@ -61,12 +61,12 @@
             v-if="summary.format === 'mvr'"
             class="q-mb-md"
           >
-            <q-input
-              v-model.number="firstId"
-              type="number"
-              min="1"
-              outlined
-              dense
+            <NumberField
+              v-model="firstId"
+              live
+              nullable
+              integer
+              :min="1"
               :label="t('lightingExport.firstId')"
               :hint="t('lightingExport.firstIdHint')"
               data-view-ok
@@ -142,6 +142,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   jobId: { type: String, required: true },

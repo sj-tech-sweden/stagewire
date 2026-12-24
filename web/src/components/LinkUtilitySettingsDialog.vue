@@ -153,11 +153,11 @@
                   data-testid="sync-settings-routing-prefix"
                   class="q-mb-sm"
                 />
-                <q-input
-                  v-model.number="settingsForm.routing_local_offset"
-                  outlined
-                  dense
-                  type="number"
+                <NumberField
+                  v-model="settingsForm.routing_local_offset"
+                  live
+                  nullable
+                  integer
                   :label="t('syncUtilities.routingOffset')"
                   class="q-mb-sm"
                 />
@@ -354,6 +354,7 @@ import { apiErrorText } from '@/utils/errors';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import ShureDiscoveryPanel from '@/components/ShureDiscoveryPanel.vue';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

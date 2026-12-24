@@ -380,12 +380,12 @@
             />
             <div class="row q-col-gutter-sm items-center">
               <div class="col-6">
-                <q-input
-                  v-model.number="auto.start"
-                  type="number"
-                  min="1"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="auto.start"
+                  live
+                  nullable
+                  integer
+                  :min="1"
                   :label="t('console.autoStart')"
                   data-testid="console-auto-start"
                   @update:model-value="auto.plan = null"
@@ -556,86 +556,86 @@
             />
             <div class="row q-col-gutter-sm">
               <div class="col-6">
-                <q-input
-                  v-model.number="form.total_slots"
-                  type="number"
-                  min="0"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="form.total_slots"
+                  live
+                  nullable
+                  integer
+                  :min="0"
                   :label="t('console.totalSlots')"
                   :hint="t('console.totalSlotsHint')"
                   data-testid="console-form-slots"
                 />
               </div>
               <div class="col-6">
-                <q-input
-                  v-model.number="form.max_mixes"
-                  type="number"
-                  min="0"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="form.max_mixes"
+                  live
+                  nullable
+                  integer
+                  :min="0"
                   :label="t('console.maxMixes')"
                 />
               </div>
               <div class="col-6">
-                <q-input
-                  v-model.number="form.stereo_slot_cost"
-                  type="number"
-                  min="1"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="form.stereo_slot_cost"
+                  live
+                  nullable
+                  integer
+                  :min="1"
                   :label="t('console.stereoCost')"
                 />
               </div>
               <div class="col-6">
-                <q-input
-                  v-model.number="form.lcr_slot_cost"
-                  type="number"
-                  min="1"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="form.lcr_slot_cost"
+                  live
+                  nullable
+                  integer
+                  :min="1"
                   :label="t('console.lcrCost')"
                 />
               </div>
               <div class="col-6">
-                <q-input
-                  v-model.number="form.mono"
-                  type="number"
-                  min="0"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="form.mono"
+                  live
+                  nullable
+                  integer
+                  :min="0"
                   :label="t('console.monoInputs')"
                 />
               </div>
               <div class="col-6">
-                <q-input
-                  v-model.number="form.dcas"
-                  type="number"
-                  min="0"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="form.dcas"
+                  live
+                  nullable
+                  integer
+                  :min="0"
                   :label="t('console.dcas')"
                 />
               </div>
               <div class="col-6">
-                <q-input
-                  v-model.number="form.fx_returns"
-                  type="number"
-                  min="0"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="form.fx_returns"
+                  live
+                  nullable
+                  integer
+                  :min="0"
                   :label="t('console.fxReturns')"
                   :hint="t('console.fxReturnsHint')"
                   data-testid="console-form-fx"
                 />
               </div>
               <div class="col-6">
-                <q-input
-                  v-model.number="form.layers"
-                  type="number"
-                  min="1"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="form.layers"
+                  live
+                  nullable
+                  integer
+                  :min="1"
                   :label="t('console.layers')"
                 />
               </div>
@@ -674,12 +674,12 @@
                 />
               </div>
               <div class="col-12 col-sm-3">
-                <q-input
-                  v-model.number="b.faders"
-                  type="number"
-                  min="0"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="b.faders"
+                  live
+                  nullable
+                  integer
+                  :min="0"
                   :label="t('console.faders')"
                 />
               </div>
@@ -727,43 +727,43 @@
                 />
               </div>
               <div class="col-6 col-sm-2">
-                <q-input
-                  v-model.number="x.slots"
-                  type="number"
-                  min="0"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="x.slots"
+                  live
+                  nullable
+                  integer
+                  :min="0"
                   :label="t('console.slotsShort')"
                 />
               </div>
               <div class="col-6 col-sm-2">
-                <q-input
-                  v-model.number="x.max_channels"
-                  type="number"
-                  min="0"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="x.max_channels"
+                  live
+                  nullable
+                  integer
+                  :min="0"
                   :label="t('console.maxTotal')"
                   data-testid="console-form-exp-max"
                 />
               </div>
               <div class="col-6 col-sm-2">
-                <q-input
-                  v-model.number="x.max_channels_in"
-                  type="number"
-                  min="0"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="x.max_channels_in"
+                  live
+                  nullable
+                  integer
+                  :min="0"
                   :label="t('console.maxIn')"
                 />
               </div>
               <div class="col-6 col-sm-2">
-                <q-input
-                  v-model.number="x.max_channels_out"
-                  type="number"
-                  min="0"
-                  dense
-                  outlined
+                <NumberField
+                  v-model="x.max_channels_out"
+                  live
+                  nullable
+                  integer
+                  :min="0"
                   :label="t('console.maxOut')"
                 />
               </div>
@@ -918,6 +918,7 @@ import { useGraphStore } from "@/stores/graph";
 import LinkPanel from "@/components/LinkPanel.vue";
 import MicPlanPanel from "@/components/MicPlanPanel.vue";
 import ShureReceiversPanel from "@/components/ShureReceiversPanel.vue";
+import NumberField from "@/components/NumberField.vue";
 import { useMicPlanStore } from "@/stores/micplan";
 import { combineStatus, createAutosaver } from "@/utils/autosave";
 import {

@@ -12,63 +12,63 @@
       class="row q-col-gutter-sm q-mb-sm"
       data-testid="micneed-rules"
     >
-      <q-input
-        v-model.number="rules.gap_songs"
+      <NumberField
+        v-model="rules.gap_songs"
+        live
+        nullable
+        integer
         class="col-6 col-sm-3"
-        type="number"
-        min="0"
-        max="10"
-        dense
-        outlined
+        :min="0"
+        :max="10"
         :disable="busy"
         :label="t('micplan.need.gap')"
         data-testid="micneed-gap"
-        @change="saveRules"
+        @commit="saveRules"
       >
         <q-tooltip>{{ t('micplan.need.gapHint') }}</q-tooltip>
-      </q-input>
-      <q-input
+      </NumberField>
+      <NumberField
         v-model="capText"
+        live
+        nullable
+        integer
         class="col-6 col-sm-3"
-        type="number"
-        min="1"
-        max="20"
-        dense
-        outlined
+        :min="1"
+        :max="20"
         :disable="busy"
         :label="t('micplan.need.cap')"
         :placeholder="t('micplan.need.noLimit')"
         data-testid="micneed-cap"
-        @change="saveRules"
+        @commit="saveRules"
       >
         <q-tooltip>{{ t('micplan.need.capHint') }}</q-tooltip>
-      </q-input>
-      <q-input
-        v-model.number="rules.spare_mics"
+      </NumberField>
+      <NumberField
+        v-model="rules.spare_mics"
+        live
+        nullable
+        integer
         class="col-6 col-sm-3"
-        type="number"
-        min="0"
-        max="50"
-        dense
-        outlined
+        :min="0"
+        :max="50"
         :disable="busy"
         :label="t('micplan.need.spareMics')"
         data-testid="micneed-spare-mics"
-        @change="saveRules"
+        @commit="saveRules"
       />
-      <q-input
-        v-model.number="rules.spare_percent"
+      <NumberField
+        v-model="rules.spare_percent"
+        live
+        nullable
+        integer
         class="col-6 col-sm-3"
-        type="number"
-        min="0"
-        max="100"
+        :min="0"
+        :max="100"
         suffix="%"
-        dense
-        outlined
         :disable="busy"
         :label="t('micplan.need.sparePercent')"
         data-testid="micneed-spare-percent"
-        @change="saveRules"
+        @commit="saveRules"
       />
       <div class="col-12">
         <q-toggle
@@ -221,6 +221,7 @@
 // with the stored connection settings, so a half-typed field name elsewhere is never saved with it.
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   plan: { type: Object, default: null },

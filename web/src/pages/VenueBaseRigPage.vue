@@ -695,15 +695,13 @@
             @close="graph.selectedDeviceId = null"
           >
             <template #extra>
-              <q-input
-                dense
-                outlined
-                type="number"
+              <NumberField
                 class="q-mb-sm"
                 :label="t('workspace.powerWatts')"
                 :model-value="graph.selectedDevice.attributes?.power_w"
+                nullable
                 data-testid="venue-device-power"
-                @update:model-value="(v) => updateDeviceAttr('power_w', v === '' ? null : Number(v))"
+                @update:model-value="(v) => updateDeviceAttr('power_w', v)"
               />
               <q-select
                 dense
@@ -939,6 +937,7 @@ import VideoEditor from '@/components/VideoEditor.vue';
 import DeviceEditor from '@/components/DeviceEditor.vue';
 import WorkspaceTable from '@/components/WorkspaceTable.vue';
 import CableRoutingPanel from '@/components/CableRoutingPanel.vue';
+import NumberField from '@/components/NumberField.vue';
 import { powerChanged } from '@/composables/usePowerRealtime';
 import { useGoneNotice } from '@/composables/useGoneNotice';
 const $q = useQuasar();

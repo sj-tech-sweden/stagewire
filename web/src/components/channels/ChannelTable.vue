@@ -52,13 +52,12 @@
           >
             <q-tooltip>{{ t("workspace.lineCheckHeard") }}</q-tooltip>
           </q-icon>
-          <q-input
+          <NumberField
             :model-value="slot.row.attributes.channel_number"
-            dense
+            integer
             borderless
-            type="number"
             class="col"
-            @change="(v) => setNumber(slot.row, Number(v))"
+            @update:model-value="(v) => setNumber(slot.row, v)"
           />
         </div>
       </q-td>
@@ -106,24 +105,16 @@
           class="row items-start q-gutter-x-xs q-mt-xs"
           style="flex-wrap: wrap"
         >
-          <q-input
+          <NumberField
             :model-value="slot.row.attributes.wireless_frequency_mhz"
-            dense
+            nullable
             borderless
-            type="number"
-            step="0.001"
+            :step="0.001"
             class="col"
             style="min-width: 90px"
             :placeholder="t('channels.fieldWirelessFrequencyMhz')"
             data-testid="wireless-frequency-mhz"
-            @change="
-              (v) =>
-                saveAttr(
-                  slot.row,
-                  'wireless_frequency_mhz',
-                  v === '' || v === null ? null : Number(v),
-                )
-            "
+            @update:model-value=" (v) => saveAttr( slot.row, 'wireless_frequency_mhz', v, ) "
           />
           <q-input
             :model-value="slot.row.attributes.wireless_group"
@@ -438,6 +429,7 @@ import AdaptiveTable from '@/components/AdaptiveTable.vue';
 import ColourMenu from '@/components/ColourMenu.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
+import NumberField from '@/components/NumberField.vue';
 import { CHANNEL_LIST } from '@/components/channels/context';
 
 const {

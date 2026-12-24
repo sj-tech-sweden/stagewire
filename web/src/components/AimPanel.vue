@@ -32,17 +32,15 @@
         <div class="col">
           {{ f.label }}
         </div>
-        <q-input
+        <NumberField
           :model-value="round(value(f))"
-          type="number"
-          dense
           borderless
           input-class="text-right"
           style="width: 72px"
           :suffix="f.unit"
           :readonly="readonly"
           :data-testid="`aim-${f.key}-input`"
-          @change="(v) => commit(f, Number(v))"
+          @update:model-value="(v) => commit(f, v)"
         />
       </div>
       <q-slider
@@ -68,6 +66,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   // a cast view (Viewer3DDialog castView): id, kind, name, and the lens limits it was cast with

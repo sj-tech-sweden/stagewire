@@ -135,13 +135,12 @@
               </q-item-label>
               <div class="row q-col-gutter-xs q-mt-xs items-center">
                 <div class="col-6 col-sm-3">
-                  <q-input
+                  <NumberField
                     :model-value="lengthText(hop)"
-                    type="number"
-                    dense
-                    outlined
-                    min="0"
-                    step="1"
+                    live
+                    nullable
+                    :min="0"
+                    :step="1"
                     suffix="m"
                     :label="t('console.dsnake.length')"
                     :data-testid="`dsnake-length-${hop.name}`"
@@ -216,6 +215,7 @@ import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
 import { useGraphStore } from '@/stores/graph';
 import { graphBase } from '@/utils/patching';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   jobId: { type: String, default: "" },
@@ -299,9 +299,8 @@ async function saveCable(hop) {
   if (!edge) return;
   const changes = {};
   if (hop.edge_id in lengthDraft) {
-    const raw = String(lengthDraft[hop.edge_id]).trim();
     // the server merges attributes, so a cleared field is sent as null (it reads as "no length")
-    const next = raw === '' ? null : Number(raw);
+    const next = lengthDraft[hop.edge_id];
     if (next !== ((edge.attributes || {}).length_m ?? null)) changes.attributes = { length_m: next };
   }
   if (hop.edge_id in labelDraft && labelDraft[hop.edge_id] !== (edge.cable_label ?? '')) {

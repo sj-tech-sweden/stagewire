@@ -125,15 +125,13 @@
             data-testid="venue-group-name"
             @change="(v) => saveGroup(row.group, { name: v })"
           />
-          <q-input
+          <NumberField
             :model-value="row.group.rating_amps"
+            nullable
             class="col-6 col-sm-2"
-            dense
-            outlined
-            type="number"
             :label="t('workspace.powerRating')"
             data-testid="venue-group-rating"
-            @change="(v) => saveGroup(row.group, { rating_amps: v === '' ? null : Number(v) })"
+            @update:model-value="(v) => saveGroup(row.group, { rating_amps: v })"
           />
           <q-select
             :model-value="row.group.phases"
@@ -288,14 +286,12 @@
             data-testid="venue-outlet-group"
             @update:model-value="(v) => saveOutlet(outlet, { group_id: v || null })"
           />
-          <q-input
+          <NumberField
             :model-value="outlet.rating_amps"
+            nullable
             class="col-4 col-sm-2"
-            dense
-            outlined
-            type="number"
             :label="t('workspace.powerRating')"
-            @change="(v) => saveOutlet(outlet, { rating_amps: v === '' ? null : Number(v) })"
+            @update:model-value="(v) => saveOutlet(outlet, { rating_amps: v })"
           />
           <div
             class="col-4 col-sm-2 self-center text-caption"
@@ -304,25 +300,23 @@
             {{ formatAmps(outletLoad(outlet.id)) }} A
             <span v-if="outletOver(outlet.id)"> · {{ t('workspace.venueGroupOver') }}</span>
           </div>
-          <q-input
+          <NumberField
             :model-value="outlet.x_cm"
+            nullable
+            cm
             class="col-4 col-sm-2"
-            dense
-            outlined
-            type="number"
             :label="t('workspace.outletX')"
             data-testid="venue-outlet-x"
-            @change="(v) => saveOutlet(outlet, { x_cm: v === '' ? null : Number(v) })"
+            @update:model-value="(v) => saveOutlet(outlet, { x_cm: v })"
           />
-          <q-input
+          <NumberField
             :model-value="outlet.y_cm"
+            nullable
+            cm
             class="col-4 col-sm-2"
-            dense
-            outlined
-            type="number"
             :label="t('workspace.outletY')"
             data-testid="venue-outlet-y"
-            @change="(v) => saveOutlet(outlet, { y_cm: v === '' ? null : Number(v) })"
+            @update:model-value="(v) => saveOutlet(outlet, { y_cm: v })"
           />
           <q-btn
             v-if="outlet.x_cm == null || outlet.y_cm == null"
@@ -358,6 +352,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
+import NumberField from '@/components/NumberField.vue';
 import { onPowerChanged } from '@/composables/usePowerRealtime';
 
 // The power the venue offers: a tree of supply nodes (incoming mains, generators, panels,

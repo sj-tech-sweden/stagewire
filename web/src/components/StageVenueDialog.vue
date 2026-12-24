@@ -16,44 +16,40 @@
           {{ t('stagePlot.stageSetup') }}
         </div>
         <div class="row q-col-gutter-sm q-mb-md">
-          <q-input
-            v-model.number="form.stageW"
+          <NumberField
+            v-model="form.stageW"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="1"
-            step="0.5"
+            :min="1"
+            :step="0.5"
             :label="t('workspace.stageWidthM')"
             data-testid="stage-width"
           />
-          <q-input
-            v-model.number="form.stageH"
+          <NumberField
+            v-model="form.stageH"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="1"
-            step="0.5"
+            :min="1"
+            :step="0.5"
             :label="t('workspace.stageDepthM')"
             data-testid="stage-height"
           />
-          <q-input
-            v-model.number="form.stageX"
+          <NumberField
+            v-model="form.stageX"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
-            step="0.5"
+            :step="0.5"
             :label="t('workspace.stageXM')"
           />
-          <q-input
-            v-model.number="form.stageY"
+          <NumberField
+            v-model="form.stageY"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
-            step="0.5"
+            :step="0.5"
             :label="t('workspace.stageYM')"
           />
         </div>
@@ -61,25 +57,23 @@
           {{ t('stagePlot.venueSize') }}
         </div>
         <div class="row q-col-gutter-sm">
-          <q-input
-            v-model.number="form.venueW"
+          <NumberField
+            v-model="form.venueW"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="0"
-            step="0.5"
+            :min="0"
+            :step="0.5"
             :label="t('workspace.venueWidthM')"
             data-testid="venue-width"
           />
-          <q-input
-            v-model.number="form.venueH"
+          <NumberField
+            v-model="form.venueH"
+            live
+            nullable
             class="col-6"
-            dense
-            outlined
-            type="number"
-            min="0"
-            step="0.5"
+            :min="0"
+            :step="0.5"
             :label="t('workspace.venueDepthM')"
             data-testid="venue-height"
           />
@@ -109,6 +103,7 @@
 import { reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
+import NumberField from '@/components/NumberField.vue';
 
 // Edits the job's stage and venue in metres (the job stores cm). A venue of 0 means "no venue":
 // the canvas then frames the stage only. Saved with PATCH /jobs/{id}, the same fields the stage

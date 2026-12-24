@@ -107,15 +107,14 @@
           :label="t('labels.strips')"
           data-testid="labels-strips"
         />
-        <q-input
+        <NumberField
           v-if="options.strips"
-          v-model.number="options.pitch_mm"
+          v-model="options.pitch_mm"
+          live
+          nullable
           class="q-pl-lg"
-          dense
-          outlined
-          type="number"
-          min="8"
-          max="60"
+          :min="8"
+          :max="60"
           suffix="mm"
           :label="t('labels.pitch')"
           :hint="t('labels.pitchHint')"
@@ -227,6 +226,7 @@ import {
   printBitmaps,
   readLoadedRoll,
 } from '@/utils/brotherPrint';
+import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

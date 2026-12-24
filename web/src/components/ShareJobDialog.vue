@@ -41,14 +41,11 @@
         </div>
 
         <!-- How long the link works. Empty = the server default; 0 = never expires. -->
-        <q-input
+        <NumberField
           v-model="lifetimeHours"
-          type="number"
-          min="0"
-          :max="MAX_LIFETIME_HOURS"
-          step="1"
-          dense
-          outlined
+          live
+          nullable
+          :step="1"
           debounce="500"
           :label="t('workspace.share.lifetime')"
           :placeholder="t('workspace.share.lifetimeDefault')"
@@ -225,6 +222,7 @@ import { api } from '@/boot/api';
 import { useAuthStore } from '@/stores/auth';
 import { useStockwireStore } from '@/stores/stockwire';
 import { i18n } from '@/i18n';
+import NumberField from '@/components/NumberField.vue';
 
 const { t } = useI18n();
 const $q = useQuasar();

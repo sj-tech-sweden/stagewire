@@ -139,12 +139,12 @@
         side
         style="width: 90px"
       >
-        <q-input
-          v-model.number="row.quantity"
-          type="number"
-          min="1"
-          dense
-          outlined
+        <NumberField
+          v-model="row.quantity"
+          live
+          nullable
+          integer
+          :min="1"
           :disable="!row.picked"
           @update:model-value="accSaver.schedule()"
         />
@@ -199,13 +199,13 @@
         data-testid="console-expansion-card"
       >
         <div class="col-5 col-sm-3">
-          <q-input
-            v-model.number="card.channels_in"
-            type="number"
-            min="0"
+          <NumberField
+            v-model="card.channels_in"
+            live
+            nullable
+            integer
+            :min="0"
             :max="expansionLimit(port, 'in') ?? undefined"
-            dense
-            outlined
             :label="t('console.channelsIn')"
             :hint="limitHint(port, 'in')"
             data-testid="console-expansion-in"
@@ -213,13 +213,13 @@
           />
         </div>
         <div class="col-5 col-sm-3">
-          <q-input
-            v-model.number="card.channels_out"
-            type="number"
-            min="0"
+          <NumberField
+            v-model="card.channels_out"
+            live
+            nullable
+            integer
+            :min="0"
             :max="expansionLimit(port, 'out') ?? undefined"
-            dense
-            outlined
             :label="t('console.channelsOut')"
             :hint="limitHint(port, 'out')"
             data-testid="console-expansion-out"
@@ -254,6 +254,7 @@
 // the tab's markup, so its template is unchanged from when it lived in the panel.
 import { inject } from 'vue';
 import { CONSOLE_PANEL } from '@/components/console/context';
+import NumberField from '@/components/NumberField.vue';
 
 const {
   accLoaded,
