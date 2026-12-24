@@ -1,9 +1,6 @@
 <template>
   <q-page padding>
-    <div class="row items-center q-mb-md">
-      <div class="text-h6 col">
-        {{ t('venues.title') }}
-      </div>
+    <EcPageHeader :title="t('venues.title')">
       <q-btn
         v-if="auth.canEdit"
         color="primary"
@@ -12,7 +9,7 @@
         data-testid="new-venue"
         @click="openCreate"
       />
-    </div>
+    </EcPageHeader>
 
     <q-card
       v-if="!venues.loading && !venues.venues.length"
@@ -671,6 +668,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useRouter } from 'vue-router';
+import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue';
 import { api } from '@/boot/api';
 import { getApiBaseUrl } from '@/utils/runtime-config';
 import { frameFromVenue, polygonBounds, stageAreas } from '@/utils/plotFrame';

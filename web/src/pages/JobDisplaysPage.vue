@@ -3,18 +3,11 @@
     class="q-pa-md"
     data-testid="job-displays-page"
   >
-    <div class="row items-center q-mb-md">
-      <q-btn
-        flat
-        round
-        icon="arrow_back"
-        :aria-label="t('display.manage.back')"
-        :to="`/jobs/${jobId}`"
-      />
-      <div class="text-h5 q-ml-sm">
-        {{ t('display.manage.title') }}
-      </div>
-    </div>
+    <EcPageHeader
+      :title="t('display.manage.title')"
+      :back-label="t('display.manage.back')"
+      :back-to="`/jobs/${jobId}`"
+    />
 
     <q-banner
       dense
@@ -374,6 +367,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useRoute } from 'vue-router';
+import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue';
 import { api } from '@/boot/api';
 import { useAuthStore } from '@/stores/auth';
 import { useJobSocket } from '@/composables/useJobSocket';

@@ -1,32 +1,25 @@
 <template>
   <q-page class="q-pa-md">
-    <div class="row items-center q-mb-md">
-      <div class="col-12 col-sm">
-        <div class="text-h5">
-          {{ t('reports.title') }}
-        </div>
-        <div class="text-caption text-grey-7">
-          {{ t('reports.subtitle') }}
-        </div>
-      </div>
-      <div class="col-12 col-sm-auto row justify-end q-gutter-sm q-mt-sm q-sm-mt-none">
-        <q-btn
-          v-if="selectedTemplate && !selectedTemplate.is_builtin && !selectedTemplate.is_default"
-          color="negative"
-          flat
-          icon="delete"
-          :label="t('reports.deleteTemplate')"
-          @click="deleteTemplate"
-        />
-        <q-btn
-          color="primary"
-          icon="content_copy"
-          :label="t('reports.duplicateTemplate')"
-          :disable="!selectedTemplate"
-          @click="duplicateTemplate"
-        />
-      </div>
-    </div>
+    <EcPageHeader
+      :title="t('reports.title')"
+      :subtitle="t('reports.subtitle')"
+    >
+      <q-btn
+        v-if="selectedTemplate && !selectedTemplate.is_builtin && !selectedTemplate.is_default"
+        color="negative"
+        flat
+        icon="delete"
+        :label="t('reports.deleteTemplate')"
+        @click="deleteTemplate"
+      />
+      <q-btn
+        color="primary"
+        icon="content_copy"
+        :label="t('reports.duplicateTemplate')"
+        :disable="!selectedTemplate"
+        @click="duplicateTemplate"
+      />
+    </EcPageHeader>
 
     <q-banner
       v-if="pageError"
@@ -671,6 +664,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
+import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue'
 import ReportLayoutEditor from '@/components/ReportLayoutEditor.vue'
 import { useReportsStore } from '@/stores/reports'
 import { useAuthStore } from '@/stores/auth'

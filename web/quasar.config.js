@@ -2,7 +2,7 @@ module.exports = function (/* ctx */) {
   return {
     boot: ['api', 'saml-sso', 'theme', 'icons', 'i18n', 'errors', 'vue-konva'],
 
-    css: ['~@sj-tech-sweden/ui/fonts.css', '~@sj-tech-sweden/ui/tokens.css', '~@sj-tech-sweden/ui/quasar.css', 'app.css'],
+    css: ['~@sj-tech-sweden/ui/fonts.css', '~@sj-tech-sweden/ui/tokens.css', '~@sj-tech-sweden/ui/quasar.css', '~@sj-tech-sweden/ui/components.css', 'app.css'],
 
     framework: {
       config: {
