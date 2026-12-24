@@ -161,6 +161,123 @@ def _read_xml(archive: zipfile.ZipFile, member: str) -> bytes:
     return archive.read(member)
 
 
+# GDTF attribute names (GDTF 1.1, plus the 1.0 ColorRGB_* spellings) -> the 3D view's attributes
+# (schemas.VisualAttribute). Only the first channel of each attribute is kept: on a multi-cell
+# fixture (a pixel bar) that is the first cell, which the basic 3D view shows for the whole fixture.
+GDTF_VISUAL_ATTRIBUTES = {
+    "Dimmer": "dimmer",
+    "ColorAdd_R": "red",
+    "ColorRGB_Red": "red",
+    "ColorAdd_G": "green",
+    "ColorRGB_Green": "green",
+    "ColorAdd_B": "blue",
+    "ColorRGB_Blue": "blue",
+    "ColorAdd_W": "white",
+    "ColorAdd_WW": "white",
+    "ColorAdd_CW": "white",
+    "ColorAdd_RY": "amber",
+    "ColorAdd_A": "amber",
+    "ColorAdd_GY": "lime",
+    "ColorAdd_UV": "uv",
+    "ColorSub_C": "cyan",
+    "ColorSub_M": "magenta",
+    "ColorSub_Y": "yellow",
+    "Pan": "pan",
+    "Tilt": "tilt",
+    "Zoom": "zoom",
+}
+FINE_OF = {"dimmer": "dimmer_fine", "pan": "pan_fine", "tilt": "tilt_fine"}
+
+
+def _offsets(channel: ElementTree.Element) -> list[int]:
+    """A DMXChannel's slots (``Offset="1,2"`` = 16-bit, coarse first); [] for a virtual one."""
+    out = []
+    for part in (channel.get("Offset") or "").split(","):
+        part = part.strip()
+        if part.isdigit() and 1 <= int(part) <= 512:
+            out.append(int(part))
+    return out
+
+
+def _float(value: str | None) -> float | None:
+    try:
+        return float(value) if value not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def gdtf_modes(root: ElementTree.Element) -> tuple[dict[str, int], dict[str, dict]]:
+    """Every DMX mode of a GDTF description: name -> footprint, and name -> the 3D view layout
+    (schemas.FixtureVisual as a dict; {} when no channel is one the view knows).
+
+    The footprint is the highest slot of the mode's first DMX break (a 16-bit channel takes two
+    slots, so counting DMXChannel elements would come out short). Physical ranges are only taken
+    when they look real: a GDTF that leaves PhysicalFrom/To at their defaults (0 to 1) says nothing.
+    """
+    beam = next(
+        (
+            _float(n.get("BeamAngle"))
+            for n in root.iter()
+            if _local(n.tag) == "Beam" and _float(n.get("BeamAngle"))
+        ),
+        None,
+    )
+    modes: dict[str, int] = {}
+    visuals: dict[str, dict] = {}
+    for mode in root.iter():
+        if _local(mode.tag) != "DMXMode" or not mode.get("Name"):
+            continue
+        channels = [c for c in mode.iter() if _local(c.tag) == "DMXChannel"]
+        breaks = sorted({c.get("DMXBreak", "1") for c in channels if _offsets(c)})
+        first = breaks[0] if breaks else "1"
+        footprint = max(
+            (max(_offsets(c)) for c in channels if _offsets(c) and c.get("DMXBreak", "1") == first),
+            default=len(channels),
+        )
+        if not footprint:
+            continue
+        modes[mode.get("Name")] = footprint
+        found: dict[str, int] = {}
+        visual: dict = {}
+        for channel in channels:
+            offsets = _offsets(channel)
+            if not offsets or channel.get("DMXBreak", "1") != first:
+                continue
+            logical = next((n for n in channel if _local(n.tag) == "LogicalChannel"), None)
+            if logical is None:
+                continue
+            attribute = GDTF_VISUAL_ATTRIBUTES.get(logical.get("Attribute") or "")
+            if attribute is None or attribute in found:
+                continue
+            found[attribute] = offsets[0]
+            fine = FINE_OF.get(attribute)
+            if fine and len(offsets) > 1:
+                found[fine] = offsets[1]
+            function = next((n for n in logical if _local(n.tag) == "ChannelFunction"), None)
+            if function is None:
+                continue
+            low = _float(function.get("PhysicalFrom"))
+            high = _float(function.get("PhysicalTo"))
+            if low is None or high is None:
+                continue
+            if attribute in ("pan", "tilt") and 10 <= abs(high - low) <= 720:
+                visual[f"{attribute}_deg"] = abs(high - low)
+            if attribute == "zoom" and min(low, high) >= 0.5 and abs(high - low) >= 1:
+                visual["beam_deg"] = min(low, 180.0)
+                visual["beam_full_deg"] = min(high, 180.0)
+        if not found:
+            visuals[mode.get("Name")] = {}
+            continue
+        visual["channels"] = [
+            {"offset": offset, "attribute": attribute}
+            for attribute, offset in sorted(found.items(), key=lambda kv: kv[1])
+        ]
+        if "beam_deg" not in visual and beam:
+            visual["beam_deg"] = min(beam, 180.0)
+        visuals[mode.get("Name")] = visual
+    return modes, visuals
+
+
 class _GdtfLookup:
     """Fixture type name and every DMX mode (name to channel footprint) of a GDTF file,
     read from the MVR archive."""
@@ -169,6 +286,8 @@ class _GdtfLookup:
         self._archive = archive
         self._members = {os.path.basename(n).lower(): n for n in archive.namelist()}
         self._cache: dict[str, tuple[str | None, dict[str, int]]] = {}
+        # spec -> mode name -> the 3D view layout (gdtf_modes), filled as each GDTF is read
+        self.visuals: dict[str, dict[str, dict]] = {}
         self._unpacked = 0
         # GDTF files that were skipped for their size: the import reports them
         self.too_large: list[str] = []
@@ -210,16 +329,10 @@ class _GdtfLookup:
             return None, {}
         except (zipfile.BadZipFile, ElementTree.ParseError, KeyError):
             return None, {}
-        fixture_type = None
-        modes: dict[str, int] = {}
-        for node in root.iter():
-            tag = _local(node.tag)
-            if tag == "FixtureType" and fixture_type is None:
-                fixture_type = node.get("Name") or None
-            if tag == "DMXMode" and node.get("Name"):
-                footprint = sum(1 for c in node.iter() if _local(c.tag) == "DMXChannel")
-                if footprint:
-                    modes[node.get("Name")] = footprint
+        types = (n for n in root.iter() if _local(n.tag) == "FixtureType" and n.get("Name"))
+        fixture_type = next((n.get("Name") for n in types), None)
+        modes, visuals = gdtf_modes(root)
+        self.visuals[spec] = visuals
         return fixture_type, modes
 
 
@@ -262,6 +375,7 @@ def _fixture_row(node: ElementTree.Element, positions: dict[str, str], gdtf: _Gd
     spec = _child_text(node, "GDTFSpec")
     mode = _child_text(node, "GDTFMode")
     fixture_type, modes = gdtf.lookup(spec) if spec else (None, {})
+    visuals = gdtf.visuals.get(spec, {}) if spec else {}
     footprint = modes.get(mode)
 
     addresses = [
@@ -283,6 +397,7 @@ def _fixture_row(node: ElementTree.Element, positions: dict[str, str], gdtf: _Gd
     name = _text(node.get("name")) or _child_text(node, "FixtureID") or spec
     row = {
         "type_modes": modes,
+        "type_visuals": {name: v for name, v in visuals.items() if v},
         "device_name": name,
         "universe": universe,
         "dmx_address": dmx_address,

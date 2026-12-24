@@ -258,6 +258,47 @@ async def import_type_from_stockwire(
     return read
 
 
+@router.get("/lighting/qlcplus-library")
+async def search_qlcplus_library(q: str = "", limit: int = 30) -> list[dict]:
+    """Search the bundled QLC+ fixture library (maker and model contain every word of ``q``).
+
+    Read-only reference data, so viewers may search it too. The library is a file in the image
+    (data/qlcplus_visuals.json.gz), not a network call."""
+    from app.domains.lighting import qlcplus
+
+    if len(q.strip()) < 2:
+        return []
+    return qlcplus.search(q, limit=min(max(limit, 1), 100))
+
+
+async def _fill_from_qlcplus(
+    db: AsyncSession, fixture_type: FixtureType, payload: schemas.QlcplusTypeFill
+):
+    from app.domains.lighting import qlcplus
+
+    entry = qlcplus.find(payload.manufacturer, payload.model)
+    if entry is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Fixture not in the QLC+ library")
+    return await service.apply_qlcplus(db, fixture_type, entry)
+
+
+@router.post(
+    "/jobs/{job_id}/fixture-types/{type_id}/from-qlcplus",
+    response_model=schemas.FixtureTypeRead,
+)
+async def fill_type_from_qlcplus(
+    job_id: UUID,
+    type_id: UUID,
+    payload: schemas.QlcplusTypeFill,
+    db: AsyncSession = Depends(get_db),
+):
+    """Fill the type's modes' 3D layouts (and any missing modes) from a QLC+ library fixture."""
+    fixture_type = await _type_or_404(db, type_id, job_id=job_id)
+    read = await _fill_from_qlcplus(db, fixture_type, payload)
+    await _publish(job_id, None, "lighting.fixture_type.upsert", read)
+    return read
+
+
 @router.patch("/jobs/{job_id}/fixture-types/{type_id}", response_model=schemas.FixtureTypeRead)
 async def update_type(
     job_id: UUID,
@@ -388,6 +429,22 @@ async def import_venue_type_from_stockwire(
     read = await service.import_stockwire_type(
         db, venue_id=venue_id, product_id=payload.product_id, values=values
     )
+    await _publish(None, venue_id, "lighting.fixture_type.upsert", read)
+    return read
+
+
+@router.post(
+    "/venues/{venue_id}/fixture-types/{type_id}/from-qlcplus",
+    response_model=schemas.FixtureTypeRead,
+)
+async def fill_venue_type_from_qlcplus(
+    venue_id: UUID,
+    type_id: UUID,
+    payload: schemas.QlcplusTypeFill,
+    db: AsyncSession = Depends(get_db),
+):
+    fixture_type = await _type_or_404(db, type_id, venue_id=venue_id)
+    read = await _fill_from_qlcplus(db, fixture_type, payload)
     await _publish(None, venue_id, "lighting.fixture_type.upsert", read)
     return read
 
