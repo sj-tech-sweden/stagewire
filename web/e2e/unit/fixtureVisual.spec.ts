@@ -22,7 +22,7 @@ import { createLiveLight, strobeGate } from '../../src/utils/liveLight3d';
 import { cellOrigins, fixtureBody, turnHead } from '../../src/utils/liveShapes';
 import { gdtfBody, turnGdtf } from '../../src/utils/gdtfModel';
 import { createPlayer, encodeSamples } from '../../src/utils/dmxRecording';
-import { PERFORMER_ROLES, armJoints, performerFigure, roleOf } from '../../src/utils/performerFigure';
+import { PERFORMER_ROLES, armJoints, lookOf, performerFigure, roleOf } from '../../src/utils/performerFigure';
 import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox, standInSpots } from '../../src/utils/cameraPresets';
 
 // Live light in the 3D view: what a fixture shows from its mode's layout and the levels Link heard,
@@ -414,6 +414,30 @@ test('a performer is a posed person: the arms reach where the role needs the han
     });
     expect(meshes, role).toBeGreaterThan(25); // body, arms, legs and a face
   }
+  // the look: what an item set over the defaults (the look every performer had before); junk
+  // values fall back
+  expect(lookOf({ attributes: { performer_role: 'singer' } })).toEqual({
+    shirt: '#a88fb4', trousers: '#3c4450', skin: 'medium_light', hair_style: 'short', hair_colour: 'dark_brown', build: 'average', beard: false, glasses: false,
+  });
+  const set = lookOf({ attributes: { performer_look: { shirt: '#C0392B', skin: 'dark', hair_style: 'bald', hair_colour: 'green', build: 'broad', beard: true, glasses: 'yes' } } });
+  expect(set).toMatchObject({ shirt: '#c0392b', skin: 'dark', hair_style: 'bald', hair_colour: 'dark_brown', build: 'broad', beard: true, glasses: false });
+  const count = (o: THREE.Object3D) => {
+    let n = 0;
+    o.traverse((x) => (n += (x as THREE.Mesh).isMesh ? 1 : 0));
+    return n;
+  };
+  const plain = performerFigure(THREE, 'standing');
+  // bald drops the hair cap; a beard and glasses (two lenses, two arms, a bridge) add theirs
+  expect(count(performerFigure(THREE, 'standing', { look: { ...lookOf(null, 'standing'), hair_style: 'bald' } }))).toBe(count(plain) - 1);
+  expect(count(performerFigure(THREE, 'standing', { look: { ...lookOf(null, 'standing'), beard: true, glasses: true } }))).toBe(count(plain) + 6);
+  // the shirt's colour is the one set
+  const red = performerFigure(THREE, 'standing', { look: { ...lookOf(null, 'standing'), shirt: '#ff0000' } });
+  const colours = new Set<string>();
+  red.traverse((x) => {
+    const m = (x as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (m?.color) colours.add(m.color.getHexString());
+  });
+  expect(colours.has('ff0000')).toBe(true);
   // the singer's hand is on the mic, at the mouth's height, in front of the face
   const singer = armJoints(-1, [-0.035, 1.43, 0.27]).hand;
   expect(singer[1]).toBeGreaterThan(1.35);

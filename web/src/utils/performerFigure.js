@@ -81,16 +81,54 @@ const SHIRTS = {
   presenter: 0xb8a28c,
 };
 
-// The figure as a THREE.Group. `name` (optional) floats over the head as a label.
-export function performerFigure(THREE, role = DEFAULT_ROLE, { name = '' } = {}) {
+// How a performer looks, so the crew can tell who is who: set per Performer in the inspector
+// (`attributes.performer_look`, every key optional) over these defaults, which are the look every
+// performer had before. Colours of clothes are #rrggbb; skin and hair pick from named shades.
+export const SKIN_TONES = { light: 0xf1d3bf, medium_light: 0xd2b49c, medium: 0xb48a6a, medium_dark: 0x8d5f43, dark: 0x5c3d2e };
+export const HAIR_COLOURS = {
+  black: 0x1c1714,
+  dark_brown: 0x3b2a20,
+  brown: 0x6b4a2e,
+  blonde: 0xcfb17a,
+  red: 0x9a4a24,
+  grey: 0x9a9a9a,
+  white: 0xe0ddd6,
+};
+export const HAIR_STYLES = ['short', 'long', 'ponytail', 'bun', 'bald'];
+export const BUILDS = { slim: 0.86, average: 1, broad: 1.18 };
+const DEFAULT_TROUSERS = '#3c4450';
+const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
+const isHex = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+
+// The whole look of a performer item: what it set, the defaults for the rest (pure).
+export function lookOf(device, role = roleOf(device)) {
+  const look = device?.attributes?.performer_look || {};
+  const pick = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
+  return {
+    shirt: isHex(look.shirt) ? look.shirt.toLowerCase() : hex(SHIRTS[role] ?? SHIRTS.standing),
+    trousers: isHex(look.trousers) ? look.trousers.toLowerCase() : DEFAULT_TROUSERS,
+    skin: pick(look.skin, Object.keys(SKIN_TONES), 'medium_light'),
+    hair_style: pick(look.hair_style, HAIR_STYLES, 'short'),
+    hair_colour: pick(look.hair_colour, Object.keys(HAIR_COLOURS), 'dark_brown'),
+    build: pick(look.build, Object.keys(BUILDS), 'average'),
+    beard: look.beard === true,
+    glasses: look.glasses === true,
+  };
+}
+
+// The figure as a THREE.Group. `name` (optional) floats over the head as a label; `look` is
+// lookOf()'s shape (defaults when left out).
+export function performerFigure(THREE, role = DEFAULT_ROLE, { name = '', look = null } = {}) {
   const pose = POSES[role] || POSES[DEFAULT_ROLE];
+  const l = look || lookOf(null, role);
   const { Group, Mesh, MeshStandardMaterial, SphereGeometry, CylinderGeometry, CapsuleGeometry, BoxGeometry, TorusGeometry } = THREE;
   const mat = (color, roughness = 0.85, metalness = 0) => new MeshStandardMaterial({ color, roughness, metalness });
-  const skin = mat(0xd2b49c, 0.7);
-  const shirt = mat(SHIRTS[role] ?? SHIRTS.standing);
-  const trousers = mat(0x3c4450);
+  const skin = mat(SKIN_TONES[l.skin] ?? SKIN_TONES.medium_light, 0.7);
+  const shirt = mat(new THREE.Color(l.shirt));
+  const trousers = mat(new THREE.Color(l.trousers));
   const shoes = mat(0x1e1e22, 0.6);
-  const hair = mat(0x3b2a20, 0.9);
+  const hair = mat(HAIR_COLOURS[l.hair_colour] ?? HAIR_COLOURS.dark_brown, 0.9);
+  const build = BUILDS[l.build] ?? 1;
   const dark = mat(0x1b1410, 0.5);
   const white = mat(0xf2efe9, 0.4);
   const lips = mat(0x9c5a52, 0.6);
@@ -129,9 +167,9 @@ export function performerFigure(THREE, role = DEFAULT_ROLE, { name = '' } = {}) 
   // --- hips, torso, neck
   add(upper, new BoxGeometry(0.34, 0.18, 0.2), trousers, [0, HIP_Y + 0.03, 0]);
   const torso = add(upper, new CylinderGeometry(0.2, 0.16, 0.5, 16), shirt, [0, 1.22, 0]);
-  torso.scale.z = 0.62;
+  torso.scale.set(build, 1, 0.62 * build);
   const chest = add(upper, new SphereGeometry(0.2, 16, 10), shirt, [0, 1.41, 0]);
-  chest.scale.set(1, 0.45, 0.62);
+  chest.scale.set(build, 0.45, 0.62 * build);
   add(upper, new CylinderGeometry(0.048, 0.055, 0.09, 10), skin, [0, 1.5, 0]);
 
   // --- head and face
@@ -140,10 +178,37 @@ export function performerFigure(THREE, role = DEFAULT_ROLE, { name = '' } = {}) 
   upper.add(head);
   const skull = add(head, new SphereGeometry(0.105, 20, 16), skin);
   skull.scale.set(1, 1.18, 1.02);
-  // hair: a cap over the top and the back
-  const cap = add(head, new SphereGeometry(0.112, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hair, [0, 0.02, -0.008]);
-  cap.scale.set(1, 1.15, 1.05);
-  cap.rotation.x = -0.35;
+  // hair: a cap over the top and the back (none when bald), and what the style adds behind
+  if (l.hair_style !== 'bald') {
+    const cap = add(head, new SphereGeometry(0.112, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hair, [0, 0.02, -0.008]);
+    cap.scale.set(1, 1.15, 1.05);
+    cap.rotation.x = -0.35;
+  }
+  if (l.hair_style === 'long') {
+    // down the back to the shoulders, and over the ears
+    const back = add(head, new CapsuleGeometry(0.1, 0.16, 4, 12), hair, [0, -0.08, -0.045]);
+    back.scale.set(1.08, 1, 0.55);
+    for (const side of [-1, 1]) add(head, new CapsuleGeometry(0.03, 0.12, 4, 8), hair, [side * 0.095, -0.05, -0.005]);
+  }
+  if (l.hair_style === 'ponytail') {
+    const tail = add(head, new CapsuleGeometry(0.03, 0.17, 4, 8), hair, [0, -0.06, -0.13]);
+    tail.rotation.x = -0.35;
+  }
+  if (l.hair_style === 'bun') add(head, new SphereGeometry(0.05, 12, 10), hair, [0, 0.1, -0.08]);
+  if (l.beard) {
+    // round the jaw and chin, under the mouth
+    const beard = add(head, new SphereGeometry(0.1, 16, 10, 0, Math.PI * 2, Math.PI * 0.55, Math.PI * 0.45), hair, [0, -0.01, 0.012]);
+    beard.scale.set(1.02, 1.25, 1.05);
+  }
+  if (l.glasses) {
+    const frame = black;
+    for (const side of [-1, 1]) {
+      add(head, new TorusGeometry(0.023, 0.0035, 6, 18), frame, [side * 0.039, 0.02, 0.113]);
+      const arm = add(head, new BoxGeometry(0.004, 0.004, 0.1), frame, [side * 0.06, 0.022, 0.065]);
+      arm.rotation.y = side * 0.25;
+    }
+    add(head, new BoxGeometry(0.03, 0.004, 0.004), frame, [0, 0.025, 0.114]);
+  }
   for (const side of [-1, 1]) {
     // eyes: white with a dark iris, under a brow
     add(head, new SphereGeometry(0.017, 10, 8), white, [side * 0.038, 0.02, 0.092]);
@@ -156,7 +221,8 @@ export function performerFigure(THREE, role = DEFAULT_ROLE, { name = '' } = {}) 
   }
   const nose = add(head, new CylinderGeometry(0.004, 0.017, 0.045, 8), skin, [0, -0.008, 0.112]);
   nose.rotation.x = 0.35;
-  const mouth = add(head, new BoxGeometry(0.042, 0.009, 0.01), lips, [0, -0.052, 0.1]);
+  // in front of a beard, so it still shows
+  const mouth = add(head, new BoxGeometry(0.042, 0.009, 0.01), lips, [0, -0.052, l.beard ? 0.124 : 0.1]);
   // a singer sings: the mouth is open
   if (role === 'singer' || role === 'singer_guitar' || role === 'presenter') mouth.scale.set(0.8, 2.6, 1);
 

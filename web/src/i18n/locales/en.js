@@ -2192,6 +2192,22 @@ export default {
     syncFailed: "NetBox sync failed",
   },
   stagePlot: {
+    performerLook: {
+      title: "Look in 3D",
+      hint: "So the crew can tell who is who in the 3D view. Their height is 'Own height' under placement.",
+      shirt: "Top",
+      trousers: "Trousers",
+      skin: "Skin",
+      build: "Build",
+      hair_style: "Hair",
+      hair_colour: "Hair colour",
+      beard: "Beard",
+      glasses: "Glasses",
+      skins: { light: "Light", medium_light: "Medium light", medium: "Medium", medium_dark: "Medium dark", dark: "Dark" },
+      builds: { slim: "Slim", average: "Average", broad: "Broad" },
+      hairStyles: { short: "Short", long: "Long", ponytail: "Ponytail", bun: "Bun", bald: "Bald" },
+      hairColours: { black: "Black", dark_brown: "Dark brown", brown: "Brown", blonde: "Blonde", red: "Red", grey: "Grey", white: "White" },
+    },
     performerRoleLabel: "Role in 3D",
     performerRoleHint: "How the 3D view shows them: the pose and what they play or hold.",
     performerRole: {

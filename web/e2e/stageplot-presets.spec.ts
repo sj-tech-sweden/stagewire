@@ -235,6 +235,14 @@ test('a saved plot without preset fields still renders (backward compatibility)'
   await expect
     .poll(async () => (await elements(request, headers, jobId)).map((e) => e.attributes?.performer_role ?? '').sort())
     .toEqual(['', 'guitar']);
+  // and a look of their own, to tell them apart: each field keeps the ones set before
+  await page.getByTestId('performer-look').click();
+  await page.getByTestId('performer-look-hair_style').click();
+  await page.getByRole('option', { name: 'Ponytail' }).click();
+  await page.getByTestId('performer-look-glasses').click();
+  await expect
+    .poll(async () => (await elements(request, headers, jobId)).find((e) => e.attributes?.performer_role === 'guitar')?.attributes?.performer_look)
+    .toEqual({ hair_style: 'ponytail', glasses: true });
   // both performers are drawn as people in 3D
   await page.getByTestId('open-3d').click();
   const viewer = page.getByTestId('viewer-3d');

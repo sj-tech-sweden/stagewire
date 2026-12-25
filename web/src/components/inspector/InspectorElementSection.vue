@@ -68,6 +68,81 @@
       data-testid="performer-role"
       @update:model-value="(v) => save({ attributes: { performer_role: v } })"
     />
+    <!-- How the performer looks in 3D, to tell who is who (utils/performerFigure.js lookOf):
+         every field starts at the default look and is saved in attributes.performer_look. -->
+    <q-expansion-item
+      v-if="device.attributes?.element_type === 'performer'"
+      dense
+      dense-toggle
+      icon="face"
+      class="q-mb-sm"
+      :label="t('stagePlot.performerLook.title')"
+      data-view-ok
+      data-testid="performer-look"
+    >
+      <div class="q-pt-xs q-gutter-y-sm">
+        <div class="row q-col-gutter-sm">
+          <ColourField
+            :model-value="look.shirt"
+            class="col-6"
+            :label="t('stagePlot.performerLook.shirt')"
+            :readonly="readonly"
+            data-testid="performer-look-shirt"
+            @update:model-value="(v) => v && setLook('shirt', v)"
+          />
+          <ColourField
+            :model-value="look.trousers"
+            class="col-6"
+            :label="t('stagePlot.performerLook.trousers')"
+            :readonly="readonly"
+            data-testid="performer-look-trousers"
+            @update:model-value="(v) => v && setLook('trousers', v)"
+          />
+        </div>
+        <div class="row q-col-gutter-sm">
+          <q-select
+            v-for="f in lookSelects"
+            :key="f.key"
+            :model-value="look[f.key]"
+            class="col-6"
+            dense
+            outlined
+            emit-value
+            map-options
+            :options="f.options"
+            :label="t(`stagePlot.performerLook.${f.key}`)"
+            :readonly="readonly"
+            data-edit
+            :data-testid="`performer-look-${f.key}`"
+            @update:model-value="(v) => setLook(f.key, v)"
+          />
+        </div>
+        <div class="row">
+          <q-toggle
+            :model-value="look.beard"
+            dense
+            class="q-mr-md"
+            :label="t('stagePlot.performerLook.beard')"
+            :disable="readonly"
+            data-edit
+            data-testid="performer-look-beard"
+            @update:model-value="(v) => setLook('beard', v)"
+          />
+          <q-toggle
+            :model-value="look.glasses"
+            dense
+            :label="t('stagePlot.performerLook.glasses')"
+            :disable="readonly"
+            data-edit
+            data-testid="performer-look-glasses"
+            @update:model-value="(v) => setLook('glasses', v)"
+          />
+        </div>
+        <div class="text-caption text-grey-6">
+          {{ t('stagePlot.performerLook.hint') }}
+        </div>
+      </div>
+    </q-expansion-item>
     <q-select
       v-if="levels.length > 1 || device.canvas_level"
       :model-value="device.canvas_level || null"
@@ -414,7 +489,7 @@
 // The inspector's section for a stage-plot element: its preset and per-item overrides, linked gear/device and its channels.
 // Split out of DeviceInspector.vue (#378): the page keeps the state and provides it; this file is
 // the markup only, unchanged from when it lived in the page.
-import { inject } from 'vue';
+import { computed, inject } from 'vue';
 import ColourField from '@/components/ColourField.vue';
 import OpticsFields from '@/components/OpticsFields.vue';
 import PlacementFields from '@/components/PlacementFields.vue';
@@ -422,7 +497,7 @@ import RotationControl from '@/components/RotationControl.vue';
 import StackOrderControl from '@/components/StackOrderControl.vue';
 import NumberField from '@/components/NumberField.vue';
 import { DEVICE_INSPECTOR } from '@/components/inspector/context';
-import { PERFORMER_ROLES, roleOf } from '@/utils/performerFigure';
+import { BUILDS, HAIR_COLOURS, HAIR_STYLES, PERFORMER_ROLES, SKIN_TONES, lookOf, roleOf } from '@/utils/performerFigure';
 import SearchSelect from '@/components/SearchSelect.vue';
 
 const {
@@ -481,4 +556,18 @@ const {
   unlinkChannel,
   videoInputOptions,
 } = inject(DEVICE_INSPECTOR);
+
+// A performer's look in 3D: the whole look is written each time (attributes merge one level deep),
+// keeping what was set before.
+const look = computed(() => lookOf(device.value));
+function setLook(key, value) {
+  save({ attributes: { performer_look: { ...(device.value?.attributes?.performer_look || {}), [key]: value } } });
+}
+const options = (keys, group) => keys.map((k) => ({ value: k, label: t(`stagePlot.performerLook.${group}.${k}`) }));
+const lookSelects = computed(() => [
+  { key: 'skin', options: options(Object.keys(SKIN_TONES), 'skins') },
+  { key: 'build', options: options(Object.keys(BUILDS), 'builds') },
+  { key: 'hair_style', options: options(HAIR_STYLES, 'hairStyles') },
+  { key: 'hair_colour', options: options(Object.keys(HAIR_COLOURS), 'hairColours') },
+]);
 </script>

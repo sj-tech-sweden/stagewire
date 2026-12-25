@@ -346,7 +346,9 @@ and colour wheels are not drawn.
   audience when the item is not turned. Its "Role in 3D" (inspector, saved as
   `attributes.performer_role`) sets the pose and what it holds: standing, singer at a mic stand,
   singer with guitar, guitarist, bassist, keys, drummer (seated at a kit) or a host with a handheld
-  mic. Light lands on them and they cast shadows, to judge face light.
+  mic. Light lands on them and they cast shadows, to judge face light. "Look in 3D" (inspector, saved as
+  `attributes.performer_look`, every key optional) tells them apart: top and trouser colours, skin
+  tone, build, hair style and colour, beard and glasses; height is the item's own height.
 - **People** (per browser, only when the plot has no performers): stand-in people across the
   downstage part of the stage.
 - **On a phone** the looks and aim panels are a sheet under the scene; swipe its bar down to close it.

@@ -511,7 +511,7 @@ import { createLiveLight } from '@/utils/liveLight3d';
 import { gdtfBody } from '@/utils/gdtfModel';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { sizeZOf } from '@/utils/placement';
-import { performerFigure, roleOf } from '@/utils/performerFigure';
+import { lookOf, performerFigure, roleOf } from '@/utils/performerFigure';
 import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox, standInSpots } from '@/utils/cameraPresets';
 
 // A 3D view of the venue and everything placed in it (#269, phase 4): floors, roofs, walls derived
@@ -1292,7 +1292,7 @@ function build() {
     const performer = isPlotElement(d) && d.attributes?.element_type === 'performer';
     let drawn = model ? ctx.library.objectFor(model, sizeCm) : null;
     if (!drawn && performer) {
-      drawn = performerFigure(three, roleOf(d), { name: d.attributes?.label || '' });
+      drawn = performerFigure(three, roleOf(d), { name: d.attributes?.label || '', look: lookOf(d) });
       drawn.position.y = -pose.size[1] / 2;
       drawn.scale.setScalar(pose.size[1] / 1.75);
       drawn.traverse((o) => {

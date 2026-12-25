@@ -2195,6 +2195,22 @@ export default {
     syncFailed: "NetBox-synk misslyckades",
   },
   stagePlot: {
+    performerLook: {
+      title: "Utseende i 3D",
+      hint: "Så att teamet ser vem som är vem i 3D-vyn. Längden är 'Egen höjd' under placering.",
+      shirt: "Överdel",
+      trousers: "Byxor",
+      skin: "Hud",
+      build: "Kroppsbyggnad",
+      hair_style: "Hår",
+      hair_colour: "Hårfärg",
+      beard: "Skägg",
+      glasses: "Glasögon",
+      skins: { light: "Ljus", medium_light: "Mellanljus", medium: "Mellan", medium_dark: "Mellanmörk", dark: "Mörk" },
+      builds: { slim: "Smal", average: "Medel", broad: "Bred" },
+      hairStyles: { short: "Kort", long: "Långt", ponytail: "Hästsvans", bun: "Knut", bald: "Flintskallig" },
+      hairColours: { black: "Svart", dark_brown: "Mörkbrun", brown: "Brun", blonde: "Blond", red: "Röd", grey: "Grå", white: "Vit" },
+    },
     performerRoleLabel: "Roll i 3D",
     performerRoleHint: "Hur 3D-vyn visar personen: hållningen och vad den spelar eller håller.",
     performerRole: {
