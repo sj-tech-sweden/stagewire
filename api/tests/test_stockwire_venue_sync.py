@@ -6,8 +6,12 @@ rental jobs, venues and persons in dicts and records each write, so the tests ca
 Stagewire sent as well as what it stored.
 """
 
+import base64
+import hashlib
+import hmac
 import json
 import re
+import time
 import uuid
 
 import httpx
@@ -15,10 +19,11 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.core import db as db_mod
+from app.core.config import get_settings
 from app.domains.stockwire import router as stockwire_router
 from app.domains.stockwire.client import StockwireClient
 from app.domains.stockwire.config import save_deeplink_secret, save_integration_config
-from app.domains.stockwire.deeplink import sign_deeplink
+from app.domains.stockwire.deeplink import VENUE_LINKS_SCOPE, sign_deeplink
 from app.main import app
 
 BASE = "/api/v1"
@@ -317,3 +322,64 @@ async def test_venue_name_is_the_linked_venues_name(auth_headers):
         assert (await ac.patch(api, json={"venue_name": "A field"})).json()["venue_name"] == (
             "A field"
         )
+
+
+def _scoped_token(secret: str = SECRET, src: str = "stockwire", scope: str = "venue-links") -> str:
+    """What stockwire-rental's server signs: a scope instead of a job id."""
+    payload = json.dumps({"src": src, "scope": scope, "ts": int(time.time()), "ttl": 300}).encode()
+    signature = hmac.new(secret.encode(), payload, hashlib.sha256).digest()
+    return ".".join(
+        base64.urlsafe_b64encode(part).rstrip(b"=").decode() for part in (payload, signature)
+    )
+
+
+async def test_rental_reads_which_venues_are_linked(auth_headers, rental):
+    # Covers: a linked venue is listed with its page, an unlinked one is not, unlinking removes it,
+    # and only a venue-links token gets in (not a job deeplink, another scope, source or secret).
+    path = f"{BASE}/stockwire/deeplink/venues"
+    assert VENUE_LINKS_SCOPE == "venue-links"  # stockwire-rental signs the same word
+
+    async with _client(auth_headers) as ac, _client({}) as rental_server:
+        linked_name, other_name = _unique("Arena"), _unique("Club")
+        venue_id = await _venue(ac, linked_name)
+        await _venue(ac, other_name)
+        rental_id = str(rental.add_venue(linked_name))
+        res = await ac.put(
+            f"{BASE}/stockwire/venues/{venue_id}/link", json={"stockwire_venue_id": rental_id}
+        )
+        assert res.status_code == 200, res.text
+
+        async def ask(token: str) -> httpx.Response:
+            return await rental_server.get(path, headers={"Authorization": f"Bearer {token}"})
+
+        res = await ask(_scoped_token())
+        assert res.status_code == 200, res.text
+        web = get_settings().effective_frontend_base_url.rstrip("/")
+        assert {
+            "stockwire_venue_id": rental_id,
+            "name": linked_name,
+            "url": f"{web}/venues/{venue_id}/base-rig",
+        } in res.json()
+        assert other_name not in [row["name"] for row in res.json()]
+
+        job_token = sign_deeplink(SECRET, src="stockwire", job_id="1", instance_id="x")
+        for bad in (
+            "",
+            "garbage",
+            job_token,
+            _scoped_token(secret="wrong"),
+            _scoped_token(src="stagewire"),
+            _scoped_token(scope="other"),
+        ):
+            assert (await ask(bad)).status_code == 401, bad
+        assert (await rental_server.get(path)).status_code == 401
+        # ... and a venue-links token does not open (or create) a job.
+        res = await rental_server.get(
+            f"{BASE}/stockwire/deeplink/job", params={"token": _scoped_token()}
+        )
+        assert res.status_code == 400, res.text
+
+        res = await ac.delete(f"{BASE}/stockwire/venue-links/{venue_id}")
+        assert res.status_code == 204, res.text
+        rows = (await ask(_scoped_token())).json()
+        assert rental_id not in [row["stockwire_venue_id"] for row in rows]

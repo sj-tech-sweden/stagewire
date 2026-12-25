@@ -433,6 +433,79 @@ async def import_venue_type_from_stockwire(
     return read
 
 
+@router.get("/lighting/gdtf-share")
+async def search_gdtf_share(q: str = "", limit: int = 30, db: AsyncSession = Depends(get_db)):
+    """Search GDTF Share with the organisation's own login (Settings). Each row says whether a
+    maker or a user uploaded it, as GDTF Share's rules ask."""
+    from app.domains.lighting import gdtf_share
+
+    config = await gdtf_share.load_config(db)
+    if not config["enabled"]:
+        raise HTTPException(status.HTTP_409_CONFLICT, "GDTF Share is not switched on in Settings")
+    if len(q.strip()) < 2:
+        return []
+    try:
+        rows = await gdtf_share.fixture_list(config)
+    except gdtf_share.GdtfShareError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return gdtf_share.search(rows, q, limit=min(max(limit, 1), 100))
+
+
+async def _fill_from_gdtf_share(db: AsyncSession, fixture_type: FixtureType, rid: int):
+    from app.domains.lighting import gdtf_share
+    from app.domains.lighting.importers import parse_gdtf
+
+    config = await gdtf_share.load_config(db)
+    if not config["enabled"]:
+        raise HTTPException(status.HTTP_409_CONFLICT, "GDTF Share is not switched on in Settings")
+    try:
+        data = await gdtf_share.download(config, rid)
+    except gdtf_share.GdtfShareError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    try:
+        parsed = await asyncio.to_thread(parse_gdtf, data)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    if not parsed["modes"]:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "That GDTF file has no DMX modes"
+        )
+    return await service.apply_gdtf(db, fixture_type, parsed)
+
+
+@router.post(
+    "/jobs/{job_id}/fixture-types/{type_id}/from-gdtf-share",
+    response_model=schemas.FixtureTypeRead,
+)
+async def fill_type_from_gdtf_share(
+    job_id: UUID,
+    type_id: UUID,
+    payload: schemas.GdtfShareTypeFill,
+    db: AsyncSession = Depends(get_db),
+):
+    """Fill the type's modes and their 3D layouts from a GDTF Share fixture revision."""
+    fixture_type = await _type_or_404(db, type_id, job_id=job_id)
+    read = await _fill_from_gdtf_share(db, fixture_type, payload.rid)
+    await _publish(job_id, None, "lighting.fixture_type.upsert", read)
+    return read
+
+
+@router.post(
+    "/venues/{venue_id}/fixture-types/{type_id}/from-gdtf-share",
+    response_model=schemas.FixtureTypeRead,
+)
+async def fill_venue_type_from_gdtf_share(
+    venue_id: UUID,
+    type_id: UUID,
+    payload: schemas.GdtfShareTypeFill,
+    db: AsyncSession = Depends(get_db),
+):
+    fixture_type = await _type_or_404(db, type_id, venue_id=venue_id)
+    read = await _fill_from_gdtf_share(db, fixture_type, payload.rid)
+    await _publish(None, venue_id, "lighting.fixture_type.upsert", read)
+    return read
+
+
 @router.post(
     "/venues/{venue_id}/fixture-types/{type_id}/from-qlcplus",
     response_model=schemas.FixtureTypeRead,

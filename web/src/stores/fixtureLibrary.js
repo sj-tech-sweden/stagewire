@@ -25,6 +25,14 @@ export const useFixtureLibraryStore = defineStore('fixtureLibrary', {
         this.loading = false;
       }
     },
+    // A co-editor changed a type or mode (lighting.fixture_type.* / fixture_mode.*): load the
+    // library again if it is the one shown, so the 3D view's live light and the library dialog
+    // follow (the layouts live on the modes). Several events in a burst load it once.
+    applyEvent(scope) {
+      if (!this.ctx || this.ctx.kind !== scope.kind || String(this.ctx.id) !== String(scope.id)) return;
+      clearTimeout(this._refresh);
+      this._refresh = setTimeout(() => this.fetch(this.ctx).catch(() => {}), 150);
+    },
     async createType(ctx, payload) {
       const { data } = await api.post(base(ctx), payload);
       await this.fetch(ctx);
@@ -61,6 +69,17 @@ export const useFixtureLibraryStore = defineStore('fixtureLibrary', {
     // layouts (strobe, colour and gobo wheels, pixel cells) and any missing modes from one fixture.
     async searchQlcplus(query) {
       const { data } = await api.get('/lighting/qlcplus-library', { params: { q: query } });
+      return data;
+    },
+    // GDTF Share, with the organisation's own login (Settings): search, then fill a type from one
+    // revision (by its rid).
+    async searchGdtfShare(query) {
+      const { data } = await api.get('/lighting/gdtf-share', { params: { q: query } });
+      return data;
+    },
+    async fillFromGdtfShare(ctx, typeId, rid) {
+      const { data } = await api.post(`${base(ctx)}/${typeId}/from-gdtf-share`, { rid });
+      await this.fetch(ctx);
       return data;
     },
     async fillFromQlcplus(ctx, typeId, fixture) {

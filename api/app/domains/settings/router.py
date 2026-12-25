@@ -110,6 +110,26 @@ async def update_company_settings(
 class IntegrationsOut(BaseModel):
     stockwire: bool
     netbox: bool
+    gdtf_share: bool = False
+
+
+class GdtfShareOut(BaseModel):
+    enabled: bool = False
+    user: str = ""
+    has_password: bool = False
+
+
+class GdtfShareUpdate(BaseModel):
+    enabled: bool = False
+    user: str = ""
+    # left out or empty keeps the stored one
+    password: str | None = None
+
+
+class GdtfShareTestResult(BaseModel):
+    ok: bool
+    fixtures: int = 0
+    detail: str = ""
 
 
 @router.get("/integrations", response_model=IntegrationsOut)
@@ -120,11 +140,55 @@ async def integrations_enabled(db=Depends(get_db), _=Depends(get_current_user)) 
     The full settings (URLs, whether a key is stored) stay admin-only; this says only on or off,
     so managers and viewers see the same features as admins.
     """
+    from app.domains.lighting import gdtf_share
     from app.domains.netbox import config as netbox_config
 
     stockwire = await load_integration_config(db)
     netbox = await netbox_config.load_integration_config(db)
-    return IntegrationsOut(stockwire=bool(stockwire["enabled"]), netbox=bool(netbox["enabled"]))
+    gdtf = await gdtf_share.load_config(db)
+    return IntegrationsOut(
+        stockwire=bool(stockwire["enabled"]),
+        netbox=bool(netbox["enabled"]),
+        gdtf_share=bool(gdtf["enabled"] and gdtf["user"] and gdtf["password"]),
+    )
+
+
+@router.get("/gdtf-share", response_model=GdtfShareOut)
+async def get_gdtf_share(db=Depends(get_db), _=Depends(require_admin)) -> GdtfShareOut:
+    """The organisation's own GDTF Share login (the password is never sent back)."""
+    from app.domains.lighting import gdtf_share
+
+    cfg = await gdtf_share.load_config(db)
+    return GdtfShareOut(
+        enabled=cfg["enabled"], user=cfg["user"], has_password=bool(cfg["password"])
+    )
+
+
+@router.put("/gdtf-share", response_model=GdtfShareOut)
+async def update_gdtf_share(
+    payload: GdtfShareUpdate, db=Depends(get_db), _=Depends(require_admin)
+) -> GdtfShareOut:
+    from app.domains.lighting import gdtf_share
+
+    cfg = await gdtf_share.save_config(
+        db, enabled=payload.enabled, user=payload.user, password=payload.password
+    )
+    return GdtfShareOut(
+        enabled=cfg["enabled"], user=cfg["user"], has_password=bool(cfg["password"])
+    )
+
+
+@router.post("/gdtf-share/test", response_model=GdtfShareTestResult)
+async def test_gdtf_share(db=Depends(get_db), _=Depends(require_admin)) -> GdtfShareTestResult:
+    """Sign in with the stored login and fetch the fixture list."""
+    from app.domains.lighting import gdtf_share
+
+    cfg = await gdtf_share.load_config(db)
+    try:
+        rows = await gdtf_share.fixture_list(cfg)
+    except gdtf_share.GdtfShareError as exc:
+        return GdtfShareTestResult(ok=False, detail=str(exc))
+    return GdtfShareTestResult(ok=True, fixtures=len(rows))
 
 
 @router.get("/stockwire", response_model=StockwireIntegrationOut)

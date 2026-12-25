@@ -279,3 +279,9 @@ class QlcplusTypeFill(BaseModel):
 
     manufacturer: str = Field(..., min_length=1, max_length=255)
     model: str = Field(..., min_length=1, max_length=255)
+
+
+class GdtfShareTypeFill(BaseModel):
+    """A GDTF Share revision to fill a type's modes from (its ``rid`` in GDTF Share's list)."""
+
+    rid: int = Field(..., ge=1)

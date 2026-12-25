@@ -46,3 +46,12 @@ __all__ = [
     "JobProductAvailability",
     "JobAvailabilityResponse",
 ]
+
+
+class StockwireVenueLink(BaseModel):
+    """A rental venue that is linked to a Stagewire venue (``GET /stockwire/deeplink/venues``)."""
+
+    stockwire_venue_id: str
+    name: str
+    # The Stagewire page with the venue's room, stage, power and base rig.
+    url: str

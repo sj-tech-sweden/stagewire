@@ -4,6 +4,7 @@ import { useShureReceiverPresetsStore } from '@/stores/shureReceiverPresets';
 import { useShureStatusStore } from '@/stores/shureStatus';
 import { useLightingChecksStore } from '@/stores/lightingChecks';
 import { useLightingNetworkStore } from '@/stores/lightingNetwork';
+import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { powerChanged } from '@/composables/usePowerRealtime';
 
@@ -104,6 +105,9 @@ export function useWorkspaceEvents({
     } else if (event.type === 'lighting.monitor.frame') {
       // Live DMX monitor (Link protocol 39): levels as the console sends them, realtime only.
       useLightingNetworkStore().applyMonitor(event, jobId);
+    } else if (/^lighting\.fixture_(type|mode)\.(upsert|delete)$/.test(event.type)) {
+      // A co-editor changed the fixture library (a mode's 3D layout, a QLC+ or GDTF fill).
+      useFixtureLibraryStore().applyEvent({ kind: 'job', id: jobId });
     } else if (/^lighting\.check\.(upsert|delete|reset)$/.test(event.type)) {
       // The lamp check (#398): a co-editor marked a fixture, cleared it or started over.
       useLightingChecksStore().applyEvent(event, jobId);

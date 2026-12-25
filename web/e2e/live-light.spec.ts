@@ -213,6 +213,9 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
     // a look that holds still stays lit between Link's keyframes: unit/fixtureVisual.spec.ts
     // ("a frame older than the stale limit is not drawn")
   }
+  // a co-editor clears the pars' layout: the view follows without a reload (4 fewer drawn)
+  await call(request, 'patch', headers, `/jobs/${job.id}/fixture-types/${par.id}/modes/${parMode.id}`, { visual: null });
+  await expect(status).toContainText('fixtures drawn: 3');
   // the haze slider is there for everyone (it only changes this browser's view)
   await expect(page.getByTestId('viewer-3d-haze')).toBeVisible();
 
@@ -226,6 +229,19 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
   if ((await viewer.getAttribute('data-webgl')) === 'true') await expect(viewer).toHaveAttribute('data-live', '8');
   await page.getByTestId('look-builtin-party').click();
   await expect(lookStatus).toContainText('Look: Party');
+  // the heads aimed at a spot by tapping it in the view
+  await page.getByTestId('look-aim-heads').click();
+  await expect(page.getByTestId('viewer-3d-picking')).toBeVisible();
+  if ((await viewer.getAttribute('data-webgl')) === 'true') {
+    const box = await viewer.boundingBox();
+    await viewer.click({ position: { x: box!.width / 2, y: box!.height * 0.6 } });
+    await expect(page.getByTestId('viewer-3d-picking')).toHaveCount(0);
+    await expect(lookStatus).toContainText('Look: Custom');
+    await expect(page.locator('[data-testid="look-group"][data-kind="moving_head"]')).toHaveAttribute('data-position', 'point');
+    await page.getByTestId('look-builtin-party').click();
+  } else {
+    await page.getByTestId('look-aim-heads').click();
+  }
   // an edit makes it a look of its own, which can be saved and picked again
   await page.getByTestId('look-colour-par').nth(3).click();
   await expect(lookStatus).toContainText('Look: Custom');
@@ -239,3 +255,40 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
   await expect(lookStatus).toContainText('Look: Opening');
 });
 
+
+test("GDTF Share: the organisation's own login in Settings turns on the search in the fixture library", async ({ page, request }) => {
+  await login(page);
+  const headers = await authedHeaders(page);
+  const job = await call(request, 'post', headers, '/jobs', { title: `GDTF ${Date.now()}` });
+  await call(request, 'post', headers, `/jobs/${job.id}/fixture-types`, { name: 'Spot' });
+  try {
+    // the form waits for the saved login: it would replace what was typed before it arrived
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/api/v1/settings/gdtf-share', async (route) => {
+      if (route.request().method() === 'GET') await held;
+      await route.continue();
+    });
+    await page.goto('/settings');
+    await page.getByTestId('settings-tab-gdtf').click();
+    await expect(page.getByTestId('gdtf-share-user')).toBeDisabled();
+    release();
+    await page.getByTestId('gdtf-share-user').fill('acme');
+    await page.getByTestId('gdtf-share-password').fill('s3cret');
+    await page.getByTestId('gdtf-share-enabled').click();
+    await page.getByTestId('gdtf-share-save').click();
+    // the password is kept, never sent back
+    await expect(page.getByTestId('gdtf-share-password')).toHaveValue('');
+    await expect(page.getByText('A password is saved')).toBeVisible();
+    await expect(page.getByTestId('powered-by-gdtf')).toBeVisible();
+
+    await page.goto(`/jobs/${job.id}?view=lights`);
+    await page.getByTestId('open-library').click();
+    await page.getByTestId('library-type').filter({ hasText: 'Spot' }).click();
+    await expect(page.getByRole('combobox', { name: 'Fill modes and 3D layouts from GDTF Share' })).toBeVisible();
+    await expect(page.getByTestId('powered-by-gdtf')).toBeVisible();
+  } finally {
+    const res = await request.put(`${API_BASE}/api/v1/settings/gdtf-share`, { headers, data: { enabled: false, user: '' } });
+    expect(res.status()).toBe(200);
+  }
+});

@@ -124,6 +124,51 @@
             </q-item>
           </template>
         </q-select>
+        <template v-if="gdtfShareOn">
+          <q-select
+            :model-value="null"
+            dense
+            outlined
+            use-input
+            hide-dropdown-icon
+            input-debounce="300"
+            :options="gdtfOptions"
+            :option-label="(o) => `${o.manufacturer} ${o.fixture}`"
+            :label="t('gdtfShare.fill')"
+            :hint="t('gdtfShare.fillHint')"
+            :loading="gdtfBusy"
+            data-edit
+            data-testid="library-gdtf-share"
+            @filter="searchGdtf"
+            @update:model-value="(row) => fillFromGdtf(type, row)"
+          >
+            <template #option="scope">
+              <q-item v-bind="scope.itemProps">
+                <q-item-section>
+                  <q-item-label>{{ scope.opt.manufacturer }} {{ scope.opt.fixture }}</q-item-label>
+                  <q-item-label caption>
+                    {{ [scope.opt.revision, scope.opt.modes.map((m) => m.name).join(' · ')].filter(Boolean).join(' · ') }}
+                  </q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <!-- GDTF Share's rule: say who uploaded the file -->
+                  <EcStatusChip
+                    :tone="scope.opt.uploader === 'manufacturer' ? 'success' : 'neutral'"
+                    :label="t(`gdtfShare.uploader.${scope.opt.uploader}`)"
+                  />
+                </q-item-section>
+              </q-item>
+            </template>
+            <template #no-option>
+              <q-item>
+                <q-item-section class="text-grey-6">
+                  {{ gdtfError || t('gdtfShare.none') }}
+                </q-item-section>
+              </q-item>
+            </template>
+          </q-select>
+          <PoweredByGdtf />
+        </template>
 
         <div class="text-subtitle2">
           {{ t('workspace.modes') }}
@@ -243,6 +288,8 @@ import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import FixtureVisualDialog from '@/components/FixtureVisualDialog.vue';
 import { hasLayout, layoutChannels } from '@/utils/fixtureVisual';
 import NumberField from '@/components/NumberField.vue';
+import PoweredByGdtf from '@/components/PoweredByGdtf.vue';
+import { loadEnabledIntegrations } from '@/utils/integrations';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -318,6 +365,40 @@ function removeType(type) {
   confirm({ title: t('workspace.deleteType'), message: type.name, danger: true }).onOk(() =>
     run(() => library.deleteType(context.value, type.id)),
   );
+}
+
+// GDTF Share search, shown when an admin has entered the organisation's own login (Settings)
+const gdtfShareOn = ref(false);
+loadEnabledIntegrations()
+  .then((flags) => (gdtfShareOn.value = !!flags?.gdtf_share))
+  .catch(() => {});
+const gdtfOptions = ref([]);
+const gdtfError = ref('');
+const gdtfBusy = ref(false);
+function searchGdtf(query, update, abort) {
+  if (query.trim().length < 2) {
+    abort();
+    return;
+  }
+  gdtfError.value = '';
+  library
+    .searchGdtfShare(query)
+    .then((rows) => update(() => (gdtfOptions.value = rows)))
+    .catch((err) => {
+      gdtfError.value = apiErrorText(err);
+      update(() => (gdtfOptions.value = []));
+    });
+}
+function fillFromGdtf(type, row) {
+  if (!row) return;
+  gdtfBusy.value = true;
+  run(async () => {
+    await library.fillFromGdtfShare(context.value, type.id, row.rid);
+    $q.notify({
+      type: 'positive',
+      message: t('fixtureVisual.fromQlcDone', { name: `${row.manufacturer} ${row.fixture}` }),
+    });
+  }).finally(() => (gdtfBusy.value = false));
 }
 
 // QLC+ library search: two letters or more, so a viewer typing does not page the whole library

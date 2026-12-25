@@ -39,6 +39,11 @@
           data-testid="settings-tab-netbox"
         />
         <q-tab
+          name="gdtf"
+          :label="t('gdtfShare.title')"
+          data-testid="settings-tab-gdtf"
+        />
+        <q-tab
           name="templates"
           :label="t('channelTemplates.title')"
           data-testid="settings-tab-templates"
@@ -998,6 +1003,14 @@
           </q-card>
         </q-tab-panel>
 
+        <!-- GDTF SHARE -->
+        <q-tab-panel name="gdtf">
+          <div class="text-subtitle1 q-mb-sm">
+            {{ t('gdtfShare.title') }}
+          </div>
+          <GdtfShareSettings />
+        </q-tab-panel>
+
         <!-- NETBOX -->
         <q-tab-panel name="netbox">
           <div class="text-subtitle1 q-mb-sm">
@@ -1117,6 +1130,7 @@ import { useConfirm } from '@/composables/useConfirm';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
+import GdtfShareSettings from '@/components/GdtfShareSettings.vue'
 import AdaptiveTable from '@/components/AdaptiveTable.vue'
 import ChannelTemplatesEditor from '@/components/ChannelTemplatesEditor.vue'
 import { computed, onMounted, ref, watch } from 'vue'

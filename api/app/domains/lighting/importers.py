@@ -20,6 +20,8 @@ import zipfile
 from typing import IO, Any
 from xml.etree import ElementTree
 
+from app.domains.lighting import gdtf_extras
+
 CSV_HEADERS = {
     "name": "device_name",
     "device": "device_name",
@@ -162,8 +164,8 @@ def _read_xml(archive: zipfile.ZipFile, member: str) -> bytes:
 
 
 # GDTF attribute names (GDTF 1.1, plus the 1.0 ColorRGB_* spellings) -> the 3D view's attributes
-# (schemas.VisualAttribute). Only the first channel of each attribute is kept: on a multi-cell
-# fixture (a pixel bar) that is the first cell, which the basic 3D view shows for the whole fixture.
+# (schemas.VisualAttribute). Only the first channel of each attribute is kept; a pixel fixture's
+# repeated colour channels become its cells (gdtf_extras).
 GDTF_VISUAL_ATTRIBUTES = {
     "Dimmer": "dimmer",
     "ColorAdd_R": "red",
@@ -265,7 +267,25 @@ def gdtf_modes(root: ElementTree.Element) -> tuple[dict[str, int], dict[str, dic
             if attribute == "zoom" and min(low, high) >= 0.5 and abs(high - low) >= 1:
                 visual["beam_deg"] = min(low, 180.0)
                 visual["beam_full_deg"] = min(high, 180.0)
-        if not found:
+        extras = gdtf_extras.mode_extras(
+            root,
+            [c for c in channels if c.get("DMXBreak", "1") == first],
+            lambda c: (_offsets(c) or [None])[0],
+        )
+        if extras["cells"]:
+            # a pixel fixture: the cells' channels are drawn per cell, not as the whole fixture's
+            fine_of = {v: k for k, v in FINE_OF.items()}
+            found = {
+                a: o
+                for a, o in found.items()
+                if o not in extras["cell_offsets"]
+                and not (a in fine_of and found.get(fine_of[a]) in extras["cell_offsets"])
+            }
+            visual["cells"] = extras["cells"]
+        found.update(extras["channels"])
+        if extras["ranges"]:
+            visual["ranges"] = extras["ranges"]
+        if not found and not extras["cells"]:
             visuals[mode.get("Name")] = {}
             continue
         visual["channels"] = [
@@ -276,6 +296,29 @@ def gdtf_modes(root: ElementTree.Element) -> tuple[dict[str, int], dict[str, dic
             visual["beam_deg"] = min(beam, 180.0)
         visuals[mode.get("Name")] = visual
     return modes, visuals
+
+
+def parse_gdtf(data: bytes) -> dict:
+    """One .gdtf file: {"name", "manufacturer", "modes": {name: footprint}, "visuals": {name:
+    layout}}. ValueError when it is not a GDTF or its description is too large."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as gdtf:
+            description = next((n for n in gdtf.namelist() if n.lower() == "description.xml"), None)
+            if description is None:
+                raise ValueError("Not a GDTF file (no description.xml)")
+            root = ElementTree.fromstring(_read_xml(gdtf, description))
+    except (zipfile.BadZipFile, ElementTree.ParseError) as exc:
+        raise ValueError("Not a GDTF file") from exc
+    node = next((n for n in root.iter() if _local(n.tag) == "FixtureType"), None)
+    if node is None:
+        raise ValueError("Not a GDTF file (no FixtureType)")
+    modes, visuals = gdtf_modes(root)
+    return {
+        "name": node.get("LongName") or node.get("Name") or "",
+        "manufacturer": node.get("Manufacturer") or "",
+        "modes": modes,
+        "visuals": visuals,
+    }
 
 
 class _GdtfLookup:
