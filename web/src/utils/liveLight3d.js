@@ -20,10 +20,12 @@
 // turned into a direction by the caller's `aim`, so a drawn head that turns with them
 // (`pose(id)`) and its beam always agree.
 //
-// Values arrive about ten times a second (the monitor's tick), so each beam eases towards its
-// target: fast enough that a chase still looks like a chase, slow enough that moves are smooth.
+// Values arrive 10 to 30 times a second (the monitor's rate: 10 from an older Link, else what the
+// view asked for, see utils/frameRate.js), so each beam eases towards its target over about one
+// update (`setUpdateRate`): fast enough that a chase still looks like a chase, slow enough that
+// a fade between two updates is a glide rather than a step.
 
-const EASE_SECONDS = 0.07;
+export const easeSeconds = (rate) => 0.7 / Math.min(60, Math.max(1, Number(rate) || 10));
 const MAX_REACH_M = 40;
 const MIN_VISIBLE = 0.004;
 export const LIGHT_POOL = 8;
@@ -388,8 +390,12 @@ export function createLiveLight(THREE) {
   // Ease every beam towards its target over `dt` seconds and lay it out; true when anything moved
   // (the view then renders a frame). `targets` are the meshes a beam can land on.
   let clock = 0;
+  let ease = easeSeconds(10);
+  function setUpdateRate(rate) {
+    ease = easeSeconds(rate);
+  }
   function step(dt, targets) {
-    const k = 1 - Math.exp(-Math.max(0, dt) / EASE_SECONDS);
+    const k = 1 - Math.exp(-Math.max(0, dt) / ease);
     clock += Math.max(0, dt);
     shared.time.value = clock;
     // drifting haze moves on its own: a lit cone in haze needs a new frame every tick
@@ -491,6 +497,7 @@ export function createLiveLight(THREE) {
   return {
     group,
     setTargets,
+    setUpdateRate,
     step,
     invalidate,
     setHaze,

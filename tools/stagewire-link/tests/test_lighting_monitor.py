@@ -7,7 +7,14 @@ import json
 
 from stagewire_link.config import Config
 from stagewire_link.lighting_identify import build_sacn
-from stagewire_link.lighting_monitor import KEYFRAME_SECONDS, MAX_UNIVERSES, Monitor, Watch
+from stagewire_link.lighting_monitor import (
+    DEFAULT_RATE,
+    KEYFRAME_SECONDS,
+    MAX_RATE,
+    MAX_UNIVERSES,
+    Monitor,
+    Watch,
+)
 
 from tests.test_lighting_identify import artdmx
 
@@ -98,6 +105,12 @@ async def test_monitor_expires_universes_and_caps_them() -> None:
     # a new source sends the whole universe again
     assert any(u["universe"] == 1 and (u.get("levels") or [0])[0] == 42 for u in updates)
     monitor.watch([{"universe": 1, "artnet_port_address": 0}], 30)  # renew one
+    # protocol 41: updates a second follow the highest live request, 10 without one, never past 30
+    assert monitor.rate() == DEFAULT_RATE == 10
+    monitor.watch([{"universe": 1, "artnet_port_address": 0}], 5, rate=20)
+    monitor.watch([{"universe": 1, "artnet_port_address": 0}], 30, rate=99)
+    assert monitor.rate() == MAX_RATE == 30
+    monitor.watch([{"universe": 1, "artnet_port_address": 0}], 30)  # a request lapses with its watch
     now[0] = 20.0
     await asyncio.sleep(0.25)
     assert sorted(monitor.watches) == [1]
@@ -120,8 +133,8 @@ async def test_engine_watches_and_echoes_the_latest_context(monkeypatch) -> None
         def __init__(self):
             self.stopped = None
 
-        def watch(self, universes, seconds):
-            watched.append((universes, seconds))
+        def watch(self, universes, seconds, rate=None):
+            watched.append((universes, seconds, rate))
 
         def stop(self, universes=None):
             self.stopped = universes
@@ -136,9 +149,10 @@ async def test_engine_watches_and_echoes_the_latest_context(monkeypatch) -> None
     socket = Socket()
     watch = {"action": "watch", "job_id": "j", "context": {"sig": "s"}, "universes": [{"universe": 1, "artnet_port_address": 0}], "seconds": 30}
     await engine._handle(socket, {"type": "lighting.monitor", "payload": watch})
-    await engine._handle(socket, {"type": "lighting.monitor", "payload": watch})
+    await engine._handle(socket, {"type": "lighting.monitor", "payload": {**watch, "rate": 30}})
     await asyncio.sleep(0.01)
     assert len(watched) == 2  # renewed, one monitor
+    assert [w[2] for w in watched] == [None, 30.0]  # protocol 41: the asked rate is passed on
     frame = [m for m in sent if m["type"] == "lighting.monitor.frame"]
     assert len(frame) == 1 and frame[0]["payload"]["job_id"] == "j" and frame[0]["payload"]["context"] == {"sig": "s"}
     await engine._handle(socket, {"type": "lighting.monitor", "payload": {"action": "stop", "universes": [{"universe": 1}]}})

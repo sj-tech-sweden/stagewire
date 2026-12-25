@@ -50,15 +50,16 @@ function show(universe: number): number[] {
 async function fakeLink(page: Page, token: string) {
   await page.evaluate(
     ({ url, token, frames }) => {
-      const w = window as unknown as { __liveWs?: WebSocket; __watched?: number[][] };
+      const w = window as unknown as { __liveWs?: WebSocket; __watched?: number[][]; __rates?: number[] };
       const ws = new WebSocket(`${url}/api/v1/ws/sync-utilities?token=${encodeURIComponent(token)}`);
       w.__liveWs = ws;
       w.__watched = [];
+      w.__rates = [];
       ws.onopen = () =>
         ws.send(
           JSON.stringify({
             type: 'sync.hello',
-            payload: { platform: 'e2e', version: '40', console_model: '', capabilities: { protocol: 40, lighting_monitor: true } },
+            payload: { platform: 'e2e', version: '41', console_model: '', capabilities: { protocol: 41, lighting_monitor: true } },
           }),
         );
       ws.onmessage = (event) => {
@@ -66,6 +67,7 @@ async function fakeLink(page: Page, token: string) {
         if (message.type !== 'lighting.monitor' || message.payload.action !== 'watch') return;
         const p = message.payload;
         w.__watched!.push(p.universes.map((u: { universe: number }) => u.universe));
+        w.__rates!.push(p.rate);
         for (const u of p.universes) {
           const sources = [{ kind: 'sacn', name: 'FOH desk', ip: '10.0.0.9', priority: 100 }];
           ws.send(
@@ -219,6 +221,7 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
   await page.getByTestId('viewer-3d-live').click();
   // asked once for the universes with a layout (3 has none, so it is not watched)
   await expect.poll(() => page.evaluate(() => (window as unknown as { __watched: number[][] }).__watched[0])).toEqual([1, 2]);
+  expect(await page.evaluate(() => (window as unknown as { __rates: number[] }).__rates[0])).toBe(10);
   const status = page.getByTestId('viewer-3d-live-status');
   await expect(status).toContainText('Live on U1, U2 · fixtures drawn: 7');
   await expect(status).toContainText('without a 3D layout, so dark: 1');
@@ -227,6 +230,11 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
     // the brightest beams light the stage for real (the pool has 8 lights; the 6 lit fixtures
     // get one each, the bar is dark: the console sends it nothing)
     await expect(viewer).toHaveAttribute('data-live-lit', '6');
+    // How smooth depends on the device (protocol 41): the view asks Link for as many updates a
+    // second as it draws frames, from 10 up to 30, and says what it chose. The thresholds are pinned
+    // in unit/frameRate.spec.ts; here the request reaches Link and the view reports its choice.
+    await expect(viewer).toHaveAttribute('data-update-rate', /^(10|15|20|30)$/);
+    await expect(viewer).not.toHaveAttribute('data-pixel-ratio', '0');
     // a look that holds still stays lit between Link's keyframes: unit/fixtureVisual.spec.ts
     // ("a frame older than the stale limit is not drawn")
   }

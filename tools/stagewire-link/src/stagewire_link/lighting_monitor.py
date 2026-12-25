@@ -8,7 +8,7 @@ left), so a closed browser tab never leaves Link listening.
 Per universe Link keeps every source it hears and reports the one a node would most likely output:
 the highest-priority sACN source (the most recent on a tie), else the latest Art-Net sender. Two
 sACN sources on the top priority, two Art-Net senders, or sACN and Art-Net at once are flagged as a
-fight. Updates are throttled: at most ``TICK_SECONDS`` apart, only the channels that changed, with
+fight. Updates are throttled: at most ``1 / rate()`` apart (10 a second unless a watcher asks for more), only the channels that changed, with
 the whole universe again every ``KEYFRAME_SECONDS`` (so a late viewer fills in) and whenever the
 sources change.
 
@@ -36,12 +36,17 @@ from .lighting_net import (
 logger = logging.getLogger("stagewire_link.lighting_monitor")
 
 # 16 from protocol 40 (the 3D view's live light watches every patched universe; the DMX monitor
-# table still shows up to 4). Each universe costs one multicast group and at most ten small
+# table still shows up to 4). Each universe costs one multicast group and at most RATE small
 # updates a second, only the channels that changed.
 MAX_UNIVERSES = 16
 MAX_SECONDS = 60.0
 STALE_SECONDS = 2.5
-TICK_SECONDS = 0.1
+# Updates a second. 10 unless a watcher asks for more (protocol 41): the 3D view asks for what the
+# device it runs on can draw, up to MAX_RATE, so a fast computer gets smooth fades and a phone is
+# not sent more than it shows. With several watchers the highest live request wins.
+DEFAULT_RATE = 10
+MAX_RATE = 30
+TICK_SECONDS = 1 / DEFAULT_RATE
 KEYFRAME_SECONDS = 5.0
 OP_DMX = 0x5000
 
@@ -148,11 +153,24 @@ class Monitor:
         self._clock = clock
         self.watches: dict[int, Watch] = {}
         self._until: dict[int, float] = {}
+        # requested rates and until when each holds (a request lapses like the watch it came with)
+        self._rates: list[tuple[int, float]] = []
 
-    def watch(self, universes: list[dict], seconds: float) -> None:
-        """Start or renew universes (``{universe, artnet_port_address}``), at most MAX_UNIVERSES."""
+    def rate(self) -> int:
+        """Updates a second now: the highest request still live, else DEFAULT_RATE."""
+        now = self._clock()
+        self._rates = [(r, until) for r, until in self._rates if until > now]
+        return max([DEFAULT_RATE, *(r for r, _ in self._rates)])
+
+    def watch(self, universes: list[dict], seconds: float, rate: float | None = None) -> None:
+        """Start or renew universes (``{universe, artnet_port_address}``), at most MAX_UNIVERSES.
+
+        ``rate`` (protocol 41, optional): the updates a second this watcher wants, 1 to MAX_RATE.
+        """
         seconds = min(max(float(seconds), 1.0), MAX_SECONDS)
         now = self._clock()
+        if rate is not None:
+            self._rates.append((int(min(max(float(rate), 1.0), MAX_RATE)), now + seconds))
         for item in universes:
             number = int(item["universe"])
             if not 1 <= number <= 63999:
@@ -229,7 +247,7 @@ class Monitor:
                     update = watch.tick(now)
                     if update is not None:
                         await on_update(update)
-                await asyncio.sleep(TICK_SECONDS)
+                await asyncio.sleep(1 / self.rate())
         finally:
             for task in [*tasks, sacn_task]:
                 if task is not None:

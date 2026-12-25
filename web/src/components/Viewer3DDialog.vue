@@ -302,6 +302,11 @@
           :data-people="counts.people"
           :data-performers="counts.performers"
           :data-singers="counts.singers"
+          :data-frame-ms="stats.frameMs"
+          :data-pixel-ratio="stats.pixelRatio"
+          :data-update-rate="stats.rate"
+          :data-draw-calls="stats.drawCalls"
+          :data-shadows-paused="stats.shadowsPaused"
           :data-models="counts.models"
           :data-live="counts.live"
           :data-live-lit="counts.liveLit"
@@ -512,9 +517,10 @@ import { createLiveLight } from '@/utils/liveLight3d';
 import { gdtfBody } from '@/utils/gdtfModel';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { sizeZOf } from '@/utils/placement';
-import { lookOf, performerFigure, roleOf, setFigureName } from '@/utils/performerFigure';
+import { lookOf, mergeByMaterial, performerFigure, roleOf, setFigureName } from '@/utils/performerFigure';
 import { usePerformerMics } from '@/composables/usePerformerMics';
 import { choirLook, choirSize, choirSpots } from '@/utils/choir';
+import { askRate, frameAverage, nextPixelRatio, shouldPauseShadows } from '@/utils/frameRate';
 import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox, standInSpots } from '@/utils/cameraPresets';
 
 // A 3D view of the venue and everything placed in it (#269, phase 4): floors, roofs, walls derived
@@ -573,6 +579,8 @@ watch(
 const through = ref(null); // the id of the view being looked through, or null = orbit
 const aiming = ref(null); // the id of the view in the aim panel
 const hiddenLines = ref(new Set());
+// what the device tuning chose, on the view for tests and support (data-frame-ms etc.)
+const stats = reactive({ frameMs: 0, pixelRatio: 0, rate: 10, drawCalls: 0, shadowsPaused: false });
 const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models: 0, live: 0, liveLit: 0, people: 0, performers: 0, singers: 0 });
 // Stockwire product id -> its model (null = a box), from the API; only asked for ids not yet known.
 const models = ref({});
@@ -651,6 +659,7 @@ watch(people, (v) => {
 const shadows = ref(localStorage.getItem('sw.liveShadows') !== 'false');
 watch(shadows, (v) => {
   localStorage.setItem('sw.liveShadows', String(v));
+  stats.shadowsPaused = false;
   ctx?.live.setShadows(v);
   render();
 });
@@ -994,10 +1003,41 @@ function liveBodies() {
 
 let liveFrame = null;
 let liveLast = 0;
+// How long drawing takes on this device decides how smooth the live light is (utils/frameRate.js):
+// every second of lit frames the view asks Link for as many DMX updates a second as it can draw,
+// eases beams over one update, and draws fewer pixels when a frame takes too long.
+const frameMs = frameAverage(30);
+let tunedAt = 0;
+let drewLast = false;
+function tuneToDevice(now) {
+  if (!frameMs.full || now - tunedAt < 1000) return;
+  tunedAt = now;
+  const ms = frameMs.value;
+  live.setRate(askRate(ms));
+  ctx.live.setUpdateRate(live.updateRate.value);
+  const ratio = nextPixelRatio(ctx.renderer.getPixelRatio(), ms, window.devicePixelRatio || 1);
+  if (ratio !== ctx.renderer.getPixelRatio()) {
+    ctx.renderer.setPixelRatio(ratio);
+    ctx.renderer.setSize(host.value.clientWidth, host.value.clientHeight);
+    frameMs.reset();
+  } else if (shadows.value && !stats.shadowsPaused && shouldPauseShadows(ratio, ms, window.devicePixelRatio || 1)) {
+    // still too slow at the fewest pixels: the beams' shadows (the scene drawn again per light)
+    // go for this session; the saved choice is left alone, so a faster device keeps them
+    stats.shadowsPaused = true;
+    ctx.live.setShadows(false);
+    frameMs.reset();
+  }
+  stats.frameMs = Math.round(ms * 10) / 10;
+  stats.drawCalls = ctx.renderer.info.render.calls;
+  stats.pixelRatio = ratio;
+  stats.rate = live.updateRate.value;
+}
+
 function liveTick(ts) {
   liveFrame = requestAnimationFrame(liveTick);
   if (!ctx?.live) return;
-  const dt = liveLast ? Math.min(0.25, (ts - liveLast) / 1000) : 1 / 60;
+  const rawDt = liveLast ? ts - liveLast : 0;
+  const dt = liveLast ? Math.min(0.25, rawDt / 1000) : 1 / 60;
   liveLast = ts;
   if (Date.now() - nowTick.value >= 1000) nowTick.value = Date.now();
   ctx.live.setTargets(liveTargets());
@@ -1008,7 +1048,12 @@ function liveTick(ts) {
   if (ctx.live.step(dt, landOn)) {
     liveBodies();
     render();
-  }
+    // The time between two drawn frames, not how long render() ran: WebGL hands the work to the
+    // GPU and returns, so a phone that is behind shows it as frames coming further apart.
+    if (drewLast) frameMs.add(rawDt);
+    drewLast = true;
+  } else drewLast = false;
+  tuneToDevice(ts);
 }
 
 // Dim the view's own lights while the rig is lit, so the beams read as light on a dark stage; the
@@ -1309,7 +1354,7 @@ function build() {
     const performer = isPlotElement(d) && d.attributes?.element_type === 'performer';
     let drawn = model ? ctx.library.objectFor(model, sizeCm) : null;
     if (!drawn && performer) {
-      drawn = performerFigure(three, roleOf(d), { name: figureName(d), look: lookOf(d) });
+      drawn = mergeByMaterial(three, performerFigure(three, roleOf(d), { name: figureName(d), look: lookOf(d) }), mergeGeometries);
       ctx.figures.set(d.id, { figure: drawn, device: d });
       drawn.position.y = -pose.size[1] / 2;
       drawn.scale.setScalar(pose.size[1] / 1.75);
@@ -1330,6 +1375,8 @@ function build() {
         singer.scale.setScalar(scale);
         drawn.add(singer);
       });
+      // the whole choir as a few meshes (one per colour), not ~40 per singer
+      drawn = mergeByMaterial(three, drawn, mergeGeometries);
       drawn.userData.labelY = pose.size[1] / 2 + 0.25;
       setFigureName(three, drawn, d.attributes?.label || '');
       drawn.traverse((o) => {
@@ -1421,7 +1468,7 @@ function build() {
   let standIns = 0;
   if (people.value && !placedPerformers.value) {
     for (const [x, y, z] of standInSpots(props.frame, props.surfaces)) {
-      const figure = performerFigure(three, 'standing');
+      const figure = mergeByMaterial(three, performerFigure(three, 'standing'), mergeGeometries);
       figure.position.set(x, y, z);
       figure.userData.standIn = true;
       ctx.content.add(figure);

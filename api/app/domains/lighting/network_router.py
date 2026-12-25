@@ -451,6 +451,7 @@ async def watch_monitor(
                 "job_id": str(job_id),
                 "universes": universes,
                 "seconds": body.seconds,
+                **({"rate": body.rate} if body.rate else {}),
                 "context": network.sign_monitor_context(job_id, utility.id),
             },
         },

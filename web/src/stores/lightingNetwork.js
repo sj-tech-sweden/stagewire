@@ -261,7 +261,7 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     },
     // Start or renew the live DMX monitor for these universes; Link stops a universe 30 s after
     // the last renewal, so the view renews while it is open.
-    async watchMonitor(jobId, { utilityId, universes, artnetBase = 1 }) {
+    async watchMonitor(jobId, { utilityId, universes, artnetBase = 1, rate = null }) {
       const key = String(jobId);
       this.monitorErrors[key] = '';
       try {
@@ -269,6 +269,7 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
           utility_id: utilityId,
           universes,
           artnet_base: artnetBase,
+          ...(rate ? { rate } : {}),
         });
         return '';
       } catch (err) {

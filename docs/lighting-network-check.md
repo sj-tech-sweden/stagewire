@@ -369,3 +369,15 @@ and colour wheels are not drawn.
 - **On a phone** the looks and aim panels are a sheet under the scene; swipe its bar down to close it.
 - The room has a soft sky light, lighter floors and walls, and the floor grid stays under the floors
   (it fades while the rig is lit).
+
+### Smoothness follows the device (Link protocol 41)
+
+Live DMX used to reach the 3D view 10 times a second (Link's monitor tick), which is what made
+live light look like 10 frames a second; the view itself always drew at the screen's rate. From
+protocol 41 the view asks Link for as many updates a second as its device draws frames (10, 15,
+20 or 30, `utils/frameRate.js askRate`, sent as `rate` on `lighting.monitor`; the highest live
+request wins when several people watch) and eases each beam over about one update. A frame that
+takes too long first lowers the pixel ratio (to 1, or 0.75 on a very dense phone screen), then
+pauses the beams' shadows for the session. People (performers, a choir, stand-ins) are drawn as
+one mesh per colour, so a 30-singer choir with 24 pars went from about 3,000 draw calls a frame
+to about 200. An older Link keeps sending 10 a second; rebuild Link (`python build.py`) for more.
