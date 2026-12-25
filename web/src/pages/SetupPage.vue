@@ -57,20 +57,14 @@
               :label="t('auth.setup.lastName')"
             />
           </div>
-          <q-input
+          <PasswordField
             v-model="form.password"
-            outlined
-            dense
             :label="t('auth.login.password')"
-            type="password"
             :hint="t('auth.setup.minLength')"
           />
-          <q-input
+          <PasswordField
             v-model="confirm"
-            outlined
-            dense
             :label="t('auth.setup.confirmPassword')"
-            type="password"
           />
         </div>
 
@@ -97,6 +91,7 @@ import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import EcAuthPage from '@sj-tech-sweden/ui/vue/EcAuthPage.vue'
 import { api } from '@/boot/api'
 import { useAuthStore } from '@/stores/auth'
+import PasswordField from '@/components/PasswordField.vue'
 
 const { t } = useI18n({ useScope: "global" })
 const router = useRouter()

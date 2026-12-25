@@ -32,6 +32,10 @@ BASE_URL = "https://gdtf-share.com/apis/public"
 SETTINGS_KEY = "gdtf_share_integration"
 SESSION_KEY = "stagewire:gdtf-share:session"
 LIST_KEY = "stagewire:gdtf-share:list"
+REFUSED_KEY = "stagewire:gdtf-share:refused"
+# After GDTF Share refuses the login, it is not tried again for this long: every search (viewers'
+# too) would otherwise send the wrong password again, which could get the account locked.
+REFUSED_TTL_S = 10 * 60
 SESSION_TTL_S = 100 * 60  # the cookie lives 2 h after the last use
 LIST_TTL_S = 120 * 60
 MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
@@ -91,6 +95,7 @@ async def save_config(db, *, enabled: bool, user: str, password: str | None) -> 
     # a new login or a switched-off integration must not reuse the old session or list
     await _cache().cache_delete(SESSION_KEY)
     await _cache().cache_delete(LIST_KEY)
+    await _cache().cache_delete(REFUSED_KEY)
     return await load_config(db)
 
 
@@ -111,6 +116,12 @@ def _client(**kwargs) -> httpx.AsyncClient:
 async def _login(config: dict) -> str:
     if not config["user"] or not config["password"]:
         raise GdtfShareError("Enter the organisation's GDTF Share login in Settings first", 409)
+    if await _cache().cache_get(REFUSED_KEY):
+        raise GdtfShareError(
+            "GDTF Share refused the login a moment ago: "
+            "check the user name and password in Settings",
+            502,
+        )
     try:
         async with _client() as client:
             response = await client.post(
@@ -120,6 +131,10 @@ async def _login(config: dict) -> str:
     except httpx.HTTPError as exc:
         raise GdtfShareError("GDTF Share could not be reached") from exc
     body = _json(response)
+    if response.status_code in (400, 401, 403) or (
+        response.status_code == 200 and not body.get("result")
+    ):
+        await _cache().cache_set(REFUSED_KEY, "1", REFUSED_TTL_S)
     if response.status_code != 200 or not body.get("result"):
         raise GdtfShareError(
             "GDTF Share refused the login: check the user name and password in Settings", 502

@@ -389,8 +389,26 @@ function searchGdtf(query, update, abort) {
       update(() => (gdtfOptions.value = []));
     });
 }
+// A fill replaces the 3D layout of every mode it names: ask first when the type already has one,
+// since an editor may have set it by hand.
+function confirmReplace(type, name, action) {
+  // the type as the library holds it now (a fill just before may have added layouts)
+  const current = library.types.find((x) => x.id === type.id) || type;
+  if (!current.modes.some((m) => hasLayout(m.visual))) return action();
+  $q.dialog({
+    title: t('fixtureVisual.replaceTitle'),
+    message: t('fixtureVisual.replaceMessage', { name }),
+    cancel: true,
+    persistent: true,
+  }).onOk(action);
+}
+
 function fillFromGdtf(type, row) {
   if (!row) return;
+  gdtfOptions.value = [];
+  confirmReplace(type, `${row.manufacturer} ${row.fixture}`, () => doFillFromGdtf(type, row));
+}
+function doFillFromGdtf(type, row) {
   gdtfBusy.value = true;
   run(async () => {
     await library.fillFromGdtfShare(context.value, type.id, row.rid);
@@ -416,6 +434,11 @@ function searchQlc(query, update, abort) {
 
 function fillFromQlc(type, fixture) {
   if (!fixture) return;
+  // the next search starts empty, so a stale list from this one can't be picked from
+  qlcOptions.value = [];
+  confirmReplace(type, `${fixture.manufacturer} ${fixture.model}`, () => doFillFromQlc(type, fixture));
+}
+function doFillFromQlc(type, fixture) {
   run(async () => {
     await library.fillFromQlcplus(context.value, type.id, fixture);
     $q.notify({

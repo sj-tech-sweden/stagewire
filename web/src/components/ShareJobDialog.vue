@@ -89,28 +89,13 @@
       >
     </div>
 
-    <q-input
+    <CopyField
       v-if="link"
-      :model-value="link"
-      readonly
-      :disable="loading || !link"
-      dense
-      outlined
+      :value="link"
+      :copy-label="t('workspace.share.copyLink')"
       class="q-mb-sm"
       data-testid="share-link"
-    >
-      <template #append>
-        <q-btn
-          flat
-          round
-          icon="content_copy"
-          :label="$q.screen.lt.sm ? '' : t('workspace.share.copyLink')"
-          :disable="loading || !link"
-          data-testid="share-copy"
-          @click="copy"
-        />
-      </template>
-    </q-input>
+    />
     <div
       v-if="link"
       class="text-caption text-grey-6 text-center"
@@ -208,6 +193,7 @@ import { i18n } from '@/i18n';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
+import CopyField from '@/components/CopyField.vue';
 
 const { t } = useI18n();
 const $q = useQuasar();
@@ -377,15 +363,6 @@ async function mint(canBindAssets) {
     if (generation === mintGeneration) error.value = t('workspace.share.invalidOrExpired');
   } finally {
     if (generation === mintGeneration) loading.value = false;
-  }
-}
-
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(link.value);
-    $q.notify({ type: 'positive', message: t('workspace.share.linkCopied') });
-  } catch {
-    $q.notify({ type: 'negative', message: t('workspace.share.copyLink') });
   }
 }
 </script>

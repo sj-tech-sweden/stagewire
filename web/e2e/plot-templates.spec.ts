@@ -173,7 +173,7 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   await page.getByTestId('device-remove').click();
   const question = page.locator('.q-dialog').filter({ hasText: /2 channel/ });
   await expect(question).toBeVisible();
-  await question.getByRole('button', { name: 'OK' }).click();
+  await question.getByRole('button', { name: 'Remove device' }).click();
   await expect.poll(async () => (await elements()).length).toBe(1);
   await expect
     .poll(channels)
@@ -221,7 +221,7 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   await page.getByTestId('device-remove').click();
   const one = page.locator('.q-dialog').filter({ hasText: /1 channel/ });
   await one.getByText('Keep the channels (unlink them)').click();
-  await one.getByRole('button', { name: 'OK' }).click();
+  await one.getByRole('button', { name: 'Remove device' }).click();
   await expect.poll(async () => (await elements()).length).toBe(1);
   expect((await channels())[8]).toBe('Vocal');
 

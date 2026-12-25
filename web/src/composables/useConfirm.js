@@ -4,6 +4,7 @@
 //   confirm({ title, message, danger: true }).onOk(() => …)
 // - `danger` is for what removes something: a red button, and Enter cancels.
 // - `okLabel` names what happens ("Move to trash"); without it the button says Delete or OK.
+// - `cancelLabel: ''` leaves one button, for something to know rather than to choose.
 // - `persistent` is on, so a click outside does not close it. Everything else, such as a
 //   `data-testid`, ends up on the dialog.
 import { useQuasar } from 'quasar';

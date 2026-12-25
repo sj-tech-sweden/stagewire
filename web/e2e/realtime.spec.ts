@@ -106,7 +106,7 @@ test('the job header, the undo state and a delete follow another browser', async
   await expect(page.getByTestId('history-undo')).toBeEnabled();
 
   await call(request, headers, 'delete', `/jobs/${job.id}`);
-  await page.getByTestId('gone-leave').click();
+  await page.getByTestId('gone-notice').getByRole('button').click();
   await expect(page).toHaveURL(/\/$/);
 });
 

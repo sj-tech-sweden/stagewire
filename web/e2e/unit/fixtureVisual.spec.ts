@@ -4,6 +4,7 @@ import {
   STALE_MS,
   VISUAL_PRESETS,
   aimFixed,
+  aimFixedFrom,
   aimHead,
   applyPreset,
   beamDirection,
@@ -308,4 +309,18 @@ test('aiming at a spot: a fixed fixture turns its front there, a head gets pan a
   expect(aimHead([0, -1, 0], true, 540, 270).panDmx).toEqual({ coarse: 128, fine: 0 });
   // a head with only 90 degrees of tilt can't reach straight sideways
   expect(aimHead([1, 0, 0], true, 540, 90).reachable).toBe(false);
+});
+
+test('a fixed fixture is aimed from its lens, not its centre', () => {
+  // a 60 cm deep fixture 1 m from a spot to its side: aiming from the centre would miss it
+  const centre = [0, 3, 0];
+  const point = [1, 2.5, 0.4];
+  const { yaw, pitch } = aimFixedFrom(THREE, centre, 0.6, point, 15);
+  const euler = new THREE.Euler((-pitch * Math.PI) / 180, (-yaw * Math.PI) / 180, (-15 * Math.PI) / 180, 'YXZ');
+  const lens = new THREE.Vector3(0, 0, -0.3).applyEuler(euler).add(new THREE.Vector3(...centre));
+  const front = new THREE.Vector3(0, 0, -1).applyEuler(euler);
+  // the beam from the lens passes within 2 cm of the spot
+  const toPoint = new THREE.Vector3(...point).sub(lens);
+  const miss = toPoint.clone().sub(front.clone().multiplyScalar(toPoint.dot(front))).length();
+  expect(miss).toBeLessThan(0.02);
 });

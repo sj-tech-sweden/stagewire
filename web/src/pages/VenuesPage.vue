@@ -126,519 +126,499 @@
       />
     </template>
 
-    <q-dialog
+    <AppDialog
       v-model="dialog"
       persistent
-      :maximized="$q.screen.lt.sm"
+      size="full"
+      :title="editingId ? t('venues.editVenue') : t('venues.newVenue')"
+      data-testid="venue-dialog"
     >
-      <q-card style="width: 95vw; max-width: 1320px">
-        <q-card-section class="text-h6">
-          {{ editingId ? t('venues.editVenue') : t('venues.newVenue') }}
-        </q-card-section>
+      <div class="q-gutter-md">
+        <q-input
+          v-model="form.name"
+          :label="t('venues.fieldName')"
+          :rules="[(val) => !!val || t('common.required')]"
+        />
 
-        <q-card-section class="q-gutter-md">
-          <q-input
-            v-model="form.name"
-            :label="t('venues.fieldName')"
-            :rules="[(val) => !!val || t('common.required')]"
-          />
-
-          <div class="row q-gutter-xs q-mb-xs items-center wrap">
-            <q-btn
-              dense
-              no-caps
-              :color="drawFootprint ? 'primary' : 'grey-7'"
-              :flat="!drawFootprint"
-              icon="draw"
-              :label="t('venues.geometry.drawFootprint')"
-              @click="onDrawFootprint"
-            />
-            <q-btn
-              dense
-              no-caps
-              :color="drawStage ? 'primary' : 'grey-7'"
-              :flat="!drawStage"
-              icon="draw"
-              :label="t('venues.geometry.drawStage')"
-              @click="onDrawStage"
-            />
-            <q-btn
-              dense
-              no-caps
-              flat
-              color="grey-7"
-              icon="delete_sweep"
-              :label="t('venues.geometry.clear')"
-              :disable="form.footprint_shape !== 'custom_polygon' && form.stage_shape !== 'custom_polygon'"
-              @click="clearAll"
-            />
-            <q-btn
-              dense
-              no-caps
-              flat
-              color="grey-7"
-              icon="pin_drop"
-              :label="t('venues.geometry.editFootprintCorners')"
-              :disable="form.footprint_shape !== 'custom_polygon'"
-              data-test="edit-footprint-corners"
-              @click="cornersOpen = 'footprint'"
-            />
-            <q-btn
-              dense
-              no-caps
-              flat
-              color="grey-7"
-              icon="pin_drop"
-              :label="t('venues.geometry.editStageCorners')"
-              :disable="form.stage_shape !== 'custom_polygon'"
-              data-test="edit-stage-corners"
-              @click="cornersOpen = 'stage'"
-            />
-          </div>
-
-          <PolygonPointsDialog
-            :model-value="cornersOpen !== null"
-            :title="cornersOpen === 'stage' ? t('venues.geometry.editStageCorners') : t('venues.geometry.editFootprintCorners')"
-            :hint="cornersOpen === 'stage' ? t('venues.geometry.stageCornersHint') : t('venues.geometry.footprintCornersHint')"
-            :polygon="cornersOpen === 'stage' ? form.stage_polygon : form.footprint_polygon"
-            @update:model-value="(open) => !open && (cornersOpen = null)"
-            @save="onCornersSaved"
-          />
-          <!-- Plan (top-down: footprint, stage, outlines) or section (a cut showing heights). -->
-          <q-btn-toggle
-            v-model="view"
+        <div class="row q-gutter-xs q-mb-xs items-center wrap">
+          <q-btn
             dense
             no-caps
-            unelevated
-            toggle-color="primary"
-            :options="[
-              { label: t('venues.surfaces.planView'), value: 'plan', icon: 'map' },
-              { label: t('venues.surfaces.sectionView'), value: 'section', icon: 'vertical_split' },
-            ]"
-            data-testid="venue-view"
+            :color="drawFootprint ? 'primary' : 'grey-7'"
+            :flat="!drawFootprint"
+            icon="draw"
+            :label="t('venues.geometry.drawFootprint')"
+            @click="onDrawFootprint"
           />
-          <!-- CAD-style drawing aids for whatever is being drawn (footprint, stage, a roof/floor):
-               a wall length (the next corner lands that far away, turned towards the pointer), an
-               optional angle, and Add corner to place it from the numbers alone (phones). -->
-          <div
-            v-if="anyDrawing"
-            class="row items-center q-col-gutter-sm"
-            data-testid="draw-aids"
-          >
-            <NumberField
-              v-model="drawLength"
-              live
-              nullable
-              cm
-              :min="0"
-              clearable
-              class="col-6 col-sm-2"
-              :label="t('venues.draw.length')"
-              suffix="cm"
-              data-testid="draw-length"
-            />
-            <NumberField
-              v-model="drawAngle"
-              live
-              nullable
-              clearable
-              class="col-6 col-sm-2"
-              :label="t('venues.draw.angle')"
-              suffix="°"
-              data-testid="draw-angle"
-            />
-            <div class="col-auto">
-              <q-btn
-                dense
-                no-caps
-                outline
-                icon="add_location_alt"
-                :label="t('venues.draw.addCorner')"
-                :disable="!(drawLength > 0) || drawAngle == null || drawAngle === ''"
-                data-testid="draw-add-corner"
-                @click="geometryCanvas?.addTypedCorner()"
-              />
-            </div>
-            <div class="col-12 col-sm text-caption text-grey-6">
-              {{ t('venues.draw.hint') }}
-            </div>
-          </div>
-          <SurfaceSectionCanvas
-            v-if="view === 'section'"
-            v-model:cut="cut"
-            :surfaces="effectiveList"
-            :width="extent.w"
-            :depth="extent.h"
-            :selected-id="selectedSurface"
-            @select="(id) => (selectedSurface = id)"
-            @surface-change="onSurfaceChange"
+          <q-btn
+            dense
+            no-caps
+            :color="drawStage ? 'primary' : 'grey-7'"
+            :flat="!drawStage"
+            icon="draw"
+            :label="t('venues.geometry.drawStage')"
+            @click="onDrawStage"
           />
-          <VenueGeometryCanvas
-            v-else
-            ref="geometryCanvas"
-            :venue-width="form.venue_width_cm"
-            :venue-height="form.venue_height_cm"
-            :stage-x="form.stage_x_cm"
-            :stage-y="form.stage_y_cm"
-            :stage-w="form.stage_width_cm"
-            :stage-h="form.stage_height_cm"
-            :footprint-shape="form.footprint_shape"
-            :footprint-polygon="form.footprint_polygon"
-            :stage-shape="form.stage_shape"
-            :stage-polygon="form.stage_polygon"
-            :stairs="form.stage_stairs"
-            :deck-height="Number(form.stage_deck_height_cm) || 0"
-            :draw-footprint="drawFootprint"
-            :draw-stage="drawStage"
-            :surfaces="effectiveList"
-            :surface-id="selectedSurface"
-            :draw-surface="!!drawingSurface"
-            :cut="selectedSurface ? cut : null"
-            :draw-length="Number(drawLength) || 0"
-            :draw-angle="drawAngle === '' || drawAngle == null ? null : Number(drawAngle)"
-            @change="onGeometryChange"
-            @surface-change="onSurfaceChange"
-            @select-surface="onSelectSurface"
-          />
-
-          <div class="text-subtitle2">
-            {{ t('venues.geometrySection') }}
-          </div>
-          <div class="row q-gutter-sm">
-            <q-select
-              v-model="form.footprint_shape"
-              :options="footprintShapeOptions"
-              emit-value
-              map-options
-              :label="t('venues.footprintShape')"
-              dense
-              class="col"
-              @update:model-value="onFootprintShapeChange"
-            />
-            <q-select
-              v-model="form.stage_shape"
-              :options="stageShapeOptions"
-              emit-value
-              map-options
-              :label="t('venues.stageShape')"
-              dense
-              class="col"
-              @update:model-value="onStageShapeChange"
-            />
-          </div>
-
-          <template v-if="form.footprint_shape !== 'custom_polygon'">
-            <div class="text-subtitle2">
-              {{ t('venues.venueSize') }}
-            </div>
-            <div class="row q-gutter-sm">
-              <NumberField
-                v-model="form.venue_width_cm"
-                live
-                nullable
-                cm
-                :label="t('venues.venueWidth')"
-                class="col"
-              />
-              <NumberField
-                v-model="form.venue_height_cm"
-                live
-                nullable
-                cm
-                :label="t('venues.venueHeight')"
-                class="col"
-              />
-            </div>
-          </template>
-
-          <div class="text-subtitle2">
-            {{ t('venues.stageSection') }}
-          </div>
-          <div class="row q-gutter-sm">
-            <NumberField
-              v-model="form.stage_x_cm"
-              live
-              nullable
-              cm
-              :label="t('venues.stageX')"
-              class="col"
-            />
-            <NumberField
-              v-model="form.stage_y_cm"
-              live
-              nullable
-              cm
-              :label="t('venues.stageY')"
-              class="col"
-            />
-          </div>
-          <template v-if="form.stage_shape !== 'custom_polygon'">
-            <div class="row q-gutter-sm">
-              <NumberField
-                v-model="form.stage_width_cm"
-                live
-                nullable
-                cm
-                :label="t('venues.stageWidth')"
-                class="col"
-              />
-              <NumberField
-                v-model="form.stage_height_cm"
-                live
-                nullable
-                cm
-                :label="t('venues.stageHeight')"
-                class="col"
-              />
-            </div>
-          </template>
-
-          <NumberField
-            v-model="form.ceiling_height_cm"
-            live
-            nullable
-            cm
-            :min="0"
-            :label="t('venues.ceilingHeight')"
-            :hint="form.surfaces.length ? t('venues.surfaces.ceilingStillUsed') : t('venues.ceilingHeightHint')"
-            data-test="ceiling-height"
-          />
-          <div class="text-subtitle2">
-            {{ t('venues.stairsSection') }}
-          </div>
-          <NumberField
-            v-model="form.stage_deck_height_cm"
-            live
-            nullable
-            cm
-            :min="0"
-            :label="t('venues.deckHeight')"
-            data-test="deck-height"
-          />
-          <q-card
-            v-for="(stair, i) in form.stage_stairs"
-            :key="stair.id"
+          <q-btn
+            dense
+            no-caps
             flat
-            bordered
-            class="q-pa-sm"
-            data-test="stair-row"
-          >
-            <div class="row q-col-gutter-xs">
-              <NumberField
-                v-model="stair.x"
-                cm
-                class="col-6 col-sm-3"
-                :label="t('venues.stairX')"
-              />
-              <NumberField
-                v-model="stair.y"
-                cm
-                class="col-6 col-sm-3"
-                :label="t('venues.stairY')"
-              />
-              <NumberField
-                v-model="stair.w"
-                cm
-                class="col-6 col-sm-3"
-                :label="t('venues.stairWidth')"
-              />
-              <NumberField
-                v-model="stair.h"
-                cm
-                class="col-6 col-sm-3"
-                :label="t('venues.stairLength')"
-              />
-              <NumberField
-                v-model="stair.steps"
-                live
-                nullable
-                integer
-                :min="1"
-                :max="20"
-                class="col-6 col-sm-4"
-                :label="t('venues.stairSteps')"
-              />
-              <q-select
-                v-model="stair.dir"
-                :options="stairDirOptions"
-                emit-value
-                map-options
-                dense
-                class="col-6 col-sm-5"
-                :label="t('venues.stairDir')"
-              />
-              <div class="col-12 col-sm-3 flex flex-center">
-                <q-btn
-                  flat
-                  dense
-                  color="negative"
-                  icon="delete"
-                  :aria-label="t('venues.removeStair')"
-                  @click="form.stage_stairs.splice(i, 1)"
-                />
-              </div>
-            </div>
-          </q-card>
-          <div class="row items-center q-gutter-sm">
+            color="grey-7"
+            icon="delete_sweep"
+            :label="t('venues.geometry.clear')"
+            :disable="form.footprint_shape !== 'custom_polygon' && form.stage_shape !== 'custom_polygon'"
+            @click="clearAll"
+          />
+          <q-btn
+            dense
+            no-caps
+            flat
+            color="grey-7"
+            icon="pin_drop"
+            :label="t('venues.geometry.editFootprintCorners')"
+            :disable="form.footprint_shape !== 'custom_polygon'"
+            data-test="edit-footprint-corners"
+            @click="cornersOpen = 'footprint'"
+          />
+          <q-btn
+            dense
+            no-caps
+            flat
+            color="grey-7"
+            icon="pin_drop"
+            :label="t('venues.geometry.editStageCorners')"
+            :disable="form.stage_shape !== 'custom_polygon'"
+            data-test="edit-stage-corners"
+            @click="cornersOpen = 'stage'"
+          />
+        </div>
+
+        <PolygonPointsDialog
+          :model-value="cornersOpen !== null"
+          :title="cornersOpen === 'stage' ? t('venues.geometry.editStageCorners') : t('venues.geometry.editFootprintCorners')"
+          :hint="cornersOpen === 'stage' ? t('venues.geometry.stageCornersHint') : t('venues.geometry.footprintCornersHint')"
+          :polygon="cornersOpen === 'stage' ? form.stage_polygon : form.footprint_polygon"
+          @update:model-value="(open) => !open && (cornersOpen = null)"
+          @save="onCornersSaved"
+        />
+        <!-- Plan (top-down: footprint, stage, outlines) or section (a cut showing heights). -->
+        <q-btn-toggle
+          v-model="view"
+          dense
+          no-caps
+          unelevated
+          toggle-color="primary"
+          :options="[
+            { label: t('venues.surfaces.planView'), value: 'plan', icon: 'map' },
+            { label: t('venues.surfaces.sectionView'), value: 'section', icon: 'vertical_split' },
+          ]"
+          data-testid="venue-view"
+        />
+        <!-- CAD-style drawing aids for whatever is being drawn (footprint, stage, a roof/floor):
+             a wall length (the next corner lands that far away, turned towards the pointer), an
+             optional angle, and Add corner to place it from the numbers alone (phones). -->
+        <div
+          v-if="anyDrawing"
+          class="row items-center q-col-gutter-sm"
+          data-testid="draw-aids"
+        >
+          <NumberField
+            v-model="drawLength"
+            live
+            nullable
+            cm
+            :min="0"
+            clearable
+            class="col-6 col-sm-2"
+            :label="t('venues.draw.length')"
+            suffix="cm"
+            data-testid="draw-length"
+          />
+          <NumberField
+            v-model="drawAngle"
+            live
+            nullable
+            clearable
+            class="col-6 col-sm-2"
+            :label="t('venues.draw.angle')"
+            suffix="°"
+            data-testid="draw-angle"
+          />
+          <div class="col-auto">
             <q-btn
               dense
               no-caps
               outline
-              icon="add"
-              :label="t('venues.addStair')"
-              data-test="add-stair"
-              @click="addStair"
+              icon="add_location_alt"
+              :label="t('venues.draw.addCorner')"
+              :disable="!(drawLength > 0) || drawAngle == null || drawAngle === ''"
+              data-testid="draw-add-corner"
+              @click="geometryCanvas?.addTypedCorner()"
             />
-            <span
-              v-if="form.stage_stairs.length"
-              class="text-caption text-grey"
-              data-test="stairs-summary"
-            >
-              {{ stairsSummary }}
-            </span>
           </div>
+          <div class="col-12 col-sm text-caption text-grey-6">
+            {{ t('venues.draw.hint') }}
+          </div>
+        </div>
+        <SurfaceSectionCanvas
+          v-if="view === 'section'"
+          v-model:cut="cut"
+          :surfaces="effectiveList"
+          :width="extent.w"
+          :depth="extent.h"
+          :selected-id="selectedSurface"
+          @select="(id) => (selectedSurface = id)"
+          @surface-change="onSurfaceChange"
+        />
+        <VenueGeometryCanvas
+          v-else
+          ref="geometryCanvas"
+          :venue-width="form.venue_width_cm"
+          :venue-height="form.venue_height_cm"
+          :stage-x="form.stage_x_cm"
+          :stage-y="form.stage_y_cm"
+          :stage-w="form.stage_width_cm"
+          :stage-h="form.stage_height_cm"
+          :footprint-shape="form.footprint_shape"
+          :footprint-polygon="form.footprint_polygon"
+          :stage-shape="form.stage_shape"
+          :stage-polygon="form.stage_polygon"
+          :stairs="form.stage_stairs"
+          :deck-height="Number(form.stage_deck_height_cm) || 0"
+          :draw-footprint="drawFootprint"
+          :draw-stage="drawStage"
+          :surfaces="effectiveList"
+          :surface-id="selectedSurface"
+          :draw-surface="!!drawingSurface"
+          :cut="selectedSurface ? cut : null"
+          :draw-length="Number(drawLength) || 0"
+          :draw-angle="drawAngle === '' || drawAngle == null ? null : Number(drawAngle)"
+          @change="onGeometryChange"
+          @surface-change="onSurfaceChange"
+          @select-surface="onSelectSurface"
+        />
 
-          <VenueSurfacesPanel
-            v-model="form.surfaces"
-            v-model:selected="selectedSurface"
-            :drawing-id="drawingSurface"
-            :source="surfaceSource"
-            @update:drawing-id="onDrawSurface"
-            @edit-corners="(id) => (surfaceCornersId = id)"
+        <div class="text-subtitle2">
+          {{ t('venues.geometrySection') }}
+        </div>
+        <div class="row q-gutter-sm">
+          <q-select
+            v-model="form.footprint_shape"
+            :options="footprintShapeOptions"
+            emit-value
+            map-options
+            :label="t('venues.footprintShape')"
+            dense
+            class="col"
+            @update:model-value="onFootprintShapeChange"
           />
-          <VenueWallsPanel
-            v-model:has-walls="form.has_walls"
-            v-model:wall-sides="form.wall_sides"
-            :source="surfaceSource"
+          <q-select
+            v-model="form.stage_shape"
+            :options="stageShapeOptions"
+            emit-value
+            map-options
+            :label="t('venues.stageShape')"
+            dense
+            class="col"
+            @update:model-value="onStageShapeChange"
           />
-          <PolygonPointsDialog
-            :model-value="surfaceCornersId !== null"
-            :title="t('venues.surfaces.cornersOf', { name: cornersSurface?.name || '' })"
-            :hint="t('venues.surfaces.cornersHint')"
-            :polygon="cornersSurface?.polygon || []"
-            @update:model-value="(open) => !open && (surfaceCornersId = null)"
-            @save="onSurfaceCornersSaved"
-          />
+        </div>
 
-          <div>
-            <FileField
-              :model-value="null"
-              accept="image/*"
-              icon="image"
-              :label="t('venues.uploadFloorPlan')"
-              :loading="uploading"
-              @update:model-value="onFloorPlanPicked"
+        <template v-if="form.footprint_shape !== 'custom_polygon'">
+          <div class="text-subtitle2">
+            {{ t('venues.venueSize') }}
+          </div>
+          <div class="row q-gutter-sm">
+            <NumberField
+              v-model="form.venue_width_cm"
+              live
+              nullable
+              cm
+              :label="t('venues.venueWidth')"
+              class="col"
             />
-            <div
-              v-if="form.background_image_url"
-              class="row items-center q-gutter-sm q-mt-xs"
-            >
-              <img
-                :src="fullImageUrl(form.background_image_url)"
-                alt=""
-                style="max-width: 160px; max-height: 110px; border-radius: 4px"
-              >
+            <NumberField
+              v-model="form.venue_height_cm"
+              live
+              nullable
+              cm
+              :label="t('venues.venueHeight')"
+              class="col"
+            />
+          </div>
+        </template>
+
+        <div class="text-subtitle2">
+          {{ t('venues.stageSection') }}
+        </div>
+        <div class="row q-gutter-sm">
+          <NumberField
+            v-model="form.stage_x_cm"
+            live
+            nullable
+            cm
+            :label="t('venues.stageX')"
+            class="col"
+          />
+          <NumberField
+            v-model="form.stage_y_cm"
+            live
+            nullable
+            cm
+            :label="t('venues.stageY')"
+            class="col"
+          />
+        </div>
+        <template v-if="form.stage_shape !== 'custom_polygon'">
+          <div class="row q-gutter-sm">
+            <NumberField
+              v-model="form.stage_width_cm"
+              live
+              nullable
+              cm
+              :label="t('venues.stageWidth')"
+              class="col"
+            />
+            <NumberField
+              v-model="form.stage_height_cm"
+              live
+              nullable
+              cm
+              :label="t('venues.stageHeight')"
+              class="col"
+            />
+          </div>
+        </template>
+
+        <NumberField
+          v-model="form.ceiling_height_cm"
+          live
+          nullable
+          cm
+          :min="0"
+          :label="t('venues.ceilingHeight')"
+          :hint="form.surfaces.length ? t('venues.surfaces.ceilingStillUsed') : t('venues.ceilingHeightHint')"
+          data-test="ceiling-height"
+        />
+        <div class="text-subtitle2">
+          {{ t('venues.stairsSection') }}
+        </div>
+        <NumberField
+          v-model="form.stage_deck_height_cm"
+          live
+          nullable
+          cm
+          :min="0"
+          :label="t('venues.deckHeight')"
+          data-test="deck-height"
+        />
+        <q-card
+          v-for="(stair, i) in form.stage_stairs"
+          :key="stair.id"
+          flat
+          bordered
+          class="q-pa-sm"
+          data-test="stair-row"
+        >
+          <div class="row q-col-gutter-xs">
+            <NumberField
+              v-model="stair.x"
+              cm
+              class="col-6 col-sm-3"
+              :label="t('venues.stairX')"
+            />
+            <NumberField
+              v-model="stair.y"
+              cm
+              class="col-6 col-sm-3"
+              :label="t('venues.stairY')"
+            />
+            <NumberField
+              v-model="stair.w"
+              cm
+              class="col-6 col-sm-3"
+              :label="t('venues.stairWidth')"
+            />
+            <NumberField
+              v-model="stair.h"
+              cm
+              class="col-6 col-sm-3"
+              :label="t('venues.stairLength')"
+            />
+            <NumberField
+              v-model="stair.steps"
+              live
+              nullable
+              integer
+              :min="1"
+              :max="20"
+              class="col-6 col-sm-4"
+              :label="t('venues.stairSteps')"
+            />
+            <q-select
+              v-model="stair.dir"
+              :options="stairDirOptions"
+              emit-value
+              map-options
+              dense
+              class="col-6 col-sm-5"
+              :label="t('venues.stairDir')"
+            />
+            <div class="col-12 col-sm-3 flex flex-center">
               <q-btn
                 flat
                 dense
-                round
-                icon="delete"
                 color="negative"
-                :aria-label="t('venues.removeFloorPlan')"
-                @click="form.background_image_url = ''"
+                icon="delete"
+                :aria-label="t('venues.removeStair')"
+                @click="form.stage_stairs.splice(i, 1)"
               />
             </div>
           </div>
+        </q-card>
+        <div class="row items-center q-gutter-sm">
+          <q-btn
+            dense
+            no-caps
+            outline
+            icon="add"
+            :label="t('venues.addStair')"
+            data-test="add-stair"
+            @click="addStair"
+          />
+          <span
+            v-if="form.stage_stairs.length"
+            class="text-caption text-grey"
+            data-test="stairs-summary"
+          >
+            {{ stairsSummary }}
+          </span>
+        </div>
 
-          <div class="row items-start q-gutter-xs">
-            <NotesDisplay
-              v-if="form.notes"
-              class="col"
-              :notes="form.notes"
-              :rows="3"
+        <VenueSurfacesPanel
+          v-model="form.surfaces"
+          v-model:selected="selectedSurface"
+          :drawing-id="drawingSurface"
+          :source="surfaceSource"
+          @update:drawing-id="onDrawSurface"
+          @edit-corners="(id) => (surfaceCornersId = id)"
+        />
+        <VenueWallsPanel
+          v-model:has-walls="form.has_walls"
+          v-model:wall-sides="form.wall_sides"
+          :source="surfaceSource"
+        />
+        <PolygonPointsDialog
+          :model-value="surfaceCornersId !== null"
+          :title="t('venues.surfaces.cornersOf', { name: cornersSurface?.name || '' })"
+          :hint="t('venues.surfaces.cornersHint')"
+          :polygon="cornersSurface?.polygon || []"
+          @update:model-value="(open) => !open && (surfaceCornersId = null)"
+          @save="onSurfaceCornersSaved"
+        />
+
+        <div>
+          <FileField
+            :model-value="null"
+            accept="image/*"
+            icon="image"
+            :label="t('venues.uploadFloorPlan')"
+            :loading="uploading"
+            @update:model-value="onFloorPlanPicked"
+          />
+          <div
+            v-if="form.background_image_url"
+            class="row items-center q-gutter-sm q-mt-xs"
+          >
+            <img
+              :src="fullImageUrl(form.background_image_url)"
+              alt=""
+              style="max-width: 160px; max-height: 110px; border-radius: 4px"
+            >
+            <q-btn
+              flat
+              dense
+              round
+              icon="delete"
+              color="negative"
+              :aria-label="t('venues.removeFloorPlan')"
+              @click="form.background_image_url = ''"
+            />
+          </div>
+        </div>
+
+        <div class="row items-start q-gutter-xs">
+          <NotesDisplay
+            v-if="form.notes"
+            class="col"
+            :notes="form.notes"
+            :rows="3"
+          />
+          <q-btn
+            dense
+            flat
+            no-caps
+            size="sm"
+            :icon="form.notes ? 'edit' : 'add'"
+            :label="form.notes ? undefined : t('venues.fieldNotes')"
+            :aria-label="t('workspace.editNotes')"
+            data-testid="venue-edit-notes"
+            @click="notesOpen = true"
+          />
+        </div>
+
+        <div
+          v-if="editingId"
+          class="q-pa-sm rounded-borders bg-grey-2 text-grey-10"
+        >
+          <div class="text-subtitle2">
+            {{ t('venues.propagateTitle') }}
+          </div>
+          <div class="text-body2 q-mb-sm">
+            {{ t('venues.propagateHint') }}
+          </div>
+          <div class="row q-gutter-sm">
+            <q-btn
+              outline
+              no-caps
+              :label="t('venues.propagateAll')"
+              :loading="propagating"
+              @click="propagate('all')"
             />
             <q-btn
-              dense
-              flat
+              outline
               no-caps
-              size="sm"
-              :icon="form.notes ? 'edit' : 'add'"
-              :label="form.notes ? undefined : t('venues.fieldNotes')"
-              :aria-label="t('workspace.editNotes')"
-              data-testid="venue-edit-notes"
-              @click="notesOpen = true"
+              :label="t('venues.propagateNewer')"
+              :loading="propagating"
+              @click="propagate('newer')"
             />
           </div>
-
-          <div
-            v-if="editingId"
-            class="q-pa-sm rounded-borders bg-grey-2 text-grey-10"
+          <!-- sockets a job had already patched to something else: the job kept its patch and the
+               venue's hop was added without that socket (issue #267) -->
+          <EcBanner
+            v-if="propagateConflicts.length"
+            tone="warning"
+            class="q-mt-sm"
+            data-testid="venue-propagate-conflicts"
           >
-            <div class="text-subtitle2">
-              {{ t('venues.propagateTitle') }}
+            <div class="text-weight-medium">
+              {{ t('venues.propagateConflicts') }}
             </div>
-            <div class="text-body2 q-mb-sm">
-              {{ t('venues.propagateHint') }}
-            </div>
-            <div class="row q-gutter-sm">
-              <q-btn
-                outline
-                no-caps
-                :label="t('venues.propagateAll')"
-                :loading="propagating"
-                @click="propagate('all')"
-              />
-              <q-btn
-                outline
-                no-caps
-                :label="t('venues.propagateNewer')"
-                :loading="propagating"
-                @click="propagate('newer')"
-              />
-            </div>
-            <!-- sockets a job had already patched to something else: the job kept its patch and the
-                 venue's hop was added without that socket (issue #267) -->
-            <EcBanner
-              v-if="propagateConflicts.length"
-              tone="warning"
-              class="q-mt-sm"
-              data-testid="venue-propagate-conflicts"
+            <div
+              v-for="(c, i) in propagateConflicts"
+              :key="i"
+              class="text-body2"
+              data-testid="venue-propagate-conflict"
             >
-              <div class="text-weight-medium">
-                {{ t('venues.propagateConflicts') }}
-              </div>
-              <div
-                v-for="(c, i) in propagateConflicts"
-                :key="i"
-                class="text-body2"
-                data-testid="venue-propagate-conflict"
-              >
-                {{ t('venues.propagateConflict', { job: c.job_title, device: c.device, socket: c.socket, venue: c.venue, owner: c.job }) }}
-              </div>
-            </EcBanner>
-            <EcBanner
-              class="q-mt-sm"
-              :text="lastPropagatedText"
-            />
-          </div>
-        </q-card-section>
-
-        <q-card-actions align="right">
-          <q-btn
-            flat
-            :label="t('common.cancel')"
-            @click="dialog = false"
+              {{ t('venues.propagateConflict', { job: c.job_title, device: c.device, socket: c.socket, venue: c.venue, owner: c.job }) }}
+            </div>
+          </EcBanner>
+          <EcBanner
+            class="q-mt-sm"
+            :text="lastPropagatedText"
           />
-          <q-btn
-            v-if="auth.canEdit"
-            color="primary"
-            :label="t('common.save')"
-            :disable="!form.name.trim()"
-            :loading="saving"
-            @click="save"
-          />
-        </q-card-actions>
-      </q-card>
+        </div>
+      </div>
 
       <!-- Shared markdown editor for venue notes; nested inside the venue edit dialog. -->
       <MarkdownEditorDialog
@@ -647,7 +627,22 @@
         :value="form.notes || ''"
         @save="(text) => (form.notes = text)"
       />
-    </q-dialog>
+      <template #actions>
+        <q-btn
+          flat
+          :label="t('common.cancel')"
+          @click="dialog = false"
+        />
+        <q-btn
+          v-if="auth.canEdit"
+          color="primary"
+          :label="t('common.save')"
+          :disable="!form.name.trim()"
+          :loading="saving"
+          @click="save"
+        />
+      </template>
+    </AppDialog>
   </q-page>
 </template>
 
@@ -685,6 +680,7 @@ import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import { formatDateTime } from '@/utils/datetime';
 import { apiErrorText } from '@/utils/errors';
+import AppDialog from '@/components/AppDialog.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const auth = useAuthStore();

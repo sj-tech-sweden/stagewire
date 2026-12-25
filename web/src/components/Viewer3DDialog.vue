@@ -324,7 +324,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { api } from '@/boot/api';
 import { createModelLibrary } from '@/utils/modelLibrary';
 import { useLiveLight } from '@/composables/useLiveLight';
-import { STALE_MS, aimFixed, aimHead, beamDirection, fixtureShapeOf, fixtureState, freshLevels } from '@/utils/fixtureVisual';
+import { STALE_MS, aimFixedFrom, aimHead, beamDirection, fixtureShapeOf, fixtureState, freshLevels } from '@/utils/fixtureVisual';
 import { cellOrigins, fixtureBody, headCentre, lightLenses, turnHead } from '@/utils/liveShapes';
 import { createLiveLight } from '@/utils/liveLight3d';
 import { sizeZOf } from '@/utils/placement';
@@ -427,7 +427,8 @@ const aimDevice = computed(() => effective.value.find((d) => d.id === aiming.val
 const live = useLiveLight(toRef(props, 'jobId'), effective);
 const nowTick = ref(Date.now());
 // how much of each beam shows in the air (0 clean air .. 1 thick haze); kept per browser
-const haze = ref(Number(localStorage.getItem('sw.liveHaze') ?? 0.6));
+const storedHaze = Number(localStorage.getItem('sw.liveHaze'));
+const haze = ref(localStorage.getItem('sw.liveHaze') != null && Number.isFinite(storedHaze) ? Math.min(1, Math.max(0, storedHaze)) : 0.6);
 watch(haze, (v) => {
   localStorage.setItem('sw.liveHaze', String(v));
   ctx?.live.setHaze(v);
@@ -513,9 +514,10 @@ function onPick(point) {
   // a fixed fixture: turn it so its front points at the spot, saved like the aim sliders
   if (!props.saveDevice) return;
   const group = ctx.groups.get(what.id);
-  const { Vector3 } = three;
-  const centre = group.getWorldPosition(new Vector3());
-  const { yaw, pitch } = aimFixed(point.clone().sub(centre).toArray());
+  const pose = ctx.poses.get(what.id);
+  const centre = group.getWorldPosition(new three.Vector3()).toArray();
+  // the beam leaves the front face, not the centre (aimFixedFrom)
+  const { yaw, pitch } = aimFixedFrom(three, centre, pose.size[2], point.toArray(), Number(aimDevice.value?.canvas_roll) || 0);
   commitAim({ canvas_rotation: Math.round(yaw * 10) / 10, canvas_pitch: Math.round(pitch * 10) / 10 });
 }
 function fixtureAim(id) {
@@ -1288,6 +1290,9 @@ function stop() {
   frameRequest = null;
   if (liveFrame != null) cancelAnimationFrame(liveFrame);
   liveFrame = null;
+  // closed: stop asking the Link to listen (a page may keep the dialog mounted while hidden)
+  live.stop();
+  picking.value = null;
   if (!ctx) return;
   ctx.live.dispose();
   ctx.observer.disconnect();

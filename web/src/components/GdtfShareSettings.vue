@@ -27,9 +27,10 @@
         autocomplete="off"
         data-testid="gdtf-share-user"
       />
-      <q-input
+      <PasswordField
         v-model="password"
-        type="password"
+        :outlined="false"
+        :dense="false"
         :label="t('gdtfShare.password')"
         :disable="loading"
         :hint="hasPassword ? t('gdtfShare.passwordKept') : ''"
@@ -80,6 +81,7 @@ import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import PoweredByGdtf from '@/components/PoweredByGdtf.vue';
+import PasswordField from '@/components/PasswordField.vue';
 
 const { t } = useI18n();
 const $q = useQuasar();

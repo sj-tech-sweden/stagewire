@@ -82,11 +82,8 @@
               data-testid="sync-settings-api-user"
               class="q-mb-sm"
             />
-            <q-input
+            <PasswordField
               v-model="settingsForm.ms_api_password"
-              outlined
-              dense
-              type="password"
               :label="t('syncUtilities.apiPassword')"
               :hint="utilityHasPassword(utility) ? t('syncUtilities.passwordKeep') : ''"
               data-testid="sync-settings-api-password"
@@ -246,11 +243,8 @@
               data-testid="sync-settings-video-url"
               class="q-mb-sm"
             />
-            <q-input
+            <PasswordField
               v-model="settingsForm.video_token"
-              outlined
-              dense
-              type="password"
               :label="t('syncUtilities.videoToken')"
               :hint="utilityHasVideoToken(utility) ? t('syncUtilities.videoTokenKeep') : ''"
               data-testid="sync-settings-video-token"
@@ -348,6 +342,7 @@ import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import AppDialog from '@/components/AppDialog.vue';
 import ShureDiscoveryPanel from '@/components/ShureDiscoveryPanel.vue';
 import NumberField from '@/components/NumberField.vue';
+import PasswordField from '@/components/PasswordField.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

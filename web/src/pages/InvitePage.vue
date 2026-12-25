@@ -67,23 +67,17 @@
                 :label="t('auth.setup.lastName')"
               />
             </div>
-            <q-input
+            <PasswordField
               v-model="form.password"
-              outlined
-              dense
               :label="t('auth.login.password')"
-              type="password"
               autocomplete="new-password"
               :hint="t('auth.setup.minLength')"
               :error="!!form.password && form.password.length < MIN_PASSWORD"
               data-testid="invite-password"
             />
-            <q-input
+            <PasswordField
               v-model="confirm"
-              outlined
-              dense
               :label="t('auth.setup.confirmPassword')"
-              type="password"
               autocomplete="new-password"
               :error="!!confirm && confirm !== form.password"
               :error-message="t('auth.setup.passwordMismatch')"
@@ -115,6 +109,7 @@ import EcAuthPage from '@sj-tech-sweden/ui/vue/EcAuthPage.vue'
 import { api } from '@/boot/api'
 import { useAuthStore } from '@/stores/auth'
 import { apiErrorText } from '@/utils/errors'
+import PasswordField from '@/components/PasswordField.vue'
 
 // Mirrors MIN_PASSWORD_LENGTH in api/app/domains/auth/router.py; the server is the real check.
 const MIN_PASSWORD = 8

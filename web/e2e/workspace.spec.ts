@@ -1300,12 +1300,20 @@ test('power inlets show in the device list, a new power connector asks for its r
   await page.getByTestId('new-power-feed').click();
   await page.keyboard.type(label);
   await page.keyboard.press('Enter');
-  await page.locator('input[data-autofocus="true"]').fill('30');
-  await page.getByRole('button', { name: 'OK', exact: true }).click();
-  await expect(page.locator('input[data-autofocus="true"]')).toHaveCount(1);
-  await expect(page.locator('input[data-autofocus="true"]')).toHaveValue('1');
-  await page.locator('input[data-autofocus="true"]').fill('1');
-  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  const ampsQuestion = page.getByRole('dialog', { name: label }).filter({ hasText: 'Amps per phase' });
+  await expect(ampsQuestion.getByRole('textbox')).toHaveValue('16');
+  await ampsQuestion.getByRole('textbox').fill('30');
+  await ampsQuestion.getByRole('button', { name: 'OK', exact: true }).click();
+  const question = page.getByRole('dialog', { name: label }).filter({ hasText: 'Number of phases' });
+  const answer = question.getByRole('textbox');
+  await expect(answer).toHaveValue('1');
+  // an answer that can't be right says why, and the question stays open
+  await answer.fill('2');
+  await answer.blur();
+  await expect(question).toContainText('A power connector has 1 or 3 phases.');
+  await expect(question.getByRole('button', { name: 'OK', exact: true })).toBeDisabled();
+  await answer.fill('1');
+  await question.getByRole('button', { name: 'OK', exact: true }).click();
   const kinds = async () =>
     (await (await request.get(`${API_BASE}/api/v1/connector-kinds`, { headers })).json()) as {
       label: string;
