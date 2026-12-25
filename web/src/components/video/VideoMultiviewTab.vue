@@ -257,7 +257,7 @@ const {
 }
 .mv-quad-split .mv-preview-cell {
   height: 20px;
-  background: var(--ec-surface-500, #40574a);
+  background: #40574a;
 }
 .mv-preview-cell:hover {
   filter: brightness(1.2);

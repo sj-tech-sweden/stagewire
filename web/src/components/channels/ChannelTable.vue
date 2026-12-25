@@ -350,6 +350,7 @@
           dense
           round
           icon="route"
+          :aria-label="t('workspace.editChain')"
           :title="chain(slot.row) || t('workspace.chainEmpty')"
           class="chain-main"
           data-testid="edit-chain"

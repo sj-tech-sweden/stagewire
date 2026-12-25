@@ -97,6 +97,7 @@
                 color="negative"
                 icon="link_off"
                 data-edit
+                :aria-label="t('workspace.removeConnection')"
                 @click="remove(item)"
               />
             </q-card-actions>

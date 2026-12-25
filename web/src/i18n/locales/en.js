@@ -24,6 +24,7 @@ export default {
     datePick: "Pick a date",
     dateInvalid: "Enter a date like 2027-01-31",
     dateDone: "Done",
+    dateClear: "Remove",
     name: 'Stagewire',
     viewOnly: "View only",
     viewOnlyHint: "Your account can look at everything but not change it. Ask an admin for editor access.",

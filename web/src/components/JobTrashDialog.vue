@@ -59,6 +59,7 @@
               no-caps
               color="primary"
               icon="restore_from_trash"
+              :aria-label="t('jobs.trash.restore')"
               :label="$q.screen.gt.xs ? t('jobs.trash.restore') : undefined"
               data-edit
               data-testid="job-trash-restore"
@@ -71,6 +72,7 @@
               round
               color="negative"
               icon="delete_forever"
+              :aria-label="t('jobs.trash.deleteForever')"
               data-edit
               data-testid="job-trash-purge"
               @click="purge(row)"

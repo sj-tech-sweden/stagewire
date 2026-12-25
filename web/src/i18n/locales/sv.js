@@ -24,6 +24,7 @@ export default {
     datePick: "Välj ett datum",
     dateInvalid: "Ange ett datum som 2027-01-31",
     dateDone: "Klar",
+    dateClear: "Ta bort",
     name: 'Stagewire',
     viewOnly: "Endast läsning",
     viewOnlyHint: "Ditt konto kan se allt men inte ändra något. Be en administratör om redigeringsbehörighet.",
