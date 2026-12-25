@@ -39,6 +39,11 @@
           data-testid="settings-tab-netbox"
         />
         <q-tab
+          name="gdtf"
+          :label="t('gdtfShare.title')"
+          data-testid="settings-tab-gdtf"
+        />
+        <q-tab
           name="templates"
           :label="t('channelTemplates.title')"
           data-testid="settings-tab-templates"
@@ -1025,6 +1030,14 @@
           </q-card>
         </q-tab-panel>
 
+        <!-- GDTF SHARE -->
+        <q-tab-panel name="gdtf">
+          <div class="text-subtitle1 q-mb-sm">
+            {{ t('gdtfShare.title') }}
+          </div>
+          <GdtfShareSettings />
+        </q-tab-panel>
+
         <!-- NETBOX -->
         <q-tab-panel name="netbox">
           <div class="text-subtitle1 q-mb-sm">
@@ -1147,6 +1160,7 @@
 
 <script setup>
 import AsyncBtn from '@/components/AsyncBtn.vue'
+import GdtfShareSettings from '@/components/GdtfShareSettings.vue'
 import AdaptiveTable from '@/components/AdaptiveTable.vue'
 import ChannelTemplatesEditor from '@/components/ChannelTemplatesEditor.vue'
 import { computed, onMounted, ref, watch } from 'vue'

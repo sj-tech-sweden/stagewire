@@ -23,6 +23,42 @@
         {{ t('optics.aim.title', { name: view.name }) }}
       </div>
     </div>
+    <!-- A fixture: tap where it should point. A fixed one is turned there (saved like the
+         sliders), a moving head gets the pan and tilt to set on the desk (and, in a look, points
+         there in this view). -->
+    <template v-if="view.kind === 'fixture'">
+      <q-btn
+        :color="picking ? 'amber-8' : 'primary'"
+        :outline="!picking"
+        dense
+        no-caps
+        icon="ads_click"
+        class="full-width q-mb-xs"
+        :label="t(picking ? 'aimAt.picking' : 'aimAt.pick')"
+        :disable="!view.moving && readonly"
+        :data-view-ok="view.moving ? '' : undefined"
+        data-testid="aim-pick"
+        @click="emit('pick')"
+      />
+      <div
+        v-if="headAim"
+        class="text-caption q-mb-sm"
+        data-testid="aim-head-result"
+        :data-pan="headAim.pan.toFixed(1)"
+        :data-tilt="headAim.tilt.toFixed(1)"
+      >
+        <div :class="headAim.reachable ? 'text-amber-7' : 'text-negative'">
+          {{ t('aimAt.head', { pan: headAim.pan.toFixed(1), tilt: headAim.tilt.toFixed(1) }) }}
+          <span v-if="!headAim.reachable"> · {{ t('aimAt.outOfRange') }}</span>
+        </div>
+        <div class="text-grey-6">
+          {{ t('aimAt.dmx', {
+            pan: headAim.panDmx.coarse, panFine: headAim.panDmx.fine,
+            tilt: headAim.tiltDmx.coarse, tiltFine: headAim.tiltDmx.fine,
+          }) }}
+        </div>
+      </div>
+    </template>
     <div
       v-for="f in fields"
       :key="f.key"
@@ -74,8 +110,12 @@ const props = defineProps({
   // the plot element node, with any unsaved slider value already merged in
   device: { type: Object, required: true },
   readonly: { type: Boolean, default: false },
+  // a fixture: waiting for the tap on where to aim it
+  picking: { type: Boolean, default: false },
+  // a moving head aimed at a point: { pan, tilt, reachable, panDmx, tiltDmx } (fixtureVisual aimHead)
+  headAim: { type: Object, default: null },
 });
-const emit = defineEmits(['preview', 'commit', 'close']);
+const emit = defineEmits(['preview', 'commit', 'close', 'pick']);
 const { t } = useI18n();
 
 const num = (v) => (v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v));

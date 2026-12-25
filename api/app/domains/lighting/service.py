@@ -516,29 +516,50 @@ async def import_stockwire_type(
 
 
 async def apply_qlcplus(db: AsyncSession, fixture_type: FixtureType, entry: dict) -> FixtureType:
-    """Fill a type's 3D layouts from a QLC+ library fixture (qlcplus.find), on an editor's ask.
-
-    Every library mode lands on the type's mode of the same name (case ignored), created with the
-    library's channel count when the type has none of that name. The layout is replaced: the editor
-    picked this fixture, so its profile wins over an earlier layout. A mode the library does not
-    have is left as it is. The maker is filled only when the type has none.
-    """
+    """Fill a type's 3D layouts from a QLC+ library fixture (qlcplus.find), on an editor's ask."""
     from app.domains.lighting import qlcplus
+
+    modes = {
+        name: (library_visual["footprint"], qlcplus.mode_visual(library_visual))
+        for name, library_visual in entry["modes"].items()
+    }
+    return await apply_library(db, fixture_type, entry["manufacturer"], modes)
+
+
+async def apply_gdtf(db: AsyncSession, fixture_type: FixtureType, parsed: dict) -> FixtureType:
+    """Fill a type's 3D layouts from a GDTF file (importers.parse_gdtf), on an editor's ask."""
+    modes = {
+        name: (footprint, parsed["visuals"].get(name) or {})
+        for name, footprint in parsed["modes"].items()
+    }
+    return await apply_library(db, fixture_type, parsed["manufacturer"], modes)
+
+
+async def apply_library(
+    db: AsyncSession, fixture_type: FixtureType, manufacturer: str, modes: dict[str, tuple]
+) -> FixtureType:
+    """Set a type's modes' 3D layouts from a fixture profile: {mode name: (footprint, layout)}.
+
+    Every profile mode lands on the type's mode of the same name (case ignored), created with the
+    profile's channel count when the type has none of that name. The layout is replaced: the editor
+    picked this profile, so it wins over an earlier layout. A mode the profile does not have is left
+    as it is. The maker is filled only when the type has none.
+    """
     from app.domains.lighting.schemas import FixtureVisual
 
-    if not fixture_type.manufacturer:
-        fixture_type.manufacturer = entry["manufacturer"]
-    for name, library_visual in entry["modes"].items():
-        visual = qlcplus.mode_visual(library_visual)
+    if not fixture_type.manufacturer and manufacturer:
+        fixture_type.manufacturer = manufacturer
+    for name, (footprint, profile_visual) in modes.items():
+        visual = dict(profile_visual)
         if len(visual.get("cells") or []) > 128:
             # more cells than a layout keeps (a big LED matrix): drawn as one beam instead
             visual.pop("cells")
         visual = FixtureVisual.model_validate(visual).model_dump(exclude_none=True)
         mode = next((m for m in fixture_type.modes if m.name.lower() == name.lower()), None)
         if mode is None:
-            mode = await ensure_mode(db, fixture_type, name, library_visual["footprint"])
-        if mode.footprint < library_visual["footprint"]:
-            # the type's own mode is shorter than QLC+ says: keep its count, drop what lies past it
+            mode = await ensure_mode(db, fixture_type, name, footprint)
+        if mode.footprint < footprint:
+            # the type's own mode is shorter than the profile says: keep its count, drop the rest
             visual = _trim_visual(visual, mode.footprint)
         mode.visual = visual
     await db.commit()
@@ -554,4 +575,7 @@ def _trim_visual(visual: dict, footprint: int) -> dict:
             [c for c in cell if c["offset"] <= footprint] for cell in visual["cells"]
         ]
         visual["cells"] = [cell for cell in visual["cells"] if cell]
+    if visual.get("ranges"):
+        kept = {c["attribute"] for c in visual["channels"]}
+        visual["ranges"] = {a: r for a, r in visual["ranges"].items() if a in kept}
     return visual

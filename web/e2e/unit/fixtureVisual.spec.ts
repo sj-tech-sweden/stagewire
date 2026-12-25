@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import {
   STALE_MS,
   VISUAL_PRESETS,
+  aimFixed,
+  aimHead,
   applyPreset,
   beamDirection,
   fixtureShapeOf,
@@ -278,4 +280,32 @@ test('simple looks: colour, chase, rainbow cells and head positions', async () =
   expect(a.pan).toBe(-b.pan); // crossed
   expect(a.tilt).toBeGreaterThan(0);
   expect(a.gobo).toBe(2);
+});
+
+test('aiming at a spot: a fixed fixture turns its front there, a head gets pan and tilt', () => {
+  for (const dir of [[0, -1, -1], [1, -0.5, 0.2], [-0.3, -1, 0.8], [0.5, 0.2, -1]]) {
+    const { yaw, pitch } = aimFixed(dir);
+    // the same turn the 3D view gives a plot item (utils/scene3d.js objectPose)
+    const euler = new THREE.Euler((-pitch * Math.PI) / 180, (-yaw * Math.PI) / 180, 0, 'YXZ');
+    const front = new THREE.Vector3(0, 0, -1).applyEuler(euler);
+    const want = new THREE.Vector3(...dir).normalize();
+    expect(front.distanceTo(want)).toBeLessThan(1e-6);
+    expect(yaw).toBeGreaterThanOrEqual(0);
+    expect(yaw).toBeLessThan(360);
+  }
+  for (const hung of [true, false]) {
+    for (const [pan, tilt] of [[0, 0], [30, 40], [-100, 60], [170, -80]]) {
+      const local = beamDirection({ moving: true, pan, tilt }, hung);
+      const aimed = aimHead(local, hung, 540, 270);
+      expect(aimed.reachable).toBe(true);
+      const back = beamDirection({ moving: true, pan: aimed.pan, tilt: aimed.tilt }, hung);
+      back.forEach((v, i) => expect(v).toBeCloseTo(local[i], 6));
+      // the smaller pan of the two ways there
+      expect(Math.abs(aimed.pan)).toBeLessThanOrEqual(Math.abs(pan) + 1e-6);
+    }
+  }
+  // centre is DMX half: 32768 -> 128/0
+  expect(aimHead([0, -1, 0], true, 540, 270).panDmx).toEqual({ coarse: 128, fine: 0 });
+  // a head with only 90 degrees of tilt can't reach straight sideways
+  expect(aimHead([1, 0, 0], true, 540, 90).reachable).toBe(false);
 });

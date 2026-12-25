@@ -76,7 +76,21 @@
         />
       </q-card-section>
       <div class="q-px-md text-caption text-grey-6">
-        <template v-if="through">
+        <template v-if="picking">
+          <span
+            class="text-amber-7"
+            data-testid="viewer-3d-picking"
+          >{{ t('aimAt.tapHint') }}</span>
+          <q-btn
+            flat
+            dense
+            no-caps
+            color="primary"
+            :label="t('app.actions.cancel')"
+            @click="picking = null"
+          />
+        </template>
+        <template v-else-if="through">
           {{ t('optics.throughHint', { name: throughView?.name || '' }) }}
           <q-btn
             flat
@@ -166,6 +180,8 @@
             v-model="look"
             :kinds="lookKinds"
             :saved="savedLooks"
+            :picking="picking?.group === 'moving_head'"
+            @pick-heads="startPick({ group: 'moving_head' })"
             @save="saveLook"
             @delete="deleteLook"
             @close="toggleLooks"
@@ -175,6 +191,9 @@
             :view="aimView"
             :device="aimDevice"
             :readonly="!saveDevice"
+            :picking="picking?.id === aimView.id"
+            :head-aim="headAims[aimView.id] || null"
+            @pick="startPick({ id: aimView.id })"
             @preview="(c) => mergeDraft(aimView.id, c)"
             @commit="commitAim"
             @close="aiming = null"
@@ -318,7 +337,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { api } from '@/boot/api';
 import { createModelLibrary } from '@/utils/modelLibrary';
 import { useLiveLight } from '@/composables/useLiveLight';
-import { STALE_MS, beamDirection, fixtureShapeOf, fixtureState, freshLevels } from '@/utils/fixtureVisual';
+import { STALE_MS, aimFixed, aimHead, beamDirection, fixtureShapeOf, fixtureState, freshLevels } from '@/utils/fixtureVisual';
 import { cellOrigins, fixtureBody, headCentre, lightLenses, turnHead } from '@/utils/liveShapes';
 import { createLiveLight } from '@/utils/liveLight3d';
 import { sizeZOf } from '@/utils/placement';
@@ -457,14 +476,71 @@ function deleteLook(id) {
   saveLooks(props.jobId, savedLooks.value);
 }
 const liveIds = computed(() => new Set(lit.value.map((f) => f.device.id)));
+
+// --- aiming by a tap: pick a fixture (the aim panel) or the look's heads, then tap the spot ---
+// picking: { id } for one fixture, { group: 'moving_head' } for every head of the look
+const picking = ref(null);
+// device id -> the last aimHead result for a moving head, shown in the aim panel
+const headAims = reactive({});
+function startPick(what) {
+  picking.value = picking.value && JSON.stringify(picking.value) === JSON.stringify(what) ? null : what;
+}
+// A moving head's head centre (world) and the world -> its own axes turn, for aiming.
+function headFrame(id) {
+  const group = ctx?.groups.get(id);
+  const pose = ctx?.poses?.get(id);
+  if (!group || !pose) return null;
+  const { Quaternion, Vector3 } = three;
+  const hung = pose.bottomCm - pose.floorCm >= 100;
+  const centre = group.localToWorld(new Vector3(0, headCentre(pose.size[1], hung), 0));
+  const inverse = group.getWorldQuaternion(new Quaternion()).invert();
+  return { centre, inverse, hung };
+}
+// pan/tilt that point a head at `point` (world, a three Vector3 or [x, y, z])
+function headAimAt(id, point, visual) {
+  const frame = headFrame(id);
+  if (!frame) return null;
+  const { Vector3 } = three;
+  const local = new Vector3(...(Array.isArray(point) ? point : point.toArray())).sub(frame.centre).applyQuaternion(frame.inverse);
+  return aimHead(local.toArray(), frame.hung, Number(visual?.pan_deg) || undefined, Number(visual?.tilt_deg) || undefined);
+}
+function onPick(point) {
+  const what = picking.value;
+  picking.value = null;
+  if (what.group) {
+    // every head of the look at this spot
+    const g = look.value?.groups?.moving_head;
+    if (g) look.value = { ...look.value, id: 'custom', name: t('looks.custom'), groups: { ...look.value.groups, moving_head: { ...g, position: 'point', point: point.toArray() } } };
+    return;
+  }
+  const fixture = lit.value.find((f) => f.device.id === what.id);
+  if (!fixture) return;
+  if (fixtureShapeOf(fixture.visual) === 'moving_head') {
+    const result = headAimAt(what.id, point, fixture.visual);
+    if (!result) return;
+    headAims[what.id] = result;
+    // in a look the head points there in this view (the desk does it in live light)
+    if (look.value) look.value = { ...look.value, focus: { ...(look.value.focus || {}), [what.id]: point.toArray() } };
+    return;
+  }
+  // a fixed fixture: turn it so its front points at the spot, saved like the aim sliders
+  if (!props.saveDevice) return;
+  const group = ctx.groups.get(what.id);
+  const { Vector3 } = three;
+  const centre = group.getWorldPosition(new Vector3());
+  const { yaw, pitch } = aimFixed(point.clone().sub(centre).toArray());
+  commitAim({ canvas_rotation: Math.round(yaw * 10) / 10, canvas_pitch: Math.round(pitch * 10) / 10 });
+}
 function fixtureAim(id) {
-  if (!id || !live.on.value || look.value || !liveIds.value.has(id)) return null;
+  if (!id || !lightOn.value || !liveIds.value.has(id)) return null;
   const d = effective.value.find((x) => x.id === id);
   const pose = d && ctx?.poses?.get(id);
   if (!pose) return null;
+  const fixture = lit.value.find((f) => f.device.id === id);
   return {
     id,
     kind: 'fixture',
+    moving: fixtureShapeOf(fixture?.visual) === 'moving_head',
     name: d.attributes?.label || d.name,
     lens: {},
     elevationCm: Math.round(pose.bottomCm - pose.floorCm),
@@ -526,6 +602,9 @@ function liveTargets() {
           beamDeg: f.visual?.beam_deg,
         })
       : fixtureState(f.visual, freshLevels(frames[f.universe], now), f.address);
+    // drawn as a moving head (its layout's shape says so) = aimed like one, even with no pan or
+    // tilt channel: its beam then leaves the drawn head, at pan and tilt centre
+    if (kind === 'moving_head') state.moving = true;
     // a moving head 1 m or more above its floor hangs, so it points down at pan/tilt centre
     const hung = pose.bottomCm - pose.floorCm >= 100;
     const [, h, depth] = pose.size;
@@ -544,6 +623,12 @@ function liveTargets() {
     const local = state.moving ? [0, headCentre(h, hung), 0] : [0, 0, -depth / 2];
     const origin = group.localToWorld(v.set(...local)).toArray();
     const target = { ...common, id: f.device.id, origin, intensity: state.intensity, colour: state.colour };
+    if (look.value && state.moving) {
+      // a head aimed at a spot in this look (its own, or every head's)
+      const spot = look.value.focus?.[f.device.id] || (look.value.groups?.moving_head?.position === 'point' && look.value.groups.moving_head.point);
+      const aimed = spot && headAimAt(f.device.id, spot, f.visual);
+      if (aimed) Object.assign(state, { pan: aimed.pan, tilt: aimed.tilt });
+    }
     if (state.moving) {
       // pan and tilt are eased as angles, so the drawn head and the beam turn together
       const turned = new Vector3();
@@ -562,13 +647,19 @@ function liveTargets() {
 
 // Turn the drawn moving heads with their beams and light the drawn lenses in their colour.
 function liveBodies() {
+  // device id -> its beams' ids (one, or one per pixel cell "id#n")
+  const beamsOf = new Map();
+  for (const id of liveShown.keys()) {
+    const device = id.split('#')[0];
+    if (!beamsOf.has(device)) beamsOf.set(device, []);
+    beamsOf.get(device).push(id);
+  }
   for (const [id, parts] of ctx.bodies) {
     const pose = ctx.live.pose(id);
     if (pose) turnHead(parts, pose.pan, pose.tilt);
-    const ids = liveShown.has(id) ? [id] : [...liveShown.keys()].filter((k) => k.startsWith(`${id}#`));
     lightLenses(
       parts,
-      ids.map((k) => ({ shown: ctx.live.shown(k), colour: liveShown.get(k).colour })),
+      (beamsOf.get(id) || []).map((k) => ({ shown: ctx.live.shown(k), colour: liveShown.get(k).colour })),
     );
   }
 }
@@ -1084,6 +1175,15 @@ function onPointerUp(e) {
   const caster = new Raycaster();
   const ndc = new Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
   caster.setFromCamera(ndc, ctx.camera);
+  if (picking.value) {
+    // the spot to aim at: the room or any gear in it, but not the fixture being aimed
+    const spot = caster.intersectObjects(
+      ctx.targets.filter((m) => !picking.value.id || m.userData.deviceId !== picking.value.id),
+      false,
+    )[0];
+    if (spot) onPick(spot.point.clone());
+    return;
+  }
   const hit = caster.intersectObjects(
     ctx.targets.filter((m) => m.userData.deviceId),
     false,

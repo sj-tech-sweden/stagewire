@@ -287,3 +287,19 @@ and colour wheels are not drawn.
   no Link is needed; every patched fixture is drawn. Looks are saved in the browser, per job.
 - No open library of fixture 3D models was found. GDTF Share has models, but its terms forbid
   redistribution, so it could only ever be an import with each organisation's own login.
+
+### GDTF Share with the organisation's own login, and aiming by a tap
+
+- **GDTF Share** (Settings > GDTF Share). An admin enters the organisation's own GDTF Share login
+  (the password is stored encrypted and never sent back). The fixture library then offers "Fill modes
+  and 3D layouts from GDTF Share" per type: the API signs in, lists GDTF Share's fixtures (cached two
+  hours, their recommended refresh), and on a pick downloads that revision, reads its modes, shutter,
+  wheels and pixel cells, and keeps only those; the .gdtf file is not stored. Each hit is labelled
+  Manufacturer or User, and "Powered by GDTF" with the GDTF logo is shown with the search and in
+  Settings, as GDTF Share's API rules ask. GDTF files inside an MVR import now give the same shutter,
+  wheel and cell data.
+- **Aim at a spot.** Tap a lit fixture in the 3D view, then "Aim at a spot" and tap where it should
+  point (floor, wall or gear). A fixed fixture is turned there and saved (yaw and pitch, editors). A
+  moving head shows the pan and tilt, and the 16-bit DMX values to set on the desk; in a look it also
+  points there in the view. "Aim the heads at a spot" in the looks panel points every head of the
+  look at one spot.

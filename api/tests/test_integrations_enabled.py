@@ -25,7 +25,7 @@ async def test_managers_and_viewers_see_which_integrations_are_on(auth_headers):
             headers = await _user(f"integrations-{role}@test.local", role)
             res = await client.get(f"{BASE}/settings/integrations", headers=headers)
             assert res.status_code == 200, res.text
-            assert res.json() == {"stockwire": True, "netbox": False}
+            assert res.json() == {"stockwire": True, "netbox": False, "gdtf_share": False}
             # the settings themselves stay admin-only
             assert (
                 await client.get(f"{BASE}/settings/stockwire", headers=headers)

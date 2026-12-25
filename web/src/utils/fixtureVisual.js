@@ -287,3 +287,47 @@ export function liveFixtures(devices, modes) {
   }
   return out;
 }
+
+// --- aiming at a point (tap where it should point, in the 3D view) -----------------------------
+
+const DEG = 180 / Math.PI;
+const wrap180 = (a) => ((((a + 180) % 360) + 360) % 360) - 180;
+
+// The plan yaw (canvas_rotation, clockwise, 0 = up the plan) and pitch (+ = front down) that point
+// a fixed fixture's front (-z, utils/scene3d.js objectPose) along `dir` (world, three axes).
+export function aimFixed(dir) {
+  const [x, y, z] = dir;
+  const length = Math.hypot(x, y, z) || 1;
+  const pitch = -Math.asin(Math.max(-1, Math.min(1, y / length))) * DEG;
+  const yaw = Math.hypot(x, z) < 1e-9 ? 0 : Math.atan2(x, -z) * DEG;
+  return { yaw: (yaw + 360) % 360, pitch };
+}
+
+// The pan and tilt (degrees from the centre, as beamDirection takes them) that point a moving head
+// along `local` (its own axes), and the DMX values for a console (16-bit, coarse and fine, over the
+// mode's pan_deg/tilt_deg travel). Of the two ways a head can reach a direction (tilt t at pan p,
+// or -t at p+180) the one inside its travel with the smaller pan is taken; `reachable` is false
+// when neither fits.
+export function aimHead(local, hung, panDeg = DEFAULT_PAN_DEG, tiltDeg = DEFAULT_TILT_DEG) {
+  const [x, y, z] = local;
+  const length = Math.hypot(x, y, z) || 1;
+  const up = (hung ? -y : y) / length;
+  const t = Math.acos(Math.max(-1, Math.min(1, up))) * DEG;
+  const p = Math.hypot(x, z) < 1e-9 ? 0 : Math.atan2(-x, -z) * DEG;
+  const fits = (pan, tilt) => Math.abs(pan) <= panDeg / 2 + 1e-6 && Math.abs(tilt) <= tiltDeg / 2 + 1e-6;
+  const options = [
+    [p, t],
+    [p - 360, t],
+    [p + 360, t],
+    [wrap180(p + 180), -t],
+    [wrap180(p + 180) - 360, -t],
+    [wrap180(p + 180) + 360, -t],
+  ].filter(([pan]) => Math.abs(pan) <= 540);
+  const inside = options.filter(([pan, tilt]) => fits(pan, tilt)).sort((a, b) => Math.abs(a[0]) - Math.abs(b[0]));
+  const [pan, tilt] = inside[0] || [p, t];
+  const dmx = (v, travel) => {
+    const value = Math.round(Math.max(0, Math.min(1, v / travel + 0.5)) * 65535);
+    return { coarse: value >> 8, fine: value & 255 };
+  };
+  return { pan, tilt, reachable: inside.length > 0, panDmx: dmx(pan, panDeg), tiltDmx: dmx(tilt, tiltDeg) };
+}
