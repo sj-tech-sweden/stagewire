@@ -367,6 +367,7 @@
                     dense
                     color="negative"
                     icon="link_off"
+                    :aria-label="t('console.syncUnlink')"
                     :data-testid="`sync-unassign-${assignment.id}`"
                     @click="store.unassign(assignment.id)"
                   />

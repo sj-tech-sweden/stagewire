@@ -1,5 +1,6 @@
 {
   "name": "stagewire-web",
+  "productName": "Stagewire",
   "version": "0.2.0",
   "private": true,
   "description": "Stagewire PWA frontend — stage plots, patch sheets, Stockwire sync",

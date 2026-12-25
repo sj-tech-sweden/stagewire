@@ -14,5 +14,6 @@ const labels = computed(() => ({
   pick: t('app.datePick'),
   invalid: t('app.dateInvalid'),
   done: t('app.dateDone'),
+  clear: t('app.dateClear'),
 }));
 </script>

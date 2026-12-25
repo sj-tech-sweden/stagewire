@@ -233,6 +233,7 @@
           flat
           round
           icon="remove_circle"
+          :aria-label="t('stagePlot.removePoint')"
           data-edit
           color="negative"
           :disable="footprintPolygon.length <= 3"
@@ -285,6 +286,7 @@
           flat
           round
           icon="remove_circle"
+          :aria-label="t('stagePlot.removePoint')"
           data-edit
           color="negative"
           :disable="stagePolygon.length <= 3"
