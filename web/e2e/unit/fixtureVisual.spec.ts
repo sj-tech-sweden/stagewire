@@ -22,7 +22,7 @@ import { createLiveLight, strobeGate } from '../../src/utils/liveLight3d';
 import { cellOrigins, fixtureBody, turnHead } from '../../src/utils/liveShapes';
 import { gdtfBody, turnGdtf } from '../../src/utils/gdtfModel';
 import { createPlayer, encodeSamples } from '../../src/utils/dmxRecording';
-import { CAMERA_PRESETS, cameraPreset, snapshotName, stageBox } from '../../src/utils/cameraPresets';
+import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox } from '../../src/utils/cameraPresets';
 
 // Live light in the 3D view: what a fixture shows from its mode's layout and the levels Link heard,
 // which way its beam leaves, and the beam layer easing towards that and landing on a surface.
@@ -393,6 +393,17 @@ test('camera presets look at the stage from where the audience, FOH and the stag
   // with no raised floor the top third of the venue is the stage
   expect(stageBox(frame, []).stage).toMatchObject({ z0: 0, z1: 10, top: 0 });
   for (const name of CAMERA_PRESETS) expect(cameraPreset(name, frame, [])).not.toBeNull();
+  // with a rig 8 m up the front views look up to its middle, so the lights are in the picture
+  expect(cameraPreset('foh', frame, [stage], { rigTop: 8 })!.target[1]).toBeCloseTo(4.5);
+  expect(cameraPreset('foh', frame, [stage], { rigTop: 2 })!.target[1]).toBeCloseTo(2.5);
+  // a tall phone screen is pulled back along the same line until the width fits; a wide one not
+  const near = [10, 3, 10];
+  expect(fitWidth(near, [10, 3, 0], 10, 16 / 9)).toEqual(near);
+  const back = fitWidth(near, [10, 3, 0], 10, 0.5);
+  expect(back[0]).toBeCloseTo(10);
+  expect(back[1]).toBeCloseTo(3);
+  const across = 2 * Math.atan(Math.tan((25 * Math.PI) / 180) * 0.5);
+  expect(back[2]).toBeCloseTo(5.5 / Math.tan(across / 2));
   expect(snapshotName('Tour: 2027/Day 1', new Date(2026, 11, 25, 14, 5))).toBe('Tour 2027 Day 1 3D 2026-12-25 14-05.png');
 });
 

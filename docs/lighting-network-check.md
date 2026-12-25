@@ -287,7 +287,9 @@ and colour wheels are not drawn.
   no Link is needed; every patched fixture is drawn. Looks are saved on the job (table
   `lighting_looks`, `lighting.look.upsert` / `.delete`), so the crew sees them; editors save and delete,
   and a copied job takes them with its lights. Looks a browser kept before are moved over once by an
-  editor. White can be picked at a colour temperature (2700 to 6500 K).
+  editor. White can be picked at a colour temperature (2700 to 6500 K). Closing the panel keeps the
+  look on (to see it with the whole width); "Lights off" in the status line ends it. While the rig is lit
+  the drop lines and front arrows that help place gear are hidden.
 - No open library of fixture 3D models was found. GDTF Share has models, but its terms forbid
   redistribution, so it could only ever be an import with each organisation's own login.
 
@@ -320,7 +322,8 @@ and colour wheels are not drawn.
   6500 to 2700 K by default) and the white LED's or lamp's own `white_k`. GDTF CTC/CTO and QLC+ CTO/CTC
   mixer channels fill it.
 - **Camera**: ready-made spots (from FOH, the audience, the stage, above, left, right; worked out from
-  the raised floors) and "Save picture (PNG)" of the view as it is, looking through a camera too.
+  the raised floors, looking up to the middle of the rig, and pulled back on a tall phone screen until
+  the stage's width fits) and "Save picture (PNG)" of the view as it is, looking through a camera too.
 - **Fixture bodies when dark**: every patched fixture is drawn as its shape (par, moving head, bar,
   strobe), lit or not; a fixture type with a GDTF model is drawn as that model.
 - **GDTF 3D models**: a GDTF from an MVR import or GDTF Share brings its geometry tree and glb meshes

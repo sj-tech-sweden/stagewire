@@ -194,6 +194,18 @@
         <template v-if="look">
           <span class="text-amber-6">{{ t('looks.summary', { name: look.name, n: lit.length }) }}</span>
           <span class="text-grey-6"> · {{ t('looks.noDmx') }}</span>
+          <q-btn
+            flat
+            dense
+            no-caps
+            size="sm"
+            icon="lightbulb_outline"
+            color="primary"
+            :label="t('looks.off')"
+            data-view-ok
+            data-testid="viewer-3d-look-off"
+            @click="lookOff"
+          />
         </template>
         <template v-else-if="recorder.playing.value">
           <span
@@ -282,6 +294,7 @@
           :data-live-lit="counts.liveLit"
           :data-through="through || ''"
           :data-camera="cameraView"
+          :data-guides="lightOn ? 'hidden' : 'shown'"
           @pointerdown="onPointerDown"
           @pointerup="onPointerUp"
         >
@@ -293,12 +306,12 @@
           </div>
         </div>
         <div
-          v-if="results.length || aimView || look"
+          v-if="results.length || aimView || (look && lookPanel)"
           class="views-panel"
           :class="$q.screen.lt.sm ? 'views-panel--below' : 'views-panel--side'"
         >
           <LookPanel
-            v-if="look && !aimView"
+            v-if="look && lookPanel && !aimView"
             v-model="look"
             :kinds="lookKinds"
             :saved="savedLooks"
@@ -307,7 +320,7 @@
             @pick-heads="startPick({ group: 'moving_head' })"
             @save="saveLook"
             @delete="deleteLook"
-            @close="toggleLooks"
+            @close="lookPanel = false"
           />
           <AimPanel
             v-else-if="aimView && aimDevice"
@@ -471,7 +484,7 @@ import { createLiveLight } from '@/utils/liveLight3d';
 import { gdtfBody } from '@/utils/gdtfModel';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { sizeZOf } from '@/utils/placement';
-import { CAMERA_PRESETS, cameraPreset, snapshotName } from '@/utils/cameraPresets';
+import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox } from '@/utils/cameraPresets';
 
 // A 3D view of the venue and everything placed in it (#269, phase 4): floors, roofs, walls derived
 // from the venue outline (a toggle; nothing stored), and each object as a box of its real size at
@@ -591,6 +604,8 @@ watch(shadows, (v) => {
 // --- simple looks: the rig lit from a look set here (utils/simpleLooks.js), with no desk or Link;
 // only this view changes. Every patched fixture is drawn, a mode with no 3D layout as a par.
 const look = ref(null);
+// the looks panel is open (a look can stay on with the panel closed)
+const lookPanel = ref(false);
 const looksStore = useLightingLooksStore();
 const auth = useAuthStore();
 // saved on the job, shared with the crew (stores/lightingLooks.js)
@@ -664,16 +679,25 @@ function deleteRecording(meta) {
   });
 }
 
+// The Looks button opens the panel, starting a look when none is on. Closing the panel keeps the
+// look on, so it can be seen with the whole width; "Lights off" in the status line ends it.
 function toggleLooks() {
   if (look.value) {
-    look.value = null;
-  } else {
-    if (recorder.playing.value) recorder.stopPlayback();
-    void loadJobLooks();
-    if (live.on.value) live.stop();
-    look.value = { ...JSON.parse(JSON.stringify(savedLooks.value[0] || BUILTIN_LOOKS[0])), name: savedLooks.value[0]?.name || t(`looks.builtin.${BUILTIN_LOOKS[0].id}`) };
-    aiming.value = null;
+    lookPanel.value = !lookPanel.value;
+    return;
   }
+  lookPanel.value = true;
+  if (recorder.playing.value) recorder.stopPlayback();
+  void loadJobLooks();
+  if (live.on.value) live.stop();
+  look.value = { ...JSON.parse(JSON.stringify(savedLooks.value[0] || BUILTIN_LOOKS[0])), name: savedLooks.value[0]?.name || t(`looks.builtin.${BUILTIN_LOOKS[0].id}`) };
+  aiming.value = null;
+  applyLive();
+  scheduleBuild();
+}
+function lookOff() {
+  look.value = null;
+  lookPanel.value = false;
   applyLive();
   scheduleBuild();
 }
@@ -1018,6 +1042,19 @@ function meshOf(positions, indices, material) {
   return new Mesh(geometry, material);
 }
 
+// The drop lines and front arrows that help place gear: hidden while the rig is lit, where they
+// would read as beams and clutter the picture.
+function guide(object) {
+  object.userData.guide = true;
+  object.visible = !lightOn.value;
+  ctx.guides.push(object);
+  return object;
+}
+function showGuides() {
+  for (const g of ctx?.guides || []) g.visible = !lightOn.value;
+  render();
+}
+
 function lineOf(points, colour, loop = false) {
   const { BufferGeometry, Float32BufferAttribute, Line, LineLoop, LineBasicMaterial } = three;
   const geometry = new BufferGeometry();
@@ -1117,6 +1154,7 @@ function build() {
   const { Mesh, MeshStandardMaterial, BoxGeometry, ArrowHelper, Color, Vector3, DoubleSide, FrontSide, Group } = three;
   for (const g of [ctx.content, ctx.roofs, ctx.walls, ctx.views]) disposeGroup(g);
   ctx.targets = [];
+  ctx.guides = [];
   ctx.groups = new Map();
   ctx.bodies = new Map();
   let surfaces = 0;
@@ -1202,14 +1240,14 @@ function build() {
     ctx.targets.push(box);
     // the front: three's -z, the plan's "up" at yaw 0
     const reach = Math.max(0.3, pose.size[2]);
-    group.add(new ArrowHelper(new Vector3(0, 0, -1), new Vector3(0, 0, -pose.size[2] / 2), reach, 0xffffff, 0.12, 0.08));
+    group.add(guide(new ArrowHelper(new Vector3(0, 0, -1), new Vector3(0, 0, -pose.size[2] / 2), reach, 0xffffff, 0.12, 0.08)));
     ctx.content.add(group);
     ctx.groups.set(d.id, group);
     // A raised object floats with no depth cue from above, so drop a line to the floor under it:
     // where it hangs and how high is then readable from any angle.
     if (pose.bottomCm - pose.floorCm > 1) {
       const [px, , pz] = pose.position;
-      ctx.content.add(lineOf([[px, pose.floorCm / 100, pz], [px, pose.bottomCm / 100, pz]], colour));
+      ctx.content.add(guide(lineOf([[px, pose.floorCm / 100, pz], [px, pose.bottomCm / 100, pz]], colour)));
     }
     objects += 1;
   }
@@ -1241,7 +1279,7 @@ function build() {
     ctx.content.add(mesh);
     for (const p of pose.points) {
       const [px, py, pz] = p.position;
-      if (py - p.floorM > 0.01) ctx.content.add(lineOf([[px, p.floorM, pz], [px, py, pz]], colour.getHex()));
+      if (py - p.floorM > 0.01) ctx.content.add(guide(lineOf([[px, p.floorM, pz], [px, py, pz]], colour.getHex())));
     }
     rigs += 1;
   }
@@ -1454,8 +1492,12 @@ let flight = null;
 const cameraView = ref(''); // the preset last flown to, for tests
 function setCamera(name) {
   if (!ctx) return;
-  const spot = cameraPreset(name, props.frame, props.surfaces);
+  const spot = cameraPreset(name, props.frame, props.surfaces, { rigTop: rigTop() });
   if (!spot) return;
+  if (name !== 'top' && name !== 'stage') {
+    const { stage } = stageBox(props.frame, props.surfaces);
+    spot.position = fitWidth(spot.position, spot.target, Math.max(4, stage.x1 - stage.x0), ctx.camera.aspect);
+  }
   through.value = null;
   const { Vector3 } = three;
   const from = { position: ctx.camera.position.clone(), target: ctx.controls.target.clone() };
@@ -1474,6 +1516,15 @@ function setCamera(name) {
   };
   flight = requestAnimationFrame(step);
   cameraView.value = name;
+}
+// The height of the highest fixture's lens in metres (0 with no fixtures), for the camera spots.
+function rigTop() {
+  let top = 0;
+  for (const f of live.fixtures.value) {
+    const pose = ctx?.poses.get(f.device.id);
+    if (pose) top = Math.max(top, pose.position[1]);
+  }
+  return top;
 }
 // The view as it is now (looking through a camera included) as a PNG download.
 function saveImage() {
@@ -1546,9 +1597,11 @@ async function start() {
   const [cx, cy, cz] = sceneCentre(props.frame, props.surfaces);
   const span = Math.max(5, (props.frame?.width || 0) / 100, (props.frame?.height || 0) / 100);
   scene.add(new GridHelper(span * 2, Math.round(span * 2), 0x334, 0x223).translateX(cx).translateZ(cz));
-  const camera = new PerspectiveCamera(50, el.clientWidth / Math.max(1, el.clientHeight), 0.05, 1000);
-  // from behind the audience end, raised: the usual "looking at the stage" angle
-  camera.position.set(cx, cy + span * 0.8, cz + span * 1.2);
+  const aspect = el.clientWidth / Math.max(1, el.clientHeight);
+  const camera = new PerspectiveCamera(50, aspect, 0.05, 1000);
+  // from behind the audience end, raised: the usual "looking at the stage" angle, pulled back on a
+  // tall (phone) screen until the whole width is in view
+  camera.position.set(...fitWidth([cx, cy + span * 0.8, cz + span * 1.2], [cx, cy, cz], span, aspect));
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(cx, cy, cz);
   controls.update();
@@ -1582,6 +1635,7 @@ async function start() {
     walls,
     views,
     targets: [],
+    guides: [],
     groups: new Map(),
     bodies: new Map(),
     poses: new Map(),
@@ -1654,6 +1708,7 @@ function stop() {
   aiming.value = null;
 }
 
+watch(lightOn, showGuides);
 watch(() => [props.surfaces, effective.value, props.deviceScale, props.views, props.frame, props.rigging], scheduleBuild, { deep: true });
 // the pages unmount the dialog when it closes, which can cut its hide transition short
 onBeforeUnmount(stop);

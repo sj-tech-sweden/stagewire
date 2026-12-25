@@ -293,8 +293,14 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
   const saved = await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/lighting/looks`, { headers })).json();
   expect(saved.map((l: { name: string }) => l.name)).toEqual(['Opening']);
   expect(saved[0].data.groups.bar.colour).toBe('#ffa757');
+  // closing the panel keeps the look on, with the drop lines hidden; "Lights off" ends it
   await page.getByTestId('look-close').click();
+  await expect(page.getByTestId('look-saved')).toHaveCount(0);
+  await expect(lookStatus).toContainText('Look: Opening');
+  await expect(viewer).toHaveAttribute('data-guides', 'hidden');
+  await page.getByTestId('viewer-3d-look-off').click();
   await expect(lookStatus).toHaveCount(0);
+  await expect(viewer).toHaveAttribute('data-guides', 'shown');
   await page.getByTestId('viewer-3d-looks').click();
   await expect(page.getByTestId('look-saved')).toHaveText(/Opening/);
   await expect(lookStatus).toContainText('Look: Opening');
