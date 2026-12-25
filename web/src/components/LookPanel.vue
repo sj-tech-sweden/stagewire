@@ -31,7 +31,7 @@
         clickable
         dense
         :outline="modelValue?.id !== l.id"
-        color="amber-8"
+        color="warning"
         text-color="white"
         data-view-ok
         :data-testid="`look-builtin-${l.id}`"
@@ -46,7 +46,7 @@
         dense
         :removable="canEdit"
         :outline="modelValue?.id !== l.id"
-        color="teal"
+        color="info"
         text-color="white"
         data-view-ok
         data-testid="look-saved"

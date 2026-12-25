@@ -53,7 +53,8 @@
           @click="save"
         />
         <q-btn
-          color="secondary"
+          outline
+          color="primary"
           :label="t('gdtfShare.test')"
           :loading="testing"
           :disable="!hasPassword"

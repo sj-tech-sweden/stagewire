@@ -49,7 +49,7 @@
               <q-badge
                 v-if="channel.stereo"
                 outline
-                color="secondary"
+                color="info"
                 class="q-ml-xs"
                 :label="t('placeItem.stereo')"
               />
