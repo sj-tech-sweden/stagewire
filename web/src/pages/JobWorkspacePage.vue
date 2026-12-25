@@ -431,7 +431,7 @@ import {
   presetColor,
   addablePresetsByCategory,
 } from '@/utils/stagePlotPresets';
-import { elementChannelIds, elementsFromGraph, legacyId } from '@/utils/graphViews';
+import { elementChannelIds, elementsFromGraph, legacyId, splitElementChanges } from '@/utils/graphViews';
 import { REFRESH_EVENTS, useReadinessStore } from '@/stores/readiness';
 import { useOfflineStore } from '@/stores/offline';
 import { useConnectorKindsStore } from '@/stores/connectorKinds';
@@ -463,6 +463,7 @@ import { useSelectionStore } from '@/stores/selection';
 import { useConsoleFollowStore } from '@/stores/consoleFollow';
 import { useLineCheckStore } from '@/stores/lineCheck';
 import { elementChannelInfo } from '@/utils/channelBadge';
+import { usePerformerMics } from '@/composables/usePerformerMics';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useHistoryStore } from '@/stores/history';
 import { useAuthStore } from '@/stores/auth';
@@ -1068,7 +1069,14 @@ function select(id) {
 //   longer has selected.
 const workspaceCanvas = ref(null);
 // each plot item's channel badge and list (issue #325), from the live graph
-const channelInfo = computed(() => elementChannelInfo(graph.devices, graph.edges));
+// A performer tied to a mic plan person shows the mic they hold in the running song as its badge
+// while the show runs ("Anna · Mic 3"); its channel list under it stays as it is.
+const performerMics = usePerformerMics(jobId, computed(() => graph.devices));
+const channelInfo = computed(() => {
+  const info = elementChannelInfo(graph.devices, graph.edges);
+  for (const [id, text] of performerMics.value) info.set(id, { ...(info.get(id) || { channels: [], lines: [] }), badge: text });
+  return info;
+});
 // The selection belongs to one job: cleared now, in setup, so nothing mounted while the job loads
 // (the list, when Sound is the saved mode) sees the previous job's pick, and again on leaving.
 selection.clear();
@@ -1917,6 +1925,48 @@ async function addObject(object) {
     $q.notify({ type: 'negative', message: errorText(err) });
   }
 }
+
+// "Add to stage plot" on the mic plan's people (Samuel, 2026-12-25: nothing is made on its own, one
+// button adds everyone who is not on the plot yet): one Performer per person, tied to them
+// (attributes.micplan_person) and named as the plan spells them, in a row across the middle of the
+// stage, 90 cm apart. One batch write, so it is one undo step and reaches co-editors as upserts.
+async function addPeopleToPlot(listId, people) {
+  if (!people.length) return;
+  const frame = plotFrame.frame.value;
+  const gap = 90;
+  const size = 60;
+  const left = Math.round(frame.stageW / 2 - ((people.length - 1) * gap) / 2 - size / 2);
+  const y = Math.round(frame.stageH / 2 - size / 2);
+  const order = nextStackOrder();
+  const bodies = people.map((p, i) => {
+    const { node } = splitElementChanges({
+      element_type: 'performer',
+      label: p.display,
+      position_x: left + i * gap,
+      position_y: y,
+      width_cm: size,
+      depth_cm: size,
+      stack_order: order + i,
+    });
+    return {
+      domain: 'other',
+      kind: 'plot_element',
+      name: p.display,
+      canvas_x_cm: 0,
+      canvas_y_cm: 0,
+      canvas_rotation: 0,
+      ...node,
+      attributes: { ...node.attributes, micplan_person: { list_id: String(listId), key: p.key, name: p.display } },
+    };
+  });
+  try {
+    await graph.createDevices(jobId, bodies);
+    $q.notify({ type: 'positive', message: t('micplan.addedToPlot', { n: people.length }, people.length) });
+  } catch (err) {
+    $q.notify({ type: 'negative', message: errorText(err) });
+  }
+}
+provide('micplanAddToPlot', addPeopleToPlot);
 
 const OUTLET_ICON = stagePlotIcon('outlet');
 

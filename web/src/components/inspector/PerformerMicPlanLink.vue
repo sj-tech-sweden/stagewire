@@ -62,6 +62,39 @@
         {{ t('stagePlot.channelOnItem', { item: micOwner }) }}
       </div>
     </div>
+    <!-- the accepted plan, song by song: someone who changes mic mid-show is easy to follow -->
+    <q-expansion-item
+      v-if="songs.length"
+      dense
+      dense-toggle
+      icon="queue_music"
+      class="q-mt-xs"
+      :label="t('stagePlot.micplanPerson.perSong')"
+      data-view-ok
+      data-testid="performer-micplan-songs"
+    >
+      <q-list
+        dense
+        separator
+      >
+        <q-item
+          v-for="song in songs"
+          :key="song.event_id"
+          :active="song.event_id === liveSong"
+          data-testid="performer-micplan-song"
+        >
+          <q-item-section class="ellipsis">
+            {{ [song.cue, song.title].filter(Boolean).join(' ') }}
+          </q-item-section>
+          <q-item-section
+            side
+            :class="song.mics.length ? 'text-weight-medium' : 'text-grey-6'"
+          >
+            {{ song.mics.length ? song.mics.join(', ') : '–' }}
+          </q-item-section>
+        </q-item>
+      </q-list>
+    </q-expansion-item>
   </div>
 </template>
 
@@ -72,6 +105,7 @@ import { computed, inject, ref, watch } from 'vue';
 import { DEVICE_INSPECTOR } from '@/components/inspector/context';
 import { useMicPlanStore } from '@/stores/micplan';
 import { legacyId } from '@/utils/graphViews';
+import { songMics } from '@/utils/performerMic';
 
 const { channelOwners, device, graphDevices, jobId, linkBusy, linkChannelIds, ownIds, readonly, save, t } =
   inject(DEVICE_INSPECTOR);
@@ -127,6 +161,9 @@ const mic = computed(() => {
   const c = id ? p.channels.find((x) => x.id === id) : null;
   return c ? [c.number, c.label].filter((v) => v != null && v !== '').join(' ') : '';
 });
+const plan = computed(() => (link.value ? micplan.plans[String(link.value.list_id)] : null));
+const songs = computed(() => (link.value ? songMics(plan.value, link.value.key) : []));
+const liveSong = computed(() => plan.value?.live?.event_id || null);
 // the plan's mic as a channel node of this job (the plan names channels by their node id)
 const micNode = computed(() => {
   const p = person.value;
@@ -150,6 +187,13 @@ function pick(value) {
   }
   const p = people.value.find((x) => `${x.list_id}|${x.key}` === value);
   if (!p) return;
-  save({ attributes: { micplan_person: { list_id: p.list_id, key: p.key, name: p.display } } });
+  // a typed name is kept (the plan name is shown beside it); an empty or still default name is
+  // filled from the plan (Samuel, 2026-12-25)
+  const name = String(device.value?.name ?? '').trim();
+  const unnamed = !name || name === t('stagePlot.types.performer') || name === 'Performer';
+  save({
+    ...(unnamed ? { name: p.display } : {}),
+    attributes: { micplan_person: { list_id: p.list_id, key: p.key, name: p.display } },
+  });
 }
 </script>

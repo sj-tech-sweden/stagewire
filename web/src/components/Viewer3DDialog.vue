@@ -511,7 +511,8 @@ import { createLiveLight } from '@/utils/liveLight3d';
 import { gdtfBody } from '@/utils/gdtfModel';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { sizeZOf } from '@/utils/placement';
-import { lookOf, performerFigure, roleOf } from '@/utils/performerFigure';
+import { lookOf, performerFigure, roleOf, setFigureName } from '@/utils/performerFigure';
+import { usePerformerMics } from '@/composables/usePerformerMics';
 import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox, standInSpots } from '@/utils/cameraPresets';
 
 // A 3D view of the venue and everything placed in it (#269, phase 4): floors, roofs, walls derived
@@ -613,6 +614,15 @@ const aimDevice = computed(() => effective.value.find((d) => d.id === aiming.val
 // that stops sending is caught by Link itself, which then reports no source and zero levels.
 // (STALE_MS and freshLevels live in utils/fixtureVisual.js.)
 const live = useLiveLight(toRef(props, 'jobId'), effective);
+// A performer tied to a mic plan person carries the mic they hold in the running song over their
+// head ("Anna · Mic 3"); a new song only swaps the name tags, the scene is not rebuilt.
+const performerMics = usePerformerMics(toRef(props, 'jobId'), toRef(props, 'devices'));
+const figureName = (d) => performerMics.value.get(d.id) || d.attributes?.label || '';
+watch(performerMics, () => {
+  if (!ctx?.figures?.size) return;
+  for (const { figure, device } of ctx.figures.values()) setFigureName(three, figure, figureName(device));
+  render();
+});
 const nowTick = ref(Date.now());
 // how much of each beam shows in the air (0 clean air .. 1 thick haze); kept per browser
 const storedHaze = Number(localStorage.getItem('sw.liveHaze'));
@@ -1234,6 +1244,7 @@ function build() {
   ctx.guides = [];
   ctx.groups = new Map();
   ctx.bodies = new Map();
+  ctx.figures = new Map();
   let surfaces = 0;
   for (const s of props.surfaces) {
     if (!s.polygon || s.polygon.length < 3) continue;
@@ -1292,7 +1303,8 @@ function build() {
     const performer = isPlotElement(d) && d.attributes?.element_type === 'performer';
     let drawn = model ? ctx.library.objectFor(model, sizeCm) : null;
     if (!drawn && performer) {
-      drawn = performerFigure(three, roleOf(d), { name: d.attributes?.label || '', look: lookOf(d) });
+      drawn = performerFigure(three, roleOf(d), { name: figureName(d), look: lookOf(d) });
+      ctx.figures.set(d.id, { figure: drawn, device: d });
       drawn.position.y = -pose.size[1] / 2;
       drawn.scale.setScalar(pose.size[1] / 1.75);
       drawn.traverse((o) => {

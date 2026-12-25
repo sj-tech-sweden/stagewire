@@ -8,6 +8,20 @@
         {{ t('micplan.people') }}
       </div>
       <q-space />
+      <!-- everyone in the plan who has no Performer on the stage plot yet (the page does the add) -->
+      <q-btn
+        v-if="addToPlot && missing.length"
+        dense
+        flat
+        no-caps
+        color="primary"
+        icon="person_add"
+        data-edit
+        :label="t('micplan.addToPlot', { n: missing.length }, missing.length)"
+        :loading="adding"
+        data-testid="micplan-people-to-plot"
+        @click="add"
+      />
       <q-select
         :model-value="sort"
         :options="sortOptions"
@@ -138,9 +152,13 @@ import { useI18n } from 'vue-i18n';
 import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import PersonPresetFooter from '@/components/PersonPresetFooter.vue';
+import { useGraphStore } from '@/stores/graph';
 
 const { t } = useI18n();
 const ctx = inject('micplan');
+// provided by the job workspace (it knows the stage); absent elsewhere, then the button is hidden
+const addToPlot = inject('micplanAddToPlot', null);
+const graph = useGraphStore();
 const plan = ctx.plan;
 const channelLabel = ctx.channelLabel;
 
@@ -167,6 +185,26 @@ const visiblePeople = computed(() => {
   }
   return sorted;
 });
+// People (not hidden) with no Performer tied to them in this list's plan
+const missing = computed(() => {
+  const listId = String(plan.value?.list_id ?? ctx.listId?.value ?? ctx.listId ?? '');
+  const tied = new Set(
+    graph.devices
+      .map((d) => d.kind === 'plot_element' && d.attributes?.micplan_person)
+      .filter((l) => l && String(l.list_id) === listId)
+      .map((l) => l.key),
+  );
+  return (plan.value?.people || []).filter((p) => !p.ignored && !tied.has(p.key));
+});
+const adding = ref(false);
+async function add() {
+  adding.value = true;
+  try {
+    await addToPlot(String(plan.value?.list_id ?? ''), missing.value);
+  } finally {
+    adding.value = false;
+  }
+}
 const hiddenCount = computed(
   () => (plan.value?.people || []).filter((p) => p.ignored).length,
 );

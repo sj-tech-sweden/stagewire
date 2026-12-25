@@ -1174,6 +1174,24 @@ async def test_the_plan_relabels_and_announces_the_stage_plot_performers(client,
     )
     assert res.status_code == 201, res.text
     element_id = res.json()["id"]
+    # a second performer on the same mic, tied to a person in the mic plan: it keeps the name
+    # typed on the plot (a shared mic would otherwise make it "Anna, Bo")
+    res = await client.post(
+        f"{BASE}/jobs/{job_id}/graph/devices",
+        json={
+            "domain": "other",
+            "kind": "plot_element",
+            "name": "Anna (lead)",
+            "attributes": {
+                "element_type": "performer",
+                "label": "Anna (lead)",
+                "linked_channel_id": ids[1],
+                "micplan_person": {"list_id": list_id, "key": "anna", "name": "Anna"},
+            },
+        },
+    )
+    assert res.status_code == 201, res.text
+    tied_id = res.json()["id"]
 
     events: list[tuple[str, dict]] = []
 
@@ -1181,14 +1199,20 @@ async def test_the_plan_relabels_and_announces_the_stage_plot_performers(client,
         events.append((kind, payload))
 
     await _configure(client, job_id, list_id, utility["id"])
-    await _ingest(utility["id"], job_id, list_id, events=[_event("s1", "One", solist="Anna")])
+    await _ingest(utility["id"], job_id, list_id, events=[_event("s1", "One", solist="Anna, Bo")])
     monkeypatch.setattr("app.domains.micplan.service.publish_job_event", capture)
     await _accept(client, job_id, list_id)
 
     element = await _device(client, job_id, element_id)
-    assert element["attributes"]["label"] == "Anna"
+    # one singer per mic (which mic is the solver's choice): the plain performer follows its mic
+    assert element["attributes"]["label"] in {"Anna", "Bo"}
     published = {p.get("id") for k, p in events if k == "graph.device.upsert"}
     assert element_id in published  # other clients are told the plot label changed
+    # the other mic got a name too, but the tied performer is left alone
+    other_mic = (await _device(client, job_id, ids[1]))["attributes"]
+    assert other_mic.get("performer_name") in {"Anna", "Bo"}
+    tied = await _device(client, job_id, tied_id)
+    assert tied["attributes"]["label"] == "Anna (lead)"
 
 
 async def test_every_mutation_publishes_an_ids_only_micplan_event(client, monkeypatch, sent):

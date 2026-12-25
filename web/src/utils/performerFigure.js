@@ -332,19 +332,32 @@ export function performerFigure(THREE, role = DEFAULT_ROLE, { name = '', look = 
   }
 
   // --- the name over the head
-  if (name && typeof document !== 'undefined') {
-    const label = nameLabel(THREE, name);
-    if (label) {
-      label.position.set(0, 1.98 - drop, 0);
-      root.add(label);
-    }
-  }
+  root.userData.labelY = 1.98 - drop;
+  setFigureName(THREE, root, name);
   root.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true;
     o.receiveShadow = true;
   });
   return root;
+}
+
+// Put `text` over a figure's head, replacing the tag it had (none for an empty text). The 3D view
+// calls it again when the running song moves a tied performer to another mic ("Anna · Mic 3").
+export function setFigureName(THREE, figure, text) {
+  const old = figure.children.find((o) => o.userData?.nameTag);
+  if (old && old.userData.label === text) return;
+  if (old) {
+    figure.remove(old);
+    old.material.map?.dispose();
+    old.material.dispose();
+  }
+  if (!text || typeof document === 'undefined') return;
+  const label = nameLabel(THREE, text);
+  if (!label) return;
+  label.userData.nameTag = true;
+  label.position.set(0, figure.userData.labelY ?? 1.98, 0);
+  figure.add(label);
 }
 
 // A name tag as a sprite (always facing the camera), white text on a dark rounded box.

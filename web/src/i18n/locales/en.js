@@ -2201,7 +2201,8 @@ export default {
       inPlan: "In the mic plan: {name}",
       mic: "Mic in the plan: {mic}",
       linkMic: "Link this channel",
-    noMic: "No mic in the accepted plan yet.",
+      perSong: "Mic per song",
+      noMic: "No mic in the accepted plan yet.",
     },
     performerLook: {
       title: "Look in 3D",
@@ -3933,6 +3934,8 @@ export default {
     reportProblem: "Mic {mic}: {what}",
   },
   micplan: {
+    addToPlot: "Add {n} to the stage plot | Add {n} to the stage plot",
+    addedToPlot: "Added {n} performer to the stage plot | Added {n} performers to the stage plot",
     need: {
       title: "Microphones needed",
       hint: "How many shared mics the show needs, from who sings in which song. The rules are per channel list.",

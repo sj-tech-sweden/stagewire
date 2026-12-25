@@ -588,6 +588,26 @@ test('a mic plan is suggested from the rundown and written only after accept', a
     await expect(page.getByTestId('element-channel-row')).toHaveCount(2);
     await expect(page.getByTestId('element-channel-row').nth(1)).toContainText(annaMic);
     await expect(page.getByTestId('performer-micplan-link-mic')).toHaveCount(0);
+    // the default "Performer" name was filled from the plan; the plan's songs show Anna's mic
+    await expect(page.getByTestId('inspector-name')).toHaveValue('Anna');
+    await page.getByTestId('performer-micplan-songs').click();
+    await expect(page.getByTestId('performer-micplan-song')).toHaveCount(3);
+    await expect(page.getByTestId('performer-micplan-song').first()).toContainText(annaMic);
+
+    // Nobody else is on the plot: one button on the mic plan adds Bo, Cia and Dan as performers
+    // tied to them (Anna already has hers)
+    await openMicPlan(page, jobId);
+    await page.getByTestId('micplan-people-to-plot').click();
+    await expect
+      .poll(async () => {
+        const graph = await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/graph`, { headers })).json();
+        return graph.devices
+          .filter((d: { attributes?: { element_type?: string } }) => d.attributes?.element_type === 'performer')
+          .map((d: { name: string; attributes: { micplan_person?: { key: string } } }) => `${d.name}:${d.attributes.micplan_person?.key}`)
+          .sort();
+      })
+      .toEqual(['Anna:anna', 'Bo:bo', 'Cia:cia', 'Dan:dan']);
+    await expect(page.getByTestId('micplan-people-to-plot')).toHaveCount(0);
     await other.context().close();
   } finally {
     link.close();
@@ -1008,7 +1028,7 @@ test('live mic names: accepting sends Link the per-song table and the tab shows 
 }) => {
   await login(page);
   const headers = await authedHeaders(page);
-  const { jobId, utility } = await seed(request, headers);
+  const { jobId, listId, utility } = await seed(request, headers);
   const link = new FakeLink(wsUrl(utility.token));
   await link.connect();
   try {
@@ -1040,6 +1060,27 @@ test('live mic names: accepting sends Link the per-song table and the tab shows 
     await expect(chips).toContainText('Bo');
     await expect(chips).toContainText('Cia');
     await expect(chips).not.toContainText('Anna');
+    // A performer tied to Bo shows the mic Bo holds now as its badge on the stage plot, live: a
+    // second tab on the plot follows the next song without a reload
+    const tied = await request.post(`${API_BASE}/api/v1/jobs/${jobId}/graph/devices`, {
+      headers,
+      data: {
+        domain: 'other',
+        kind: 'plot_element',
+        name: 'Bo',
+        canvas_x_cm: 100,
+        canvas_y_cm: 100,
+        attributes: { element_type: 'performer', label: 'Bo', micplan_person: { list_id: listId, key: 'bo', name: 'Bo' } },
+      },
+    });
+    expect(tied.status(), await tied.text()).toBe(201);
+    const plot = await page.context().newPage();
+    await plot.goto(`/jobs/${jobId}/workspace`);
+    await expect(plot.getByTestId('workspace-canvas')).toHaveAttribute('data-channel-badges', /Bo · Mic \d/);
+    link.nowPlaying('s3');
+    await expect(plot.getByTestId('workspace-canvas')).not.toHaveAttribute('data-channel-badges', /Bo ·/);
+    await plot.close();
+    link.nowPlaying('s2');
     link.nowPlaying('not-in-the-plan');
     await expect(page.getByTestId('micplan-live')).toContainText('not in this plan');
     link.nowPlaying(null);

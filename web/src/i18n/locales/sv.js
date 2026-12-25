@@ -2204,7 +2204,8 @@ export default {
       inPlan: "I mikplanen: {name}",
       mic: "Mik i planen: {mic}",
       linkMic: "Koppla den här kanalen",
-    noMic: "Ingen mik i den godkända planen än.",
+      perSong: "Mik per låt",
+      noMic: "Ingen mik i den godkända planen än.",
     },
     performerLook: {
       title: "Utseende i 3D",
@@ -3941,6 +3942,8 @@ export default {
     reportProblem: "Mik {mic}: {what}",
   },
   micplan: {
+    addToPlot: "Lägg till {n} på scenplanen | Lägg till {n} på scenplanen",
+    addedToPlot: "La till {n} artist på scenplanen | La till {n} artister på scenplanen",
     need: {
       title: "Mikrofoner som behövs",
       hint: "Hur många delade mikrofoner showen behöver, utifrån vem som sjunger i vilken låt. Reglerna gäller per kanallista.",

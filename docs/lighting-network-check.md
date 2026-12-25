@@ -354,6 +354,12 @@ and colour wheels are not drawn.
   channel" when that mic is not one of the performer's channels yet. The Channels section and
   this picker sit together right under the role. Adding any item that has a channel template
   can also take "Channels already in the list" (named rows on no item) instead of new ones.
+  A name typed on the plot is kept (the plan name shows beside it); an empty or default name is
+  filled from the plan, and accepting a plan no longer renames a performer tied to a person. The
+  inspector lists the person's mic per song of the accepted plan, and while the show runs the
+  plot badge and the 3D name tag say "Anna · Mic 3" for the running song (from the plan's `live`,
+  re-read on `micplan.upsert`). "Add N to the stage plot" on the mic plan's people adds a tied
+  performer for everyone not on the plot yet, in a row across the stage.
 - **People** (per browser, only when the plot has no performers): stand-in people across the
   downstage part of the stage.
 - **On a phone** the looks and aim panels are a sheet under the scene; swipe its bar down to close it.
