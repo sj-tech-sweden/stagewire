@@ -50,6 +50,24 @@
       :rotation="Number(device.canvas_rotation) || 0"
       @set="(v) => save({ canvas_rotation: v })"
     />
+    <!-- A performer's role: how the 3D view poses them and what they hold (utils/performerFigure.js).
+         Saved on the item's graph attributes, so it is realtime like any other edit. -->
+    <q-select
+      v-if="device.attributes?.element_type === 'performer'"
+      :model-value="roleOf(device)"
+      dense
+      outlined
+      emit-value
+      map-options
+      class="q-mb-sm"
+      :options="PERFORMER_ROLES.map((r) => ({ value: r, label: t(`stagePlot.performerRole.${r}`) }))"
+      :label="t('stagePlot.performerRoleLabel')"
+      :hint="t('stagePlot.performerRoleHint')"
+      :readonly="readonly"
+      data-edit
+      data-testid="performer-role"
+      @update:model-value="(v) => save({ attributes: { performer_role: v } })"
+    />
     <q-select
       v-if="levels.length > 1 || device.canvas_level"
       :model-value="device.canvas_level || null"
@@ -404,6 +422,7 @@ import RotationControl from '@/components/RotationControl.vue';
 import StackOrderControl from '@/components/StackOrderControl.vue';
 import NumberField from '@/components/NumberField.vue';
 import { DEVICE_INSPECTOR } from '@/components/inspector/context';
+import { PERFORMER_ROLES, roleOf } from '@/utils/performerFigure';
 import SearchSelect from '@/components/SearchSelect.vue';
 
 const {

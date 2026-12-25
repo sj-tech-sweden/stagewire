@@ -2195,6 +2195,18 @@ export default {
     syncFailed: "NetBox-synk misslyckades",
   },
   stagePlot: {
+    performerRoleLabel: "Roll i 3D",
+    performerRoleHint: "Hur 3D-vyn visar personen: hållningen och vad den spelar eller håller.",
+    performerRole: {
+      standing: "Står",
+      singer: "Sångare vid mikrofonstativ",
+      singer_guitar: "Sångare med gitarr",
+      guitar: "Gitarrist",
+      bass: "Basist",
+      keys: "Klaviatur",
+      drums: "Trummis",
+      presenter: "Konferencier med handmikrofon",
+    },
     itemChannels: "Kanaler",
     channelListUnder: "Lista under objektet",
     itemNoChannels: "Inga kanaler än",

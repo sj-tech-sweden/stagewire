@@ -17,6 +17,8 @@ export const DEFAULT_SIZE_Z_CM = {
   monitor: 35,
   riser: 40,
   person: 175,
+  // a performer on the plot is drawn as a 1.75 m person in 3D
+  performer: 175,
   // a projection screen's picture, for the 3D box only (the throw check needs a stored height)
   screen: 200,
 };

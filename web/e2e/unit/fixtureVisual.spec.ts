@@ -22,6 +22,7 @@ import { createLiveLight, strobeGate } from '../../src/utils/liveLight3d';
 import { cellOrigins, fixtureBody, turnHead } from '../../src/utils/liveShapes';
 import { gdtfBody, turnGdtf } from '../../src/utils/gdtfModel';
 import { createPlayer, encodeSamples } from '../../src/utils/dmxRecording';
+import { PERFORMER_ROLES, armJoints, performerFigure, roleOf } from '../../src/utils/performerFigure';
 import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox, standInSpots } from '../../src/utils/cameraPresets';
 
 // Live light in the 3D view: what a fixture shows from its mode's layout and the levels Link heard,
@@ -372,6 +373,51 @@ test('a fixed fixture is aimed from its lens, not its centre', () => {
   const toPoint = new THREE.Vector3(...point).sub(lens);
   const miss = toPoint.clone().sub(front.clone().multiplyScalar(toPoint.dot(front))).length();
   expect(miss).toBeLessThan(0.02);
+});
+
+test('a performer is a posed person: the arms reach where the role needs the hands', () => {
+  const dist = (a: number[], b: number[]) => Math.hypot(...a.map((v, i) => v - b[i]));
+  // a hand within reach lands on its target, and the bones keep their lengths
+  for (const side of [-1, 1]) {
+    const target = [side * 0.25, 1.2, 0.3];
+    const { shoulder, elbow, hand } = armJoints(side, target);
+    expect(dist(hand, target)).toBeLessThan(1e-6);
+    expect(dist(shoulder, elbow)).toBeCloseTo(0.29, 5);
+    expect(dist(elbow, hand)).toBeCloseTo(0.27, 5);
+    // the elbow bends down and out, not up or across the body
+    expect(elbow[1]).toBeLessThan((shoulder[1] + hand[1]) / 2 + 0.01);
+    expect(Math.sign(elbow[0] - (shoulder[0] + hand[0]) / 2)).toBe(side);
+  }
+  // out of reach: the arm points straight at it
+  const far = armJoints(-1, [-0.2, 1.43, 2]);
+  expect(dist(far.shoulder, far.hand)).toBeCloseTo(0.56 * 0.999, 4);
+  // a seated player's shoulders are lower
+  expect(armJoints(1, [0.2, 0.8, 0.4], true).shoulder[1]).toBeLessThan(armJoints(1, [0.2, 0.8, 0.4]).shoulder[1]);
+
+  expect(roleOf({ attributes: { performer_role: 'drums' } })).toBe('drums');
+  expect(roleOf({ attributes: { performer_role: 'tuba' } })).toBe('standing');
+  expect(roleOf({})).toBe('standing');
+  const box = new THREE.Box3();
+  for (const role of PERFORMER_ROLES) {
+    const figure = performerFigure(THREE, role);
+    box.setFromObject(figure);
+    // feet on the floor, a person's height (a seated drummer's cymbals reach about as high)
+    expect(box.min.y).toBeGreaterThanOrEqual(-0.01);
+    expect(box.max.y).toBeGreaterThan(1.3);
+    expect(box.max.y).toBeLessThan(1.9);
+    let meshes = 0;
+    figure.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) {
+        meshes += 1;
+        expect(o.castShadow).toBe(true);
+      }
+    });
+    expect(meshes, role).toBeGreaterThan(25); // body, arms, legs and a face
+  }
+  // the singer's hand is on the mic, at the mouth's height, in front of the face
+  const singer = armJoints(-1, [-0.035, 1.43, 0.27]).hand;
+  expect(singer[1]).toBeGreaterThan(1.35);
+  expect(singer[2]).toBeGreaterThan(0.2);
 });
 
 test('camera presets look at the stage from where the audience, FOH and the stage see it', () => {

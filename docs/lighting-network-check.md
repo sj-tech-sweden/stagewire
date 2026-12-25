@@ -341,8 +341,14 @@ and colour wheels are not drawn.
   in the view with no desk and no Link; it loops, and nothing is sent to the rig.
 - **Tap a fixture** (lit or dark) for its name, type and mode, and its universe and address range. While
   the rig is lit the same panel aims it.
-- **People** (per browser): stand-in people across the downstage part of the stage. Light lands on them
-  and they cast shadows, to judge face light.
+- **Performers as people**: every Performer on the plot is drawn as a 1.75 m person (or the item's
+  height) with arms, a face and its name over the head, standing where it is placed. It faces the
+  audience when the item is not turned. Its "Role in 3D" (inspector, saved as
+  `attributes.performer_role`) sets the pose and what it holds: standing, singer at a mic stand,
+  singer with guitar, guitarist, bassist, keys, drummer (seated at a kit) or a host with a handheld
+  mic. Light lands on them and they cast shadows, to judge face light.
+- **People** (per browser, only when the plot has no performers): stand-in people across the
+  downstage part of the stage.
 - **On a phone** the looks and aim panels are a sheet under the scene; swipe its bar down to close it.
 - The room has a soft sky light, lighter floors and walls, and the floor grid stays under the floors
   (it fades while the rig is lit).

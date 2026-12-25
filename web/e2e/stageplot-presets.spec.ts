@@ -220,4 +220,24 @@ test('a saved plot without preset fields still renders (backward compatibility)'
   const [item] = await elements(request, headers, jobId);
   expect(item.attributes.preset_id ?? '').toBe('');
   expect(item.attributes.stack_order ?? 0).toBe(0);
+
+  // a performer gets a role for the 3D view (the pose and what they hold), standing by default
+  await page.getByTestId('add-menu').click();
+  await page.getByTestId('add-object').click();
+  await page.getByTestId('add-object-performer').click();
+  const add = page.getByRole('dialog', { name: 'Add Performer' });
+  await add.getByRole('button', { name: 'Add' }).click();
+  await expect.poll(async () => (await elements(request, headers, jobId)).length).toBe(2);
+  const role = page.getByTestId('performer-role');
+  await expect(role).toHaveValue('Standing');
+  await role.click();
+  await page.getByRole('option', { name: 'Guitarist' }).click();
+  await expect
+    .poll(async () => (await elements(request, headers, jobId)).map((e) => e.attributes?.performer_role ?? '').sort())
+    .toEqual(['', 'guitar']);
+  // both performers are drawn as people in 3D
+  await page.getByTestId('open-3d').click();
+  const viewer = page.getByTestId('viewer-3d');
+  await expect(viewer).toBeVisible();
+  if ((await viewer.getAttribute('data-webgl')) === 'true') await expect(viewer).toHaveAttribute('data-performers', '2');
 });

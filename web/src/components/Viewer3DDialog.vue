@@ -38,7 +38,7 @@
           <q-tooltip>{{ t('liveLight.toggleHint') }}</q-tooltip>
         </q-toggle>
         <q-toggle
-          v-if="live.fixtures.value.length"
+          v-if="live.fixtures.value.length && !placedPerformers"
           v-model="people"
           dense
           :label="t('liveLight.people')"
@@ -300,6 +300,7 @@
           :data-walls="counts.walls"
           :data-rigging="counts.rigging"
           :data-people="counts.people"
+          :data-performers="counts.performers"
           :data-models="counts.models"
           :data-live="counts.live"
           :data-live-lit="counts.liveLit"
@@ -510,6 +511,7 @@ import { createLiveLight } from '@/utils/liveLight3d';
 import { gdtfBody } from '@/utils/gdtfModel';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { sizeZOf } from '@/utils/placement';
+import { performerFigure, roleOf } from '@/utils/performerFigure';
 import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox, standInSpots } from '@/utils/cameraPresets';
 
 // A 3D view of the venue and everything placed in it (#269, phase 4): floors, roofs, walls derived
@@ -568,7 +570,7 @@ watch(
 const through = ref(null); // the id of the view being looked through, or null = orbit
 const aiming = ref(null); // the id of the view in the aim panel
 const hiddenLines = ref(new Set());
-const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models: 0, live: 0, liveLit: 0, people: 0 });
+const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models: 0, live: 0, liveLit: 0, people: 0, performers: 0 });
 // Stockwire product id -> its model (null = a box), from the API; only asked for ids not yet known.
 const models = ref({});
 const modelsAvailable = ref(false); // Stockwire is connected: show the toggle
@@ -621,6 +623,10 @@ watch(haze, (v) => {
 });
 // shadows from the brightest beams (gear in a beam shades the floor behind it); kept per browser,
 // as a slow laptop may want them off
+// performers placed on the plot (drawn as people); with none, "People" puts stand-ins on the stage
+const placedPerformers = computed(() =>
+  effective.value.filter((d) => isPlotElement(d) && d.attributes?.element_type === 'performer').length,
+);
 // stand-in people on the stage, to judge face light (per browser, off by default)
 const people = ref(localStorage.getItem('sw.standIns') === 'true');
 watch(people, (v) => {
@@ -1265,6 +1271,7 @@ function build() {
   counts.walls = quads.length;
   let objects = 0;
   let models3d = 0;
+  let performers = 0;
   const poses = new Map();
   const byId = new Map();
   for (const d of effective.value) {
@@ -1279,7 +1286,20 @@ function build() {
     const box = new Mesh(new BoxGeometry(...pose.size), new MeshStandardMaterial({ color: colour }));
     const sizeCm = { w: pose.size[0] * 100, h: pose.size[1] * 100, d: pose.size[2] * 100 };
     const model = showModels.value && d.stockwire_product_id ? models.value[String(d.stockwire_product_id)] : null;
+    // A performer on the plot is drawn as a person posed for their role (utils/performerFigure.js),
+    // feet on the floor, scaled to the item's height (1.75 m unless set). Unlike gear, a performer
+    // faces the audience when the item is not turned: people are placed on a plan facing out.
+    const performer = isPlotElement(d) && d.attributes?.element_type === 'performer';
     let drawn = model ? ctx.library.objectFor(model, sizeCm) : null;
+    if (!drawn && performer) {
+      drawn = performerFigure(three, roleOf(d), { name: d.attributes?.label || '' });
+      drawn.position.y = -pose.size[1] / 2;
+      drawn.scale.setScalar(pose.size[1] / 1.75);
+      drawn.traverse((o) => {
+        if (o.isMesh) o.userData.deviceId = d.id;
+      });
+      performers += 1;
+    }
     if (!drawn) drawn = fixtureShape(d, pose, sizeCm);
     // gear throws a shadow in a beam; a light fixture doesn't (the beam leaves from inside it)
     const casts = d.domain !== 'lighting';
@@ -1293,7 +1313,7 @@ function build() {
         o.receiveShadow = true;
       });
       group.add(drawn);
-      models3d += 1;
+      if (!performer) models3d += 1;
     } else {
       box.castShadow = casts;
       box.receiveShadow = true;
@@ -1308,10 +1328,12 @@ function build() {
       heightCm: Number(d.size_z_cm) || 0,
     };
     group.add(box);
-    ctx.targets.push(box);
+    // light lands on a performer's body, not on the box around it
+    if (performer && drawn) drawn.traverse((o) => o.isMesh && ctx.targets.push(o));
+    else ctx.targets.push(box);
     // the front: three's -z, the plan's "up" at yaw 0
     const reach = Math.max(0.3, pose.size[2]);
-    group.add(guide(new ArrowHelper(new Vector3(0, 0, -1), new Vector3(0, 0, -pose.size[2] / 2), reach, 0xffffff, 0.12, 0.08)));
+    if (!performer) group.add(guide(new ArrowHelper(new Vector3(0, 0, -1), new Vector3(0, 0, -pose.size[2] / 2), reach, 0xffffff, 0.12, 0.08)));
     ctx.content.add(group);
     ctx.groups.set(d.id, group);
     // A raised object floats with no depth cue from above, so drop a line to the floor under it:
@@ -1323,6 +1345,7 @@ function build() {
     objects += 1;
   }
   counts.models = models3d;
+  counts.performers = performers;
   ctx.poses = poses;
   ctx.live.invalidate();
   // Trusses as 30 cm square bars between their ends, hang points as 30 cm cubes, at trim height.
@@ -1355,26 +1378,16 @@ function build() {
     rigs += 1;
   }
   counts.rigging = rigs;
-  // Stand-in people: 1.75 m, facing the audience. Light lands on them and they cast shadows, so
-  // face light and the shadows a performer throws can be judged; not tappable.
+  // Stand-in people, standing, facing the audience, when the plot has no performers of its own.
+  // Light lands on them and they cast shadows, so face light can be judged; not tappable.
   let standIns = 0;
-  if (people.value) {
-    const { CapsuleGeometry, SphereGeometry } = three;
-    const skin = new MeshStandardMaterial({ color: 0xc9b8a6, roughness: 0.8 });
-    const cloth = new MeshStandardMaterial({ color: 0x8c96a0, roughness: 0.9 });
+  if (people.value && !placedPerformers.value) {
     for (const [x, y, z] of standInSpots(props.frame, props.surfaces)) {
-      const body = new Mesh(new CapsuleGeometry(0.2, 1.05, 4, 12), cloth);
-      body.position.set(x, y + 0.2 + 0.525, z);
-      body.scale.set(1, 1, 0.65);
-      const head = new Mesh(new SphereGeometry(0.115, 16, 12), skin);
-      head.position.set(x, y + 1.62, z);
-      for (const m of [body, head]) {
-        m.castShadow = true;
-        m.receiveShadow = true;
-        m.userData = { standIn: true };
-        ctx.content.add(m);
-        ctx.targets.push(m);
-      }
+      const figure = performerFigure(three, 'standing');
+      figure.position.set(x, y, z);
+      figure.userData.standIn = true;
+      ctx.content.add(figure);
+      figure.traverse((o) => o.isMesh && ctx.targets.push(o));
       standIns += 1;
     }
   }

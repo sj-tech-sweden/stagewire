@@ -2192,6 +2192,18 @@ export default {
     syncFailed: "NetBox sync failed",
   },
   stagePlot: {
+    performerRoleLabel: "Role in 3D",
+    performerRoleHint: "How the 3D view shows them: the pose and what they play or hold.",
+    performerRole: {
+      standing: "Standing",
+      singer: "Singer at a mic stand",
+      singer_guitar: "Singer with guitar",
+      guitar: "Guitarist",
+      bass: "Bassist",
+      keys: "Keys",
+      drums: "Drummer",
+      presenter: "Host with handheld mic",
+    },
     itemChannels: "Channels",
     channelListUnder: "List under the item",
     itemNoChannels: "No channels yet",
