@@ -1391,6 +1391,8 @@ async function removeConnection(row) {
 provide(DEVICE_INSPECTOR, {
   cameraSpecs: toRef(props, 'cameraSpecs'),
   device: toRef(props, 'device'),
+  jobId: toRef(props, 'jobId'),
+  graphDevices,
   headroomCm: toRef(props, 'headroomCm'),
   levels: toRef(props, 'levels'),
   readonly: toRef(props, 'readonly'),

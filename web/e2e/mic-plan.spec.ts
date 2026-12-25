@@ -563,6 +563,25 @@ test('a mic plan is suggested from the rundown and written only after accept', a
     await page.getByTestId('micplan-suggest').click();
     await expect(page.getByText('Nothing to change.').first()).toBeVisible();
     await expect(page.getByTestId('micplan-dialog')).toHaveCount(0);
+
+    // A Performer on the stage plot is tied to a person in the plan: the same person in both
+    // places, with the mic the accepted plan gives them
+    await page.goto(`/jobs/${jobId}/workspace`);
+    await page.getByTestId('add-menu').click();
+    await page.getByTestId('add-object').click();
+    await page.getByTestId('add-object-performer').click();
+    await page.getByRole('dialog', { name: 'Add Performer' }).getByRole('button', { name: 'Add' }).click();
+    const person = page.getByTestId('performer-micplan-person');
+    await person.click();
+    await page.getByRole('option', { name: 'Anna', exact: true }).click();
+    await expect
+      .poll(async () => {
+        const graph = await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}/graph`, { headers })).json();
+        return graph.devices.find((d: { attributes?: { element_type?: string } }) => d.attributes?.element_type === 'performer')
+          ?.attributes?.micplan_person;
+      })
+      .toMatchObject({ key: 'anna', name: 'Anna' });
+    await expect(page.getByTestId('performer-micplan-mic')).toContainText(/Mic in the plan: .*Mic \d/);
     await other.context().close();
   } finally {
     link.close();

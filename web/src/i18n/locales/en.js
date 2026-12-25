@@ -2192,6 +2192,14 @@ export default {
     syncFailed: "NetBox sync failed",
   },
   stagePlot: {
+    micplanPerson: {
+      label: "Person in the mic plan",
+      hint: "The same person as a name in the mic plan (from the rundown).",
+      none: "No people in a mic plan yet: fetch the rundown on the Mic plan tab.",
+      inPlan: "In the mic plan: {name}",
+      mic: "Mic in the plan: {mic}",
+      noMic: "No mic in the accepted plan yet.",
+    },
     performerLook: {
       title: "Look in 3D",
       hint: "So the crew can tell who is who in the 3D view. Their height is 'Own height' under placement.",

@@ -68,6 +68,7 @@
       data-testid="performer-role"
       @update:model-value="(v) => save({ attributes: { performer_role: v } })"
     />
+    <PerformerMicPlanLink v-if="hasPlotLinks && device.attributes?.element_type === 'performer'" />
     <!-- How the performer looks in 3D, to tell who is who (utils/performerFigure.js lookOf):
          every field starts at the default look and is saved in attributes.performer_look. -->
     <q-expansion-item
@@ -493,6 +494,7 @@ import { computed, inject } from 'vue';
 import ColourField from '@/components/ColourField.vue';
 import OpticsFields from '@/components/OpticsFields.vue';
 import PlacementFields from '@/components/PlacementFields.vue';
+import PerformerMicPlanLink from '@/components/inspector/PerformerMicPlanLink.vue';
 import RotationControl from '@/components/RotationControl.vue';
 import StackOrderControl from '@/components/StackOrderControl.vue';
 import NumberField from '@/components/NumberField.vue';

@@ -2195,6 +2195,14 @@ export default {
     syncFailed: "NetBox-synk misslyckades",
   },
   stagePlot: {
+    micplanPerson: {
+      label: "Person i mikplanen",
+      hint: "Samma person som ett namn i mikplanen (från körschemat).",
+      none: "Inga personer i en mikplan än: hämta körschemat på fliken Mikplan.",
+      inPlan: "I mikplanen: {name}",
+      mic: "Mik i planen: {mic}",
+      noMic: "Ingen mik i den godkända planen än.",
+    },
     performerLook: {
       title: "Utseende i 3D",
       hint: "Så att teamet ser vem som är vem i 3D-vyn. Längden är 'Egen höjd' under placering.",
