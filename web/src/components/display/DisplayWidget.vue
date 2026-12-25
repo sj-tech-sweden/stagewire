@@ -1,6 +1,7 @@
 <template>
+  <!-- A screen is dark in both themes. With bg-dark the shared colours for text on it stay bright. -->
   <div
-    class="display-widget"
+    class="display-widget bg-dark"
     :class="[`span-${span}`, { 'is-follow': type === 'mic_plan' && follow }]"
     :data-testid="`display-widget-${type}`"
   >
@@ -555,11 +556,11 @@ const clockText = computed(() => {
 
 <style scoped>
 .display-widget {
-  border: 1px solid var(--ec-border, #2a3438);
+  border: 1px solid var(--ec-border-subtle);
+  background: var(--ec-surface-700) !important;
   border-radius: 8px;
   padding: 12px 16px;
   min-width: 0;
-  background: var(--ec-surface, #151b1e);
 }
 .display-widget.span-2 {
   grid-column: span 2;
