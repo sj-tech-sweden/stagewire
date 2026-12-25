@@ -493,3 +493,13 @@ async def test_fill_a_type_from_gdtf_share_with_the_organisations_login(auth_hea
         )
         test = (await api.post(f"{BASE}/settings/gdtf-share/test")).json()
         assert test["ok"] is False and "refused the login" in test["detail"]
+        # and is not sent again on every search (that could get the account locked)
+        logins = calls.count("login.php")
+        assert (await api.get(f"{BASE}/lighting/gdtf-share?q=bar")).status_code == 502
+        assert calls.count("login.php") == logins
+        # a new password in Settings may be tried at once
+        await api.put(
+            f"{BASE}/settings/gdtf-share",
+            json={"enabled": True, "user": "acme", "password": "s3cret"},
+        )
+        assert (await api.post(f"{BASE}/settings/gdtf-share/test")).json()["ok"] is True

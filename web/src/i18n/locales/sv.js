@@ -3278,6 +3278,8 @@ export default {
     position: { point: "Mot en punkt", straight: "Rakt ut", front: "Mot framkanten", cross: "Korsade", fan: "Solfjäder" },
   },
   fixtureVisual: {
+    replaceTitle: "Ersätta 3D-layouterna?",
+    replaceMessage: "{name} ersätter 3D-layouten för varje läge den har, även en som satts för hand. Lägen den inte har behålls.",
     fromQlc: "Fyll 3D-layouter från QLC+-biblioteket",
     fromQlcHint: "Sök tillverkare och modell. Sätter strobe, färg- och gobohjul och pixelceller per läge, och lägger till lägen som saknas",
     fromQlcNone: "Ingen armatur i QLC+-biblioteket matchar",

@@ -303,6 +303,21 @@ export function aimFixed(dir) {
   return { yaw: (yaw + 360) % 360, pitch };
 }
 
+// aimFixed for a fixture whose beam leaves its front face, `depth` (m) in front of its centre:
+// aimed from the centre first, then once more from where the lens is at that turn (a second pass
+// moves it by well under a degree). `rollDeg` is the plan roll (it turns the lens about the front
+// axis, so it does not move it). `centre` and `point` are world [x, y, z]; needs three's Euler.
+export function aimFixedFrom(THREE, centre, depth, point, rollDeg = 0) {
+  const toPoint = (from) => point.map((v, i) => v - from[i]);
+  let { yaw, pitch } = aimFixed(toPoint(centre));
+  const lens = new THREE.Vector3(0, 0, -depth / 2)
+    .applyEuler(new THREE.Euler((-pitch * Math.PI) / 180, (-yaw * Math.PI) / 180, (-rollDeg * Math.PI) / 180, 'YXZ'))
+    .toArray()
+    .map((v, i) => v + centre[i]);
+  ({ yaw, pitch } = aimFixed(toPoint(lens)));
+  return { yaw, pitch };
+}
+
 // The pan and tilt (degrees from the centre, as beamDirection takes them) that point a moving head
 // along `local` (its own axes), and the DMX values for a console (16-bit, coarse and fine, over the
 // mode's pan_deg/tilt_deg travel). Of the two ways a head can reach a direction (tilt t at pan p,
