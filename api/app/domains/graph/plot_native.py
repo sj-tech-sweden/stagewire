@@ -572,10 +572,19 @@ async def performer_from_channel(
     channel_id: uuid.UUID,
     name: str,
     venue_id: uuid.UUID | None = None,
+    *,
+    keep_people: bool = False,
 ) -> None:
-    """The reverse: a channel's performer name becomes the label of its performer elements."""
+    """The reverse: a channel's performer name becomes the label of its performer elements.
+
+    ``keep_people`` (a mic plan accept): a performer tied to a person in the mic plan
+    (``attributes.micplan_person``) keeps its own name. The plan writes every name on a shared
+    mic ("Anna, Bo"), which is not who that performer is (Samuel, 2026-12-25).
+    """
     for node in await element_nodes(db, job_id, venue_id):
         a = node.attributes or {}
+        if keep_people and a.get("micplan_person"):
+            continue
         if a.get("element_type") == "performer" and str(channel_id) in channel_links(a):
             node.attributes = {**a, "label": name}
             node.name = _name(node.attributes)

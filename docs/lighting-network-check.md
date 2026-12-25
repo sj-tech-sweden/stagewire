@@ -287,7 +287,9 @@ and colour wheels are not drawn.
   no Link is needed; every patched fixture is drawn. Looks are saved on the job (table
   `lighting_looks`, `lighting.look.upsert` / `.delete`), so the crew sees them; editors save and delete,
   and a copied job takes them with its lights. Looks a browser kept before are moved over once by an
-  editor. White can be picked at a colour temperature (2700 to 6500 K).
+  editor. White can be picked at a colour temperature (2700 to 6500 K). Closing the panel keeps the
+  look on (to see it with the whole width); "Lights off" in the status line ends it. While the rig is lit
+  the drop lines and front arrows that help place gear are hidden.
 - No open library of fixture 3D models was found. GDTF Share has models, but its terms forbid
   redistribution, so it could only ever be an import with each organisation's own login.
 
@@ -320,7 +322,8 @@ and colour wheels are not drawn.
   6500 to 2700 K by default) and the white LED's or lamp's own `white_k`. GDTF CTC/CTO and QLC+ CTO/CTC
   mixer channels fill it.
 - **Camera**: ready-made spots (from FOH, the audience, the stage, above, left, right; worked out from
-  the raised floors) and "Save picture (PNG)" of the view as it is, looking through a camera too.
+  the raised floors, looking up to the middle of the rig, and pulled back on a tall phone screen until
+  the stage's width fits) and "Save picture (PNG)" of the view as it is, looking through a camera too.
 - **Fixture bodies when dark**: every patched fixture is drawn as its shape (par, moving head, bar,
   strobe), lit or not; a fixture type with a GDTF model is drawn as that model.
 - **GDTF 3D models**: a GDTF from an MVR import or GDTF Share brings its geometry tree and glb meshes
@@ -336,3 +339,33 @@ and colour wheels are not drawn.
   on the watched universes is sampled 20 times a second, only changes kept, and saved on the job
   (`lighting_recordings`, gzip'd, up to 15 minutes and 50 per job). Anyone on the job can play one back
   in the view with no desk and no Link; it loops, and nothing is sent to the rig.
+- **Tap a fixture** (lit or dark) for its name, type and mode, and its universe and address range. While
+  the rig is lit the same panel aims it.
+- **Performers as people**: every Performer on the plot is drawn as a 1.75 m person (or the item's
+  height) with arms, a face and its name over the head, standing where it is placed. It faces the
+  audience when the item is not turned. Its "Role in 3D" (inspector, saved as
+  `attributes.performer_role`) sets the pose and what it holds: standing, singer at a mic stand,
+  singer with guitar, guitarist, bassist, keys, drummer (seated at a kit) or a host with a handheld
+  mic. Light lands on them and they cast shadows, to judge face light. "Look in 3D" (inspector, saved as
+  `attributes.performer_look`, every key optional) tells them apart: top and trouser colours, skin
+  tone, build, hair style and colour, beard and glasses; height is the item's own height. "Person in
+  the mic plan" ties a performer to a name in a list's mic plan (`attributes.micplan_person`:
+  `{ list_id, key, name }`) and shows the mic the accepted plan gives them, with "Link this
+  channel" when that mic is not one of the performer's channels yet. The Channels section and
+  this picker sit together right under the role. Adding any item that has a channel template
+  can also take "Channels already in the list" (named rows on no item) instead of new ones.
+  A name typed on the plot is kept (the plan name shows beside it); an empty or default name is
+  filled from the plan, and accepting a plan no longer renames a performer tied to a person. The
+  inspector lists the person's mic per song of the accepted plan, and while the show runs the
+  plot badge and the 3D name tag say "Anna · Mic 3" for the running song (from the plan's `live`,
+  re-read on `micplan.upsert`). "Add N to the stage plot" on the mic plan's people adds a tied
+  performer for everyone not on the plot yet, in a row across the stage.
+- **Choir.** A choir is one plot item (`element_type: choir`) with `choir_count` and
+  `choir_rows`, drawn in 3D as that many singers in staggered rows (utils/choir.js). Adding one
+  asks for the headcount and the mics: one to four area mics (the "choir" channel template) or
+  one mic per singer, which the add dialog builds from the headcount.
+- **People** (per browser, only when the plot has no performers): stand-in people across the
+  downstage part of the stage.
+- **On a phone** the looks and aim panels are a sheet under the scene; swipe its bar down to close it.
+- The room has a soft sky light, lighter floors and walls, and the floor grid stays under the floors
+  (it fades while the rig is lit).

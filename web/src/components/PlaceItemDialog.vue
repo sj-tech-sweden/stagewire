@@ -23,6 +23,16 @@
         :label="t('placeItem.variant')"
         data-testid="place-item-variant"
       />
+      <!-- a choir: how many sing, which "one mic per singer" makes that many channels for -->
+      <NumberField
+        v-if="isChoir"
+        v-model="singers"
+        integer
+        :min="1"
+        :max="CHOIR_MAX"
+        :label="t('stagePlot.choir.count')"
+        data-testid="place-item-singers"
+      />
       <q-list
         v-if="variantId !== NONE && variant"
         bordered
@@ -76,7 +86,7 @@
           </q-item-section>
         </q-item>
       </q-list>
-      <template v-if="variantId !== NONE && pickedChannels.length">
+      <template v-if="(variantId !== NONE && pickedChannels.length) || freeChannels.length">
         <q-select
           v-if="lists.length"
           v-model="listId"
@@ -95,8 +105,25 @@
         >
           {{ t('placeItem.newList', { name: NEW_LIST }) }}
         </div>
+        <!-- Channels the list already has, on no item yet (a rider typed in first, a mixer import):
+             tie them to the new item instead of making new ones. With no template variant this is
+             the only way to give the item channels here. -->
+        <q-select
+          v-if="listFree.length"
+          v-model="existing"
+          dense
+          outlined
+          multiple
+          use-chips
+          emit-value
+          map-options
+          :options="listFree"
+          :label="t('placeItem.existing')"
+          :hint="t('placeItem.existingHint')"
+          data-testid="place-item-existing"
+        />
         <div
-          v-if="summary"
+          v-if="summary && variantId !== NONE && pickedChannels.length"
           class="text-body2"
           data-testid="place-item-summary"
         >
@@ -146,6 +173,8 @@ import { useChannelTemplatesStore } from '@/stores/channelTemplates';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
+import NumberField from '@/components/NumberField.vue';
+import { CHOIR_MAX } from '@/utils/choir';
 
 // "No channels" is offered as one more variant, so the choice is one tap on a phone too
 const NONE = '__none__';
@@ -163,8 +192,11 @@ const props = defineProps({
   initialListId: { type: String, default: null },
   // a duplicate starts on the original's variant; null = the template's default
   initialVariant: { type: String, default: null },
+  // channels in the job's lists that are on no item: { value: legacy id, label, listId }
+  freeChannels: { type: Array, default: () => [] },
 });
-// `confirm` gets { channels, variantId, listId } (channels empty = no channels); `cancel` nothing
+// `confirm` gets { channels, variantId, listId, existing } (channels empty = no new channels;
+// existing = legacy ids of free channels to link as well); `cancel` nothing
 const emit = defineEmits(['update:modelValue', 'confirm', 'cancel']);
 const { t } = useI18n();
 const templates = useChannelTemplatesStore();
@@ -174,8 +206,32 @@ const ticked = ref([]);
 const listId = ref(null);
 const preview = ref(null);
 const error = ref('');
+const existing = ref([]);
 
-const item = computed(() => templates.item(props.itemType));
+// A choir also offers one mic per singer (Samuel, 2026-12-25), which is not a stored template
+// variant: its channels follow the headcount typed here ("Choir 1" ... "Choir N").
+const PER_SINGER = 'per_singer';
+const isChoir = computed(() => props.itemType === 'choir');
+const singers = ref(12);
+const perSinger = computed(() =>
+  isChoir.value
+    ? {
+        id: PER_SINGER,
+        name: t('placeItem.perSinger'),
+        channels: Array.from({ length: Math.max(1, Math.min(CHOIR_MAX, Number(singers.value) || 1)) }, (_, i) => ({
+          name: `Choir ${i + 1}`,
+          input_type: 'microphone',
+          phantom_power: false,
+          stereo: false,
+        })),
+      }
+    : null,
+);
+const item = computed(() => {
+  const stored = templates.item(props.itemType);
+  if (!stored || !perSinger.value) return stored;
+  return { ...stored, variants: [...stored.variants, perSinger.value] };
+});
 const variant = computed(() => item.value?.variants.find((v) => v.id === variantId.value) || null);
 const variantOptions = computed(() => [
   ...(item.value?.variants || []).map((v) => ({
@@ -184,6 +240,19 @@ const variantOptions = computed(() => [
   })),
   { value: NONE, label: t('placeItem.noChannels') },
 ]);
+const listFree = computed(() =>
+  props.freeChannels.filter((c) => !listId.value || !c.listId || String(c.listId) === String(listId.value)),
+);
+// a picked channel of another list drops out when the list changes
+watch(listFree, (free) => {
+  const ok = new Set(free.map((c) => c.value));
+  existing.value = existing.value.filter((v) => ok.has(v));
+});
+// Picking existing channels usually means "these instead of new ones": the first pick switches to
+// no new channels (a variant can still be picked again to have both)
+watch(existing, (now, before) => {
+  if (now.length && !before.length) variantId.value = NONE;
+});
 const pickedChannels = computed(() =>
   variantId.value === NONE ? [] : (variant.value?.channels || []).filter((_, i) => ticked.value[i]),
 );
@@ -199,12 +268,15 @@ watch(
     ticked.value = (variant.value?.channels || []).map(() => true);
     const ids = props.lists.map((o) => o.value);
     listId.value = ids.includes(props.initialListId) ? props.initialListId : ids[0] || null;
+    existing.value = [];
+    singers.value = 12;
     error.value = '';
   },
   { immediate: true },
 );
-// every channel of a newly picked variant starts ticked
-watch(variant, (v) => {
+// every channel of a newly picked variant starts ticked (a new headcount re-ticks per singer)
+watch(variant, (v, before) => {
+  if (v?.id === PER_SINGER && before?.id === PER_SINGER && v.channels.length === before.channels.length) return;
   ticked.value = (v?.channels || []).map(() => true);
 });
 
@@ -261,6 +333,8 @@ function confirm() {
     channels: pickedChannels.value,
     variantId: variantId.value === NONE ? null : variantId.value,
     listId: listId.value,
+    existing: [...existing.value],
+    ...(isChoir.value ? { singers: Math.max(1, Math.min(CHOIR_MAX, Number(singers.value) || 1)) } : {}),
   });
   emit('update:modelValue', false);
 }

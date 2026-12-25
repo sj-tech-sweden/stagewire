@@ -22,7 +22,8 @@ import { createLiveLight, strobeGate } from '../../src/utils/liveLight3d';
 import { cellOrigins, fixtureBody, turnHead } from '../../src/utils/liveShapes';
 import { gdtfBody, turnGdtf } from '../../src/utils/gdtfModel';
 import { createPlayer, encodeSamples } from '../../src/utils/dmxRecording';
-import { CAMERA_PRESETS, cameraPreset, snapshotName, stageBox } from '../../src/utils/cameraPresets';
+import { PERFORMER_ROLES, armJoints, lookOf, performerFigure, roleOf } from '../../src/utils/performerFigure';
+import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox, standInSpots } from '../../src/utils/cameraPresets';
 
 // Live light in the 3D view: what a fixture shows from its mode's layout and the levels Link heard,
 // which way its beam leaves, and the beam layer easing towards that and landing on a surface.
@@ -374,6 +375,75 @@ test('a fixed fixture is aimed from its lens, not its centre', () => {
   expect(miss).toBeLessThan(0.02);
 });
 
+test('a performer is a posed person: the arms reach where the role needs the hands', () => {
+  const dist = (a: number[], b: number[]) => Math.hypot(...a.map((v, i) => v - b[i]));
+  // a hand within reach lands on its target, and the bones keep their lengths
+  for (const side of [-1, 1]) {
+    const target = [side * 0.25, 1.2, 0.3];
+    const { shoulder, elbow, hand } = armJoints(side, target);
+    expect(dist(hand, target)).toBeLessThan(1e-6);
+    expect(dist(shoulder, elbow)).toBeCloseTo(0.29, 5);
+    expect(dist(elbow, hand)).toBeCloseTo(0.27, 5);
+    // the elbow bends down and out, not up or across the body
+    expect(elbow[1]).toBeLessThan((shoulder[1] + hand[1]) / 2 + 0.01);
+    expect(Math.sign(elbow[0] - (shoulder[0] + hand[0]) / 2)).toBe(side);
+  }
+  // out of reach: the arm points straight at it
+  const far = armJoints(-1, [-0.2, 1.43, 2]);
+  expect(dist(far.shoulder, far.hand)).toBeCloseTo(0.56 * 0.999, 4);
+  // a seated player's shoulders are lower
+  expect(armJoints(1, [0.2, 0.8, 0.4], true).shoulder[1]).toBeLessThan(armJoints(1, [0.2, 0.8, 0.4]).shoulder[1]);
+
+  expect(roleOf({ attributes: { performer_role: 'drums' } })).toBe('drums');
+  expect(roleOf({ attributes: { performer_role: 'tuba' } })).toBe('standing');
+  expect(roleOf({})).toBe('standing');
+  const box = new THREE.Box3();
+  for (const role of PERFORMER_ROLES) {
+    const figure = performerFigure(THREE, role);
+    box.setFromObject(figure);
+    // feet on the floor, a person's height (a seated drummer's cymbals reach about as high)
+    expect(box.min.y).toBeGreaterThanOrEqual(-0.01);
+    expect(box.max.y).toBeGreaterThan(1.3);
+    expect(box.max.y).toBeLessThan(1.9);
+    let meshes = 0;
+    figure.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) {
+        meshes += 1;
+        expect(o.castShadow).toBe(true);
+      }
+    });
+    expect(meshes, role).toBeGreaterThan(25); // body, arms, legs and a face
+  }
+  // the look: what an item set over the defaults (the look every performer had before); junk
+  // values fall back
+  expect(lookOf({ attributes: { performer_role: 'singer' } })).toEqual({
+    shirt: '#a88fb4', trousers: '#3c4450', skin: 'medium_light', hair_style: 'short', hair_colour: 'dark_brown', build: 'average', beard: false, glasses: false,
+  });
+  const set = lookOf({ attributes: { performer_look: { shirt: '#C0392B', skin: 'dark', hair_style: 'bald', hair_colour: 'green', build: 'broad', beard: true, glasses: 'yes' } } });
+  expect(set).toMatchObject({ shirt: '#c0392b', skin: 'dark', hair_style: 'bald', hair_colour: 'dark_brown', build: 'broad', beard: true, glasses: false });
+  const count = (o: THREE.Object3D) => {
+    let n = 0;
+    o.traverse((x) => (n += (x as THREE.Mesh).isMesh ? 1 : 0));
+    return n;
+  };
+  const plain = performerFigure(THREE, 'standing');
+  // bald drops the hair cap; a beard and glasses (two lenses, two arms, a bridge) add theirs
+  expect(count(performerFigure(THREE, 'standing', { look: { ...lookOf(null, 'standing'), hair_style: 'bald' } }))).toBe(count(plain) - 1);
+  expect(count(performerFigure(THREE, 'standing', { look: { ...lookOf(null, 'standing'), beard: true, glasses: true } }))).toBe(count(plain) + 6);
+  // the shirt's colour is the one set
+  const red = performerFigure(THREE, 'standing', { look: { ...lookOf(null, 'standing'), shirt: '#ff0000' } });
+  const colours = new Set<string>();
+  red.traverse((x) => {
+    const m = (x as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (m?.color) colours.add(m.color.getHexString());
+  });
+  expect(colours.has('ff0000')).toBe(true);
+  // the singer's hand is on the mic, at the mouth's height, in front of the face
+  const singer = armJoints(-1, [-0.035, 1.43, 0.27]).hand;
+  expect(singer[1]).toBeGreaterThan(1.35);
+  expect(singer[2]).toBeGreaterThan(0.2);
+});
+
 test('camera presets look at the stage from where the audience, FOH and the stage see it', () => {
   // a 20 x 30 m room with a 10 x 6 m stage, 1 m high, at the top of the plan
   const frame = { width: 2000, height: 3000 };
@@ -393,6 +463,27 @@ test('camera presets look at the stage from where the audience, FOH and the stag
   // with no raised floor the top third of the venue is the stage
   expect(stageBox(frame, []).stage).toMatchObject({ z0: 0, z1: 10, top: 0 });
   for (const name of CAMERA_PRESETS) expect(cameraPreset(name, frame, [])).not.toBeNull();
+  // with a rig 8 m up the front views look up to its middle, so the lights are in the picture
+  expect(cameraPreset('foh', frame, [stage], { rigTop: 8 })!.target[1]).toBeCloseTo(4.5);
+  expect(cameraPreset('foh', frame, [stage], { rigTop: 2 })!.target[1]).toBeCloseTo(2.5);
+  // a tall phone screen is pulled back along the same line until the width fits; a wide one not
+  const near = [10, 3, 10];
+  expect(fitWidth(near, [10, 3, 0], 10, 16 / 9)).toEqual(near);
+  const back = fitWidth(near, [10, 3, 0], 10, 0.5);
+  expect(back[0]).toBeCloseTo(10);
+  expect(back[1]).toBeCloseTo(3);
+  const across = 2 * Math.atan(Math.tan((25 * Math.PI) / 180) * 0.5);
+  expect(back[2]).toBeCloseTo(5.5 / Math.tan(across / 2));
+  // stand-in people: a row across the downstage part of the stage, on its floor
+  const crowd = standInSpots(frame, [stage]);
+  expect(crowd).toHaveLength(4); // 10 m wide: about 2.5 m apart
+  for (const [x, y, z] of crowd) {
+    expect(x).toBeGreaterThan(5);
+    expect(x).toBeLessThan(15);
+    expect(y).toBeCloseTo(1);
+    expect(z).toBeCloseTo(4.5);
+  }
+  expect(standInSpots({ width: 300, height: 300 }, [])).toHaveLength(2);
   expect(snapshotName('Tour: 2027/Day 1', new Date(2026, 11, 25, 14, 5))).toBe('Tour 2027 Day 1 3D 2026-12-25 14-05.png');
 });
 

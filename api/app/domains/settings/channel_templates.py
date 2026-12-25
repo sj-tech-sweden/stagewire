@@ -59,6 +59,7 @@ ITEM_TYPES: tuple[str, ...] = (
     "vocal_mic_stand",
     "wireless_handheld",
     "performer",
+    "choir",
     "microphone",
     "mic_condenser",
     "mic_lavalier",
@@ -260,6 +261,17 @@ DEFAULTS: list[dict] = [
     _item(
         "performer",
         ("vocal", "Singer", [_ch("Vocal")]),
+        ("none", "No channel", []),
+    ),
+    # A choir is one item (Samuel, 2026-12-25), usually with area mics over the rows. How many is
+    # the user's choice; "one mic per singer" is added by the web's add dialog on top of these,
+    # since it depends on the headcount (web/src/components/PlaceItemDialog.vue PER_SINGER).
+    _item(
+        "choir",
+        ("lcr", "Three area mics", [_ch(f"Choir {s}", p48=True) for s in ("L", "C", "R")]),
+        ("lr", "Two area mics", [_ch(f"Choir {s}", p48=True) for s in ("L", "R")]),
+        ("one", "One area mic", [_ch("Choir", p48=True)]),
+        ("four", "Four area mics", [_ch(f"Choir {n}", p48=True) for n in range(1, 5)]),
         ("none", "No channel", []),
     ),
     _item("microphone", ("one", "One channel", [_ch("Mic")])),

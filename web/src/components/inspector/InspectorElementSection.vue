@@ -50,31 +50,60 @@
       :rotation="Number(device.canvas_rotation) || 0"
       @set="(v) => save({ canvas_rotation: v })"
     />
+    <!-- A performer's role: how the 3D view poses them and what they hold (utils/performerFigure.js).
+         Saved on the item's graph attributes, so it is realtime like any other edit. -->
     <q-select
-      v-if="levels.length > 1 || device.canvas_level"
-      :model-value="device.canvas_level || null"
-      :options="levelOptions"
-      emit-value
-      map-options
+      v-if="device.attributes?.element_type === 'performer'"
+      :model-value="roleOf(device)"
       dense
       outlined
-      :label="t('workspace.level')"
-      :hint="t('workspace.levelHint')"
-      :disable="readonly"
-      data-testid="device-level"
-      @update:model-value="(v) => save({ canvas_level: v })"
-    />
-    <PlacementFields
-      :device="device"
+      emit-value
+      map-options
+      class="q-mb-sm"
+      :options="PERFORMER_ROLES.map((r) => ({ value: r, label: t(`stagePlot.performerRole.${r}`) }))"
+      :label="t('stagePlot.performerRoleLabel')"
+      :hint="t('stagePlot.performerRoleHint')"
       :readonly="readonly"
-      :headroom-cm="headroomCm"
-      @save="save"
+      data-edit
+      data-testid="performer-role"
+      @update:model-value="(v) => save({ attributes: { performer_role: v } })"
     />
+    <!-- A choir is one item (Samuel, 2026-12-25): how many singers and in how many rows, which the
+         3D view draws (utils/choir.js). Its area mics are its channels below. -->
+    <div
+      v-if="device.attributes?.element_type === 'choir'"
+      class="row q-col-gutter-sm q-mb-sm"
+      data-testid="choir-fields"
+    >
+      <NumberField
+        :model-value="choirSize(device).count"
+        class="col-6"
+        integer
+        :min="1"
+        :max="CHOIR_MAX"
+        :label="t('stagePlot.choir.count')"
+        :readonly="readonly"
+        data-testid="choir-count"
+        @update:model-value="(v) => v && save({ attributes: { choir_count: v } })"
+      />
+      <NumberField
+        :model-value="choirSize(device).rows"
+        class="col-6"
+        integer
+        :min="1"
+        :max="CHOIR_MAX_ROWS"
+        :label="t('stagePlot.choir.rows')"
+        :readonly="readonly"
+        data-testid="choir-rows"
+        @update:model-value="(v) => v && save({ attributes: { choir_rows: v } })"
+      />
+    </div>
     <!-- The item's channels (issues #322, #325), in order: the first is its main channel.
          Each can be moved, unlinked (it stays in the list) or deleted; channels are added by
          count or from the item's template, or an existing one is linked. A channel already on
          another item is shown with that item's name and cannot be linked here (unlink it there
-         first). -->
+         first). Shown high up, right after the item's turn and role: for a performer or a mic
+         this is what the item is for. -->
     <div
       v-if="hasPlotLinks"
       class="q-mb-sm"
@@ -129,6 +158,7 @@
                 class="ec-tap"
                 :disable="i === 0 || linkBusy"
                 :aria-label="t('stagePlot.channelUp')"
+                :title="t('stagePlot.channelUp')"
                 data-testid="element-channel-up"
                 @click="moveChannel(i, -1)"
               />
@@ -142,6 +172,7 @@
                 class="ec-tap"
                 :disable="i === ownChannels.length - 1 || linkBusy"
                 :aria-label="t('stagePlot.channelDown')"
+                :title="t('stagePlot.channelDown')"
                 data-testid="element-channel-down"
                 @click="moveChannel(i, 1)"
               />
@@ -155,6 +186,7 @@
                 class="ec-tap"
                 :disable="linkBusy"
                 :aria-label="t('stagePlot.channelUnlink')"
+                :title="t('stagePlot.channelUnlink')"
                 data-testid="element-channel-unlink"
                 @click="unlinkChannel(ch)"
               />
@@ -168,6 +200,7 @@
                 data-edit
                 class="ec-tap"
                 :aria-label="t('stagePlot.channelDelete')"
+                :title="t('stagePlot.channelDelete')"
                 data-testid="element-channel-delete"
                 @click="deleteChannel(ch)"
               />
@@ -239,7 +272,107 @@
         data-testid="element-channel"
         @update:model-value="(v) => v && linkChannelIds([...ownIds, v])"
       />
+      <!-- a performer's person in the mic plan sits with their channels: the same sound side -->
+      <PerformerMicPlanLink
+        v-if="device.attributes?.element_type === 'performer'"
+        class="q-mt-sm"
+      />
     </div>
+    <!-- How the performer looks in 3D, to tell who is who (utils/performerFigure.js lookOf):
+         every field starts at the default look and is saved in attributes.performer_look. -->
+    <q-expansion-item
+      v-if="device.attributes?.element_type === 'performer'"
+      dense
+      dense-toggle
+      icon="face"
+      class="q-mb-sm"
+      :label="t('stagePlot.performerLook.title')"
+      data-view-ok
+      data-testid="performer-look"
+    >
+      <div class="q-pt-xs q-gutter-y-sm">
+        <div class="row q-col-gutter-sm">
+          <ColourField
+            :model-value="look.shirt"
+            class="col-6"
+            :label="t('stagePlot.performerLook.shirt')"
+            :readonly="readonly"
+            data-testid="performer-look-shirt"
+            @update:model-value="(v) => v && setLook('shirt', v)"
+          />
+          <ColourField
+            :model-value="look.trousers"
+            class="col-6"
+            :label="t('stagePlot.performerLook.trousers')"
+            :readonly="readonly"
+            data-testid="performer-look-trousers"
+            @update:model-value="(v) => v && setLook('trousers', v)"
+          />
+        </div>
+        <div class="row q-col-gutter-sm">
+          <q-select
+            v-for="f in lookSelects"
+            :key="f.key"
+            :model-value="look[f.key]"
+            class="col-6"
+            dense
+            outlined
+            emit-value
+            map-options
+            :options="f.options"
+            :label="t(`stagePlot.performerLook.${f.key}`)"
+            :readonly="readonly"
+            data-edit
+            :data-testid="`performer-look-${f.key}`"
+            @update:model-value="(v) => setLook(f.key, v)"
+          />
+        </div>
+        <div class="row">
+          <q-toggle
+            :model-value="look.beard"
+            dense
+            class="q-mr-md"
+            :label="t('stagePlot.performerLook.beard')"
+            :disable="readonly"
+            data-edit
+            data-testid="performer-look-beard"
+            @update:model-value="(v) => setLook('beard', v)"
+          />
+          <q-toggle
+            :model-value="look.glasses"
+            dense
+            :label="t('stagePlot.performerLook.glasses')"
+            :disable="readonly"
+            data-edit
+            data-testid="performer-look-glasses"
+            @update:model-value="(v) => setLook('glasses', v)"
+          />
+        </div>
+        <div class="text-caption text-grey-6">
+          {{ t('stagePlot.performerLook.hint') }}
+        </div>
+      </div>
+    </q-expansion-item>
+    <q-select
+      v-if="levels.length > 1 || device.canvas_level"
+      :model-value="device.canvas_level || null"
+      :options="levelOptions"
+      emit-value
+      map-options
+      dense
+      outlined
+      :label="t('workspace.level')"
+      :hint="t('workspace.levelHint')"
+      :disable="readonly"
+      data-testid="device-level"
+      @update:model-value="(v) => save({ canvas_level: v })"
+    />
+    <PlacementFields
+      :device="device"
+      :readonly="readonly"
+      :headroom-cm="headroomCm"
+      @save="save"
+    />
     <q-select
       v-if="hasPlotLinks"
       :model-value="elementLinks.linked_device_id"
@@ -396,14 +529,17 @@
 // The inspector's section for a stage-plot element: its preset and per-item overrides, linked gear/device and its channels.
 // Split out of DeviceInspector.vue (#378): the page keeps the state and provides it; this file is
 // the markup only, unchanged from when it lived in the page.
-import { inject } from 'vue';
+import { computed, inject } from 'vue';
 import ColourField from '@/components/ColourField.vue';
 import OpticsFields from '@/components/OpticsFields.vue';
 import PlacementFields from '@/components/PlacementFields.vue';
+import PerformerMicPlanLink from '@/components/inspector/PerformerMicPlanLink.vue';
+import { CHOIR_MAX, CHOIR_MAX_ROWS, choirSize } from '@/utils/choir';
 import RotationControl from '@/components/RotationControl.vue';
 import StackOrderControl from '@/components/StackOrderControl.vue';
 import NumberField from '@/components/NumberField.vue';
 import { DEVICE_INSPECTOR } from '@/components/inspector/context';
+import { BUILDS, HAIR_COLOURS, HAIR_STYLES, PERFORMER_ROLES, SKIN_TONES, lookOf, roleOf } from '@/utils/performerFigure';
 import SearchSelect from '@/components/SearchSelect.vue';
 
 const {
@@ -462,4 +598,18 @@ const {
   unlinkChannel,
   videoInputOptions,
 } = inject(DEVICE_INSPECTOR);
+
+// A performer's look in 3D: the whole look is written each time (attributes merge one level deep),
+// keeping what was set before.
+const look = computed(() => lookOf(device.value));
+function setLook(key, value) {
+  save({ attributes: { performer_look: { ...(device.value?.attributes?.performer_look || {}), [key]: value } } });
+}
+const options = (keys, group) => keys.map((k) => ({ value: k, label: t(`stagePlot.performerLook.${group}.${k}`) }));
+const lookSelects = computed(() => [
+  { key: 'skin', options: options(Object.keys(SKIN_TONES), 'skins') },
+  { key: 'build', options: options(Object.keys(BUILDS), 'builds') },
+  { key: 'hair_style', options: options(HAIR_STYLES, 'hairStyles') },
+  { key: 'hair_colour', options: options(Object.keys(HAIR_COLOURS), 'hairColours') },
+]);
 </script>

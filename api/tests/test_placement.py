@@ -116,6 +116,14 @@ def test_defaults_and_the_legacy_view():
 
     node = Node()
     assert placement.size_z_of(node) == 60
+    # a performer is a person's height (the 3D view draws them as one), on the floor
+    performer = Node()
+    performer.attributes = {"element_type": "performer"}
+    assert placement.size_z_of(performer) == 175
+    assert placement.default_elevation(performer) == 0
+    # so is a choir, drawn as rows of singers
+    performer.attributes = {"element_type": "choir"}
+    assert placement.size_z_of(performer) == 175
     # the old default centre height of a main (2 m) as a bottom
     assert placement.default_elevation(node) == 170
     assert placement.legacy_view(node) == {

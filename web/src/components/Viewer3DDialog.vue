@@ -37,6 +37,16 @@
         >
           <q-tooltip>{{ t('liveLight.toggleHint') }}</q-tooltip>
         </q-toggle>
+        <q-toggle
+          v-if="live.fixtures.value.length && !placedPerformers"
+          v-model="people"
+          dense
+          :label="t('liveLight.people')"
+          data-view-ok
+          data-testid="viewer-3d-people"
+        >
+          <q-tooltip>{{ t('liveLight.peopleHint') }}</q-tooltip>
+        </q-toggle>
         <q-btn
           v-if="live.fixtures.value.length"
           flat
@@ -194,6 +204,18 @@
         <template v-if="look">
           <span class="text-amber-6">{{ t('looks.summary', { name: look.name, n: lit.length }) }}</span>
           <span class="text-grey-6"> · {{ t('looks.noDmx') }}</span>
+          <q-btn
+            flat
+            dense
+            no-caps
+            size="sm"
+            icon="lightbulb_outline"
+            color="primary"
+            :label="t('looks.off')"
+            data-view-ok
+            data-testid="viewer-3d-look-off"
+            @click="lookOff"
+          />
         </template>
         <template v-else-if="recorder.playing.value">
           <span
@@ -277,11 +299,15 @@
           :data-objects="counts.objects"
           :data-walls="counts.walls"
           :data-rigging="counts.rigging"
+          :data-people="counts.people"
+          :data-performers="counts.performers"
+          :data-singers="counts.singers"
           :data-models="counts.models"
           :data-live="counts.live"
           :data-live-lit="counts.liveLit"
           :data-through="through || ''"
           :data-camera="cameraView"
+          :data-guides="lightOn ? 'hidden' : 'shown'"
           @pointerdown="onPointerDown"
           @pointerup="onPointerUp"
         >
@@ -293,12 +319,27 @@
           </div>
         </div>
         <div
-          v-if="results.length || aimView || look"
+          v-if="results.length || aimView || (look && lookPanel)"
           class="views-panel"
           :class="$q.screen.lt.sm ? 'views-panel--below' : 'views-panel--side'"
+          :style="sheetDrag ? { transform: `translateY(${sheetDrag}px)`, transition: 'none' } : null"
         >
+          <!-- On a phone the looks and aim panels are a sheet under the scene: swipe the bar down
+               to close it (the look stays on). -->
+          <div
+            v-if="$q.screen.lt.sm && (aimView || (look && lookPanel))"
+            class="sheet-handle"
+            data-view-ok
+            data-testid="viewer-3d-sheet-handle"
+            @pointerdown="sheetStart"
+            @pointermove="sheetMove"
+            @pointerup="sheetEnd"
+            @pointercancel="sheetEnd"
+          >
+            <div class="sheet-handle__bar" />
+          </div>
           <LookPanel
-            v-if="look && !aimView"
+            v-if="look && lookPanel && !aimView"
             v-model="look"
             :kinds="lookKinds"
             :saved="savedLooks"
@@ -307,7 +348,7 @@
             @pick-heads="startPick({ group: 'moving_head' })"
             @save="saveLook"
             @delete="deleteLook"
-            @close="toggleLooks"
+            @close="lookPanel = false"
           />
           <AimPanel
             v-else-if="aimView && aimDevice"
@@ -471,7 +512,10 @@ import { createLiveLight } from '@/utils/liveLight3d';
 import { gdtfBody } from '@/utils/gdtfModel';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { sizeZOf } from '@/utils/placement';
-import { CAMERA_PRESETS, cameraPreset, snapshotName } from '@/utils/cameraPresets';
+import { lookOf, performerFigure, roleOf, setFigureName } from '@/utils/performerFigure';
+import { usePerformerMics } from '@/composables/usePerformerMics';
+import { choirLook, choirSize, choirSpots } from '@/utils/choir';
+import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox, standInSpots } from '@/utils/cameraPresets';
 
 // A 3D view of the venue and everything placed in it (#269, phase 4): floors, roofs, walls derived
 // from the venue outline (a toggle; nothing stored), and each object as a box of its real size at
@@ -529,7 +573,7 @@ watch(
 const through = ref(null); // the id of the view being looked through, or null = orbit
 const aiming = ref(null); // the id of the view in the aim panel
 const hiddenLines = ref(new Set());
-const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models: 0, live: 0, liveLit: 0 });
+const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models: 0, live: 0, liveLit: 0, people: 0, performers: 0, singers: 0 });
 // Stockwire product id -> its model (null = a box), from the API; only asked for ids not yet known.
 const models = ref({});
 const modelsAvailable = ref(false); // Stockwire is connected: show the toggle
@@ -572,6 +616,15 @@ const aimDevice = computed(() => effective.value.find((d) => d.id === aiming.val
 // that stops sending is caught by Link itself, which then reports no source and zero levels.
 // (STALE_MS and freshLevels live in utils/fixtureVisual.js.)
 const live = useLiveLight(toRef(props, 'jobId'), effective);
+// A performer tied to a mic plan person carries the mic they hold in the running song over their
+// head ("Anna · Mic 3"); a new song only swaps the name tags, the scene is not rebuilt.
+const performerMics = usePerformerMics(toRef(props, 'jobId'), toRef(props, 'devices'));
+const figureName = (d) => performerMics.value.get(d.id) || d.attributes?.label || '';
+watch(performerMics, () => {
+  if (!ctx?.figures?.size) return;
+  for (const { figure, device } of ctx.figures.values()) setFigureName(three, figure, figureName(device));
+  render();
+});
 const nowTick = ref(Date.now());
 // how much of each beam shows in the air (0 clean air .. 1 thick haze); kept per browser
 const storedHaze = Number(localStorage.getItem('sw.liveHaze'));
@@ -582,6 +635,19 @@ watch(haze, (v) => {
 });
 // shadows from the brightest beams (gear in a beam shades the floor behind it); kept per browser,
 // as a slow laptop may want them off
+// performers and choirs placed on the plot (drawn as people); with none, "People" puts stand-ins on
+// the stage
+const placedPerformers = computed(
+  () =>
+    effective.value.filter((d) => isPlotElement(d) && ['performer', 'choir'].includes(d.attributes?.element_type))
+      .length,
+);
+// stand-in people on the stage, to judge face light (per browser, off by default)
+const people = ref(localStorage.getItem('sw.standIns') === 'true');
+watch(people, (v) => {
+  localStorage.setItem('sw.standIns', String(v));
+  scheduleBuild();
+});
 const shadows = ref(localStorage.getItem('sw.liveShadows') !== 'false');
 watch(shadows, (v) => {
   localStorage.setItem('sw.liveShadows', String(v));
@@ -591,6 +657,8 @@ watch(shadows, (v) => {
 // --- simple looks: the rig lit from a look set here (utils/simpleLooks.js), with no desk or Link;
 // only this view changes. Every patched fixture is drawn, a mode with no 3D layout as a par.
 const look = ref(null);
+// the looks panel is open (a look can stay on with the panel closed)
+const lookPanel = ref(false);
 const looksStore = useLightingLooksStore();
 const auth = useAuthStore();
 // saved on the job, shared with the crew (stores/lightingLooks.js)
@@ -664,16 +732,47 @@ function deleteRecording(meta) {
   });
 }
 
+// The Looks button opens the panel, starting a look when none is on. Closing the panel keeps the
+// look on, so it can be seen with the whole width; "Lights off" in the status line ends it.
 function toggleLooks() {
   if (look.value) {
-    look.value = null;
-  } else {
-    if (recorder.playing.value) recorder.stopPlayback();
-    void loadJobLooks();
-    if (live.on.value) live.stop();
-    look.value = { ...JSON.parse(JSON.stringify(savedLooks.value[0] || BUILTIN_LOOKS[0])), name: savedLooks.value[0]?.name || t(`looks.builtin.${BUILTIN_LOOKS[0].id}`) };
-    aiming.value = null;
+    lookPanel.value = !lookPanel.value;
+    return;
   }
+  lookPanel.value = true;
+  if (recorder.playing.value) recorder.stopPlayback();
+  void loadJobLooks();
+  if (live.on.value) live.stop();
+  look.value = { ...JSON.parse(JSON.stringify(savedLooks.value[0] || BUILTIN_LOOKS[0])), name: savedLooks.value[0]?.name || t(`looks.builtin.${BUILTIN_LOOKS[0].id}`) };
+  aiming.value = null;
+  applyLive();
+  scheduleBuild();
+}
+// Swiping the phone sheet's bar down: it follows the finger, and past SHEET_CLOSE_PX it closes the
+// aim panel, or else the looks panel. A short drag springs back.
+const SHEET_CLOSE_PX = 60;
+const sheetDrag = ref(0);
+let sheetFrom = null;
+function sheetStart(e) {
+  sheetFrom = e.clientY;
+  e.currentTarget.setPointerCapture?.(e.pointerId);
+}
+function sheetMove(e) {
+  if (sheetFrom == null) return;
+  sheetDrag.value = Math.max(0, e.clientY - sheetFrom);
+}
+function sheetEnd() {
+  if (sheetFrom == null) return;
+  const far = sheetDrag.value > SHEET_CLOSE_PX;
+  sheetFrom = null;
+  sheetDrag.value = 0;
+  if (!far) return;
+  if (aimView.value) aiming.value = null;
+  else lookPanel.value = false;
+}
+function lookOff() {
+  look.value = null;
+  lookPanel.value = false;
   applyLive();
   scheduleBuild();
 }
@@ -745,17 +844,32 @@ function onPick(point) {
   const { yaw, pitch } = aimFixedFrom(three, centre, pose.size[2], point.toArray(), Number(aimDevice.value?.canvas_roll) || 0);
   commitAim({ canvas_rotation: Math.round(yaw * 10) / 10, canvas_pitch: Math.round(pitch * 10) / 10 });
 }
+// A tapped fixture: its name and patch, lit or not; while the rig is lit it can also be aimed.
 function fixtureAim(id) {
-  if (!id || !lightOn.value || !liveIds.value.has(id)) return null;
+  if (!id) return null;
+  const patched = live.fixtures.value.find((f) => f.device.id === id);
+  const aimable = lightOn.value && liveIds.value.has(id);
+  if (!patched && !aimable) return null;
   const d = effective.value.find((x) => x.id === id);
   const pose = d && ctx?.poses?.get(id);
   if (!pose) return null;
-  const fixture = lit.value.find((f) => f.device.id === id);
+  const fixture = lit.value.find((f) => f.device.id === id) || patched;
+  const a = d.attributes || {};
+  const footprint = Number(a.footprint) || 0;
   return {
     id,
     kind: 'fixture',
+    infoOnly: !aimable,
     moving: fixtureShapeOf(fixture?.visual) === 'moving_head',
-    name: d.attributes?.label || d.name,
+    name: a.label || d.name,
+    type: [a.fixture_type, a.channel_mode].filter(Boolean).join(' · '),
+    patch: patched
+      ? {
+          universe: patched.universe,
+          address: patched.address,
+          last: footprint > 1 ? patched.address + footprint - 1 : null,
+        }
+      : null,
     lens: {},
     elevationCm: Math.round(pose.bottomCm - pose.floorCm),
   };
@@ -897,13 +1011,15 @@ function liveTick(ts) {
   }
 }
 
-// Dim the view's own lights while live light is on, so the beams read as light on a dark stage.
+// Dim the view's own lights while the rig is lit, so the beams read as light on a dark stage; the
+// soft sky light keeps the room readable, and the floor grid fades.
 function applyLive() {
   if (!ctx) return;
   const on = lightOn.value;
-  ctx.ambient.intensity = on ? 0.18 : 0.7;
-  ctx.sun.intensity = on ? 0.3 : 1.2;
-  ctx.scene.background.setHex(on ? 0x05070a : 0x0c1114);
+  ctx.ambient.intensity = on ? 0.35 : 1.1;
+  ctx.sun.intensity = on ? 0.12 : 0.9;
+  ctx.scene.background.setHex(on ? 0x080b10 : 0x10161b);
+  ctx.grid.material.opacity = on ? 0.12 : 0.45;
   if (on && liveFrame == null) {
     liveLast = 0;
     liveFrame = requestAnimationFrame(liveTick);
@@ -1018,6 +1134,19 @@ function meshOf(positions, indices, material) {
   return new Mesh(geometry, material);
 }
 
+// The drop lines and front arrows that help place gear: hidden while the rig is lit, where they
+// would read as beams and clutter the picture.
+function guide(object) {
+  object.userData.guide = true;
+  object.visible = !lightOn.value;
+  ctx.guides.push(object);
+  return object;
+}
+function showGuides() {
+  for (const g of ctx?.guides || []) g.visible = !lightOn.value;
+  render();
+}
+
 function lineOf(points, colour, loop = false) {
   const { BufferGeometry, Float32BufferAttribute, Line, LineLoop, LineBasicMaterial } = three;
   const geometry = new BufferGeometry();
@@ -1117,8 +1246,11 @@ function build() {
   const { Mesh, MeshStandardMaterial, BoxGeometry, ArrowHelper, Color, Vector3, DoubleSide, FrontSide, Group } = three;
   for (const g of [ctx.content, ctx.roofs, ctx.walls, ctx.views]) disposeGroup(g);
   ctx.targets = [];
+  ctx.guides = [];
   ctx.groups = new Map();
   ctx.bodies = new Map();
+  ctx.figures = new Map();
+  ctx.choirs = 0;
   let surfaces = 0;
   for (const s of props.surfaces) {
     if (!s.polygon || s.polygon.length < 3) continue;
@@ -1128,7 +1260,7 @@ function build() {
       positions,
       indices,
       new MeshStandardMaterial({
-        color: roof ? 0x90a4ae : s.solid_below ? 0x6d4c41 : 0x5c6b73,
+        color: roof ? 0x90a4ae : s.solid_below ? 0x7a5a4c : 0x76838a,
         transparent: roof,
         opacity: roof ? 0.3 : 1,
         side: DoubleSide,
@@ -1147,7 +1279,7 @@ function build() {
     // drawn (and hit), so the walls between an outside viewer and the room drop away as it orbits.
     const positions = quads.flat(2);
     const indices = quads.flatMap((_, i) => [4 * i, 4 * i + 1, 4 * i + 2, 4 * i, 4 * i + 2, 4 * i + 3]);
-    const mesh = meshOf(positions, indices, new MeshStandardMaterial({ color: 0x78909c, side: FrontSide }));
+    const mesh = meshOf(positions, indices, new MeshStandardMaterial({ color: 0x8a99a2, side: FrontSide }));
     mesh.userData = { surface: 'wall' };
     mesh.receiveShadow = true;
     ctx.walls.add(mesh);
@@ -1156,6 +1288,7 @@ function build() {
   counts.walls = quads.length;
   let objects = 0;
   let models3d = 0;
+  let performers = 0;
   const poses = new Map();
   const byId = new Map();
   for (const d of effective.value) {
@@ -1170,7 +1303,40 @@ function build() {
     const box = new Mesh(new BoxGeometry(...pose.size), new MeshStandardMaterial({ color: colour }));
     const sizeCm = { w: pose.size[0] * 100, h: pose.size[1] * 100, d: pose.size[2] * 100 };
     const model = showModels.value && d.stockwire_product_id ? models.value[String(d.stockwire_product_id)] : null;
+    // A performer on the plot is drawn as a person posed for their role (utils/performerFigure.js),
+    // feet on the floor, scaled to the item's height (1.75 m unless set). Unlike gear, a performer
+    // faces the audience when the item is not turned: people are placed on a plan facing out.
+    const performer = isPlotElement(d) && d.attributes?.element_type === 'performer';
     let drawn = model ? ctx.library.objectFor(model, sizeCm) : null;
+    if (!drawn && performer) {
+      drawn = performerFigure(three, roleOf(d), { name: figureName(d), look: lookOf(d) });
+      ctx.figures.set(d.id, { figure: drawn, device: d });
+      drawn.position.y = -pose.size[1] / 2;
+      drawn.scale.setScalar(pose.size[1] / 1.75);
+      drawn.traverse((o) => {
+        if (o.isMesh) o.userData.deviceId = d.id;
+      });
+      performers += 1;
+    }
+    // A choir is one item drawn as its singers in rows over the item's footprint (utils/choir.js),
+    // facing the audience like a performer, with one name tag over the middle of the back row.
+    if (!drawn && isPlotElement(d) && d.attributes?.element_type === 'choir') {
+      const { count, rows } = choirSize(d);
+      const scale = pose.size[1] / 1.75;
+      drawn = new Group();
+      choirSpots(count, rows, pose.size[0], pose.size[2]).forEach((spot, i) => {
+        const singer = performerFigure(three, 'standing', { look: choirLook(i) });
+        singer.position.set(spot.x, -pose.size[1] / 2, spot.z);
+        singer.scale.setScalar(scale);
+        drawn.add(singer);
+      });
+      drawn.userData.labelY = pose.size[1] / 2 + 0.25;
+      setFigureName(three, drawn, d.attributes?.label || '');
+      drawn.traverse((o) => {
+        if (o.isMesh) o.userData.deviceId = d.id;
+      });
+      ctx.choirs = (ctx.choirs || 0) + count;
+    }
     if (!drawn) drawn = fixtureShape(d, pose, sizeCm);
     // gear throws a shadow in a beam; a light fixture doesn't (the beam leaves from inside it)
     const casts = d.domain !== 'lighting';
@@ -1184,7 +1350,7 @@ function build() {
         o.receiveShadow = true;
       });
       group.add(drawn);
-      models3d += 1;
+      if (!performer && d.attributes?.element_type !== 'choir') models3d += 1;
     } else {
       box.castShadow = casts;
       box.receiveShadow = true;
@@ -1199,21 +1365,25 @@ function build() {
       heightCm: Number(d.size_z_cm) || 0,
     };
     group.add(box);
-    ctx.targets.push(box);
+    // light lands on a performer's body, not on the box around it
+    if (performer && drawn) drawn.traverse((o) => o.isMesh && ctx.targets.push(o));
+    else ctx.targets.push(box);
     // the front: three's -z, the plan's "up" at yaw 0
     const reach = Math.max(0.3, pose.size[2]);
-    group.add(new ArrowHelper(new Vector3(0, 0, -1), new Vector3(0, 0, -pose.size[2] / 2), reach, 0xffffff, 0.12, 0.08));
+    if (!performer) group.add(guide(new ArrowHelper(new Vector3(0, 0, -1), new Vector3(0, 0, -pose.size[2] / 2), reach, 0xffffff, 0.12, 0.08)));
     ctx.content.add(group);
     ctx.groups.set(d.id, group);
     // A raised object floats with no depth cue from above, so drop a line to the floor under it:
     // where it hangs and how high is then readable from any angle.
     if (pose.bottomCm - pose.floorCm > 1) {
       const [px, , pz] = pose.position;
-      ctx.content.add(lineOf([[px, pose.floorCm / 100, pz], [px, pose.bottomCm / 100, pz]], colour));
+      ctx.content.add(guide(lineOf([[px, pose.floorCm / 100, pz], [px, pose.bottomCm / 100, pz]], colour)));
     }
     objects += 1;
   }
   counts.models = models3d;
+  counts.performers = performers;
+  counts.singers = ctx.choirs;
   ctx.poses = poses;
   ctx.live.invalidate();
   // Trusses as 30 cm square bars between their ends, hang points as 30 cm cubes, at trim height.
@@ -1241,11 +1411,25 @@ function build() {
     ctx.content.add(mesh);
     for (const p of pose.points) {
       const [px, py, pz] = p.position;
-      if (py - p.floorM > 0.01) ctx.content.add(lineOf([[px, p.floorM, pz], [px, py, pz]], colour.getHex()));
+      if (py - p.floorM > 0.01) ctx.content.add(guide(lineOf([[px, p.floorM, pz], [px, py, pz]], colour.getHex())));
     }
     rigs += 1;
   }
   counts.rigging = rigs;
+  // Stand-in people, standing, facing the audience, when the plot has no performers of its own.
+  // Light lands on them and they cast shadows, so face light can be judged; not tappable.
+  let standIns = 0;
+  if (people.value && !placedPerformers.value) {
+    for (const [x, y, z] of standInSpots(props.frame, props.surfaces)) {
+      const figure = performerFigure(three, 'standing');
+      figure.position.set(x, y, z);
+      figure.userData.standIn = true;
+      ctx.content.add(figure);
+      figure.traverse((o) => o.isMesh && ctx.targets.push(o));
+      standIns += 1;
+    }
+  }
+  counts.people = standIns;
   ctx.roofs.visible = showRoofs.value;
   ctx.walls.visible = showWalls.value;
   counts.surfaces = surfaces;
@@ -1454,8 +1638,12 @@ let flight = null;
 const cameraView = ref(''); // the preset last flown to, for tests
 function setCamera(name) {
   if (!ctx) return;
-  const spot = cameraPreset(name, props.frame, props.surfaces);
+  const spot = cameraPreset(name, props.frame, props.surfaces, { rigTop: rigTop() });
   if (!spot) return;
+  if (name !== 'top' && name !== 'stage') {
+    const { stage } = stageBox(props.frame, props.surfaces);
+    spot.position = fitWidth(spot.position, spot.target, Math.max(4, stage.x1 - stage.x0), ctx.camera.aspect);
+  }
   through.value = null;
   const { Vector3 } = three;
   const from = { position: ctx.camera.position.clone(), target: ctx.controls.target.clone() };
@@ -1474,6 +1662,15 @@ function setCamera(name) {
   };
   flight = requestAnimationFrame(step);
   cameraView.value = name;
+}
+// The height of the highest fixture's lens in metres (0 with no fixtures), for the camera spots.
+function rigTop() {
+  let top = 0;
+  for (const f of live.fixtures.value) {
+    const pose = ctx?.poses.get(f.device.id);
+    if (pose) top = Math.max(top, pose.position[1]);
+  }
+  return top;
 }
 // The view as it is now (looking through a camera included) as a PNG download.
 function saveImage() {
@@ -1521,7 +1718,7 @@ function onPointerUp(e) {
 
 async function start() {
   await nextTick();
-  const { WebGLRenderer, Scene, PerspectiveCamera, AmbientLight, DirectionalLight, Group, Color, GridHelper } = three;
+  const { WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight, Group, Color, GridHelper } = three;
   let renderer;
   try {
     renderer = new WebGLRenderer({ antialias: true });
@@ -1537,18 +1734,26 @@ async function start() {
   renderer.setSize(el.clientWidth, el.clientHeight);
   el.appendChild(renderer.domElement);
   const scene = new Scene();
-  scene.background = new Color(0x0c1114);
-  const ambient = new AmbientLight(0xffffff, 0.7);
+  scene.background = new Color(0x10161b);
+  // a soft light from the sky and a little bounce from the floor, so no side of the room is black
+  const ambient = new HemisphereLight(0xe3ebf2, 0x3a3631, 1.1);
   scene.add(ambient);
-  const sun = new DirectionalLight(0xffffff, 1.2);
+  const sun = new DirectionalLight(0xffffff, 0.9);
   sun.position.set(10, 30, 20);
   scene.add(sun);
   const [cx, cy, cz] = sceneCentre(props.frame, props.surfaces);
   const span = Math.max(5, (props.frame?.width || 0) / 100, (props.frame?.height || 0) / 100);
-  scene.add(new GridHelper(span * 2, Math.round(span * 2), 0x334, 0x223).translateX(cx).translateZ(cz));
-  const camera = new PerspectiveCamera(50, el.clientWidth / Math.max(1, el.clientHeight), 0.05, 1000);
-  // from behind the audience end, raised: the usual "looking at the stage" angle
-  camera.position.set(cx, cy + span * 0.8, cz + span * 1.2);
+  // just under the floor, so it shows around the room but not through the stage
+  const grid = new GridHelper(span * 2, Math.round(span * 2), 0x3a4a5a, 0x26323d).translateX(cx).translateZ(cz).translateY(-0.01);
+  grid.material.transparent = true;
+  grid.material.opacity = 0.45;
+  grid.material.depthWrite = false;
+  scene.add(grid);
+  const aspect = el.clientWidth / Math.max(1, el.clientHeight);
+  const camera = new PerspectiveCamera(50, aspect, 0.05, 1000);
+  // from behind the audience end, raised: the usual "looking at the stage" angle, pulled back on a
+  // tall (phone) screen until the whole width is in view
+  camera.position.set(...fitWidth([cx, cy + span * 0.8, cz + span * 1.2], [cx, cy, cz], span, aspect));
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(cx, cy, cz);
   controls.update();
@@ -1582,6 +1787,7 @@ async function start() {
     walls,
     views,
     targets: [],
+    guides: [],
     groups: new Map(),
     bodies: new Map(),
     poses: new Map(),
@@ -1590,6 +1796,7 @@ async function start() {
     library,
     live: liveLayer,
     ambient,
+    grid,
     sun,
   };
   build();
@@ -1654,6 +1861,7 @@ function stop() {
   aiming.value = null;
 }
 
+watch(lightOn, showGuides);
 watch(() => [props.surfaces, effective.value, props.deviceScale, props.views, props.frame, props.rigging], scheduleBuild, { deep: true });
 // the pages unmount the dialog when it closes, which can cut its hide transition short
 onBeforeUnmount(stop);
@@ -1696,5 +1904,23 @@ watch(through, applyThrough);
 .views-panel--below {
   max-height: 45vh;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
+  transition: transform 0.15s ease-out;
+}
+.sheet-handle {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 6px;
+  background: var(--ec-surface);
+  touch-action: none;
+  cursor: grab;
+}
+.sheet-handle__bar {
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(128, 128, 128, 0.6);
 }
 </style>

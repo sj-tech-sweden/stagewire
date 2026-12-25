@@ -1019,6 +1019,7 @@ async def accept(
             node.job_id,
             public_id(node),
             (node.attributes or {}).get("performer_name") or "",
+            keep_people=True,
         )
 
     row.accepted = {"assignments": proposal.get("accept_assignments") or {}, "at": _now()}
