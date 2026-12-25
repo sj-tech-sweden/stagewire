@@ -1884,6 +1884,8 @@ export default {
     new: "ny",
     list: "Kanallista",
     newList: "Ingen kanallista ännu: en lista som heter \"{name}\" skapas.",
+    existing: "Kanaler som redan finns i listan",
+    existingHint: "Använd kanaler som inte sitter på något objekt än, till exempel Sång 1 från ridern, i stället för nya.",
     summary: "{reused} tomma kanaler återanvänds, {created} nya",
     beyond: "Efter mixerns sista ingång: {numbers}",
     add: "Lägg till",
@@ -2201,7 +2203,8 @@ export default {
       none: "Inga personer i en mikplan än: hämta körschemat på fliken Mikplan.",
       inPlan: "I mikplanen: {name}",
       mic: "Mik i planen: {mic}",
-      noMic: "Ingen mik i den godkända planen än.",
+      linkMic: "Koppla den här kanalen",
+    noMic: "Ingen mik i den godkända planen än.",
     },
     performerLook: {
       title: "Utseende i 3D",

@@ -68,7 +68,186 @@
       data-testid="performer-role"
       @update:model-value="(v) => save({ attributes: { performer_role: v } })"
     />
-    <PerformerMicPlanLink v-if="hasPlotLinks && device.attributes?.element_type === 'performer'" />
+    <!-- The item's channels (issues #322, #325), in order: the first is its main channel.
+         Each can be moved, unlinked (it stays in the list) or deleted; channels are added by
+         count or from the item's template, or an existing one is linked. A channel already on
+         another item is shown with that item's name and cannot be linked here (unlink it there
+         first). Shown high up, right after the item's turn and role: for a performer or a mic
+         this is what the item is for. -->
+    <div
+      v-if="hasPlotLinks"
+      class="q-mb-sm"
+      data-testid="element-channels"
+    >
+      <div class="row items-center no-wrap">
+        <div class="text-subtitle2 col">
+          {{ t('stagePlot.itemChannels') }}
+        </div>
+        <q-toggle
+          :model-value="channelListShown"
+          dense
+          :disable="readonly"
+          :label="t('stagePlot.channelListUnder')"
+          data-testid="element-channel-list-toggle"
+          @update:model-value="(v) => save({ attributes: { channel_list: v } })"
+        />
+      </div>
+      <q-list
+        v-if="ownChannels.length"
+        dense
+        bordered
+        separator
+        class="rounded-borders q-mt-xs"
+      >
+        <q-item
+          v-for="(ch, i) in ownChannels"
+          :key="ch.id"
+          data-testid="element-channel-row"
+        >
+          <q-item-section
+            side
+            class="text-weight-medium"
+          >
+            {{ ch.number ?? '–' }}
+          </q-item-section>
+          <q-item-section class="ellipsis">
+            {{ ch.name || `Ch ${ch.number ?? ''}`.trim() }}
+          </q-item-section>
+          <q-item-section
+            v-if="!readonly"
+            side
+          >
+            <div class="row no-wrap">
+              <q-btn
+                flat
+                dense
+                round
+                size="sm"
+                icon="arrow_upward"
+                data-edit
+                class="ec-tap"
+                :disable="i === 0 || linkBusy"
+                :aria-label="t('stagePlot.channelUp')"
+                :title="t('stagePlot.channelUp')"
+                data-testid="element-channel-up"
+                @click="moveChannel(i, -1)"
+              />
+              <q-btn
+                flat
+                dense
+                round
+                size="sm"
+                icon="arrow_downward"
+                data-edit
+                class="ec-tap"
+                :disable="i === ownChannels.length - 1 || linkBusy"
+                :aria-label="t('stagePlot.channelDown')"
+                :title="t('stagePlot.channelDown')"
+                data-testid="element-channel-down"
+                @click="moveChannel(i, 1)"
+              />
+              <q-btn
+                flat
+                dense
+                round
+                size="sm"
+                icon="link_off"
+                data-edit
+                class="ec-tap"
+                :disable="linkBusy"
+                :aria-label="t('stagePlot.channelUnlink')"
+                :title="t('stagePlot.channelUnlink')"
+                data-testid="element-channel-unlink"
+                @click="unlinkChannel(ch)"
+              />
+              <q-btn
+                flat
+                dense
+                round
+                size="sm"
+                color="negative"
+                icon="delete"
+                data-edit
+                class="ec-tap"
+                :aria-label="t('stagePlot.channelDelete')"
+                :title="t('stagePlot.channelDelete')"
+                data-testid="element-channel-delete"
+                @click="deleteChannel(ch)"
+              />
+            </div>
+          </q-item-section>
+        </q-item>
+      </q-list>
+      <div
+        v-else
+        class="text-caption text-grey-6 q-mt-xs"
+      >
+        {{ t('stagePlot.itemNoChannels') }}
+      </div>
+      <div
+        v-if="!readonly"
+        class="row items-center q-col-gutter-sm q-mt-xs"
+      >
+        <div class="col-auto">
+          <NumberField
+            v-model="addCount"
+            live
+            nullable
+            integer
+            :min="1"
+            :max="32"
+            style="width: 76px"
+            :label="t('stagePlot.itemChannelCount')"
+            data-testid="element-add-count"
+          />
+        </div>
+        <div class="col-auto">
+          <q-btn
+            dense
+            flat
+            no-caps
+            icon="add"
+            data-edit
+            :label="t('stagePlot.addChannels')"
+            :loading="adding"
+            data-testid="element-add-channels"
+            @click="addChannels"
+          />
+        </div>
+        <div
+          v-if="hasTemplate"
+          class="col-auto"
+        >
+          <q-btn
+            dense
+            flat
+            no-caps
+            icon="playlist_add"
+            data-edit
+            :label="t('stagePlot.addFromTemplate')"
+            data-testid="element-add-from-template"
+            @click="emit('add-from-template', device)"
+          />
+        </div>
+      </div>
+      <SearchSelect
+        v-if="!readonly"
+        :fill-input="false"
+        :hide-selected="false"
+        :model-value="null"
+        class="q-mt-xs"
+        :options="linkOptions"
+        :label="t('stagePlot.linkExisting')"
+        :disable="linkBusy"
+        data-testid="element-channel"
+        @update:model-value="(v) => v && linkChannelIds([...ownIds, v])"
+      />
+      <!-- a performer's person in the mic plan sits with their channels: the same sound side -->
+      <PerformerMicPlanLink
+        v-if="device.attributes?.element_type === 'performer'"
+        class="q-mt-sm"
+      />
+    </div>
     <!-- How the performer looks in 3D, to tell who is who (utils/performerFigure.js lookOf):
          every field starts at the default look and is saved in attributes.performer_look. -->
     <q-expansion-item
@@ -164,176 +343,6 @@
       :headroom-cm="headroomCm"
       @save="save"
     />
-    <!-- The item's channels (issues #322, #325), in order: the first is its main channel.
-         Each can be moved, unlinked (it stays in the list) or deleted; channels are added by
-         count or from the item's template, or an existing one is linked. A channel already on
-         another item is shown with that item's name and cannot be linked here (unlink it there
-         first). -->
-    <div
-      v-if="hasPlotLinks"
-      class="q-mb-sm"
-      data-testid="element-channels"
-    >
-      <div class="row items-center no-wrap">
-        <div class="text-subtitle2 col">
-          {{ t('stagePlot.itemChannels') }}
-        </div>
-        <q-toggle
-          :model-value="channelListShown"
-          dense
-          :disable="readonly"
-          :label="t('stagePlot.channelListUnder')"
-          data-testid="element-channel-list-toggle"
-          @update:model-value="(v) => save({ attributes: { channel_list: v } })"
-        />
-      </div>
-      <q-list
-        v-if="ownChannels.length"
-        dense
-        bordered
-        separator
-        class="rounded-borders q-mt-xs"
-      >
-        <q-item
-          v-for="(ch, i) in ownChannels"
-          :key="ch.id"
-          data-testid="element-channel-row"
-        >
-          <q-item-section
-            side
-            class="text-weight-medium"
-          >
-            {{ ch.number ?? '–' }}
-          </q-item-section>
-          <q-item-section class="ellipsis">
-            {{ ch.name || `Ch ${ch.number ?? ''}`.trim() }}
-          </q-item-section>
-          <q-item-section
-            v-if="!readonly"
-            side
-          >
-            <div class="row no-wrap">
-              <q-btn
-                flat
-                dense
-                round
-                size="sm"
-                icon="arrow_upward"
-                data-edit
-                class="ec-tap"
-                :disable="i === 0 || linkBusy"
-                :aria-label="t('stagePlot.channelUp')"
-                data-testid="element-channel-up"
-                @click="moveChannel(i, -1)"
-              />
-              <q-btn
-                flat
-                dense
-                round
-                size="sm"
-                icon="arrow_downward"
-                data-edit
-                class="ec-tap"
-                :disable="i === ownChannels.length - 1 || linkBusy"
-                :aria-label="t('stagePlot.channelDown')"
-                data-testid="element-channel-down"
-                @click="moveChannel(i, 1)"
-              />
-              <q-btn
-                flat
-                dense
-                round
-                size="sm"
-                icon="link_off"
-                data-edit
-                class="ec-tap"
-                :disable="linkBusy"
-                :aria-label="t('stagePlot.channelUnlink')"
-                data-testid="element-channel-unlink"
-                @click="unlinkChannel(ch)"
-              />
-              <q-btn
-                flat
-                dense
-                round
-                size="sm"
-                color="negative"
-                icon="delete"
-                data-edit
-                class="ec-tap"
-                :aria-label="t('stagePlot.channelDelete')"
-                data-testid="element-channel-delete"
-                @click="deleteChannel(ch)"
-              />
-            </div>
-          </q-item-section>
-        </q-item>
-      </q-list>
-      <div
-        v-else
-        class="text-caption text-grey-6 q-mt-xs"
-      >
-        {{ t('stagePlot.itemNoChannels') }}
-      </div>
-      <div
-        v-if="!readonly"
-        class="row items-center q-col-gutter-sm q-mt-xs"
-      >
-        <div class="col-auto">
-          <NumberField
-            v-model="addCount"
-            live
-            nullable
-            integer
-            :min="1"
-            :max="32"
-            style="width: 76px"
-            :label="t('stagePlot.itemChannelCount')"
-            data-testid="element-add-count"
-          />
-        </div>
-        <div class="col-auto">
-          <q-btn
-            dense
-            flat
-            no-caps
-            icon="add"
-            data-edit
-            :label="t('stagePlot.addChannels')"
-            :loading="adding"
-            data-testid="element-add-channels"
-            @click="addChannels"
-          />
-        </div>
-        <div
-          v-if="hasTemplate"
-          class="col-auto"
-        >
-          <q-btn
-            dense
-            flat
-            no-caps
-            icon="playlist_add"
-            data-edit
-            :label="t('stagePlot.addFromTemplate')"
-            data-testid="element-add-from-template"
-            @click="emit('add-from-template', device)"
-          />
-        </div>
-      </div>
-      <SearchSelect
-        v-if="!readonly"
-        :fill-input="false"
-        :hide-selected="false"
-        :model-value="null"
-        class="q-mt-xs"
-        :options="linkOptions"
-        :label="t('stagePlot.linkExisting')"
-        :disable="linkBusy"
-        data-testid="element-channel"
-        @update:model-value="(v) => v && linkChannelIds([...ownIds, v])"
-      />
-    </div>
     <q-select
       v-if="hasPlotLinks"
       :model-value="elementLinks.linked_device_id"

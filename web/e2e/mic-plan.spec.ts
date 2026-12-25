@@ -582,6 +582,12 @@ test('a mic plan is suggested from the rundown and written only after accept', a
       })
       .toMatchObject({ key: 'anna', name: 'Anna' });
     await expect(page.getByTestId('performer-micplan-mic')).toContainText(/Mic in the plan: .*Mic \d/);
+    // their mic is not one of the performer's channels yet: one tap links it, after its own Vocal
+    const annaMic = ((await page.getByTestId('performer-micplan-mic').textContent()) || '').match(/Mic \d/)![0];
+    await page.getByTestId('performer-micplan-link-mic').click();
+    await expect(page.getByTestId('element-channel-row')).toHaveCount(2);
+    await expect(page.getByTestId('element-channel-row').nth(1)).toContainText(annaMic);
+    await expect(page.getByTestId('performer-micplan-link-mic')).toHaveCount(0);
     await other.context().close();
   } finally {
     link.close();

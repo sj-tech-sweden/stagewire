@@ -38,6 +38,29 @@
       data-testid="performer-micplan-mic"
     >
       {{ mic ? t('stagePlot.micplanPerson.mic', { mic }) : t('stagePlot.micplanPerson.noMic') }}
+      <!-- their mic is not one of this item's channels yet: one tap links it, so the channel list
+           above and the mic plan say the same thing -->
+      <q-btn
+        v-if="micNode && !micLinked && !readonly"
+        dense
+        flat
+        no-caps
+        size="sm"
+        color="primary"
+        icon="link"
+        data-edit
+        class="q-ml-xs"
+        :disable="linkBusy || Boolean(micOwner)"
+        :label="t('stagePlot.micplanPerson.linkMic')"
+        data-testid="performer-micplan-link-mic"
+        @click="linkChannelIds([...ownIds, String(legacyId(micNode))])"
+      />
+      <div
+        v-if="micOwner && !micLinked"
+        class="text-grey-7"
+      >
+        {{ t('stagePlot.channelOnItem', { item: micOwner }) }}
+      </div>
     </div>
   </div>
 </template>
@@ -50,7 +73,8 @@ import { DEVICE_INSPECTOR } from '@/components/inspector/context';
 import { useMicPlanStore } from '@/stores/micplan';
 import { legacyId } from '@/utils/graphViews';
 
-const { device, graphDevices, jobId, readonly, save, t } = inject(DEVICE_INSPECTOR);
+const { channelOwners, device, graphDevices, jobId, linkBusy, linkChannelIds, ownIds, readonly, save, t } =
+  inject(DEVICE_INSPECTOR);
 const micplan = useMicPlanStore();
 const loading = ref(false);
 
@@ -103,6 +127,15 @@ const mic = computed(() => {
   const c = id ? p.channels.find((x) => x.id === id) : null;
   return c ? [c.number, c.label].filter((v) => v != null && v !== '').join(' ') : '';
 });
+// the plan's mic as a channel node of this job (the plan names channels by their node id)
+const micNode = computed(() => {
+  const p = person.value;
+  const id = p?.accepted_channel_id || p?.pin_channel_id;
+  if (!id) return null;
+  return (graphDevices.value || []).find((d) => d.kind === 'channel' && (d.id === id || String(legacyId(d)) === String(id))) || null;
+});
+const micLinked = computed(() => micNode.value && ownIds.value.map(String).includes(String(legacyId(micNode.value))));
+const micOwner = computed(() => (micNode.value ? channelOwners.value.get(legacyId(micNode.value)) || '' : ''));
 const hint = computed(() => {
   if (!link.value) return t('stagePlot.micplanPerson.hint');
   const name = person.value?.display || link.value.name;

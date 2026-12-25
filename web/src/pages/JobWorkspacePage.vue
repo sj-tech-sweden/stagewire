@@ -8,6 +8,7 @@
       :initial-variant="placeAsk.variant"
       :initial-list-id="placeAsk.listId"
       :lists="channelListOptions"
+      :free-channels="freeChannels"
       @confirm="placeAnswered"
       @cancel="placeAnswered(null)"
     />
@@ -1353,6 +1354,26 @@ const existingBaseFiles = ref([]);
 const baseFileAccept = computed(() =>
   baseImportKind.value === 'qu' ? '.dat' : '.msz,application/zip'
 );
+// channels in the job's lists that no plot item has yet: the add dialog offers them to the new item
+const freeChannels = computed(() => {
+  const taken = new Set(stagePlot.elements.flatMap((e) => (e.linked_channel_ids || []).map(String)));
+  // a channel's list_id may be the list's legacy id; the dialog's lists use node ids
+  const listNode = new Map(graph.channelLists.flatMap((l) => [[String(l.id), l.id], [String(legacyId(l)), l.id]]));
+  return graph.devices
+    // a row nobody named ("", "Ch 4", "Input 3 L" from a mixer import) is not offered: the dialog
+    // already fills those first (IMPORT_LABEL in api/app/domains/audio/place_service.py)
+    .filter((d) => d.kind === 'channel' && !taken.has(String(legacyId(d))))
+    .filter((d) => {
+      const label = String(d.attributes?.source_label ?? d.name ?? '').trim();
+      return label && !/^(?:ch|in|input|st)\s*\d+(?:\s*[lr])?$/i.test(label);
+    })
+    .sort((a, b) => (a.attributes?.channel_number || 0) - (b.attributes?.channel_number || 0))
+    .map((d) => ({
+      value: String(legacyId(d)),
+      label: `${d.attributes?.channel_number ?? ''} ${d.name}`.trim(),
+      listId: listNode.get(String(d.attributes?.list_id)) || null,
+    }));
+});
 const channelListOptions = computed(() =>
   graph.channelLists.map((list) => ({ label: list.name, value: list.id }))
 );
@@ -1693,7 +1714,9 @@ async function askChannels(itemType, itemName, variant = null) {
     placeAsk.value = { open: true, itemType, itemName, variant, listId };
   });
   if (answer === CANCELLED || answer === null) return CANCELLED;
-  if (!answer.channels.length) return null;
+  // channels already in the list that the item takes as well (see linkExisting)
+  const existing = answer.existing || [];
+  if (!answer.channels.length) return existing.length ? { existing } : null;
   try {
     if (answer.listId) localStorage.setItem(placeListKey, answer.listId);
   } catch {
@@ -1703,7 +1726,24 @@ async function askChannels(itemType, itemName, variant = null) {
     list_id: answer.listId,
     channels: answer.channels,
     template: { item_type: itemType, variant_id: answer.variantId },
+    ...(existing.length ? { existing } : {}),
   };
+}
+// askChannels' answer split into what the place endpoint takes (null = no new channels) and the
+// free channels to link afterwards
+function splitPlace(place) {
+  if (!place || place === CANCELLED) return [place, []];
+  const { existing = [], ...rest } = place;
+  return [rest.channels?.length ? rest : null, existing];
+}
+// Tie channels already in the list to an item, after its own: the same write as "Link an existing
+// channel" in the inspector (realtime through the graph like any link)
+async function linkExisting(elementId, existing) {
+  if (!existing.length) return;
+  const element = stagePlot.elements.find((e) => String(e.id) === String(elementId));
+  const own = (element?.linked_channel_ids || []).map(String);
+  const ids = [...own, ...existing.map(String).filter((id) => !own.includes(id))];
+  await stagePlot.updateElement(jobId, elementId, { linked_channel_ids: ids });
 }
 // "Patch these N channels…" (#333): once the add dialog has made channels, offer to ripple-patch
 // them from the nearest patched channel before them (see placedRipple). Offered in a toast with
@@ -1766,10 +1806,13 @@ function placeAnswered(answer) {
 async function addChannelsFromTemplate(device) {
   if (device?.kind !== 'plot_element') return;
   const itemType = device.attributes?.element_type || device.attributes?.preset_id;
-  const place = await askChannels(itemType, device.name, device.attributes?.channel_template?.variant_id);
-  if (!place || place === CANCELLED) return;
+  const [place, existing] = splitPlace(
+    await askChannels(itemType, device.name, device.attributes?.channel_template?.variant_id),
+  );
+  if ((!place && !existing.length) || place === CANCELLED) return;
   try {
-    await graph.placeItem(jobId, { ...place, element_id: legacyId(device) });
+    if (place) await graph.placeItem(jobId, { ...place, element_id: legacyId(device) });
+    await linkExisting(legacyId(device), existing);
   } catch (err) {
     $q.notify({ type: 'negative', message: errorText(err) });
   }
@@ -1783,7 +1826,7 @@ async function addChannelsFromTemplate(device) {
 async function addGearElement(gear) {
   const centre = stageCentre(plotFrame.frame.value, Math.max(gear.w, gear.h));
   // a mic or DI asks for its channel(s) first; closing the dialog adds nothing
-  const place = await askChannels(gear.type, objectLabel(gear));
+  const [place, existing] = splitPlace(await askChannels(gear.type, objectLabel(gear)));
   if (place === CANCELLED) return;
   try {
     const placed = new Set(stagePlot.elements.map((e) => e.linked_device_id).filter(Boolean));
@@ -1810,6 +1853,7 @@ async function addGearElement(gear) {
       stack_order: nextStackOrder(),
       ...(gear.coverageAngle ? { coverage_angle_h: gear.coverageAngle, coverage_distance_m: gear.coverageDistance } : {}),
     }, place);
+    await linkExisting(created.id, existing);
     graph.selectedDeviceId = stagePlot.nodeOf(created.id)?.id || null;
   } catch (err) {
     $q.notify({ type: 'negative', message: errorText(err) });
@@ -1855,7 +1899,7 @@ async function convertSpeaker(payload) {
 async function addObject(object) {
   const centre = stageCentre(plotFrame.frame.value, Math.max(object.w, object.h));
   // a performer brings a vocal channel by default (its template); other objects have none
-  const place = await askChannels(object.type, objectLabel(object));
+  const [place, existing] = splitPlace(await askChannels(object.type, objectLabel(object)));
   if (place === CANCELLED) return;
   try {
     const created = await stagePlot.createElement(jobId, {
@@ -1867,6 +1911,7 @@ async function addObject(object) {
       depth_cm: object.h,
       stack_order: nextStackOrder(),
     }, place);
+    await linkExisting(created.id, existing);
     graph.selectedDeviceId = stagePlot.nodeOf(created.id)?.id || null;
   } catch (err) {
     $q.notify({ type: 'negative', message: errorText(err) });
@@ -1885,7 +1930,7 @@ async function addPreset(p) {
   // the outlet is a real venue outlet (power management), not a plot item
   if (p.id === OUTLET_PRESET_ID) return addOutletOnMap();
   const centre = stageCentre(plotFrame.frame.value, Math.max(p.w, p.h));
-  const place = await askChannels(p.id, t(p.labelKey));
+  const [place, existing] = splitPlace(await askChannels(p.id, t(p.labelKey)));
   if (place === CANCELLED) return;
   try {
     const created = await stagePlot.createElement(jobId, {
@@ -1902,6 +1947,7 @@ async function addPreset(p) {
       scale: 1,
       stack_order: nextStackOrder(),
     }, place);
+    await linkExisting(created.id, existing);
     graph.selectedDeviceId = stagePlot.nodeOf(created.id)?.id || null;
   } catch (err) {
     $q.notify({ type: 'negative', message: errorText(err) });
@@ -2083,9 +2129,12 @@ async function duplicateDevice(device) {
   if (!device || isVirtual(device)) return;
   const body = duplicateDevicePayload(device, t('workspace.duplicateName', { name: device.name }));
   let place = null;
+  let existing = [];
   if (device.kind === 'plot_element') {
     const itemType = device.attributes?.element_type || device.attributes?.preset_id;
-    place = await askChannels(itemType, device.name, device.attributes?.channel_template?.variant_id);
+    [place, existing] = splitPlace(
+      await askChannels(itemType, device.name, device.attributes?.channel_template?.variant_id),
+    );
     if (place === CANCELLED) return;
     // a copy with no channels has no variant (the place endpoint sets it when channels are made)
     if (!place) delete body.attributes.channel_template;
@@ -2094,6 +2143,7 @@ async function duplicateDevice(device) {
     const created = place
       ? await graph.placeItem(jobId, { ...place, element: body })
       : (await graph.createDevices(jobId, [body]))[0];
+    await linkExisting(legacyId(created), existing);
     graph.selectedDeviceId = created.id;
     scheduleChecks();
   } catch (err) {

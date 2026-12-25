@@ -588,13 +588,24 @@ const channelOwners = computed(() => {
   }
   return owners;
 });
+const channelListNames = computed(
+  // keyed by both ids a channel's list_id may carry
+  () =>
+    new Map(
+      graphDevices.value
+        .filter((d) => d.kind === 'channel_list')
+        .flatMap((d) => [[String(legacyId(d)), d.name], [String(d.id), d.name]]),
+    ),
+);
 const channelOptions = computed(() =>
   graphDevices.value
     .filter((d) => d.kind === 'channel')
     .sort((a, b) => (a.attributes.channel_number || 0) - (b.attributes.channel_number || 0))
     .map((d) => {
       const owner = channelOwners.value.get(legacyId(d));
-      const label = `${d.attributes.channel_number || ''} ${d.name}`.trim();
+      // with several lists the numbers repeat (FOH 1, Monitors 1): say which list
+      const list = graphDevices.value.filter((x) => x.kind === 'channel_list').length > 1 ? channelListNames.value.get(String(d.attributes.list_id)) : '';
+      const label = [`${d.attributes.channel_number || ''} ${d.name}`.trim(), list].filter(Boolean).join(' · ');
       return {
         value: legacyId(d),
         label: owner ? `${label} (${t('stagePlot.channelOnItem', { item: owner })})` : label,
@@ -1392,6 +1403,7 @@ provide(DEVICE_INSPECTOR, {
   cameraSpecs: toRef(props, 'cameraSpecs'),
   device: toRef(props, 'device'),
   jobId: toRef(props, 'jobId'),
+  channelOwners,
   graphDevices,
   headroomCm: toRef(props, 'headroomCm'),
   levels: toRef(props, 'levels'),

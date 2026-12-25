@@ -350,7 +350,10 @@ and colour wheels are not drawn.
   `attributes.performer_look`, every key optional) tells them apart: top and trouser colours, skin
   tone, build, hair style and colour, beard and glasses; height is the item's own height. "Person in
   the mic plan" ties a performer to a name in a list's mic plan (`attributes.micplan_person`:
-  `{ list_id, key, name }`) and shows the mic the accepted plan gives them.
+  `{ list_id, key, name }`) and shows the mic the accepted plan gives them, with "Link this
+  channel" when that mic is not one of the performer's channels yet. The Channels section and
+  this picker sit together right under the role. Adding any item that has a channel template
+  can also take "Channels already in the list" (named rows on no item) instead of new ones.
 - **People** (per browser, only when the plot has no performers): stand-in people across the
   downstage part of the stage.
 - **On a phone** the looks and aim panels are a sheet under the scene; swipe its bar down to close it.

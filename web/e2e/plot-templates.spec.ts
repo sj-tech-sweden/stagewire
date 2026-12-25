@@ -225,6 +225,38 @@ test('adding, duplicating and deleting a drum kit fills and frees the channel li
   await expect.poll(async () => (await elements()).length).toBe(1);
   expect((await channels())[8]).toBe('Vocal');
 
+  // A performer can take channels the list already has instead of new ones: the named rows on no
+  // item are offered (not "Ch 4" and the like, which are filled anyway), and picking one switches
+  // the dialog to no new channels. The pick order is the item's channel order.
+  await page.getByTestId('add-menu').click();
+  await page.getByTestId('add-object').click();
+  await page.getByTestId('add-object-performer').click();
+  await expect(dialog).toBeVisible();
+  await page.getByTestId('place-item-existing').click();
+  const free = page.locator('.q-menu .q-item');
+  await expect(free).toHaveText(['2 Lead Vox', '8 Vocal']);
+  await free.filter({ hasText: '8 Vocal' }).click();
+  await free.filter({ hasText: '2 Lead Vox' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('place-item-variant')).toHaveValue('No channels');
+  await page.getByTestId('place-item-confirm').click();
+  await expect(dialog).toBeHidden();
+  const byNumber = Object.fromEntries(
+    ((await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/channel-lists`, { headers })).json())[0]
+      .channels as Channel[]).map((c) => [c.channel_number, String(c.id)]),
+  );
+  await expect
+    .poll(async () => (await elements()).find((e) => e.element_type === 'performer')?.linked_channel_ids?.map(String))
+    .toEqual([byNumber[8], byNumber[2]]);
+  // no channel was added for it
+  expect(Object.keys(await channels())).toHaveLength(6);
+  await expect(page.getByTestId('element-channel-row')).toHaveText([/8\s*Vocal/, /2\s*Lead Vox/]);
+  await page.getByTestId('device-remove').click();
+  const two = page.locator('.q-dialog').filter({ hasText: /2 channel/ });
+  await two.getByText('Keep the channels (unlink them)').click();
+  await two.getByRole('button', { name: 'Remove device' }).click();
+  await expect.poll(async () => (await elements()).length).toBe(1);
+
   // on a phone the dialog fills the screen; Cancel adds nothing
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByTestId('add-menu').click();

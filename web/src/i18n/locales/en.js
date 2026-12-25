@@ -1883,6 +1883,8 @@ export default {
     new: "new",
     list: "Channel list",
     newList: "No channel list yet: a list called \"{name}\" is made.",
+    existing: "Channels already in the list",
+    existingHint: "Use channels that are on no item yet, such as Vox 1 from the rider, instead of new ones.",
     summary: "{reused} empty channel(s) reused, {created} new",
     beyond: "Past the console's last input: {numbers}",
     add: "Add",
@@ -2198,7 +2200,8 @@ export default {
       none: "No people in a mic plan yet: fetch the rundown on the Mic plan tab.",
       inPlan: "In the mic plan: {name}",
       mic: "Mic in the plan: {mic}",
-      noMic: "No mic in the accepted plan yet.",
+      linkMic: "Link this channel",
+    noMic: "No mic in the accepted plan yet.",
     },
     performerLook: {
       title: "Look in 3D",
