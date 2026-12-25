@@ -218,7 +218,8 @@ In this app:
   `components/NumberField.vue`, `components/DateField.vue` and `components/ColourField.vue`. Messages in a page,
   empty lists, status labels and page headers use `EcBanner`, `EcEmptyState`, `EcStatusChip` and `EcPageHeader`
   straight from the package.
-- Dark mode is the default (`src/boot/theme.js` calls `Dark.set(true)`).
+- The theme is Light, Dark or Auto (follow the device), Auto by default (`src/stores/theme.js`,
+  `src/utils/theme.js`). The crew view always runs dark (`setForcedDark`).
 
 ## 10. Responsiveness (mobile-first frontend)
 

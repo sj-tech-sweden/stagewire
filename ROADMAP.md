@@ -2,7 +2,7 @@
 
 Only what is still open, on hold or decided against. Finished work is in the
 [CHANGELOG](CHANGELOG.md) and the git history; how the app works today is in the
-[README](README.md) and [docs/architecture.md](docs/architecture.md). Each open item has an issue
+[README](README.md), the [user guide](docs/user-guide.md) and [docs/architecture.md](docs/architecture.md). Each open item has an issue
 with the details.
 
 ## Open
