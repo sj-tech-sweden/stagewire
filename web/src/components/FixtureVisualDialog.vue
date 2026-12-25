@@ -2,197 +2,185 @@
   <!-- The channel layout the 3D view draws one fixture mode from (live lighting): which channel is
        the dimmer, the colours, pan/tilt and zoom, plus the beam and travel in degrees. Filled from
        the GDTF on an MVR import, or here, from a preset or by hand. -->
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
+    :title="t('fixtureVisual.title')"
+    :subtitle="`${[typeName, mode?.name].filter(Boolean).join(' · ')} · ${t('fixtureVisual.channelsOf', { n: footprint })}`"
+    data-testid="fixture-visual-dialog"
     @update:model-value="(v) => emit('update:modelValue', v)"
     @show="reset"
   >
-    <q-card
-      class="visual-card"
-      data-testid="fixture-visual-dialog"
-    >
-      <q-card-section class="q-pb-none">
-        <div class="text-h6">
-          {{ t('fixtureVisual.title') }}
-        </div>
-        <div class="text-caption text-grey-6">
-          {{ [typeName, mode?.name].filter(Boolean).join(' · ') }} ·
-          {{ t('fixtureVisual.channelsOf', { n: footprint }) }}
-        </div>
-      </q-card-section>
+    <div class="q-gutter-sm">
+      <div class="text-caption text-grey-6">
+        {{ t('fixtureVisual.hint') }}
+      </div>
+      <div
+        v-if="libraryNote"
+        class="text-caption text-teal"
+        data-testid="fixture-visual-library"
+      >
+        {{ libraryNote }}
+      </div>
+      <div class="text-subtitle2">
+        {{ t('fixtureVisual.presets') }}
+      </div>
+      <div class="row q-gutter-xs">
+        <q-chip
+          v-for="p in VISUAL_PRESETS"
+          :key="p.id"
+          clickable
+          dense
+          outline
+          :disable="presetFootprint(p) > footprint"
+          data-edit
+          :data-testid="`fixture-visual-preset-${p.id}`"
+          @click="usePreset(p)"
+        >
+          {{ t(`fixtureVisual.preset.${p.id}`) }}
+          <q-tooltip>
+            {{ p.channels.map((c) => `${c.offset}: ${t(`fixtureVisual.attr.${c.attribute}`)}`).join(', ') }}
+          </q-tooltip>
+        </q-chip>
+      </div>
 
-      <q-card-section class="q-gutter-sm">
-        <div class="text-caption text-grey-6">
-          {{ t('fixtureVisual.hint') }}
-        </div>
-        <div
-          v-if="libraryNote"
-          class="text-caption text-teal"
-          data-testid="fixture-visual-library"
-        >
-          {{ libraryNote }}
-        </div>
-        <div class="text-subtitle2">
-          {{ t('fixtureVisual.presets') }}
-        </div>
-        <div class="row q-gutter-xs">
-          <q-chip
-            v-for="p in VISUAL_PRESETS"
-            :key="p.id"
-            clickable
-            dense
-            outline
-            :disable="presetFootprint(p) > footprint"
-            data-edit
-            :data-testid="`fixture-visual-preset-${p.id}`"
-            @click="usePreset(p)"
-          >
-            {{ t(`fixtureVisual.preset.${p.id}`) }}
-            <q-tooltip>
-              {{ p.channels.map((c) => `${c.offset}: ${t(`fixtureVisual.attr.${c.attribute}`)}`).join(', ') }}
-            </q-tooltip>
-          </q-chip>
-        </div>
-
-        <div class="text-subtitle2 q-pt-sm">
-          {{ t('fixtureVisual.channels') }}
-        </div>
-        <div
-          v-if="!draft.channels.length"
-          class="text-caption text-grey-6"
-        >
-          {{ t('fixtureVisual.none') }}
-        </div>
-        <div
-          v-for="(c, i) in draft.channels"
-          :key="i"
-          class="row q-col-gutter-xs items-center"
-          data-testid="fixture-visual-row"
-        >
-          <NumberField
-            v-model="c.offset"
-            live
-            nullable
-            integer
-            class="col-3"
-            :min="1"
-            :max="footprint"
-            :label="t('fixtureVisual.offset')"
-          />
-          <q-select
-            v-model="c.attribute"
-            class="col"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="attributeOptions"
-            :label="t('fixtureVisual.attribute')"
-            :error="duplicate(c)"
-            hide-bottom-space
-          />
-          <q-btn
-            flat
-            dense
-            round
-            icon="close"
-            data-edit
-            :aria-label="t('workspace.remove')"
-            @click="draft.channels.splice(i, 1)"
-          />
-        </div>
+      <div class="text-subtitle2 q-pt-sm">
+        {{ t('fixtureVisual.channels') }}
+      </div>
+      <div
+        v-if="!draft.channels.length"
+        class="text-caption text-grey-6"
+      >
+        {{ t('fixtureVisual.none') }}
+      </div>
+      <div
+        v-for="(c, i) in draft.channels"
+        :key="i"
+        class="row q-col-gutter-xs items-center"
+        data-testid="fixture-visual-row"
+      >
+        <NumberField
+          v-model="c.offset"
+          live
+          nullable
+          integer
+          class="col-3"
+          :min="1"
+          :max="footprint"
+          :label="t('fixtureVisual.offset')"
+        />
+        <q-select
+          v-model="c.attribute"
+          class="col"
+          dense
+          outlined
+          emit-value
+          map-options
+          :options="attributeOptions"
+          :label="t('fixtureVisual.attribute')"
+          :error="duplicate(c)"
+          hide-bottom-space
+        />
         <q-btn
           flat
           dense
-          no-caps
-          icon="add"
-          color="primary"
+          round
+          icon="close"
           data-edit
-          :disable="draft.channels.length >= 32"
-          :label="t('fixtureVisual.addChannel')"
-          data-testid="fixture-visual-add"
-          @click="addChannel"
+          :aria-label="t('workspace.remove')"
+          @click="draft.channels.splice(i, 1)"
         />
+      </div>
+      <q-btn
+        flat
+        dense
+        no-caps
+        icon="add"
+        color="primary"
+        data-edit
+        :disable="draft.channels.length >= 32"
+        :label="t('fixtureVisual.addChannel')"
+        data-testid="fixture-visual-add"
+        @click="addChannel"
+      />
 
-        <div class="row q-col-gutter-sm q-pt-sm">
-          <NumberField
-            v-model="draft.beam_deg"
-            live
-            nullable
-            class="col-6"
-            :min="1"
-            :max="180"
-            :label="t(hasZoom ? 'fixtureVisual.beamAtZero' : 'fixtureVisual.beam')"
-            :placeholder="String(DEFAULT_BEAM_DEG)"
-          />
-          <NumberField
-            v-if="hasZoom"
-            v-model="draft.beam_full_deg"
-            live
-            nullable
-            class="col-6"
-            :min="1"
-            :max="180"
-            :label="t('fixtureVisual.beamAtFull')"
-          />
-          <NumberField
-            v-if="hasPan"
-            v-model="draft.pan_deg"
-            live
-            nullable
-            class="col-6"
-            :min="1"
-            :max="720"
-            :label="t('fixtureVisual.pan')"
-            :placeholder="String(DEFAULT_PAN_DEG)"
-          />
-          <NumberField
-            v-if="hasTilt"
-            v-model="draft.tilt_deg"
-            live
-            nullable
-            class="col-6"
-            :min="1"
-            :max="720"
-            :label="t('fixtureVisual.tilt')"
-            :placeholder="String(DEFAULT_TILT_DEG)"
-          />
-        </div>
-      </q-card-section>
-
-      <q-card-actions align="right">
-        <q-btn
-          flat
-          no-caps
-          color="negative"
-          data-edit
-          :disable="!draft.channels.length"
-          :label="t('fixtureVisual.clear')"
-          @click="draft.channels = []"
+      <div class="row q-col-gutter-sm q-pt-sm">
+        <NumberField
+          v-model="draft.beam_deg"
+          live
+          nullable
+          class="col-6"
+          :min="1"
+          :max="180"
+          :label="t(hasZoom ? 'fixtureVisual.beamAtZero' : 'fixtureVisual.beam')"
+          :placeholder="String(DEFAULT_BEAM_DEG)"
         />
-        <q-space />
-        <q-btn
-          v-close-popup
-          flat
-          no-caps
-          :label="t('common.cancel')"
+        <NumberField
+          v-if="hasZoom"
+          v-model="draft.beam_full_deg"
+          live
+          nullable
+          class="col-6"
+          :min="1"
+          :max="180"
+          :label="t('fixtureVisual.beamAtFull')"
         />
-        <q-btn
-          color="primary"
-          no-caps
-          data-edit
-          :disable="!valid"
-          :label="t('common.save')"
-          data-testid="fixture-visual-save"
-          @click="save"
+        <NumberField
+          v-if="hasPan"
+          v-model="draft.pan_deg"
+          live
+          nullable
+          class="col-6"
+          :min="1"
+          :max="720"
+          :label="t('fixtureVisual.pan')"
+          :placeholder="String(DEFAULT_PAN_DEG)"
         />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+        <NumberField
+          v-if="hasTilt"
+          v-model="draft.tilt_deg"
+          live
+          nullable
+          class="col-6"
+          :min="1"
+          :max="720"
+          :label="t('fixtureVisual.tilt')"
+          :placeholder="String(DEFAULT_TILT_DEG)"
+        />
+      </div>
+    </div>
+    <template #actions>
+      <q-btn
+        flat
+        no-caps
+        color="negative"
+        data-edit
+        :disable="!draft.channels.length"
+        :label="t('fixtureVisual.clear')"
+        @click="draft.channels = []"
+      />
+      <q-space />
+      <q-btn
+        v-close-popup
+        flat
+        no-caps
+        :label="t('common.cancel')"
+      />
+      <q-btn
+        color="primary"
+        no-caps
+        data-edit
+        :disable="!valid"
+        :label="t('common.save')"
+        data-testid="fixture-visual-save"
+        @click="save"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
 import { computed, reactive } from 'vue';
+import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
 import { useI18n } from 'vue-i18n';
 import {
@@ -295,10 +283,3 @@ function save() {
   emit('update:modelValue', false);
 }
 </script>
-
-<style scoped>
-.visual-card {
-  width: 520px;
-  max-width: 100vw;
-}
-</style>

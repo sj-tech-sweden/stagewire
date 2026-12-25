@@ -7,15 +7,15 @@
         logo="/logo.png"
         image="/login-bg.jpeg"
       >
-        <q-banner
+        <EcBanner
           v-if="authStore.error"
-          class="bg-negative text-white q-mb-md"
-        >
-          {{ authStore.error }}
-        </q-banner>
-        <q-banner
+          tone="danger"
+          class="q-mb-md"
+          :text="authStore.error"
+        />
+        <EcBanner
           v-if="alreadySetup"
-          class="bg-info text-white q-mb-md"
+          class="q-mb-md"
         >
           {{ t('auth.setup.alreadySetup') }}
           <q-btn
@@ -23,7 +23,7 @@
             :label="t('auth.setup.goToLogin')"
             @click="goLogin"
           />
-        </q-banner>
+        </EcBanner>
 
         <div
           v-if="!alreadySetup"
@@ -93,6 +93,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import EcAuthPage from '@sj-tech-sweden/ui/vue/EcAuthPage.vue'
 import { api } from '@/boot/api'
 import { useAuthStore } from '@/stores/auth'

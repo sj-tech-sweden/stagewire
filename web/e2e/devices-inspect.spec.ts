@@ -54,7 +54,7 @@ test('phone devices list: inspect, edit and delete buttons work on a device row'
 
   // delete: confirm, and the row is gone
   await page.getByTestId('delete-device').first().click();
-  await page.getByRole('button', { name: /ok/i }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove device' }).click();
   await expect(page.getByTestId('device-editor')).toBeVisible();
   await expect(page.getByTestId('device-editor').getByText('Lead mic')).toHaveCount(0);
 });

@@ -1,216 +1,198 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
+    :title="t('workspace.share.dialogTitle')"
+    size="sm"
+    closable
+    data-view-ok
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card
-      style="width: 360px; max-width: 92vw"
-      data-view-ok
+    <p class="text-caption text-grey-7 q-mt-none">
+      {{ t('workspace.share.dialogHint') }}
+    </p>
+
+    <!-- a link that assigns assets is a write a viewer does not have: editors only; and only
+             while Stockwire is on, since that is what it assigns -->
+    <q-toggle
+      v-if="auth.canEdit && stockwire.isEnabled"
+      v-model="allowAssetBinding"
+      :label="t('workspace.share.allowAssetBinding')"
+      class="q-mb-sm"
+      :disable="loading"
+      data-testid="share-allow-asset-binding"
+    />
+    <div class="text-caption text-grey-6 q-mb-sm">
+      {{ t('workspace.share.permissionLinkWarning') }}
+    </div>
+
+    <!-- How long the link works. Empty = the server default; 0 = never expires. -->
+    <NumberField
+      v-model="lifetimeHours"
+      live
+      nullable
+      :step="1"
+      debounce="500"
+      :label="t('workspace.share.lifetime')"
+      :placeholder="t('workspace.share.lifetimeDefault')"
+      :hint="t('workspace.share.lifetimeHint', { max: MAX_LIFETIME_HOURS })"
+      :error="lifetimeInvalid"
+      :error-message="lifetimeNeverRefused
+        ? t('workspace.share.lifetimeNeverEditorsOnly')
+        : t('workspace.share.lifetimeInvalid', { max: MAX_LIFETIME_HOURS })"
+      :disable="loading"
+      class="q-mb-md"
+      data-testid="share-lifetime"
+    />
+    <div
+      v-if="lifetimeNever"
+      class="text-caption text-warning q-mb-sm"
+      data-testid="share-lifetime-never"
     >
-      <q-card-section class="row items-center">
-        <div class="text-h6">
-          {{ t('workspace.share.dialogTitle') }}
+      {{ t('workspace.share.lifetimeNever') }}
+    </div>
+
+    <div
+      v-if="error"
+      class="text-negative text-caption q-mb-sm"
+    >
+      {{ error }}
+    </div>
+
+    <q-btn
+      color="primary"
+      unelevated
+      no-caps
+      icon="qr_code_2"
+      class="full-width"
+      :label="t('workspace.share.createLink')"
+      :loading="loading"
+      :disable="lifetimeInvalid"
+      data-testid="share-create"
+      @click="mint(allowAssetBinding)"
+    />
+
+    <div
+      v-if="loading || link"
+      class="text-center q-py-md"
+    >
+      <q-spinner
+        v-if="loading"
+        color="primary"
+        size="2rem"
+      />
+      <img
+        v-else-if="qrDataUrl"
+        :src="qrDataUrl"
+        alt="QR code"
+        style="width: 200px; height: 200px"
+        data-testid="share-qr"
+      >
+    </div>
+
+    <q-input
+      v-if="link"
+      :model-value="link"
+      readonly
+      :disable="loading || !link"
+      dense
+      outlined
+      class="q-mb-sm"
+      data-testid="share-link"
+    >
+      <template #append>
+        <q-btn
+          flat
+          round
+          icon="content_copy"
+          :label="$q.screen.lt.sm ? '' : t('workspace.share.copyLink')"
+          :disable="loading || !link"
+          data-testid="share-copy"
+          @click="copy"
+        />
+      </template>
+    </q-input>
+    <div
+      v-if="link"
+      class="text-caption text-grey-6 text-center"
+    >
+      {{ t('workspace.share.qrHint') }}
+    </div>
+    <!-- Links that still work, so one can be taken back (a viewer may revoke only their own). -->
+    <div class="q-mt-md">
+      <div class="row items-center q-mb-xs">
+        <div class="text-subtitle2">
+          {{ t('workspace.share.activeLinks') }}
         </div>
         <q-space />
         <q-btn
-          icon="close"
+          v-if="auth.canEdit"
           flat
-          round
           dense
-          @click="emit('update:modelValue', false)"
-        />
-      </q-card-section>
-
-      <q-card-section>
-        <p class="text-caption text-grey-7 q-mt-none">
-          {{ t('workspace.share.dialogHint') }}
-        </p>
-
-        <!-- a link that assigns assets is a write a viewer does not have: editors only; and only
-             while Stockwire is on, since that is what it assigns -->
-        <q-toggle
-          v-if="auth.canEdit && stockwire.isEnabled"
-          v-model="allowAssetBinding"
-          :label="t('workspace.share.allowAssetBinding')"
-          class="q-mb-sm"
-          :disable="loading"
-          data-testid="share-allow-asset-binding"
-        />
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ t('workspace.share.permissionLinkWarning') }}
-        </div>
-
-        <!-- How long the link works. Empty = the server default; 0 = never expires. -->
-        <NumberField
-          v-model="lifetimeHours"
-          live
-          nullable
-          :step="1"
-          debounce="500"
-          :label="t('workspace.share.lifetime')"
-          :placeholder="t('workspace.share.lifetimeDefault')"
-          :hint="t('workspace.share.lifetimeHint', { max: MAX_LIFETIME_HOURS })"
-          :error="lifetimeInvalid"
-          :error-message="lifetimeNeverRefused
-            ? t('workspace.share.lifetimeNeverEditorsOnly')
-            : t('workspace.share.lifetimeInvalid', { max: MAX_LIFETIME_HOURS })"
-          :disable="loading"
-          class="q-mb-md"
-          data-testid="share-lifetime"
-        />
-        <div
-          v-if="lifetimeNever"
-          class="text-caption text-warning q-mb-sm"
-          data-testid="share-lifetime-never"
-        >
-          {{ t('workspace.share.lifetimeNever') }}
-        </div>
-
-        <div
-          v-if="error"
-          class="text-negative text-caption q-mb-sm"
-        >
-          {{ error }}
-        </div>
-
-        <q-btn
-          color="primary"
-          unelevated
           no-caps
-          icon="qr_code_2"
-          class="full-width"
-          :label="t('workspace.share.createLink')"
-          :loading="loading"
-          :disable="lifetimeInvalid"
-          data-testid="share-create"
-          @click="mint(allowAssetBinding)"
+          color="negative"
+          :label="t('workspace.share.revokeAll')"
+          data-testid="share-revoke-all"
+          @click="confirmRevokeAll"
         />
-
-        <div
-          v-if="loading || link"
-          class="text-center q-py-md"
+      </div>
+      <div
+        v-if="!links.length"
+        class="text-caption text-grey-6"
+        data-testid="share-links-empty"
+      >
+        {{ t('workspace.share.noActiveLinks') }}
+      </div>
+      <q-list
+        v-else
+        dense
+        separator
+        data-testid="share-links"
+      >
+        <q-item
+          v-for="item in links"
+          :key="item.id"
+          :data-testid="`share-link-row-${item.id}`"
         >
-          <q-spinner
-            v-if="loading"
-            color="primary"
-            size="2rem"
-          />
-          <img
-            v-else-if="qrDataUrl"
-            :src="qrDataUrl"
-            alt="QR code"
-            style="width: 200px; height: 200px"
-            data-testid="share-qr"
+          <q-item-section>
+            <q-item-label>
+              {{ item.expires_at
+                ? t('workspace.share.expires', { when: formatWhen(item.expires_at) })
+                : t('workspace.share.neverExpires') }}
+              <EcStatusChip
+                v-if="item.can_bind_assets"
+                class="q-ml-xs"
+                :label="t('workspace.share.assignsAssets')"
+                tone="warning"
+              />
+            </q-item-label>
+            <q-item-label caption>
+              {{ t('workspace.share.madeBy', {
+                who: item.mine ? t('workspace.share.you') : (item.created_by || '?'),
+                when: formatWhen(item.created_at),
+              }) }}
+            </q-item-label>
+          </q-item-section>
+          <q-item-section
+            v-if="item.can_revoke"
+            side
           >
-        </div>
-
-        <q-input
-          v-if="link"
-          :model-value="link"
-          readonly
-          :disable="loading || !link"
-          dense
-          outlined
-          class="q-mb-sm"
-          data-testid="share-link"
-        >
-          <template #append>
             <q-btn
               flat
-              round
-              icon="content_copy"
-              :label="$q.screen.lt.sm ? '' : t('workspace.share.copyLink')"
-              :disable="loading || !link"
-              data-testid="share-copy"
-              @click="copy"
+              dense
+              no-caps
+              color="negative"
+              :label="t('workspace.share.revoke')"
+              :data-testid="`share-revoke-${item.id}`"
+              @click="revoke(item)"
             />
-          </template>
-        </q-input>
-        <div
-          v-if="link"
-          class="text-caption text-grey-6 text-center"
-        >
-          {{ t('workspace.share.qrHint') }}
-        </div>
-      </q-card-section>
-
-      <!-- Links that still work, so one can be taken back (a viewer may revoke only their own). -->
-      <q-card-section class="q-pt-none">
-        <div class="row items-center q-mb-xs">
-          <div class="text-subtitle2">
-            {{ t('workspace.share.activeLinks') }}
-          </div>
-          <q-space />
-          <q-btn
-            v-if="auth.canEdit"
-            flat
-            dense
-            no-caps
-            color="negative"
-            :label="t('workspace.share.revokeAll')"
-            data-testid="share-revoke-all"
-            @click="confirmRevokeAll"
-          />
-        </div>
-        <div
-          v-if="!links.length"
-          class="text-caption text-grey-6"
-          data-testid="share-links-empty"
-        >
-          {{ t('workspace.share.noActiveLinks') }}
-        </div>
-        <q-list
-          v-else
-          dense
-          separator
-          data-testid="share-links"
-        >
-          <q-item
-            v-for="item in links"
-            :key="item.id"
-            :data-testid="`share-link-row-${item.id}`"
-          >
-            <q-item-section>
-              <q-item-label>
-                {{ item.expires_at
-                  ? t('workspace.share.expires', { when: formatWhen(item.expires_at) })
-                  : t('workspace.share.neverExpires') }}
-                <q-badge
-                  v-if="item.can_bind_assets"
-                  color="orange"
-                  class="q-ml-xs"
-                  :label="t('workspace.share.assignsAssets')"
-                />
-              </q-item-label>
-              <q-item-label caption>
-                {{ t('workspace.share.madeBy', {
-                  who: item.mine ? t('workspace.share.you') : (item.created_by || '?'),
-                  when: formatWhen(item.created_at),
-                }) }}
-              </q-item-label>
-            </q-item-section>
-            <q-item-section
-              v-if="item.can_revoke"
-              side
-            >
-              <q-btn
-                flat
-                dense
-                no-caps
-                color="negative"
-                :label="t('workspace.share.revoke')"
-                :data-testid="`share-revoke-${item.id}`"
-                @click="revoke(item)"
-              />
-            </q-item-section>
-          </q-item>
-        </q-list>
-        <div class="text-caption text-grey-6 q-mt-xs">
-          {{ t('workspace.share.revokeHint') }}
-        </div>
-      </q-card-section>
-    </q-card>
-  </q-dialog>
+          </q-item-section>
+        </q-item>
+      </q-list>
+      <div class="text-caption text-grey-6 q-mt-xs">
+        {{ t('workspace.share.revokeHint') }}
+      </div>
+    </div>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -218,14 +200,18 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import QRCode from 'qrcode';
+import { useConfirm } from '@/composables/useConfirm';
 import { api } from '@/boot/api';
 import { useAuthStore } from '@/stores/auth';
 import { useStockwireStore } from '@/stores/stockwire';
 import { i18n } from '@/i18n';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
 
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 
 const auth = useAuthStore();
 const stockwire = useStockwireStore();
@@ -324,11 +310,12 @@ async function revoke(item) {
 }
 
 function confirmRevokeAll() {
-  $q.dialog({
+  confirm({
     title: t('workspace.share.revokeAll'),
     message: t('workspace.share.revokeAllConfirm'),
-    cancel: true,
-    ok: { label: t('workspace.share.revokeAll'), color: 'negative', 'data-testid': 'share-revoke-all-ok' },
+    okLabel: t('workspace.share.revokeAll'),
+    danger: true,
+    'data-testid': 'share-revoke-all-ok',
   }).onOk(async () => {
     try {
       await api.post(`/jobs/${props.jobId}/share-links/revoke-all`);

@@ -1,108 +1,103 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('workspace.stageVenue')"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card style="width: 520px; max-width: 100vw">
-      <q-card-section class="text-h6">
-        {{ t('workspace.stageVenue') }}
-      </q-card-section>
-      <q-card-section class="q-pt-none">
-        <div class="text-caption text-grey-6 q-mb-sm">
-          {{ t('workspace.stageVenueHint') }}
-        </div>
-        <div class="text-subtitle2">
-          {{ t('stagePlot.stageSetup') }}
-        </div>
-        <div class="row q-col-gutter-sm q-mb-md">
-          <NumberField
-            v-model="form.stageW"
-            live
-            nullable
-            class="col-6"
-            :min="1"
-            :step="0.5"
-            :label="t('workspace.stageWidthM')"
-            data-testid="stage-width"
-          />
-          <NumberField
-            v-model="form.stageH"
-            live
-            nullable
-            class="col-6"
-            :min="1"
-            :step="0.5"
-            :label="t('workspace.stageDepthM')"
-            data-testid="stage-height"
-          />
-          <NumberField
-            v-model="form.stageX"
-            live
-            nullable
-            class="col-6"
-            :step="0.5"
-            :label="t('workspace.stageXM')"
-          />
-          <NumberField
-            v-model="form.stageY"
-            live
-            nullable
-            class="col-6"
-            :step="0.5"
-            :label="t('workspace.stageYM')"
-          />
-        </div>
-        <div class="text-subtitle2">
-          {{ t('stagePlot.venueSize') }}
-        </div>
-        <div class="row q-col-gutter-sm">
-          <NumberField
-            v-model="form.venueW"
-            live
-            nullable
-            class="col-6"
-            :min="0"
-            :step="0.5"
-            :label="t('workspace.venueWidthM')"
-            data-testid="venue-width"
-          />
-          <NumberField
-            v-model="form.venueH"
-            live
-            nullable
-            class="col-6"
-            :min="0"
-            :step="0.5"
-            :label="t('workspace.venueDepthM')"
-            data-testid="venue-height"
-          />
-        </div>
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          v-close-popup
-          flat
-          no-caps
-          :label="t('common.cancel')"
-        />
-        <q-btn
-          color="primary"
-          no-caps
-          :loading="busy"
-          :label="t('workspace.save')"
-          data-testid="stage-venue-save"
-          @click="save"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+    <div class="text-caption text-grey-6 q-mb-sm">
+      {{ t('workspace.stageVenueHint') }}
+    </div>
+    <div class="text-subtitle2">
+      {{ t('stagePlot.stageSetup') }}
+    </div>
+    <div class="row q-col-gutter-sm q-mb-md">
+      <NumberField
+        v-model="form.stageW"
+        live
+        nullable
+        class="col-6"
+        :min="1"
+        :step="0.5"
+        :label="t('workspace.stageWidthM')"
+        data-testid="stage-width"
+      />
+      <NumberField
+        v-model="form.stageH"
+        live
+        nullable
+        class="col-6"
+        :min="1"
+        :step="0.5"
+        :label="t('workspace.stageDepthM')"
+        data-testid="stage-height"
+      />
+      <NumberField
+        v-model="form.stageX"
+        live
+        nullable
+        class="col-6"
+        :step="0.5"
+        :label="t('workspace.stageXM')"
+      />
+      <NumberField
+        v-model="form.stageY"
+        live
+        nullable
+        class="col-6"
+        :step="0.5"
+        :label="t('workspace.stageYM')"
+      />
+    </div>
+    <div class="text-subtitle2">
+      {{ t('stagePlot.venueSize') }}
+    </div>
+    <div class="row q-col-gutter-sm">
+      <NumberField
+        v-model="form.venueW"
+        live
+        nullable
+        class="col-6"
+        :min="0"
+        :step="0.5"
+        :label="t('workspace.venueWidthM')"
+        data-testid="venue-width"
+      />
+      <NumberField
+        v-model="form.venueH"
+        live
+        nullable
+        class="col-6"
+        :min="0"
+        :step="0.5"
+        :label="t('workspace.venueDepthM')"
+        data-testid="venue-height"
+      />
+    </div>
+    <template #actions>
+      <q-btn
+        v-close-popup
+        flat
+        no-caps
+        :label="t('common.cancel')"
+      />
+      <q-btn
+        unelevated
+        color="primary"
+        no-caps
+        :loading="busy"
+        :label="t('workspace.save')"
+        data-testid="stage-venue-save"
+        @click="save"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
 import { reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
+import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
 
 // Edits the job's stage and venue in metres (the job stores cm). A venue of 0 means "no venue":

@@ -45,8 +45,8 @@ test('venue propagation status has strong contrast when editing a venue', async 
   await page.getByText(name, { exact: true }).click();
   const status = page.getByRole('status');
   await expect(status).toBeVisible();
-  await expect(status).toHaveClass(/text-blue-grey-10/);
-  await expect(status).toHaveClass(/bg-blue-grey-2/);
+  // the shared message has its own text colour for each tone, checked for contrast in the ui package
+  await expect(status).toHaveClass(/ec-banner--info/);
 });
 
 test('venue geometry shapes persist and are exposed in the venues page', async ({

@@ -38,284 +38,273 @@
       />
     </div>
 
-    <q-dialog
+    <AppDialog
       v-model="opened"
-      :maximized="$q.screen.lt.sm"
+      :title="title || t('console.pickerTitle')"
+      size="lg"
+      data-testid="strip-picker-dialog"
     >
-      <q-card
-        style="min-width: 320px; max-width: 720px; width: 100%"
-        class="column no-wrap"
-        data-testid="strip-picker-dialog"
-      >
-        <q-card-section class="q-pb-none text-h6">
-          {{ title || t("console.pickerTitle") }}
-        </q-card-section>
-        <q-card-section class="q-gutter-sm">
-          <q-input
-            v-model="query"
+      <div class="q-gutter-sm">
+        <q-input
+          v-model="query"
+          dense
+          outlined
+          clearable
+          :label="t('common.search')"
+          data-testid="strip-picker-search"
+        >
+          <template #prepend>
+            <q-icon name="search" />
+          </template>
+        </q-input>
+        <div
+          v-if="kindList.length > 1"
+          class="row q-gutter-xs"
+        >
+          <q-chip
+            v-for="k in kindList"
+            :key="k"
             dense
-            outlined
-            clearable
-            :label="t('common.search')"
-            data-testid="strip-picker-search"
+            clickable
+            :outline="!kindsOn.includes(k)"
+            color="primary"
+            text-color="white"
+            :icon="stripKindIcon(k)"
+            :data-testid="`strip-picker-kind-${k}`"
+            @click="toggleKind(k)"
           >
-            <template #prepend>
-              <q-icon name="search" />
-            </template>
-          </q-input>
-          <div
-            v-if="kindList.length > 1"
-            class="row q-gutter-xs"
-          >
-            <q-chip
-              v-for="k in kindList"
-              :key="k"
+            {{ t(`console.stripKind.${k}`) }}
+          </q-chip>
+        </div>
+        <q-select
+          v-if="groups.length"
+          v-model="group"
+          :options="groups"
+          dense
+          outlined
+          clearable
+          :label="t('console.pickerGroup')"
+          data-testid="strip-picker-group"
+        />
+        <div class="row q-col-gutter-sm items-center">
+          <div class="col">
+            <q-input
+              v-model="rangeText"
               dense
-              clickable
-              :outline="!kindsOn.includes(k)"
-              color="primary"
-              text-color="white"
-              :icon="stripKindIcon(k)"
-              :data-testid="`strip-picker-kind-${k}`"
-              @click="toggleKind(k)"
-            >
-              {{ t(`console.stripKind.${k}`) }}
-            </q-chip>
+              outlined
+              :label="t('console.pickerRange')"
+              :hint="t('console.pickerRangeHint')"
+              data-testid="strip-picker-range"
+              @keyup.enter="applyRange(true)"
+            />
           </div>
-          <q-select
-            v-if="groups.length"
-            v-model="group"
-            :options="groups"
+          <div class="col-auto">
+            <q-btn
+              dense
+              no-caps
+              outline
+              icon="add"
+              data-edit
+              :label="t('console.pickerAdd')"
+              :disable="!rangeText"
+              data-testid="strip-picker-range-apply"
+              @click="applyRange(true)"
+            />
+          </div>
+          <div class="col-auto">
+            <q-btn
+              dense
+              no-caps
+              flat
+              icon="remove"
+              data-edit
+              :label="t('console.pickerRemove')"
+              :disable="!rangeText"
+              @click="applyRange(false)"
+            />
+          </div>
+        </div>
+        <div class="row q-gutter-xs">
+          <q-btn
             dense
-            outlined
-            clearable
-            :label="t('console.pickerGroup')"
-            data-testid="strip-picker-group"
-          />
-          <div class="row q-col-gutter-sm items-center">
-            <div class="col">
-              <q-input
-                v-model="rangeText"
-                dense
-                outlined
-                :label="t('console.pickerRange')"
-                :hint="t('console.pickerRangeHint')"
-                data-testid="strip-picker-range"
-                @keyup.enter="applyRange(true)"
-              />
-            </div>
-            <div class="col-auto">
-              <q-btn
-                dense
-                no-caps
-                outline
-                icon="add"
-                data-edit
-                :label="t('console.pickerAdd')"
-                :disable="!rangeText"
-                data-testid="strip-picker-range-apply"
-                @click="applyRange(true)"
-              />
-            </div>
-            <div class="col-auto">
-              <q-btn
-                dense
-                no-caps
-                flat
-                icon="remove"
-                data-edit
-                :label="t('console.pickerRemove')"
-                :disable="!rangeText"
-                @click="applyRange(false)"
-              />
-            </div>
-          </div>
-          <div class="row q-gutter-xs">
-            <q-btn
-              dense
-              flat
-              no-caps
-              icon="done_all"
-              :label="t('console.pickerAllVisible')"
-              data-testid="strip-picker-all"
-              @click="sel = selectIds(sel, visibleIds)"
-            />
-            <q-btn
-              dense
-              flat
-              no-caps
-              icon="remove_done"
-              :label="t('console.pickerNoneVisible')"
-              @click="sel = deselectIds(sel, visibleIds)"
-            />
-            <q-btn
-              dense
-              flat
-              no-caps
-              icon="flip"
-              :label="t('console.pickerInvert')"
-              @click="sel = invertIds(sel, visibleIds)"
-            />
-            <q-btn
-              dense
-              flat
-              no-caps
-              color="negative"
-              icon="clear_all"
-              :label="t('console.pickerClear')"
-              @click="sel = []"
-            />
-          </div>
-        </q-card-section>
-
-        <div class="row items-center q-px-md q-pb-xs">
-          <q-btn-toggle
-            v-model="view"
-            dense
+            flat
             no-caps
-            unelevated
-            toggle-color="primary"
-            :options="[
-              { icon: 'grid_view', value: 'grid', attrs: { 'aria-label': t('console.pickerViewGrid') } },
-              { icon: 'view_list', value: 'list', attrs: { 'aria-label': t('console.pickerViewList') } },
-            ]"
-            data-testid="strip-picker-view"
-            @update:model-value="saveView"
+            icon="done_all"
+            :label="t('console.pickerAllVisible')"
+            data-testid="strip-picker-all"
+            @click="sel = selectIds(sel, visibleIds)"
           />
-          <q-space />
-          <q-pagination
-            v-if="view === 'grid' && gridPages > 1"
-            v-model="gridPage"
-            :max="gridPages"
-            :max-pages="5"
-            boundary-numbers
-            direction-links
+          <q-btn
             dense
-            data-testid="strip-picker-pager"
+            flat
+            no-caps
+            icon="remove_done"
+            :label="t('console.pickerNoneVisible')"
+            @click="sel = deselectIds(sel, visibleIds)"
+          />
+          <q-btn
+            dense
+            flat
+            no-caps
+            icon="flip"
+            :label="t('console.pickerInvert')"
+            @click="sel = invertIds(sel, visibleIds)"
+          />
+          <q-btn
+            dense
+            flat
+            no-caps
+            color="negative"
+            icon="clear_all"
+            :label="t('console.pickerClear')"
+            @click="sel = []"
           />
         </div>
-
-        <!-- Grid: many compact tiles at once (number big, label small), paged so 200+ stay cheap. -->
-        <div
-          v-if="view === 'grid'"
-          class="strip-grid col"
-          role="group"
-          :aria-label="title || t('console.pickerTitle')"
-          data-testid="strip-picker-grid"
+      </div>
+      <div class="row items-center q-my-sm">
+        <q-btn-toggle
+          v-model="view"
+          dense
+          no-caps
+          unelevated
+          toggle-color="primary"
+          :options="[
+            { icon: 'grid_view', value: 'grid', attrs: { 'aria-label': t('console.pickerViewGrid') } },
+            { icon: 'view_list', value: 'list', attrs: { 'aria-label': t('console.pickerViewList') } },
+          ]"
+          data-testid="strip-picker-view"
+          @update:model-value="saveView"
+        />
+        <q-space />
+        <q-pagination
+          v-if="view === 'grid' && gridPages > 1"
+          v-model="gridPage"
+          :max="gridPages"
+          :max-pages="5"
+          boundary-numbers
+          direction-links
+          dense
+          data-testid="strip-picker-pager"
+        />
+      </div>
+      <!-- Grid: many compact tiles at once (number big, label small), paged so 200+ stay cheap. -->
+      <div
+        v-if="view === 'grid'"
+        class="strip-grid"
+        role="group"
+        :aria-label="title || t('console.pickerTitle')"
+        data-testid="strip-picker-grid"
+      >
+        <button
+          v-for="item in gridItems"
+          :key="item.id"
+          type="button"
+          role="checkbox"
+          :aria-checked="selected.has(item.id) ? 'true' : 'false'"
+          :class="['strip-tile', `kind-${item.kind}`, { on: selected.has(item.id) }]"
+          :title="`${item.number} ${item.label}`.trim()"
+          data-testid="strip-picker-tile"
+          @click="(ev) => click(item, ev)"
+          @keydown.space.prevent="(ev) => click(item, ev)"
         >
-          <button
-            v-for="item in gridItems"
+          <q-icon
+            v-if="item.kind !== 'input'"
+            :name="stripKindIcon(item.kind)"
+            size="12px"
+            class="tile-kind"
+          />
+          <span class="tile-number">{{ item.number }}</span>
+          <span class="tile-label">{{ item.label || "\u00a0" }}</span>
+          <q-icon
+            v-if="selected.has(item.id)"
+            name="check_circle"
+            size="14px"
+            class="tile-check"
+          />
+        </button>
+        <div
+          v-if="!visible.length"
+          class="text-grey-6 q-pa-md"
+        >
+          {{ t("console.pickerNone") }}
+        </div>
+      </div>
+      <!-- Virtual list: only the visible rows are rendered, so 200 strips cost the same as 20. -->
+      <q-virtual-scroll
+        v-else
+        :items="visible"
+        :virtual-scroll-item-size="40"
+        class="col"
+        style="max-height: 40vh; min-height: 160px"
+        separator
+        data-testid="strip-picker-list"
+      >
+        <template #default="{ item }">
+          <q-item
             :key="item.id"
-            type="button"
-            role="checkbox"
-            :aria-checked="selected.has(item.id) ? 'true' : 'false'"
-            :class="['strip-tile', `kind-${item.kind}`, { on: selected.has(item.id) }]"
-            :title="`${item.number} ${item.label}`.trim()"
-            data-testid="strip-picker-tile"
+            dense
+            clickable
+            data-testid="strip-picker-row"
             @click="(ev) => click(item, ev)"
-            @keydown.space.prevent="(ev) => click(item, ev)"
           >
-            <q-icon
-              v-if="item.kind !== 'input'"
-              :name="stripKindIcon(item.kind)"
-              size="12px"
-              class="tile-kind"
-            />
-            <span class="tile-number">{{ item.number }}</span>
-            <span class="tile-label">{{ item.label || "\u00a0" }}</span>
-            <q-icon
-              v-if="selected.has(item.id)"
-              name="check_circle"
-              size="14px"
-              class="tile-check"
-            />
-          </button>
+            <q-item-section side>
+              <q-checkbox
+                :model-value="selected.has(item.id)"
+                dense
+                tabindex="-1"
+                @click.stop.prevent="(ev) => click(item, ev)"
+              />
+            </q-item-section>
+            <q-item-section avatar>
+              <q-icon
+                :name="stripKindIcon(item.kind)"
+                size="18px"
+              />
+            </q-item-section>
+            <q-item-section>
+              <q-item-label>
+                <b>{{ item.number }}</b> {{ item.label }}<span v-if="item.stereo"> · ST</span>
+              </q-item-label>
+              <q-item-label
+                v-if="item.caption"
+                caption
+              >
+                {{ item.caption }}
+              </q-item-label>
+            </q-item-section>
+          </q-item>
+        </template>
+        <template #after>
           <div
             v-if="!visible.length"
             class="text-grey-6 q-pa-md"
           >
             {{ t("console.pickerNone") }}
           </div>
+        </template>
+      </q-virtual-scroll>
+      <template #actions>
+        <span
+          class="text-caption col self-center"
+          data-testid="strip-picker-count"
+        >{{ t("console.pickerSelected", { n: sel.length, total: items.length }) }}</span>
+        <div>
+          <q-btn
+            v-close-popup
+            flat
+            no-caps
+            :label="t('common.cancel')"
+          />
+          <q-btn
+            color="primary"
+            no-caps
+            :label="t('console.pickerDone')"
+            data-testid="strip-picker-done"
+            @click="done"
+          />
         </div>
-
-        <!-- Virtual list: only the visible rows are rendered, so 200 strips cost the same as 20. -->
-        <q-virtual-scroll
-          v-else
-          :items="visible"
-          :virtual-scroll-item-size="40"
-          class="col"
-          style="max-height: 40vh; min-height: 160px"
-          separator
-          data-testid="strip-picker-list"
-        >
-          <template #default="{ item }">
-            <q-item
-              :key="item.id"
-              dense
-              clickable
-              data-testid="strip-picker-row"
-              @click="(ev) => click(item, ev)"
-            >
-              <q-item-section side>
-                <q-checkbox
-                  :model-value="selected.has(item.id)"
-                  dense
-                  tabindex="-1"
-                  @click.stop.prevent="(ev) => click(item, ev)"
-                />
-              </q-item-section>
-              <q-item-section avatar>
-                <q-icon
-                  :name="stripKindIcon(item.kind)"
-                  size="18px"
-                />
-              </q-item-section>
-              <q-item-section>
-                <q-item-label>
-                  <b>{{ item.number }}</b> {{ item.label }}<span v-if="item.stereo"> · ST</span>
-                </q-item-label>
-                <q-item-label
-                  v-if="item.caption"
-                  caption
-                >
-                  {{ item.caption }}
-                </q-item-label>
-              </q-item-section>
-            </q-item>
-          </template>
-          <template #after>
-            <div
-              v-if="!visible.length"
-              class="text-grey-6 q-pa-md"
-            >
-              {{ t("console.pickerNone") }}
-            </div>
-          </template>
-        </q-virtual-scroll>
-
-        <q-card-actions align="between">
-          <span
-            class="text-caption"
-            data-testid="strip-picker-count"
-          >{{ t("console.pickerSelected", { n: sel.length, total: items.length }) }}</span>
-          <div>
-            <q-btn
-              v-close-popup
-              flat
-              no-caps
-              :label="t('common.cancel')"
-            />
-            <q-btn
-              color="primary"
-              no-caps
-              :label="t('console.pickerDone')"
-              data-testid="strip-picker-done"
-              @click="done"
-            />
-          </div>
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+      </template>
+    </AppDialog>
   </div>
 </template>
 
@@ -339,6 +328,7 @@ import {
   stripKindIcon,
   summariseSelection,
 } from "@/utils/workspace";
+import AppDialog from "@/components/AppDialog.vue";
 
 const props = defineProps({
   modelValue: { type: Array, default: () => [] },
@@ -433,7 +423,7 @@ function done() {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
   gap: 6px;
-  padding: 4px 16px 8px;
+  padding: 4px 0 8px;
   overflow-y: auto;
   max-height: 40vh;
   min-height: 160px;

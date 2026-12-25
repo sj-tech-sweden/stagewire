@@ -391,7 +391,7 @@ test('lamp check marks fixtures OK or faulty, live for everyone on the job', asy
   await expect(other.getByTestId(`lamp-row-${wash.id}`)).toBeHidden();
 
   await page.getByTestId('lamp-reset').click();
-  await page.locator('.q-dialog').getByRole('button', { name: 'OK', exact: true }).click();
+  await page.locator('.q-dialog').getByRole('button', { name: 'Start over' }).click();
   await expect(other.getByTestId('lamp-progress')).toContainText('0 of 2 checked');
   await other.close();
 });

@@ -28,17 +28,18 @@
       <div class="text-caption">
         {{ port.used }}/{{ port.capacity }}
       </div>
-      <q-badge
+      <EcStatusChip
         v-if="port.used >= port.capacity"
-        color="negative"
+        tone="danger"
       >
         {{ t('devices.full') }}
-      </q-badge>
+      </EcStatusChip>
     </div>
   </div>
 </template>
 
 <script setup>
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useGraphStore } from '@/stores/graph';

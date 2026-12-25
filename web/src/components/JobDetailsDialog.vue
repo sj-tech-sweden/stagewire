@@ -1,319 +1,279 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('workspace.jobDetails')"
+    size="lg"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card style="width: 640px; max-width: 100vw">
-      <q-card-section class="text-h6">
-        {{ t('workspace.jobDetails') }}
-      </q-card-section>
-      <q-card-section class="q-pt-none q-gutter-sm">
-        <q-input
-          v-model="form.title"
-          dense
-          outlined
-          :label="t('jobs.fieldTitle')"
-          data-testid="job-title"
-        />
-        <q-select
-          v-model="form.venue_id"
-          dense
-          outlined
+    <div class="q-gutter-sm">
+      <q-input
+        v-model="form.title"
+        dense
+        outlined
+        :label="t('jobs.fieldTitle')"
+        data-testid="job-title"
+      />
+      <q-select
+        v-model="form.venue_id"
+        dense
+        outlined
+        clearable
+        emit-value
+        map-options
+        :options="venueOptions"
+        :label="t('venues.assignLabel')"
+        :hint="linked ? t('stockwire.fromStockwire') : t('venues.assignHint')"
+        :disable="linked"
+        data-testid="job-venue"
+      />
+      <DateField
+        v-model="form.event_date"
+        time
+        :label="t('jobs.fieldEventDate')"
+      />
+      <div class="row q-col-gutter-sm">
+        <DateField
+          v-model="form.start_date"
           clearable
-          emit-value
-          map-options
-          :options="venueOptions"
-          :label="t('venues.assignLabel')"
-          :hint="linked ? t('stockwire.fromStockwire') : t('venues.assignHint')"
+          class="col-6"
+          :label="t('jobs.fieldStartDate')"
           :disable="linked"
-          data-testid="job-venue"
+          data-testid="job-start-date"
         />
         <DateField
-          v-model="form.event_date"
-          time
-          :label="t('jobs.fieldEventDate')"
+          v-model="form.end_date"
+          clearable
+          class="col-6"
+          :label="t('jobs.fieldEndDate')"
+          :disable="linked"
+          data-testid="job-end-date"
         />
-        <div class="row q-col-gutter-sm">
-          <DateField
-            v-model="form.start_date"
-            clearable
-            class="col-6"
-            :label="t('jobs.fieldStartDate')"
-            :disable="linked"
-            data-testid="job-start-date"
-          />
-          <DateField
-            v-model="form.end_date"
-            clearable
-            class="col-6"
-            :label="t('jobs.fieldEndDate')"
-            :disable="linked"
-            data-testid="job-end-date"
-          />
-        </div>
-        <!-- Customer and location: typed here on an unlinked job (they go over when the rental job
+      </div>
+      <!-- Customer and location: typed here on an unlinked job (they go over when the rental job
              is created), then owned by the Stockwire job and read-only (#293). -->
-        <div class="row q-col-gutter-sm">
-          <q-input
-            v-model="form.company_name"
-            class="col-12 col-sm-6"
-            dense
-            outlined
-            :label="t('stockwire.company')"
-            :hint="linked ? t('stockwire.fromStockwire') : undefined"
-            :disable="linked"
-            data-testid="job-company"
-          />
-          <q-input
-            v-model="form.location_in_venue"
-            class="col-12 col-sm-6"
-            dense
-            outlined
-            :label="t('stockwire.locationInVenue')"
-            :hint="linked ? t('stockwire.fromStockwire') : undefined"
-            :disable="linked"
-            data-testid="job-location"
-          />
+      <div class="row q-col-gutter-sm">
+        <q-input
+          v-model="form.company_name"
+          class="col-12 col-sm-6"
+          dense
+          outlined
+          :label="t('stockwire.company')"
+          :hint="linked ? t('stockwire.fromStockwire') : undefined"
+          :disable="linked"
+          data-testid="job-company"
+        />
+        <q-input
+          v-model="form.location_in_venue"
+          class="col-12 col-sm-6"
+          dense
+          outlined
+          :label="t('stockwire.locationInVenue')"
+          :hint="linked ? t('stockwire.fromStockwire') : undefined"
+          :disable="linked"
+          data-testid="job-location"
+        />
+      </div>
+      <div
+        v-if="linked && job?.contact_name"
+        class="text-caption"
+        data-testid="job-contact"
+      >
+        {{ t('stockwire.contact') }}: {{ job.contact_name }}
+      </div>
+      <div class="row items-start q-gutter-xs">
+        <NotesDisplay
+          v-if="form.notes"
+          class="col"
+          :notes="form.notes"
+          :rows="3"
+        />
+        <q-btn
+          dense
+          flat
+          no-caps
+          size="sm"
+          :icon="form.notes ? 'edit' : 'add'"
+          :label="form.notes ? undefined : t('jobs.fieldNotes')"
+          :aria-label="t('workspace.editNotes')"
+          data-testid="job-edit-notes"
+          @click="notesOpen = true"
+        />
+      </div>
+
+      <template v-if="stockwire.isEnabled">
+        <q-separator class="q-my-md" />
+        <div class="text-subtitle2">
+          {{ t('stockwire.linkedJob') }}
         </div>
-        <div
-          v-if="linked && job?.contact_name"
-          class="text-caption"
-          data-testid="job-contact"
-        >
-          {{ t('stockwire.contact') }}: {{ job.contact_name }}
-        </div>
-        <div class="row items-start q-gutter-xs">
-          <NotesDisplay
-            v-if="form.notes"
-            class="col"
-            :notes="form.notes"
-            :rows="3"
+        <div class="row items-center q-gutter-sm">
+          <EcStatusChip
+            icon="link"
+            :tone="job?.stockwire_job_id ? 'success' : 'neutral'"
+            data-testid="job-stockwire-status"
+          >
+            {{ job?.stockwire_job_id ? t('stockwire.linkedAs', { id: job.stockwire_job_id }) : t('stockwire.notLinked') }}
+          </EcStatusChip>
+          <EcStatusChip
+            v-if="linked && job?.stockwire_status"
+            :tone="job.stockwire_status === 'cancelled' ? 'danger' : 'neutral'"
+            data-testid="job-stockwire-rental-status"
+          >
+            {{ t('stockwire.status', { status: job.stockwire_status }) }}
+          </EcStatusChip>
+          <template v-if="!job?.stockwire_job_id">
+            <q-btn
+              dense
+              outline
+              no-caps
+              color="primary"
+              icon="link"
+              :label="t('stockwire.linkExisting')"
+              data-testid="job-link-existing"
+              @click="openLink"
+            />
+            <q-btn
+              dense
+              outline
+              no-caps
+              color="primary"
+              icon="add"
+              data-edit
+              :label="t('stockwire.createNew')"
+              :loading="busy"
+              data-testid="job-create-stockwire"
+              @click="link(null)"
+            />
+          </template>
+          <q-btn
+            dense
+            outline
+            no-caps
+            color="primary"
+            icon="open_in_new"
+            :label="t('stockwire.openInStockwire')"
+            :disable="!job?.stockwire_job_id"
+            data-testid="job-open-stockwire"
+            @click="openInStockwire"
           />
           <q-btn
             dense
-            flat
+            outline
             no-caps
-            size="sm"
-            :icon="form.notes ? 'edit' : 'add'"
-            :label="form.notes ? undefined : t('jobs.fieldNotes')"
-            :aria-label="t('workspace.editNotes')"
-            data-testid="job-edit-notes"
-            @click="notesOpen = true"
+            color="primary"
+            icon="playlist_add"
+            data-edit
+            :label="t('workspace.syncStockwire')"
+            :loading="pushing"
+            :disable="!job?.stockwire_job_id"
+            data-testid="job-sync-stockwire"
+            @click="sync"
           />
         </div>
-
-        <template v-if="stockwire.isEnabled">
-          <q-separator class="q-my-md" />
-          <div class="text-subtitle2">
-            {{ t('stockwire.linkedJob') }}
-          </div>
-          <div class="row items-center q-gutter-sm">
-            <q-chip
-              dense
-              square
-              :color="job?.stockwire_job_id ? 'positive' : 'grey-7'"
-              text-color="white"
-              icon="link"
-              data-testid="job-stockwire-status"
-            >
-              {{ job?.stockwire_job_id ? t('stockwire.linkedAs', { id: job.stockwire_job_id }) : t('stockwire.notLinked') }}
-            </q-chip>
-            <q-chip
-              v-if="linked && job?.stockwire_status"
-              dense
-              square
-              :color="job.stockwire_status === 'cancelled' ? 'negative' : 'grey-8'"
-              text-color="white"
-              data-testid="job-stockwire-rental-status"
-            >
-              {{ t('stockwire.status', { status: job.stockwire_status }) }}
-            </q-chip>
-            <template v-if="!job?.stockwire_job_id">
-              <q-btn
-                dense
-                outline
-                no-caps
-                color="primary"
-                icon="link"
-                :label="t('stockwire.linkExisting')"
-                data-testid="job-link-existing"
-                @click="openLink"
-              />
-              <q-btn
-                dense
-                outline
-                no-caps
-                color="primary"
-                icon="add"
-                data-edit
-                :label="t('stockwire.createNew')"
-                :loading="busy"
-                data-testid="job-create-stockwire"
-                @click="link(null)"
-              />
-            </template>
-            <q-btn
-              dense
-              outline
-              no-caps
-              color="primary"
-              icon="open_in_new"
-              :label="t('stockwire.openInStockwire')"
-              :disable="!job?.stockwire_job_id"
-              data-testid="job-open-stockwire"
-              @click="openInStockwire"
-            />
-            <q-btn
-              dense
-              outline
-              no-caps
-              color="primary"
-              icon="playlist_add"
-              data-edit
-              :label="t('workspace.syncStockwire')"
-              :loading="pushing"
-              :disable="!job?.stockwire_job_id"
-              data-testid="job-sync-stockwire"
-              @click="sync"
-            />
-          </div>
-          <div class="text-caption text-grey-6">
-            {{ t('stockwire.addDevicesHint') }}
+        <div class="text-caption text-grey-6">
+          {{ t('stockwire.addDevicesHint') }}
+        </div>
+        <div
+          v-if="linked"
+          class="text-caption text-grey-6"
+          data-testid="job-stockwire-owned"
+        >
+          {{ t('stockwire.ownedHint') }}
+        </div>
+        <div
+          v-if="venueDetailLines.length"
+          class="text-caption q-mt-xs"
+          data-testid="job-venue-details"
+        >
+          <div class="text-weight-medium">
+            {{ t('stockwire.venueDetails') }}
           </div>
           <div
-            v-if="linked"
-            class="text-caption text-grey-6"
-            data-testid="job-stockwire-owned"
+            v-for="line in venueDetailLines"
+            :key="line"
           >
-            {{ t('stockwire.ownedHint') }}
+            {{ line }}
           </div>
-          <div
-            v-if="venueDetailLines.length"
-            class="text-caption q-mt-xs"
-            data-testid="job-venue-details"
+        </div>
+        <div
+          v-if="message"
+          class="text-caption"
+          :class="error ? 'text-negative' : 'text-positive'"
+        >
+          {{ message }}
+        </div>
+
+        <div v-if="linkOpen">
+          <q-input
+            v-model="search"
+            dense
+            outlined
+            :label="t('stockwire.linkSearch')"
+            data-testid="job-link-search"
+            @update:model-value="onSearch"
+          />
+          <q-list
+            bordered
+            separator
+            class="q-mt-xs"
           >
-            <div class="text-weight-medium">
-              {{ t('stockwire.venueDetails') }}
-            </div>
-            <div
-              v-for="line in venueDetailLines"
-              :key="line"
+            <q-item
+              v-for="r in results"
+              :key="r.id"
+              clickable
+              data-testid="job-link-result"
+              @click="link(r)"
             >
-              {{ line }}
-            </div>
-          </div>
-          <div
-            v-if="message"
-            class="text-caption"
-            :class="error ? 'text-negative' : 'text-positive'"
-          >
-            {{ message }}
-          </div>
+              <q-item-section>
+                <q-item-label>{{ r.name || r.title || r.id }}</q-item-label>
+                <q-item-label caption>
+                  #{{ r.id }}<span v-if="r.venue_name"> · {{ r.venue_name }}</span>
+                </q-item-label>
+              </q-item-section>
+            </q-item>
+            <q-item v-if="!results.length && !loading">
+              <q-item-section class="text-grey-6">
+                {{ t('stockwire.notFound') }}
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </div>
+      </template>
 
-          <div v-if="linkOpen">
-            <q-input
-              v-model="search"
-              dense
-              outlined
-              :label="t('stockwire.linkSearch')"
-              data-testid="job-link-search"
-              @update:model-value="onSearch"
-            />
-            <q-list
-              bordered
-              separator
-              class="q-mt-xs"
-            >
-              <q-item
-                v-for="r in results"
-                :key="r.id"
-                clickable
-                data-testid="job-link-result"
-                @click="link(r)"
-              >
-                <q-item-section>
-                  <q-item-label>{{ r.name || r.title || r.id }}</q-item-label>
-                  <q-item-label caption>
-                    #{{ r.id }}<span v-if="r.venue_name"> · {{ r.venue_name }}</span>
-                  </q-item-label>
-                </q-item-section>
-              </q-item>
-              <q-item v-if="!results.length && !loading">
-                <q-item-section class="text-grey-6">
-                  {{ t('stockwire.notFound') }}
-                </q-item-section>
-              </q-item>
-            </q-list>
-          </div>
-        </template>
-
-        <template v-if="netbox.isEnabled">
-          <q-separator class="q-my-md" />
-          <div class="text-subtitle2">
-            {{ t('netbox.jobSection') }}
-          </div>
-          <div class="row items-center q-gutter-sm">
-            <q-toggle
-              v-model="form.netbox_enabled"
-              :label="t('netbox.jobEnabled')"
-              data-testid="job-netbox-enabled"
-            />
-            <q-btn
-              dense
-              outline
-              no-caps
-              color="primary"
-              icon="sync"
-              :label="t('netbox.syncJob')"
-              :loading="pushingNetbox"
-              data-testid="job-sync-netbox"
-              @click="syncNetbox"
-            />
-          </div>
-          <div class="text-caption text-grey-6">
-            {{ t('netbox.jobHint') }}
-          </div>
-          <div
-            v-if="netboxMessage"
-            class="text-caption"
-            :class="netboxError ? 'text-negative' : 'text-positive'"
-          >
-            {{ netboxMessage }}
-          </div>
-        </template>
-      </q-card-section>
-      <q-card-actions align="right">
-        <!-- moves the job to the trash (restorable for 30 days); the workspace does the delete, so
-             it can leave the page without its own socket reporting the job as gone -->
-        <q-btn
-          flat
-          no-caps
-          color="negative"
-          icon="delete_outline"
-          :label="t('jobs.trash.moveToTrash')"
-          data-edit
-          data-testid="job-move-to-trash"
-          @click="askTrash"
-        />
-        <q-space />
-        <q-btn
-          v-close-popup
-          flat
-          no-caps
-          :label="t('common.cancel')"
-        />
-        <AsyncBtn
-          color="primary"
-          no-caps
-          :disable="!form.title.trim()"
-          :label="t('workspace.save')"
-          data-testid="job-save"
-          :action="save"
-        />
-      </q-card-actions>
-    </q-card>
-
+      <template v-if="netbox.isEnabled">
+        <q-separator class="q-my-md" />
+        <div class="text-subtitle2">
+          {{ t('netbox.jobSection') }}
+        </div>
+        <div class="row items-center q-gutter-sm">
+          <q-toggle
+            v-model="form.netbox_enabled"
+            :label="t('netbox.jobEnabled')"
+            data-testid="job-netbox-enabled"
+          />
+          <q-btn
+            dense
+            outline
+            no-caps
+            color="primary"
+            icon="sync"
+            :label="t('netbox.syncJob')"
+            :loading="pushingNetbox"
+            data-testid="job-sync-netbox"
+            @click="syncNetbox"
+          />
+        </div>
+        <div class="text-caption text-grey-6">
+          {{ t('netbox.jobHint') }}
+        </div>
+        <div
+          v-if="netboxMessage"
+          class="text-caption"
+          :class="netboxError ? 'text-negative' : 'text-positive'"
+        >
+          {{ netboxMessage }}
+        </div>
+      </template>
+    </div>
     <!-- Shared markdown editor for job notes; nested inside the job details dialog. -->
     <MarkdownEditorDialog
       v-model="notesOpen"
@@ -326,15 +286,47 @@
       :question="question"
       @answered="onVenueAnswered"
     />
-  </q-dialog>
+    <template #actions>
+      <!-- moves the job to the trash (restorable for 30 days); the workspace does the delete, so
+             it can leave the page without its own socket reporting the job as gone -->
+      <q-btn
+        flat
+        no-caps
+        color="negative"
+        icon="delete_outline"
+        :label="t('jobs.trash.moveToTrash')"
+        data-edit
+        data-testid="job-move-to-trash"
+        @click="askTrash"
+      />
+      <q-space />
+      <q-btn
+        v-close-popup
+        flat
+        no-caps
+        :label="t('common.cancel')"
+      />
+      <EcAsyncBtn
+        unelevated
+        color="primary"
+        no-caps
+        :disable="!form.title.trim()"
+        :label="t('workspace.save')"
+        data-testid="job-save"
+        :action="save"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
-import AsyncBtn from '@/components/AsyncBtn.vue';
+import { useConfirm } from '@/composables/useConfirm';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import AppDialog from '@/components/AppDialog.vue';
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import { apiErrorText } from '@/utils/errors';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import DateField from '@/components/DateField.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
@@ -394,15 +386,15 @@ let timer = null;
 
 const venueOptions = computed(() => venues.venues.map((v) => ({ value: v.id, label: v.name })));
 const failure = (err) => apiErrorText(err) || t('stockwire.noIntegration');
-const $q = useQuasar();
+const confirm = useConfirm();
 
 function askTrash() {
-  $q.dialog({
+  confirm({
     title: t('jobs.trash.moveToTrash'),
     message: t('jobs.trash.moveConfirm', { title: props.job?.title || '' }),
-    cancel: true,
-    persistent: true,
-    ok: { label: t('jobs.trash.moveToTrash'), color: 'negative', 'data-testid': 'job-trash-move-confirm' },
+    okLabel: t('jobs.trash.moveToTrash'),
+    danger: true,
+    'data-testid': 'job-trash-move-confirm',
   }).onOk(() => {
     emit('update:modelValue', false);
     emit('trash');

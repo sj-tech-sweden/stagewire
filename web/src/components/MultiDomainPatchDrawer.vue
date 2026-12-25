@@ -42,12 +42,11 @@
     <q-separator />
 
     <div v-show="expanded">
-      <div
+      <EcEmptyState
         v-if="!rows.length"
-        class="q-pa-md text-grey-6"
-      >
-        {{ t('workspace.noConnections') }}
-      </div>
+        dense
+        :text="t('workspace.noConnections')"
+      />
 
       <q-virtual-scroll
         v-else-if="$q.screen.lt.sm"
@@ -212,6 +211,7 @@
 </template>
 
 <script setup>
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import AdaptiveTable from '@/components/AdaptiveTable.vue';
 import { apiErrorText } from '@/utils/errors';
 import { isRevisionConflict } from '@/utils/graph';

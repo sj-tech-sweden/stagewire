@@ -102,7 +102,7 @@ test('the job header, the undo state and a delete follow another browser', async
   const title = `After ${Date.now()}`;
   await call(request, headers, 'patch', `/jobs/${job.id}`, { title });
   // the job's title is the workspace header's title
-  await expect(page.getByTestId('job-header-title')).toHaveText(title);
+  await expect(page.getByTestId('job-header').getByRole('heading', { level: 1 })).toHaveText(title);
   await expect(page.getByTestId('history-undo')).toBeEnabled();
 
   await call(request, headers, 'delete', `/jobs/${job.id}`);

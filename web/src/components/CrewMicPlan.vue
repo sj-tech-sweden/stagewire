@@ -108,18 +108,17 @@
                   class="text-caption text-grey-5 q-ml-xs"
                 >{{ song.cue }}</span>
               </div>
-              <q-badge
+              <EcStatusChip
                 v-if="song.event_id === now"
-                color="positive"
                 class="crew-badge"
                 :label="t('workspace.share.micPlanNow')"
+                tone="success"
               />
-              <q-badge
+              <EcStatusChip
                 v-else-if="song.event_id === next"
-                color="warning"
-                text-color="black"
                 class="crew-badge"
                 :label="t('workspace.share.micPlanNext')"
+                tone="warning"
               />
             </div>
           </q-card-section>
@@ -239,6 +238,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import DisplayMeter from '@/components/display/DisplayMeter.vue';
 import { useMixerLevelsStore } from '@/stores/mixerLevels';
 import { levelFor } from '@/utils/displayMeter';

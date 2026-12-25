@@ -75,15 +75,13 @@
             </q-item-label>
           </q-item-section>
           <q-item-section side>
-            <q-chip
+            <EcStatusChip
               v-if="liveFor(device.id)"
-              dense
-              :color="liveFor(device.id).reachable ? 'positive' : 'negative'"
-              text-color="white"
+              :tone="liveFor(device.id).reachable ? 'success' : 'danger'"
               :data-testid="`shure-receiver-live-${device.id}`"
             >
               {{ liveFor(device.id).reachable ? t('shure.reachable') : t('shure.offline') }}
-            </q-chip>
+            </EcStatusChip>
             <q-chip
               v-else
               dense
@@ -227,6 +225,7 @@
 </template>
 
 <script setup>
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

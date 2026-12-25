@@ -21,12 +21,12 @@
       />
     </EcPageHeader>
 
-    <q-banner
+    <EcBanner
       v-if="pageError"
-      class="bg-negative text-white q-mb-md"
-    >
-      {{ pageError }}
-    </q-banner>
+      tone="danger"
+      class="q-mb-md"
+      :text="pageError"
+    />
 
     <div
       v-else-if="!isAdmin"
@@ -81,10 +81,9 @@
               </div>
               <div class="col-12 text-caption text-grey-7">
                 <span v-if="selectedTemplate">{{ selectedTemplate.domain }} · {{ selectedTemplate.report_type }}</span>
-                <q-badge
+                <EcStatusChip
                   v-if="selectedTemplate?.is_builtin"
                   class="q-ml-sm"
-                  color="secondary"
                   :label="t('reports.builtIn')"
                 />
                 <q-toggle
@@ -604,51 +603,43 @@
       </div>
     </template>
 
-    <q-dialog v-model="showUpload">
-      <q-card class="ec-card upload-card">
-        <q-card-section>
-          <div class="text-h6">
-            {{ t('reports.uploadLetterhead') }}
-          </div>
-        </q-card-section>
-        <q-card-section class="q-pt-none">
-          <q-input
-            v-model="uploadName"
-            outlined
-            dense
-            :label="t('reports.letterheadName')"
-          />
-          <q-file
-            v-model="uploadFile"
-            outlined
-            dense
-            accept=".pdf,application/pdf"
-            class="q-mt-sm"
-            :label="t('reports.selectPdfFile')"
-          />
-          <q-toggle
-            v-model="uploadDefault"
-            class="q-mt-sm"
-            :label="t('reports.setAsDefault')"
-          />
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            flat
-            :label="t('app.actions.cancel')"
-            @click="showUpload = false"
-          />
-          <q-btn
-            color="primary"
-            unelevated
-            :loading="uploading"
-            :disable="!uploadFile || !uploadName.trim()"
-            :label="t('app.actions.upload')"
-            @click="uploadLetterhead"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <AppDialog
+      v-model="showUpload"
+      :title="t('reports.uploadLetterhead')"
+    >
+      <q-input
+        v-model="uploadName"
+        outlined
+        dense
+        :label="t('reports.letterheadName')"
+      />
+      <FileField
+        v-model="uploadFile"
+        accept=".pdf,application/pdf"
+        class="q-mt-sm"
+        :label="t('reports.selectPdfFile')"
+      />
+      <q-toggle
+        v-model="uploadDefault"
+        class="q-mt-sm"
+        :label="t('reports.setAsDefault')"
+      />
+      <template #actions>
+        <q-btn
+          flat
+          :label="t('app.actions.cancel')"
+          @click="showUpload = false"
+        />
+        <q-btn
+          color="primary"
+          unelevated
+          :loading="uploading"
+          :disable="!uploadFile || !uploadName.trim()"
+          :label="t('app.actions.upload')"
+          @click="uploadLetterhead"
+        />
+      </template>
+    </AppDialog>
   </q-page>
 </template>
 
@@ -656,6 +647,11 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
+import { useConfirm } from '@/composables/useConfirm';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
+import AppDialog from '@/components/AppDialog.vue';
+import FileField from '@/components/FileField.vue';
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue'
 import ReportLayoutEditor from '@/components/ReportLayoutEditor.vue'
 import NumberField from '@/components/NumberField.vue'
@@ -664,6 +660,7 @@ import { useAuthStore } from '@/stores/auth'
 
 const { t, locale } = useI18n()
 const $q = useQuasar()
+const confirm = useConfirm();
 const store = useReportsStore()
 const authStore = useAuthStore()
 const isAdmin = computed(() => authStore.isAdmin)
@@ -951,12 +948,10 @@ async function duplicateTemplate() {
 function deleteTemplate() {
   const deletedTemplate = selectedTemplate.value
   if (!deletedTemplate) return
-  $q.dialog({
+  confirm({
     title: t('reports.deleteTemplate'),
     message: t('reports.deleteTemplateConfirm', { name: deletedTemplate.name }),
-    cancel: t('app.actions.cancel'),
-    ok: t('app.actions.delete'),
-    persistent: true,
+    danger: true,
   }).onOk(async () => {
     try {
       await store.deleteTemplate(deletedTemplate.id)
@@ -1073,12 +1068,10 @@ async function saveMargins(letterhead) {
 }
 
 async function deleteLetterhead(letterhead) {
-  $q.dialog({
+  confirm({
     title: t('reports.deleteLetterhead'),
     message: t('reports.deleteLetterheadConfirm', { name: letterhead.name }),
-    cancel: t('app.actions.cancel'),
-    ok: t('app.actions.delete'),
-    persistent: true,
+    danger: true,
   }).onOk(async () => {
     try {
       await store.deleteLetterhead(letterhead.id)
@@ -1264,7 +1257,4 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.upload-card {
-  width: min(92vw, 480px);
-}
 </style>

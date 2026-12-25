@@ -18,10 +18,10 @@
           <div class="text-subtitle2">
             {{ t('dmxMonitor.title') }}
           </div>
-          <q-badge
+          <EcStatusChip
             v-if="running"
-            color="positive"
             :label="t('dmxMonitor.live')"
+            tone="success"
             data-testid="dmx-monitor-live"
           />
         </div>
@@ -101,15 +101,13 @@
           {{ sourcesText(n) }}
         </span>
       </div>
-      <q-banner
+      <EcBanner
         v-if="frames[n]?.fight"
-        dense
-        rounded
-        class="bg-warning text-black q-mb-xs"
         :data-testid="`dmx-monitor-fight-${n}`"
-      >
-        {{ t('dmxMonitor.fight') }}
-      </q-banner>
+        tone="warning"
+        class="q-mb-xs"
+        :text="t('dmxMonitor.fight')"
+      />
       <div
         class="dmx-grid"
         :class="{ 'dmx-grid--narrow': $q.screen.lt.sm }"
@@ -136,6 +134,8 @@
 </template>
 
 <script setup>
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import { computed, onBeforeUnmount, ref, toRef, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';

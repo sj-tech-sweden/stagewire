@@ -39,29 +39,22 @@
         class="q-mt-sm column q-gutter-xs"
         data-testid="dsnake-issues"
       >
-        <q-banner
+        <EcBanner
           v-for="(issue, i) in issues"
           :key="`${issue.code}-${i}`"
-          dense
-          rounded
-          :class="issue.severity === 'error' ? 'bg-negative text-white' : 'bg-warning text-black'"
           :data-testid="`dsnake-issue-${issue.code}`"
           :data-severity="issue.severity"
-        >
-          <template #avatar>
-            <q-icon :name="issue.severity === 'error' ? 'error' : 'warning'" />
-          </template>
-          {{ issue.message }}
-        </q-banner>
+          :tone="issue.severity === 'error' ? 'danger' : 'warning'"
+          :text="issue.message"
+        />
       </div>
 
-      <div
+      <EcEmptyState
         v-if="loaded && !chains.length"
-        class="text-grey-6 q-mt-sm"
         data-testid="dsnake-empty"
-      >
-        {{ t('console.dsnake.empty') }}
-      </div>
+        dense
+        :text="t('console.dsnake.empty')"
+      />
 
       <div
         v-for="chain in chains"
@@ -74,17 +67,13 @@
             {{ chain.root_name }}
             <span class="text-grey-6">· {{ chain.root_label || chain.root_port }}</span>
           </div>
-          <q-chip
-            dense
-            :color="over(chain, 'in') ? 'warning' : 'grey-8'"
-            :text-color="over(chain, 'in') ? 'black' : 'white'"
+          <EcStatusChip
+            :tone="over(chain, 'in') ? 'warning' : 'neutral'"
             :label="t('console.dsnake.totalIn', { n: chain.total_in, max: limit(chain).max_in })"
             data-testid="dsnake-total-in"
           />
-          <q-chip
-            dense
-            :color="over(chain, 'out') ? 'warning' : 'grey-8'"
-            :text-color="over(chain, 'out') ? 'black' : 'white'"
+          <EcStatusChip
+            :tone="over(chain, 'out') ? 'warning' : 'neutral'"
             :label="t('console.dsnake.totalOut', { n: chain.total_out, max: limit(chain).max_out })"
             data-testid="dsnake-total-out"
           />
@@ -212,9 +201,13 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import { useConfirm } from '@/composables/useConfirm';
 import { api } from '@/boot/api';
 import { useGraphStore } from '@/stores/graph';
 import { graphBase } from '@/utils/patching';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({
@@ -228,6 +221,7 @@ const graphRoot = computed(() => graphBase(scopeId.value, props.venueId ? "venue
 const emit = defineEmits(['changed']);
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const graph = useGraphStore();
 
 const report = ref({ chains: [], issues: [], limits: {} });
@@ -319,11 +313,11 @@ async function saveCable(hop) {
 }
 
 async function disconnect(edgeId, name) {
-  $q.dialog({
+  confirm({
     title: t('console.dsnake.disconnectTitle'),
     message: t('console.dsnake.disconnectConfirm', { name }),
-    cancel: true,
-    persistent: false,
+    okLabel: t('console.dsnake.disconnectTitle'),
+    danger: true,
   }).onOk(async () => {
     try {
       await graph.deleteEdge(scopeId.value, edgeId);

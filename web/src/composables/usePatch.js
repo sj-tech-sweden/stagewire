@@ -1,5 +1,5 @@
-import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import { useConfirm } from '@/composables/useConfirm';
 import { api } from '@/boot/api';
 import { graphBase, isCancelled, retryWithMove } from '@/utils/patching';
 
@@ -10,21 +10,20 @@ import { graphBase, isCancelled, retryWithMove } from '@/utils/patching';
 // Every call resolves to the server's answer, or to `{ cancelled: true }` when the user kept the
 // socket where it was (test with `isCancelled`); other errors are thrown for the caller's toast.
 export function usePatch() {
-  const $q = useQuasar();
+  const confirm = useConfirm();
   const { t } = useI18n();
 
   // The one move dialog. `persistent` so a stray tap outside does not count as "no".
   function confirmMove(conflict) {
     return new Promise((resolve) => {
-      $q.dialog({
+      confirm({
         title: t('patching.moveTitle'),
         message: t('patching.moveQuestion', {
           place: conflict.places.join(', ') || t('patching.thisSocket'),
           holder: conflict.holders.join(', ') || '?',
         }),
-        ok: { label: t('patching.moveOk'), color: 'primary', 'data-testid': 'patch-move-ok' },
-        cancel: { label: t('common.cancel'), flat: true, 'data-testid': 'patch-move-cancel' },
-        persistent: true,
+        okLabel: t('patching.moveOk'),
+        'data-testid': 'patch-move-ok',
       })
         .onOk(() => resolve(true))
         .onCancel(() => resolve(false));

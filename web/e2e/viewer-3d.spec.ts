@@ -51,7 +51,7 @@ test('a venue opens in 3D with its surfaces and placed objects, and a speaker ca
   // ground, deck and roof (derived from the flat fields), and the one speaker
   await expect(viewer).toHaveAttribute('data-surfaces', '3');
   await expect(viewer).toHaveAttribute('data-objects', '1');
-  await page.getByTestId('viewer-3d-close').click();
+  await page.getByTestId('viewer-3d-dialog').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByTestId('viewer-3d-dialog')).toHaveCount(0);
 
   // lay it on its side through the graph (the inspector writes the same columns) and it is stored
@@ -191,7 +191,7 @@ test('cameras and projectors show their views in 3D, say what is missing, and ta
   await expect(rows).toHaveCount(2);
   await expect(page.getByTestId('view-missing')).toHaveCount(2);
   await expect(rows.filter({ hasText: 'Proj' })).toContainText('Throw ratio, shortest');
-  await page.getByTestId('viewer-3d-close').click();
+  await page.getByTestId('viewer-3d-dialog').getByRole('button', { name: 'Close', exact: true }).click();
 
   // select the projector on the plan and give its device a preset from the inspector
   const canvas = page.getByTestId('workspace-canvas');
@@ -277,7 +277,7 @@ test('cameras and projectors show their views in 3D, say what is missing, and ta
 
   // on a phone the list goes under the scene, still with its look-through button (reopened at
   // phone width, after closing the inspector's bottom sheet, as a phone user would)
-  await page.getByTestId('viewer-3d-close').click();
+  await page.getByTestId('viewer-3d-dialog').getByRole('button', { name: 'Close', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 800 });
   await page.getByTestId('inspector-close').click();
   await page.getByTestId('open-3d').click();

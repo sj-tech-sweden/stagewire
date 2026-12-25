@@ -411,13 +411,12 @@
       </q-td>
     </template>
   </AdaptiveTable>
-  <div
+  <EcEmptyState
     v-if="!channels.length"
-    class="text-caption text-grey-6 q-pa-md"
     data-testid="channel-table-empty"
-  >
-    {{ t('console.noChannelsHint') }}
-  </div>
+    dense
+    :text="t('console.noChannelsHint')"
+  />
 </template>
 
 <script setup>
@@ -425,6 +424,7 @@
 // Split out of ChannelListEditor.vue (#378): the page keeps the state and provides it; this file is
 // the markup only, unchanged from when it lived in the page.
 import { inject } from 'vue';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import AdaptiveTable from '@/components/AdaptiveTable.vue';
 import ColourMenu from '@/components/ColourMenu.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';

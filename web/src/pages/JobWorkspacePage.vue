@@ -108,28 +108,18 @@
       @discard="graph.clearConflict()"
     />
 
-    <q-banner
+    <EcBanner
       v-if="job?.stockwire_job_id && job?.stockwire_status === 'cancelled'"
-      dense
-      rounded
-      class="bg-negative text-white q-mb-sm"
+      tone="danger"
+      class="q-mb-sm"
       data-testid="stockwire-cancelled"
-    >
-      <template #avatar>
-        <q-icon name="event_busy" />
-      </template>
-      {{ t('stockwire.cancelled') }}
-    </q-banner>
-    <q-banner
+      :text="t('stockwire.cancelled')"
+    />
+    <EcBanner
       v-if="canFillFromEarlier"
-      dense
-      rounded
-      class="bg-info text-white q-mb-sm"
+      class="q-mb-sm"
       data-testid="start-from-earlier"
     >
-      <template #avatar>
-        <q-icon name="content_copy" />
-      </template>
       {{ t('jobCopy.startFromEarlierHint') }}
       <template #action>
         <q-btn
@@ -140,7 +130,7 @@
           @click="fillOpen = true"
         />
       </template>
-    </q-banner>
+    </EcBanner>
     <!-- data-live: the job socket's state (connecting / open / closed). "open" means the server has
          put this page in the job's room, so a test waits for it before another client writes. -->
     <JobHeader />
@@ -200,20 +190,19 @@
       >
         {{ phase }} {{ Math.round(phases[phase].watts) }} W
       </q-chip>
-      <q-chip
+      <EcStatusChip
         v-if="phases.imbalanceLevel === 'warn'"
-        dense
-        color="warning"
-        text-color="black"
         icon="warning"
+        tone="warning"
       >
         {{ t('workspace.imbalance') }} {{ graph.loads.imbalance_pct }}%
-      </q-chip>
+      </EcStatusChip>
     </div>
 
-    <q-banner
+    <EcBanner
       v-if="graph.error"
-      class="bg-negative text-white q-mb-md"
+      tone="danger"
+      class="q-mb-md"
       data-testid="graph-error"
     >
       {{ t('workspace.loadFailed') }}: {{ graph.error }}
@@ -225,7 +214,7 @@
           @click="loadWorkspace"
         />
       </template>
-    </q-banner>
+    </EcBanner>
 
     <div class="row q-col-gutter-md">
       <div
@@ -234,12 +223,11 @@
         @dragover.prevent
         @drop.prevent="onProductDrop"
       >
-        <q-banner
+        <EcEmptyState
           v-if="!graph.devices.length && !graph.loading && graph.mode === 'list'"
-          class="bg-grey-9 text-white rounded-borders"
-        >
-          {{ t('workspace.empty') }}
-        </q-banner>
+          icon="inventory_2"
+          :text="t('workspace.empty')"
+        />
         <template v-else>
           <WorkspaceCanvasMode v-if="graph.mode === 'canvas'" />
           <ChannelListEditor
@@ -410,10 +398,14 @@
 </template>
 
 <script setup>
+import { useConfirm } from '@/composables/useConfirm';
 import { apiErrorText } from '@/utils/errors';
 import { usePatch } from '@/composables/usePatch';
 import { formatDateTime } from '@/utils/datetime';
 import { isRevisionConflict } from '@/utils/graph';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import OutletInspector from '@/components/OutletInspector.vue';
 import CableRoutingPanel from '@/components/CableRoutingPanel.vue';
 import { buildCableRowsFromGraph, channelEndpoint, isCableEdge } from '@/utils/graphViews';
@@ -529,6 +521,7 @@ const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const graph = useGraphStore();
 const selection = useSelectionStore();
 const consoleFollow = useConsoleFollowStore();
@@ -1384,11 +1377,10 @@ async function ensureVenue() {
   if (current?.venue_id) return current.venue_id;
   const name = current?.venue_name || current?.title || t('workspace.newVenue');
   const confirmed = await new Promise((resolve) => {
-    $q.dialog({
+    confirm({
       title: t('workspace.addOutletOnMap'),
       message: t('workspace.createVenueConfirm', { name }),
-      cancel: true,
-      persistent: true,
+      okLabel: t('workspace.addOutletOnMap'),
     })
       .onOk(() => resolve(true))
       .onCancel(() => resolve(false))
@@ -2113,24 +2105,24 @@ function removeDevice(device) {
   const count = owned.length
     ? graph.devices.filter((d) => d.kind === 'channel' && owned.includes(legacyId(d))).length
     : 0;
-  $q.dialog({
-    title: t('workspace.remove'),
-    message: count ? t('placeItem.deleteQuestion', { name: device.name, n: count }) : device.name,
-    ...(count
-      ? {
-          options: {
-            type: 'radio',
-            model: 'delete',
-            items: [
-              { label: t('placeItem.deleteChannels'), value: 'delete' },
-              { label: t('placeItem.keepChannels'), value: 'keep' },
-            ],
-          },
-        }
-      : {}),
-    cancel: true,
-    persistent: true,
-  }).onOk(async (choice) => {
+  const title = t('workspace.remove');
+  const question = count
+    ? $q.dialog({
+        title,
+        message: t('placeItem.deleteQuestion', { name: device.name, n: count }),
+        options: {
+          type: 'radio',
+          model: 'delete',
+          items: [
+            { label: t('placeItem.deleteChannels'), value: 'delete' },
+            { label: t('placeItem.keepChannels'), value: 'keep' },
+          ],
+        },
+        cancel: true,
+        persistent: true,
+      })
+    : confirm({ title, message: device.name, okLabel: title, danger: true });
+  question.onOk(async (choice) => {
     try {
       await graph.deleteDevice(jobId, device.id, { channels: count ? choice : 'keep' });
       graph.selectedDeviceId = null;

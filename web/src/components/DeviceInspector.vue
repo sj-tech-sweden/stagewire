@@ -284,10 +284,10 @@
           data-testid="request-add"
           @click="emit('request-booking', device)"
         />
-        <q-badge
+        <EcStatusChip
           v-else
-          :color="device.stockwire_request_status === 'failed' ? 'negative' : 'positive'"
           :label="statusLabel"
+          :tone="device.stockwire_request_status === 'failed' ? 'danger' : 'success'"
         />
       </div>
 
@@ -438,9 +438,11 @@
 </template>
 
 <script setup>
+import { useConfirm } from '@/composables/useConfirm';
 import { apiErrorText } from '@/utils/errors';
 import { isRevisionConflict } from '@/utils/graph';
 import { computed, provide, reactive, ref, toRef, watch } from 'vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import InspectorElementSection from '@/components/inspector/InspectorElementSection.vue';
 import InspectorRiggingSection from '@/components/inspector/InspectorRiggingSection.vue';
 import InspectorShureCard from '@/components/inspector/InspectorShureCard.vue';
@@ -534,6 +536,7 @@ const canDuplicate = computed(() => !isVirtual(props.device));
 
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const graph = useGraphStore();
 const stagePlot = useStagePlotStore();
 // the item types that have a channel template ("Add from template…"); a failed load hides it
@@ -621,17 +624,10 @@ const hasTemplate = computed(() => {
 });
 // Link an existing channel: every channel not already the item's; one on another item is listed,
 // disabled, with that item's name. Typing filters by number or name.
-const linkFilter = ref('');
 const linkOptions = computed(() => {
   const own = new Set(ownIds.value.map(String));
-  const needle = linkFilter.value.trim().toLowerCase();
-  return channelOptions.value.filter((o) => !own.has(String(o.value)) && (!needle || o.label.toLowerCase().includes(needle)));
+  return channelOptions.value.filter((o) => !own.has(String(o.value)));
 });
-function filterLinkOptions(value, update) {
-  update(() => {
-    linkFilter.value = value || '';
-  });
-}
 // Each change sends the whole ordered list, built from the store; the store only catches up after
 // the write's refetch, so a second click before then would send a list without the first change
 // (unlinking B then C quickly would link B again). The buttons wait while a write is out.
@@ -657,11 +653,10 @@ function unlinkChannel(channel) {
 // Deleting a channel unlinks it from the item on the server at once (issue #322), so only the
 // channel itself is deleted here.
 function deleteChannel(channel) {
-  $q.dialog({
+  confirm({
     title: t('stagePlot.channelDelete'),
     message: t('stagePlot.channelDeleteAsk', { name: `${channel.number ?? ''} ${channel.name || ''}`.trim() }),
-    cancel: true,
-    persistent: true,
+    danger: true,
   }).onOk(async () => {
     try {
       await graph.deleteDevice(scopeId.value, channel.id);
@@ -1133,9 +1128,9 @@ async function onNetboxPrefixChange(prefixId) {
   await save({ attributes: { network_prefix: opt.prefix } });
   await queryNetboxIps(opt.prefix);
 }
-const netboxStatusColor = computed(() => {
+const netboxStatusTone = computed(() => {
   const s = props.device?.attributes?.netbox_sync_status;
-  return { ok: 'positive', conflict: 'negative', error: 'negative', pending: 'warning' }[s] || 'grey';
+  return { ok: 'success', conflict: 'danger', error: 'danger', pending: 'warning' }[s] || 'neutral';
 });
 
 async function queryNetboxIps(prefixOverride) {
@@ -1418,7 +1413,6 @@ provide(DEVICE_INSPECTOR, {
   dstPortOptions,
   elementLinks,
   emit,
-  filterLinkOptions,
   form,
   gearOptions,
   hasPlotLinks,
@@ -1449,7 +1443,7 @@ provide(DEVICE_INSPECTOR, {
   netboxPrefixesLoading,
   netboxQuerying,
   netboxSelectedIp,
-  netboxStatusColor,
+  netboxStatusTone,
   netboxVlanOptions,
   netboxVlansLoading,
   networkProtocols,

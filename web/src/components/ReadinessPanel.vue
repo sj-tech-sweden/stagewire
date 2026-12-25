@@ -4,10 +4,10 @@
       <div class="text-h6">
         {{ t('readiness.title') }}
       </div>
-      <q-badge
+      <EcStatusChip
         v-if="readiness.blockerCount"
-        color="negative"
         :label="t('readiness.blockers', { n: readiness.blockerCount })"
+        tone="danger"
         data-testid="readiness-blocker-count"
       />
       <q-space />
@@ -210,6 +210,7 @@ import { useStockwireStore } from '@/stores/stockwire';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import { apiErrorText } from '@/utils/errors';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import ConsoleDriftDialog from '@/components/ConsoleDriftDialog.vue';
 
 const props = defineProps({

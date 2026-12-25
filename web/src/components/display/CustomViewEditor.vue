@@ -1,228 +1,222 @@
 <template>
-  <!-- Full screen at every size: Quasar caps a normal dialog at 560px on wider screens, which
-       made the labels and the preview unreadable. -->
-  <q-dialog
+  <!-- Full screen at every size: the labels and the preview need the room. -->
+  <AppDialog
     :model-value="modelValue"
+    :title="view?.name || t('display.manage.newPreset')"
     maximized
+    data-testid="view-editor"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card
-      class="view-editor column no-wrap"
-      data-testid="view-editor"
-    >
-      <q-card-section class="row items-center q-col-gutter-sm">
-        <div class="col-12 col-sm">
-          <q-input
-            v-model="name"
-            dense
-            outlined
-            :label="t('display.manage.presetName')"
-            data-testid="view-name"
-          />
-        </div>
-        <div class="col-auto text-caption text-grey-6">
-          {{ t('display.editor.hint') }}
-        </div>
-      </q-card-section>
+    <div class="row items-center q-col-gutter-sm q-mb-md">
+      <div class="col-12 col-sm">
+        <q-input
+          v-model="name"
+          dense
+          outlined
+          :label="t('display.manage.presetName')"
+          data-testid="view-name"
+        />
+      </div>
+      <div class="col-auto text-caption text-grey-6">
+        {{ t('display.editor.hint') }}
+      </div>
+    </div>
 
-      <q-card-section class="view-editor-body row q-col-gutter-md">
-        <!-- The widget list: order, width, and what each custom fields widget shows. -->
-        <div class="col-12 col-md-5">
-          <div class="text-subtitle2 q-mb-xs">
-            {{ t('display.editor.widgets') }}
-          </div>
-          <div
-            v-for="(widget, index) in widgets"
-            :key="index"
-            class="view-editor-row q-pa-sm q-mb-sm"
-            data-testid="view-widget-row"
-          >
-            <div class="row items-center no-wrap q-gutter-xs">
-              <div class="col text-weight-medium">
-                {{ index + 1 }}. {{ t(`display.widgets.${widget.type}`) }}
-              </div>
-              <q-select
-                v-model="widget.span"
-                dense
-                outlined
-                emit-value
-                map-options
-                :options="spanOptions"
-                style="min-width: 110px"
-                :aria-label="t('display.editor.width')"
-                data-testid="view-widget-span"
-              />
-              <q-btn
-                flat
-                round
-                dense
-                icon="arrow_upward"
-                data-edit
-                :disable="index === 0"
-                :aria-label="t('display.editor.moveUp')"
-                data-testid="view-widget-up"
-                @click="move(index, -1)"
-              />
-              <q-btn
-                flat
-                round
-                dense
-                icon="arrow_downward"
-                data-edit
-                :disable="index === widgets.length - 1"
-                :aria-label="t('display.editor.moveDown')"
-                data-testid="view-widget-down"
-                @click="move(index, 1)"
-              />
-              <q-btn
-                flat
-                round
-                dense
-                color="negative"
-                icon="delete"
-                data-edit
-                :aria-label="t('display.editor.remove')"
-                data-testid="view-widget-remove"
-                @click="widgets.splice(index, 1)"
-              />
+    <div class="row q-col-gutter-md">
+      <!-- The widget list: order, width, and what each custom fields widget shows. -->
+      <div class="col-12 col-md-5">
+        <div class="text-subtitle2 q-mb-xs">
+          {{ t('display.editor.widgets') }}
+        </div>
+        <div
+          v-for="(widget, index) in widgets"
+          :key="index"
+          class="view-editor-row q-pa-sm q-mb-sm"
+          data-testid="view-widget-row"
+        >
+          <div class="row items-center no-wrap q-gutter-xs">
+            <div class="col text-weight-medium">
+              {{ index + 1 }}. {{ t(`display.widgets.${widget.type}`) }}
             </div>
             <q-select
-              v-if="widget.type === 'mic_plan'"
-              v-model="widget.scope"
-              class="q-mt-xs"
+              v-model="widget.span"
               dense
               outlined
               emit-value
               map-options
-              :options="scopeOptions"
-              :label="t('display.editor.scope')"
-              data-testid="view-widget-scope"
-            />
-            <q-toggle
-              v-if="widget.type === 'mic_plan'"
-              v-model="widget.follow"
-              dense
-              :label="t('display.editor.follow')"
-              data-testid="view-widget-follow"
-            >
-              <q-tooltip>{{ t('display.editor.followHint') }}</q-tooltip>
-            </q-toggle>
-            <!-- Only meaningful with Follow on (the bounded, scrolling card); empty = no limit. -->
-            <NumberField
-              v-if="widget.type === 'mic_plan'"
-              v-model="widget.max_songs"
-              integer
-              live
-              nullable
-              class="q-mt-xs"
-              clearable
-              :min="1"
-              :max="50"
-              :disable="!widget.follow"
-              :label="t('display.editor.maxSongs')"
-              :hint="t('display.editor.maxSongsHint')"
-              data-testid="view-widget-max-songs"
-            />
-            <q-select
-              v-if="widget.type === 'custom_fields' || widget.type === 'mic_plan'"
-              v-model="widget.fields"
-              class="q-mt-xs"
-              dense
-              outlined
-              multiple
-              use-chips
-              use-input
-              new-value-mode="add-unique"
-              hide-dropdown-icon
-              :options="fieldOptions"
-              :label="t('display.editor.fields')"
-              :hint="t('display.editor.fieldsHint')"
-              data-testid="view-widget-fields"
-            />
-          </div>
-          <div class="row items-center q-gutter-sm q-mt-sm">
-            <q-select
-              v-model="addType"
-              dense
-              outlined
-              emit-value
-              map-options
-              style="min-width: 220px"
-              :options="addOptions"
-              :label="t('display.editor.addWidget')"
-              data-testid="view-add-type"
+              :options="spanOptions"
+              style="min-width: 110px"
+              :aria-label="t('display.editor.width')"
+              data-testid="view-widget-span"
             />
             <q-btn
-              no-caps
-              outline
-              icon="add"
+              flat
+              round
+              dense
+              icon="arrow_upward"
               data-edit
-              :label="t('display.editor.add')"
-              :disable="!addType || widgets.length >= maxWidgets"
-              data-testid="view-add"
-              @click="addWidget"
+              :disable="index === 0"
+              :aria-label="t('display.editor.moveUp')"
+              data-testid="view-widget-up"
+              @click="move(index, -1)"
+            />
+            <q-btn
+              flat
+              round
+              dense
+              icon="arrow_downward"
+              data-edit
+              :disable="index === widgets.length - 1"
+              :aria-label="t('display.editor.moveDown')"
+              data-testid="view-widget-down"
+              @click="move(index, 1)"
+            />
+            <q-btn
+              flat
+              round
+              dense
+              color="negative"
+              icon="delete"
+              data-edit
+              :aria-label="t('display.editor.remove')"
+              data-testid="view-widget-remove"
+              @click="widgets.splice(index, 1)"
+            />
+          </div>
+          <q-select
+            v-if="widget.type === 'mic_plan'"
+            v-model="widget.scope"
+            class="q-mt-xs"
+            dense
+            outlined
+            emit-value
+            map-options
+            :options="scopeOptions"
+            :label="t('display.editor.scope')"
+            data-testid="view-widget-scope"
+          />
+          <q-toggle
+            v-if="widget.type === 'mic_plan'"
+            v-model="widget.follow"
+            dense
+            :label="t('display.editor.follow')"
+            data-testid="view-widget-follow"
+          >
+            <q-tooltip>{{ t('display.editor.followHint') }}</q-tooltip>
+          </q-toggle>
+          <!-- Only meaningful with Follow on (the bounded, scrolling card); empty = no limit. -->
+          <NumberField
+            v-if="widget.type === 'mic_plan'"
+            v-model="widget.max_songs"
+            integer
+            live
+            nullable
+            class="q-mt-xs"
+            clearable
+            :min="1"
+            :max="50"
+            :disable="!widget.follow"
+            :label="t('display.editor.maxSongs')"
+            :hint="t('display.editor.maxSongsHint')"
+            data-testid="view-widget-max-songs"
+          />
+          <SearchSelect
+            v-if="widget.type === 'custom_fields' || widget.type === 'mic_plan'"
+            v-model="widget.fields"
+            allow-new
+            class="q-mt-xs"
+            multiple
+            :options="fieldOptions"
+            :label="t('display.editor.fields')"
+            :hint="t('display.editor.fieldsHint')"
+            data-testid="view-widget-fields"
+          />
+        </div>
+        <div class="row items-center q-gutter-sm q-mt-sm">
+          <q-select
+            v-model="addType"
+            dense
+            outlined
+            emit-value
+            map-options
+            style="min-width: 220px"
+            :options="addOptions"
+            :label="t('display.editor.addWidget')"
+            data-testid="view-add-type"
+          />
+          <q-btn
+            no-caps
+            outline
+            icon="add"
+            data-edit
+            :label="t('display.editor.add')"
+            :disable="!addType || widgets.length >= maxWidgets"
+            data-testid="view-add"
+            @click="addWidget"
+          />
+        </div>
+      </div>
+
+      <!-- The preview: the same components a screen draws, with the job's data. -->
+      <div class="col-12 col-md-7">
+        <div class="text-subtitle2 q-mb-xs">
+          {{ t('display.editor.preview') }}
+        </div>
+        <div
+          class="view-preview"
+          data-testid="view-preview"
+        >
+          <!-- Follow is left off here on purpose: it bounds the card and scrolls the running song to
+                 its top, which would fight the preview's own layout. It only acts on a real screen.
+                 With follow off max_songs is ignored too, so the preview always shows the full list. -->
+          <div class="view-preview-grid">
+            <DisplayWidget
+              v-for="(widget, index) in widgets"
+              :key="index"
+              :type="widget.type"
+              :span="widget.span"
+              :source="sources[widget.type] || 'link'"
+              :planning="preview.planning || []"
+              :live="liveForType(widget.type, preview.live || {})"
+              :fields="widget.fields || []"
+              :scope="widget.scope || 'all'"
+              :follow="false"
             />
           </div>
         </div>
+      </div>
+    </div>
 
-        <!-- The preview: the same components a screen draws, with the job's data. -->
-        <div class="col-12 col-md-7">
-          <div class="text-subtitle2 q-mb-xs">
-            {{ t('display.editor.preview') }}
-          </div>
-          <div
-            class="view-preview"
-            data-testid="view-preview"
-          >
-            <!-- Follow is left off here on purpose: it bounds the card and scrolls the running song to
-                 its top, which would fight the preview's own layout. It only acts on a real screen.
-                 With follow off max_songs is ignored too, so the preview always shows the full list. -->
-            <div class="view-preview-grid">
-              <DisplayWidget
-                v-for="(widget, index) in widgets"
-                :key="index"
-                :type="widget.type"
-                :span="widget.span"
-                :source="sources[widget.type] || 'link'"
-                :planning="preview.planning || []"
-                :live="liveForType(widget.type, preview.live || {})"
-                :fields="widget.fields || []"
-                :scope="widget.scope || 'all'"
-                :follow="false"
-              />
-            </div>
-          </div>
-        </div>
-      </q-card-section>
-
-      <q-card-actions align="right">
-        <q-btn
-          v-close-popup
-          flat
-          no-caps
-          :label="t('common.cancel')"
-        />
-        <AsyncBtn
-          color="primary"
-          no-caps
-          :disable="!name.trim() || !widgets.length"
-          :label="t('common.save')"
-          data-testid="view-save"
-          :action="save"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+    <template #actions>
+      <q-btn
+        v-close-popup
+        flat
+        no-caps
+        :label="t('common.cancel')"
+      />
+      <EcAsyncBtn
+        unelevated
+        color="primary"
+        no-caps
+        :disable="!name.trim() || !widgets.length"
+        :label="t('common.save')"
+        data-testid="view-save"
+        :action="save"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
-import AsyncBtn from '@/components/AsyncBtn.vue';
+import AppDialog from '@/components/AppDialog.vue';
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import DisplayWidget from '@/components/display/DisplayWidget.vue';
 import NumberField from '@/components/NumberField.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import { liveForType } from '@/utils/displayLive';
 
 // A custom view, edited with a live preview (issue #199). The left column sets what is shown, in
@@ -342,14 +336,6 @@ async function save() {
 </script>
 
 <style scoped>
-.view-editor {
-  width: 100%;
-  height: 100%;
-  max-width: none;
-}
-.view-editor-body {
-  overflow: auto;
-}
 .view-editor-row {
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 6px;

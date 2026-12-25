@@ -4,213 +4,207 @@
        asks for a dry run as the pattern changes and shows old -> new, then writes all rows at once.
        A secondary stereo leg follows its primary and is shown as such. A dialog, so a phone uses
        it the same way by tap. -->
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('bulkRows.title', { count: ids.length }, ids.length)"
+    data-testid="bulk-rows-dialog"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card
-      :style="$q.screen.lt.sm ? '' : 'width: 560px; max-width: 94vw'"
-      data-testid="bulk-rows-dialog"
-    >
-      <q-card-section class="text-h6">
-        {{ t('bulkRows.title', { count: ids.length }, ids.length) }}
-      </q-card-section>
-      <q-card-section class="q-pt-none column q-gutter-sm">
-        <q-toggle
-          v-model="renaming"
-          :label="t('bulkRows.rename')"
-          data-testid="bulk-rename-toggle"
+    <div class="column q-gutter-sm">
+      <q-toggle
+        v-model="renaming"
+        :label="t('bulkRows.rename')"
+        data-testid="bulk-rename-toggle"
+      />
+      <div
+        v-if="renaming"
+        class="row q-col-gutter-sm"
+      >
+        <q-input
+          v-model="pattern.prefix"
+          dense
+          outlined
+          class="col-12 col-sm-6"
+          :label="t('bulkRows.prefix')"
+          data-testid="bulk-prefix"
         />
-        <div
-          v-if="renaming"
-          class="row q-col-gutter-sm"
-        >
-          <q-input
-            v-model="pattern.prefix"
-            dense
-            outlined
-            class="col-12 col-sm-6"
-            :label="t('bulkRows.prefix')"
-            data-testid="bulk-prefix"
+        <q-input
+          v-model="alternateText"
+          dense
+          outlined
+          class="col-12 col-sm-6"
+          :label="t('bulkRows.alternate')"
+          :hint="t('bulkRows.alternateHint')"
+          data-testid="bulk-alternate"
+        />
+        <q-toggle
+          v-model="pattern.number"
+          class="col-12"
+          :label="t('bulkRows.number')"
+          data-testid="bulk-number"
+        />
+        <template v-if="pattern.number">
+          <NumberField
+            v-model="pattern.start"
+            live
+            nullable
+            integer
+            class="col-4"
+            :label="t('bulkRows.start')"
+            data-testid="bulk-start"
           />
-          <q-input
-            v-model="alternateText"
-            dense
-            outlined
-            class="col-12 col-sm-6"
-            :label="t('bulkRows.alternate')"
-            :hint="t('bulkRows.alternateHint')"
-            data-testid="bulk-alternate"
+          <NumberField
+            v-model="pattern.step"
+            live
+            nullable
+            integer
+            class="col-4"
+            :label="t('bulkRows.step')"
+            data-testid="bulk-step"
           />
-          <q-toggle
-            v-model="pattern.number"
-            class="col-12"
-            :label="t('bulkRows.number')"
-            data-testid="bulk-number"
+          <NumberField
+            v-model="pattern.pad"
+            live
+            nullable
+            integer
+            :min="0"
+            :max="4"
+            class="col-4"
+            :label="t('bulkRows.pad')"
+            data-testid="bulk-pad"
           />
-          <template v-if="pattern.number">
-            <NumberField
-              v-model="pattern.start"
-              live
-              nullable
-              integer
-              class="col-4"
-              :label="t('bulkRows.start')"
-              data-testid="bulk-start"
-            />
-            <NumberField
-              v-model="pattern.step"
-              live
-              nullable
-              integer
-              class="col-4"
-              :label="t('bulkRows.step')"
-              data-testid="bulk-step"
-            />
-            <NumberField
-              v-model="pattern.pad"
-              live
-              nullable
-              integer
-              :min="0"
-              :max="4"
-              class="col-4"
-              :label="t('bulkRows.pad')"
-              data-testid="bulk-pad"
-            />
-          </template>
-        </div>
+        </template>
+      </div>
 
-        <q-toggle
-          v-model="setting"
-          :label="t('bulkRows.setColumn')"
-          data-testid="bulk-set-toggle"
+      <q-toggle
+        v-model="setting"
+        :label="t('bulkRows.setColumn')"
+        data-testid="bulk-set-toggle"
+      />
+      <div
+        v-if="setting"
+        class="row q-col-gutter-sm"
+      >
+        <q-select
+          v-model="field"
+          dense
+          outlined
+          emit-value
+          map-options
+          :options="fieldOptions"
+          class="col-12 col-sm-6"
+          :label="t('bulkRows.column')"
+          data-testid="bulk-field"
         />
-        <div
-          v-if="setting"
-          class="row q-col-gutter-sm"
-        >
+        <!-- the value is edited with the same picker as one row of the table -->
+        <div class="col-12 col-sm-6">
+          <q-toggle
+            v-if="fieldKind === 'bool'"
+            v-model="value"
+            :label="fieldLabel"
+            data-testid="bulk-value"
+          />
           <q-select
-            v-model="field"
+            v-else-if="fieldKind === 'choice'"
+            v-model="value"
             dense
             outlined
             emit-value
             map-options
-            :options="fieldOptions"
-            class="col-12 col-sm-6"
-            :label="t('bulkRows.column')"
-            data-testid="bulk-field"
+            :clearable="field === 'tap_point' || field === 'input_type'"
+            :options="choices"
+            :label="fieldLabel"
+            data-testid="bulk-value"
           />
-          <!-- the value is edited with the same picker as one row of the table -->
-          <div class="col-12 col-sm-6">
-            <q-toggle
-              v-if="fieldKind === 'bool'"
-              v-model="value"
-              :label="fieldLabel"
-              data-testid="bulk-value"
-            />
-            <q-select
-              v-else-if="fieldKind === 'choice'"
-              v-model="value"
-              dense
-              outlined
-              emit-value
-              map-options
-              :clearable="field === 'tap_point' || field === 'input_type'"
-              :options="choices"
-              :label="fieldLabel"
-              data-testid="bulk-value"
-            />
-            <StockwireProductPicker
-              v-else-if="fieldKind === 'stand'"
-              v-model="value"
-              gear-type="stand"
-              own
-              :label="t('stockwire.selectStand')"
-              :hint="''"
-              data-testid="bulk-value"
-            />
-            <StockwireProductPicker
-              v-else-if="fieldKind === 'source'"
-              v-model="value"
-              own
-              :label="fieldLabel"
-              :hint="t('bulkRows.sourceHint')"
-              data-testid="bulk-value"
-            />
-            <ColourField
-              v-else-if="fieldKind === 'colour'"
-              v-model="value"
-              clearable
-              :label="fieldLabel"
-              :hint="value ? undefined : t('workspace.colourUnset')"
-              data-testid="bulk-value"
-            />
-            <q-input
-              v-else
-              v-model="value"
-              dense
-              outlined
-              :label="fieldLabel"
-              data-testid="bulk-value"
-            />
-          </div>
+          <StockwireProductPicker
+            v-else-if="fieldKind === 'stand'"
+            v-model="value"
+            gear-type="stand"
+            own
+            :label="t('stockwire.selectStand')"
+            :hint="''"
+            data-testid="bulk-value"
+          />
+          <StockwireProductPicker
+            v-else-if="fieldKind === 'source'"
+            v-model="value"
+            own
+            :label="fieldLabel"
+            :hint="t('bulkRows.sourceHint')"
+            data-testid="bulk-value"
+          />
+          <ColourField
+            v-else-if="fieldKind === 'colour'"
+            v-model="value"
+            clearable
+            :label="fieldLabel"
+            :hint="value ? undefined : t('workspace.colourUnset')"
+            data-testid="bulk-value"
+          />
+          <q-input
+            v-else
+            v-model="value"
+            dense
+            outlined
+            :label="fieldLabel"
+            data-testid="bulk-value"
+          />
         </div>
+      </div>
 
-        <div
-          v-if="error"
-          class="text-negative text-body2"
-          data-testid="bulk-error"
+      <div
+        v-if="error"
+        class="text-negative text-body2"
+        data-testid="bulk-error"
+      >
+        {{ error }}
+      </div>
+      <q-list
+        v-else-if="preview.length"
+        dense
+        bordered
+        separator
+        class="bulk-preview"
+        data-testid="bulk-preview"
+      >
+        <q-item
+          v-for="row in preview"
+          :key="row.id"
+          data-testid="bulk-preview-row"
         >
-          {{ error }}
-        </div>
-        <q-list
-          v-else-if="preview.length"
-          dense
-          bordered
-          separator
-          class="bulk-preview"
-          data-testid="bulk-preview"
-        >
-          <q-item
-            v-for="row in preview"
-            :key="row.id"
-            data-testid="bulk-preview-row"
-          >
-            <q-item-section>
-              <q-item-label>
-                <span class="text-grey-5">{{ row.name || '–' }}</span>
-                <template v-if="row.follows_primary">
-                  → <em>{{ t('bulkRows.followsPrimary') }}</em>
-                </template>
-                <template v-else-if="row.new_name !== null && row.new_name !== undefined">
-                  → <span data-testid="bulk-new-name">{{ row.new_name }}</span>
-                </template>
-              </q-item-label>
-            </q-item-section>
-          </q-item>
-        </q-list>
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          flat
-          no-caps
-          :label="t('common.cancel')"
-          @click="emit('update:modelValue', false)"
-        />
-        <q-btn
-          color="primary"
-          no-caps
-          :label="t('bulkRows.apply', { count: ids.length }, ids.length)"
-          :loading="busy"
-          :disable="!ready || !!error"
-          data-testid="bulk-apply"
-          @click="apply"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+          <q-item-section>
+            <q-item-label>
+              <span class="text-grey-5">{{ row.name || '–' }}</span>
+              <template v-if="row.follows_primary">
+                → <em>{{ t('bulkRows.followsPrimary') }}</em>
+              </template>
+              <template v-else-if="row.new_name !== null && row.new_name !== undefined">
+                → <span data-testid="bulk-new-name">{{ row.new_name }}</span>
+              </template>
+            </q-item-label>
+          </q-item-section>
+        </q-item>
+      </q-list>
+    </div>
+    <template #actions>
+      <q-btn
+        flat
+        no-caps
+        :label="t('common.cancel')"
+        @click="emit('update:modelValue', false)"
+      />
+      <q-btn
+        unelevated
+        color="primary"
+        no-caps
+        :label="t('bulkRows.apply', { count: ids.length }, ids.length)"
+        :loading="busy"
+        :disable="!ready || !!error"
+        data-testid="bulk-apply"
+        @click="apply"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -221,6 +215,7 @@ import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { INSTRUMENT_GROUP_KEYS } from '@/utils/instrumentGroups';
 import { bulkFields, INPUT_TYPES, parseAlternate } from '@/utils/bulkRows';
+import AppDialog from '@/components/AppDialog.vue';
 import ColourField from '@/components/ColourField.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import NumberField from '@/components/NumberField.vue';

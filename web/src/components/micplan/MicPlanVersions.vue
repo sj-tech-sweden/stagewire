@@ -98,12 +98,12 @@
 </template>
 
 <script setup>
+import { useConfirm } from '@/composables/useConfirm';
 import { computed, inject, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useQuasar } from 'quasar';
 
 const { t } = useI18n();
-const $q = useQuasar();
+const confirm = useConfirm();
 const ctx = inject('micplan');
 const plan = ctx.plan;
 
@@ -121,10 +121,10 @@ async function save() {
   name.value = '';
 }
 function confirmDelete(version) {
-  $q.dialog({
+  confirm({
     title: t('micplan.versions.delete'),
     message: t('micplan.versions.deleteConfirm', { name: version.name }),
-    cancel: true,
+    danger: true,
   }).onOk(() => ctx.actions.deleteVersion(version));
 }
 function formatDate(value) {

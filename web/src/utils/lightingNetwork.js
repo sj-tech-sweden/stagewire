@@ -2,11 +2,11 @@
 
 // Status -> Quasar colour. `not_heard` is grey, not red: the laptop cannot hear Art-Net that a
 // console unicasts to its nodes, so silence here is a hint, never a fault.
-export const STATUS_COLOR = {
-  ok: 'positive',
+export const STATUS_TONE = {
+  ok: 'success',
   short: 'warning',
   conflict: 'warning',
-  not_heard: 'grey-6',
+  not_heard: 'neutral',
 };
 
 // "1/101-116": universe/first-last, the way lighting people write a patch.

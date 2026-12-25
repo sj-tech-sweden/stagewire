@@ -226,54 +226,51 @@
       @open-soft-patch="openSoftPatch"
     />
 
-    <q-dialog v-model="tapPointBusDialog">
-      <q-card style="min-width: 360px">
-        <q-card-section class="text-h6">
-          {{ t("console.busTapPoints") }} — {{ tapPointBusChannel?.source_label || tapPointBusChannel?.attributes?.channel_number }}
-        </q-card-section>
-        <q-card-section>
-          <div
-            v-if="!busesForTapOf(tapPointBusChannel).length"
-            class="text-grey-7"
-            data-testid="channel-bus-tap-empty"
-          >
-            {{ t("console.busTapPointsEmpty") }}
-          </div>
-          <div
-            v-for="b in busesForTapOf(tapPointBusChannel)"
-            :key="b.id"
-            class="row items-center q-gutter-sm q-mb-sm"
-          >
-            <div class="col">
-              {{ b.name }}
-            </div>
-            <q-select
-              :model-value="tapPointBusDraft[b.id]"
-              :options="[{ value: 'pre_eq', label: t('console.tapPoint.pre_eq') }, { value: 'post_eq', label: t('console.tapPoint.post_eq') }, { value: 'post_fade', label: t('console.tapPoint.post_fade') }]"
-              dense
-              outlined
-              emit-value
-              map-options
-              style="min-width: 120px"
-              @update:model-value="(v) => (tapPointBusDraft[b.id] = v)"
-            />
-          </div>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            :label="t('workspace.cancel')"
-          />
-          <AsyncBtn
-            color="primary"
-            unelevated
-            :label="t('workspace.save')"
-            :action="saveBusTapPoints"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <AppDialog
+      v-model="tapPointBusDialog"
+      :title="`${t('console.busTapPoints')} — ${tapPointBusChannel?.source_label || tapPointBusChannel?.attributes?.channel_number}`"
+      size="sm"
+    >
+      <div
+        v-if="!busesForTapOf(tapPointBusChannel).length"
+        class="text-grey-7"
+        data-testid="channel-bus-tap-empty"
+      >
+        {{ t("console.busTapPointsEmpty") }}
+      </div>
+      <div
+        v-for="b in busesForTapOf(tapPointBusChannel)"
+        :key="b.id"
+        class="row items-center q-gutter-sm q-mb-sm"
+      >
+        <div class="col">
+          {{ b.name }}
+        </div>
+        <q-select
+          :model-value="tapPointBusDraft[b.id]"
+          :options="[{ value: 'pre_eq', label: t('console.tapPoint.pre_eq') }, { value: 'post_eq', label: t('console.tapPoint.post_eq') }, { value: 'post_fade', label: t('console.tapPoint.post_fade') }]"
+          dense
+          outlined
+          emit-value
+          map-options
+          style="min-width: 120px"
+          @update:model-value="(v) => (tapPointBusDraft[b.id] = v)"
+        />
+      </div>
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          :label="t('workspace.cancel')"
+        />
+        <EcAsyncBtn
+          color="primary"
+          unelevated
+          :label="t('workspace.save')"
+          :action="saveBusTapPoints"
+        />
+      </template>
+    </AppDialog>
 
     <!-- Reusable markdown editor for channel notes; opened from the card and table notes cells. -->
     <MarkdownEditorDialog
@@ -298,7 +295,9 @@
 </template>
 
 <script setup>
-import AsyncBtn from '@/components/AsyncBtn.vue';
+import { useConfirm } from "@/composables/useConfirm";
+import AppDialog from "@/components/AppDialog.vue";
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import { apiErrorText } from "@/utils/errors";
 import { isRevisionConflict } from "@/utils/graph";
 import {
@@ -381,6 +380,7 @@ const contextId = computed(() => props.venueId || props.jobId);
 const contextKind = computed(() => (props.venueId ? 'venue' : 'job'));
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const graph = useGraphStore();
 const selection = useSelectionStore();
 const consoleFollow = useConsoleFollowStore();
@@ -1387,11 +1387,11 @@ async function saveChain(steps) {
 }
 
 function removeNode(node) {
-  $q.dialog({
+  confirm({
     title: t("workspace.remove"),
     message: node.name,
-    cancel: true,
-    persistent: true,
+    okLabel: t("workspace.remove"),
+    danger: true,
   }).onOk(async () => {
     try {
       await graph.deleteDevice(contextId.value, node.id);

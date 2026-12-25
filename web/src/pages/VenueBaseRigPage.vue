@@ -7,10 +7,10 @@
     class="column no-wrap"
   >
     <!-- a venue that cannot be opened (deleted, a bad link, offline) says so instead of a blank page -->
-    <q-banner
+    <EcBanner
       v-if="loadError && !venue"
-      rounded
-      class="bg-negative text-white q-mb-md"
+      tone="danger"
+      class="q-mb-md"
       data-testid="venue-load-error"
     >
       {{ loadError }}
@@ -22,7 +22,7 @@
           to="/venues"
         />
       </template>
-    </q-banner>
+    </EcBanner>
     <ConflictDialog
       :conflict="graph.conflict"
       @resolve="resolveConflict"
@@ -54,25 +54,15 @@
       @saved="load()"
       @select-mode="selectMode"
     />
-    <div class="row items-center q-col-gutter-sm q-mb-md">
-      <q-btn
-        flat
-        round
-        icon="arrow_back"
-        :aria-label="t('venues.baseRig.back')"
-        @click="goBack"
-      />
-      <!-- grows like the job header's title block: the actions wrap under it on a phone, and a long
-           name ellipsizes instead of running under the undo buttons -->
-      <div style="flex: 1 1 14rem; min-width: 0">
-        <div class="text-h6 ellipsis">
-          {{ venue ? venue.name : '' }}
-        </div>
-        <div class="text-caption">
-          {{ t('venues.baseRig.title') }}
-        </div>
-      </div>
-      <LiveStatusChip :state="live.state.value" />
+    <EcPageHeader
+      :title="venue?.name || ''"
+      :subtitle="t('venues.baseRig.title')"
+      :back-label="t('venues.baseRig.back')"
+      @back="goBack"
+    >
+      <template #title>
+        <LiveStatusChip :state="live.state.value" />
+      </template>
       <HistoryControls
         kind="venue"
         :scope-id="venueId"
@@ -134,7 +124,7 @@
         :loading="pushingNetbox"
         @click="syncNetbox"
       />
-    </div>
+    </EcPageHeader>
 
     <div
       v-if="netboxMessage"
@@ -679,9 +669,10 @@
                NetBox are one implementation. Only the venue's outlet / group picker is the page's. -->
           <!-- an empty rig says how to start, rather than "select a device" -->
           <q-card-section v-else-if="!graph.devices.length">
-            <div class="text-grey-7">
-              {{ t('venues.baseRig.noDevices') }}
-            </div>
+            <EcEmptyState
+              dense
+              :text="t('venues.baseRig.noDevices')"
+            />
           </q-card-section>
           <DeviceInspector
             v-else
@@ -794,88 +785,73 @@
       :venue-id="venueId"
     />
 
-    <q-dialog
+    <AppDialog
       v-model="wwbParseOpen"
       persistent
+      :title="t('channels.wwbMapTitle')"
+      size="lg"
+      closable
     >
-      <q-card style="width: 720px; max-width: 95vw">
-        <q-card-section class="row items-center q-pb-none">
-          <div class="text-h6">
-            {{ t('channels.wwbMapTitle') }}
-          </div>
-          <q-space />
-          <q-btn
-            flat
-            round
-            dense
-            icon="close"
-            @click="wwbParseOpen = false"
-          />
-        </q-card-section>
-        <q-card-section>
-          <q-select
-            v-model="wwbListId"
-            :options="channelListOptions"
-            emit-value
-            map-options
-            outlined
-            dense
-            :label="t('syncUtilities.channelList')"
-            data-testid="wwb-list-select"
-            class="q-mb-sm"
-          />
-          <div class="text-caption text-grey-7 q-mb-sm">
-            {{ t('channels.wwbMapHint') }}
-          </div>
-          <q-list separator>
-            <q-item
-              v-for="(row, idx) in wwbParseRows"
-              :key="row.index"
-              data-testid="wwb-map-row"
-            >
-              <q-item-section>
-                <div class="text-subtitle2">
-                  {{ row.name || `row ${row.index + 1}` }}
-                </div>
-                <div class="text-caption text-grey-6">
-                  {{ wwbRowHint(row) }}<span v-if="wwbRowGroup(row)">· {{ wwbRowGroup(row) }}</span>
-                </div>
-              </q-item-section>
-              <q-item-section side>
-                <q-select
-                  :model-value="wwbMapping[idx]?.channelId"
-                  :options="wwbChannelOptions(idx)"
-                  :label="t('channels.wwbMapStagewireChannel')"
-                  outlined
-                  dense
-                  clearable
-                  emit-value
-                  map-options
-                  :data-testid="`wwb-map-select-${row.index}`"
-                  @update:model-value="(v) => (wwbMapping[idx].channelId = v)"
-                />
-              </q-item-section>
-            </q-item>
-          </q-list>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            flat
-            color="primary"
-            :label="t('channels.wwbMapCancel')"
-            @click="wwbParseOpen = false"
-          />
-          <q-btn
-            color="primary"
-            unelevated
-            :loading="wwbImporting"
-            :label="t('channels.wwbMapConfirm')"
-            data-testid="wwb-map-confirm"
-            @click="confirmVenueWwb"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+      <q-select
+        v-model="wwbListId"
+        :options="channelListOptions"
+        emit-value
+        map-options
+        outlined
+        dense
+        :label="t('syncUtilities.channelList')"
+        data-testid="wwb-list-select"
+        class="q-mb-sm"
+      />
+      <div class="text-caption text-grey-7 q-mb-sm">
+        {{ t('channels.wwbMapHint') }}
+      </div>
+      <q-list separator>
+        <q-item
+          v-for="(row, idx) in wwbParseRows"
+          :key="row.index"
+          data-testid="wwb-map-row"
+        >
+          <q-item-section>
+            <div class="text-subtitle2">
+              {{ row.name || `row ${row.index + 1}` }}
+            </div>
+            <div class="text-caption text-grey-6">
+              {{ wwbRowHint(row) }}<span v-if="wwbRowGroup(row)">· {{ wwbRowGroup(row) }}</span>
+            </div>
+          </q-item-section>
+          <q-item-section side>
+            <q-select
+              :model-value="wwbMapping[idx]?.channelId"
+              :options="wwbChannelOptions(idx)"
+              :label="t('channels.wwbMapStagewireChannel')"
+              outlined
+              dense
+              clearable
+              emit-value
+              map-options
+              :data-testid="`wwb-map-select-${row.index}`"
+              @update:model-value="(v) => (wwbMapping[idx].channelId = v)"
+            />
+          </q-item-section>
+        </q-item>
+      </q-list>
+      <template #actions>
+        <q-btn
+          flat
+          :label="t('channels.wwbMapCancel')"
+          @click="wwbParseOpen = false"
+        />
+        <q-btn
+          color="primary"
+          unelevated
+          :loading="wwbImporting"
+          :label="t('channels.wwbMapConfirm')"
+          data-testid="wwb-map-confirm"
+          @click="confirmVenueWwb"
+        />
+      </template>
+    </AppDialog>
   </q-page>
 </template>
 
@@ -908,6 +884,10 @@ import { useHistoryStore } from '@/stores/history';
 import { useNetboxStore } from '@/stores/netbox';
 import { useAuthStore } from '@/stores/auth';
 import { useVenueSocket } from '@/composables/useVenueSocket';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
+import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue';
+import AppDialog from '@/components/AppDialog.vue';
 import HistoryControls from '@/components/HistoryControls.vue';
 import LiveStatusChip from '@/components/LiveStatusChip.vue';
 import { useLiveStatus } from '@/composables/useLiveStatus';

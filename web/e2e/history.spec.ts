@@ -76,16 +76,16 @@ test('the version drawer lists the steps and restores an earlier version', async
   // going back to the version after the first channel was made removes the other two
   const entries = drawer.getByTestId('history-entry');
   await entries.nth(2).click(); // list, channel 1, channel 2, channel 3 (newest first): the 1st channel
-  await page.getByTestId('history-restore-ok').click();
+  await page.getByTestId('history-restore-ok').getByRole('button').last().click();
   await expect.poll(() => channelCount(request, headers, jobId)).toBe(1);
   // the undone steps stay in the list (dimmed) and can be redone
   await expect(page.getByTestId('history-redo')).toBeEnabled();
   // "Before all changes" goes back to the very start, and a click on the newest entry returns
   await drawer.getByTestId('history-entry-start').click();
-  await page.getByTestId('history-restore-ok').click();
+  await page.getByTestId('history-restore-ok').getByRole('button').last().click();
   await expect.poll(() => channelCount(request, headers, jobId)).toBe(0);
   await entries.first().click();
-  await page.getByTestId('history-restore-ok').click();
+  await page.getByTestId('history-restore-ok').getByRole('button').last().click();
   await expect.poll(() => channelCount(request, headers, jobId)).toBe(3);
 });
 

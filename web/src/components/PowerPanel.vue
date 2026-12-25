@@ -346,6 +346,7 @@
 </template>
 
 <script setup>
+import { useConfirm } from '@/composables/useConfirm';
 import { apiErrorText } from '@/utils/errors';
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -368,6 +369,7 @@ const props = defineProps({
 const emit = defineEmits(['changed']);
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const open = ref(false);
 const resolvedVenueId = ref(null);
 const groups = ref([]);
@@ -660,7 +662,7 @@ function toggleTemporary(group) {
 // A group or outlet belongs to the venue, so deleting one changes every job held there: it is
 // confirmed first and says what it detaches.
 function confirmDelete(message, call) {
-  $q.dialog({ title: t('workspace.remove'), message, cancel: true, persistent: true }).onOk(() => run(call));
+  confirm({ title: t('workspace.remove'), message, okLabel: t('workspace.remove'), danger: true }).onOk(() => run(call));
 }
 const removeGroup = (group) =>
   confirmDelete(

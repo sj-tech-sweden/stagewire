@@ -1,287 +1,269 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('workspace.library')"
+    size="lg"
+    closable
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card class="library-card column no-wrap">
-      <q-card-section class="row items-center q-pb-none">
-        <div class="text-h6 col">
-          {{ t('workspace.library') }}
-        </div>
-        <q-btn
-          v-close-popup
-          flat
-          round
-          icon="close"
-          :aria-label="t('common.cancel')"
+    <div class="q-gutter-sm">
+      <div class="text-caption text-grey-6">
+        {{ t('lights.subtitle') }}
+      </div>
+      <div class="row q-col-gutter-sm items-center">
+        <q-input
+          v-model="newType"
+          class="col"
+          dense
+          outlined
+          :label="t('workspace.typeName')"
+          data-testid="library-type-name"
+          @keyup.enter="addType"
         />
-      </q-card-section>
-
-      <q-card-section class="q-gutter-sm">
-        <div class="text-caption text-grey-6">
-          {{ t('lights.subtitle') }}
-        </div>
-        <div class="row q-col-gutter-sm items-center">
+        <q-btn
+          color="primary"
+          no-caps
+          icon="add"
+          data-edit
+          :disable="!newType.trim()"
+          :label="t('workspace.addType')"
+          data-testid="library-add-type"
+          @click="addType"
+        />
+      </div>
+      <StockwireProductPicker
+        :model-value="null"
+        gear-type="fixture"
+        :label="t('lights.fromStockwire')"
+        :hint="t('lights.fromStockwireHint')"
+        @update:model-value="importFromStockwire"
+      />
+    </div>
+    <EcEmptyState
+      v-if="!library.types.length"
+      dense
+      :text="t('workspace.noTypes')"
+    />
+    <q-expansion-item
+      v-for="type in library.types"
+      :key="type.id"
+      group="types"
+      :label="type.name"
+      :caption="[type.manufacturer, `${type.modes.length} ${t('workspace.modes')}`].filter(Boolean).join(' · ')"
+      data-testid="library-type"
+    >
+      <div class="q-pa-md q-gutter-sm">
+        <div class="row q-col-gutter-sm">
           <q-input
-            v-model="newType"
-            class="col"
+            :model-value="type.name"
+            class="col-12 col-sm-6"
             dense
             outlined
             :label="t('workspace.typeName')"
-            data-testid="library-type-name"
-            @keyup.enter="addType"
+            @change="(v) => saveType(type, { name: v })"
+          />
+          <q-input
+            :model-value="type.manufacturer"
+            class="col-12 col-sm-6"
+            dense
+            outlined
+            :label="t('workspace.maker')"
+            @change="(v) => saveType(type, { manufacturer: v })"
+          />
+          <NumberField
+            :model-value="type.weight_kg"
+            nullable
+            class="col-6"
+            :label="t('lights.typeWeight')"
+            @update:model-value="(v) => saveType(type, { weight_kg: v })"
+          />
+          <NumberField
+            :model-value="type.power_watts"
+            nullable
+            class="col-6"
+            :label="t('lights.typePower')"
+            @update:model-value="(v) => saveType(type, { power_watts: v })"
+          />
+        </div>
+        <EcStatusChip
+          v-if="type.source !== 'manual'"
+          :label="type.source"
+        />
+
+        <q-select
+          :model-value="null"
+          dense
+          outlined
+          use-input
+          hide-dropdown-icon
+          input-debounce="250"
+          :options="qlcOptions"
+          :option-label="(o) => `${o.manufacturer} ${o.model}`"
+          :label="t('fixtureVisual.fromQlc')"
+          :hint="t('fixtureVisual.fromQlcHint')"
+          data-edit
+          data-testid="library-qlcplus"
+          @filter="searchQlc"
+          @update:model-value="(fixture) => fillFromQlc(type, fixture)"
+        >
+          <template #option="scope">
+            <q-item v-bind="scope.itemProps">
+              <q-item-section>
+                <q-item-label>{{ scope.opt.manufacturer }} {{ scope.opt.model }}</q-item-label>
+                <q-item-label caption>
+                  {{ scope.opt.modes.map((m) => m.name).join(' · ') }}
+                </q-item-label>
+              </q-item-section>
+            </q-item>
+          </template>
+          <template #no-option>
+            <q-item>
+              <q-item-section class="text-grey-6">
+                {{ t('fixtureVisual.fromQlcNone') }}
+              </q-item-section>
+            </q-item>
+          </template>
+        </q-select>
+        <template v-if="gdtfShareOn">
+          <q-select
+            :model-value="null"
+            dense
+            outlined
+            use-input
+            hide-dropdown-icon
+            input-debounce="300"
+            :options="gdtfOptions"
+            :option-label="(o) => `${o.manufacturer} ${o.fixture}`"
+            :label="t('gdtfShare.fill')"
+            :hint="t('gdtfShare.fillHint')"
+            :loading="gdtfBusy"
+            data-edit
+            data-testid="library-gdtf-share"
+            @filter="searchGdtf"
+            @update:model-value="(row) => fillFromGdtf(type, row)"
+          >
+            <template #option="scope">
+              <q-item v-bind="scope.itemProps">
+                <q-item-section>
+                  <q-item-label>{{ scope.opt.manufacturer }} {{ scope.opt.fixture }}</q-item-label>
+                  <q-item-label caption>
+                    {{ [scope.opt.revision, scope.opt.modes.map((m) => m.name).join(' · ')].filter(Boolean).join(' · ') }}
+                  </q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <!-- GDTF Share's rule: say who uploaded the file -->
+                  <EcStatusChip
+                    :tone="scope.opt.uploader === 'manufacturer' ? 'success' : 'neutral'"
+                    :label="t(`gdtfShare.uploader.${scope.opt.uploader}`)"
+                  />
+                </q-item-section>
+              </q-item>
+            </template>
+            <template #no-option>
+              <q-item>
+                <q-item-section class="text-grey-6">
+                  {{ gdtfError || t('gdtfShare.none') }}
+                </q-item-section>
+              </q-item>
+            </template>
+          </q-select>
+          <PoweredByGdtf />
+        </template>
+
+        <div class="text-subtitle2">
+          {{ t('workspace.modes') }}
+        </div>
+        <div
+          v-for="mode in type.modes"
+          :key="mode.id"
+          class="row q-col-gutter-xs items-center"
+          data-testid="library-mode"
+        >
+          <q-input
+            :model-value="mode.name"
+            class="col"
+            dense
+            outlined
+            :label="t('lights.mode')"
+            @change="(v) => saveMode(type, mode, { name: v })"
+          />
+          <NumberField
+            :model-value="mode.footprint"
+            integer
+            class="col-4"
+            :min="1"
+            :max="512"
+            :label="t('lights.colFootprint')"
+            @update:model-value="(v) => saveMode(type, mode, { footprint: v })"
+          />
+          <q-btn
+            flat
+            dense
+            round
+            icon="view_in_ar"
+            :color="hasLayout(mode.visual) ? 'amber-7' : 'grey-6'"
+            :aria-label="t('fixtureVisual.open')"
+            data-view-ok
+            data-testid="library-mode-visual"
+            @click="visualFor = { type, mode }"
+          >
+            <q-tooltip>
+              {{ hasLayout(mode.visual) ? t('fixtureVisual.set', { n: layoutChannels(mode.visual) }) : t('fixtureVisual.unset') }}
+            </q-tooltip>
+          </q-btn>
+          <q-btn
+            flat
+            dense
+            round
+            color="negative"
+            icon="close"
+            :aria-label="t('workspace.remove')"
+            @click="run(() => library.deleteMode(context.value, type.id, mode.id))"
+          />
+        </div>
+        <div class="row q-col-gutter-xs items-center">
+          <q-input
+            v-model="drafts[type.id].name"
+            class="col"
+            dense
+            outlined
+            :label="t('workspace.modeName')"
+            data-testid="library-mode-name"
+          />
+          <NumberField
+            v-model="drafts[type.id].footprint"
+            live
+            nullable
+            integer
+            class="col-4"
+            :min="1"
+            :max="512"
+            :label="t('lights.colFootprint')"
+            data-testid="library-mode-footprint"
           />
           <q-btn
             color="primary"
+            dense
             no-caps
             icon="add"
             data-edit
-            :disable="!newType.trim()"
-            :label="t('workspace.addType')"
-            data-testid="library-add-type"
-            @click="addType"
+            :disable="!drafts[type.id].name.trim() || !drafts[type.id].footprint"
+            :label="t('workspace.addMode')"
+            data-testid="library-add-mode"
+            @click="addMode(type)"
           />
         </div>
-        <StockwireProductPicker
-          :model-value="null"
-          gear-type="fixture"
-          :label="t('lights.fromStockwire')"
-          :hint="t('lights.fromStockwireHint')"
-          @update:model-value="importFromStockwire"
+        <q-btn
+          flat
+          no-caps
+          color="negative"
+          icon="delete"
+          data-edit
+          :label="t('workspace.deleteType')"
+          @click="removeType(type)"
         />
-      </q-card-section>
-
-      <q-separator />
-      <div class="col scroll">
-        <div
-          v-if="!library.types.length"
-          class="q-pa-md text-grey-6"
-        >
-          {{ t('workspace.noTypes') }}
-        </div>
-        <q-expansion-item
-          v-for="type in library.types"
-          :key="type.id"
-          group="types"
-          :label="type.name"
-          :caption="[type.manufacturer, `${type.modes.length} ${t('workspace.modes')}`].filter(Boolean).join(' · ')"
-          data-testid="library-type"
-        >
-          <div class="q-pa-md q-gutter-sm">
-            <div class="row q-col-gutter-sm">
-              <q-input
-                :model-value="type.name"
-                class="col-12 col-sm-6"
-                dense
-                outlined
-                :label="t('workspace.typeName')"
-                @change="(v) => saveType(type, { name: v })"
-              />
-              <q-input
-                :model-value="type.manufacturer"
-                class="col-12 col-sm-6"
-                dense
-                outlined
-                :label="t('workspace.maker')"
-                @change="(v) => saveType(type, { manufacturer: v })"
-              />
-              <NumberField
-                :model-value="type.weight_kg"
-                nullable
-                class="col-6"
-                :label="t('lights.typeWeight')"
-                @update:model-value="(v) => saveType(type, { weight_kg: v })"
-              />
-              <NumberField
-                :model-value="type.power_watts"
-                nullable
-                class="col-6"
-                :label="t('lights.typePower')"
-                @update:model-value="(v) => saveType(type, { power_watts: v })"
-              />
-            </div>
-            <q-badge
-              v-if="type.source !== 'manual'"
-              color="teal"
-              :label="type.source"
-            />
-            <q-select
-              :model-value="null"
-              dense
-              outlined
-              use-input
-              hide-dropdown-icon
-              input-debounce="250"
-              :options="qlcOptions"
-              :option-label="(o) => `${o.manufacturer} ${o.model}`"
-              :label="t('fixtureVisual.fromQlc')"
-              :hint="t('fixtureVisual.fromQlcHint')"
-              data-edit
-              data-testid="library-qlcplus"
-              @filter="searchQlc"
-              @update:model-value="(fixture) => fillFromQlc(type, fixture)"
-            >
-              <template #option="scope">
-                <q-item v-bind="scope.itemProps">
-                  <q-item-section>
-                    <q-item-label>{{ scope.opt.manufacturer }} {{ scope.opt.model }}</q-item-label>
-                    <q-item-label caption>
-                      {{ scope.opt.modes.map((m) => m.name).join(' · ') }}
-                    </q-item-label>
-                  </q-item-section>
-                </q-item>
-              </template>
-              <template #no-option>
-                <q-item>
-                  <q-item-section class="text-grey-6">
-                    {{ t('fixtureVisual.fromQlcNone') }}
-                  </q-item-section>
-                </q-item>
-              </template>
-            </q-select>
-            <template v-if="gdtfShareOn">
-              <q-select
-                :model-value="null"
-                dense
-                outlined
-                use-input
-                hide-dropdown-icon
-                input-debounce="300"
-                :options="gdtfOptions"
-                :option-label="(o) => `${o.manufacturer} ${o.fixture}`"
-                :label="t('gdtfShare.fill')"
-                :hint="t('gdtfShare.fillHint')"
-                :loading="gdtfBusy"
-                data-edit
-                data-testid="library-gdtf-share"
-                @filter="searchGdtf"
-                @update:model-value="(row) => fillFromGdtf(type, row)"
-              >
-                <template #option="scope">
-                  <q-item v-bind="scope.itemProps">
-                    <q-item-section>
-                      <q-item-label>{{ scope.opt.manufacturer }} {{ scope.opt.fixture }}</q-item-label>
-                      <q-item-label caption>
-                        {{ [scope.opt.revision, scope.opt.modes.map((m) => m.name).join(' · ')].filter(Boolean).join(' · ') }}
-                      </q-item-label>
-                    </q-item-section>
-                    <q-item-section side>
-                      <!-- GDTF Share's rule: say who uploaded the file -->
-                      <q-badge
-                        :color="scope.opt.uploader === 'manufacturer' ? 'teal' : 'grey-7'"
-                        :label="t(`gdtfShare.uploader.${scope.opt.uploader}`)"
-                      />
-                    </q-item-section>
-                  </q-item>
-                </template>
-                <template #no-option>
-                  <q-item>
-                    <q-item-section class="text-grey-6">
-                      {{ gdtfError || t('gdtfShare.none') }}
-                    </q-item-section>
-                  </q-item>
-                </template>
-              </q-select>
-              <PoweredByGdtf />
-            </template>
-
-            <div class="text-subtitle2">
-              {{ t('workspace.modes') }}
-            </div>
-            <div
-              v-for="mode in type.modes"
-              :key="mode.id"
-              class="row q-col-gutter-xs items-center"
-              data-testid="library-mode"
-            >
-              <q-input
-                :model-value="mode.name"
-                class="col"
-                dense
-                outlined
-                :label="t('lights.mode')"
-                @change="(v) => saveMode(type, mode, { name: v })"
-              />
-              <NumberField
-                :model-value="mode.footprint"
-                integer
-                class="col-4"
-                :min="1"
-                :max="512"
-                :label="t('lights.colFootprint')"
-                @update:model-value="(v) => saveMode(type, mode, { footprint: v })"
-              />
-              <q-btn
-                flat
-                dense
-                round
-                icon="view_in_ar"
-                :color="hasLayout(mode.visual) ? 'amber-7' : 'grey-6'"
-                :aria-label="t('fixtureVisual.open')"
-                data-view-ok
-                data-testid="library-mode-visual"
-                @click="visualFor = { type, mode }"
-              >
-                <q-tooltip>
-                  {{ hasLayout(mode.visual) ? t('fixtureVisual.set', { n: layoutChannels(mode.visual) }) : t('fixtureVisual.unset') }}
-                </q-tooltip>
-              </q-btn>
-              <q-btn
-                flat
-                dense
-                round
-                color="negative"
-                icon="close"
-                :aria-label="t('workspace.remove')"
-                @click="run(() => library.deleteMode(context.value, type.id, mode.id))"
-              />
-            </div>
-            <div class="row q-col-gutter-xs items-center">
-              <q-input
-                v-model="drafts[type.id].name"
-                class="col"
-                dense
-                outlined
-                :label="t('workspace.modeName')"
-                data-testid="library-mode-name"
-              />
-              <NumberField
-                v-model="drafts[type.id].footprint"
-                live
-                nullable
-                integer
-                class="col-4"
-                :min="1"
-                :max="512"
-                :label="t('lights.colFootprint')"
-                data-testid="library-mode-footprint"
-              />
-              <q-btn
-                color="primary"
-                dense
-                no-caps
-                icon="add"
-                data-edit
-                :disable="!drafts[type.id].name.trim() || !drafts[type.id].footprint"
-                :label="t('workspace.addMode')"
-                data-testid="library-add-mode"
-                @click="addMode(type)"
-              />
-            </div>
-            <q-btn
-              flat
-              no-caps
-              color="negative"
-              icon="delete"
-              data-edit
-              :label="t('workspace.deleteType')"
-              @click="removeType(type)"
-            />
-          </div>
-        </q-expansion-item>
       </div>
-    </q-card>
+    </q-expansion-item>
     <FixtureVisualDialog
       :model-value="!!visualFor"
       :mode="visualFor?.mode"
@@ -289,15 +271,19 @@
       @update:model-value="(v) => !v && (visualFor = null)"
       @save="(visual) => saveMode(visualFor.type, visualFor.mode, { visual })"
     />
-  </q-dialog>
+  </AppDialog>
 </template>
 
 <script setup>
+import { useConfirm } from '@/composables/useConfirm';
 import { apiErrorText } from '@/utils/errors';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import AppDialog from '@/components/AppDialog.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import FixtureVisualDialog from '@/components/FixtureVisualDialog.vue';
 import { hasLayout, layoutChannels } from '@/utils/fixtureVisual';
@@ -315,6 +301,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue']);
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const library = useFixtureLibraryStore();
 const newType = ref('');
 const drafts = reactive({});
@@ -375,7 +362,7 @@ function addMode(type) {
 }
 
 function removeType(type) {
-  $q.dialog({ title: t('workspace.deleteType'), message: type.name, cancel: true, persistent: true }).onOk(() =>
+  confirm({ title: t('workspace.deleteType'), message: type.name, danger: true }).onOk(() =>
     run(() => library.deleteType(context.value, type.id)),
   );
 }
@@ -446,11 +433,3 @@ function importFromStockwire(product) {
   });
 }
 </script>
-
-<style scoped>
-.library-card {
-  width: 640px;
-  max-width: 100vw;
-  max-height: 90vh;
-}
-</style>

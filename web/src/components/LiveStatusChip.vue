@@ -1,20 +1,19 @@
 <template>
   <!-- Shown only while the realtime socket is down (composables/useLiveStatus): changes made by
        others are not arriving then, and the page reloads by itself once the connection is back. -->
-  <q-chip
+  <EcStatusChip
     v-if="state === 'closed'"
-    dense
-    color="warning"
-    text-color="dark"
     icon="cloud_off"
+    tone="warning"
     data-testid="live-offline"
   >
     {{ t('live.offline') }}
     <q-tooltip>{{ t('live.offlineHint') }}</q-tooltip>
-  </q-chip>
+  </EcStatusChip>
 </template>
 
 <script setup>
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { useI18n } from 'vue-i18n';
 
 defineProps({

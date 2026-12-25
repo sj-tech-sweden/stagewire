@@ -4,100 +4,92 @@
        fixtures on the device's own universe that no RDM device answers for yet are offered, and
        the confirm names the device, where it is now and where it will go. The address comes from
        the patch (the API reads it from the fixture), so there is nothing to type. -->
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
+    :title="t('lightingRdm.set.title')"
+    data-testid="lighting-rdm-set-dialog"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card
-      style="width: 520px; max-width: 95vw"
-      data-testid="lighting-rdm-set-dialog"
-    >
-      <q-card-section class="text-h6">
-        {{ t('lightingRdm.set.title') }}
-      </q-card-section>
-      <q-card-section
-        v-if="device"
-        class="q-pt-none"
+    <div v-if="device">
+      <div class="text-caption text-grey-7">
+        {{ t('lightingRdm.set.device') }}
+      </div>
+      <div data-testid="lighting-rdm-set-device">
+        {{ deviceName }} · {{ device.uid }}
+      </div>
+      <div class="q-mb-md">
+        {{ t('lightingRdm.set.now', { at: `${universe}/${device.address}` }) }}
+      </div>
+
+      <div
+        v-if="!candidates.length"
+        class="text-grey-7"
+        data-testid="lighting-rdm-set-none"
       >
-        <div class="text-caption text-grey-7">
-          {{ t('lightingRdm.set.device') }}
-        </div>
-        <div data-testid="lighting-rdm-set-device">
-          {{ deviceName }} · {{ device.uid }}
-        </div>
-        <div class="q-mb-md">
-          {{ t('lightingRdm.set.now', { at: `${universe}/${device.address}` }) }}
-        </div>
+        {{ t('lightingRdm.set.none') }}
+      </div>
+      <q-select
+        v-else
+        v-model="fixtureId"
+        :options="options"
+        emit-value
+        map-options
+        outlined
+        dense
+        :label="t('lightingRdm.set.fixture')"
+        data-testid="lighting-rdm-set-fixture"
+      />
 
+      <template v-if="fixture">
         <div
-          v-if="!candidates.length"
-          class="text-grey-7"
-          data-testid="lighting-rdm-set-none"
+          class="q-mt-md text-weight-medium"
+          data-testid="lighting-rdm-set-target"
         >
-          {{ t('lightingRdm.set.none') }}
+          {{ t('lightingRdm.set.confirm', { from: `${universe}/${device.address}`, to: patchText(fixture) }) }}
         </div>
-        <q-select
-          v-else
-          v-model="fixtureId"
-          :options="options"
-          emit-value
-          map-options
-          outlined
-          dense
-          :label="t('lightingRdm.set.fixture')"
-          data-testid="lighting-rdm-set-fixture"
-        />
-
-        <template v-if="fixture">
-          <div
-            class="q-mt-md text-weight-medium"
-            data-testid="lighting-rdm-set-target"
-          >
-            {{ t('lightingRdm.set.confirm', { from: `${universe}/${device.address}`, to: patchText(fixture) }) }}
-          </div>
-          <div
-            v-if="device.footprint && device.footprint !== fixture.footprint"
-            class="text-caption text-warning q-mt-xs"
-            data-testid="lighting-rdm-set-footprint"
-          >
-            {{ t('lightingRdm.set.footprint', { device: device.footprint, patch: fixture.footprint }) }}
-          </div>
-          <div
-            v-if="clashes.length"
-            class="text-caption text-warning q-mt-xs"
-            data-testid="lighting-rdm-set-clash"
-          >
-            {{ t('lightingRdm.set.clash', { names: clashes.join(', ') }) }}
-          </div>
-          <div class="text-caption text-grey-7 q-mt-sm">
-            {{ t('lightingRdm.set.hint') }}
-          </div>
-        </template>
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          v-close-popup
-          flat
-          no-caps
-          :label="t('common.cancel')"
-        />
-        <q-btn
-          unelevated
-          no-caps
-          color="primary"
-          :label="t('lightingRdm.set.go')"
-          :disable="!fixture"
-          data-testid="lighting-rdm-set-go"
-          @click="go"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+        <div
+          v-if="device.footprint && device.footprint !== fixture.footprint"
+          class="text-caption text-warning q-mt-xs"
+          data-testid="lighting-rdm-set-footprint"
+        >
+          {{ t('lightingRdm.set.footprint', { device: device.footprint, patch: fixture.footprint }) }}
+        </div>
+        <div
+          v-if="clashes.length"
+          class="text-caption text-warning q-mt-xs"
+          data-testid="lighting-rdm-set-clash"
+        >
+          {{ t('lightingRdm.set.clash', { names: clashes.join(', ') }) }}
+        </div>
+        <div class="text-caption text-grey-7 q-mt-sm">
+          {{ t('lightingRdm.set.hint') }}
+        </div>
+      </template>
+    </div>
+    <template #actions>
+      <q-btn
+        v-close-popup
+        flat
+        no-caps
+        :label="t('common.cancel')"
+      />
+      <q-btn
+        unelevated
+        no-caps
+        color="primary"
+        :label="t('lightingRdm.set.go')"
+        :disable="!fixture"
+        data-testid="lighting-rdm-set-go"
+        @click="go"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import AppDialog from '@/components/AppDialog.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

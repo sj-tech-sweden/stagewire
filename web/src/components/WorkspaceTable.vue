@@ -27,16 +27,15 @@
           </q-item-label>
         </q-item-section>
         <q-item-section side>
-          <q-badge
+          <EcStatusChip
             v-if="needsBookingRequest(device) && stockwire.isEnabled"
-            color="warning"
-            text-color="black"
             :label="t('workspace.unbooked')"
+            tone="warning"
           />
-          <q-badge
+          <EcStatusChip
             v-else-if="device.stockwire_booked && stockwire.isEnabled"
-            color="positive"
             :label="t('workspace.booked')"
+            tone="success"
           />
         </q-item-section>
       </q-item>
@@ -112,10 +111,10 @@
             :label="t('workspace.requestAdd')"
             @click.stop="emit('request-booking', slot.row)"
           />
-          <q-badge
+          <EcStatusChip
             v-else-if="slot.row.stockwire_booked"
-            color="positive"
             :label="t('workspace.booked')"
+            tone="success"
           />
           <span
             v-else-if="slot.row.stockwire_product_name"
@@ -136,6 +135,7 @@
 </template>
 
 <script setup>
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AdaptiveTable from '@/components/AdaptiveTable.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';

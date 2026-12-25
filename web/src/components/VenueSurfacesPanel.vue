@@ -246,7 +246,7 @@
 // list with the same ids, so plot items already standing on the deck keep their level.
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useQuasar } from 'quasar';
+import { useConfirm } from '@/composables/useConfirm';
 import { api } from '@/boot/api';
 import {
   PRESETS,
@@ -271,7 +271,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'update:selected', 'update:drawingId', 'edit-corners']);
 
 const { t } = useI18n({ useScope: 'global' });
-const $q = useQuasar();
+const confirm = useConfirm();
 
 const stored = computed(() => props.modelValue.length > 0);
 const effective = computed(() => effectiveSurfaces(props.source));
@@ -377,10 +377,11 @@ function stopDrawing() {
 }
 
 function confirmReset() {
-  $q.dialog({
+  confirm({
     title: t('venues.surfaces.backToDerived'),
     message: t('venues.surfaces.backToDerivedConfirm'),
-    cancel: true,
+    okLabel: t('venues.surfaces.backToDerived'),
+    danger: true,
   }).onOk(() => {
     emit('update:drawingId', null);
     emit('update:selected', null);

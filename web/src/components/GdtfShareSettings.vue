@@ -23,6 +23,7 @@
       <q-input
         v-model="user"
         :label="t('gdtfShare.user')"
+        :disable="loading"
         autocomplete="off"
         data-testid="gdtf-share-user"
       />
@@ -30,6 +31,7 @@
         v-model="password"
         type="password"
         :label="t('gdtfShare.password')"
+        :disable="loading"
         :hint="hasPassword ? t('gdtfShare.passwordKept') : ''"
         autocomplete="new-password"
         data-testid="gdtf-share-password"
@@ -37,6 +39,7 @@
       <q-toggle
         v-model="enabled"
         :label="t('gdtfShare.enabled')"
+        :disable="loading"
         data-testid="gdtf-share-enabled"
       />
       <div class="row q-gutter-sm items-center">
@@ -44,6 +47,7 @@
           color="primary"
           :label="t('app.actions.save')"
           :loading="saving"
+          :disable="loading"
           data-testid="gdtf-share-save"
           @click="save"
         />
@@ -55,15 +59,13 @@
           data-testid="gdtf-share-test"
           @click="test"
         />
-        <q-chip
+        <EcStatusChip
           v-if="result"
-          :color="result.ok ? 'positive' : 'negative'"
-          text-color="white"
+          :tone="result.ok ? 'success' : 'danger'"
           :icon="result.ok ? 'check' : 'error'"
+          :label="result.ok ? t('gdtfShare.testOk', { n: result.fixtures }) : result.detail"
           data-testid="gdtf-share-result"
-        >
-          {{ result.ok ? t('gdtfShare.testOk', { n: result.fixtures }) : result.detail }}
-        </q-chip>
+        />
       </div>
       <PoweredByGdtf />
     </div>
@@ -74,6 +76,7 @@
 import { onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import PoweredByGdtf from '@/components/PoweredByGdtf.vue';
@@ -84,6 +87,8 @@ const user = ref('');
 const password = ref('');
 const enabled = ref(false);
 const hasPassword = ref(false);
+// until the saved values are here: they would replace what was typed before that
+const loading = ref(true);
 const saving = ref(false);
 const testing = ref(false);
 const result = ref(null);
@@ -100,6 +105,8 @@ onMounted(async () => {
     take((await api.get('/settings/gdtf-share')).data);
   } catch {
     /* admins only; the page says so */
+  } finally {
+    loading.value = false;
   }
 });
 

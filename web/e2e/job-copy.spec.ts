@@ -52,7 +52,7 @@ test('a job is copied from the job list, shows up live elsewhere, and fills a St
 
   await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}/);
   expect(page.url()).not.toContain(source.id);
-  await expect(page.getByTestId('job-header-title')).toContainText(`${title} (copy)`);
+  await expect(page.getByTestId('job-header').getByRole('heading', { level: 1 })).toContainText(`${title} (copy)`);
   await page.getByTestId('mode-tab-lists').click();
   await expect(page.getByTestId('channel-table').locator('input[value="Lead vox"]')).toHaveCount(1);
   // the other list got it live
@@ -73,7 +73,7 @@ test('a job is copied from the job list, shows up live elsewhere, and fills a St
   await page.getByRole('option', { name: new RegExp(`^${title}$`) }).click();
   await fill.getByTestId('copy-job-submit').click();
   await expect(banner).toHaveCount(0);
-  await expect(page.getByTestId('job-header-title')).toContainText(rental.title);
+  await expect(page.getByTestId('job-header').getByRole('heading', { level: 1 })).toContainText(rental.title);
   await expect(page.getByTestId('channel-table').locator('input[value="Lead vox"]')).toHaveCount(1);
 
   // on a phone the action is in the job menu
@@ -83,6 +83,6 @@ test('a job is copied from the job list, shows up live elsewhere, and fills a St
   await page.getByTestId('copy-job-submit').click();
   // the page is built again for the copy (not the job it was copied from, still in the old page)
   await expect(page).not.toHaveURL(new RegExp(rental.id));
-  await expect(page.getByTestId('job-header-title')).toContainText(`${rental.title} (copy)`);
+  await expect(page.getByTestId('job-header').getByRole('heading', { level: 1 })).toContainText(`${rental.title} (copy)`);
   await expect(page.getByTestId('start-from-earlier')).toHaveCount(0);
 });

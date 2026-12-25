@@ -1,109 +1,104 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('video.setupTitle')"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <q-card style="width: min(560px, 95vw)">
-      <q-card-section class="text-h6">
-        {{ t('video.setupTitle') }}
-      </q-card-section>
-      <q-card-section class="q-pt-none">
-        <div class="text-caption text-grey-7 q-mb-sm">
-          {{ t('syncUtilities.setupDeviceHint') }}
-        </div>
-        <q-select
-          v-model="selectedId"
-          :options="deviceOptions"
-          emit-value
-          map-options
-          outlined
-          dense
-          :label="t('syncUtilities.linkedDevice')"
-          data-testid="video-device-setup-device"
-          @update:model-value="onDeviceChange"
-        />
-        <q-input
-          v-if="selectedId"
-          v-model="host"
-          outlined
-          dense
-          :label="t('video.atemHost')"
-          data-testid="video-device-setup-host"
-          class="q-mt-sm"
-        />
-        <q-input
-          v-if="selectedId"
-          v-model="model"
-          outlined
-          dense
-          :label="t('video.atemModel')"
-          data-testid="video-device-setup-model"
-          class="q-mt-sm"
-        />
-        <div
-          v-if="selectedId"
-          class="row items-center q-gutter-sm q-mt-md"
-        >
-          <q-btn
-            flat
-            no-caps
-            icon="search"
-            :label="t('video.setupDiscover')"
-            :loading="discovering"
-            data-testid="video-device-setup-discover"
-            @click="runDiscovery"
-          />
-        </div>
-        <q-list
-          v-if="results.length"
-          separator
-          class="q-mt-sm"
-        >
-          <q-item
-            v-for="device in results"
-            :key="device.identifier"
-            clickable
-            :data-testid="`video-device-setup-result-${device.identifier}`"
-            @click="chooseResult(device)"
-          >
-            <q-item-section>
-              <q-item-label>{{ device.payload?.hostname || device.identifier }}</q-item-label>
-              <q-item-label caption>
-                {{ device.payload?.model || device.payload?.ip || device.identifier }}
-              </q-item-label>
-            </q-item-section>
-          </q-item>
-        </q-list>
-        <div
-          v-else-if="deviceId"
-          class="text-caption text-grey-6 q-mt-sm"
-        >
-          {{ t('video.setupNoResults') }}
-        </div>
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          v-close-popup
-          flat
-          no-caps
-          :label="t('syncUtilities.cancel')"
-        />
-        <AsyncBtn
-          color="primary"
-          no-caps
-          :label="t('workspace.save')"
-          :disable="!selectedId"
-          data-testid="video-device-setup-save"
-          :action="save"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+    <div class="text-caption text-grey-7 q-mb-sm">
+      {{ t('syncUtilities.setupDeviceHint') }}
+    </div>
+    <q-select
+      v-model="selectedId"
+      :options="deviceOptions"
+      emit-value
+      map-options
+      outlined
+      dense
+      :label="t('syncUtilities.linkedDevice')"
+      data-testid="video-device-setup-device"
+      @update:model-value="onDeviceChange"
+    />
+    <q-input
+      v-if="selectedId"
+      v-model="host"
+      outlined
+      dense
+      :label="t('video.atemHost')"
+      data-testid="video-device-setup-host"
+      class="q-mt-sm"
+    />
+    <q-input
+      v-if="selectedId"
+      v-model="model"
+      outlined
+      dense
+      :label="t('video.atemModel')"
+      data-testid="video-device-setup-model"
+      class="q-mt-sm"
+    />
+    <div
+      v-if="selectedId"
+      class="row items-center q-gutter-sm q-mt-md"
+    >
+      <q-btn
+        flat
+        no-caps
+        icon="search"
+        :label="t('video.setupDiscover')"
+        :loading="discovering"
+        data-testid="video-device-setup-discover"
+        @click="runDiscovery"
+      />
+    </div>
+    <q-list
+      v-if="results.length"
+      separator
+      class="q-mt-sm"
+    >
+      <q-item
+        v-for="device in results"
+        :key="device.identifier"
+        clickable
+        :data-testid="`video-device-setup-result-${device.identifier}`"
+        @click="chooseResult(device)"
+      >
+        <q-item-section>
+          <q-item-label>{{ device.payload?.hostname || device.identifier }}</q-item-label>
+          <q-item-label caption>
+            {{ device.payload?.model || device.payload?.ip || device.identifier }}
+          </q-item-label>
+        </q-item-section>
+      </q-item>
+    </q-list>
+    <div
+      v-else-if="deviceId"
+      class="text-caption text-grey-6 q-mt-sm"
+    >
+      {{ t('video.setupNoResults') }}
+    </div>
+    <template #actions>
+      <q-btn
+        v-close-popup
+        flat
+        no-caps
+        :label="t('syncUtilities.cancel')"
+      />
+      <EcAsyncBtn
+        unelevated
+        color="primary"
+        no-caps
+        :label="t('workspace.save')"
+        :disable="!selectedId"
+        data-testid="video-device-setup-save"
+        :action="save"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
-import AsyncBtn from '@/components/AsyncBtn.vue';
+import AppDialog from '@/components/AppDialog.vue';
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

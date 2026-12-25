@@ -81,15 +81,13 @@
           </q-tooltip>
         </q-btn>
         <template v-else>
-          <q-chip
-            dense
+          <EcStatusChip
             icon="checklist"
-            color="positive"
-            text-color="white"
+            tone="success"
             data-testid="line-check-progress"
           >
             {{ t("workspace.lineCheckProgress", { heard: heardCount, total: channels.length }) }}
-          </q-chip>
+          </EcStatusChip>
           <q-btn
             v-if="auth.canEdit"
             flat
@@ -164,6 +162,7 @@
 // The channel list's toolbar: list name, add channels/stereo inputs, pick mode, bulk actions, presets, Stockwire sync and delete list.
 // Split out of ChannelListEditor.vue (#378): the page keeps the state and provides it; this file is
 // the markup only, unchanged from when it lived in the page.
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { inject } from 'vue';
 import { CHANNEL_LIST } from '@/components/channels/context';
 

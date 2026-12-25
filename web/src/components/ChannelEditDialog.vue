@@ -1,609 +1,554 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('channels.editChannel')"
+    size="lg"
+    closable
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card class="channel-edit-card">
-      <q-card-section class="row items-center q-pb-none">
-        <div class="text-h6">
-          {{ t('channels.editChannel') }}
-        </div>
-        <q-space />
-        <q-btn
-          icon="close"
-          flat
-          round
-          dense
-          @click="emit('update:modelValue', false)"
+    <div
+      v-if="channel"
+      class="q-gutter-sm"
+    >
+      <div class="row q-col-gutter-sm">
+        <NumberField
+          :model-value="channel.attributes.channel_number"
+          nullable
+          integer
+          class="col-6 col-sm-3"
+          :label="t('channels.fieldChannelNumber')"
+          data-testid="channel-edit-number"
+          @update:model-value="(v) => (form.channel_number = v)"
         />
-      </q-card-section>
-
-      <q-card-section
-        v-if="channel"
-        class="q-pt-none q-gutter-sm"
-      >
-        <div class="row q-col-gutter-sm">
-          <NumberField
-            :model-value="channel.attributes.channel_number"
-            nullable
-            integer
-            class="col-6 col-sm-3"
-            :label="t('channels.fieldChannelNumber')"
-            data-testid="channel-edit-number"
-            @update:model-value="(v) => (form.channel_number = v)"
-          />
-          <q-input
-            v-model="form.name"
-            class="col-12 col-sm-9"
-            dense
-            outlined
-            :label="t('channels.fieldSource')"
-            data-testid="channel-edit-name"
-          />
-        </div>
-
-        <q-select
-          v-model="form.input_type"
+        <q-input
+          v-model="form.name"
+          class="col-12 col-sm-9"
           dense
           outlined
-          clearable
+          :label="t('channels.fieldSource')"
+          data-testid="channel-edit-name"
+        />
+      </div>
+
+      <q-select
+        v-model="form.input_type"
+        dense
+        outlined
+        clearable
+        emit-value
+        map-options
+        :options="inputTypes"
+        :label="t('workspace.colKind')"
+        data-testid="channel-edit-kind"
+      />
+
+      <StockwireProductPicker
+        :model-value="sourceOfForm"
+        own
+        :local-items="gearItems"
+        :label="t('channels.fieldDevice')"
+        :hint="''"
+        @update:model-value="onPickSource"
+      />
+
+      <StockwireProductPicker
+        :model-value="standOfForm"
+        gear-type="stand"
+        own
+        :label="t('stockwire.selectStand')"
+        :hint="''"
+        @update:model-value="onPickStand"
+      />
+
+      <div class="row q-col-gutter-sm">
+        <q-select
+          v-model="form.instrument_group"
+          class="col-12 col-sm-6"
+          dense
+          outlined
           emit-value
           map-options
-          :options="inputTypes"
-          :label="t('workspace.colKind')"
-          data-testid="channel-edit-kind"
+          :options="groupOptions"
+          :label="t('channels.instrumentGroup')"
+          data-testid="channel-edit-group"
         />
-
-        <StockwireProductPicker
-          :model-value="sourceOfForm"
-          own
-          :local-items="gearItems"
-          :label="t('channels.fieldDevice')"
-          :hint="''"
-          @update:model-value="onPickSource"
+        <q-input
+          v-model="form.performer_name"
+          class="col-12 col-sm-6"
+          dense
+          outlined
+          :label="t('channels.fieldPerformer')"
+          data-testid="channel-edit-performer"
         />
+      </div>
 
-        <StockwireProductPicker
-          :model-value="standOfForm"
-          gear-type="stand"
-          own
-          :label="t('stockwire.selectStand')"
-          :hint="''"
-          @update:model-value="onPickStand"
+      <div class="row items-center q-gutter-sm">
+        <q-checkbox
+          :model-value="!!form.phantom_power"
+          :disable="channel.attributes.stereo_link_role === 'secondary'"
+          :label="t('channels.fieldPhantom')"
+          data-testid="channel-edit-phantom"
+          @update:model-value="(v) => (form.phantom_power = v)"
         />
+        <q-checkbox
+          :model-value="!!form.stereo"
+          :label="t('channels.fieldStereo')"
+          data-testid="channel-edit-stereo"
+          @update:model-value="(v) => (form.stereo = v)"
+        />
+        <q-chip
+          v-if="stereoViewOf(channel).linked"
+          dense
+          color="primary"
+          text-color="white"
+          size="sm"
+        >
+          {{ stereoViewOf(channel).isL ? "L" : "R" }}
+        </q-chip>
+      </div>
 
-        <div class="row q-col-gutter-sm">
+      <div class="row items-center q-gutter-xs">
+        <span class="text-caption">{{ t('channels.fieldColor') }}</span>
+        <q-btn
+          dense
+          flat
+          no-caps
+          round
+          size="sm"
+          class="channel-edit-swatch"
+          :class="{ 'channel-swatch--unset': !form.color_code }"
+          :style="swatchStyle(form.color_code)"
+          :icon="!form.color_code ? 'palette' : undefined"
+          :disable="channel.attributes.stereo_link_role === 'secondary'"
+          :aria-label="t('workspace.colourPick')"
+          data-testid="channel-edit-colour"
+        >
+          <ColourMenu
+            v-if="channel.attributes.stereo_link_role !== 'secondary'"
+            v-model="form.color_code"
+          />
+        </q-btn>
+      </div>
+
+      <template v-if="form.input_type === 'wireless'">
+        <div class="text-subtitle2 q-mt-md">
+          {{ t('channels.wirelessDetails') }}
+        </div>
+        <!-- These planning fields used to be bare children of the q-gutter-sm section,
+               so they sat tighter than every other group in the dialog. Give them the
+               same explicit margins as the Shure block below. -->
+        <q-input
+          v-model="form.wireless_pack"
+          class="q-mt-sm"
+          dense
+          outlined
+          :label="t('channels.fieldWirelessPack')"
+          data-testid="channel-edit-wireless-pack"
+        />
+        <div class="row q-col-gutter-sm q-mt-sm">
+          <NumberField
+            v-model="form.wireless_frequency_mhz"
+            live
+            nullable
+            class="col-6"
+            :step="0.001"
+            :label="t('channels.fieldWirelessFrequencyMhz')"
+            data-testid="channel-edit-wireless-freq"
+          />
+          <q-input
+            v-model="form.wireless_group"
+            class="col-3"
+            dense
+            outlined
+            :label="t('channels.fieldWirelessGroup')"
+            data-testid="channel-edit-wireless-group"
+          />
+          <q-input
+            v-model="form.wireless_channel"
+            class="col-3"
+            dense
+            outlined
+            :label="t('channels.fieldWirelessChannel')"
+            data-testid="channel-edit-wireless-channel"
+          />
+        </div>
+
+        <!-- Shure wireless receiver (issue #198). The receiver binding and CHAN_NAME policy are
+               job-scoped data written through dedicated endpoints, not part of the generic channel
+               attribute diff this dialog emits. Mixing Station scribble-strip "Live names" is a
+               separate per-list switch, so the Shure name mode here is fully independent of it. -->
+        <template v-if="shureEnabled">
+          <q-separator class="q-my-md" />
+          <div class="text-subtitle2">
+            {{ t('shure.title') }}
+          </div>
+
+          <div class="row q-col-gutter-sm items-center q-mt-xs">
+            <q-select
+              v-model="shure.receiver_id"
+              class="col-12 col-sm-8"
+              :options="receiverOptions"
+              :label="t('shure.receiver')"
+              :loading="shureLoading"
+              dense
+              outlined
+              clearable
+              emit-value
+              map-options
+              data-testid="shure-receiver"
+              @update:model-value="onReceiverSelect"
+            />
+            <q-btn
+              class="col-12 col-sm-4"
+              outline
+              no-caps
+              color="primary"
+              icon="add"
+              data-edit
+              :label="t('shure.addReceiver')"
+              data-testid="shure-receiver-add"
+              @click="openNewReceiver"
+            />
+          </div>
+
+          <!-- Receiver slot picker (issue #198): a row of buttons, one per receiver channel.
+                 Each shows who already occupies it; a new binding defaults to the next empty
+                 slot. Slots taken by another channel are disabled. -->
+          <div
+            v-if="shure.receiver_id"
+            class="q-mt-sm"
+            data-testid="shure-receiver-slots"
+          >
+            <div class="text-caption text-grey-7 q-mb-xs">
+              {{ t('shure.receiverChannel') }}
+            </div>
+            <div class="row q-gutter-xs wrap">
+              <q-btn
+                v-for="slot in slotOptions"
+                :key="slot.n"
+                dense
+                no-caps
+                :color="shure.receiver_channel === slot.n ? 'primary' : 'grey-3'"
+                :text-color="shure.receiver_channel === slot.n ? 'white' : 'dark'"
+                :disable="slot.taken && shure.receiver_channel !== slot.n"
+                :data-testid="`shure-receiver-channel-${slot.n}`"
+                @click="shure.receiver_channel = slot.n"
+              >
+                <div class="column items-start q-px-xs">
+                  <span>{{ slot.n }}</span>
+                  <span
+                    v-if="slot.label"
+                    class="text-caption"
+                  >{{ slot.label }}</span>
+                </div>
+              </q-btn>
+            </div>
+            <div
+              v-if="!slotOptions.length"
+              class="text-caption text-grey-7"
+            >
+              {{ t('shure.noSlots') }}
+            </div>
+          </div>
+
           <q-select
-            v-model="form.instrument_group"
-            class="col-12 col-sm-6"
+            v-model="shure.name_mode"
+            class="q-mt-sm"
+            :options="nameModeOptions"
+            :label="t('shure.nameMode')"
             dense
             outlined
             emit-value
             map-options
-            :options="groupOptions"
-            :label="t('channels.instrumentGroup')"
-            data-testid="channel-edit-group"
+            data-testid="shure-name-mode"
           />
-          <q-input
-            v-model="form.performer_name"
-            class="col-12 col-sm-6"
-            dense
-            outlined
-            :label="t('channels.fieldPerformer')"
-            data-testid="channel-edit-performer"
-          />
-        </div>
-
-        <div class="row items-center q-gutter-sm">
-          <q-checkbox
-            :model-value="!!form.phantom_power"
-            :disable="channel.attributes.stereo_link_role === 'secondary'"
-            :label="t('channels.fieldPhantom')"
-            data-testid="channel-edit-phantom"
-            @update:model-value="(v) => (form.phantom_power = v)"
-          />
-          <q-checkbox
-            :model-value="!!form.stereo"
-            :label="t('channels.fieldStereo')"
-            data-testid="channel-edit-stereo"
-            @update:model-value="(v) => (form.stereo = v)"
-          />
-          <q-chip
-            v-if="stereoViewOf(channel).linked"
-            dense
-            color="primary"
-            text-color="white"
-            size="sm"
-          >
-            {{ stereoViewOf(channel).isL ? "L" : "R" }}
-          </q-chip>
-        </div>
-
-        <div class="row items-center q-gutter-xs">
-          <span class="text-caption">{{ t('channels.fieldColor') }}</span>
-          <q-btn
-            dense
-            flat
-            no-caps
-            round
-            size="sm"
-            class="channel-edit-swatch"
-            :class="{ 'channel-swatch--unset': !form.color_code }"
-            :style="swatchStyle(form.color_code)"
-            :icon="!form.color_code ? 'palette' : undefined"
-            :disable="channel.attributes.stereo_link_role === 'secondary'"
-            :aria-label="t('workspace.colourPick')"
-            data-testid="channel-edit-colour"
-          >
-            <ColourMenu
-              v-if="channel.attributes.stereo_link_role !== 'secondary'"
-              v-model="form.color_code"
-            />
-          </q-btn>
-        </div>
-
-        <template v-if="form.input_type === 'wireless'">
-          <div class="text-subtitle2 q-mt-md">
-            {{ t('channels.wirelessDetails') }}
+          <!-- Explains the deliberate independence from the console's live-name sync. -->
+          <div class="text-caption text-grey-7 q-mt-xs">
+            {{ t('shure.hintMixingStationIndependent') }}
           </div>
-          <!-- These planning fields used to be bare children of the q-gutter-sm section,
-               so they sat tighter than every other group in the dialog. Give them the
-               same explicit margins as the Shure block below. -->
+
           <q-input
-            v-model="form.wireless_pack"
+            v-if="shure.name_mode === 'static_patch'"
+            v-model="shure.static_label"
             class="q-mt-sm"
+            :label="t('shure.staticLabel')"
+            :hint="t('shure.staticLabelHint')"
             dense
             outlined
-            :label="t('channels.fieldWirelessPack')"
-            data-testid="channel-edit-wireless-pack"
+            data-testid="shure-static-label"
           />
-          <div class="row q-col-gutter-sm q-mt-sm">
-            <NumberField
-              v-model="form.wireless_frequency_mhz"
-              live
-              nullable
-              class="col-6"
-              :step="0.001"
-              :label="t('channels.fieldWirelessFrequencyMhz')"
-              data-testid="channel-edit-wireless-freq"
-            />
-            <q-input
-              v-model="form.wireless_group"
-              class="col-3"
-              dense
-              outlined
-              :label="t('channels.fieldWirelessGroup')"
-              data-testid="channel-edit-wireless-group"
-            />
-            <q-input
-              v-model="form.wireless_channel"
-              class="col-3"
-              dense
-              outlined
-              :label="t('channels.fieldWirelessChannel')"
-              data-testid="channel-edit-wireless-channel"
-            />
-          </div>
-
-          <!-- Shure wireless receiver (issue #198). The receiver binding and CHAN_NAME policy are
-               job-scoped data written through dedicated endpoints, not part of the generic channel
-               attribute diff this dialog emits. Mixing Station scribble-strip "Live names" is a
-               separate per-list switch, so the Shure name mode here is fully independent of it. -->
-          <template v-if="shureEnabled">
-            <q-separator class="q-my-md" />
-            <div class="text-subtitle2">
-              {{ t('shure.title') }}
-            </div>
-
-            <div class="row q-col-gutter-sm items-center q-mt-xs">
-              <q-select
-                v-model="shure.receiver_id"
-                class="col-12 col-sm-8"
-                :options="receiverOptions"
-                :label="t('shure.receiver')"
-                :loading="shureLoading"
-                dense
-                outlined
-                clearable
-                emit-value
-                map-options
-                data-testid="shure-receiver"
-                @update:model-value="onReceiverSelect"
-              />
-              <q-btn
-                class="col-12 col-sm-4"
-                outline
-                no-caps
-                color="primary"
-                icon="add"
-                data-edit
-                :label="t('shure.addReceiver')"
-                data-testid="shure-receiver-add"
-                @click="openNewReceiver"
-              />
-            </div>
-
-            <!-- Receiver slot picker (issue #198): a row of buttons, one per receiver channel.
-                 Each shows who already occupies it; a new binding defaults to the next empty
-                 slot. Slots taken by another channel are disabled. -->
-            <div
-              v-if="shure.receiver_id"
-              class="q-mt-sm"
-              data-testid="shure-receiver-slots"
-            >
-              <div class="text-caption text-grey-7 q-mb-xs">
-                {{ t('shure.receiverChannel') }}
-              </div>
-              <div class="row q-gutter-xs wrap">
-                <q-btn
-                  v-for="slot in slotOptions"
-                  :key="slot.n"
-                  dense
-                  no-caps
-                  :color="shure.receiver_channel === slot.n ? 'primary' : 'grey-3'"
-                  :text-color="shure.receiver_channel === slot.n ? 'white' : 'dark'"
-                  :disable="slot.taken && shure.receiver_channel !== slot.n"
-                  :data-testid="`shure-receiver-channel-${slot.n}`"
-                  @click="shure.receiver_channel = slot.n"
-                >
-                  <div class="column items-start q-px-xs">
-                    <span>{{ slot.n }}</span>
-                    <span
-                      v-if="slot.label"
-                      class="text-caption"
-                    >{{ slot.label }}</span>
-                  </div>
-                </q-btn>
-              </div>
-              <div
-                v-if="!slotOptions.length"
-                class="text-caption text-grey-7"
-              >
-                {{ t('shure.noSlots') }}
-              </div>
-            </div>
-
-            <q-select
-              v-model="shure.name_mode"
-              class="q-mt-sm"
-              :options="nameModeOptions"
-              :label="t('shure.nameMode')"
-              dense
-              outlined
-              emit-value
-              map-options
-              data-testid="shure-name-mode"
-            />
-            <!-- Explains the deliberate independence from the console's live-name sync. -->
-            <div class="text-caption text-grey-7 q-mt-xs">
-              {{ t('shure.hintMixingStationIndependent') }}
-            </div>
-
-            <q-input
-              v-if="shure.name_mode === 'static_patch'"
-              v-model="shure.static_label"
-              class="q-mt-sm"
-              :label="t('shure.staticLabel')"
-              :hint="t('shure.staticLabelHint')"
-              dense
-              outlined
-              data-testid="shure-static-label"
-            />
-            <!-- dynamic_performer has no static label to explain, so spell out what CHAN_NAME
+          <!-- dynamic_performer has no static label to explain, so spell out what CHAN_NAME
                  actually changes here too: the receiver display, never the transmitter screen. -->
-            <div
-              v-if="shure.name_mode === 'dynamic_performer'"
-              class="text-caption text-grey-7 q-mt-xs"
-            >
-              {{ t('shure.hintReceiverDisplay') }}
-            </div>
-          </template>
+          <div
+            v-if="shure.name_mode === 'dynamic_performer'"
+            class="text-caption text-grey-7 q-mt-xs"
+          >
+            {{ t('shure.hintReceiverDisplay') }}
+          </div>
         </template>
+      </template>
 
-        <div class="text-subtitle2 q-mt-sm">
-          {{ t('channels.fieldNotes') }}
-        </div>
-        <div class="row items-start q-gutter-xs">
-          <NotesDisplay
-            v-if="form.notes"
+      <div class="text-subtitle2 q-mt-sm">
+        {{ t('channels.fieldNotes') }}
+      </div>
+      <div class="row items-start q-gutter-xs">
+        <NotesDisplay
+          v-if="form.notes"
+          class="col"
+          :notes="form.notes"
+          :rows="4"
+        />
+        <q-btn
+          dense
+          flat
+          no-caps
+          size="sm"
+          :icon="form.notes ? 'edit' : 'add'"
+          :label="form.notes ? undefined : t('channels.fieldNotes')"
+          :aria-label="t('workspace.editNotes')"
+          data-testid="channel-edit-notes"
+          @click="notesOpen = true"
+        />
+      </div>
+    </div>
+    <MarkdownEditorDialog
+      v-model="notesOpen"
+      :title="t('channels.fieldNotes')"
+      :value="form.notes || ''"
+      @save="(text) => (form.notes = text)"
+    />
+    <!-- Inline "Add receiver" modal (issue #198). Creating a Shure receiver is a job-scoped
+           endpoint, so it gets a small nested dialog rather than another page; it maximizes on
+           phones like the parent editor (AGENTS.md §10). -->
+    <AppDialog
+      v-model="newReceiverOpen"
+      :title="t('shure.newReceiver')"
+      size="sm"
+      closable
+      data-testid="shure-receiver-dialog"
+    >
+      <div class="q-gutter-sm">
+        <!-- Phase 2 (issue #198): a receiver can be prefilled from a Stockwire product or
+                 a model/RF-band preset. Both are only STARTING DEFAULTS — every field below
+                 stays editable, and the preset picker lets an operator add a missing one. -->
+        <StockwireProductPicker
+          :model-value="stockwirePick"
+          :label="t('shure.fromStockwire')"
+          :hint="t('shure.fromStockwireHint')"
+          data-testid="shure-receiver-stockwire"
+          @update:model-value="onStockwirePick"
+        />
+        <!-- Two SEPARATE pickers (issue #198): a model supplies the channel count and
+                 Dante/encryption defaults, an RF band supplies only the band code. Both can
+                 be extended by typing a new value or with the + button. -->
+        <div class="row items-center q-gutter-sm">
+          <SearchSelect
+            v-model="selectedModelId"
+            :new-label="newPresetLabel"
+            :options="modelOptions"
+            clearable
             class="col"
-            :notes="form.notes"
-            :rows="4"
+            :label="t('shure.presetModel')"
+            :hint="t('shure.presetModelHint')"
+            data-testid="shure-receiver-model-preset"
+            @create="(name) => openNewPreset('model', name)"
           />
           <q-btn
-            dense
             flat
-            no-caps
-            size="sm"
-            :icon="form.notes ? 'edit' : 'add'"
-            :label="form.notes ? undefined : t('channels.fieldNotes')"
-            :aria-label="t('workspace.editNotes')"
-            data-testid="channel-edit-notes"
-            @click="notesOpen = true"
+            round
+            dense
+            icon="add"
+            data-edit
+            :aria-label="t('shure.addModel')"
+            data-testid="shure-receiver-add-model-preset"
+            @click="openNewPreset('model')"
           />
         </div>
-      </q-card-section>
-
-      <q-card-actions align="right">
+        <div class="row items-center q-gutter-sm">
+          <SearchSelect
+            v-model="selectedBandId"
+            :new-label="newPresetLabel"
+            :options="bandOptions"
+            clearable
+            class="col"
+            :label="t('shure.presetBand')"
+            :hint="t('shure.presetBandHint')"
+            data-testid="shure-receiver-band-preset"
+            @create="(name) => openNewPreset('band', name)"
+          />
+          <q-btn
+            flat
+            round
+            dense
+            icon="add"
+            data-edit
+            :aria-label="t('shure.addBand')"
+            data-testid="shure-receiver-add-band-preset"
+            @click="openNewPreset('band')"
+          />
+        </div>
+        <q-input
+          v-model="newReceiver.name"
+          dense
+          outlined
+          :label="t('shure.name')"
+          data-testid="shure-receiver-name"
+        />
+        <q-input
+          v-model="newReceiver.model"
+          dense
+          outlined
+          :label="t('shure.model')"
+          data-testid="shure-receiver-model"
+        />
+        <q-input
+          v-model="newReceiver.ip"
+          dense
+          outlined
+          :label="t('shure.ip')"
+          data-testid="shure-receiver-ip"
+        />
+        <q-input
+          v-model="newReceiver.rf_band"
+          dense
+          outlined
+          :label="t('shure.rfBand')"
+          data-testid="shure-receiver-band"
+        />
+        <NumberField
+          v-model="newReceiver.channel_count"
+          live
+          nullable
+          integer
+          :min="1"
+          :label="t('shure.channelCount')"
+          data-testid="shure-receiver-count"
+        />
+        <q-toggle
+          v-model="newReceiver.dante"
+          :label="t('shure.dante')"
+          data-testid="shure-receiver-dante"
+        />
+        <q-toggle
+          v-model="newReceiver.encryption"
+          :label="t('shure.encryption')"
+          data-testid="shure-receiver-encryption"
+        />
+        <q-separator class="q-mt-md q-mb-md" />
+        <!-- Phase 3: scan the LAN and add a discovered receiver in one tap. This dialog
+                 has jobId/listId, so the panel can create the receiver here. -->
+        <ShureDiscoveryPanel
+          :job-id="jobId"
+          :list-id="listId"
+          :receivers="receivers"
+          :manual="false"
+          @added="onDiscoveredReceiverAdded"
+        />
+      </div>
+      <template #actions>
         <q-btn
           flat
           :label="t('workspace.cancel')"
-          @click="emit('update:modelValue', false)"
+          @click="newReceiverOpen = false"
         />
         <q-btn
           color="primary"
           unelevated
-          :loading="shureSaving"
-          :label="t('workspace.save')"
-          data-testid="channel-edit-save"
-          @click="onSave"
+          :loading="newReceiverSaving"
+          :label="t('shure.save')"
+          data-testid="shure-receiver-save"
+          @click="saveNewReceiver"
         />
-      </q-card-actions>
-
-      <MarkdownEditorDialog
-        v-model="notesOpen"
-        :title="t('channels.fieldNotes')"
-        :value="form.notes || ''"
-        @save="(text) => (form.notes = text)"
-      />
-
-      <!-- Inline "Add receiver" modal (issue #198). Creating a Shure receiver is a job-scoped
-           endpoint, so it gets a small nested dialog rather than another page; it maximizes on
-           phones like the parent editor (AGENTS.md §10). -->
-      <q-dialog
-        v-model="newReceiverOpen"
-        :maximized="$q.screen.lt.sm"
-        data-testid="shure-receiver-dialog"
-      >
-        <q-card style="min-width: 320px; max-width: 100vw">
-          <q-card-section class="row items-center q-pb-none">
-            <div class="text-h6">
-              {{ t('shure.newReceiver') }}
-            </div>
-            <q-space />
-            <q-btn
-              icon="close"
-              flat
-              round
-              dense
-              @click="newReceiverOpen = false"
-            />
-          </q-card-section>
-          <q-card-section class="q-gutter-sm">
-            <!-- Phase 2 (issue #198): a receiver can be prefilled from a Stockwire product or
-                 a model/RF-band preset. Both are only STARTING DEFAULTS — every field below
-                 stays editable, and the preset picker lets an operator add a missing one. -->
-            <StockwireProductPicker
-              :model-value="stockwirePick"
-              :label="t('shure.fromStockwire')"
-              :hint="t('shure.fromStockwireHint')"
-              data-testid="shure-receiver-stockwire"
-              @update:model-value="onStockwirePick"
-            />
-            <!-- Two SEPARATE pickers (issue #198): a model supplies the channel count and
-                 Dante/encryption defaults, an RF band supplies only the band code. Both can
-                 be extended by typing a new value or with the + button. -->
-            <div class="row items-center q-gutter-sm">
-              <q-select
-                v-model="selectedModelId"
-                :options="modelOptions"
-                option-label="label"
-                option-value="id"
-                emit-value
-                map-options
-                use-input
-                clearable
-                dense
-                outlined
-                class="col"
-                :label="t('shure.presetModel')"
-                :hint="t('shure.presetModelHint')"
-                data-testid="shure-receiver-model-preset"
-                @new-value="onNewModel"
-              />
-              <q-btn
-                flat
-                round
-                dense
-                icon="add"
-                data-edit
-                :aria-label="t('shure.addModel')"
-                data-testid="shure-receiver-add-model-preset"
-                @click="openNewPreset('model')"
-              />
-            </div>
-            <div class="row items-center q-gutter-sm">
-              <q-select
-                v-model="selectedBandId"
-                :options="bandOptions"
-                option-label="label"
-                option-value="id"
-                emit-value
-                map-options
-                use-input
-                clearable
-                dense
-                outlined
-                class="col"
-                :label="t('shure.presetBand')"
-                :hint="t('shure.presetBandHint')"
-                data-testid="shure-receiver-band-preset"
-                @new-value="onNewBand"
-              />
-              <q-btn
-                flat
-                round
-                dense
-                icon="add"
-                data-edit
-                :aria-label="t('shure.addBand')"
-                data-testid="shure-receiver-add-band-preset"
-                @click="openNewPreset('band')"
-              />
-            </div>
-            <q-input
-              v-model="newReceiver.name"
-              dense
-              outlined
-              :label="t('shure.name')"
-              data-testid="shure-receiver-name"
-            />
-            <q-input
-              v-model="newReceiver.model"
-              dense
-              outlined
-              :label="t('shure.model')"
-              data-testid="shure-receiver-model"
-            />
-            <q-input
-              v-model="newReceiver.ip"
-              dense
-              outlined
-              :label="t('shure.ip')"
-              data-testid="shure-receiver-ip"
-            />
-            <q-input
-              v-model="newReceiver.rf_band"
-              dense
-              outlined
-              :label="t('shure.rfBand')"
-              data-testid="shure-receiver-band"
-            />
-            <NumberField
-              v-model="newReceiver.channel_count"
-              live
-              nullable
-              integer
-              :min="1"
-              :label="t('shure.channelCount')"
-              data-testid="shure-receiver-count"
-            />
-            <q-toggle
-              v-model="newReceiver.dante"
-              :label="t('shure.dante')"
-              data-testid="shure-receiver-dante"
-            />
-            <q-toggle
-              v-model="newReceiver.encryption"
-              :label="t('shure.encryption')"
-              data-testid="shure-receiver-encryption"
-            />
-            <q-separator class="q-mt-md q-mb-md" />
-            <!-- Phase 3: scan the LAN and add a discovered receiver in one tap. This dialog
-                 has jobId/listId, so the panel can create the receiver here. -->
-            <ShureDiscoveryPanel
-              :job-id="jobId"
-              :list-id="listId"
-              :receivers="receivers"
-              :manual="false"
-              @added="onDiscoveredReceiverAdded"
-            />
-          </q-card-section>
-          <q-card-actions align="right">
-            <q-btn
-              flat
-              :label="t('workspace.cancel')"
-              @click="newReceiverOpen = false"
-            />
-            <q-btn
-              color="primary"
-              unelevated
-              :loading="newReceiverSaving"
-              :label="t('shure.save')"
-              data-testid="shure-receiver-save"
-              @click="saveNewReceiver"
-            />
-          </q-card-actions>
-        </q-card>
-      </q-dialog>
-
-      <!-- A missing model/band can be typed straight into the preset select (which opens this
+      </template>
+    </AppDialog>
+    <!-- A missing model/band can be typed straight into the preset select (which opens this
            with the typed model pre-filled) or added with the + button. Sibling of the receiver
            dialog, not nested inside it, so Quasar never stacks three dialogs. -->
-      <q-dialog
-        v-model="newPresetOpen"
-        :maximized="$q.screen.lt.sm"
-        data-testid="shure-preset-dialog"
-      >
-        <q-card style="min-width: 320px; max-width: 100vw">
-          <q-card-section class="row items-center q-pb-none">
-            <div class="text-h6">
-              {{ newPresetKind === 'band' ? t('shure.newBand') : t('shure.newPreset') }}
-            </div>
-            <q-space />
-            <q-btn
-              icon="close"
-              flat
-              round
-              dense
-              @click="cancelNewPreset"
-            />
-          </q-card-section>
-          <q-card-section class="q-gutter-sm">
-            <q-input
-              v-if="newPresetKind === 'model'"
-              v-model="newPreset.model"
-              dense
-              outlined
-              :label="t('shure.model')"
-              data-testid="shure-preset-model"
-            />
-            <q-input
-              v-if="newPresetKind === 'band'"
-              v-model="newPreset.code"
-              dense
-              outlined
-              :label="t('shure.bandCode')"
-              data-testid="shure-preset-band"
-            />
-            <template v-if="newPresetKind === 'model'">
-              <NumberField
-                v-model="newPreset.channel_count"
-                live
-                nullable
-                integer
-                :min="1"
-                :label="t('shure.channelCount')"
-                data-testid="shure-preset-count"
-              />
-              <q-toggle
-                v-model="newPreset.dante"
-                :label="t('shure.dante')"
-                data-testid="shure-preset-dante"
-              />
-              <q-toggle
-                v-model="newPreset.encryption"
-                :label="t('shure.encryption')"
-                data-testid="shure-preset-encryption"
-              />
-            </template>
-          </q-card-section>
-          <q-card-actions align="right">
-            <q-btn
-              flat
-              :label="t('workspace.cancel')"
-              @click="cancelNewPreset"
-            />
-            <q-btn
-              color="primary"
-              unelevated
-              :loading="newPresetSaving"
-              :label="t('shure.save')"
-              data-testid="shure-preset-save"
-              @click="saveNewPreset"
-            />
-          </q-card-actions>
-        </q-card>
-      </q-dialog>
-    </q-card>
-  </q-dialog>
+    <AppDialog
+      v-model="newPresetOpen"
+      :title="newPresetKind === 'band' ? t('shure.newBand') : t('shure.newPreset')"
+      size="sm"
+      closable
+      data-testid="shure-preset-dialog"
+    >
+      <div class="q-gutter-sm">
+        <q-input
+          v-if="newPresetKind === 'model'"
+          v-model="newPreset.model"
+          dense
+          outlined
+          :label="t('shure.model')"
+          data-testid="shure-preset-model"
+        />
+        <q-input
+          v-if="newPresetKind === 'band'"
+          v-model="newPreset.code"
+          dense
+          outlined
+          :label="t('shure.bandCode')"
+          data-testid="shure-preset-band"
+        />
+        <template v-if="newPresetKind === 'model'">
+          <NumberField
+            v-model="newPreset.channel_count"
+            live
+            nullable
+            integer
+            :min="1"
+            :label="t('shure.channelCount')"
+            data-testid="shure-preset-count"
+          />
+          <q-toggle
+            v-model="newPreset.dante"
+            :label="t('shure.dante')"
+            data-testid="shure-preset-dante"
+          />
+          <q-toggle
+            v-model="newPreset.encryption"
+            :label="t('shure.encryption')"
+            data-testid="shure-preset-encryption"
+          />
+        </template>
+      </div>
+      <template #actions>
+        <q-btn
+          flat
+          :label="t('workspace.cancel')"
+          @click="cancelNewPreset"
+        />
+        <q-btn
+          color="primary"
+          unelevated
+          :loading="newPresetSaving"
+          :label="t('shure.save')"
+          data-testid="shure-preset-save"
+          @click="saveNewPreset"
+        />
+      </template>
+    </AppDialog>
+    <template #actions>
+      <q-btn
+        flat
+        :label="t('workspace.cancel')"
+        @click="emit('update:modelValue', false)"
+      />
+      <q-btn
+        color="primary"
+        unelevated
+        :loading="shureSaving"
+        :label="t('workspace.save')"
+        data-testid="channel-edit-save"
+        @click="onSave"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
+import AppDialog from '@/components/AppDialog.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import ShureDiscoveryPanel from '@/components/ShureDiscoveryPanel.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
@@ -612,6 +557,7 @@ import { INSTRUMENT_GROUP_KEYS } from '@/utils/instrumentGroups';
 import { colourToHex, normalizeHex, readableTextColour } from '@/utils/colour';
 import ColourMenu from '@/components/ColourMenu.vue';
 import NumberField from '@/components/NumberField.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import { applyShureModel, applyShureBand, receiverFromStockwireProduct } from '@/utils/shureReceiverPresets';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
@@ -702,10 +648,9 @@ const selectedBandId = ref(null);
 const newPresetOpen = ref(false);
 const newPresetSaving = ref(false);
 const newPresetKind = ref('model');
-const pendingPresetDone = ref(null);
 const newPreset = ref(emptyNewPreset());
-const modelOptions = computed(() => shurePresets.modelOptions);
-const bandOptions = computed(() => shurePresets.bandOptions);
+const modelOptions = computed(() => shurePresets.modelOptions.map((option) => ({ ...option, value: option.id })));
+const bandOptions = computed(() => shurePresets.bandOptions.map((option) => ({ ...option, value: option.id })));
 
 watch(selectedModelId, (id) => {
   const row = modelOptions.value.find((option) => option.id === id);
@@ -752,30 +697,15 @@ async function onStockwirePick(value) {
 
 // q-select's @new-value: typing an unknown model OR band opens the preset form with it
 // pre-filled. `done` is kept so the freshly created row can be selected once saved.
-function onNewModel(value, done) {
-  pendingPresetDone.value = done;
-  newPreset.value = { ...emptyNewPreset(), kind: 'model', model: String(value || '').trim() };
-  newPresetKind.value = 'model';
-  newPresetOpen.value = true;
-}
-function onNewBand(value, done) {
-  pendingPresetDone.value = done;
-  newPreset.value = { ...emptyNewPreset(), kind: 'band', code: String(value || '').trim() };
-  newPresetKind.value = 'band';
-  newPresetOpen.value = true;
-}
-function openNewPreset(kind = 'model') {
-  pendingPresetDone.value = null;
-  newPreset.value = { ...emptyNewPreset(), kind };
+const newPresetLabel = (name) => t('workspace.createDeviceNamed', { text: name });
+// `name` is what was typed in the list, if the form was opened from there
+function openNewPreset(kind = 'model', name = '') {
+  newPreset.value = { ...emptyNewPreset(), kind, [kind === 'band' ? 'code' : 'model']: name };
   newPresetKind.value = kind;
   newPresetOpen.value = true;
 }
 function cancelNewPreset() {
   newPresetOpen.value = false;
-  if (pendingPresetDone.value) {
-    pendingPresetDone.value();
-    pendingPresetDone.value = null;
-  }
 }
 async function saveNewPreset() {
   const isBand = newPresetKind.value === 'band';
@@ -806,10 +736,7 @@ async function saveNewPreset() {
       newReceiver.value = applyShureModel(newReceiver.value, created);
     }
     newPresetOpen.value = false;
-    if (pendingPresetDone.value) {
-      pendingPresetDone.value(created.id, 'add-unique');
-      pendingPresetDone.value = null;
-    } else if (isBand) {
+    if (isBand) {
       selectedBandId.value = created.id;
     } else {
       selectedModelId.value = created.id;
@@ -1161,10 +1088,6 @@ async function onSave() {
 </script>
 
 <style scoped>
-.channel-edit-card {
-  width: 720px;
-  max-width: 100vw;
-}
 /* An unset swatch has no inline background, so give it a visible outline and a
    palette icon — otherwise the colour picker looks like an empty gap. */
 .channel-edit-swatch {
