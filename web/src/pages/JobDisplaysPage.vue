@@ -9,24 +9,22 @@
       :back-to="`/jobs/${jobId}`"
     />
 
-    <EcBanner
+    <q-card
+      flat
+      bordered
       class="q-mb-md"
       data-testid="add-display-hint"
     >
-      {{ t('display.manage.addHint') }}
-      <strong class="q-ml-xs">{{ displayAddress }}</strong>
-      <template #action>
-        <q-btn
-          flat
-          dense
-          no-caps
-          icon="content_copy"
-          :label="t('display.manage.copyAddress')"
-          data-testid="copy-display-address"
-          @click="copyAddress"
+      <q-card-section>
+        {{ t('display.manage.addHint') }}
+        <CopyField
+          :value="displayAddress"
+          :copy-label="t('display.manage.copyAddress')"
+          class="q-mt-sm"
+          data-testid="display-address"
         />
-      </template>
-    </EcBanner>
+      </q-card-section>
+    </q-card>
 
     <q-card
       v-if="canEdit"
@@ -364,7 +362,6 @@ import { useRoute } from 'vue-router';
 import { useConfirm } from '@/composables/useConfirm';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
-import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue';
 import { api } from '@/boot/api';
@@ -372,6 +369,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useJobSocket } from '@/composables/useJobSocket';
 import CustomViewEditor from '@/components/display/CustomViewEditor.vue';
 import NumberField from '@/components/NumberField.vue';
+import CopyField from '@/components/CopyField.vue';
 
 // The operator's view of one job's display screens (issue #199). Screens are paired and claimed
 // here; live status and changes arrive on the job room, so a second operator sees them immediately.
@@ -393,20 +391,6 @@ const bannerDialog = reactive({ open: false, targets: null, text: '', tone: 'inf
 
 // The address a screen's browser opens to get a pairing code (see DisplayPage).
 const displayAddress = `${window.location.origin}/display`;
-
-async function copyAddress() {
-  try {
-    await navigator.clipboard.writeText(displayAddress);
-  } catch {
-    const area = document.createElement('textarea');
-    area.value = displayAddress;
-    document.body.appendChild(area);
-    area.select();
-    document.execCommand('copy');
-    area.remove();
-  }
-  $q.notify({ type: 'positive', message: t('display.pair.copied') });
-}
 
 const widgetKinds = [
   'mic_board',

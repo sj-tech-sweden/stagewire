@@ -716,9 +716,9 @@ test('a bound receiver shows in the signal flow diagram and the chain editor', a
 
   await page.getByTestId('show-flow').first().click();
   await expect(page.getByTestId('chain-flow')).toContainText('Shure Rack A');
-  // A short chain keeps the compact 900px floor; the dialog only grows when the diagram is wider.
-  const compactWidth = await page.locator('.flow-card').evaluate((el) => el.offsetWidth);
-  expect(compactWidth).toBeLessThanOrEqual(900);
+  // A short chain keeps a fixed width (1100 px); the dialog only grows when the chain is longer.
+  const compactWidth = await page.getByTestId('chain-flow-dialog').locator('.ec-dialog').evaluate((el) => el.offsetWidth);
+  expect(compactWidth).toBeLessThanOrEqual(1100);
   await page.keyboard.press('Escape');
 
   await page.getByTestId('edit-chain').first().click();
@@ -727,9 +727,9 @@ test('a bound receiver shows in the signal flow diagram and the chain editor', a
 });
 
 // Regression: the flow dialog was pinned to 900px, so a multi-hop chain scrolled horizontally
-// even though the diagram would fit if the popup used more of the screen. The card should grow
-// with its content up to the viewport instead of forcing an inner scrollbar.
-test('a wide signal flow grows with the viewport instead of scrolling in a 900px card', async ({
+// even though the diagram would fit if the popup used more of the screen. A long chain takes the
+// width of the viewport instead of forcing an inner scrollbar.
+test('a wide signal flow grows with the viewport instead of scrolling in a fixed width', async ({
   page,
   request,
 }) => {
@@ -738,7 +738,7 @@ test('a wide signal flow grows with the viewport instead of scrolling in a 900px
   const headers = await authedHeaders(page);
   const { jobId, channelId } = await seed(request, headers);
 
-  // Four patch hops plus the channel endpoint need 5 * 240px + margins, well over 900px.
+  // Four patch hops plus the channel endpoint need 5 * 240px + margins, over 1100px.
   const names = ['Stagebox A', 'Snake B', 'Splitter C', 'Preamp D'];
   const deviceIds: string[] = [];
   for (const name of names) {
@@ -765,11 +765,11 @@ test('a wide signal flow grows with the viewport instead of scrolling in a 900px
 
   // offsetWidth (not boundingBox) because Quasar's scale-in transition transforms the card while
   // it animates; layout widths are unaffected by that transform.
-  const cardWidth = await page.locator('.flow-card').evaluate((el) => el.offsetWidth);
+  const cardWidth = await page.getByTestId('chain-flow-dialog').locator('.ec-dialog').evaluate((el) => el.offsetWidth);
   const overflow = await page
     .locator('.dmx-flow-scroll')
     .evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(cardWidth).toBeGreaterThan(900);
+  expect(cardWidth).toBeGreaterThan(1100);
   expect(overflow).toBe(0);
 
   // Phone: the dialog is maximized, so a wide diagram scrolls INSIDE it and the card must not
@@ -779,7 +779,7 @@ test('a wide signal flow grows with the viewport instead of scrolling in a 900px
   await page.setViewportSize({ width: 375, height: 780 });
   await page.getByRole('button', { name: /signal flow|signalflöde/i }).first().click();
   await expect(page.getByTestId('chain-flow')).toContainText('Preamp D');
-  const phoneCardWidth = await page.locator('.flow-card').evaluate((el) => el.offsetWidth);
+  const phoneCardWidth = await page.getByTestId('chain-flow-dialog').locator('.ec-dialog').evaluate((el) => el.offsetWidth);
   expect(phoneCardWidth).toBeLessThanOrEqual(375);
   const pageOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,

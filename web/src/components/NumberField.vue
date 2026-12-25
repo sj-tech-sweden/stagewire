@@ -22,18 +22,12 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import EcNumberField from '@sj-tech-sweden/ui/vue/EcNumberField.vue';
+import { numberLabels } from '@/composables/numberLabels';
 
 const props = defineProps({
   cm: { type: Boolean, default: false }, // the value is in centimetres
 });
 
 const { t } = useI18n({ useScope: 'global' });
-const labels = computed(() => ({
-  help: props.cm ? t('app.calcHintCm') : t('app.calcHint'),
-  invalid: t('app.calcInvalid'),
-  range: ({ min, max }) => {
-    if (max === Infinity) return t('app.numberMin', { min });
-    return min === -Infinity ? t('app.numberMax', { max }) : t('app.numberBetween', { min, max });
-  },
-}));
+const labels = computed(() => numberLabels(t, props.cm));
 </script>

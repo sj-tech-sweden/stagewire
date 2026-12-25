@@ -214,7 +214,9 @@ In this app:
   `web/src/css/app.css` holds only what belongs to Stagewire.
 - These hold the texts of this app around a shared part. Use them, not the bare Quasar component:
   `components/AppDialog.vue` (every dialog), `composables/useConfirm.js` ("Delete this?"),
+  `composables/usePrompt.js` (a question that is answered with a value),
   `components/SearchSelect.vue` (a list that is searched), `components/FileField.vue`,
+  `components/PasswordField.vue` (every secret), `components/CopyField.vue` (a link or token to copy),
   `components/NumberField.vue`, `components/DateField.vue` and `components/ColourField.vue`. Messages in a page,
   empty lists, status labels and page headers use `EcBanner`, `EcEmptyState`, `EcStatusChip` and `EcPageHeader`
   straight from the package.

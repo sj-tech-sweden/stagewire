@@ -50,9 +50,9 @@ test('register a utility, see live presence, and push a channel list', async ({
   await page.getByTestId('sync-new-name').fill(utilityName);
   await page.getByTestId('sync-create').click();
   await expect(page.getByTestId('sync-token-banner')).toBeVisible();
-  const token = (await page.getByTestId('sync-token-value').textContent())?.trim();
+  const token = await page.getByTestId('sync-token-value').inputValue();
   expect(token).toBeTruthy();
-  await expect(page.getByTestId('sync-ws-url')).toContainText('/api/v1/ws/sync-utilities');
+  await expect(page.getByTestId('sync-ws-url')).toHaveValue(/\/api\/v1\/ws\/sync-utilities/);
 
   // The page's own socket is an observer; a utility socket with the freshly
   // minted token makes the registry show it as connected without a page reload.

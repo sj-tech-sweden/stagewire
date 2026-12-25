@@ -33,12 +33,9 @@
             class="q-mb-sm"
             :rules="[(v) => !!v || t('auth.login.required')]"
           />
-          <q-input
+          <PasswordField
             v-model="password"
             :label="t('auth.login.password')"
-            type="password"
-            outlined
-            dense
             autocomplete="current-password"
             class="q-mb-md"
             :rules="[(v) => !!v || t('auth.login.required')]"
@@ -87,6 +84,7 @@ import { api } from '@/boot/api'
 import { useAuthStore } from '@/stores/auth'
 import { getApiBaseUrl } from '../utils/runtime-config'
 import { safeRedirect } from '../utils/loginRedirect'
+import PasswordField from '@/components/PasswordField.vue'
 
 const { t } = useI18n({ useScope: "global" })
 const route = useRoute()
