@@ -32,7 +32,9 @@ from app.domains.graph.venue_graph import router as graph_venue_router
 from app.domains.history.middleware import HistoryMiddleware
 from app.domains.history.router import router as history_router
 from app.domains.lighting.checks import router as lighting_checks_router
+from app.domains.lighting.looks import router as lighting_looks_router
 from app.domains.lighting.network_router import router as lighting_network_router
+from app.domains.lighting.recordings import router as lighting_recordings_router
 from app.domains.lighting.router import router as lighting_router
 from app.domains.micplan.router import router as micplan_router
 from app.domains.netbox.router import public_router as netbox_public_router
@@ -107,6 +109,8 @@ def create_app() -> FastAPI:
     app.include_router(lighting_router, prefix="/api/v1")
     app.include_router(lighting_network_router, prefix="/api/v1")
     app.include_router(lighting_checks_router, prefix="/api/v1")
+    app.include_router(lighting_looks_router, prefix="/api/v1")
+    app.include_router(lighting_recordings_router, prefix="/api/v1")
     app.include_router(readiness_router, prefix="/api/v1")
     app.include_router(reports_router, prefix="/api/v1")
     app.include_router(rigging_router, prefix="/api/v1")

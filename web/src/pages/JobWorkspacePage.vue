@@ -42,6 +42,7 @@
     <Viewer3DDialog
       v-if="viewer3dOpen"
       v-model="viewer3dOpen"
+      :title="job?.title || ''"
       :has-walls="job?.venue_has_walls !== false"
       :views="viewer3dViews"
       :save-device="saveFrom3d"

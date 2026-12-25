@@ -32,7 +32,8 @@ from app.domains.display.models import DisplayScreen
 from app.domains.graph.backfill import backfill_job
 from app.domains.graph.models import ConnectionEdge, GraphDevice
 from app.domains.history.models import HistoryEntry
-from app.domains.lighting.models import FixtureMode, FixtureType
+from app.domains.lighting import service as lighting_service
+from app.domains.lighting.models import FixtureMode, FixtureType, LightingLook
 from app.domains.micplan.models import MicPlan
 from app.main import app
 
@@ -100,7 +101,26 @@ async def _seed(client, h) -> dict:
             "canvas_y_cm": 50,
         },
     )
-    await post("fixtures", {"fixture_type": "LED wash", "channel_mode": "16ch", "purpose": "FOH"})
+    wash = await post(
+        "fixtures", {"fixture_type": "LED wash", "channel_mode": "16ch", "purpose": "FOH"}
+    )
+    # a 3D look with a head aimed at a spot: it names the fixture, so the copy must remap it
+    look = await client.put(
+        f"{BASE}/jobs/{job_id}/lighting/looks/{uuid.uuid4()}",
+        json={
+            "name": "Warm",
+            "data": {"groups": {"par": {"colour": "#ffaa55"}}, "focus": {wash["id"]: [1, 2, 3]}},
+        },
+        headers=h,
+    )
+    assert look.status_code == 200, look.text
+    # the wash's type has a GDTF body (3D model), which the copy takes with the type
+    async with db_mod.SessionLocal() as db:
+        wash_type = await db.scalar(select(FixtureType).where(FixtureType.job_id == job_id))
+        await lighting_service.set_model(
+            db, wash_type, {"parts": [{"name": "Base", "file": "base"}], "files": {"base": b"glb"}}
+        )
+        await db.commit()
     vlist = await post("video-lists", {"name": "Cams"})
     await post(f"video-lists/{vlist['id']}/inputs", {"source_label": "Cam 1"})
     mains = await post(
@@ -244,8 +264,12 @@ async def _rows(job_id: uuid.UUID) -> dict:
         screens = list(
             (await db.scalars(select(DisplayScreen).where(DisplayScreen.job_id == job_id))).all()
         )
+        looks = list(
+            (await db.scalars(select(LightingLook).where(LightingLook.job_id == job_id))).all()
+        )
         job = await db.get(ProductionJob, job_id)
         return {
+            "looks": looks,
             "job": job,
             "nodes": nodes,
             "edges": edges,
@@ -258,7 +282,7 @@ async def _rows(job_id: uuid.UUID) -> dict:
 
 def _all_ids(rows: dict) -> set[str]:
     ids = {str(rows["job"].id)}
-    for key in ("nodes", "edges", "types", "modes", "plans", "screens"):
+    for key in ("nodes", "edges", "types", "modes", "plans", "screens", "looks"):
         ids |= {str(r.id) for r in rows[key]}
     return ids
 
@@ -282,6 +306,8 @@ def _dump(rows: dict) -> str:
         )
     for s in rows["screens"]:
         parts.append(json.dumps([s.custom_layout_json, s.active_preset_id], default=str))
+    for look in rows["looks"]:
+        parts.append(json.dumps(look.data, default=str))
     return "\n".join(parts)
 
 
@@ -374,6 +400,13 @@ async def test_a_copied_job_is_the_same_job_up_to_ids_with_nothing_booked_or_poi
         assert [t.name for t in new["types"]] == [t.name for t in source_before["types"]]
         assert len(new["modes"]) == len(source_before["modes"])
         assert len(new["plans"]) == 1 and len(new["screens"]) == 1
+        # the 3D look came along, its aimed head now the copy's own fixture
+        wash = next(n for n in new["nodes"] if n.domain == "lighting" and n.kind == "fixture")
+        assert [lk.name for lk in new["looks"]] == ["Warm"]
+        assert new["looks"][0].data["focus"] == {str(wash.id): [1.0, 2.0, 3.0]}
+        async with db_mod.SessionLocal() as db:
+            body = await lighting_service.get_model(db, new["types"][0])
+        assert new["types"][0].has_model and body["parts"] == [{"name": "Base", "file": "base"}]
         # ...and nothing in it names a row of the source job
         dump = _dump(new)
         for source_id in _all_ids(source_before):

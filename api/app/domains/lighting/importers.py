@@ -20,7 +20,7 @@ import zipfile
 from typing import IO, Any
 from xml.etree import ElementTree
 
-from app.domains.lighting import gdtf_extras
+from app.domains.lighting import gdtf_extras, gdtf_models
 
 CSV_HEADERS = {
     "name": "device_name",
@@ -187,6 +187,8 @@ GDTF_VISUAL_ATTRIBUTES = {
     "Pan": "pan",
     "Tilt": "tilt",
     "Zoom": "zoom",
+    "CTC": "color_temp",
+    "CTO": "color_temp",
 }
 FINE_OF = {"dimmer": "dimmer_fine", "pan": "pan_fine", "tilt": "tilt_fine"}
 
@@ -267,6 +269,10 @@ def gdtf_modes(root: ElementTree.Element) -> tuple[dict[str, int], dict[str, dic
             if attribute == "zoom" and min(low, high) >= 0.5 and abs(high - low) >= 1:
                 visual["beam_deg"] = min(low, 180.0)
                 visual["beam_full_deg"] = min(high, 180.0)
+            if attribute == "color_temp" and min(low, high) >= 1000 and max(low, high) <= 20000:
+                # GDTF gives a CTC channel's physical range in kelvin
+                visual["ctc_from_k"] = round(low)
+                visual["ctc_to_k"] = round(high)
         extras = gdtf_extras.mode_extras(
             root,
             [c for c in channels if c.get("DMXBreak", "1") == first],
@@ -300,13 +306,15 @@ def gdtf_modes(root: ElementTree.Element) -> tuple[dict[str, int], dict[str, dic
 
 def parse_gdtf(data: bytes) -> dict:
     """One .gdtf file: {"name", "manufacturer", "modes": {name: footprint}, "visuals": {name:
-    layout}}. ValueError when it is not a GDTF or its description is too large."""
+    layout}, "model": its 3D model (gdtf_models.extract_model) or None}. ValueError when it is
+    not a GDTF or its description is too large."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as gdtf:
             description = next((n for n in gdtf.namelist() if n.lower() == "description.xml"), None)
             if description is None:
                 raise ValueError("Not a GDTF file (no description.xml)")
             root = ElementTree.fromstring(_read_xml(gdtf, description))
+            model = gdtf_models.extract_model(gdtf, root)
     except (zipfile.BadZipFile, ElementTree.ParseError) as exc:
         raise ValueError("Not a GDTF file") from exc
     node = next((n for n in root.iter() if _local(n.tag) == "FixtureType"), None)
@@ -318,6 +326,7 @@ def parse_gdtf(data: bytes) -> dict:
         "manufacturer": node.get("Manufacturer") or "",
         "modes": modes,
         "visuals": visuals,
+        "model": model,
     }
 
 
@@ -331,6 +340,8 @@ class _GdtfLookup:
         self._cache: dict[str, tuple[str | None, dict[str, int]]] = {}
         # spec -> mode name -> the 3D view layout (gdtf_modes), filled as each GDTF is read
         self.visuals: dict[str, dict[str, dict]] = {}
+        # spec -> the GDTF's 3D model (gdtf_models.extract_model), or None
+        self.models: dict[str, dict | None] = {}
         self._unpacked = 0
         # GDTF files that were skipped for their size: the import reports them
         self.too_large: list[str] = []
@@ -367,6 +378,7 @@ class _GdtfLookup:
                     if description is None:
                         return None, {}
                     root = ElementTree.fromstring(_read_xml(gdtf, description))
+                    self.models[spec] = gdtf_models.extract_model(gdtf, root)
         except ValueError:
             self.too_large.append(os.path.basename(member))
             return None, {}
@@ -419,6 +431,7 @@ def _fixture_row(node: ElementTree.Element, positions: dict[str, str], gdtf: _Gd
     mode = _child_text(node, "GDTFMode")
     fixture_type, modes = gdtf.lookup(spec) if spec else (None, {})
     visuals = gdtf.visuals.get(spec, {}) if spec else {}
+    model = gdtf.models.get(spec) if spec else None
     footprint = modes.get(mode)
 
     addresses = [
@@ -441,6 +454,7 @@ def _fixture_row(node: ElementTree.Element, positions: dict[str, str], gdtf: _Gd
     row = {
         "type_modes": modes,
         "type_visuals": {name: v for name, v in visuals.items() if v},
+        "type_model": model,
         "device_name": name,
         "universe": universe,
         "dmx_address": dmx_address,

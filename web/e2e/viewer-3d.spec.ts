@@ -103,6 +103,16 @@ test('a venue opens in 3D with its surfaces and placed objects, and a speaker ca
     await expect(viewer3d).toHaveAttribute('data-models', '0');
     await expect(viewer3d).toHaveAttribute('data-objects', '2');
   }
+  // ready-made camera spots, and the view saved as a picture
+  await page.getByTestId('viewer-3d-camera').click();
+  await page.getByTestId('viewer-3d-camera-foh').click();
+  await expect(viewer3d).toHaveAttribute('data-camera', 'foh');
+  if ((await viewer3d.getAttribute('data-webgl')) === 'true') {
+    await page.getByTestId('viewer-3d-camera').click();
+    const download = page.waitForEvent('download');
+    await page.getByTestId('viewer-3d-snapshot').click();
+    expect((await download).suggestedFilename()).toMatch(/ 3D \d{4}-\d{2}-\d{2} \d{2}-\d{2}\.png$/);
+  }
 });
 
 test('the inspector edits elevation, height, pitch and roll of a placed object', async ({ page, request }) => {

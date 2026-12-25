@@ -3,10 +3,12 @@ from datetime import UTC, datetime
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -37,6 +39,8 @@ class FixtureType(Base):
     weight_kg: Mapped[float | None] = mapped_column(Float, nullable=True)
     power_watts: Mapped[float | None] = mapped_column(Float, nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
+    # a FixtureTypeModel row (the GDTF's own 3D model) exists for this type
+    has_model: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     modes: Mapped[list["FixtureMode"]] = relationship(
         back_populates="fixture_type",
@@ -121,3 +125,73 @@ class LightingFixtureCheck(Base):
     stockwire_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+
+class LightingLook(Base):
+    """A simple look for the job's 3D view (no DMX is sent): a colour, level, position and effect
+    per kind of fixture, and spots that single heads are aimed at.
+
+    ``data`` is the look as the web app's utils/simpleLooks.js keeps it: ``{groups: {par|
+    moving_head|bar|strobe: {...} | null}, focus: {device id: [x, y, z]}}``. Shared with everyone
+    on the job (``lighting.look.upsert`` / ``lighting.look.delete``); a copied job takes its looks
+    with its lights.
+    """
+
+    __tablename__ = "lighting_looks"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("production_jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    data: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    updated_by: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
+    )
+
+
+class LightingRecording(Base):
+    """DMX recorded from the Link's live monitor in the 3D view, to play back there without a desk.
+
+    ``data`` is gzip'd JSON: ``[[t_ms, universe, levels | changes], ...]``, where the first frame
+    of a universe has all 512 ``levels`` and later ones only ``[[channel, value], ...]`` changes
+    (see recordings.py). Nothing is sent to the rig on playback; the view only draws it.
+    """
+
+    __tablename__ = "lighting_recordings"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("production_jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    universes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    frame_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    created_by: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
+    )
+
+
+class FixtureTypeModel(Base):
+    """The 3D model from a fixture type's GDTF (gdtf_models.extract_model), drawn as its body.
+
+    ``parts`` is the geometry tree (names, parents, matrices, which part pans and tilts) and
+    ``files`` a zip of its glb meshes, read only when the model is asked for. One per type; a new
+    GDTF fill replaces it. ``FixtureType.has_model`` says there is one without loading it.
+    """
+
+    __tablename__ = "fixture_type_models"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    fixture_type_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("fixture_types.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    parts: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    files: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

@@ -182,6 +182,7 @@ async def apply_type(
     data = data or {}
     type_modes = data.pop("type_modes", None) or {}
     type_visuals = data.pop("type_visuals", None) or {}
+    type_model = data.pop("type_model", None)
     fixture_type = None
     if data.get("fixture_type_id"):
         fixture_type = await get_type(db, job_id, data["fixture_type_id"], venue_id=venue_id)
@@ -204,6 +205,9 @@ async def apply_type(
     data["fixture_type"] = fixture_type.name
     for name, footprint in type_modes.items():
         await ensure_mode(db, fixture_type, name, footprint, type_visuals.get(name))
+    if type_model and not fixture_type.has_model:
+        # an import fills a model the type lacks; it never replaces one (like the layouts)
+        await set_model(db, fixture_type, type_model)
 
     mode = None
     if data.get("fixture_mode_id"):
@@ -532,7 +536,60 @@ async def apply_gdtf(db: AsyncSession, fixture_type: FixtureType, parsed: dict) 
         name: (footprint, parsed["visuals"].get(name) or {})
         for name, footprint in parsed["modes"].items()
     }
+    if parsed.get("model"):
+        # the editor picked this GDTF: its body replaces the type's model
+        await set_model(db, fixture_type, parsed["model"])
     return await apply_library(db, fixture_type, parsed["manufacturer"], modes)
+
+
+async def set_model(db: AsyncSession, fixture_type: FixtureType, model: dict) -> None:
+    """Store a GDTF's 3D model (gdtf_models.extract_model) as the type's body (not committed)."""
+    import io
+    import zipfile
+
+    from app.domains.lighting.models import FixtureTypeModel
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for name, data in model["files"].items():
+            bundle.writestr(f"{name}.glb", data)
+    files = buffer.getvalue()
+    row = await db.scalar(
+        select(FixtureTypeModel).where(FixtureTypeModel.fixture_type_id == fixture_type.id)
+    )
+    if row is None:
+        row = FixtureTypeModel(fixture_type_id=fixture_type.id)
+        db.add(row)
+    row.parts = model["parts"]
+    row.files = files
+    row.size_bytes = len(files)
+    fixture_type.has_model = True
+    await db.flush()
+
+
+async def get_model(db: AsyncSession, fixture_type: FixtureType) -> dict | None:
+    """The type's 3D model as the web view reads it: {parts, files: {name: base64 glb}}."""
+    import base64
+    import io
+    import zipfile
+
+    from sqlalchemy.orm import undefer
+
+    from app.domains.lighting.models import FixtureTypeModel
+
+    row = await db.scalar(
+        select(FixtureTypeModel)
+        .options(undefer(FixtureTypeModel.files))
+        .where(FixtureTypeModel.fixture_type_id == fixture_type.id)
+    )
+    if row is None:
+        return None
+    with zipfile.ZipFile(io.BytesIO(row.files)) as bundle:
+        files = {
+            name.removesuffix(".glb"): base64.b64encode(bundle.read(name)).decode()
+            for name in bundle.namelist()
+        }
+    return {"parts": row.parts, "files": files}
 
 
 async def apply_library(

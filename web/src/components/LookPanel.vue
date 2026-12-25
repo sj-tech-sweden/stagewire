@@ -1,7 +1,7 @@
 <template>
   <!-- A simple look for the 3D view: per kind of fixture a colour, a level, and for moving heads a
        position and gobo, with an effect. Only the view changes: nothing is sent to the rig. Looks
-       are saved in this browser, per job. -->
+       are saved on the job, so the crew sees them; editors save and delete. -->
   <div
     class="q-pa-sm look-panel"
     data-testid="look-panel"
@@ -44,7 +44,7 @@
         :key="l.id"
         clickable
         dense
-        removable
+        :removable="canEdit"
         :outline="modelValue?.id !== l.id"
         color="teal"
         text-color="white"
@@ -95,6 +95,24 @@
             :data-testid="`look-colour-${kind}`"
             @click="change(kind, { colour: c, effect: group(kind).effect === 'rainbow' ? 'none' : group(kind).effect })"
           />
+        </div>
+        <!-- white at a colour temperature: tungsten to daylight -->
+        <div class="row q-gutter-xs q-mt-xs items-center">
+          <span class="text-caption text-grey-6">{{ t('looks.white') }}</span>
+          <q-chip
+            v-for="w in LOOK_WHITES"
+            :key="w.kelvin"
+            dense
+            clickable
+            size="sm"
+            :outline="group(kind).colour !== w.colour"
+            :style="{ background: group(kind).colour === w.colour ? w.colour : undefined, color: group(kind).colour === w.colour ? '#222' : undefined }"
+            data-view-ok
+            :data-testid="`look-white-${kind}`"
+            @click="change(kind, { colour: w.colour, effect: group(kind).effect === 'rainbow' ? 'none' : group(kind).effect })"
+          >
+            {{ w.kelvin }} K
+          </q-chip>
         </div>
         <div class="row items-center no-wrap q-mt-xs">
           <span class="text-caption text-grey-6 q-mr-sm">{{ t('looks.level') }}</span>
@@ -189,7 +207,7 @@
         outlined
         class="col"
         :label="t('looks.name')"
-        data-view-ok
+        data-edit
         data-testid="look-name"
         @keyup.enter="save"
       />
@@ -199,8 +217,8 @@
         color="primary"
         icon="bookmark_add"
         :label="t('looks.save')"
-        :disable="!name.trim() || !modelValue"
-        data-view-ok
+        :disable="!name.trim() || !modelValue || !canEdit"
+        data-edit
         data-testid="look-save"
         @click="save"
       />
@@ -216,6 +234,7 @@ import {
   LOOK_EFFECTS,
   LOOK_PALETTE,
   LOOK_POSITIONS,
+  LOOK_WHITES,
   copyLook,
   newGroupLook,
 } from '@/utils/simpleLooks';
@@ -226,6 +245,8 @@ const props = defineProps({
   // the kinds of fixture in the rig (par, moving_head, bar, strobe), so only those are offered
   kinds: { type: Array, default: () => [] },
   saved: { type: Array, default: () => [] },
+  // viewers try looks but can't save or delete them
+  canEdit: { type: Boolean, default: false },
   // waiting for the tap on where the heads should point
   picking: { type: Boolean, default: false },
 });

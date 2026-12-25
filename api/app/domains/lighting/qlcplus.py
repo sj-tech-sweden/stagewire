@@ -61,6 +61,9 @@ PRESET_ATTRIBUTES = {
     "PositionTiltFine": "tilt_fine",
     "BeamZoomSmallBig": "zoom",
     "BeamZoomBigSmall": "zoom",
+    # CTO / CTC mixers: DMX 0 = cold, full = warm (the 3D view's 6500 K -> 2700 K by default)
+    "ColorCTOMixer": "color_temp",
+    "ColorCTCMixer": "color_temp",
     "ShutterStrobeSlowFast": "shutter",
     "ShutterStrobeFastSlow": "shutter",
 }

@@ -31,6 +31,7 @@
     <Viewer3DDialog
       v-if="viewer3dOpen"
       v-model="viewer3dOpen"
+      :title="venue?.name || ''"
       :has-walls="venue?.has_walls !== false"
       :surfaces="venue?.effective_surfaces || []"
       :devices="graph.devices"

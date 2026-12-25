@@ -51,8 +51,101 @@
         >
           <q-tooltip>{{ t('looks.buttonHint') }}</q-tooltip>
         </q-btn>
+        <q-btn-dropdown
+          v-if="jobId && live.fixtures.value.length && (recordings.length || auth.canEdit)"
+          flat
+          dense
+          no-caps
+          icon="movie"
+          :color="recorder.playing.value ? 'amber' : undefined"
+          :label="t('dmxRecord.button')"
+          data-view-ok
+          data-testid="viewer-3d-recordings"
+        >
+          <q-list
+            dense
+            style="min-width: 260px"
+          >
+            <q-item-label header>
+              {{ t('dmxRecord.title') }}
+            </q-item-label>
+            <q-item
+              v-if="!recordings.length"
+              class="text-grey-6"
+            >
+              <q-item-section>{{ t('dmxRecord.none') }}</q-item-section>
+            </q-item>
+            <q-item
+              v-for="r in recordings"
+              :key="r.id"
+              v-close-popup
+              clickable
+              data-testid="viewer-3d-recording"
+              @click="playRecording(r)"
+            >
+              <q-item-section avatar>
+                <q-icon :name="recorder.playing.value?.id === r.id ? 'stop' : 'play_arrow'" />
+              </q-item-section>
+              <q-item-section>
+                <q-item-label>{{ r.name }}</q-item-label>
+                <q-item-label caption>
+                  {{ clock(r.duration_ms) }} · {{ r.universes.map((u) => `U${u}`).join(', ') }}
+                </q-item-label>
+              </q-item-section>
+              <q-item-section
+                v-if="auth.canEdit"
+                side
+              >
+                <q-btn
+                  flat
+                  dense
+                  round
+                  size="sm"
+                  icon="delete"
+                  data-edit
+                  :aria-label="t('workspace.remove')"
+                  @click.stop="deleteRecording(r)"
+                />
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </q-btn-dropdown>
+        <q-btn-dropdown
+          flat
+          dense
+          no-caps
+          icon="videocam"
+          :label="t('camera3d.button')"
+          data-view-ok
+          data-testid="viewer-3d-camera"
+        >
+          <q-list dense>
+            <q-item
+              v-for="name in CAMERA_PRESETS"
+              :key="name"
+              v-close-popup
+              clickable
+              :data-testid="`viewer-3d-camera-${name}`"
+              @click="setCamera(name)"
+            >
+              <q-item-section>{{ t(`camera3d.preset.${name}`) }}</q-item-section>
+            </q-item>
+            <q-separator />
+            <q-item
+              v-close-popup
+              clickable
+              data-testid="viewer-3d-snapshot"
+              @click="saveImage"
+            >
+              <q-item-section avatar>
+                <q-icon name="photo_camera" />
+              </q-item-section>
+              <q-item-section>{{ t('camera3d.saveImage') }}</q-item-section>
+            </q-item>
+          </q-list>
+        </q-btn-dropdown>
         <q-toggle
-          v-if="modelsAvailable"
+          v-if="modelsAvailable || gdtfAvailable"
           v-model="showModels"
           dense
           :label="t('placement.models3d')"
@@ -102,6 +195,25 @@
           <span class="text-amber-6">{{ t('looks.summary', { name: look.name, n: lit.length }) }}</span>
           <span class="text-grey-6"> · {{ t('looks.noDmx') }}</span>
         </template>
+        <template v-else-if="recorder.playing.value">
+          <span
+            class="text-amber-6"
+            data-testid="viewer-3d-playing"
+          >{{ t('dmxRecord.playing', { name: recorder.playing.value.name, at: clock(recorder.playedMs.value), of: clock(recorder.playing.value.duration) }) }}</span>
+          <span class="text-grey-6"> · {{ t('looks.noDmx') }}</span>
+          <q-btn
+            flat
+            dense
+            no-caps
+            size="sm"
+            icon="stop"
+            color="primary"
+            :label="t('dmxRecord.stop')"
+            data-view-ok
+            data-testid="viewer-3d-play-stop"
+            @click="stopPlayback"
+          />
+        </template>
         <template v-else>
           <span class="text-amber-6">{{ liveSummary }}</span>
           <span
@@ -109,6 +221,19 @@
             :key="i"
             class="text-grey-6"
           > · {{ note }}</span>
+          <q-btn
+            v-if="live.on.value && auth.canEdit"
+            flat
+            dense
+            no-caps
+            size="sm"
+            :icon="recorder.recording.value ? 'stop' : 'fiber_manual_record'"
+            :color="recorder.recording.value ? 'negative' : 'red-5'"
+            :label="recorder.recording.value ? t('dmxRecord.stopRecording', { at: clock(recorder.recordedMs.value) }) : t('dmxRecord.record')"
+            data-edit
+            data-testid="viewer-3d-record"
+            @click="toggleRecording"
+          />
         </template>
         <span class="inline-block q-ml-md text-grey-6 haze">
           {{ t('liveLight.haze') }}
@@ -125,6 +250,16 @@
             data-testid="viewer-3d-haze"
           />
         </span>
+        <q-toggle
+          v-model="shadows"
+          dense
+          size="sm"
+          color="amber"
+          class="q-ml-md text-grey-6"
+          :label="t('liveLight.shadows')"
+          data-view-ok
+          data-testid="viewer-3d-shadows"
+        />
       </div>
       <!-- On a phone the side panel (views list, or the aim panel) goes under the scene. -->
       <div
@@ -146,6 +281,7 @@
           :data-live="counts.live"
           :data-live-lit="counts.liveLit"
           :data-through="through || ''"
+          :data-camera="cameraView"
           @pointerdown="onPointerDown"
           @pointerup="onPointerUp"
         >
@@ -166,6 +302,7 @@
             v-model="look"
             :kinds="lookKinds"
             :saved="savedLooks"
+            :can-edit="auth.canEdit"
             :picking="picking?.group === 'moving_head'"
             @pick-heads="startPick({ group: 'moving_head' })"
             @save="saveLook"
@@ -307,6 +444,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, reactive, ref, toRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useQuasar } from 'quasar';
 // static: this whole component is a lazy chunk (defineAsyncComponent in the pages), so three.js
 // is still only fetched when the 3D view is first opened
 import * as THREE from 'three';
@@ -319,15 +457,21 @@ import { isPlotElement } from '@/utils/workspace';
 import AppDialog from '@/components/AppDialog.vue';
 import AimPanel from '@/components/AimPanel.vue';
 import LookPanel from '@/components/LookPanel.vue';
-import { BUILTIN_LOOKS, loadLooks, lookState, saveLooks } from '@/utils/simpleLooks';
+import { BUILTIN_LOOKS, clearLegacyLooks, legacyLooks, lookState } from '@/utils/simpleLooks';
+import { useLightingLooksStore } from '@/stores/lightingLooks';
+import { useAuthStore } from '@/stores/auth';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { api } from '@/boot/api';
 import { createModelLibrary } from '@/utils/modelLibrary';
 import { useLiveLight } from '@/composables/useLiveLight';
+import { useDmxRecorder } from '@/composables/useDmxRecorder';
 import { STALE_MS, aimFixedFrom, aimHead, beamDirection, fixtureShapeOf, fixtureState, freshLevels } from '@/utils/fixtureVisual';
 import { cellOrigins, fixtureBody, headCentre, lightLenses, turnHead } from '@/utils/liveShapes';
 import { createLiveLight } from '@/utils/liveLight3d';
+import { gdtfBody } from '@/utils/gdtfModel';
+import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { sizeZOf } from '@/utils/placement';
+import { CAMERA_PRESETS, cameraPreset, snapshotName } from '@/utils/cameraPresets';
 
 // A 3D view of the venue and everything placed in it (#269, phase 4): floors, roofs, walls derived
 // from the venue outline (a toggle; nothing stored), and each object as a box of its real size at
@@ -363,9 +507,12 @@ const props = defineProps({
   rigging: { type: Array, default: () => [] },
   // The job, for live light (Link's live DMX drawn on the fixtures); null on a venue's base rig.
   jobId: { type: String, default: null },
+  // the job's or venue's name, for the file name of a saved picture
+  title: { type: String, default: '' },
 });
 const emit = defineEmits(['update:modelValue']);
 const { t } = useI18n();
+const $q = useQuasar();
 
 const host = ref(null);
 const webgl = ref('');
@@ -433,19 +580,96 @@ watch(haze, (v) => {
   localStorage.setItem('sw.liveHaze', String(v));
   ctx?.live.setHaze(v);
 });
+// shadows from the brightest beams (gear in a beam shades the floor behind it); kept per browser,
+// as a slow laptop may want them off
+const shadows = ref(localStorage.getItem('sw.liveShadows') !== 'false');
+watch(shadows, (v) => {
+  localStorage.setItem('sw.liveShadows', String(v));
+  ctx?.live.setShadows(v);
+  render();
+});
 // --- simple looks: the rig lit from a look set here (utils/simpleLooks.js), with no desk or Link;
 // only this view changes. Every patched fixture is drawn, a mode with no 3D layout as a par.
 const look = ref(null);
-const savedLooks = ref([]);
-const lightOn = computed(() => live.on.value || !!look.value);
+const looksStore = useLightingLooksStore();
+const auth = useAuthStore();
+// saved on the job, shared with the crew (stores/lightingLooks.js)
+const savedLooks = computed(() => (props.jobId ? looksStore.looksFor(props.jobId) : []));
+async function loadJobLooks() {
+  if (!props.jobId) return;
+  await looksStore.load(props.jobId).catch(() => {});
+  // looks this browser kept before they were saved on the job: an editor moves them over once
+  const old = legacyLooks(props.jobId);
+  if (old.length && auth.canEdit) {
+    for (const l of old) if (!savedLooks.value.some((s) => s.name === l.name)) await looksStore.saveLook(props.jobId, { ...l, id: null });
+    if (!looksStore.error) clearLegacyLooks(props.jobId);
+  }
+}
+const recorder = useDmxRecorder(toRef(props, 'jobId'), () => live.frames(), live.watched);
+const recordings = computed(() => (props.jobId ? looksStore.recordingsFor(props.jobId) : []));
+const lightOn = computed(() => live.on.value || !!look.value || recorder.isPlaying.value);
 // the fixtures the light layer draws now
 const lit = computed(() => (look.value ? live.fixtures.value : live.drawable.value));
 const lookKinds = computed(() => [...new Set(live.fixtures.value.map((f) => fixtureShapeOf(f.visual)))]);
+const clock = (ms) => {
+  const s = Math.round((Number(ms) || 0) / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+// --- DMX recordings: record what the Link hears, play it back with no desk (useDmxRecorder) ---
+async function toggleRecording() {
+  if (!recorder.recording.value) {
+    recorder.startRecording();
+    return;
+  }
+  const frames = recorder.stopRecording();
+  if (!frames.length) {
+    $q.notify({ type: 'warning', message: t('dmxRecord.nothing') });
+    return;
+  }
+  const now = new Date();
+  $q.dialog({
+    title: t('dmxRecord.saveTitle'),
+    prompt: { model: t('dmxRecord.defaultName', { time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }), type: 'text' },
+    cancel: true,
+  }).onOk(async (name) => {
+    const saved = await recorder.save(String(name || '').trim().slice(0, 80) || t('dmxRecord.title'), frames);
+    if (!saved) $q.notify({ type: 'negative', message: looksStore.error });
+  });
+}
+watch(recorder.full, (v) => v && void toggleRecording());
+async function playRecording(meta) {
+  if (recorder.playing.value?.id === meta.id) return stopPlayback();
+  look.value = null;
+  if (live.on.value) live.stop();
+  aiming.value = null;
+  try {
+    await recorder.play(meta);
+  } catch (err) {
+    $q.notify({ type: 'negative', message: String(err?.message || err) });
+    return;
+  }
+  applyLive();
+  scheduleBuild();
+}
+function stopPlayback() {
+  recorder.stopPlayback();
+  applyLive();
+  scheduleBuild();
+}
+function deleteRecording(meta) {
+  $q.dialog({ title: t('dmxRecord.deleteTitle'), message: t('dmxRecord.deleteMessage', { name: meta.name }), cancel: true }).onOk(async () => {
+    if (recorder.playing.value?.id === meta.id) stopPlayback();
+    await looksStore.deleteRecording(props.jobId, meta.id);
+    if (looksStore.error) $q.notify({ type: 'negative', message: looksStore.error });
+  });
+}
+
 function toggleLooks() {
   if (look.value) {
     look.value = null;
   } else {
-    savedLooks.value = loadLooks(props.jobId);
+    if (recorder.playing.value) recorder.stopPlayback();
+    void loadJobLooks();
     if (live.on.value) live.stop();
     look.value = { ...JSON.parse(JSON.stringify(savedLooks.value[0] || BUILTIN_LOOKS[0])), name: savedLooks.value[0]?.name || t(`looks.builtin.${BUILTIN_LOOKS[0].id}`) };
     aiming.value = null;
@@ -453,15 +677,16 @@ function toggleLooks() {
   applyLive();
   scheduleBuild();
 }
-function saveLook(name) {
-  const entry = { ...JSON.parse(JSON.stringify(look.value)), id: `saved-${Date.now()}`, name };
-  savedLooks.value = [...savedLooks.value.filter((l) => l.name !== name), entry];
-  saveLooks(props.jobId, savedLooks.value);
-  look.value = entry;
+async function saveLook(name) {
+  // saving under the name of a saved look replaces it (the server drops the old one)
+  const same = savedLooks.value.find((l) => l.name === name);
+  const saved = await looksStore.saveLook(props.jobId, { ...JSON.parse(JSON.stringify(look.value)), id: same?.id || null, name });
+  if (saved) look.value = saved;
+  else $q.notify({ type: 'negative', message: looksStore.error });
 }
-function deleteLook(id) {
-  savedLooks.value = savedLooks.value.filter((l) => l.id !== id);
-  saveLooks(props.jobId, savedLooks.value);
+async function deleteLook(id) {
+  await looksStore.deleteLook(props.jobId, id);
+  if (looksStore.error) $q.notify({ type: 'negative', message: looksStore.error });
 }
 const liveIds = computed(() => new Set(lit.value.map((f) => f.device.id)));
 
@@ -490,7 +715,7 @@ function headAimAt(id, point, visual) {
   if (!frame) return null;
   const { Vector3 } = three;
   const local = new Vector3(...(Array.isArray(point) ? point : point.toArray())).sub(frame.centre).applyQuaternion(frame.inverse);
-  return aimHead(local.toArray(), frame.hung, Number(visual?.pan_deg) || undefined, Number(visual?.tilt_deg) || undefined);
+  return aimHead(local.toArray(), frame.hung, visual);
 }
 function onPick(point) {
   const what = picking.value;
@@ -566,7 +791,7 @@ const liveNotes = computed(() => {
 let liveShown = new Map(); // beam id -> { colour } of its target, for lighting the drawn lenses
 function liveTargets() {
   const { Quaternion, Vector3 } = three;
-  const frames = live.frames();
+  const frames = recorder.playing.value ? recorder.frames() : live.frames();
   const now = Date.now();
   const v = new Vector3();
   const out = [];
@@ -663,8 +888,9 @@ function liveTick(ts) {
   if (Date.now() - nowTick.value >= 1000) nowTick.value = Date.now();
   ctx.live.setTargets(liveTargets());
   counts.liveLit = ctx.live.litCount();
-  // beams land on the room (floors, risers, walls when shown, roofs when shown), never on gear
-  const landOn = ctx.targets.filter((m) => !m.userData.deviceId && (showRoofs.value || m.userData.surface !== 'roof'));
+  // beams stop at the room (floors, risers, walls when shown, roofs when shown) and at gear and
+  // people on the plot (their real size; a fixture's own body is skipped by the light layer)
+  const landOn = ctx.targets.filter((m) => showRoofs.value || m.userData.surface !== 'roof');
   if (ctx.live.step(dt, landOn)) {
     liveBodies();
     render();
@@ -695,6 +921,8 @@ function applyLive() {
 
 async function setLive(on) {
   if (on) look.value = null;
+  if (on && recorder.playing.value) recorder.stopPlayback();
+  if (!on && recorder.recording.value) void toggleRecording();
   if (on) await live.start();
   else live.stop();
   applyLive();
@@ -798,21 +1026,80 @@ function lineOf(points, colour, loop = false) {
   return new Kind(geometry, new LineBasicMaterial({ color: colour }));
 }
 
-// While live light is on, a lit fixture with no model of its own is drawn as its shape instead of a
-// box, so the rig reads as a rig: the par can of utils/baseModels.js, or a moving head whose yoke and
+// A patched fixture with no model of its own is drawn as its shape instead of a box, lit or dark
+// (light off, or a fixture with no layout), so the rig reads as a rig: the par can of utils/baseModels.js, or a moving head whose yoke and
 // head turn with pan and tilt, a bar with a lens per pixel cell, or a strobe (utils/liveShapes.js).
 // A hung moving head is drawn upside down, base up, as it hangs from a truss.
 function fixtureShape(d, pose, sizeCm) {
-  const fixture = lit.value.find((f) => f.device.id === d.id);
+  const fixture = live.fixtures.value.find((f) => f.device.id === d.id);
   if (!fixture) return null;
+  const hung = pose.bottomCm - pose.floorCm >= 100;
+  // the GDTF's own 3D model, once loaded (until then, and without one, the shapes below)
+  const gdtf = showModels.value ? gdtfModelFor(fixture.typeId) : null;
+  if (gdtf) {
+    const parts = gdtfBody(three, gdtf.model, gdtf.meshes, pose.size, { hung });
+    ctx.bodies.set(d.id, parts);
+    return parts.root;
+  }
   const kind = fixtureShapeOf(fixture.visual);
   if (kind === 'par') return ctx.library.objectFor({ base: 'par_light', turn: 0 }, sizeCm);
   const parts = fixtureBody(three, kind, pose.size, {
-    hung: pose.bottomCm - pose.floorCm >= 100,
+    hung,
     cells: fixture.visual?.cells?.length || 0,
   });
   ctx.bodies.set(d.id, parts);
   return parts.root;
+}
+
+// --- fixture bodies from the GDTF's own 3D model (utils/gdtfModel.js) -------------------------
+// type id -> { model, meshes } once loaded, null while loading or when there is none
+const gdtfModels = new Map();
+const fixtureLibrary = useFixtureLibraryStore();
+const hasGdtfModel = (f) => !!f.typeId && fixtureLibrary.types.some((x) => x.id === f.typeId && x.has_model);
+// a patched fixture has its GDTF's model: the Models toggle shows, Stockwire or not
+const gdtfAvailable = computed(() => live.fixtures.value.some(hasGdtfModel));
+function gdtfModelFor(typeId) {
+  if (!typeId || !props.jobId) return null;
+  if (gdtfModels.has(typeId)) return gdtfModels.get(typeId);
+  const type = fixtureLibrary.types.find((x) => x.id === typeId);
+  if (!type?.has_model) return null;
+  gdtfModels.set(typeId, null);
+  void loadGdtfModel(typeId);
+  return null;
+}
+async function loadGdtfModel(typeId) {
+  try {
+    const [{ data }, { GLTFLoader }] = await Promise.all([
+      api.get(`/jobs/${props.jobId}/fixture-types/${typeId}/model`),
+      import('three/examples/jsm/loaders/GLTFLoader.js'),
+    ]);
+    const loader = new GLTFLoader();
+    const meshes = {};
+    for (const [name, b64] of Object.entries(data.files || {})) {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      try {
+        meshes[name] = (await loader.parseAsync(bytes.buffer, '')).scene;
+      } catch {
+        // a mesh that doesn't load leaves that part out; its children still have their place
+      }
+    }
+    if (!ctx) return;
+    gdtfModels.set(typeId, Object.keys(meshes).length ? { model: data, meshes } : null);
+    scheduleBuild();
+  } catch {
+    // no model (or the API is down): the drawn shape stays
+  }
+}
+function disposeGdtfModels() {
+  for (const entry of gdtfModels.values()) {
+    for (const scene of Object.values(entry?.meshes || {})) {
+      scene.traverse((o) => {
+        o.geometry?.dispose();
+        if (o.material) [].concat(o.material).forEach((m) => m.dispose());
+      });
+    }
+  }
+  gdtfModels.clear();
 }
 
 // Rebuilding on every slider tick would do the work many times per frame; once a frame is plenty.
@@ -849,6 +1136,7 @@ function build() {
       }),
     );
     mesh.userData = { surface: s.kind };
+    mesh.receiveShadow = !roof;
     (roof ? ctx.roofs : ctx.content).add(mesh);
     ctx.targets.push(mesh);
     surfaces += 1;
@@ -861,6 +1149,7 @@ function build() {
     const indices = quads.flatMap((_, i) => [4 * i, 4 * i + 1, 4 * i + 2, 4 * i, 4 * i + 2, 4 * i + 3]);
     const mesh = meshOf(positions, indices, new MeshStandardMaterial({ color: 0x78909c, side: FrontSide }));
     mesh.userData = { surface: 'wall' };
+    mesh.receiveShadow = true;
     ctx.walls.add(mesh);
     if (showWalls.value) ctx.targets.push(mesh);
   }
@@ -882,13 +1171,23 @@ function build() {
     const sizeCm = { w: pose.size[0] * 100, h: pose.size[1] * 100, d: pose.size[2] * 100 };
     const model = showModels.value && d.stockwire_product_id ? models.value[String(d.stockwire_product_id)] : null;
     let drawn = model ? ctx.library.objectFor(model, sizeCm) : null;
-    if (!drawn && lightOn.value) drawn = fixtureShape(d, pose, sizeCm);
+    if (!drawn) drawn = fixtureShape(d, pose, sizeCm);
+    // gear throws a shadow in a beam; a light fixture doesn't (the beam leaves from inside it)
+    const casts = d.domain !== 'lighting';
     if (drawn) {
       // still hit by the raycaster (it ignores colour), but draws nothing
       box.material.colorWrite = false;
       box.material.depthWrite = false;
+      drawn.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = casts;
+        o.receiveShadow = true;
+      });
       group.add(drawn);
       models3d += 1;
+    } else {
+      box.castShadow = casts;
+      box.receiveShadow = true;
     }
     const attrs = d.attributes || {};
     box.userData = {
@@ -1149,6 +1448,45 @@ function applyThrough() {
   render();
 }
 
+// --- camera presets and a saved picture -------------------------------------------------------
+// Fly the orbit camera to a ready-made spot (utils/cameraPresets.js) over half a second.
+let flight = null;
+const cameraView = ref(''); // the preset last flown to, for tests
+function setCamera(name) {
+  if (!ctx) return;
+  const spot = cameraPreset(name, props.frame, props.surfaces);
+  if (!spot) return;
+  through.value = null;
+  const { Vector3 } = three;
+  const from = { position: ctx.camera.position.clone(), target: ctx.controls.target.clone() };
+  const to = { position: new Vector3(...spot.position), target: new Vector3(...spot.target) };
+  if (flight != null) cancelAnimationFrame(flight);
+  const started = performance.now();
+  const step = (now) => {
+    if (!ctx) return;
+    const k = Math.min(1, (now - started) / 500);
+    const e = k * k * (3 - 2 * k);
+    ctx.camera.position.lerpVectors(from.position, to.position, e);
+    ctx.controls.target.lerpVectors(from.target, to.target, e);
+    ctx.controls.update();
+    render();
+    flight = k < 1 ? requestAnimationFrame(step) : null;
+  };
+  flight = requestAnimationFrame(step);
+  cameraView.value = name;
+}
+// The view as it is now (looking through a camera included) as a PNG download.
+function saveImage() {
+  if (!ctx) return;
+  render();
+  // read straight after drawing, while the frame is still in the canvas
+  const url = ctx.renderer.domElement.toDataURL('image/png');
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = snapshotName(props.title);
+  a.click();
+}
+
 // A tap (not a drag) on a camera or projector, or a lit fixture, in the scene opens its aim panel.
 let pressed = null;
 function onPointerDown(e) {
@@ -1194,6 +1532,8 @@ async function start() {
   webgl.value = 'true';
   const el = host.value;
   renderer.setPixelRatio(window.devicePixelRatio || 1);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = three.PCFSoftShadowMap;
   renderer.setSize(el.clientWidth, el.clientHeight);
   el.appendChild(renderer.domElement);
   const scene = new Scene();
@@ -1230,6 +1570,7 @@ async function start() {
   const library = createModelLibrary(three, { mergeGeometries, loadFile: modelFile, onChange: scheduleBuild });
   const liveLayer = createLiveLight(three);
   liveLayer.setHaze(haze.value);
+  liveLayer.setShadows(shadows.value);
   scene.add(liveLayer.group);
   ctx = {
     renderer,
@@ -1253,8 +1594,10 @@ async function start() {
   };
   build();
   if (props.jobId) {
-    // links, utilities and the fixture library (the modes' 3D layouts), for the live light toggle
+    // links, utilities and the fixture library (the modes' 3D layouts), for the live light toggle;
+    // the job's looks and recordings
     void live.prepare();
+    void loadJobLooks();
     applyLive();
   }
   void loadModels();
@@ -1290,8 +1633,12 @@ function stop() {
   frameRequest = null;
   if (liveFrame != null) cancelAnimationFrame(liveFrame);
   liveFrame = null;
+  if (flight != null) cancelAnimationFrame(flight);
+  flight = null;
   // closed: stop asking the Link to listen (a page may keep the dialog mounted while hidden)
   live.stop();
+  if (recorder.recording.value) recorder.stopRecording();
+  recorder.stopPlayback();
   picking.value = null;
   if (!ctx) return;
   ctx.live.dispose();
@@ -1299,6 +1646,7 @@ function stop() {
   ctx.controls.dispose();
   for (const g of [ctx.content, ctx.roofs, ctx.walls, ctx.views]) disposeGroup(g);
   ctx.library.dispose();
+  disposeGdtfModels();
   ctx.renderer.dispose();
   ctx.renderer.domElement.remove();
   ctx = null;
@@ -1310,6 +1658,11 @@ watch(() => [props.surfaces, effective.value, props.deviceScale, props.views, pr
 // the pages unmount the dialog when it closes, which can cut its hide transition short
 onBeforeUnmount(stop);
 watch(showModels, scheduleBuild);
+// a fixture's drawn shape follows its mode's layout (a co-editor's change, or the library arriving)
+watch(
+  () => live.fixtures.value.map((f) => `${f.device.id}:${fixtureShapeOf(f.visual)}:${f.visual?.cells?.length || 0}:${hasGdtfModel(f)}`).join(','),
+  scheduleBuild,
+);
 // a product added while the view is open gets its model asked for
 watch(
   () => effective.value.map((d) => d.stockwire_product_id).join(','),
