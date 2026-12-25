@@ -265,6 +265,7 @@ test('channels are moved to another number from the Move channels dialog, live a
 
   // drag Snare (Ch 3) by its grip onto Ch 1 with the mouse: it takes Ch 1, the others shift down
   const handles = page.getByTestId('channel-drag-handle');
+  await handles.nth(2).scrollIntoViewIfNeeded();
   const from = (await handles.nth(2).boundingBox())!;
   const onto = (await handles.nth(0).boundingBox())!;
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);

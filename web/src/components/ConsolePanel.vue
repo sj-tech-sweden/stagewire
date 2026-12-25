@@ -658,7 +658,7 @@
               round
               icon="close"
               :aria-label="t('workspace.remove')"
-              class="tap-target"
+              class="ec-tap"
               @click="form.banks.splice(i, 1)"
             />
           </div>
@@ -742,7 +742,7 @@
               round
               icon="close"
               :aria-label="t('workspace.remove')"
-              class="tap-target"
+              class="ec-tap"
               @click="form.expansion.splice(i, 1)"
             />
           </div>

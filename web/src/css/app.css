@@ -1,6 +1,5 @@
-/* Stagewire global styles. The colours, fonts, spacing and corners (--ec-*) come from the shared
-   package @sj-tech-sweden/ui (tokens.css and fonts.css, loaded in quasar.config.js). Change them
-   there. Only values that belong to this app are set here. */
+/* What belongs to Stagewire alone. The look comes from the shared package @sj-tech-sweden/ui, loaded
+   in quasar.config.js. Change it there. */
 
 /* Dark theme (default) */
 html.q-dark,
@@ -11,8 +10,6 @@ body {
   /* Signal-flow edge labels: light text on a dark halo so they stay legible over arrows and nodes. */
   --ec-flow-edge-label: #e9f1ee;
   --ec-flow-edge-halo: #0c1114;
-  background: var(--ec-bg);
-  color: var(--ec-text);
 }
 
 /* Light theme */
@@ -22,23 +19,6 @@ html.body--light,
 body.body--light {
   --ec-flow-edge-label: #37474f;
   --ec-flow-edge-halo: #f7fcf7;
-}
-
-body {
-  margin: 0;
-  padding: 0;
-  font-family: var(--ec-font-body);
-}
-
-h1,
-h2,
-h3,
-h4,
-h5,
-h6,
-.q-heading {
-  font-family: var(--ec-font-heading);
-  font-weight: var(--ec-font-semibold);
 }
 
 /* Print: show only the selected patch sheet */
@@ -60,41 +40,6 @@ h6,
   .q-table__bottom {
     display: none !important;
   }
-}
-
-
-/* Dense round icon buttons are ~28px; give edit/remove affordances a comfortable tap area on
-   touch screens. Shared so both the console and the channel cards can use it. */
-/* Quasar's .q-btn.q-btn--dense sets min-height: 33.6px; a single class loses to it, so qualify
-   with .q-btn to win the specificity contest without !important. */
-.q-btn.tap-target {
-  min-width: 40px;
-  min-height: 40px;
-}
-/* Colour swatches are smaller by design; 32px still beats the ~28px dense default on a phone. */
-.q-btn.tap-target-dot {
-  min-width: 32px;
-  min-height: 32px;
-}
-
-/* Tables in the workspace keep their column headers visible while the rows scroll. The table
-   gets a max-height (so it is the scroll container) and this class; virtual-scroll tables are
-   already sticky in Quasar, this makes the plain ones match.
-
-   The header cell is a Quasar `q-th`, whose own `.q-th { position: relative }` rule has the same
-   specificity as a bare element selector and would win on source order. Target the cell class
-   too (higher specificity) so the sticky actually applies and the header stays put when the
-   table is scrolled on its own, not only when the whole page scrolls. */
-.sticky-header-table thead tr th,
-.sticky-header-table thead tr th.adaptive-th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: #fff;
-}
-.body--dark .sticky-header-table thead tr th,
-.body--dark .sticky-header-table thead tr th.adaptive-th {
-  background: #1d1d1d;
 }
 
 /* View-only mode (a viewer account): fields and edit controls are shown but disabled. The class
@@ -124,12 +69,4 @@ body.sw-view-only :is(
   pointer-events: none;
   opacity: 0.55;
   cursor: not-allowed;
-}
-
-/* Buttons and tabs read in sentence case everywhere, as most of the app already sets with no-caps
-   (review 2026-12-23: NEW JOB next to Trash, CLOSE next to Cancel). A label that must be upper case
-   says so in its text. */
-.q-btn,
-.q-tab {
-  text-transform: none;
 }

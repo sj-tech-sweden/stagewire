@@ -217,8 +217,8 @@ test('a keyboard-wedge scan opens the matched inspector and signal-flow diagram'
       await page.keyboard.press('Escape');
       await expect(inspectorName).toBeHidden();
     }
-    await page.getByTestId('scan-keyboard-input').fill(code);
-    await page.getByTestId('scan-keyboard-input').press('Enter');
+    await page.getByTestId('share-scan').locator('input').fill(code);
+    await page.getByTestId('share-scan').locator('input').press('Enter');
     await expect(result).toBeVisible();
     await expect(result).toContainText(code);
     await expect(result).toContainText('Stagebox A');
@@ -269,8 +269,8 @@ test('a product ID scan lets crew choose between matching devices', async ({ pag
   const { token } = await share.json();
   await page.goto(`/jobs/${jobId}/view?token=${token}`);
   await page.getByTestId('share-tab-scan').click();
-  await page.getByTestId('scan-keyboard-input').fill('PRODUCT-77');
-  await page.getByTestId('scan-keyboard-input').press('Enter');
+  await page.getByTestId('share-scan').locator('input').fill('PRODUCT-77');
+  await page.getByTestId('share-scan').locator('input').press('Enter');
 
   const candidates = page.getByTestId('share-scan-candidates');
   await expect(candidates).toBeVisible();
@@ -335,8 +335,8 @@ test('a workspace user can bind a Stockwire asset to a device and see it read-on
   // scanned code, not the resolved Stockwire id).
   await page.getByTestId('share-tab-scan').click();
   await expect(page.getByTestId('share-scan')).toBeVisible();
-  await page.getByTestId('scan-keyboard-input').fill('ASSET-XYZ');
-  await page.getByTestId('scan-keyboard-input').press('Enter');
+  await page.getByTestId('share-scan').locator('input').fill('ASSET-XYZ');
+  await page.getByTestId('share-scan').locator('input').press('Enter');
   const result = page.getByTestId('share-scan-result');
   await expect(result).toBeVisible();
   await expect(result).toContainText('Stagebox A');

@@ -101,7 +101,7 @@ test('the manual profile dialog fields stack on a phone', async ({ page, request
   expect(bankInputWidth).toBeGreaterThan(200);
   // the row's delete button used to be a ~28px dense round icon
   const deleteHeight = await bank
-    .locator('.tap-target')
+    .locator('.ec-tap')
     .first()
     .evaluate((el: HTMLElement) => el.getBoundingClientRect().height);
   expect(deleteHeight).toBeGreaterThanOrEqual(40);
@@ -171,7 +171,7 @@ test('channel card actions have touch-sized targets on a phone', async ({ page, 
   await page.getByTestId('console-tab-inputs').click();
   const card = page.getByTestId('channel-card').first();
   await expect(card).toBeVisible();
-  const heights = await card.locator('.tap-target').evaluateAll((els) =>
+  const heights = await card.locator('.ec-tap').evaluateAll((els) =>
     els.map((el: HTMLElement) => el.getBoundingClientRect().height),
   );
   expect(heights.length).toBeGreaterThanOrEqual(4);
