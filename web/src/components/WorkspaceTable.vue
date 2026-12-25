@@ -61,9 +61,10 @@
       <template #body-cell-name="slot">
         <q-td
           :props="slot"
-          :class="{ 'bg-selected': slot.row.id === selectedId }"
+          :style="slot.row.id === selectedId ? 'background: var(--ec-tint-success)' : undefined"
         >
           <q-input
+            :aria-label="slot.col.label"
             :model-value="slot.row.name"
             dense
             borderless

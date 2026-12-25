@@ -103,6 +103,7 @@
               <div class="row q-gutter-xs q-mb-md">
                 <q-btn
                   outline
+                  color="primary"
                   dense
                   no-caps
                   icon="text_fields"
@@ -113,6 +114,7 @@
                   v-for="field in currentType?.fields || []"
                   :key="field.key"
                   outline
+                  color="primary"
                   dense
                   no-caps
                   :label="field.label"
@@ -122,6 +124,7 @@
                   v-for="table in currentType?.tables || []"
                   :key="table.key"
                   outline
+                  color="primary"
                   dense
                   no-caps
                   icon="table_chart"
@@ -131,6 +134,7 @@
                 <q-btn
                   v-if="currentType?.has_stage_plot"
                   outline
+                  color="primary"
                   dense
                   no-caps
                   icon="map"

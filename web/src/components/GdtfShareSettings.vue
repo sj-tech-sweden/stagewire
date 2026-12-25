@@ -22,6 +22,7 @@
       </div>
       <q-input
         v-model="user"
+        outlined
         :label="t('gdtfShare.user')"
         :disable="loading"
         autocomplete="off"
@@ -29,7 +30,6 @@
       />
       <PasswordField
         v-model="password"
-        :outlined="false"
         :dense="false"
         :label="t('gdtfShare.password')"
         :disable="loading"

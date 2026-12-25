@@ -53,6 +53,7 @@
     <div class="col-auto">
       <q-btn
         outline
+        color="primary"
         no-caps
         icon="cloud_download"
         :label="t('console.fromStockwire')"
@@ -63,6 +64,7 @@
     <div class="col-auto">
       <q-btn
         outline
+        color="primary"
         no-caps
         icon="edit"
         :label="t('console.manual')"
@@ -119,6 +121,7 @@
       <q-item-section side>
         <q-checkbox
           v-model="row.picked"
+          :aria-label="row.name || row.product_id"
           dense
           @update:model-value="accSaver.flush()"
         />
@@ -139,6 +142,7 @@
       >
         <NumberField
           v-model="row.quantity"
+          :aria-label="t('channels.bulk.quantity')"
           live
           nullable
           integer
@@ -181,6 +185,7 @@
         <q-btn
           dense
           outline
+          color="primary"
           no-caps
           icon="add"
           data-edit

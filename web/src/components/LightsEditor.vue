@@ -95,6 +95,7 @@
         <q-card-section class="q-pa-sm">
           <div class="row items-center no-wrap">
             <q-input
+              :aria-label="t('workspace.colName')"
               :model-value="fixture.name"
               dense
               borderless
@@ -210,6 +211,7 @@
       >
         <q-td :props="slot">
           <NumberField
+            :aria-label="slot.col.label"
             :model-value="slot.row.attributes[field]"
             integer
             nullable
@@ -226,6 +228,7 @@
       >
         <q-td :props="slot">
           <q-input
+            :aria-label="slot.col.label"
             :model-value="slot.row.attributes[field]"
             dense
             borderless
@@ -236,6 +239,7 @@
       <template #body-cell-fixture_type="slot">
         <q-td :props="slot">
           <SearchSelect
+            :aria-label="slot.col.label"
             :model-value="slot.row.attributes.fixture_type"
             allow-new
             :outlined="false"
@@ -250,6 +254,7 @@
       <template #body-cell-channel_mode="slot">
         <q-td :props="slot">
           <SearchSelect
+            :aria-label="slot.col.label"
             :model-value="slot.row.attributes.channel_mode"
             allow-new
             :outlined="false"
@@ -340,6 +345,7 @@
             U{{ uni.attributes.number }}
           </div>
           <q-input
+            :aria-label="t('workspace.colName')"
             :model-value="uni.name"
             class="col"
             dense

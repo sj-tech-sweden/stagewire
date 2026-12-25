@@ -3,8 +3,7 @@
     icon="cable"
     :label="t('cables.title')"
     :caption="caption"
-    class="q-mt-md"
-    header-class="bg-grey-9 text-white"
+    class="ec-card q-mt-md"
     data-testid="cable-routing"
   >
     <q-card flat>
@@ -165,7 +164,7 @@
           <template #body="bp">
             <q-tr
               :props="bp"
-              :class="{ 'bg-grey-9': rerouteKey === bp.row.key }"
+              :style="rerouteKey === bp.row.key ? 'background: var(--ec-tint-success)' : undefined"
               :data-testid="`cable-row-${bp.row.index}`"
             >
               <q-td

@@ -49,6 +49,7 @@
       dense
       no-caps
       outline
+      color="primary"
       icon="add"
       data-edit
       :label="t('stagePlot.addPoint')"

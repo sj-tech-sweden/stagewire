@@ -448,6 +448,7 @@
         />
         <q-btn
           outline
+          color="primary"
           no-caps
           icon="visibility"
           :label="t('console.autoPreview')"

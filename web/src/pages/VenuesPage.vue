@@ -23,6 +23,7 @@
           v-model="venueSearch"
           data-view-ok
           :placeholder="t('venues.searchPlaceholder')"
+          :aria-label="t('venues.searchPlaceholder')"
           dense
           outlined
           clearable
@@ -136,6 +137,7 @@
       <div class="q-gutter-md">
         <q-input
           v-model="form.name"
+          outlined
           :label="t('venues.fieldName')"
           :rules="[(val) => !!val || t('common.required')]"
         />
@@ -249,6 +251,7 @@
               dense
               no-caps
               outline
+              color="primary"
               icon="add_location_alt"
               :label="t('venues.draw.addCorner')"
               :disable="!(drawLength > 0) || drawAngle == null || drawAngle === ''"
@@ -309,6 +312,7 @@
             map-options
             :label="t('venues.footprintShape')"
             dense
+            outlined
             class="col"
             @update:model-value="onFootprintShapeChange"
           />
@@ -319,6 +323,7 @@
             map-options
             :label="t('venues.stageShape')"
             dense
+            outlined
             class="col"
             @update:model-value="onStageShapeChange"
           />
@@ -461,6 +466,7 @@
               emit-value
               map-options
               dense
+              outlined
               class="col-6 col-sm-5"
               :label="t('venues.stairDir')"
             />
@@ -481,6 +487,7 @@
             dense
             no-caps
             outline
+            color="primary"
             icon="add"
             :label="t('venues.addStair')"
             data-test="add-stair"
@@ -580,6 +587,7 @@
           <div class="row q-gutter-sm">
             <q-btn
               outline
+              color="primary"
               no-caps
               :label="t('venues.propagateAll')"
               :loading="propagating"
@@ -587,6 +595,7 @@
             />
             <q-btn
               outline
+              color="primary"
               no-caps
               :label="t('venues.propagateNewer')"
               :loading="propagating"

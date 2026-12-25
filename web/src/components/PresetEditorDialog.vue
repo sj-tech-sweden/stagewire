@@ -352,6 +352,7 @@
               />
               <NumberField
                 v-if="row.lvl"
+                :aria-label="`${t('presets.editor.send', { n: row.slot })} ${t('presets.editor.param.level')}`"
                 :model-value="shown('sends', row.lvl)"
                 live
                 nullable
@@ -505,6 +506,7 @@
             <NumberField
               v-for="b in bandColumns"
               :key="`${row.param}${b.index}`"
+              :aria-label="`${row.label} ${b.index}`"
               :model-value="shown('eq', `bands.${b.index}.${row.param}`)"
               live
               nullable

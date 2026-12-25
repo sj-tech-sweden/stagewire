@@ -69,6 +69,7 @@
           {{ f.label }}
         </div>
         <NumberField
+          :aria-label="f.label"
           :model-value="round(value(f))"
           borderless
           input-class="text-right"

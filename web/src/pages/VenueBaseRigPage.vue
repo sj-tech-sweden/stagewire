@@ -554,6 +554,7 @@
           <q-btn
             dense
             outline
+            color="primary"
             icon="content_copy"
             data-edit
             :disable="!duplicable"
@@ -564,6 +565,7 @@
           <q-btn
             dense
             outline
+            color="primary"
             icon="sync"
             :loading="specsBusy"
             :label="t('workspace.stockwireSpecs')"

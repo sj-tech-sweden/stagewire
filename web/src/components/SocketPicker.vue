@@ -100,6 +100,7 @@
             clearable
             class="col"
             :placeholder="t('patching.searchSockets')"
+            :aria-label="t('patching.searchSockets')"
             data-testid="socket-picker-search"
           />
           <q-pagination

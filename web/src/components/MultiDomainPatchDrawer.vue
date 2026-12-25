@@ -155,6 +155,7 @@
             <span v-if="readonly">{{ slot.row.cableLabel }}</span>
             <q-input
               v-else
+              :aria-label="slot.col.label"
               :model-value="slot.row.cableLabel"
               dense
               borderless
@@ -167,6 +168,7 @@
             <span v-if="readonly">{{ slot.row.phase }}</span>
             <q-select
               v-else-if="slot.row.signal === 'power'"
+              :aria-label="slot.col.label"
               :model-value="slot.row.phase"
               dense
               borderless

@@ -26,6 +26,7 @@
       <template v-else>
         <q-input
           v-model="form.title"
+          outlined
           :label="t('jobs.fieldTitle')"
           autofocus
           data-testid="copy-job-title"
@@ -48,6 +49,7 @@
           <q-select
             v-if="form.venueMode === 'other'"
             v-model="form.venue_id"
+            outlined
             :options="venueOptions"
             :label="t('jobCopy.otherVenue')"
             emit-value

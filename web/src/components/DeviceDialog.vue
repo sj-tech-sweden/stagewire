@@ -231,6 +231,7 @@
             v-for="kind in dsnakeKinds"
             :key="kind.role"
             outline
+            color="primary"
             dense
             no-caps
             icon="add"

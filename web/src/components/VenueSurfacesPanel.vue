@@ -10,6 +10,7 @@
           dense
           no-caps
           outline
+          color="primary"
           icon="add"
           data-edit
           :label="t('venues.surfaces.add')"
@@ -161,6 +162,7 @@
             emit-value
             map-options
             dense
+            outlined
             class="col-6 col-sm-3"
             :label="t('venues.surfaces.material')"
             data-testid="surface-material"

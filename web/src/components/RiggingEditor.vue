@@ -191,6 +191,7 @@
             >
               <q-item-label>
                 <q-input
+                  :aria-label="t('workspace.colName')"
                   :model-value="node.name"
                   dense
                   borderless

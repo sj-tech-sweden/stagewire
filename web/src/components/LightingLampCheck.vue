@@ -91,6 +91,7 @@
             autogrow
             class="q-mt-xs"
             :placeholder="t('lampCheck.notePlaceholder')"
+            :aria-label="t('lampCheck.notePlaceholder')"
             :readonly="!auth.canEdit"
             data-edit
             :data-testid="`lamp-note-${row.attributes.fixture_id}`"

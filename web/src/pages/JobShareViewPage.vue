@@ -170,6 +170,7 @@
                 dark
                 color="primary"
                 :placeholder="t('workspace.share.searchDevices')"
+                :aria-label="t('workspace.share.searchDevices')"
                 class="q-mx-sm q-mb-sm"
                 data-testid="share-search"
               >

@@ -130,6 +130,7 @@
           >
             <q-item-section avatar>
               <q-checkbox
+                :aria-label="item.name"
                 :model-value="!!store.selected[item.id]"
                 @update:model-value="store.toggle(item.id)"
               />

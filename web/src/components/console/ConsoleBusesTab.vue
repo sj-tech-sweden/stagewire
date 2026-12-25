@@ -118,6 +118,7 @@
               />
             </q-btn>
             <q-input
+              :aria-label="t('workspace.colName')"
               :model-value="bus.name"
               dense
               borderless
@@ -308,6 +309,7 @@
               </div>
               <div class="col-6 col-sm-4">
                 <q-select
+                  :aria-label="sendLabel(cid)"
                   :model-value="busTaps(bus.id)[cid] || bus.tap_point"
                   :options="tapPoints"
                   emit-value

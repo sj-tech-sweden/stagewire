@@ -148,6 +148,7 @@
         >
           <q-item-section side>
             <q-checkbox
+              :aria-label="box.name"
               :model-value="picked.has(box.id)"
               data-testid="labels-box-pick"
               @update:model-value="picked = togglePick(picked, box.id)"
