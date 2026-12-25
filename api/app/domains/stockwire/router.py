@@ -1,7 +1,7 @@
 import asyncio
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -18,7 +18,7 @@ from app.domains.stockwire.config import (
     STAGEWIRE_RENTAL_INSTANCE_ID,
     load_integration_config,
 )
-from app.domains.stockwire.deeplink import sign_deeplink, verify_deeplink
+from app.domains.stockwire.deeplink import VENUE_LINKS_SCOPE, sign_deeplink, verify_deeplink
 from app.domains.venues import schemas as venue_schemas
 from app.domains.venues import service as venue_service
 from app.domains.venues.models import Venue
@@ -408,7 +408,7 @@ async def deeplink_resolve_job(token: str, db=Depends(get_db)):
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Invalid or expired deeplink token"
         ) from exc
-    if payload.get("src") != "stockwire":
+    if payload.get("src") != "stockwire" or payload.get("scope"):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid deeplink source")
 
     raw = str(payload.get("job_id") or "").strip()
@@ -447,6 +447,41 @@ async def deeplink_resolve_job(token: str, db=Depends(get_db)):
         await job_sync.apply_rental_job(db, job, rental, sw)
         await _tag_rental_job(sw, raw, job)
     return RedirectResponse(url=f"{web}/jobs/{job.id}")
+
+
+@public_router.get("/deeplink/venues", response_model=list[schemas.StockwireVenueLink])
+async def deeplink_venues(
+    authorization: str = Header(default=""), db=Depends(get_db)
+) -> list[schemas.StockwireVenueLink]:
+    """The rental venues that are linked to a Stagewire venue, and the page each one opens.
+
+    stockwire-rental's *server* asks this to show "Open in Stagewire" on its linked venues: the
+    link is only stored here (``Venue.stockwire_venue_id``). It proves who it is with a short-lived
+    token signed with the shared deeplink secret and scoped to this list; a job deeplink, which
+    people can pass on, is refused. The pages themselves still need a Stagewire login.
+    """
+    secret = (await load_integration_config(db)).get("deeplink_secret")
+    scheme, _, token = authorization.partition(" ")
+    try:
+        if not secret or scheme.lower() != "bearer":
+            raise ValueError("No usable token")
+        payload = verify_deeplink(secret, token.strip())
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token") from exc
+    if payload.get("src") != "stockwire" or payload.get("scope") != VENUE_LINKS_SCOPE:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
+    web = get_settings().effective_frontend_base_url.rstrip("/")
+    venues = await db.scalars(
+        select(Venue).where(Venue.stockwire_venue_id.is_not(None)).order_by(Venue.name)
+    )
+    return [
+        schemas.StockwireVenueLink(
+            stockwire_venue_id=v.stockwire_venue_id,
+            name=v.name,
+            url=f"{web}/venues/{v.id}/base-rig",
+        )
+        for v in venues
+    ]
 
 
 async def _tag_rental_job(sw: client.StockwireClient, rental_id: str, job: ProductionJob) -> None:

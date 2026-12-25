@@ -7,6 +7,10 @@ object and the HMAC is computed over the raw payload bytes.
 
     { "src": "stagewire"|"stockwire", "job_id": <str>, "instance_id": <str>,
       "ts": <unix seconds>, "nonce": <random>, "ttl": <seconds> }
+
+A token with a ``"scope"`` instead of a ``job_id`` is not a link a person opens: stockwire-rental's
+server signs it to ask for something (``VENUE_LINKS_SCOPE``: the linked venues). The two kinds
+must not stand in for each other, because job links travel through browsers and chats.
 """
 
 from __future__ import annotations
@@ -20,6 +24,9 @@ import time
 import uuid
 
 DEFAULT_TTL_SECONDS = 900
+
+# Lets stockwire-rental read which rental venues are linked (GET /stockwire/deeplink/venues).
+VENUE_LINKS_SCOPE = "venue-links"
 
 
 def _b64url_encode(data: bytes) -> str:

@@ -220,6 +220,10 @@ stockwire-rental will call these (key from §3.2):
 - `GET /api/v1/jobs` / `GET /api/v1/jobs/{id}` — look up / verify the linked job.
 - `GET /api/v1/health/ready` — liveness for the integration test.
 - A deeplink resolver (§5) that, given a token, returns the in-app route to a job.
+- `GET /api/v1/stockwire/deeplink/venues`: the rental venues that are linked to a Stagewire venue,
+  as `[{ stockwire_venue_id, name, url }]`, so stockwire-rental can link to them. Called server to
+  server with `Authorization: Bearer <link token>` (§5), where the token has
+  `scope: "venue-links"` and no `job_id`. Job tokens are refused here, and these tokens there.
 
 ## 5. Deeplink / job-linking scheme
 
