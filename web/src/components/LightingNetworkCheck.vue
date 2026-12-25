@@ -53,15 +53,14 @@
               </q-item-label>
             </q-item-section>
             <q-item-section side>
-              <q-badge
-                :color="scope.opt.connected ? 'positive' : 'grey'"
+              <EcStatusChip
                 :label="scope.opt.connected ? t('syncUtilities.connected') : t('syncUtilities.disconnected')"
+                :tone="scope.opt.connected ? 'success' : 'neutral'"
               />
-              <q-badge
+              <EcStatusChip
                 v-if="scope.opt.outdated"
-                color="warning"
-                text-color="black"
                 :label="t('syncUtilities.outdated')"
+                tone="warning"
               />
             </q-item-section>
           </q-item>
@@ -97,15 +96,14 @@
         <q-item-section>
           <q-item-label class="row items-center q-gutter-sm">
             <span>{{ utilityFor(item.utility_id)?.name || item.utility_id }}</span>
-            <q-badge
-              :color="utilityFor(item.utility_id)?.connected ? 'positive' : 'grey'"
+            <EcStatusChip
+              :tone="utilityFor(item.utility_id)?.connected ? 'success' : 'neutral'"
               :label="utilityFor(item.utility_id)?.connected ? t('syncUtilities.connected') : t('syncUtilities.disconnected')"
             />
-            <q-badge
+            <EcStatusChip
               v-if="utilityFor(item.utility_id)?.outdated"
-              color="warning"
-              text-color="black"
               :label="t('syncUtilities.outdated')"
+              tone="warning"
             />
           </q-item-label>
         </q-item-section>
@@ -233,15 +231,12 @@
             <q-item-label class="row items-center q-gutter-x-sm">
               <span class="text-weight-bold">U{{ uni.number }}</span>
               <span v-if="uni.name">{{ uni.name }}</span>
-              <q-chip
-                dense
-                square
-                :color="STATUS_COLOR[uni.status] || 'grey-6'"
-                text-color="white"
+              <EcStatusChip
+                :tone="STATUS_TONE[uni.status] || 'neutral'"
                 :data-testid="`lighting-network-status-${uni.number}`"
               >
                 {{ t(`lightingNetwork.status.${uni.status}`) }}
-              </q-chip>
+              </EcStatusChip>
               <span
                 v-if="uni.artnet_port_address != null"
                 class="text-caption text-grey-7"
@@ -347,11 +342,12 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useAuthStore } from '@/stores/auth';
 import { useLightingNetworkStore } from '@/stores/lightingNetwork';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import LightingRdmReport from '@/components/LightingRdmReport.vue';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { apiErrorText } from '@/utils/errors';
 import {
-  STATUS_COLOR,
+  STATUS_TONE,
   artnetLabel,
   fixtureNotes,
   patchLabel,

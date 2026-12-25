@@ -20,15 +20,13 @@
         </template>
         · {{ shureAttrs.channel_count || 1 }} ch
       </div>
-      <q-chip
+      <EcStatusChip
         v-if="shureLive"
-        dense
-        :color="shureLive.reachable ? 'positive' : 'negative'"
-        text-color="white"
+        :tone="shureLive.reachable ? 'success' : 'danger'"
         data-testid="inspector-shure-live"
       >
         {{ shureLive.reachable ? t('shure.reachable') : t('shure.offline') }}
-      </q-chip>
+      </EcStatusChip>
       <q-chip
         v-else
         dense
@@ -88,6 +86,7 @@
 // The inspector's Shure wireless receiver card: the configured unit, live status and the last saved snapshot.
 // Split out of DeviceInspector.vue (#378): the page keeps the state and provides it; this file is
 // the markup only, unchanged from when it lived in the page.
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { inject } from 'vue';
 import { DEVICE_INSPECTOR } from '@/components/inspector/context';
 

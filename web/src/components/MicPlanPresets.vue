@@ -218,11 +218,10 @@
         <div class="text-caption text-grey-7 ellipsis col">
           <template v-if="common">
             {{ t('presets.capturedFrom', { source: common.source, when: when(common.captured_at) }) }}
-            <q-badge
+            <EcStatusChip
               v-if="common.stale"
-              color="warning"
-              text-color="dark"
               :label="t('presets.outOfDate')"
+              tone="warning"
             />
           </template>
           <span
@@ -241,11 +240,10 @@
         >
           <template v-if="common">
             {{ t('presets.capturedFrom', { source: common.source, when: when(common.captured_at) }) }}
-            <q-badge
+            <EcStatusChip
               v-if="common.stale"
-              color="warning"
-              text-color="dark"
               :label="t('presets.outOfDate')"
+              tone="warning"
               data-testid="presets-common-stale"
             />
           </template>
@@ -359,11 +357,9 @@
       />
       {{ t('presets.reading', { what: presets.pending.label }) }}
     </div>
-    <q-banner
+    <EcBanner
       v-if="presets.last_capture"
-      dense
-      rounded
-      :class="presets.last_capture.ok ? 'bg-positive text-white' : 'bg-negative text-white'"
+      :tone="presets.last_capture.ok ? 'success' : 'danger'"
       class="q-mb-sm"
       data-testid="presets-last-capture"
     >
@@ -373,7 +369,7 @@
       <template v-else>
         {{ t('presets.captureFailed') }}: {{ presets.last_capture.error }}
       </template>
-    </q-banner>
+    </EcBanner>
     <div
       v-if="presets.report"
       class="text-caption"
@@ -411,6 +407,8 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
 import { usePresetState } from '@/composables/usePresetState';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({

@@ -1194,7 +1194,7 @@ test('the stage and venue are edited on the canvas, plot objects are added and a
   await badgesAre('1–3 Acoustic gtr', 3);
   // delete the third (asks first): it is gone from the list too
   await page.getByTestId('element-channel-delete').nth(2).click();
-  await page.locator('.q-dialog').getByRole('button', { name: 'OK' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(rows).toHaveCount(2);
   await expect.poll(channelCount).toBe(3);
   await badgesAre('1–2 Acoustic gtr', 2);
@@ -1756,7 +1756,7 @@ test('the job details and the Stockwire link are edited in the workspace, the ve
   await expect
     .poll(async () => ((await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}`, { headers })).json()) as { title: string }).title)
     .toBe('Renamed show');
-  await expect(page.getByTestId('job-header-title')).toHaveText('Renamed show');
+  await expect(page.getByTestId('job-header').getByRole('heading', { level: 1 })).toHaveText('Renamed show');
 
   await page.getByTestId('edit-stage-venue').click();
   await expect(page.getByLabel(/stage width \(m\)|scenbredd \(m\)/i)).toBeVisible();
@@ -1829,7 +1829,7 @@ test('the job details and the Stockwire link are edited in the workspace, the ve
   await expect(page.getByTestId('stockwire-cancelled')).toBeVisible();
   await expect(page.getByTestId('venue-question')).toContainText('Rental Hall');
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('job-summary-company')).toContainText('Big Customer');
+  await expect(page.getByTestId('job-header')).toContainText('Big Customer');
   await page.getByTestId('open-job-details').click();
   await expect(page.getByTestId('job-stockwire-owned')).toBeVisible();
   await expect(page.getByTestId('job-company')).toBeDisabled();
@@ -2070,7 +2070,7 @@ test('an outlet is added straight from the map, creating the venue for the job w
   await page.goto(`/jobs/${jobId}/workspace`);
   await page.getByTestId('add-menu').click();
   await page.getByTestId('add-outlet-map').click();
-  await page.getByRole('button', { name: /^ok$/i }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Add outlet' }).click();
   await expect(page.getByTestId('outlet-inspector')).toBeVisible();
   const job = async () => (await (await request.get(`${API_BASE}/api/v1/jobs/${jobId}`, { headers })).json()) as any;
   await expect.poll(async () => (await job()).venue_id).toBeTruthy();

@@ -1,80 +1,68 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('stockwire.venueQuestionTitle')"
+    data-testid="venue-question"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card
-      style="width: 520px; max-width: 100vw"
-      data-testid="venue-question"
+    <div class="q-mb-sm">
+      {{ toStockwire
+        ? t('stockwire.venueToStockwire', { name: question?.name })
+        : t('stockwire.venueFromStockwire', { name: question?.name }) }}
+    </div>
+    <q-option-group
+      v-model="choice"
+      :options="choices"
+      type="radio"
+      data-testid="venue-question-choice"
+    />
+    <SearchSelect
+      v-if="choice === 'other' && toStockwire"
+      v-model="picked"
+      remote
+      :loading="searching"
+      class="q-mt-sm"
+      :options="rentalOptions"
+      :label="t('stockwire.pickStockwireVenue')"
+      data-testid="venue-question-pick"
+      @search="searchRental"
+    />
+    <q-select
+      v-else-if="choice === 'other'"
+      v-model="picked"
+      class="q-mt-sm"
+      dense
+      outlined
+      emit-value
+      map-options
+      :options="stagewireOptions"
+      :label="t('stockwire.pickAnother')"
+      data-testid="venue-question-pick"
+    />
+    <div
+      v-if="message"
+      class="text-caption text-negative q-mt-sm"
     >
-      <q-card-section class="text-h6">
-        {{ t('stockwire.venueQuestionTitle') }}
-      </q-card-section>
-      <q-card-section class="q-pt-none">
-        <div class="q-mb-sm">
-          {{ toStockwire
-            ? t('stockwire.venueToStockwire', { name: question?.name })
-            : t('stockwire.venueFromStockwire', { name: question?.name }) }}
-        </div>
-        <q-option-group
-          v-model="choice"
-          :options="choices"
-          type="radio"
-          data-testid="venue-question-choice"
-        />
-        <q-select
-          v-if="choice === 'other' && toStockwire"
-          v-model="picked"
-          class="q-mt-sm"
-          dense
-          outlined
-          use-input
-          emit-value
-          map-options
-          input-debounce="300"
-          :options="rentalOptions"
-          :label="t('stockwire.pickStockwireVenue')"
-          data-testid="venue-question-pick"
-          @filter="filterRental"
-        />
-        <q-select
-          v-else-if="choice === 'other'"
-          v-model="picked"
-          class="q-mt-sm"
-          dense
-          outlined
-          emit-value
-          map-options
-          :options="stagewireOptions"
-          :label="t('stockwire.pickAnother')"
-          data-testid="venue-question-pick"
-        />
-        <div
-          v-if="message"
-          class="text-caption text-negative q-mt-sm"
-        >
-          {{ message }}
-        </div>
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          v-close-popup
-          flat
-          no-caps
-          :label="t('common.cancel')"
-        />
-        <AsyncBtn
-          color="primary"
-          no-caps
-          :disable="!ready"
-          :label="t('workspace.save')"
-          data-testid="venue-question-save"
-          :action="submit"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+      {{ message }}
+    </div>
+    <template #actions>
+      <q-btn
+        v-close-popup
+        flat
+        no-caps
+        :label="t('common.cancel')"
+      />
+      <EcAsyncBtn
+        unelevated
+        color="primary"
+        no-caps
+        :disable="!ready"
+        :label="t('workspace.save')"
+        data-testid="venue-question-save"
+        :action="submit"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -93,7 +81,9 @@
 // Emits `answered` with the API result once the link is saved; cancelling saves nothing.
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import AsyncBtn from '@/components/AsyncBtn.vue';
+import AppDialog from '@/components/AppDialog.vue';
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import { apiErrorText } from '@/utils/errors';
 import { useStockwireStore } from '@/stores/stockwire';
 import { useVenuesStore } from '@/stores/venues';
@@ -149,19 +139,21 @@ watch(
   },
 );
 
-async function filterRental(text, update) {
+// Only the newest search may answer: a slower, older one would show the wrong venues.
+let searchSeq = 0;
+const searching = ref(false);
+async function searchRental(text) {
+  const seq = ++searchSeq;
+  searching.value = true;
   let rows = [];
   try {
     rows = await stockwire.searchRentalVenues(text);
   } catch {
-    rows = [];
+    // nothing found is what the list says
   }
-  update(() => {
-    rentalOptions.value = rows.map((v) => ({
-      value: v.id,
-      label: v.city ? `${v.name} · ${v.city}` : v.name,
-    }));
-  });
+  if (seq !== searchSeq) return;
+  searching.value = false;
+  rentalOptions.value = rows.map((v) => ({ value: v.id, label: v.city ? `${v.name} · ${v.city}` : v.name }));
 }
 
 async function submit() {

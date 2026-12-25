@@ -20,9 +20,9 @@
         class="row items-center q-gutter-sm q-mb-md"
         :data-testid="tid('status')"
       >
-        <q-badge
-          :color="selectedUtility.connected ? 'positive' : 'grey'"
+        <EcStatusChip
           :label="selectedUtility.connected ? t('syncUtilities.connected') : t('syncUtilities.disconnected')"
+          :tone="selectedUtility.connected ? 'success' : 'neutral'"
           :data-testid="tid('statusBadge')"
         />
         <span class="text-caption text-grey-7">
@@ -73,15 +73,14 @@
                   </q-item-label>
                 </q-item-section>
                 <q-item-section side>
-                  <q-badge
-                    :color="scope.opt.connected ? 'positive' : 'grey'"
+                  <EcStatusChip
                     :label="scope.opt.connected ? t('syncUtilities.connected') : t('syncUtilities.disconnected')"
+                    :tone="scope.opt.connected ? 'success' : 'neutral'"
                   />
-                  <q-badge
+                  <EcStatusChip
                     v-if="scope.opt.outdated"
-                    color="warning"
-                    text-color="black"
                     :label="t('syncUtilities.outdated')"
+                    tone="warning"
                   />
                 </q-item-section>
               </q-item>
@@ -151,8 +150,8 @@
               >
                 · {{ listNameOf(assignment.list_id) }}
               </span>
-              <q-badge
-                :color="utilityFor(assignment.utility_id)?.connected ? 'positive' : 'grey'"
+              <EcStatusChip
+                :tone="utilityFor(assignment.utility_id)?.connected ? 'success' : 'neutral'"
                 :label="utilityFor(assignment.utility_id)?.connected ? t('syncUtilities.connected') : t('syncUtilities.disconnected')"
                 :data-testid="tid('statusBadge')"
               />
@@ -395,6 +394,7 @@ import { useQuasar } from 'quasar';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { api } from '@/boot/api';
 import { useAuthStore } from '@/stores/auth';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import VideoDeviceSetupDialog from '@/components/VideoDeviceSetupDialog.vue';
 import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vue';
 import ConsoleDriftDialog from '@/components/ConsoleDriftDialog.vue';

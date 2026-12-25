@@ -1,144 +1,127 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
+    :title="t('workspace.bind.title')"
+    closable
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card style="width: 560px; max-width: 95vw">
-      <q-card-section class="row items-center">
-        <div class="text-h6">
-          {{ t('workspace.bind.title') }}
-        </div>
-        <q-space />
-        <q-btn
-          icon="close"
-          flat
-          round
-          dense
-          @click="emit('update:modelValue', false)"
-        />
-      </q-card-section>
+    <p class="text-caption text-grey-7 q-mt-none">
+      {{ t('workspace.bind.hint') }}
+    </p>
 
-      <q-card-section>
-        <p class="text-caption text-grey-7 q-mt-none">
-          {{ t('workspace.bind.hint') }}
-        </p>
+    <ScanCapture
+      :active="modelValue"
+      data-testid="bind-scan"
+      @captured="onCaptured"
+    />
 
-        <ScanCapture
-          :active="modelValue"
-          data-testid="bind-scan"
-          @captured="onCaptured"
-        />
+    <q-select
+      v-if="canLoadProductAssets"
+      v-model="selectedAssetId"
+      :options="assetOptions"
+      :loading="loadingAssets"
+      :disable="loadingAssets || loading"
+      dense
+      outlined
+      clearable
+      emit-value
+      map-options
+      option-label="label"
+      option-value="id"
+      class="q-mt-sm"
+      :label="t('workspace.bind.productDevice')"
+      data-testid="bind-product-device"
+      @update:model-value="onAssetSelected"
+    >
+      <template #no-option>
+        <q-item>
+          <q-item-section class="text-grey">
+            {{ t('workspace.bind.noProductDevices') }}
+          </q-item-section>
+        </q-item>
+      </template>
+    </q-select>
+    <EcBanner
+      v-if="assetListError"
+      tone="danger"
+      class="q-mt-sm"
+      :text="assetListError"
+    />
 
-        <q-select
-          v-if="canLoadProductAssets"
-          v-model="selectedAssetId"
-          :options="assetOptions"
-          :loading="loadingAssets"
-          :disable="loadingAssets || loading"
-          dense
-          outlined
-          clearable
-          emit-value
-          map-options
-          option-label="label"
-          option-value="id"
-          class="q-mt-sm"
-          :label="t('workspace.bind.productDevice')"
-          data-testid="bind-product-device"
-          @update:model-value="onAssetSelected"
-        >
-          <template #no-option>
-            <q-item>
-              <q-item-section class="text-grey">
-                {{ t('workspace.bind.noProductDevices') }}
-              </q-item-section>
-            </q-item>
-          </template>
-        </q-select>
-        <q-banner
-          v-if="assetListError"
-          class="bg-negative text-white q-mt-sm rounded-borders"
-          dense
-        >
-          {{ assetListError }}
-        </q-banner>
+    <q-input
+      v-model="code"
+      dense
+      outlined
+      class="q-mt-sm"
+      :label="t('workspace.bind.code')"
+      data-testid="bind-code"
+      @update:model-value="selectedAssetId = null"
+    />
 
-        <q-input
-          v-model="code"
-          dense
-          outlined
-          class="q-mt-sm"
-          :label="t('workspace.bind.code')"
-          data-testid="bind-code"
-          @update:model-value="selectedAssetId = null"
-        />
+    <EcBanner
+      v-if="error"
+      tone="danger"
+      class="q-mt-sm"
+      :text="error"
+    />
 
-        <q-banner
-          v-if="error"
-          class="bg-negative text-white q-mt-sm rounded-borders"
-          dense
-        >
-          {{ error }}
-        </q-banner>
-
-        <q-banner
-          v-if="bound"
-          class="bg-positive text-white q-mt-sm rounded-borders"
-          data-testid="bind-result"
-        >
-          <div class="text-caption text-white-8">
-            {{ t('workspace.bind.bound') }}
-          </div>
-          <div
-            v-if="bound.attributes?.stockwire_asset_tag"
-            data-testid="bind-tag"
-          >
-            {{ t('workspace.bind.tag') }}: {{ bound.attributes.stockwire_asset_tag }}
-          </div>
-          <div
-            v-if="bound.attributes?.stockwire_asset_serial"
-            data-testid="bind-serial"
-          >
-            {{ t('workspace.bind.serial') }}: {{ bound.attributes.stockwire_asset_serial }}
-          </div>
-          <div v-if="bound.attributes?.stockwire_asset_barcode">
-            {{ t('workspace.bind.barcode') }}: {{ bound.attributes.stockwire_asset_barcode }}
-          </div>
-          <div v-if="bound.attributes?.stockwire_asset_qr_code">
-            {{ t('workspace.bind.qrCode') }}: {{ bound.attributes.stockwire_asset_qr_code }}
-          </div>
-          <div v-if="bound.attributes?.stockwire_asset_rfid">
-            {{ t('workspace.bind.rfid') }}: {{ bound.attributes.stockwire_asset_rfid }}
-          </div>
-          <div
-            v-if="bound.attributes?.stockwire_asset_description"
-            data-testid="bind-description"
-          >
-            {{ bound.attributes.stockwire_asset_description }}
-          </div>
-        </q-banner>
-      </q-card-section>
-
-      <q-card-actions align="right">
-        <q-btn
-          flat
-          no-caps
-          data-testid="bind-dismiss"
-          :label="bound ? t('workspace.bind.done') : t('workspace.bind.cancel')"
-          @click="emit('update:modelValue', false)"
-        />
-        <q-btn
-          color="primary"
-          no-caps
-          :disable="(!code.trim() && !selectedAssetId) || loading"
-          :loading="loading"
-          :label="t('workspace.bind.bind')"
-          data-testid="bind-confirm"
-          @click="doBind"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+    <EcBanner
+      v-if="bound"
+      tone="success"
+      class="q-mt-sm"
+      data-testid="bind-result"
+    >
+      <div class="text-caption text-white-8">
+        {{ t('workspace.bind.bound') }}
+      </div>
+      <div
+        v-if="bound.attributes?.stockwire_asset_tag"
+        data-testid="bind-tag"
+      >
+        {{ t('workspace.bind.tag') }}: {{ bound.attributes.stockwire_asset_tag }}
+      </div>
+      <div
+        v-if="bound.attributes?.stockwire_asset_serial"
+        data-testid="bind-serial"
+      >
+        {{ t('workspace.bind.serial') }}: {{ bound.attributes.stockwire_asset_serial }}
+      </div>
+      <div v-if="bound.attributes?.stockwire_asset_barcode">
+        {{ t('workspace.bind.barcode') }}: {{ bound.attributes.stockwire_asset_barcode }}
+      </div>
+      <div v-if="bound.attributes?.stockwire_asset_qr_code">
+        {{ t('workspace.bind.qrCode') }}: {{ bound.attributes.stockwire_asset_qr_code }}
+      </div>
+      <div v-if="bound.attributes?.stockwire_asset_rfid">
+        {{ t('workspace.bind.rfid') }}: {{ bound.attributes.stockwire_asset_rfid }}
+      </div>
+      <div
+        v-if="bound.attributes?.stockwire_asset_description"
+        data-testid="bind-description"
+      >
+        {{ bound.attributes.stockwire_asset_description }}
+      </div>
+    </EcBanner>
+    <template #actions>
+      <q-btn
+        flat
+        no-caps
+        data-testid="bind-dismiss"
+        :label="bound ? t('workspace.bind.done') : t('workspace.bind.cancel')"
+        @click="emit('update:modelValue', false)"
+      />
+      <q-btn
+        unelevated
+        color="primary"
+        no-caps
+        :disable="(!code.trim() && !selectedAssetId) || loading"
+        :loading="loading"
+        :label="t('workspace.bind.bind')"
+        data-testid="bind-confirm"
+        @click="doBind"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -150,6 +133,8 @@ import { useGraphStore } from '@/stores/graph';
 import { useStockwireStore } from '@/stores/stockwire';
 import { apiErrorText } from '@/utils/errors';
 import { getApiBaseUrl } from '@/utils/runtime-config';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
+import AppDialog from '@/components/AppDialog.vue';
 import ScanCapture from '@/components/ScanCapture.vue';
 
 const { t } = useI18n();

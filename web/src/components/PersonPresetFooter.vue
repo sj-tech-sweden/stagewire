@@ -24,11 +24,10 @@
         />
         <template v-if="entry">
           {{ t('presets.capturedFrom', { source: entry.source, when: when(entry.captured_at) }) }}
-          <q-badge
+          <EcStatusChip
             v-if="entry.stale"
-            color="warning"
-            text-color="dark"
             :label="t('presets.outOfDate')"
+            tone="warning"
           />
           <q-badge
             v-if="entry.learned_at"
@@ -120,6 +119,7 @@
 </template>
 
 <script setup>
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { computed, ref, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

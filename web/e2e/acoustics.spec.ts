@@ -214,7 +214,7 @@ test('a venue base rig has the speaker level layer and saves its target level on
 
   // a picked mode is also painted on the venue plan, not only inside the dialog
   await page.getByTestId('mode-1-0-0').click();
-  await page.getByTestId('acoustics-close').click();
+  await page.getByTestId('acoustics-dialog').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByTestId('acoustics-dialog')).toBeHidden();
   await expect(page.getByTestId('mode-stats')).toContainText(/1, 0, 0/);
   await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-has-modes', 'true');
@@ -252,7 +252,7 @@ test('picking a room mode paints its pressure pattern over the venue plan', asyn
   await page.getByTestId('mode-1-0-0').click();
 
   // the same pattern is now an overlay on the plan, not just the small canvas in the dialog
-  await page.getByTestId('acoustics-close').click();
+  await page.getByTestId('acoustics-dialog').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByTestId('acoustics-dialog')).toBeHidden();
   await expect(page.getByTestId('mode-stats')).toContainText(/1, 0, 0/);
   await expect(page.getByTestId('workspace-canvas')).toHaveAttribute('data-has-modes', 'true');

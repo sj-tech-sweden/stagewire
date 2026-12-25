@@ -87,18 +87,18 @@
       </q-item-section>
     </q-item>
   </q-list>
-  <div
+  <EcEmptyState
     v-else
-    class="text-caption text-grey-6 q-mt-sm"
-  >
-    {{ t('video.noBuses') }}
-  </div>
+    dense
+    :text="t('video.noBuses')"
+  />
 </template>
 
 <script setup>
 // The video plan's switcher tab: the configured device's system standard, bus sources and scalers.
 // Split out of VideoEditor.vue (#378): the page keeps the state and provides it; this file is
 // the markup only, unchanged from when it lived in the page.
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import { inject } from 'vue';
 import { VIDEO_EDITOR } from '@/components/video/context';
 

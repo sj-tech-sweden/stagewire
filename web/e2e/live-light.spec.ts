@@ -262,8 +262,17 @@ test("GDTF Share: the organisation's own login in Settings turns on the search i
   const job = await call(request, 'post', headers, '/jobs', { title: `GDTF ${Date.now()}` });
   await call(request, 'post', headers, `/jobs/${job.id}/fixture-types`, { name: 'Spot' });
   try {
+    // the form waits for the saved login: it would replace what was typed before it arrived
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/api/v1/settings/gdtf-share', async (route) => {
+      if (route.request().method() === 'GET') await held;
+      await route.continue();
+    });
     await page.goto('/settings');
     await page.getByTestId('settings-tab-gdtf').click();
+    await expect(page.getByTestId('gdtf-share-user')).toBeDisabled();
+    release();
     await page.getByTestId('gdtf-share-user').fill('acme');
     await page.getByTestId('gdtf-share-password').fill('s3cret');
     await page.getByTestId('gdtf-share-enabled').click();

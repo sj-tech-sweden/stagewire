@@ -100,13 +100,11 @@
         />
       </div>
 
-      <q-banner
+      <EcBanner
         v-if="store.error"
-        class="bg-negative text-white"
-        dense
-      >
-        {{ store.error }}
-      </q-banner>
+        tone="danger"
+        :text="store.error"
+      />
       <q-linear-progress
         v-if="store.loading"
         indeterminate
@@ -143,10 +141,10 @@
               </q-item-label>
             </q-item-section>
             <q-item-section side>
-              <q-badge
+              <EcStatusChip
                 v-if="item.booked"
-                color="positive"
                 :label="`${t('workspace.bookedOnJob')} ×${item.booked_qty}`"
+                tone="success"
               />
               <q-item-label caption>
                 {{ t('workspace.available') }}: {{ item.available_qty ?? '–' }}
@@ -206,6 +204,8 @@
 </template>
 
 <script setup>
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import { ref, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

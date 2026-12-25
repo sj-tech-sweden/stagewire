@@ -1,194 +1,171 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
+    :title="t('syncUtilities.drift.title', { name: utility?.name || '' })"
+    :subtitle="t('syncUtilities.drift.hint')"
+    size="xl"
+    data-testid="sync-drift-dialog"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <q-card
-      style="width: 900px; max-width: 95vw"
-      data-testid="sync-drift-dialog"
+    <div
+      v-if="state === 'waiting'"
+      class="row items-center q-gutter-sm"
     >
-      <q-card-section>
-        <div class="text-h6">
-          {{ t('syncUtilities.drift.title', { name: utility?.name || '' }) }}
-        </div>
-        <div class="text-caption text-grey-7">
-          {{ t('syncUtilities.drift.hint') }}
-        </div>
-      </q-card-section>
-
-      <q-card-section
-        v-if="state === 'waiting'"
-        class="row items-center q-gutter-sm"
+      <q-spinner size="20px" />
+      <span>{{ t('syncUtilities.drift.reading') }}</span>
+    </div>
+    <div
+      v-else-if="state === 'error'"
+      data-testid="sync-drift-error"
+      class="text-negative"
+    >
+      {{ error }}
+    </div>
+    <div
+      v-else-if="state === 'done' && !items.length && !unchecked.length"
+      data-testid="sync-drift-clean"
+    >
+      <q-icon
+        name="check_circle"
+        color="positive"
+        class="q-mr-sm"
+      />
+      {{ t('syncUtilities.drift.clean') }}
+    </div>
+    <div v-else-if="state === 'done' && items.length">
+      <q-markup-table
+        flat
+        dense
+        separator="horizontal"
+        data-testid="sync-drift-table"
       >
-        <q-spinner size="20px" />
-        <span>{{ t('syncUtilities.drift.reading') }}</span>
-      </q-card-section>
-
-      <q-card-section
-        v-else-if="state === 'error'"
-        data-testid="sync-drift-error"
-        class="text-negative"
-      >
-        {{ error }}
-      </q-card-section>
-
-      <q-card-section
-        v-else-if="state === 'done' && !items.length && !unchecked.length"
-        data-testid="sync-drift-clean"
-      >
-        <q-icon
-          name="check_circle"
-          color="positive"
-          class="q-mr-sm"
-        />
-        {{ t('syncUtilities.drift.clean') }}
-      </q-card-section>
-
-      <q-card-section
-        v-else-if="state === 'done' && items.length"
-        class="q-pa-none"
-      >
-        <q-markup-table
-          flat
-          dense
-          separator="horizontal"
-          data-testid="sync-drift-table"
-        >
-          <thead>
-            <tr>
-              <th class="text-left">
-                {{ t('syncUtilities.drift.channel') }}
-              </th>
-              <th class="text-left">
-                {{ t('syncUtilities.drift.what') }}
-              </th>
-              <th class="text-left">
-                {{ t('syncUtilities.drift.stagewire') }}
-              </th>
-              <th class="text-left">
-                {{ t('syncUtilities.drift.console') }}
-              </th>
-              <th class="text-left">
-                {{ t('syncUtilities.drift.which') }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="(item, index) in items"
-              :key="`${item.number}-${item.field}-${index}`"
-              data-testid="sync-drift-row"
-              :data-field="item.field"
-            >
-              <td>{{ item.number }}</td>
-              <td>{{ t(`syncUtilities.drift.field.${item.field}`) }}</td>
-              <td>{{ show(item.stagewire) }}</td>
-              <td class="text-weight-medium">
-                {{ show(item.console) }}
-              </td>
-              <td>
-                <q-chip
-                  v-if="rowState(item).status === 'stagewire' || rowState(item).status === 'console'"
+        <thead>
+          <tr>
+            <th class="text-left">
+              {{ t('syncUtilities.drift.channel') }}
+            </th>
+            <th class="text-left">
+              {{ t('syncUtilities.drift.what') }}
+            </th>
+            <th class="text-left">
+              {{ t('syncUtilities.drift.stagewire') }}
+            </th>
+            <th class="text-left">
+              {{ t('syncUtilities.drift.console') }}
+            </th>
+            <th class="text-left">
+              {{ t('syncUtilities.drift.which') }}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="(item, index) in items"
+            :key="`${item.number}-${item.field}-${index}`"
+            data-testid="sync-drift-row"
+            :data-field="item.field"
+          >
+            <td>{{ item.number }}</td>
+            <td>{{ t(`syncUtilities.drift.field.${item.field}`) }}</td>
+            <td>{{ show(item.stagewire) }}</td>
+            <td class="text-weight-medium">
+              {{ show(item.console) }}
+            </td>
+            <td>
+              <EcStatusChip
+                v-if="rowState(item).status === 'stagewire' || rowState(item).status === 'console'"
+                icon="check"
+                tone="success"
+                data-testid="sync-drift-resolved"
+                :data-kept="rowState(item).status"
+              >
+                {{ t(rowState(item).status === 'stagewire' ? 'syncUtilities.drift.consoleUpdated' : 'syncUtilities.drift.stagewireUpdated') }}
+              </EcStatusChip>
+              <div
+                v-else-if="canEdit"
+                class="row no-wrap q-gutter-xs items-center"
+              >
+                <q-btn
                   dense
-                  square
-                  icon="check"
-                  color="positive"
-                  text-color="white"
-                  data-testid="sync-drift-resolved"
-                  :data-kept="rowState(item).status"
+                  no-caps
+                  outline
+                  size="sm"
+                  color="primary"
+                  :label="t('syncUtilities.drift.useStagewire')"
+                  :loading="rowState(item).status === 'busy'"
+                  :disable="rowState(item).status === 'busy'"
+                  data-testid="sync-drift-use-stagewire"
+                  @click="useStagewire(item)"
+                />
+                <q-btn
+                  v-if="item.field !== 'patch'"
+                  dense
+                  no-caps
+                  outline
+                  size="sm"
+                  :label="t('syncUtilities.drift.useConsole')"
+                  :disable="rowState(item).status === 'busy'"
+                  data-testid="sync-drift-use-console"
+                  @click="useConsole(item)"
+                />
+                <q-icon
+                  v-else
+                  name="info"
+                  size="xs"
+                  color="grey-6"
                 >
-                  {{ t(rowState(item).status === 'stagewire' ? 'syncUtilities.drift.consoleUpdated' : 'syncUtilities.drift.stagewireUpdated') }}
-                </q-chip>
-                <div
-                  v-else-if="canEdit"
-                  class="row no-wrap q-gutter-xs items-center"
-                >
-                  <q-btn
-                    dense
-                    no-caps
-                    outline
-                    size="sm"
-                    color="primary"
-                    :label="t('syncUtilities.drift.useStagewire')"
-                    :loading="rowState(item).status === 'busy'"
-                    :disable="rowState(item).status === 'busy'"
-                    data-testid="sync-drift-use-stagewire"
-                    @click="useStagewire(item)"
-                  />
-                  <q-btn
-                    v-if="item.field !== 'patch'"
-                    dense
-                    no-caps
-                    outline
-                    size="sm"
-                    :label="t('syncUtilities.drift.useConsole')"
-                    :disable="rowState(item).status === 'busy'"
-                    data-testid="sync-drift-use-console"
-                    @click="useConsole(item)"
-                  />
-                  <q-icon
-                    v-else
-                    name="info"
-                    size="xs"
-                    color="grey-6"
-                  >
-                    <q-tooltip>{{ t('syncUtilities.drift.patchOnlyStagewire') }}</q-tooltip>
-                  </q-icon>
-                </div>
-                <div
-                  v-if="rowState(item).status === 'error'"
-                  class="text-negative text-caption"
-                  style="overflow-wrap: anywhere"
-                  data-testid="sync-drift-row-error"
-                >
-                  {{ rowState(item).error }}
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </q-markup-table>
-        <div class="text-caption text-grey-7 q-pa-md">
-          {{ t('syncUtilities.drift.fixHint') }}
-        </div>
-      </q-card-section>
-
-      <q-card-section
-        v-if="state === 'done' && listName"
-        class="text-caption text-grey-7"
-        data-testid="sync-drift-compared"
-      >
-        {{ t('syncUtilities.drift.comparedWith', { name: listName, n: channelCount }) }}
-      </q-card-section>
-
-      <q-card-section
-        v-if="state === 'done' && unchecked.length"
-        class="text-warning"
-        data-testid="sync-drift-unchecked"
-      >
-        <q-icon
-          name="help_outline"
-          class="q-mr-sm"
-        />
-        {{ t('syncUtilities.drift.unchecked', { list: uncheckedLabel }) }}
-      </q-card-section>
-
-      <q-card-actions align="right">
-        <q-btn
-          flat
-          :label="t('syncUtilities.drift.again')"
-          :disable="state === 'waiting'"
-          data-testid="sync-drift-again"
-          @click="start"
-        />
-        <q-btn
-          v-close-popup
-          flat
-          color="primary"
-          :label="t('syncUtilities.dismiss')"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+                  <q-tooltip>{{ t('syncUtilities.drift.patchOnlyStagewire') }}</q-tooltip>
+                </q-icon>
+              </div>
+              <div
+                v-if="rowState(item).status === 'error'"
+                class="text-negative text-caption"
+                style="overflow-wrap: anywhere"
+                data-testid="sync-drift-row-error"
+              >
+                {{ rowState(item).error }}
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </q-markup-table>
+      <div class="text-caption text-grey-7 q-pa-md">
+        {{ t('syncUtilities.drift.fixHint') }}
+      </div>
+    </div>
+    <div
+      v-if="state === 'done' && listName"
+      class="text-caption text-grey-7 q-mt-md"
+      data-testid="sync-drift-compared"
+    >
+      {{ t('syncUtilities.drift.comparedWith', { name: listName, n: channelCount }) }}
+    </div>
+    <div
+      v-if="state === 'done' && unchecked.length"
+      class="text-warning q-mt-md"
+      data-testid="sync-drift-unchecked"
+    >
+      <q-icon
+        name="help_outline"
+        class="q-mr-sm"
+      />
+      {{ t('syncUtilities.drift.unchecked', { list: uncheckedLabel }) }}
+    </div>
+    <template #actions>
+      <q-btn
+        flat
+        :label="t('syncUtilities.drift.again')"
+        :disable="state === 'waiting'"
+        data-testid="sync-drift-again"
+        @click="start"
+      />
+      <q-btn
+        v-close-popup
+        flat
+        :label="t('syncUtilities.dismiss')"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -200,6 +177,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api } from '@/boot/api';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import AppDialog from '@/components/AppDialog.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

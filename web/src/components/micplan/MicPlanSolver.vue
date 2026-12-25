@@ -49,15 +49,13 @@
           data-testid="micplan-review"
           @click="$emit('review')"
         />
-        <q-chip
+        <EcStatusChip
           v-if="readiness"
-          dense
-          :color="proposal && !proposal.feasible ? 'orange-8' : 'green-7'"
-          text-color="white"
+          :tone="proposal && !proposal.feasible ? 'warning' : 'success'"
           data-testid="micplan-solver-status"
         >
           {{ readiness }}
-        </q-chip>
+        </EcStatusChip>
         <span
           v-else-if="plan && !plan.snapshot.song_count"
           class="text-caption text-grey-7"
@@ -73,6 +71,7 @@
 <script setup>
 import { computed, inject } from 'vue';
 import { useI18n } from 'vue-i18n';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import MicNeedCard from '@/components/MicNeedCard.vue';
 
 const props = defineProps({

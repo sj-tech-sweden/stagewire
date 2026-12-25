@@ -141,12 +141,12 @@
         <div class="text-subtitle2 q-mt-md q-mb-xs">
           {{ t('cables.order') }}
         </div>
-        <div
+        <EcEmptyState
           v-if="!rows.length"
-          class="text-grey-6"
-        >
-          {{ t('cables.none') }}
-        </div>
+          dense
+          icon="cable"
+          :text="t('cables.none')"
+        />
         <AdaptiveTable
           v-else
           table-id="cable-routing"
@@ -253,6 +253,7 @@
 
 <script setup>
 import { computed } from 'vue';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import AdaptiveTable from '@/components/AdaptiveTable.vue';
 import NumberField from '@/components/NumberField.vue';
 import { useI18n } from 'vue-i18n';

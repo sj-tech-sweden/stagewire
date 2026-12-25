@@ -52,12 +52,11 @@
             @click="addPoint"
           />
         </div>
-        <div
+        <EcEmptyState
           v-if="!points.length"
-          class="text-grey-6"
-        >
-          {{ t('workspace.noTrusses2') }}
-        </div>
+          dense
+          :text="t('workspace.noTrusses2')"
+        />
         <q-card
           v-for="point in points"
           :key="point.id"
@@ -161,12 +160,12 @@
             @click="openCreate"
           />
         </div>
-        <div
+        <EcEmptyState
           v-if="!tree.length"
-          class="text-grey-6"
-        >
-          {{ t('workspace.noPower') }}
-        </div>
+          dense
+          icon="power"
+          :text="t('workspace.noPower')"
+        />
         <q-list
           v-else
           bordered
@@ -216,8 +215,8 @@
               </q-item-label>
             </q-item-section>
             <q-item-section side>
-              <q-badge
-                :color="loadStatusColor(node.status)"
+              <EcStatusChip
+                :tone="loadStatusTone(node.status)"
                 :label="statusLabel(node.status)"
               />
             </q-item-section>
@@ -340,10 +339,9 @@
       class="row items-center q-gutter-sm q-mb-sm"
       data-testid="plug-all"
     >
-      <q-badge
-        color="warning"
-        text-color="black"
+      <EcStatusChip
         :label="`${t('workspace.unplugged')}: ${unplugged.length}`"
+        tone="warning"
       />
       <span class="text-caption">
         {{ t('workspace.cableC13') }}: {{ c13Needed }}
@@ -369,12 +367,11 @@
         @click="plugAll"
       />
     </div>
-    <div
+    <EcEmptyState
       v-if="!loads.length"
-      class="text-grey-6"
-    >
-      {{ t('workspace.noLoads') }}
-    </div>
+      dense
+      :text="t('workspace.noLoads')"
+    />
     <q-list
       v-else
       bordered
@@ -458,15 +455,15 @@
           :style="$q.screen.lt.sm ? { order: 2, paddingLeft: 0, alignItems: 'flex-start' } : null"
         >
           <div :class="$q.screen.lt.sm ? 'row q-gutter-xs' : 'column items-end q-gutter-xs'">
-            <q-badge
+            <EcStatusChip
               v-if="!isPassive(load)"
-              :color="loadStatusColor(load.power_status)"
+              :tone="loadStatusTone(load.power_status)"
               :label="`${t('workspace.powerWord')}: ${statusLabel(load.power_status)}`"
               data-testid="load-power-status"
             />
-            <q-badge
+            <EcStatusChip
               v-if="load.weight_kg || load.rigging_point_id"
-              :color="loadStatusColor(load.rigging_status === 'none' ? 'unpowered' : load.rigging_status)"
+              :tone="loadStatusTone(load.rigging_status === 'none' ? 'unpowered' : load.rigging_status)"
               :label="`${t('workspace.riggingWord')}: ${t(`workspace.riggingStatus.${load.rigging_status}`)}`"
               data-testid="load-rigging-status"
             />
@@ -475,107 +472,205 @@
       </q-item>
     </q-list>
 
-    <q-dialog
+    <AppDialog
       v-model="createOpen"
-      :maximized="$q.screen.lt.sm"
+      :title="t('workspace.addPowerNode')"
+      size="lg"
     >
-      <q-card style="width: 640px; max-width: 100vw">
-        <q-card-section class="text-h6">
-          {{ t('workspace.addPowerNode') }}
-        </q-card-section>
-        <q-card-section class="q-pt-none row q-col-gutter-sm">
-          <q-input
-            v-model="form.name"
-            class="col-12 col-sm-6"
-            dense
-            outlined
-            :label="t('workspace.trussName')"
-            data-testid="new-power-name"
+      <div class="row q-col-gutter-sm">
+        <q-input
+          v-model="form.name"
+          class="col-12 col-sm-6"
+          dense
+          outlined
+          :label="t('workspace.trussName')"
+          data-testid="new-power-name"
+        />
+        <q-select
+          v-model="form.kind"
+          class="col-12 col-sm-6"
+          dense
+          outlined
+          emit-value
+          map-options
+          :options="kindOptions"
+          :label="t('workspace.powerKind')"
+          data-testid="new-power-kind"
+        />
+        <q-select
+          v-if="form.kind === 'source' && outlets.length"
+          v-model="form.venue_outlet_id"
+          class="col-12"
+          dense
+          outlined
+          clearable
+          emit-value
+          map-options
+          :options="outletOptions"
+          :label="t('workspace.sourceFromOutlet')"
+          data-testid="new-power-outlet"
+          @update:model-value="pickOutlet"
+        />
+        <NumberField
+          v-if="form.kind === 'extension'"
+          v-model="form.length_m"
+          live
+          nullable
+          class="col-12 col-sm-6"
+          :min="0"
+          :label="t('workspace.extensionLength')"
+          data-testid="new-power-length"
+        />
+        <StockwireProductPicker
+          v-if="form.kind === 'extension'"
+          :model-value="null"
+          class="col-12 col-sm-6"
+          :label="t('workspace.extensionFrom')"
+          @update:model-value="(p) => pickProduct(form, p)"
+        />
+        <q-select
+          v-if="form.kind !== 'source'"
+          v-model="form.parent_id"
+          class="col-12 col-sm-6"
+          dense
+          outlined
+          emit-value
+          map-options
+          :options="parentOptions"
+          :label="t('workspace.powerParent')"
+          data-testid="new-power-parent"
+        />
+        <ConnectorSelect
+          v-if="form.kind === 'source'"
+          v-model="form.feed_connector"
+          power
+          class="col-12 col-sm-6"
+          :label="t('workspace.powerFeed')"
+          data-testid="new-power-feed"
+        />
+        <q-select
+          v-else
+          v-model="form.feed_connector"
+          class="col-12 col-sm-6"
+          dense
+          outlined
+          emit-value
+          map-options
+          :options="connectorsOf(form.parent_id)"
+          :label="t('workspace.powerFeed')"
+          data-testid="new-power-feed"
+        />
+        <NumberField
+          v-model="form.rating_amps"
+          live
+          nullable
+          class="col-6"
+          :label="t('workspace.powerRating')"
+        />
+        <q-select
+          v-model="form.phase"
+          class="col-6"
+          dense
+          outlined
+          clearable
+          emit-value
+          :options="['L1', 'L2', 'L3']"
+          :label="t('workspace.outputPhase')"
+        />
+        <div class="col-12">
+          <OutputsField
+            v-model="form.outputs"
+            :connectors="allConnectors"
           />
+        </div>
+      </div>
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          :label="t('common.cancel')"
+        />
+        <EcAsyncBtn
+          unelevated
+          color="primary"
+          no-caps
+          :label="t('workspace.save')"
+          data-testid="create-power-save"
+          :action="createNode"
+        />
+      </template>
+    </AppDialog>
+
+    <AppDialog
+      v-model="editOpen"
+      :title="editing?.name || ''"
+      size="lg"
+    >
+      <div class="row q-col-gutter-sm">
+        <q-input
+          v-model="editForm.name"
+          class="col-12 col-sm-6"
+          dense
+          outlined
+          :label="t('workspace.trussName')"
+          data-testid="edit-power-name"
+        />
+        <q-select
+          v-model="editForm.kind"
+          class="col-12 col-sm-6"
+          dense
+          outlined
+          emit-value
+          map-options
+          :options="kindOptions"
+          :label="t('workspace.powerKind')"
+          data-testid="edit-power-kind"
+        />
+        <div class="col-12 row items-start q-gutter-xs">
+          <NotesDisplay
+            v-if="editForm.notes"
+            class="col"
+            :notes="editForm.notes"
+            :rows="3"
+          />
+          <q-btn
+            dense
+            flat
+            no-caps
+            size="sm"
+            :icon="editForm.notes ? 'edit' : 'add'"
+            :label="editForm.notes ? undefined : t('workspace.nodeNotes')"
+            :aria-label="t('workspace.editNotes')"
+            data-testid="rigging-edit-notes"
+            @click="riggingNotesOpen = true"
+          />
+        </div>
+        <template v-if="editing?.kind !== 'source'">
           <q-select
-            v-model="form.kind"
-            class="col-12 col-sm-6"
+            v-model="editForm.parent_id"
+            class="col-12 col-sm-5"
             dense
             outlined
             emit-value
             map-options
-            :options="kindOptions"
-            :label="t('workspace.powerKind')"
-            data-testid="new-power-kind"
+            :options="parentOptions.filter((o) => o.value !== editing?.id)"
+            :label="t('workspace.moveTo')"
+            data-testid="edit-power-parent"
           />
           <q-select
-            v-if="form.kind === 'source' && outlets.length"
-            v-model="form.venue_outlet_id"
-            class="col-12"
-            dense
-            outlined
-            clearable
-            emit-value
-            map-options
-            :options="outletOptions"
-            :label="t('workspace.sourceFromOutlet')"
-            data-testid="new-power-outlet"
-            @update:model-value="pickOutlet"
-          />
-          <NumberField
-            v-if="form.kind === 'extension'"
-            v-model="form.length_m"
-            live
-            nullable
-            class="col-12 col-sm-6"
-            :min="0"
-            :label="t('workspace.extensionLength')"
-            data-testid="new-power-length"
-          />
-          <StockwireProductPicker
-            v-if="form.kind === 'extension'"
-            :model-value="null"
-            class="col-12 col-sm-6"
-            :label="t('workspace.extensionFrom')"
-            @update:model-value="(p) => pickProduct(form, p)"
-          />
-          <q-select
-            v-if="form.kind !== 'source'"
-            v-model="form.parent_id"
-            class="col-12 col-sm-6"
+            v-model="editForm.feed_connector"
+            class="col-8 col-sm-4"
             dense
             outlined
             emit-value
             map-options
-            :options="parentOptions"
-            :label="t('workspace.powerParent')"
-            data-testid="new-power-parent"
-          />
-          <ConnectorSelect
-            v-if="form.kind === 'source'"
-            v-model="form.feed_connector"
-            power
-            class="col-12 col-sm-6"
+            :options="connectorsOf(editForm.parent_id)"
             :label="t('workspace.powerFeed')"
-            data-testid="new-power-feed"
           />
           <q-select
-            v-else
-            v-model="form.feed_connector"
-            class="col-12 col-sm-6"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="connectorsOf(form.parent_id)"
-            :label="t('workspace.powerFeed')"
-            data-testid="new-power-feed"
-          />
-          <NumberField
-            v-model="form.rating_amps"
-            live
-            nullable
-            class="col-6"
-            :label="t('workspace.powerRating')"
-          />
-          <q-select
-            v-model="form.phase"
-            class="col-6"
+            v-model="editForm.phase"
+            class="col-4 col-sm-3"
             dense
             outlined
             clearable
@@ -583,189 +678,68 @@
             :options="['L1', 'L2', 'L3']"
             :label="t('workspace.outputPhase')"
           />
-          <div class="col-12">
-            <OutputsField
-              v-model="form.outputs"
-              :connectors="allConnectors"
-            />
+        </template>
+        <div
+          v-if="editing?.kind !== 'source' && feedEdges.length"
+          class="col-12"
+          data-testid="feed-list"
+        >
+          <div class="text-caption text-grey-6">
+            {{ t('workspace.feedsOf') }}
           </div>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
-            :label="t('common.cancel')"
-          />
-          <AsyncBtn
-            color="primary"
-            no-caps
-            :label="t('workspace.save')"
-            data-testid="create-power-save"
-            :action="createNode"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
-
-    <q-dialog
-      v-model="editOpen"
-      :maximized="$q.screen.lt.sm"
-    >
-      <q-card style="width: 640px; max-width: 100vw">
-        <q-card-section class="text-h6">
-          {{ editing?.name }}
-        </q-card-section>
-        <q-card-section class="q-pt-none row q-col-gutter-sm">
-          <q-input
-            v-model="editForm.name"
-            class="col-12 col-sm-6"
-            dense
-            outlined
-            :label="t('workspace.trussName')"
-            data-testid="edit-power-name"
-          />
-          <q-select
-            v-model="editForm.kind"
-            class="col-12 col-sm-6"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="kindOptions"
-            :label="t('workspace.powerKind')"
-            data-testid="edit-power-kind"
-          />
-          <div class="col-12 row items-start q-gutter-xs">
-            <NotesDisplay
-              v-if="editForm.notes"
-              class="col"
-              :notes="editForm.notes"
-              :rows="3"
-            />
-            <q-btn
-              dense
-              flat
-              no-caps
-              size="sm"
-              :icon="editForm.notes ? 'edit' : 'add'"
-              :label="editForm.notes ? undefined : t('workspace.nodeNotes')"
-              :aria-label="t('workspace.editNotes')"
-              data-testid="rigging-edit-notes"
-              @click="riggingNotesOpen = true"
-            />
-          </div>
-          <template v-if="editing?.kind !== 'source'">
-            <q-select
-              v-model="editForm.parent_id"
-              class="col-12 col-sm-5"
-              dense
-              outlined
-              emit-value
-              map-options
-              :options="parentOptions.filter((o) => o.value !== editing?.id)"
-              :label="t('workspace.moveTo')"
-              data-testid="edit-power-parent"
-            />
-            <q-select
-              v-model="editForm.feed_connector"
-              class="col-8 col-sm-4"
-              dense
-              outlined
-              emit-value
-              map-options
-              :options="connectorsOf(editForm.parent_id)"
-              :label="t('workspace.powerFeed')"
-            />
-            <q-select
-              v-model="editForm.phase"
-              class="col-4 col-sm-3"
-              dense
-              outlined
-              clearable
-              emit-value
-              :options="['L1', 'L2', 'L3']"
-              :label="t('workspace.outputPhase')"
-            />
-          </template>
           <div
-            v-if="editing?.kind !== 'source' && feedEdges.length"
-            class="col-12"
-            data-testid="feed-list"
+            v-for="feed in feedEdges"
+            :key="feed.id"
+            class="row items-center"
           >
-            <div class="text-caption text-grey-6">
-              {{ t('workspace.feedsOf') }}
+            <div class="col">
+              {{ nodeName(feed.src_device_id) }}
+              <span class="text-caption text-grey-6">
+                {{ feed.attributes?.connector ? connectorLabel(feed.attributes.connector) : '' }}
+                <span v-if="feed.id === primaryFeedId">· {{ t('workspace.primaryFeed') }}</span>
+              </span>
             </div>
-            <div
-              v-for="feed in feedEdges"
-              :key="feed.id"
-              class="row items-center"
-            >
-              <div class="col">
-                {{ nodeName(feed.src_device_id) }}
-                <span class="text-caption text-grey-6">
-                  {{ feed.attributes?.connector ? connectorLabel(feed.attributes.connector) : '' }}
-                  <span v-if="feed.id === primaryFeedId">· {{ t('workspace.primaryFeed') }}</span>
-                </span>
-              </div>
-              <q-btn
-                flat
-                dense
-                no-caps
-                color="negative"
-                icon="link_off"
-                data-edit
-                :label="t('workspace.disconnect')"
-                data-testid="feed-disconnect"
-                @click="disconnect(feed)"
-              />
-            </div>
-          </div>
-          <NumberField
-            v-if="editForm.kind === 'extension'"
-            v-model="editForm.length_m"
-            live
-            nullable
-            class="col-6"
-            :min="0"
-            :label="t('workspace.extensionLength')"
-          />
-          <NumberField
-            v-model="editForm.rating_amps"
-            live
-            nullable
-            class="col-6"
-            :label="t('workspace.powerRating')"
-          />
-          <q-toggle
-            v-model="editForm.active"
-            class="col-6"
-            :label="t('workspace.powerActive')"
-          />
-          <div class="col-12">
-            <OutputsField
-              v-model="editForm.outputs"
-              :connectors="allConnectors"
+            <q-btn
+              flat
+              dense
+              no-caps
+              color="negative"
+              icon="link_off"
+              data-edit
+              :label="t('workspace.disconnect')"
+              data-testid="feed-disconnect"
+              @click="disconnect(feed)"
             />
           </div>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
-            :label="t('common.cancel')"
+        </div>
+        <NumberField
+          v-if="editForm.kind === 'extension'"
+          v-model="editForm.length_m"
+          live
+          nullable
+          class="col-6"
+          :min="0"
+          :label="t('workspace.extensionLength')"
+        />
+        <NumberField
+          v-model="editForm.rating_amps"
+          live
+          nullable
+          class="col-6"
+          :label="t('workspace.powerRating')"
+        />
+        <q-toggle
+          v-model="editForm.active"
+          class="col-6"
+          :label="t('workspace.powerActive')"
+        />
+        <div class="col-12">
+          <OutputsField
+            v-model="editForm.outputs"
+            :connectors="allConnectors"
           />
-          <AsyncBtn
-            color="primary"
-            no-caps
-            :label="t('workspace.save')"
-            data-testid="edit-power-save"
-            :action="saveEdit"
-          />
-        </q-card-actions>
-      </q-card>
-
+        </div>
+      </div>
       <!-- Shared markdown editor for rigging node notes; nested inside the node edit dialog. -->
       <MarkdownEditorDialog
         v-model="riggingNotesOpen"
@@ -773,102 +747,116 @@
         :value="editForm.notes || ''"
         @save="(text) => (editForm.notes = text)"
       />
-    </q-dialog>
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          :label="t('common.cancel')"
+        />
+        <EcAsyncBtn
+          unelevated
+          color="primary"
+          no-caps
+          :label="t('workspace.save')"
+          data-testid="edit-power-save"
+          :action="saveEdit"
+        />
+      </template>
+    </AppDialog>
 
-    <q-dialog v-model="extOpen">
-      <q-card style="width: 480px; max-width: 100vw">
-        <q-card-section class="text-h6">
-          {{ t('workspace.addExtension') }}: {{ editing?.name }}
-        </q-card-section>
-        <q-card-section class="q-pt-none">
-          <NumberField
-            v-model="extForm.length_m"
-            live
-            nullable
-            :min="0"
-            class="q-mb-sm"
-            :label="t('workspace.extensionLength')"
-            data-testid="ext-length"
-          />
-          <q-input
-            v-model="extForm.name"
-            dense
-            outlined
-            class="q-mb-sm"
-            :label="t('workspace.trussName')"
-          />
-          <StockwireProductPicker
-            :model-value="null"
-            :label="t('workspace.extensionFrom')"
-            @update:model-value="(p) => pickProduct(extForm, p)"
-          />
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
-            :label="t('common.cancel')"
-          />
-          <AsyncBtn
-            color="primary"
-            no-caps
-            :label="t('workspace.save')"
-            data-testid="ext-save"
-            :action="() => insertExtension(editing)"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <AppDialog
+      v-model="extOpen"
+      :title="`${t('workspace.addExtension')}: ${editing?.name}`"
+    >
+      <NumberField
+        v-model="extForm.length_m"
+        live
+        nullable
+        :min="0"
+        class="q-mb-sm"
+        :label="t('workspace.extensionLength')"
+        data-testid="ext-length"
+      />
+      <q-input
+        v-model="extForm.name"
+        dense
+        outlined
+        class="q-mb-sm"
+        :label="t('workspace.trussName')"
+      />
+      <StockwireProductPicker
+        :model-value="null"
+        :label="t('workspace.extensionFrom')"
+        @update:model-value="(p) => pickProduct(extForm, p)"
+      />
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          :label="t('common.cancel')"
+        />
+        <EcAsyncBtn
+          unelevated
+          color="primary"
+          no-caps
+          :label="t('workspace.save')"
+          data-testid="ext-save"
+          :action="() => insertExtension(editing)"
+        />
+      </template>
+    </AppDialog>
 
-    <q-dialog v-model="feedOpen">
-      <q-card style="width: 480px; max-width: 100vw">
-        <q-card-section class="text-h6">
-          {{ t('workspace.addFeed') }}: {{ editing?.name }}
-        </q-card-section>
-        <q-card-section class="q-pt-none">
-          <q-select
-            v-model="feedForm.parent_id"
-            dense
-            outlined
-            emit-value
-            map-options
-            class="q-mb-sm"
-            :options="parentOptions.filter((o) => o.value !== editing?.id)"
-            :label="t('workspace.feedFrom')"
-          />
-          <q-select
-            v-model="feedForm.feed_connector"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="connectorsOf(feedForm.parent_id)"
-            :label="t('workspace.powerFeed')"
-          />
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
-            :label="t('common.cancel')"
-          />
-          <AsyncBtn
-            color="primary"
-            no-caps
-            :disable="!feedForm.parent_id || !feedForm.feed_connector"
-            :label="t('workspace.save')"
-            :action="addFeed"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <AppDialog
+      v-model="feedOpen"
+      :title="`${t('workspace.addFeed')}: ${editing?.name}`"
+    >
+      <q-select
+        v-model="feedForm.parent_id"
+        dense
+        outlined
+        emit-value
+        map-options
+        class="q-mb-sm"
+        :options="parentOptions.filter((o) => o.value !== editing?.id)"
+        :label="t('workspace.feedFrom')"
+      />
+      <q-select
+        v-model="feedForm.feed_connector"
+        dense
+        outlined
+        emit-value
+        map-options
+        :options="connectorsOf(feedForm.parent_id)"
+        :label="t('workspace.powerFeed')"
+      />
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          :label="t('common.cancel')"
+        />
+        <EcAsyncBtn
+          unelevated
+          color="primary"
+          no-caps
+          :disable="!feedForm.parent_id || !feedForm.feed_connector"
+          :label="t('workspace.save')"
+          :action="addFeed"
+        />
+      </template>
+    </AppDialog>
   </div>
 </template>
 
 <script setup>
-import AsyncBtn from '@/components/AsyncBtn.vue';
+import { useConfirm } from '@/composables/useConfirm';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import AppDialog from '@/components/AppDialog.vue';
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import { apiErrorText } from '@/utils/errors';
 import { isRevisionConflict } from '@/utils/graph';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
@@ -885,7 +873,7 @@ import { onPowerChanged as onPowerChangedElsewhere } from '@/composables/usePowe
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import MarkdownEditorDialog from '@/components/MarkdownEditorDialog.vue';
 import NumberField from '@/components/NumberField.vue';
-import { cableFor, loadStatusColor, longFeeds, outputsLabel, powerInletLabel, powerTreeRows } from '@/utils/workspace';
+import { cableFor, loadStatusTone, longFeeds, outputsLabel, powerInletLabel, powerTreeRows } from '@/utils/workspace';
 import { shapeOf } from '@/utils/plotRigging';
 
 // A rigging editor serves both a job and a venue's Standard Base Rig: pass `venueId` (and omit
@@ -898,6 +886,7 @@ const props = defineProps({
 });
 const { t } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 const graph = useGraphStore();
 const auth = useAuthStore();
 const scopeId = computed(() => props.venueId || props.jobId);
@@ -1323,7 +1312,7 @@ function removeNode(node) {
 }
 
 function removeById(id, name) {
-  $q.dialog({ title: t('workspace.remove'), message: name, cancel: true, persistent: true }).onOk(
+  confirm({ title: t('workspace.remove'), message: name, okLabel: t('workspace.remove'), danger: true }).onOk(
     async () => {
       try {
         await graph.deleteDevice(scopeId.value, id);

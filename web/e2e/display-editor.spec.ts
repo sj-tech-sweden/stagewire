@@ -219,6 +219,6 @@ test('a mic plan card shows the current and next song with the chosen custom fie
   await page.locator('.q-dialog').getByRole('button', { name: /cancel/i }).click();
   await expect(row).toHaveCount(1);
   await row.getByTestId('preset-delete').click();
-  await page.getByTestId('preset-delete-confirm').click();
+  await page.getByTestId('preset-delete-confirm').getByRole('button').last().click();
   await expect(row).toHaveCount(0);
 });

@@ -43,12 +43,10 @@
                 }}
               </div>
             </div>
-            <q-chip
-              dense
-              size="sm"
-              :color="live ? 'positive' : 'grey-7'"
+            <EcStatusChip
               :icon="live ? 'wifi' : 'wifi_off'"
               :label="live ? t('workspace.share.live') : t('workspace.share.offline')"
+              :tone="live ? 'success' : 'neutral'"
               data-testid="share-live"
             />
           </div>
@@ -181,18 +179,11 @@
               </q-input>
 
               <!-- A box's QR label (issue #335) opens the view on that box alone. -->
-              <q-banner
+              <EcBanner
                 v-if="boxDevice"
-                dense
-                class="bg-grey-9 text-white q-mx-sm q-mb-sm rounded-borders"
+                class="q-mx-sm q-mb-sm"
                 data-testid="share-box-filter"
               >
-                <template #avatar>
-                  <q-icon
-                    name="qr_code_2"
-                    color="primary"
-                  />
-                </template>
                 {{ t('workspace.share.boxFilter', { name: boxDevice.name }) }}
                 <template #action>
                   <q-btn
@@ -205,7 +196,7 @@
                     @click="showAll"
                   />
                 </template>
-              </q-banner>
+              </EcBanner>
 
               <q-list
                 separator
@@ -255,12 +246,11 @@
                     />
                   </div>
                 </q-expansion-item>
-                <div
+                <EcEmptyState
                   v-if="!filteredDevices.length"
-                  class="text-grey-5 q-pa-md text-center"
-                >
-                  {{ t('workspace.share.noDevices') }}
-                </div>
+                  dense
+                  :text="t('workspace.share.noDevices')"
+                />
               </q-list>
             </q-tab-panel>
 
@@ -314,12 +304,11 @@
                   />
                 </div>
               </div>
-              <div
+              <EcEmptyState
                 v-else
-                class="text-grey-5 q-pa-md text-center"
-              >
-                {{ t('workspace.share.noDevices') }}
-              </div>
+                dense
+                :text="t('workspace.share.noDevices')"
+              />
             </q-tab-panel>
 
             <!-- Scan view: multi-input capture (camera QR/barcode, NFC, keyboard wedge). A match
@@ -333,29 +322,18 @@
                 data-testid="share-scan"
                 @captured="onScanned"
               />
-              <q-banner
+              <EcBanner
                 v-if="lastScan"
-                class="rounded-borders q-mt-md"
-                :class="
+                :tone="
                   matchedDevice
-                    ? 'bg-positive text-white'
+                    ? 'success'
                     : matchedDevices.length > 1
-                      ? 'bg-info text-white'
-                      : 'bg-warning text-dark'
+                      ? 'info'
+                      : 'warning'
                 "
+                class="q-mt-md"
                 data-testid="share-scan-result"
               >
-                <template #avatar>
-                  <q-icon
-                    :name="
-                      matchedDevice
-                        ? 'check_circle'
-                        : matchedDevices.length > 1
-                          ? 'groups'
-                          : 'warning'
-                    "
-                  />
-                </template>
                 <div class="text-caption text-grey-5">
                   {{ t('workspace.scan.scanned') }}
                 </div>
@@ -380,7 +358,7 @@
                 >
                   {{ t('workspace.scan.noMatch') }}
                 </div>
-              </q-banner>
+              </EcBanner>
               <q-list
                 v-if="!matchedDevice && matchedDevices.length > 1"
                 separator
@@ -510,6 +488,9 @@ import { frameFromJob } from '@/utils/plotFrame';
 import { emptyCablePlan } from '@/utils/cables';
 import { labelDeviceId } from '@/utils/labels';
 import { buildCableRowsFromGraph } from '@/utils/graphViews';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import DeviceInspector from '@/components/DeviceInspector.vue';
 import DeviceShareDetail from '@/components/DeviceShareDetail.vue';

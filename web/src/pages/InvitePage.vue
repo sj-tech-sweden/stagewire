@@ -18,9 +18,10 @@
         </template>
         <q-inner-loading :showing="loading" />
 
-        <q-banner
+        <EcBanner
           v-if="invalid"
-          class="bg-negative text-white q-mb-md"
+          tone="danger"
+          class="q-mb-md"
           data-testid="invite-invalid"
         >
           {{ t('auth.invite.invalid') }}
@@ -31,13 +32,13 @@
               @click="router.replace('/login')"
             />
           </template>
-        </q-banner>
-        <q-banner
+        </EcBanner>
+        <EcBanner
           v-if="error"
-          class="bg-negative text-white q-mb-md"
-        >
-          {{ error }}
-        </q-banner>
+          tone="danger"
+          class="q-mb-md"
+          :text="error"
+        />
 
         <template v-if="link">
           <div
@@ -109,6 +110,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import EcAuthPage from '@sj-tech-sweden/ui/vue/EcAuthPage.vue'
 import { api } from '@/boot/api'
 import { useAuthStore } from '@/stores/auth'

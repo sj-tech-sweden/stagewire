@@ -14,22 +14,19 @@
     />
 
     <q-card-section>
-      <q-banner
+      <EcBanner
         v-if="store.errors[listId]"
-        dense
-        rounded
-        class="bg-negative text-white q-mb-md"
+        tone="danger"
+        class="q-mb-md"
         data-testid="micplan-error"
-      >
-        {{ store.errors[listId] }}
-      </q-banner>
+        :text="store.errors[listId]"
+      />
 
       <!-- The rundown changed in Ontime under a plan that was already accepted. -->
-      <q-banner
+      <EcBanner
         v-if="proposal?.reason === 'rundown'"
-        dense
-        rounded
-        class="bg-warning text-dark q-mb-md"
+        tone="warning"
+        class="q-mb-md"
         data-testid="micplan-rundown-changed"
       >
         {{ t('micplan.rundownChangedBanner') }}
@@ -42,7 +39,7 @@
             @click="reviewOpen = true"
           />
         </template>
-      </q-banner>
+      </EcBanner>
 
       <!-- Read-only whole-show overview (song x mic matrix; cards on phones). -->
       <MicPlanOverview />
@@ -79,159 +76,144 @@
     </q-card-section>
 
     <!-- Review dialog: exactly what accepting would change, nothing applied before ----------->
-    <q-dialog
+    <AppDialog
+      v-if="proposal"
       v-model="reviewOpen"
-      :maximized="$q.screen.lt.sm"
+      :title="t('micplan.reviewTitle')"
+      size="lg"
+      data-testid="micplan-dialog"
     >
-      <q-card
-        v-if="proposal"
-        style="min-width: 340px; width: 720px; max-width: 98vw"
-        data-testid="micplan-dialog"
+      <EcBanner
+        v-if="proposal.reason === 'restore'"
+        class="q-mb-md"
+        data-testid="micplan-review-origin"
+        :text="t('micplan.reviewRestore')"
+      />
+      <EcBanner
+        v-if="!proposal.feasible"
+        tone="danger"
+        class="q-mb-md"
+        data-testid="micplan-infeasible"
+        :text="t('micplan.infeasible', { n: proposal.needed_mics ?? '?' })"
+      />
+      <EcBanner
+        v-for="(warning, index) in proposal.warnings"
+        :key="index"
+        tone="warning"
+        class="q-mb-xs"
+        data-testid="micplan-warning"
+        :text="warningText(warning)"
+      />
+
+      <div class="text-subtitle2 q-mt-md q-mb-xs">
+        {{ t('micplan.assignments') }}
+      </div>
+      <q-list
+        dense
+        separator
+        data-testid="micplan-assignments"
       >
-        <q-card-section class="text-h6">
-          {{ t('micplan.reviewTitle') }}
-        </q-card-section>
-        <q-card-section class="scroll q-pt-none">
-          <q-banner
-            v-if="proposal.reason === 'restore'"
-            dense
-            rounded
-            class="bg-info text-white q-mb-md"
-            data-testid="micplan-review-origin"
-          >
-            {{ t('micplan.reviewRestore') }}
-          </q-banner>
-          <q-banner
-            v-if="!proposal.feasible"
-            dense
-            rounded
-            class="bg-negative text-white q-mb-md"
-            data-testid="micplan-infeasible"
-          >
-            {{ t('micplan.infeasible', { n: proposal.needed_mics ?? '?' }) }}
-          </q-banner>
-          <q-banner
-            v-for="(warning, index) in proposal.warnings"
-            :key="index"
-            dense
-            rounded
-            class="bg-grey-3 text-dark q-mb-xs"
-            data-testid="micplan-warning"
-          >
-            {{ warningText(warning) }}
-          </q-banner>
+        <q-item
+          v-for="group in assignmentsByMic"
+          :key="group.mic"
+        >
+          <q-item-section>
+            <q-item-label>{{ group.mic }}</q-item-label>
+            <q-item-label caption>
+              {{ group.people.join(', ') }}
+            </q-item-label>
+          </q-item-section>
+        </q-item>
+      </q-list>
 
-          <div class="text-subtitle2 q-mt-md q-mb-xs">
-            {{ t('micplan.assignments') }}
-          </div>
-          <q-list
-            dense
-            separator
-            data-testid="micplan-assignments"
-          >
-            <q-item
-              v-for="group in assignmentsByMic"
-              :key="group.mic"
-            >
-              <q-item-section>
-                <q-item-label>{{ group.mic }}</q-item-label>
-                <q-item-label caption>
-                  {{ group.people.join(', ') }}
-                </q-item-label>
-              </q-item-section>
-            </q-item>
-          </q-list>
+      <div class="text-subtitle2 q-mt-md q-mb-xs">
+        {{ t('micplan.channelChanges') }}
+      </div>
+      <div
+        v-if="!proposal.channel_changes.length"
+        class="text-caption text-grey-7"
+      >
+        {{ t('micplan.noChannelChanges') }}
+      </div>
+      <q-list
+        dense
+        separator
+        data-testid="micplan-channel-changes"
+      >
+        <q-item
+          v-for="change in proposal.channel_changes"
+          :key="change.channel_id"
+        >
+          <q-item-section>
+            <q-item-label>{{ change.number }} · {{ change.label }}</q-item-label>
+            <q-item-label caption>
+              {{ change.performer_before || '—' }} → {{ change.performer_after || '—' }}
+            </q-item-label>
+          </q-item-section>
+        </q-item>
+      </q-list>
 
-          <div class="text-subtitle2 q-mt-md q-mb-xs">
-            {{ t('micplan.channelChanges') }}
-          </div>
-          <div
-            v-if="!proposal.channel_changes.length"
-            class="text-caption text-grey-7"
-          >
-            {{ t('micplan.noChannelChanges') }}
-          </div>
-          <q-list
-            dense
-            separator
-            data-testid="micplan-channel-changes"
-          >
-            <q-item
-              v-for="change in proposal.channel_changes"
-              :key="change.channel_id"
+      <div class="text-subtitle2 q-mt-md q-mb-xs">
+        {{ t('micplan.ontimeChanges') }}
+      </div>
+      <div
+        v-if="!proposal.ontime_writes.length"
+        class="text-caption text-grey-7"
+      >
+        {{ t('micplan.noOntimeChanges') }}
+      </div>
+      <q-list
+        dense
+        separator
+        data-testid="micplan-songs"
+      >
+        <q-item
+          v-for="song in changedSongs"
+          :key="song.event_id"
+        >
+          <q-item-section>
+            <q-item-label>{{ song.cue }} {{ song.title }}</q-item-label>
+            <q-item-label caption>
+              {{ song.ljud_before || '—' }} → {{ song.ljud_after || '—' }}
+            </q-item-label>
+            <q-item-label
+              v-if="plan.config.changes_field && (song.changes_before || song.changes_after)"
+              caption
+              :data-testid="`micplan-song-changes-${song.event_id}`"
             >
-              <q-item-section>
-                <q-item-label>{{ change.number }} · {{ change.label }}</q-item-label>
-                <q-item-label caption>
-                  {{ change.performer_before || '—' }} → {{ change.performer_after || '—' }}
-                </q-item-label>
-              </q-item-section>
-            </q-item>
-          </q-list>
-
-          <div class="text-subtitle2 q-mt-md q-mb-xs">
-            {{ t('micplan.ontimeChanges') }}
-          </div>
-          <div
-            v-if="!proposal.ontime_writes.length"
-            class="text-caption text-grey-7"
-          >
-            {{ t('micplan.noOntimeChanges') }}
-          </div>
-          <q-list
-            dense
-            separator
-            data-testid="micplan-songs"
-          >
-            <q-item
-              v-for="song in changedSongs"
-              :key="song.event_id"
-            >
-              <q-item-section>
-                <q-item-label>{{ song.cue }} {{ song.title }}</q-item-label>
-                <q-item-label caption>
-                  {{ song.ljud_before || '—' }} → {{ song.ljud_after || '—' }}
-                </q-item-label>
-                <q-item-label
-                  v-if="plan.config.changes_field && (song.changes_before || song.changes_after)"
-                  caption
-                  :data-testid="`micplan-song-changes-${song.event_id}`"
-                >
-                  {{ plan.config.changes_field }}: {{ song.changes_before || '—' }} →
-                  {{ song.changes_after || '—' }}
-                </q-item-label>
-              </q-item-section>
-            </q-item>
-          </q-list>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            flat
-            no-caps
-            :label="t('micplan.close')"
-            data-testid="micplan-close"
-            @click="reviewOpen = false"
-          />
-          <q-btn
-            flat
-            no-caps
-            color="negative"
-            :label="t('micplan.decline')"
-            :disable="busy"
-            data-testid="micplan-decline"
-            @click="decline"
-          />
-          <q-btn
-            color="positive"
-            no-caps
-            :label="t('micplan.accept')"
-            :disable="busy || !proposal.feasible"
-            data-testid="micplan-accept"
-            @click="accept"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+              {{ plan.config.changes_field }}: {{ song.changes_before || '—' }} →
+              {{ song.changes_after || '—' }}
+            </q-item-label>
+          </q-item-section>
+        </q-item>
+      </q-list>
+      <template #actions>
+        <q-btn
+          flat
+          no-caps
+          :label="t('micplan.close')"
+          data-testid="micplan-close"
+          @click="reviewOpen = false"
+        />
+        <q-btn
+          flat
+          no-caps
+          color="negative"
+          :label="t('micplan.decline')"
+          :disable="busy"
+          data-testid="micplan-decline"
+          @click="decline"
+        />
+        <q-btn
+          color="positive"
+          no-caps
+          :label="t('micplan.accept')"
+          :disable="busy || !proposal.feasible"
+          data-testid="micplan-accept"
+          @click="accept"
+        />
+      </template>
+    </AppDialog>
 
     <!-- One editor for a person's preset, the common baseline and a mic's own baseline ----------->
     <PresetEditorDialog
@@ -253,6 +235,8 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useMicPlanStore } from '@/stores/micplan';
 import { useGraphStore } from '@/stores/graph';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
+import AppDialog from '@/components/AppDialog.vue';
 import MicPlanStatusHeader from '@/components/micplan/MicPlanStatusHeader.vue';
 import MicPlanOverview from '@/components/micplan/MicPlanOverview.vue';
 import MicPlanConnection from '@/components/micplan/MicPlanConnection.vue';

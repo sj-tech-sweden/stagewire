@@ -4,26 +4,22 @@
     data-testid="micplan-header"
   >
     <!-- Link / Ontime status. -->
-    <q-chip
-      dense
-      :color="linkConnected ? 'positive' : 'grey-7'"
+    <EcStatusChip
       :icon="linkConnected ? 'link' : 'link_off'"
-      text-color="white"
+      :tone="linkConnected ? 'success' : 'neutral'"
       :data-testid="linkConnected ? 'micplan-link-online' : 'micplan-link-offline'"
     >
       {{ linkConnected ? t('micplan.statusLinkOnline') : t('micplan.statusLinkOffline') }}
-    </q-chip>
-    <q-chip
-      dense
-      :color="ontimeActive ? 'primary' : 'grey-7'"
+    </EcStatusChip>
+    <EcStatusChip
       :icon="ontimeActive ? 'graphic_eq' : 'pause'"
-      text-color="white"
+      :tone="ontimeActive ? 'info' : 'neutral'"
       data-testid="micplan-ontime-status"
     >
       <span v-if="ontimeActive && plan?.live?.in_plan">{{ plan.live.title }}</span>
       <span v-else-if="ontimeActive">{{ t('micplan.statusOntimePlaying') }}</span>
       <span v-else>{{ t('micplan.statusOntimeIdle') }}</span>
-    </q-chip>
+    </EcStatusChip>
 
     <q-space />
 
@@ -129,6 +125,7 @@
 </template>
 
 <script setup>
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { computed, inject } from 'vue';
 import { useI18n } from 'vue-i18n';
 

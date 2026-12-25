@@ -3,116 +3,101 @@
        Two ways in: "Copy job" on a job (a new job: title, dates, venue), or "Start from an
        earlier job" on the empty job a Stockwire deeplink made (`intoJob`: pick the earlier job;
        the job keeps its own title, dates, venue and Stockwire link). -->
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
+    :title="intoJob ? t('jobCopy.intoTitle', { title: intoJob.title }) : t('jobCopy.title', { title: source?.title || '' })"
+    :subtitle="t('jobCopy.hint')"
+    size="sm"
+    data-testid="copy-job-dialog"
     @update:model-value="(v) => emit('update:modelValue', v)"
     @before-show="reset"
   >
-    <q-card
-      style="min-width: min(460px, 95vw)"
-      data-testid="copy-job-dialog"
-    >
-      <q-card-section>
-        <div class="text-h6">
-          {{ intoJob ? t('jobCopy.intoTitle', { title: intoJob.title }) : t('jobCopy.title', { title: source?.title || '' }) }}
-        </div>
-        <div class="text-caption text-grey">
-          {{ t('jobCopy.hint') }}
-        </div>
-      </q-card-section>
-
-      <q-card-section class="q-gutter-md">
-        <q-select
-          v-if="intoJob"
-          v-model="pickedSource"
-          :options="sourceOptions"
-          :label="t('jobCopy.fromJob')"
-          use-input
-          emit-value
-          map-options
-          input-debounce="300"
-          data-testid="copy-job-source"
-          @filter="onSourceFilter"
+    <div class="q-gutter-md">
+      <SearchSelect
+        v-if="intoJob"
+        v-model="pickedSource"
+        remote
+        :loading="searching"
+        :options="sourceOptions"
+        :label="t('jobCopy.fromJob')"
+        data-testid="copy-job-source"
+        @search="searchSource"
+      />
+      <template v-else>
+        <q-input
+          v-model="form.title"
+          :label="t('jobs.fieldTitle')"
+          autofocus
+          data-testid="copy-job-title"
         />
-        <template v-else>
-          <q-input
-            v-model="form.title"
-            :label="t('jobs.fieldTitle')"
-            autofocus
-            data-testid="copy-job-title"
-          />
-          <DateField
-            v-model="form.event_date"
-            time
-            :label="t('jobs.fieldEventDate')"
-          />
-          <div>
-            <div class="text-caption text-grey q-mb-xs">
-              {{ t('jobs.fieldVenue') }}
-            </div>
-            <q-option-group
-              v-model="form.venueMode"
-              :options="venueModes"
-              dense
-              data-testid="copy-job-venue-mode"
-            />
-            <q-select
-              v-if="form.venueMode === 'other'"
-              v-model="form.venue_id"
-              :options="venueOptions"
-              :label="t('jobCopy.otherVenue')"
-              emit-value
-              map-options
-              class="q-mt-sm"
-              data-testid="copy-job-venue"
-            />
-            <q-banner
-              v-if="form.venueMode !== 'keep'"
-              dense
-              class="bg-warning text-black q-mt-sm"
-              data-testid="copy-job-venue-warning"
-            >
-              {{ t('jobCopy.otherVenueWarning') }}
-            </q-banner>
-          </div>
-        </template>
-
+        <DateField
+          v-model="form.event_date"
+          time
+          :label="t('jobs.fieldEventDate')"
+        />
         <div>
           <div class="text-caption text-grey q-mb-xs">
-            {{ t('jobCopy.parts') }}
+            {{ t('jobs.fieldVenue') }}
           </div>
           <q-option-group
-            v-model="form.parts"
-            :options="partOptions"
-            type="checkbox"
+            v-model="form.venueMode"
+            :options="venueModes"
             dense
-            data-testid="copy-job-parts"
+            data-testid="copy-job-venue-mode"
           />
-          <div class="text-caption text-grey q-mt-xs">
-            {{ t('jobCopy.neverCopied') }}
-          </div>
+          <q-select
+            v-if="form.venueMode === 'other'"
+            v-model="form.venue_id"
+            :options="venueOptions"
+            :label="t('jobCopy.otherVenue')"
+            emit-value
+            map-options
+            class="q-mt-sm"
+            data-testid="copy-job-venue"
+          />
+          <EcBanner
+            v-if="form.venueMode !== 'keep'"
+            tone="warning"
+            class="q-mt-sm"
+            data-testid="copy-job-venue-warning"
+            :text="t('jobCopy.otherVenueWarning')"
+          />
         </div>
-      </q-card-section>
+      </template>
 
-      <q-card-actions align="right">
-        <q-btn
-          v-close-popup
-          flat
-          color="primary"
-          :label="t('app.actions.cancel')"
+      <div>
+        <div class="text-caption text-grey q-mb-xs">
+          {{ t('jobCopy.parts') }}
+        </div>
+        <q-option-group
+          v-model="form.parts"
+          :options="partOptions"
+          type="checkbox"
+          dense
+          data-testid="copy-job-parts"
         />
-        <q-btn
-          flat
-          color="primary"
-          :label="intoJob ? t('jobCopy.fill') : t('jobCopy.create')"
-          :disable="!canSubmit"
-          :loading="busy"
-          data-testid="copy-job-submit"
-          @click="submit"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+        <div class="text-caption text-grey q-mt-xs">
+          {{ t('jobCopy.neverCopied') }}
+        </div>
+      </div>
+    </div>
+    <template #actions>
+      <q-btn
+        v-close-popup
+        flat
+        :label="t('app.actions.cancel')"
+      />
+      <q-btn
+        unelevated
+        color="primary"
+        :label="intoJob ? t('jobCopy.fill') : t('jobCopy.create')"
+        :disable="!canSubmit"
+        :loading="busy"
+        data-testid="copy-job-submit"
+        @click="submit"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -123,7 +108,10 @@ import { useRouter } from 'vue-router';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { useVenuesStore } from '@/stores/venues';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
+import AppDialog from '@/components/AppDialog.vue';
 import DateField from '@/components/DateField.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import { COPY_PARTS, copyPayload } from '@/utils/jobCopy';
 
 const props = defineProps({
@@ -178,24 +166,23 @@ const venueOptions = computed(() =>
 
 // the earlier jobs to fill from: a search of the job list, never the job being filled. Only the
 // newest search may answer: an older, slower one would otherwise replace (and reopen) the list.
-let filterSeq = 0;
-async function onSourceFilter(val, update, abort) {
-  const seq = ++filterSeq;
+let searchSeq = 0;
+const searching = ref(false);
+async function searchSource(text) {
+  const seq = ++searchSeq;
+  searching.value = true;
   try {
     const { data } = await api.get('/jobs', {
-      params: { search: val || undefined, newest_first: true, limit: 30 },
+      params: { search: text || undefined, newest_first: true, limit: 30 },
     });
-    if (seq !== filterSeq) {
-      abort();
-      return;
-    }
-    update(() => {
-      sourceOptions.value = data
-        .filter((j) => j.id !== props.intoJob?.id)
-        .map((j) => ({ value: j.id, label: j.venue_name ? `${j.title} · ${j.venue_name}` : j.title }));
-    });
+    if (seq !== searchSeq) return;
+    sourceOptions.value = data
+      .filter((j) => j.id !== props.intoJob?.id)
+      .map((j) => ({ value: j.id, label: j.venue_name ? `${j.title} · ${j.venue_name}` : j.title }));
   } catch {
-    update(() => {});
+    // the list keeps what it had
+  } finally {
+    if (seq === searchSeq) searching.value = false;
   }
 }
 

@@ -1,330 +1,285 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="title"
+    :subtitle="t(hintKey)"
+    size="lg"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card
-      :class="['chain-card column no-wrap', { 'chain-card--full': $q.screen.lt.sm }]"
+    <div
+      v-if="direct.length"
+      data-testid="chain-direct"
     >
-      <q-card-section>
-        <div class="text-h6">
-          {{ title }}
-        </div>
-        <div class="text-caption text-grey-6">
-          {{ t(hintKey) }}
-        </div>
-      </q-card-section>
-      <div class="dialog-body">
-        <q-card-section
-          v-if="direct.length"
-          class="q-pt-none"
-          data-testid="chain-direct"
-        >
-          <div class="text-caption text-grey-6 q-mb-xs">
-            {{ t('workspace.directConnections') }}
-          </div>
-          <div
-            v-for="(line, i) in direct"
-            :key="i"
-            class="text-body2"
-          >
-            {{ line }}
-          </div>
-        </q-card-section>
-        <q-card-section class="q-pt-none">
-          <template
-            v-for="(step, i) in steps"
-            :key="i"
-          >
-            <!-- The border and padding sit on this outer block and the gutter row is inside it: a
+      <div class="text-caption text-grey-6 q-mb-xs">
+        {{ t('workspace.directConnections') }}
+      </div>
+      <div
+        v-for="(line, i) in direct"
+        :key="i"
+        class="text-body2"
+      >
+        {{ line }}
+      </div>
+    </div>
+    <div class="q-mt-md">
+      <template
+        v-for="(step, i) in steps"
+        :key="i"
+      >
+        <!-- The border and padding sit on this outer block and the gutter row is inside it: a
                  q-col-gutter row widens itself by its gutter, so padding on the row itself made
                  every step (and with it the dialog) scroll sideways. -->
-            <div
-              v-if="!step.hidden"
-              class="q-mb-md chain-step"
-              :class="{ 'chain-step-soft': isSoftPatched(i) }"
-              data-testid="chain-step"
-            >
-              <!-- The step number and, on the soft-patched hop (the socket feeding the mixer strip, or
+        <div
+          v-if="!step.hidden"
+          class="q-mb-md chain-step"
+          :class="{ 'chain-step-soft': isSoftPatched(i) }"
+          data-testid="chain-step"
+        >
+          <!-- The step number and, on the soft-patched hop (the socket feeding the mixer strip, or
                    the output a bus leaves by), its badge get their own line. In the field row the
                    full-width badge squeezed the device select into an empty box at the right edge.
                    That hop is an ordinary step (issue #263): its socket is edited here or in the Soft
                    patch tab, and the server keeps a channel's soft-patched hop at the strip end. -->
-              <div class="row items-center q-gutter-sm q-mb-xs">
-                <span class="text-grey-6 text-weight-medium">{{ displayedNumber(i) }}</span>
-                <template v-if="isSoftPatched(i)">
-                  <q-badge
-                    color="primary"
-                    data-testid="chain-soft-patch-badge"
-                  >
-                    {{ t('workspace.softPatchBadge', { label: softLabel(step) }) }}
-                  </q-badge>
-                  <q-btn
-                    flat
-                    dense
-                    no-caps
-                    size="sm"
-                    icon="settings_input_component"
-                    :label="t('workspace.changeInSoftPatch')"
-                    data-testid="chain-change-soft-patch"
-                    @click="emit('open-soft-patch')"
-                  />
-                </template>
-              </div>
-              <div class="row q-col-gutter-xs items-center">
-                <q-select
-                  v-model="step.device_id"
-                  class="col"
-                  dense
-                  outlined
-                  emit-value
-                  map-options
-                  use-input
-                  input-debounce="0"
-                  clearable
-                  :options="filtered"
-                  :label="t('workspace.stepDevice')"
-                  :hint="isNewDeviceValue(step.device_id) ? t('workspace.newDeviceHint') : ''"
-                  :display-value="stepDeviceLabel(step)"
-                  data-testid="chain-device"
-                  @filter="filterDevices"
-                  @update:model-value="clearSockets(step)"
-                >
-                  <template #option="scope">
-                    <q-item
-                      v-bind="scope.itemProps"
-                      :data-testid="scope.opt.create ? 'chain-device-create' : undefined"
-                    >
-                      <q-item-section
-                        v-if="scope.opt.create"
-                        avatar
-                      >
-                        <q-icon
-                          name="add_circle"
-                          color="primary"
-                        />
-                      </q-item-section>
-                      <q-item-section>
-                        <q-item-label>{{ scope.opt.label }}</q-item-label>
-                      </q-item-section>
-                    </q-item>
-                  </template>
-                </q-select>
-                <q-btn
-                  flat
-                  dense
-                  round
-                  icon="edit"
-                  class="ec-tap"
-                  :disable="!step.device_id || isNewDeviceValue(step.device_id)"
-                  :aria-label="t('workspace.editDevice')"
-                  data-testid="chain-edit-device"
-                  @click="editedId = step.device_id"
-                >
-                  <q-tooltip>{{ t('workspace.editDevice') }}</q-tooltip>
-                </q-btn>
-                <StockwireProductPicker
-                  v-if="contextKind === 'job' && stockwire.isEnabled"
-                  class="col-12 col-sm-4"
-                  :model-value="null"
-                  own
-                  :label="t('workspace.stepFromStockwire')"
-                  :hint="''"
-                  data-testid="chain-stockwire"
-                  @update:model-value="(p) => addFromStockwire(step, p)"
-                />
-                <div class="col-auto">
-                  <q-btn
-                    flat
-                    dense
-                    round
-                    icon="arrow_upward"
-                    data-edit
-                    :disable="i === 0 || branching"
-                    :aria-label="t('workspace.stepUp')"
-                    @click="move(i, -1)"
-                  />
-                  <q-btn
-                    flat
-                    dense
-                    round
-                    icon="arrow_downward"
-                    data-edit
-                    :disable="i === steps.length - 1 || branching"
-                    :aria-label="t('workspace.stepDown')"
-                    @click="move(i, 1)"
-                  />
-                  <q-btn
-                    flat
-                    dense
-                    round
-                    color="negative"
-                    icon="close"
-                    :aria-label="t('workspace.remove')"
-                    @click="steps.splice(i, 1)"
-                  />
-                </div>
-                <div class="col-12 chain-fields-gap" />
-                <template
-                  v-for="field in fields"
-                  :key="field.key"
-                >
-                  <ConnectorSelect
-                    v-if="field.key === 'connector'"
-                    v-model="step.connector"
-                    class="col-6 col-sm"
-                    :label="t(field.label)"
-                    :data-testid="`chain-${field.key}`"
-                  />
-                  <!-- the free-text "port" field only where there is no socket list to pick from (a
+          <div class="row items-center q-gutter-sm q-mb-xs">
+            <span class="text-grey-6 text-weight-medium">{{ displayedNumber(i) }}</span>
+            <template v-if="isSoftPatched(i)">
+              <q-badge
+                color="primary"
+                data-testid="chain-soft-patch-badge"
+              >
+                {{ t('workspace.softPatchBadge', { label: softLabel(step) }) }}
+              </q-badge>
+              <q-btn
+                flat
+                dense
+                no-caps
+                size="sm"
+                icon="settings_input_component"
+                :label="t('workspace.changeInSoftPatch')"
+                data-testid="chain-change-soft-patch"
+                @click="emit('open-soft-patch')"
+              />
+            </template>
+          </div>
+          <div class="row q-col-gutter-xs items-center">
+            <SearchSelect
+              v-model="step.device_id"
+              :new-label="(text) => t('workspace.createDeviceNamed', { text })"
+              class="col"
+              clearable
+              :options="deviceOptions"
+              :label="t('workspace.stepDevice')"
+              :hint="isNewDeviceValue(step.device_id) ? t('workspace.newDeviceHint') : ''"
+              data-testid="chain-device"
+              @create="(name) => useNewDevice(step, name)"
+              @update:model-value="clearSockets(step)"
+            />
+            <q-btn
+              flat
+              dense
+              round
+              icon="edit"
+              class="ec-tap"
+              :disable="!step.device_id || isNewDeviceValue(step.device_id)"
+              :aria-label="t('workspace.editDevice')"
+              data-testid="chain-edit-device"
+              @click="editedId = step.device_id"
+            >
+              <q-tooltip>{{ t('workspace.editDevice') }}</q-tooltip>
+            </q-btn>
+            <StockwireProductPicker
+              v-if="contextKind === 'job' && stockwire.isEnabled"
+              class="col-12 col-sm-4"
+              :model-value="null"
+              own
+              :label="t('workspace.stepFromStockwire')"
+              :hint="''"
+              data-testid="chain-stockwire"
+              @update:model-value="(p) => addFromStockwire(step, p)"
+            />
+            <div class="col-auto">
+              <q-btn
+                flat
+                dense
+                round
+                icon="arrow_upward"
+                data-edit
+                :disable="i === 0 || branching"
+                :aria-label="t('workspace.stepUp')"
+                @click="move(i, -1)"
+              />
+              <q-btn
+                flat
+                dense
+                round
+                icon="arrow_downward"
+                data-edit
+                :disable="i === steps.length - 1 || branching"
+                :aria-label="t('workspace.stepDown')"
+                @click="move(i, 1)"
+              />
+              <q-btn
+                flat
+                dense
+                round
+                color="negative"
+                icon="close"
+                :aria-label="t('workspace.remove')"
+                @click="steps.splice(i, 1)"
+              />
+            </div>
+            <div class="col-12 chain-fields-gap" />
+            <template
+              v-for="field in fields"
+              :key="field.key"
+            >
+              <ConnectorSelect
+                v-if="field.key === 'connector'"
+                v-model="step.connector"
+                class="col-6 col-sm"
+                :label="t(field.label)"
+                :data-testid="`chain-${field.key}`"
+              />
+              <!-- the free-text "port" field only where there is no socket list to pick from (a
                      venue rig, a device typed in but not created yet): with one, the In/Out socket
                      pickers below say where the cable lands and the label is made from them -->
-                  <q-input
-                    v-else-if="!(field.key === 'patch_label' && hasSockets(step))"
-                    v-model="step[field.key]"
-                    class="col-6 col-sm"
-                    dense
-                    outlined
-                    :label="t(field.label)"
-                    :data-testid="`chain-${field.key}`"
-                  />
-                </template>
-                <q-select
-                  v-if="busChannels.length"
-                  v-model="step.bus_connector"
-                  class="col-6 col-sm"
-                  dense
-                  outlined
-                  clearable
-                  use-input
-                  hide-selected
-                  fill-input
-                  new-value-mode="add-unique"
-                  input-debounce="0"
-                  :options="busChannels"
-                  :label="t('workspace.busChannel')"
-                  data-testid="chain-bus-channel"
-                  @new-value="(v, done) => done(v.trim(), 'add-unique')"
-                />
-                <q-select
-                  v-if="branching && i > 0"
-                  v-model="step.parent_index"
-                  class="col-6 col-sm"
-                  dense
-                  outlined
-                  emit-value
-                  map-options
-                  clearable
-                  :options="parentOptions(i)"
-                  :label="t('workspace.stepFrom')"
-                  data-testid="chain-from-step"
-                />
-                <!-- exact sockets (issue #263): where the signal arrives at this device, and where it
+              <q-input
+                v-else-if="!(field.key === 'patch_label' && hasSockets(step))"
+                v-model="step[field.key]"
+                class="col-6 col-sm"
+                dense
+                outlined
+                :label="t(field.label)"
+                :data-testid="`chain-${field.key}`"
+              />
+            </template>
+            <SearchSelect
+              v-if="busChannels.length"
+              v-model="step.bus_connector"
+              allow-new
+              class="col-6 col-sm"
+              clearable
+              :options="busChannels"
+              :label="t('workspace.busChannel')"
+              data-testid="chain-bus-channel"
+            />
+            <q-select
+              v-if="branching && i > 0"
+              v-model="step.parent_index"
+              class="col-6 col-sm"
+              dense
+              outlined
+              emit-value
+              map-options
+              clearable
+              :options="parentOptions(i)"
+              :label="t('workspace.stepFrom')"
+              data-testid="chain-from-step"
+            />
+            <!-- exact sockets (issue #263): where the signal arrives at this device, and where it
                    leaves the device before it; folded away so a long chain stays short on a phone -->
-                <q-expansion-item
-                  v-if="hasSockets(step)"
-                  class="col-12"
-                  dense
-                  dense-toggle
-                  :default-opened="!inRef(step) && !outRef(step, i)"
-                  icon="settings_input_component"
-                  header-class="q-px-none"
-                  :label="t('patching.stepSockets')"
-                  :caption="socketSummary(step, i)"
-                  data-testid="chain-sockets"
+            <q-expansion-item
+              v-if="hasSockets(step)"
+              class="col-12"
+              dense
+              dense-toggle
+              :default-opened="!inRef(step) && !outRef(step, i)"
+              icon="settings_input_component"
+              header-class="q-px-none"
+              :label="t('patching.stepSockets')"
+              :caption="socketSummary(step, i)"
+              data-testid="chain-sockets"
+            >
+              <div class="row q-col-gutter-sm q-pt-xs">
+                <!-- signal order: audio In then Out (same device), video Out (parent) then In -->
+                <div
+                  v-if="fromDevice(i)"
+                  :class="['col-12 col-sm-6', { 'order-last': !video }]"
                 >
-                  <div class="row q-col-gutter-sm q-pt-xs">
-                    <!-- signal order: audio In then Out (same device), video Out (parent) then In -->
-                    <div
-                      v-if="fromDevice(i)"
-                      :class="['col-12 col-sm-6', { 'order-last': !video }]"
-                    >
-                      <div class="text-caption text-grey-6 q-mb-xs">
-                        {{ t('patching.stepOut', { name: deviceName(fromDevice(i)) }) }}
-                      </div>
-                      <!-- a soft-patched stereo / LCR output is picked as one pair by default; one
+                  <div class="text-caption text-grey-6 q-mb-xs">
+                    {{ t('patching.stepOut', { name: deviceName(fromDevice(i)) }) }}
+                  </div>
+                  <!-- a soft-patched stereo / LCR output is picked as one pair by default; one
                            side can be moved on its own (splits the pair, as the soft patch tab's
                            Left / Right does) -->
-                      <template v-if="(step.out_span || 1) > 1 || step.endpoint_side">
-                        <div
-                          class="text-caption q-mb-xs"
-                          data-testid="chain-out-pair"
-                        >
-                          {{ pairText(step) }}
-                        </div>
-                        <q-btn-toggle
-                          :model-value="step.endpoint_side || ''"
-                          :options="pairSideOptions(step)"
-                          dense
-                          no-caps
-                          unelevated
-                          toggle-color="primary"
-                          class="q-mb-xs"
-                          data-testid="chain-out-side"
-                          @update:model-value="(v) => setPairSide(step, v)"
-                        />
-                      </template>
-                      <SocketPicker
-                        :model-value="outRef(step, i)"
-                        :sockets="sockets"
-                        direction="out"
-                        :fixed-device="fromDevice(i)"
-                        :owner-id="ownerId"
-                        :span="step.endpoint_side ? 1 : step.out_span || 1"
-                        data-testid="chain-out-socket"
-                        @update:model-value="(r) => setOut(step, i, r, true)"
-                      />
+                  <template v-if="(step.out_span || 1) > 1 || step.endpoint_side">
+                    <div
+                      class="text-caption q-mb-xs"
+                      data-testid="chain-out-pair"
+                    >
+                      {{ pairText(step) }}
                     </div>
-                    <div class="col-12 col-sm-6">
-                      <div class="text-caption text-grey-6 q-mb-xs">
-                        {{ t('patching.stepIn', { name: deviceName(step.device_id) }) }}
-                      </div>
-                      <SocketPicker
-                        :model-value="inRef(step)"
-                        :sockets="sockets"
-                        direction="in"
-                        :fixed-device="step.device_id"
-                        :owner-id="ownerId"
-                        data-testid="chain-in-socket"
-                        @update:model-value="(r) => setIn(step, i, r)"
-                      />
-                    </div>
+                    <q-btn-toggle
+                      :model-value="step.endpoint_side || ''"
+                      :options="pairSideOptions(step)"
+                      dense
+                      no-caps
+                      unelevated
+                      toggle-color="primary"
+                      class="q-mb-xs"
+                      data-testid="chain-out-side"
+                      @update:model-value="(v) => setPairSide(step, v)"
+                    />
+                  </template>
+                  <SocketPicker
+                    :model-value="outRef(step, i)"
+                    :sockets="sockets"
+                    direction="out"
+                    :fixed-device="fromDevice(i)"
+                    :owner-id="ownerId"
+                    :span="step.endpoint_side ? 1 : step.out_span || 1"
+                    data-testid="chain-out-socket"
+                    @update:model-value="(r) => setOut(step, i, r, true)"
+                  />
+                </div>
+                <div class="col-12 col-sm-6">
+                  <div class="text-caption text-grey-6 q-mb-xs">
+                    {{ t('patching.stepIn', { name: deviceName(step.device_id) }) }}
                   </div>
-                </q-expansion-item>
+                  <SocketPicker
+                    :model-value="inRef(step)"
+                    :sockets="sockets"
+                    direction="in"
+                    :fixed-device="step.device_id"
+                    :owner-id="ownerId"
+                    data-testid="chain-in-socket"
+                    @update:model-value="(r) => setIn(step, i, r)"
+                  />
+                </div>
               </div>
-            </div>
-          </template>
-          <q-btn
-            flat
-            no-caps
-            icon="add"
-            data-edit
-            :label="t('workspace.addStep')"
-            data-testid="chain-add-step"
-            @click="addStep"
-          />
-        </q-card-section>
-      </div>
-      <q-card-actions align="right">
-        <q-btn
-          v-close-popup
-          flat
-          no-caps
-          :label="t('common.cancel')"
-        />
-        <q-btn
-          color="primary"
-          no-caps
-          :disable="saving || steps.some((s) => !s.device_id)"
-          :loading="saving"
-          :label="t('workspace.save')"
-          data-testid="chain-save"
-          @click="save"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+            </q-expansion-item>
+          </div>
+        </div>
+      </template>
+      <q-btn
+        flat
+        no-caps
+        icon="add"
+        data-edit
+        :label="t('workspace.addStep')"
+        data-testid="chain-add-step"
+        @click="addStep"
+      />
+    </div>
+    <template #actions>
+      <q-btn
+        v-close-popup
+        flat
+        no-caps
+        :label="t('common.cancel')"
+      />
+      <q-btn
+        unelevated
+        color="primary"
+        no-caps
+        :disable="saving || steps.some((s) => !s.device_id)"
+        :loading="saving"
+        :label="t('workspace.save')"
+        data-testid="chain-save"
+        @click="save"
+      />
+    </template>
+  </AppDialog>
   <DeviceEditDialog
     :model-value="!!editedId"
     :device="editedDevice"
@@ -337,17 +292,19 @@
 <script setup>
 import { apiErrorText } from '@/utils/errors';
 import { computed, nextTick, ref, watch } from 'vue';
+import AppDialog from '@/components/AppDialog.vue';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
 import DeviceEditDialog from '@/components/DeviceEditDialog.vue';
 import StockwireProductPicker from '@/components/StockwireProductPicker.vue';
 import SocketPicker from '@/components/SocketPicker.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import { matchingOutput, socketLabel } from '@/utils/patching';
 import { pairSidesText } from '@/utils/workspace';
 import { useGraphStore } from '@/stores/graph';
 import {
-  chainDeviceOptions,
   findDeviceByName,
   isNewDeviceValue,
+  newDeviceValue,
   newChainDeviceBody,
   newDeviceName,
 } from '@/utils/workspace';
@@ -402,7 +359,6 @@ const editedId = ref(null);
 const editedDevice = computed(() => graph.devices.find((d) => d.id === editedId.value) || null);
 const $q = useQuasar();
 const steps = ref([]);
-const filtered = ref([]);
 const saving = ref(false);
 
 const blank = () => ({
@@ -542,21 +498,25 @@ function isSoftPatched(i) {
   return !steps.value.slice(i + 1).some((s) => String(s.device_id) === String(props.lock.device_id));
 }
 const softLabel = (step) => (step.softPatched ? step.patch_label : props.lock?.label || step.patch_label);
-// The picker's devices, plus a typed-but-not-yet-created device of any step so it keeps showing its
-// name after it is chosen (it only becomes a real device on Save).
-const options = () => [
-  ...props.devices.map((d) => ({ label: d.name, value: d.id })),
-  ...steps.value
-    .filter((s) => isNewDeviceValue(s.device_id))
-    .map((s) => ({ label: `${newDeviceName(s.device_id)} (${t('workspace.newDeviceTag')})`, value: s.device_id })),
-];
+// The picker's devices, plus the ones the steps already use that are not among them: a typed name (it only
+// becomes a real device on Save) and a device that was just made from a Stockwire product.
+const deviceOptions = computed(() => {
+  const known = new Set(props.devices.map((d) => d.id));
+  const used = [...new Set(steps.value.map((s) => s.device_id))].filter((id) => id && !known.has(id));
+  return [
+    ...props.devices.map((d) => ({ label: d.name, value: d.id })),
+    ...used.map((id) => ({
+      label: isNewDeviceValue(id) ? `${newDeviceName(id)} (${t('workspace.newDeviceTag')})` : deviceName(id),
+      value: id,
+    })),
+  ];
+});
 
 watch(
   () => props.modelValue,
   (open) => {
     if (!open) return;
     steps.value = props.initial.map((s) => ({ ...s }));
-    filtered.value = options();
   },
 );
 
@@ -569,22 +529,15 @@ async function addFromStockwire(step, product) {
   try {
     const created = await graph.createDeviceFromProduct(contextId.value, product);
     await nextTick();
-    filtered.value = options();
-    if (!filtered.value.some((o) => o.value === created.id)) {
-      filtered.value = [...filtered.value, { label: created.name, value: created.id }];
-    }
     step.device_id = created.id;
   } catch (err) {
     $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
 }
 
-function filterDevices(value, update) {
-  update(() => {
-    // typing a name that is not a device offers 'Create "<name>"' first; typing the exact name of an
-    // existing device offers just that device (no duplicate is made)
-    filtered.value = chainDeviceOptions(options(), value, (text) => t('workspace.createDeviceNamed', { text }));
-  });
+function useNewDevice(step, name) {
+  step.device_id = newDeviceValue(name);
+  clearSockets(step);
 }
 
 function parentOptions(i) {
@@ -594,16 +547,6 @@ function parentOptions(i) {
     value: index,
   }));
 }
-
-// The select's own option list is rebuilt for every search, so a device that is only a typed name
-// ("new:Snake 16", not created yet) is no longer among the options once the filter changes; the
-// field would then show nothing. Its label is therefore derived from the value itself.
-const stepDeviceLabel = (step) =>
-  isNewDeviceValue(step.device_id)
-    ? `${newDeviceName(step.device_id)} (${t('workspace.newDeviceTag')})`
-    : step.device_id
-      ? deviceName(step.device_id)
-      : '';
 
 const deviceName = (id) => props.devices.find((d) => d.id === id)?.name || graph.devices.find((d) => d.id === id)?.name || '?';
 
@@ -686,25 +629,6 @@ function cleaned() {
 </script>
 
 <style scoped>
-.chain-card {
-  width: 860px;
-  max-width: 100vw;
-  /* A long chain must not push Save off screen: the card is capped to the viewport and only the
-     steps in the middle scroll, so the title and the buttons stay in view. */
-  max-height: calc(100vh - 32px);
-}
-.chain-card--full {
-  max-height: 100vh;
-  height: 100%;
-}
-.dialog-body {
-  flex: 1 1 auto;
-  /* min-height 0 lets a flex child shrink below its content so overflow can scroll */
-  min-height: 0;
-  /* only the steps scroll, and only up and down: a step never needs sideways scrolling */
-  overflow-x: hidden;
-  overflow-y: auto;
-}
 .chain-step-soft {
   border-left: 3px solid var(--q-primary);
   padding-left: 8px;

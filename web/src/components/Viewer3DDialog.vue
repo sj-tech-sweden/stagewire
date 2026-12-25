@@ -1,22 +1,17 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
+    :title="t('placement.view3dTitle')"
     maximized
+    closable
+    data-testid="viewer-3d-dialog"
     @update:model-value="(v) => emit('update:modelValue', v)"
     @show="start"
     @hide="stop"
   >
-    <q-card
-      class="column no-wrap"
-      data-testid="viewer-3d-dialog"
-    >
-      <q-card-section class="row items-center q-py-sm q-gutter-x-md">
-        <div
-          class="text-h6"
-          :class="$q.screen.lt.sm ? 'col-12' : 'col'"
-        >
-          {{ t('placement.view3dTitle') }}
-        </div>
+    <div class="fit column no-wrap">
+      <!-- below the title, not beside it: on a phone they would squeeze it -->
+      <div class="row items-center q-gutter-x-md q-mb-sm">
         <q-toggle
           v-model="showRoofs"
           dense
@@ -65,17 +60,8 @@
         >
           <q-tooltip>{{ t('placement.models3dHint') }}</q-tooltip>
         </q-toggle>
-        <q-btn
-          v-close-popup
-          flat
-          round
-          dense
-          icon="close"
-          :aria-label="t('app.actions.close')"
-          data-testid="viewer-3d-close"
-        />
-      </q-card-section>
-      <div class="q-px-md text-caption text-grey-6">
+      </div>
+      <div class="q-mb-sm text-caption text-grey-6">
         <template v-if="picking">
           <span
             class="text-amber-7"
@@ -109,7 +95,7 @@
       </div>
       <div
         v-if="lightOn"
-        class="q-px-md text-caption"
+        class="q-mb-sm text-caption"
         :data-testid="look ? 'viewer-3d-look-status' : 'viewer-3d-live-status'"
       >
         <template v-if="look">
@@ -314,8 +300,8 @@
           </q-list>
         </div>
       </div>
-    </q-card>
-  </q-dialog>
+    </div>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -330,6 +316,7 @@ import { RIGGING_STATUS_COLOR } from '@/utils/plotRigging';
 import { keystoneOf } from '@/utils/keystone';
 import { IMAGE_ASPECT, fillDistanceRangeM, fitStatus } from '@/utils/projection';
 import { isPlotElement } from '@/utils/workspace';
+import AppDialog from '@/components/AppDialog.vue';
 import AimPanel from '@/components/AimPanel.vue';
 import LookPanel from '@/components/LookPanel.vue';
 import { BUILTIN_LOOKS, loadLooks, lookState, saveLooks } from '@/utils/simpleLooks';

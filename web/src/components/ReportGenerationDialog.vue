@@ -1,192 +1,169 @@
 <template>
-  <q-dialog
+  <AppDialog
     v-model="open"
-    :maximized="$q.screen.lt.sm"
+    :title="t('reports.openReports')"
+    size="lg"
+    closable
+    data-view-ok
   >
-    <q-card
-      class="report-dialog ec-card"
-      data-view-ok
+    <div
+      v-if="loading"
+      class="row justify-center"
     >
-      <q-card-section class="row items-center">
-        <div class="text-h6">
-          {{ t('reports.openReports') }}
-        </div>
-        <q-space />
-        <q-btn
-          flat
-          round
-          dense
-          icon="close"
-          :aria-label="t('app.actions.close')"
-          @click="open = false"
-        />
-      </q-card-section>
-
-      <q-card-section
-        v-if="loading"
-        class="q-pt-none row justify-center"
+      <q-spinner
+        color="primary"
+        size="32px"
+      />
+    </div>
+    <div v-else>
+      <div
+        v-if="error"
+        class="text-negative q-mb-sm"
       >
-        <q-spinner
-          color="primary"
-          size="32px"
-        />
-      </q-card-section>
-
-      <q-card-section
-        v-else
-        class="q-pt-none"
+        {{ error }}
+      </div>
+      <q-select
+        v-model="selectedLocale"
+        :options="localeOptions"
+        emit-value
+        map-options
+        outlined
+        dense
+        :label="t('reports.templateLanguage')"
+      />
+      <q-select
+        v-model="selectedTypeKey"
+        :options="typeOptions"
+        emit-value
+        map-options
+        outlined
+        dense
+        :label="t('reports.template')"
+      />
+      <q-select
+        v-model="selectedTemplateId"
+        :options="templateOptions"
+        emit-value
+        map-options
+        outlined
+        dense
+        class="q-mt-sm"
+        :label="t('reports.templateName')"
+      />
+      <q-select
+        v-if="selectedType?.requires_patchpoint"
+        v-model="selectedPatchpointId"
+        :options="patchpointOptions"
+        emit-value
+        map-options
+        outlined
+        dense
+        class="q-mt-sm"
+        :label="t('reports.patchpoint')"
+        :disable="patchpointLocked"
+      />
+      <div
+        v-if="selectedType?.has_stage_plot"
+        class="row q-col-gutter-sm q-mt-sm"
       >
-        <div
-          v-if="error"
-          class="text-negative q-mb-sm"
-        >
-          {{ error }}
-        </div>
         <q-select
-          v-model="selectedLocale"
-          :options="localeOptions"
+          v-model="generationPlotOptions.view"
+          class="col-12"
+          :options="stagePlotViewOptions"
           emit-value
           map-options
           outlined
           dense
-          :label="t('reports.templateLanguage')"
+          :label="t('reports.plotArea')"
         />
-        <q-select
-          v-model="selectedTypeKey"
-          :options="typeOptions"
-          emit-value
-          map-options
-          outlined
+        <q-toggle
+          v-model="generationPlotOptions.show_coverage"
+          class="col-12 col-sm-6"
+          :label="t('reports.showSpeakerCoverage')"
+        />
+        <q-toggle
+          v-model="generationPlotOptions.show_camera_coverage"
+          class="col-12 col-sm-6"
+          :label="t('reports.showCameraCoverage')"
+        />
+        <q-toggle
+          v-model="generationPlotOptions.show_projector_coverage"
+          class="col-12 col-sm-6"
+          :label="t('reports.showProjectorCoverage')"
+        />
+        <q-btn-toggle
+          v-model="generationPlotOptions.camera_view_mode"
+          class="col-12"
           dense
-          :label="t('reports.template')"
+          no-caps
+          toggle-color="primary"
+          :options="[
+            { label: t('reports.cameraViewRange'), value: 'range' },
+            { label: t('reports.cameraViewChosen'), value: 'chosen' },
+          ]"
         />
-        <q-select
-          v-model="selectedTemplateId"
-          :options="templateOptions"
-          emit-value
-          map-options
-          outlined
-          dense
-          class="q-mt-sm"
-          :label="t('reports.templateName')"
+        <q-toggle
+          v-model="generationPlotOptions.show_cables"
+          class="col-12 col-sm-6"
+          :label="t('reports.showCables')"
         />
-        <q-select
-          v-if="selectedType?.requires_patchpoint"
-          v-model="selectedPatchpointId"
-          :options="patchpointOptions"
-          emit-value
-          map-options
-          outlined
-          dense
-          class="q-mt-sm"
-          :label="t('reports.patchpoint')"
-          :disable="patchpointLocked"
+        <q-toggle
+          v-model="generationPlotOptions.show_cableways"
+          class="col-12 col-sm-6"
+          :label="t('reports.showCableways')"
         />
-        <div
-          v-if="selectedType?.has_stage_plot"
-          class="row q-col-gutter-sm q-mt-sm"
-        >
-          <q-select
-            v-model="generationPlotOptions.view"
-            class="col-12"
-            :options="stagePlotViewOptions"
-            emit-value
-            map-options
-            outlined
-            dense
-            :label="t('reports.plotArea')"
-          />
-          <q-toggle
-            v-model="generationPlotOptions.show_coverage"
-            class="col-12 col-sm-6"
-            :label="t('reports.showSpeakerCoverage')"
-          />
-          <q-toggle
-            v-model="generationPlotOptions.show_camera_coverage"
-            class="col-12 col-sm-6"
-            :label="t('reports.showCameraCoverage')"
-          />
-          <q-toggle
-            v-model="generationPlotOptions.show_projector_coverage"
-            class="col-12 col-sm-6"
-            :label="t('reports.showProjectorCoverage')"
-          />
-          <q-btn-toggle
-            v-model="generationPlotOptions.camera_view_mode"
-            class="col-12"
-            dense
-            no-caps
-            toggle-color="primary"
-            :options="[
-              { label: t('reports.cameraViewRange'), value: 'range' },
-              { label: t('reports.cameraViewChosen'), value: 'chosen' },
-            ]"
-          />
-          <q-toggle
-            v-model="generationPlotOptions.show_cables"
-            class="col-12 col-sm-6"
-            :label="t('reports.showCables')"
-          />
-          <q-toggle
-            v-model="generationPlotOptions.show_cableways"
-            class="col-12 col-sm-6"
-            :label="t('reports.showCableways')"
-          />
-          <q-toggle
-            v-model="generationPlotOptions.show_power"
-            class="col-12 col-sm-6"
-            :label="t('reports.showPower')"
-            data-testid="report-show-power"
-          />
-          <q-toggle
-            v-model="generationPlotOptions.show_rigging"
-            class="col-12 col-sm-6"
-            :label="t('reports.showRigging')"
-            data-testid="report-show-rigging"
-          />
-        </div>
-      </q-card-section>
-
-      <q-card-section
-        v-if="previewUrl"
-        class="q-pt-none"
+        <q-toggle
+          v-model="generationPlotOptions.show_power"
+          class="col-12 col-sm-6"
+          :label="t('reports.showPower')"
+          data-testid="report-show-power"
+        />
+        <q-toggle
+          v-model="generationPlotOptions.show_rigging"
+          class="col-12 col-sm-6"
+          :label="t('reports.showRigging')"
+          data-testid="report-show-rigging"
+        />
+      </div>
+    </div>
+    <div
+      v-if="previewUrl"
+      class="q-mt-md"
+    >
+      <object
+        :data="previewUrl"
+        type="application/pdf"
+        class="report-preview"
       >
-        <object
-          :data="previewUrl"
-          type="application/pdf"
-          class="report-preview"
-        >
-          <div class="text-caption text-grey-7">{{ t('reports.previewUnavailable') }}</div>
-        </object>
-      </q-card-section>
-
-      <q-card-actions align="right">
-        <q-btn
-          flat
-          :label="t('app.actions.close')"
-          @click="open = false"
-        />
-        <q-btn
-          outline
-          color="primary"
-          icon="visibility"
-          :label="t('reports.previewPdf')"
-          :loading="previewing"
-          :disable="!canGenerate"
-          @click="preview"
-        />
-        <q-btn
-          color="primary"
-          unelevated
-          icon="download"
-          :label="t('reports.generate')"
-          :loading="generating"
-          :disable="!canGenerate"
-          @click="generate"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+        <div class="text-caption text-grey-7">{{ t('reports.previewUnavailable') }}</div>
+      </object>
+    </div>
+    <template #actions>
+      <q-btn
+        flat
+        :label="t('app.actions.close')"
+        @click="open = false"
+      />
+      <q-btn
+        outline
+        color="primary"
+        icon="visibility"
+        :label="t('reports.previewPdf')"
+        :loading="previewing"
+        :disable="!canGenerate"
+        @click="preview"
+      />
+      <q-btn
+        color="primary"
+        unelevated
+        icon="download"
+        :label="t('reports.generate')"
+        :loading="generating"
+        :disable="!canGenerate"
+        @click="generate"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -194,6 +171,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
 import { useReportsStore } from '@/stores/reports'
+import AppDialog from '@/components/AppDialog.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -414,10 +392,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.report-dialog {
-  width: min(92vw, 640px);
-  max-width: 92vw;
-}
 
 .report-preview {
   display: block;

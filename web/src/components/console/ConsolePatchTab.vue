@@ -34,12 +34,11 @@
             :key="row.device.id"
             class="row q-gutter-xs items-center wrap"
           >
-            <q-chip
+            <EcStatusChip
               v-if="row.connected"
               :icon="'link'"
               :label="`${row.device.name} — ${t('console.stageboxLinked')}`"
-              color="positive"
-              text-color="white"
+              tone="success"
               data-testid="console-stagebox-linked"
             />
             <template v-else>
@@ -186,12 +185,11 @@
                 </q-item-label>
               </q-item-section>
               <q-item-section side>
-                <q-badge
-                  :color="portUsed(p) >= p.channels ? 'negative' : 'grey-7'"
-                  text-color="white"
+                <EcStatusChip
+                  :tone="portUsed(p) >= p.channels ? 'danger' : 'neutral'"
                 >
                   {{ portUsed(p) }} / {{ p.channels }}
-                </q-badge>
+                </EcStatusChip>
               </q-item-section>
             </q-item>
           </template>
@@ -206,34 +204,24 @@
       </div>
 
       <div class="col-12 col-md-8">
-        <q-select
+        <SearchSelect
           v-model="selChannelId"
           data-view-ok
           :options="channelOptions"
-          use-input
-          input-debounce="0"
-          emit-value
-          map-options
           clearable
-          dense
-          outlined
           :label="t('console.patchChannel')"
           data-testid="console-patch-channel"
-          @filter="filterChannels"
         />
         <div
           v-if="selChannel"
           class="row items-center q-gutter-sm q-mt-xs"
         >
-          <q-chip
-            dense
-            square
-            :color="selRef ? 'primary' : 'grey-7'"
-            text-color="white"
+          <EcStatusChip
+            :tone="selRef ? 'info' : 'neutral'"
             data-testid="console-patch-current"
           >
             {{ selRef ? refLabel(selRef) : t("console.unpatched") }}
-          </q-chip>
+          </EcStatusChip>
           <span
             v-if="selOrphaned"
             class="text-negative text-caption"
@@ -423,14 +411,12 @@
       <div class="text-subtitle2">
         {{ t("console.channelsOverview") }}
       </div>
-      <q-chip
-        dense
-        :color="selIds.length ? 'primary' : 'grey-7'"
-        text-color="white"
+      <EcStatusChip
+        :tone="selIds.length ? 'info' : 'neutral'"
         data-testid="console-select-count"
       >
         {{ t("console.nSelected", { n: selIds.length }) }}
-      </q-chip>
+      </EcStatusChip>
       <q-space />
       <q-btn-toggle
         :model-value="overviewView"
@@ -596,26 +582,20 @@
           </q-item-section>
           <q-item-section>
             {{ numberedLabel(targetPrefix, ch.channel_number, ch.source_label) }}
-            <q-chip
+            <EcStatusChip
               v-if="patchMode === 'in' && ch.shared_with && ch.shared_with.length"
-              dense
-              square
-              color="warning"
-              text-color="black"
+              tone="warning"
               data-testid="console-shares-chip"
             >
               {{ t("console.sharesSocket", { who: sharedChannelsText(ch.shared_with) }) }}
-            </q-chip>
-            <q-chip
+            </EcStatusChip>
+            <EcStatusChip
               v-if="patchMode === 'bus' && endpointShortages(ch).length"
-              dense
-              square
-              color="warning"
-              text-color="black"
               icon="warning"
+              tone="warning"
             >
               {{ t("console.endpointNeeds", { need: endpointShortages(ch)[0].need, have: endpointShortages(ch)[0].have }) }}
-            </q-chip>
+            </EcStatusChip>
             <q-chip
               v-if="ch.is_stereo_linked"
               dense
@@ -651,9 +631,11 @@
 // the state, drafts and savers (other tabs share them) and provides them; this file is only
 // the tab's markup, so its template is unchanged from when it lived in the panel.
 import { inject } from 'vue';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import DsnakeChains from '@/components/DsnakeChains.vue';
 import PatchTileGrid from '@/components/PatchTileGrid.vue';
 import { CONSOLE_PANEL } from '@/components/console/context';
+import SearchSelect from '@/components/SearchSelect.vue';
 
 const {
   addEndpoint,
@@ -667,7 +649,6 @@ const {
   connectingId,
   endpointShortages,
   endpointText,
-  filterChannels,
   gridPage,
   jobId,
   linkSelections,

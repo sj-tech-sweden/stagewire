@@ -23,25 +23,19 @@
         v-if="collapsed"
         class="row q-gutter-xs items-center"
       >
-        <q-chip
-          dense
-          :color="liveNames ? 'positive' : 'grey-7'"
-          text-color="white"
+        <EcStatusChip
           :label="t('micplan.liveNames')"
+          :tone="liveNames ? 'success' : 'neutral'"
           data-testid="micplan-presets-livenames-chip"
         />
-        <q-chip
-          dense
-          :color="cfg.enabled ? 'positive' : 'grey-7'"
-          text-color="white"
+        <EcStatusChip
           :label="t('micplan.presetsApply')"
+          :tone="cfg.enabled ? 'success' : 'neutral'"
           data-testid="micplan-presets-apply-chip"
         />
-        <q-chip
-          dense
-          :color="cfg.learn ? 'positive' : 'grey-7'"
-          text-color="white"
+        <EcStatusChip
           :label="t('micplan.presetsLearn')"
+          :tone="cfg.learn ? 'success' : 'neutral'"
           data-testid="micplan-presets-learn-chip"
         />
       </div>
@@ -60,6 +54,7 @@
 <script setup>
 import { computed, inject } from 'vue';
 import { useI18n } from 'vue-i18n';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import MicPlanPresets from '@/components/MicPlanPresets.vue';
 import { usePresetState } from '@/composables/usePresetState';
 

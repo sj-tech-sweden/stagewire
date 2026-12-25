@@ -155,11 +155,11 @@ test('patching onto a taken socket asks to move it, and moving takes it over', a
   // cancelling keeps Kick where it is
   await patchMicInto(page, 'Mic Snare', 4);
   await expect(page.getByText(/is used by Ch 1 Kick|används av Ch 1 Kick/)).toBeVisible();
-  await page.getByTestId('patch-move-cancel').click();
+  await page.getByTestId('patch-move-ok').getByRole('button', { name: 'Cancel' }).click();
   expect((await s.node(kick.ch.id)).attributes.dsp_source?.socket).toBe(4);
 
   await page.getByTestId('inspector-patch-section').getByTestId('patch-submit').click();
-  await page.getByTestId('patch-move-ok').click();
+  await page.getByTestId('patch-move-ok').getByRole('button').last().click();
   await expect.poll(async () => (await s.node(snare.ch.id))?.attributes?.dsp_source?.socket).toBe(4);
   expect((await s.node(kick.ch.id)).attributes.dsp_source).toBeFalsy();
 });
@@ -200,10 +200,9 @@ test('the chain editor picks exact sockets on every hop, and a save keeps them',
     if (!(await step.getByTestId('chain-in-socket').isVisible())) await step.getByTestId('chain-sockets').click();
   };
   // nothing in the dialog scrolls sideways, and the step's device is a readable field
-  const body = page.locator('.dialog-body');
+  const body = page.getByRole('dialog').locator('.ec-dialog__body');
   expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-  // (the test id sits on the select's search input; the chosen device is the field's shown text)
-  await expect(steps.nth(1).locator('.q-field').first()).toContainText('AR2412');
+  await expect(steps.nth(1).getByTestId('chain-device')).toHaveValue('AR2412');
   // with a socket list the pickers replace the free-text port field
   await expect(steps.nth(0).getByTestId('chain-patch_label')).toHaveCount(0);
 
@@ -307,18 +306,18 @@ test('a step device can be cleared and a new local device typed in its place', a
   await page.getByTestId('flow-edit-chain').click();
   const first = page.getByTestId('chain-step').nth(0);
   const deviceField = first.locator('.q-field').first();
-  await expect(deviceField).toContainText('AB168');
+  await expect(first.getByTestId('chain-device')).toHaveValue('AB168');
 
   // the clear button empties the step; Save waits until it has a device again
   await deviceField.hover();
   await deviceField.getByRole('button', { name: /clear/i }).click();
-  await expect(deviceField).not.toContainText('AB168');
+  await expect(first.getByTestId('chain-device')).toHaveValue('');
   await expect(page.getByTestId('chain-save')).toBeDisabled();
 
   // typing a name that is not a device offers to create it, a plain Stagewire device
   await first.getByTestId('chain-device').fill('Snake 16');
-  await page.getByTestId('chain-device-create').click();
-  await expect(deviceField).toContainText('Snake 16');
+  await page.locator('.ec-select__new').click();
+  await expect(first.getByTestId('chain-device')).toHaveValue(/Snake 16/);
   await page.getByTestId('chain-save').click();
 
   await expect

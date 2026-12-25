@@ -235,578 +235,545 @@
     </q-tab-panels>
 
     <!-- fader cell chooser -->
-    <q-dialog
+    <AppDialog
       v-model="cellOpen"
-      :maximized="$q.screen.lt.sm"
+      :title="t('console.faderCellTitle', { fader: cell?.fader })"
+      size="lg"
     >
-      <q-card
-        :class="['console-dialog column no-wrap', { 'console-dialog--full': $q.screen.lt.sm }]"
+      <q-input
+        v-model="chooserQuery"
+        data-view-ok
+        dense
+        outlined
+        clearable
+        :label="t('common.search')"
+        data-testid="console-fader-chooser-search"
+      />
+      <q-list
+        separator
+        class="q-mt-sm"
       >
-        <q-card-section class="text-h6">
-          {{ t("console.faderCellTitle", { fader: cell?.fader }) }}
-        </q-card-section>
-        <q-card-section class="q-py-none">
-          <q-input
-            v-model="chooserQuery"
-            data-view-ok
-            dense
-            outlined
-            clearable
-            :label="t('common.search')"
-            data-testid="console-fader-chooser-search"
-          />
-        </q-card-section>
-        <q-list
-          separator
-          class="console-dialog-body"
+        <q-item
+          v-if="cell?.id"
+          v-close-popup
+          clickable
+          data-testid="console-fader-remove"
+          @click="removeCell()"
         >
-          <q-item
-            v-if="cell?.id"
-            v-close-popup
-            clickable
-            data-testid="console-fader-remove"
-            @click="removeCell()"
-          >
-            <q-item-section>{{ t("console.faderRemoveHere") }}</q-item-section>
-          </q-item>
-          <q-item
-            v-if="cell?.id"
-            v-close-popup
-            clickable
-            data-testid="console-fader-duplicate"
-            @click="duplicateCell()"
-          >
-            <q-item-section>{{ t("console.faderDuplicate") }}</q-item-section>
-          </q-item>
-          <q-item
-            v-close-popup
-            clickable
-            data-testid="console-fader-auto"
-            @click="chooseCell(null)"
-          >
-            <q-item-section>{{ t("console.faderAuto") }}</q-item-section>
-          </q-item>
-          <q-item
-            v-close-popup
-            clickable
-            data-testid="console-fader-empty"
-            @click="chooseCell('empty')"
-          >
-            <q-item-section>{{ t("console.faderEmpty") }}</q-item-section>
-          </q-item>
-          <q-item
-            v-for="st in chooserStrips"
-            :key="st.id"
-            v-close-popup
-            clickable
-            data-testid="console-fader-choice"
-            @click="chooseCell(st.id)"
-          >
-            <q-item-section avatar>
-              <q-icon
-                :name="stripKindIcon(st.kind)"
-                size="18px"
-              />
-            </q-item-section>
-            <q-item-section>
-              <q-item-label>
-                <b>{{ st.number }}</b> {{ st.label }}<span v-if="st.stereo"> · ST</span>
-              </q-item-label>
-              <q-item-label
-                v-if="stripWhere(st.id)"
-                caption
-              >
-                {{ t("console.faderAlsoOn", { where: stripWhere(st.id) }) }}
-              </q-item-label>
-            </q-item-section>
-          </q-item>
-        </q-list>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
-            :label="t('common.cancel')"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+          <q-item-section>{{ t("console.faderRemoveHere") }}</q-item-section>
+        </q-item>
+        <q-item
+          v-if="cell?.id"
+          v-close-popup
+          clickable
+          data-testid="console-fader-duplicate"
+          @click="duplicateCell()"
+        >
+          <q-item-section>{{ t("console.faderDuplicate") }}</q-item-section>
+        </q-item>
+        <q-item
+          v-close-popup
+          clickable
+          data-testid="console-fader-auto"
+          @click="chooseCell(null)"
+        >
+          <q-item-section>{{ t("console.faderAuto") }}</q-item-section>
+        </q-item>
+        <q-item
+          v-close-popup
+          clickable
+          data-testid="console-fader-empty"
+          @click="chooseCell('empty')"
+        >
+          <q-item-section>{{ t("console.faderEmpty") }}</q-item-section>
+        </q-item>
+        <q-item
+          v-for="st in chooserStrips"
+          :key="st.id"
+          v-close-popup
+          clickable
+          data-testid="console-fader-choice"
+          @click="chooseCell(st.id)"
+        >
+          <q-item-section avatar>
+            <q-icon
+              :name="stripKindIcon(st.kind)"
+              size="18px"
+            />
+          </q-item-section>
+          <q-item-section>
+            <q-item-label>
+              <b>{{ st.number }}</b> {{ st.label }}<span v-if="st.stereo"> · ST</span>
+            </q-item-label>
+            <q-item-label
+              v-if="stripWhere(st.id)"
+              caption
+            >
+              {{ t("console.faderAlsoOn", { where: stripWhere(st.id) }) }}
+            </q-item-label>
+          </q-item-section>
+        </q-item>
+      </q-list>
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          :label="t('common.cancel')"
+        />
+      </template>
+    </AppDialog>
 
     <!-- auto patch: channels, in order, onto consecutive sockets of one port -->
-    <q-dialog
+    <AppDialog
       v-model="autoOpen"
-      :maximized="$q.screen.lt.sm"
+      :title="t('console.autoPatch')"
+      size="lg"
+      data-testid="console-auto-dialog"
     >
-      <q-card
-        :class="['console-dialog column no-wrap', { 'console-dialog--full': $q.screen.lt.sm }]"
-        data-testid="console-auto-dialog"
-      >
-        <q-card-section class="text-h6">
-          {{ t("console.autoPatch") }}
-        </q-card-section>
-        <div class="console-dialog-body">
-          <q-card-section class="q-gutter-sm">
-            <div class="text-caption text-grey-6">
-              {{ t("console.autoHelp") }}
-            </div>
-            <q-btn-toggle
-              v-model="auto.field"
-              no-caps
-              dense
-              unelevated
-              toggle-color="primary"
-              :options="autoTargets"
-              data-testid="console-auto-target"
-              @update:model-value="onAutoField"
-            />
-            <StripPicker
-              v-model="auto.channels"
-              :items="autoItems"
-              :label="t('console.autoChannels')"
-              :title="t('console.autoChannels')"
-              data-testid="console-auto-channels"
+      <div class="q-gutter-sm">
+        <div class="text-caption text-grey-6">
+          {{ t("console.autoHelp") }}
+        </div>
+        <q-btn-toggle
+          v-model="auto.field"
+          no-caps
+          dense
+          unelevated
+          toggle-color="primary"
+          :options="autoTargets"
+          data-testid="console-auto-target"
+          @update:model-value="onAutoField"
+        />
+        <StripPicker
+          v-model="auto.channels"
+          :items="autoItems"
+          :label="t('console.autoChannels')"
+          :title="t('console.autoChannels')"
+          data-testid="console-auto-channels"
+          @update:model-value="auto.plan = null"
+        />
+        <q-select
+          v-model="auto.port"
+          :options="autoPortOptions"
+          emit-value
+          map-options
+          dense
+          outlined
+          :label="t('console.autoPort')"
+          data-testid="console-auto-port"
+          @update:model-value="onAutoPort"
+        />
+        <div class="row q-col-gutter-sm items-center">
+          <div class="col-6">
+            <NumberField
+              v-model="auto.start"
+              live
+              nullable
+              integer
+              :min="1"
+              :label="t('console.autoStart')"
+              data-testid="console-auto-start"
               @update:model-value="auto.plan = null"
             />
-            <q-select
-              v-model="auto.port"
-              :options="autoPortOptions"
-              emit-value
-              map-options
-              dense
-              outlined
-              :label="t('console.autoPort')"
-              data-testid="console-auto-port"
-              @update:model-value="onAutoPort"
+          </div>
+          <div class="col-6">
+            <q-toggle
+              v-model="auto.skip"
+              :label="t('console.autoSkip')"
+              @update:model-value="auto.plan = null"
             />
-            <div class="row q-col-gutter-sm items-center">
-              <div class="col-6">
-                <NumberField
-                  v-model="auto.start"
-                  live
-                  nullable
-                  integer
-                  :min="1"
-                  :label="t('console.autoStart')"
-                  data-testid="console-auto-start"
-                  @update:model-value="auto.plan = null"
-                />
-              </div>
-              <div class="col-6">
-                <q-toggle
-                  v-model="auto.skip"
-                  :label="t('console.autoSkip')"
-                  @update:model-value="auto.plan = null"
-                />
-              </div>
-              <div
-                v-if="auto.field === 'out_socket'"
-                class="col-12"
-              >
-                <q-toggle
-                  v-model="auto.append"
-                  :label="t('console.autoAppend')"
-                  data-testid="console-auto-append"
-                  @update:model-value="auto.plan = null"
-                />
-                <div class="text-caption text-grey-6">
-                  {{ t("console.busRunHint") }}
-                </div>
-              </div>
-              <div
-                v-if="auto.field === 'dsp_source'"
-                class="col-12"
-              >
-                <q-toggle
-                  v-model="auto.shared"
-                  :label="t('console.autoShared')"
-                  data-testid="console-auto-shared"
-                  @update:model-value="auto.plan = null"
-                />
-              </div>
+          </div>
+          <div
+            v-if="auto.field === 'out_socket'"
+            class="col-12"
+          >
+            <q-toggle
+              v-model="auto.append"
+              :label="t('console.autoAppend')"
+              data-testid="console-auto-append"
+              @update:model-value="auto.plan = null"
+            />
+            <div class="text-caption text-grey-6">
+              {{ t("console.busRunHint") }}
             </div>
-            <q-banner
-              v-if="auto.error"
-              dense
-              rounded
-              class="bg-negative text-white"
-              data-testid="console-auto-error"
-            >
-              {{ auto.error }}
-            </q-banner>
-            <div
-              v-if="auto.plan"
-              data-testid="console-auto-plan"
-            >
-              <div class="text-subtitle2">
-                {{ t("console.autoPlan", { n: auto.plan.length }) }}
-              </div>
-              <q-list
-                dense
-                bordered
-                separator
-              >
-                <q-item
-                  v-for="row in auto.plan"
-                  :key="row.channel_id || row.bus_id"
-                >
-                  <q-item-section data-testid="console-auto-plan-row">
-                    {{ planRowText(row, auto.field === "out_socket" ? t("console.mixShort") : "Ch", planWords(auto.field === "dsp_source")) }}
-                  </q-item-section>
-                </q-item>
-              </q-list>
-            </div>
-          </q-card-section>
+          </div>
+          <div
+            v-if="auto.field === 'dsp_source'"
+            class="col-12"
+          >
+            <q-toggle
+              v-model="auto.shared"
+              :label="t('console.autoShared')"
+              data-testid="console-auto-shared"
+              @update:model-value="auto.plan = null"
+            />
+          </div>
         </div>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
-            :label="t('common.cancel')"
-          />
-          <q-btn
-            outline
-            no-caps
-            icon="visibility"
-            :label="t('console.autoPreview')"
-            :disable="!auto.channels.length || !auto.port"
-            data-testid="console-auto-preview"
-            @click="runAuto(true)"
-          />
-          <AsyncBtn
-            color="primary"
-            no-caps
-            icon="check"
-            :label="t('console.autoApply')"
-            :disable="!auto.channels.length || !auto.port"
-            data-testid="console-auto-apply"
-            :action="() => runAuto(false)"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+        <EcBanner
+          v-if="auto.error"
+          tone="danger"
+          data-testid="console-auto-error"
+          :text="auto.error"
+        />
+        <div
+          v-if="auto.plan"
+          data-testid="console-auto-plan"
+        >
+          <div class="text-subtitle2">
+            {{ t("console.autoPlan", { n: auto.plan.length }) }}
+          </div>
+          <q-list
+            dense
+            bordered
+            separator
+          >
+            <q-item
+              v-for="row in auto.plan"
+              :key="row.channel_id || row.bus_id"
+            >
+              <q-item-section data-testid="console-auto-plan-row">
+                {{ planRowText(row, auto.field === "out_socket" ? t("console.mixShort") : "Ch", planWords(auto.field === "dsp_source")) }}
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </div>
+      </div>
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          :label="t('common.cancel')"
+        />
+        <q-btn
+          outline
+          no-caps
+          icon="visibility"
+          :label="t('console.autoPreview')"
+          :disable="!auto.channels.length || !auto.port"
+          data-testid="console-auto-preview"
+          @click="runAuto(true)"
+        />
+        <EcAsyncBtn
+          unelevated
+          color="primary"
+          no-caps
+          icon="check"
+          :label="t('console.autoApply')"
+          :disable="!auto.channels.length || !auto.port"
+          data-testid="console-auto-apply"
+          :action="() => runAuto(false)"
+        />
+      </template>
+    </AppDialog>
 
     <!-- bulk clear -->
-    <q-dialog
+    <AppDialog
       v-model="bulkOpen"
-      :maximized="$q.screen.lt.sm"
+      :title="t('console.bulkClear')"
+      size="lg"
+      data-testid="console-bulk-dialog"
     >
-      <q-card
-        :class="['console-dialog column no-wrap', { 'console-dialog--full': $q.screen.lt.sm }]"
-        data-testid="console-bulk-dialog"
-      >
-        <q-card-section class="text-h6">
-          {{ t("console.bulkClear") }}
-        </q-card-section>
-        <div class="console-dialog-body">
-          <q-card-section class="q-gutter-sm">
-            <div class="text-caption text-grey-6">
-              {{ t("console.bulkHelp") }}
-            </div>
-            <StripPicker
-              v-model="bulkIds"
-              :items="patchedItems"
-              :label="t('console.autoChannels')"
-              :title="t('console.bulkClear')"
-              data-testid="console-bulk-channels"
-            />
-          </q-card-section>
+      <div class="q-gutter-sm">
+        <div class="text-caption text-grey-6">
+          {{ t("console.bulkHelp") }}
         </div>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
-            :label="t('common.cancel')"
-          />
-          <AsyncBtn
-            color="negative"
-            no-caps
-            icon="link_off"
-            :label="t('console.bulkApply', { n: bulkIds.length })"
-            :disable="!bulkIds.length"
-            data-testid="console-bulk-apply"
-            :action="runBulkClear"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+        <StripPicker
+          v-model="bulkIds"
+          :items="patchedItems"
+          :label="t('console.autoChannels')"
+          :title="t('console.bulkClear')"
+          data-testid="console-bulk-channels"
+        />
+      </div>
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          :label="t('common.cancel')"
+        />
+        <EcAsyncBtn
+          color="negative"
+          no-caps
+          icon="link_off"
+          :label="t('console.bulkApply', { n: bulkIds.length })"
+          :disable="!bulkIds.length"
+          data-testid="console-bulk-apply"
+          :action="runBulkClear"
+        />
+      </template>
+    </AppDialog>
 
     <!-- manual profile -->
-    <q-dialog
+    <AppDialog
       v-model="manualOpen"
-      :maximized="$q.screen.lt.sm"
+      :title="t('console.manual')"
+      size="lg"
     >
-      <q-card
-        :class="['console-dialog column no-wrap', { 'console-dialog--full': $q.screen.lt.sm }]"
+      <div
+        class="q-gutter-sm"
+        data-testid="console-manual-form"
       >
-        <q-card-section class="text-h6">
-          {{ t("console.manual") }}
-        </q-card-section>
-        <div class="console-dialog-body">
-          <q-card-section
-            class="q-gutter-sm"
-            data-testid="console-manual-form"
-          >
+        <q-input
+          v-model="form.name"
+          dense
+          outlined
+          :label="t('console.consoleName')"
+        />
+        <div class="row q-col-gutter-sm">
+          <div class="col-6">
+            <NumberField
+              v-model="form.total_slots"
+              live
+              nullable
+              integer
+              :min="0"
+              :label="t('console.totalSlots')"
+              :hint="t('console.totalSlotsHint')"
+              data-testid="console-form-slots"
+            />
+          </div>
+          <div class="col-6">
+            <NumberField
+              v-model="form.max_mixes"
+              live
+              nullable
+              integer
+              :min="0"
+              :label="t('console.maxMixes')"
+            />
+          </div>
+          <div class="col-6">
+            <NumberField
+              v-model="form.stereo_slot_cost"
+              live
+              nullable
+              integer
+              :min="1"
+              :label="t('console.stereoCost')"
+            />
+          </div>
+          <div class="col-6">
+            <NumberField
+              v-model="form.lcr_slot_cost"
+              live
+              nullable
+              integer
+              :min="1"
+              :label="t('console.lcrCost')"
+            />
+          </div>
+          <div class="col-6">
+            <NumberField
+              v-model="form.mono"
+              live
+              nullable
+              integer
+              :min="0"
+              :label="t('console.monoInputs')"
+            />
+          </div>
+          <div class="col-6">
+            <NumberField
+              v-model="form.dcas"
+              live
+              nullable
+              integer
+              :min="0"
+              :label="t('console.dcas')"
+            />
+          </div>
+          <div class="col-6">
+            <NumberField
+              v-model="form.fx_returns"
+              live
+              nullable
+              integer
+              :min="0"
+              :label="t('console.fxReturns')"
+              :hint="t('console.fxReturnsHint')"
+              data-testid="console-form-fx"
+            />
+          </div>
+          <div class="col-6">
+            <NumberField
+              v-model="form.layers"
+              live
+              nullable
+              integer
+              :min="1"
+              :label="t('console.layers')"
+            />
+          </div>
+        </div>
+        <q-toggle
+          v-model="form.odd_even"
+          :label="t('console.oddEven')"
+        />
+        <q-toggle
+          v-model="form.adjacent"
+          :label="t('console.adjacentPairing')"
+        />
+        <div class="text-subtitle2">
+          {{ t("console.banks") }}
+        </div>
+        <div
+          v-for="(b, i) in form.banks"
+          :key="i"
+          class="row q-col-gutter-sm items-center"
+          data-testid="console-form-bank"
+        >
+          <div class="col-12 col-sm-3">
             <q-input
-              v-model="form.name"
+              v-model="b.id"
               dense
               outlined
-              :label="t('console.consoleName')"
+              label="ID"
             />
-            <div class="row q-col-gutter-sm">
-              <div class="col-6">
-                <NumberField
-                  v-model="form.total_slots"
-                  live
-                  nullable
-                  integer
-                  :min="0"
-                  :label="t('console.totalSlots')"
-                  :hint="t('console.totalSlotsHint')"
-                  data-testid="console-form-slots"
-                />
-              </div>
-              <div class="col-6">
-                <NumberField
-                  v-model="form.max_mixes"
-                  live
-                  nullable
-                  integer
-                  :min="0"
-                  :label="t('console.maxMixes')"
-                />
-              </div>
-              <div class="col-6">
-                <NumberField
-                  v-model="form.stereo_slot_cost"
-                  live
-                  nullable
-                  integer
-                  :min="1"
-                  :label="t('console.stereoCost')"
-                />
-              </div>
-              <div class="col-6">
-                <NumberField
-                  v-model="form.lcr_slot_cost"
-                  live
-                  nullable
-                  integer
-                  :min="1"
-                  :label="t('console.lcrCost')"
-                />
-              </div>
-              <div class="col-6">
-                <NumberField
-                  v-model="form.mono"
-                  live
-                  nullable
-                  integer
-                  :min="0"
-                  :label="t('console.monoInputs')"
-                />
-              </div>
-              <div class="col-6">
-                <NumberField
-                  v-model="form.dcas"
-                  live
-                  nullable
-                  integer
-                  :min="0"
-                  :label="t('console.dcas')"
-                />
-              </div>
-              <div class="col-6">
-                <NumberField
-                  v-model="form.fx_returns"
-                  live
-                  nullable
-                  integer
-                  :min="0"
-                  :label="t('console.fxReturns')"
-                  :hint="t('console.fxReturnsHint')"
-                  data-testid="console-form-fx"
-                />
-              </div>
-              <div class="col-6">
-                <NumberField
-                  v-model="form.layers"
-                  live
-                  nullable
-                  integer
-                  :min="1"
-                  :label="t('console.layers')"
-                />
-              </div>
-            </div>
-            <q-toggle
-              v-model="form.odd_even"
-              :label="t('console.oddEven')"
+          </div>
+          <div class="col-12 col-sm-5">
+            <q-input
+              v-model="b.label"
+              dense
+              outlined
+              :label="t('console.bankLabel')"
             />
-            <q-toggle
-              v-model="form.adjacent"
-              :label="t('console.adjacentPairing')"
+          </div>
+          <div class="col-12 col-sm-3">
+            <NumberField
+              v-model="b.faders"
+              live
+              nullable
+              integer
+              :min="0"
+              :label="t('console.faders')"
             />
-            <div class="text-subtitle2">
-              {{ t("console.banks") }}
-            </div>
-            <div
-              v-for="(b, i) in form.banks"
-              :key="i"
-              class="row q-col-gutter-sm items-center"
-              data-testid="console-form-bank"
-            >
-              <div class="col-12 col-sm-3">
-                <q-input
-                  v-model="b.id"
-                  dense
-                  outlined
-                  label="ID"
-                />
-              </div>
-              <div class="col-12 col-sm-5">
-                <q-input
-                  v-model="b.label"
-                  dense
-                  outlined
-                  :label="t('console.bankLabel')"
-                />
-              </div>
-              <div class="col-12 col-sm-3">
-                <NumberField
-                  v-model="b.faders"
-                  live
-                  nullable
-                  integer
-                  :min="0"
-                  :label="t('console.faders')"
-                />
-              </div>
-              <div class="col-12 col-sm-1">
-                <q-btn
-                  flat
-                  dense
-                  round
-                  icon="close"
-                  :aria-label="t('workspace.remove')"
-                  class="ec-tap"
-                  @click="form.banks.splice(i, 1)"
-                />
-              </div>
-            </div>
+          </div>
+          <div class="col-12 col-sm-1">
             <q-btn
               flat
-              no-caps
-              icon="add"
-              data-edit
-              :label="t('console.addBank')"
-              data-testid="console-form-bank-add"
-              @click="form.banks.push({ id: String.fromCharCode(65 + form.banks.length), label: '', faders: 12 })"
+              dense
+              round
+              icon="close"
+              :aria-label="t('workspace.remove')"
+              class="ec-tap"
+              @click="form.banks.splice(i, 1)"
             />
-            <div class="text-subtitle2 q-mt-sm">
-              {{ t("console.expansionPorts") }}
-            </div>
-            <div class="text-caption text-grey-6">
-              {{ t("console.expansionPortsHint") }}
-            </div>
-            <div
-              v-for="(x, i) in form.expansion"
-              :key="i"
-              class="row q-col-gutter-sm items-center"
-              data-testid="console-form-expansion"
-            >
-              <div class="col-12 col-sm-3">
-                <q-input
-                  v-model="x.protocol"
-                  dense
-                  outlined
-                  :label="t('console.protocol')"
-                  placeholder="dante"
-                  data-testid="console-form-exp-protocol"
-                />
-              </div>
-              <div class="col-6 col-sm-2">
-                <NumberField
-                  v-model="x.slots"
-                  live
-                  nullable
-                  integer
-                  :min="0"
-                  :label="t('console.slotsShort')"
-                />
-              </div>
-              <div class="col-6 col-sm-2">
-                <NumberField
-                  v-model="x.max_channels"
-                  live
-                  nullable
-                  integer
-                  :min="0"
-                  :label="t('console.maxTotal')"
-                  data-testid="console-form-exp-max"
-                />
-              </div>
-              <div class="col-6 col-sm-2">
-                <NumberField
-                  v-model="x.max_channels_in"
-                  live
-                  nullable
-                  integer
-                  :min="0"
-                  :label="t('console.maxIn')"
-                />
-              </div>
-              <div class="col-6 col-sm-2">
-                <NumberField
-                  v-model="x.max_channels_out"
-                  live
-                  nullable
-                  integer
-                  :min="0"
-                  :label="t('console.maxOut')"
-                />
-              </div>
-              <div class="col-auto">
-                <q-btn
-                  flat
-                  dense
-                  round
-                  icon="close"
-                  :aria-label="t('workspace.remove')"
-                  class="ec-tap"
-                  @click="form.expansion.splice(i, 1)"
-                />
-              </div>
-            </div>
-            <q-btn
-              flat
-              no-caps
-              icon="add"
-              data-edit
-              :label="t('console.addExpansionPort')"
-              data-testid="console-form-exp-add"
-              @click="form.expansion.push({ protocol: '', slots: 1, max_channels: null, max_channels_in: null, max_channels_out: null })"
-            />
-          </q-card-section>
+          </div>
         </div>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
-            :label="t('common.cancel')"
-          />
-          <AsyncBtn
-            color="primary"
-            no-caps
-            :label="t('console.save')"
-            data-testid="console-form-save"
-            :action="saveManual"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+        <q-btn
+          flat
+          no-caps
+          icon="add"
+          data-edit
+          :label="t('console.addBank')"
+          data-testid="console-form-bank-add"
+          @click="form.banks.push({ id: String.fromCharCode(65 + form.banks.length), label: '', faders: 12 })"
+        />
+        <div class="text-subtitle2 q-mt-sm">
+          {{ t("console.expansionPorts") }}
+        </div>
+        <div class="text-caption text-grey-6">
+          {{ t("console.expansionPortsHint") }}
+        </div>
+        <div
+          v-for="(x, i) in form.expansion"
+          :key="i"
+          class="row q-col-gutter-sm items-center"
+          data-testid="console-form-expansion"
+        >
+          <div class="col-12 col-sm-3">
+            <q-input
+              v-model="x.protocol"
+              dense
+              outlined
+              :label="t('console.protocol')"
+              placeholder="dante"
+              data-testid="console-form-exp-protocol"
+            />
+          </div>
+          <div class="col-6 col-sm-2">
+            <NumberField
+              v-model="x.slots"
+              live
+              nullable
+              integer
+              :min="0"
+              :label="t('console.slotsShort')"
+            />
+          </div>
+          <div class="col-6 col-sm-2">
+            <NumberField
+              v-model="x.max_channels"
+              live
+              nullable
+              integer
+              :min="0"
+              :label="t('console.maxTotal')"
+              data-testid="console-form-exp-max"
+            />
+          </div>
+          <div class="col-6 col-sm-2">
+            <NumberField
+              v-model="x.max_channels_in"
+              live
+              nullable
+              integer
+              :min="0"
+              :label="t('console.maxIn')"
+            />
+          </div>
+          <div class="col-6 col-sm-2">
+            <NumberField
+              v-model="x.max_channels_out"
+              live
+              nullable
+              integer
+              :min="0"
+              :label="t('console.maxOut')"
+            />
+          </div>
+          <div class="col-auto">
+            <q-btn
+              flat
+              dense
+              round
+              icon="close"
+              :aria-label="t('workspace.remove')"
+              class="ec-tap"
+              @click="form.expansion.splice(i, 1)"
+            />
+          </div>
+        </div>
+        <q-btn
+          flat
+          no-caps
+          icon="add"
+          data-edit
+          :label="t('console.addExpansionPort')"
+          data-testid="console-form-exp-add"
+          @click="form.expansion.push({ protocol: '', slots: 1, max_channels: null, max_channels_in: null, max_channels_out: null })"
+        />
+      </div>
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          :label="t('common.cancel')"
+        />
+        <EcAsyncBtn
+          unelevated
+          color="primary"
+          no-caps
+          :label="t('console.save')"
+          data-testid="console-form-save"
+          :action="saveManual"
+        />
+      </template>
+    </AppDialog>
     <ListBulkDialog
       v-model="bulkBusOpen"
       outputs
@@ -879,7 +846,10 @@
 </template>
 
 <script setup>
-import AsyncBtn from '@/components/AsyncBtn.vue';
+import { useConfirm } from "@/composables/useConfirm";
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
+import AppDialog from "@/components/AppDialog.vue";
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 // The digital-console tools of one channel list: profile (preset / Stockwire / manual), bus-pool
 // budget, stereo links, soft patch + direct outs and the fader map. It talks to the audio console
 // API (/jobs/:id/channel-lists/:listId/...), never the generic graph routes, because that API is
@@ -989,6 +959,7 @@ const props = defineProps({
 const emit = defineEmits(["changed", "profile-set"]);
 const { t, te } = useI18n();
 const $q = useQuasar();
+const confirm = useConfirm();
 
 // What this desk calls joining two strips into one stereo channel (profile.pairing_term): an
 // Allen & Heath GLD "gangs" them, every other console "links" them. A pair behaves the same in
@@ -1057,7 +1028,6 @@ const selPortKey = ref(null);
 const selChannelId = ref(null);
 const gridPage = ref(1);
 const quickOpen = ref(false);
-const channelFilter = ref("");
 const autoOpen = ref(false);
 const auto = reactive({ field: "dsp_source", channels: [], port: null, start: 1, skip: true, append: false, shared: false, plan: null, error: "" });
 const bulkOpen = ref(false);
@@ -1351,12 +1321,11 @@ async function withForce(send) {
     await changed();
   } catch (err) {
     if (err?.response?.status === 409 && err.response.data?.detail?.budget) {
-      $q.dialog({
+      confirm({
         title: t("console.overBudget"),
         message: err.response.data.detail.message,
-        ok: { label: t("console.addAnyway"), color: "warning", "data-testid": "console-add-anyway", noCaps: true },
-        cancel: { label: t("common.cancel"), flat: true, noCaps: true },
-        persistent: true,
+        okLabel: t("console.addAnyway"),
+        "data-testid": "console-add-anyway",
       }).onOk(async () => {
         try {
           await send({ force: true });
@@ -1744,7 +1713,7 @@ async function persistFx() {
       const detail = err?.response?.data?.detail;
       if (!force && err?.response?.status === 409 && detail?.budget) {
         const ok = await new Promise((resolve) =>
-          $q.dialog({ title: t("console.fxBudgetTitle"), message: detail.message, cancel: true, persistent: true })
+          confirm({ title: t("console.fxBudgetTitle"), message: detail.message })
             .onOk(() => resolve(true))
             .onCancel(() => resolve(false))
             .onDismiss(() => resolve(false)),
@@ -1812,11 +1781,11 @@ function onCellTap(s) {
   $q.notify({ type: "positive", message: t("console.faderTapPlaced"), timeout: 1200 });
 }
 function confirmUnpin(st) {
-  $q.dialog({
+  confirm({
     title: t("console.faderUnpinTitle"),
     message: t("console.faderUnpinConfirm", { name: `${st.number} ${st.label}`.trim() }),
-    cancel: true,
-    persistent: true,
+    okLabel: t("console.faderUnpin"),
+    danger: true,
   }).onOk(() => {
     commitLayout(unpinFaderStrip(draft.value, fader.value, { strip: st.id }));
     if (pendingStrip.value === st.id) pendingStrip.value = null;
@@ -1902,7 +1871,7 @@ function autoFillFaders() {
     }
   };
   if (!fader.value?.custom) return run();
-  return $q.dialog({ title: t("console.faderAutoFillTitle"), message: t("console.faderAutoFillConfirm"), cancel: true }).onOk(run);
+  return confirm({ title: t("console.faderAutoFillTitle"), message: t("console.faderAutoFillConfirm") }).onOk(run);
 }
 // "Place unplaced strips": everything already placed stays; each unplaced strip goes on the next
 // free fader (the server says so when the surface is full)
@@ -2002,7 +1971,7 @@ function pairHint(tile) {
 async function onTile(tile) {
   if (pairBusy.value || tile.state === "blocked") return;
   if (tile.state === "linked") {
-    $q.dialog({ title: tp("console.unlink"), message: tp("console.unlinkConfirm", { pair: tile.label }), cancel: true }).onOk(() => unlinkTiles([tile]));
+    confirm({ title: tp("console.unlink"), message: tp("console.unlinkConfirm", { pair: tile.label }), okLabel: tp("console.unlink") }).onOk(() => unlinkTiles([tile]));
     return;
   }
   await linkTiles([tile]);
@@ -2056,7 +2025,7 @@ function linkRange() {
 function unlinkRange() {
   const tiles = tilesInRange(pairTiles.value, pairRange.value).filter((x) => x.state === "linked");
   if (!tiles.length) return $q.notify({ type: "info", message: t("console.pairNone") });
-  $q.dialog({ title: tp("console.unlinkRange"), message: tp("console.unlinkRangeConfirm", { n: tiles.length }), cancel: true }).onOk(() => unlinkTiles(tiles));
+  confirm({ title: tp("console.unlinkRange"), message: tp("console.unlinkRangeConfirm", { n: tiles.length }), okLabel: tp("console.unlinkRange") }).onOk(() => unlinkTiles(tiles));
   return null;
 }
 // --- soft patch ------------------------------------------------------------------------------
@@ -2261,12 +2230,8 @@ const selRef = computed(() => selChannel.value?.[modeField.value] || null);
 const selOrphaned = computed(() => !!selChannel.value?.[`${modeField.value}_orphaned`]);
 const channelOptions = computed(() =>
   targetStrips.value
-    .map((c) => ({ value: c.id, label: `${numberedLabel(targetPrefix.value, c.channel_number, c.source_label)}${c[modeField.value] ? ` · ${refLabel(c[modeField.value])}` : ""}`.trim() }))
-    .filter((o) => !channelFilter.value || o.label.toLowerCase().includes(channelFilter.value)),
+    .map((c) => ({ value: c.id, label: `${numberedLabel(targetPrefix.value, c.channel_number, c.source_label)}${c[modeField.value] ? ` · ${refLabel(c[modeField.value])}` : ""}`.trim() })),
 );
-function filterChannels(val, update) {
-  update(() => { channelFilter.value = (val || "").toLowerCase(); });
-}
 function selectPort(p) {
   selPortKey.value = portKey(p);
   gridPage.value = 1;
@@ -2461,7 +2426,7 @@ function onModeChange() {
 const selPatched = computed(() => selIds.value.filter((id) => targetStrips.value.find((c) => c.id === id)?.[modeField.value]));
 function clearSelected() {
   const ids = selPatched.value;
-  $q.dialog({ title: t("console.bulkClear"), message: t("console.clearSelConfirm", { n: ids.length }), cancel: true, persistent: true }).onOk(async () => {
+  confirm({ title: t("console.bulkClear"), message: t("console.clearSelConfirm", { n: ids.length }), okLabel: t("console.bulkClear"), danger: true }).onOk(async () => {
     try {
       await api.put(`${lb.value}/soft-patch/bulk`, bulkClearBody(modeField.value, ids));
       applied();
@@ -2480,11 +2445,9 @@ async function patchSelectedFrom(sk) {
     const { data } = await api.post(`${lb.value}/soft-patch/auto`, body(true));
     const shown = data.plan.slice(0, 6).map((r) => planRowText(r, targetPrefix.value, planWords(modeField.value === "dsp_source"))).join(", ");
     const more = data.plan.length > 6 ? ` … +${data.plan.length - 6}` : "";
-    $q.dialog({
+    confirm({
       title: t("console.patchSelectedTitle", { n: data.plan.length, x: sk.socket }),
       message: `${shown}${more}`,
-      cancel: true,
-      persistent: true,
     }).onOk(async () => {
       try {
         const done = await patcher.withMove((move) => api.post(`${lb.value}/soft-patch/auto`, body(false), moveParams(move)));
@@ -2743,7 +2706,6 @@ provide(CONSOLE_PANEL, {
   expansionFacts,
   expansionLimit,
   fader,
-  filterChannels,
   fitCard,
   fxBuiltIn,
   fxConfigured,
@@ -2887,26 +2849,3 @@ provide(CONSOLE_PANEL, {
   visibleStrips,
 });
 </script>
-
-<style scoped>
-.console-dialog {
-  width: 100%;
-  min-width: 320px;
-  max-width: 720px;
-  /* Leave a margin under the viewport so the card never runs off screen; the body in between
-     scrolls, which keeps the title and the action buttons in view for long lists and forms. */
-  max-height: calc(100vh - 32px);
-}
-/* On a phone the dialog is maximised: fill the screen instead of hugging the content. */
-.console-dialog--full {
-  max-width: none;
-  max-height: 100vh;
-  height: 100%;
-}
-.console-dialog-body {
-  flex: 1 1 auto;
-  /* min-height 0 lets a flex child shrink below its content so overflow can scroll */
-  min-height: 0;
-  overflow: auto;
-}
-</style>

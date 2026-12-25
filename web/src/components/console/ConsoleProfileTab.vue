@@ -1,13 +1,11 @@
 <template>
   <div class="row items-center q-gutter-sm q-mb-sm">
-    <q-chip
-      square
-      :color="simple ? 'grey-7' : 'primary'"
-      text-color="white"
+    <EcStatusChip
+      :tone="simple ? 'neutral' : 'info'"
       data-testid="console-source"
     >
       {{ simple ? t("console.sourceNone") : t(`console.source.${summary?.source}`) }}
-    </q-chip>
+    </EcStatusChip>
     <span
       v-if="summary?.profile?.name"
       class="text-subtitle2"
@@ -254,6 +252,7 @@
 // the tab's markup, so its template is unchanged from when it lived in the panel.
 import { inject } from 'vue';
 import { CONSOLE_PANEL } from '@/components/console/context';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import NumberField from '@/components/NumberField.vue';
 
 const {

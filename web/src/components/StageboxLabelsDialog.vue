@@ -1,212 +1,205 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('labels.title')"
+    data-testid="labels-dialog"
+    data-view-ok
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card
-      style="width: 560px; max-width: 96vw"
-      data-testid="labels-dialog"
-      data-view-ok
-    >
-      <q-card-section class="text-h6">
-        {{ t('labels.title') }}
-      </q-card-section>
-      <q-card-section class="q-pt-none column q-gutter-sm">
-        <div class="text-caption text-grey-6">
-          {{ t('labels.hint') }}
-        </div>
+    <div class="column q-gutter-sm">
+      <div class="text-caption text-grey-6">
+        {{ t('labels.hint') }}
+      </div>
 
-        <!-- Print to: a Brother QL straight over USB, or the PDF on any printer (stockwire-rental's
+      <!-- Print to: a Brother QL straight over USB, or the PDF on any printer (stockwire-rental's
              two ways, utils/brotherPrint.js). -->
-        <div class="text-body2">
-          {{ t('labels.printTo') }}
+      <div class="text-body2">
+        {{ t('labels.printTo') }}
+      </div>
+      <q-btn-toggle
+        v-model="target"
+        spread
+        unelevated
+        no-caps
+        toggle-color="primary"
+        :options="targetOptions"
+        :disable="busy"
+        data-testid="labels-target"
+      />
+      <div
+        v-if="target === 'brother'"
+        class="row items-center q-gutter-sm"
+        data-testid="labels-printer"
+      >
+        <div
+          v-if="connected"
+          class="text-positive text-caption"
+        >
+          <q-icon name="check_circle" /> {{ t('labels.printerConnected') }}
         </div>
+        <template v-else>
+          <div class="text-warning text-caption">
+            <q-icon name="warning" /> {{ t('labels.noPrinter') }}
+          </div>
+          <q-btn
+            dense
+            flat
+            no-caps
+            color="primary"
+            :label="t('labels.connectPrinter')"
+            :loading="connecting"
+            data-testid="labels-connect"
+            @click="connect"
+          />
+        </template>
+      </div>
+
+      <div class="row items-center q-gutter-sm">
+        <span class="text-body2">{{ t('labels.roll') }}</span>
         <q-btn-toggle
-          v-model="target"
-          spread
-          unelevated
+          v-model="options.roll_mm"
+          dense
           no-caps
           toggle-color="primary"
-          :options="targetOptions"
-          :disable="busy"
-          data-testid="labels-target"
+          :options="[
+            { label: '62 mm', value: 62 },
+            { label: '29 mm', value: 29 },
+          ]"
+          data-testid="labels-roll"
         />
-        <div
-          v-if="target === 'brother'"
-          class="row items-center q-gutter-sm"
-          data-testid="labels-printer"
-        >
-          <div
-            v-if="connected"
-            class="text-positive text-caption"
-          >
-            <q-icon name="check_circle" /> {{ t('labels.printerConnected') }}
-          </div>
-          <template v-else>
-            <div class="text-warning text-caption">
-              <q-icon name="warning" /> {{ t('labels.noPrinter') }}
-            </div>
-            <q-btn
-              dense
-              flat
-              no-caps
-              color="primary"
-              :label="t('labels.connectPrinter')"
-              :loading="connecting"
-              data-testid="labels-connect"
-              @click="connect"
-            />
-          </template>
-        </div>
-
-        <div class="row items-center q-gutter-sm">
-          <span class="text-body2">{{ t('labels.roll') }}</span>
-          <q-btn-toggle
-            v-model="options.roll_mm"
-            dense
-            no-caps
-            toggle-color="primary"
-            :options="[
-              { label: '62 mm', value: 62 },
-              { label: '29 mm', value: 29 },
-            ]"
-            data-testid="labels-roll"
-          />
-        </div>
+      </div>
+      <q-toggle
+        v-model="options.box_label"
+        :label="t('labels.boxLabel')"
+        data-testid="labels-box"
+      />
+      <div
+        v-if="options.box_label"
+        class="row q-col-gutter-sm items-center q-pl-lg"
+      >
         <q-toggle
-          v-model="options.box_label"
-          :label="t('labels.boxLabel')"
-          data-testid="labels-box"
+          v-model="options.qr"
+          class="col-12 col-sm-5"
+          :label="t('labels.qr')"
+          data-testid="labels-qr"
         />
-        <div
-          v-if="options.box_label"
-          class="row q-col-gutter-sm items-center q-pl-lg"
-        >
-          <q-toggle
-            v-model="options.qr"
-            class="col-12 col-sm-5"
-            :label="t('labels.qr')"
-            data-testid="labels-qr"
-          />
-          <q-select
-            v-if="options.qr"
-            v-model="options.ttl_minutes"
-            class="col-12 col-sm-7"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="lifetimeOptions"
-            :label="t('labels.lifetime')"
-            data-testid="labels-lifetime"
-          />
-        </div>
-        <q-toggle
-          v-model="options.strips"
-          :label="t('labels.strips')"
-          data-testid="labels-strips"
-        />
-        <NumberField
-          v-if="options.strips"
-          v-model="options.pitch_mm"
-          live
-          nullable
-          class="q-pl-lg"
-          :min="8"
-          :max="60"
-          suffix="mm"
-          :label="t('labels.pitch')"
-          :hint="t('labels.pitchHint')"
-          data-testid="labels-pitch"
-        />
-        <q-toggle
-          v-model="options.cables"
-          :label="t('labels.cables')"
-          data-testid="labels-cables"
-        />
-
-        <div class="text-subtitle2 q-mt-md">
-          {{ t('labels.boxes') }}
-        </div>
-        <q-spinner
-          v-if="loading"
-          color="primary"
-        />
-        <div
-          v-else-if="!boxes.length"
-          class="text-grey-6"
-        >
-          {{ t('labels.noBoxes') }}
-        </div>
-        <q-list
-          v-else
+        <q-select
+          v-if="options.qr"
+          v-model="options.ttl_minutes"
+          class="col-12 col-sm-7"
           dense
-          bordered
-          separator
-          class="labels-boxes rounded-borders"
-        >
-          <q-item
-            v-for="box in boxes"
-            :key="box.id"
-            v-ripple
-            tag="label"
-            data-testid="labels-box-row"
-          >
-            <q-item-section side>
-              <q-checkbox
-                :model-value="picked.has(box.id)"
-                data-testid="labels-box-pick"
-                @update:model-value="picked = togglePick(picked, box.id)"
-              />
-            </q-item-section>
-            <q-item-section>
-              <q-item-label>{{ box.name }}</q-item-label>
-              <q-item-label caption>
-                {{ t('labels.used', { used: box.used, sockets: box.sockets }) }}
-              </q-item-label>
-            </q-item-section>
-          </q-item>
-        </q-list>
+          outlined
+          emit-value
+          map-options
+          :options="lifetimeOptions"
+          :label="t('labels.lifetime')"
+          data-testid="labels-lifetime"
+        />
+      </div>
+      <q-toggle
+        v-model="options.strips"
+        :label="t('labels.strips')"
+        data-testid="labels-strips"
+      />
+      <NumberField
+        v-if="options.strips"
+        v-model="options.pitch_mm"
+        live
+        nullable
+        class="q-pl-lg"
+        :min="8"
+        :max="60"
+        suffix="mm"
+        :label="t('labels.pitch')"
+        :hint="t('labels.pitchHint')"
+        data-testid="labels-pitch"
+      />
+      <q-toggle
+        v-model="options.cables"
+        :label="t('labels.cables')"
+        data-testid="labels-cables"
+      />
 
-        <div
-          v-if="error"
-          class="text-negative text-body2"
-          data-testid="labels-error"
+      <div class="text-subtitle2 q-mt-md">
+        {{ t('labels.boxes') }}
+      </div>
+      <q-spinner
+        v-if="loading"
+        color="primary"
+      />
+      <EcEmptyState
+        v-else-if="!boxes.length"
+        dense
+        :text="t('labels.noBoxes')"
+      />
+      <q-list
+        v-else
+        dense
+        bordered
+        separator
+        class="labels-boxes rounded-borders"
+      >
+        <q-item
+          v-for="box in boxes"
+          :key="box.id"
+          v-ripple
+          tag="label"
+          data-testid="labels-box-row"
         >
-          {{ error }}
-        </div>
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          v-close-popup
-          flat
-          no-caps
-          :label="t('app.actions.cancel')"
-        />
-        <q-btn
-          flat
-          no-caps
-          icon="download"
-          :label="t('labels.download')"
-          :loading="busy === 'download'"
-          :disable="!ready || !!busy"
-          data-testid="labels-download"
-          @click="make('download')"
-        />
-        <q-btn
-          color="primary"
-          no-caps
-          icon="print"
-          :label="t('labels.print', { count: picked.size }, picked.size)"
-          :loading="busy === 'print'"
-          :disable="!ready || !!busy || (target === 'brother' && !connected)"
-          data-testid="labels-print"
-          @click="make('print')"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+          <q-item-section side>
+            <q-checkbox
+              :model-value="picked.has(box.id)"
+              data-testid="labels-box-pick"
+              @update:model-value="picked = togglePick(picked, box.id)"
+            />
+          </q-item-section>
+          <q-item-section>
+            <q-item-label>{{ box.name }}</q-item-label>
+            <q-item-label caption>
+              {{ t('labels.used', { used: box.used, sockets: box.sockets }) }}
+            </q-item-label>
+          </q-item-section>
+        </q-item>
+      </q-list>
+
+      <div
+        v-if="error"
+        class="text-negative text-body2"
+        data-testid="labels-error"
+      >
+        {{ error }}
+      </div>
+    </div>
+    <template #actions>
+      <q-btn
+        v-close-popup
+        flat
+        no-caps
+        :label="t('app.actions.cancel')"
+      />
+      <q-btn
+        flat
+        no-caps
+        icon="download"
+        :label="t('labels.download')"
+        :loading="busy === 'download'"
+        :disable="!ready || !!busy"
+        data-testid="labels-download"
+        @click="make('download')"
+      />
+      <q-btn
+        unelevated
+        color="primary"
+        no-caps
+        icon="print"
+        :label="t('labels.print', { count: picked.size }, picked.size)"
+        :loading="busy === 'print'"
+        :disable="!ready || !!busy || (target === 'brother' && !connected)"
+        data-testid="labels-print"
+        @click="make('print')"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -226,6 +219,8 @@ import {
   printBitmaps,
   readLoadedRoll,
 } from '@/utils/brotherPrint';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({

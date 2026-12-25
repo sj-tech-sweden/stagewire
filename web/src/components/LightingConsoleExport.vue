@@ -42,97 +42,88 @@
       </div>
     </div>
 
-    <q-dialog
+    <AppDialog
       v-model="dialogOpen"
+      :title="summary?.format === 'mvr' ? t('lightingExport.ma3') : t('lightingExport.qlc')"
       data-view-ok
+      data-testid="lighting-export-dialog"
     >
-      <q-card
-        style="width: 560px; max-width: 95vw"
-        data-testid="lighting-export-dialog"
-      >
-        <q-card-section class="text-h6">
-          {{ summary?.format === 'mvr' ? t('lightingExport.ma3') : t('lightingExport.qlc') }}
-        </q-card-section>
-        <q-card-section
-          v-if="summary"
-          class="q-pt-none"
+      <div v-if="summary">
+        <div
+          v-if="summary.format === 'mvr'"
+          class="q-mb-md"
         >
-          <div
-            v-if="summary.format === 'mvr'"
-            class="q-mb-md"
-          >
-            <NumberField
-              v-model="firstId"
-              live
-              nullable
-              integer
-              :min="1"
-              :label="t('lightingExport.firstId')"
-              :hint="t('lightingExport.firstIdHint')"
-              data-view-ok
-              data-testid="lighting-export-first-id"
-            />
-            <div class="text-caption text-grey-7 q-mt-sm">
-              {{ t('lightingExport.ma3Types') }}
-            </div>
-          </div>
-          <div
-            v-else
-            class="q-mb-sm"
-            data-testid="lighting-export-matched"
-          >
-            {{ t('lightingExport.qlcMatched', { matched: summary.matched, total: summary.total }) }}
-          </div>
-          <div
-            v-if="!summary.total"
-            class="text-grey-7"
-          >
-            {{ t('lightingExport.empty') }}
-          </div>
-          <q-list
-            v-if="summary.notes.length"
-            dense
-            bordered
-            separator
-            class="rounded-borders"
-            data-testid="lighting-export-notes"
-          >
-            <q-item
-              v-for="(note, i) in summary.notes"
-              :key="`${note.id}-${note.issue}-${i}`"
-            >
-              <q-item-section>
-                <q-item-label>{{ note.label }}</q-item-label>
-                <q-item-label caption>
-                  {{ t(`lightingExport.issue.${note.issue}`) }}
-                </q-item-label>
-              </q-item-section>
-            </q-item>
-          </q-list>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
+          <NumberField
+            v-model="firstId"
+            live
+            nullable
+            integer
+            :min="1"
+            :label="t('lightingExport.firstId')"
+            :hint="t('lightingExport.firstIdHint')"
             data-view-ok
-            :label="t('common.cancel')"
+            data-testid="lighting-export-first-id"
           />
-          <q-btn
-            unelevated
-            no-caps
-            color="primary"
-            icon="download"
-            data-view-ok
-            :label="t('lightingExport.download')"
-            :disable="!summary?.total"
-            :loading="downloading"
-            data-testid="lighting-export-download"
-            @click="download"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+          <div class="text-caption text-grey-7 q-mt-sm">
+            {{ t('lightingExport.ma3Types') }}
+          </div>
+        </div>
+        <div
+          v-else
+          class="q-mb-sm"
+          data-testid="lighting-export-matched"
+        >
+          {{ t('lightingExport.qlcMatched', { matched: summary.matched, total: summary.total }) }}
+        </div>
+        <div
+          v-if="!summary.total"
+          class="text-grey-7"
+        >
+          {{ t('lightingExport.empty') }}
+        </div>
+        <q-list
+          v-if="summary.notes.length"
+          dense
+          bordered
+          separator
+          class="rounded-borders"
+          data-testid="lighting-export-notes"
+        >
+          <q-item
+            v-for="(note, i) in summary.notes"
+            :key="`${note.id}-${note.issue}-${i}`"
+          >
+            <q-item-section>
+              <q-item-label>{{ note.label }}</q-item-label>
+              <q-item-label caption>
+                {{ t(`lightingExport.issue.${note.issue}`) }}
+              </q-item-label>
+            </q-item-section>
+          </q-item>
+        </q-list>
+      </div>
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          data-view-ok
+          :label="t('common.cancel')"
+        />
+        <q-btn
+          unelevated
+          no-caps
+          color="primary"
+          icon="download"
+          data-view-ok
+          :label="t('lightingExport.download')"
+          :disable="!summary?.total"
+          :loading="downloading"
+          data-testid="lighting-export-download"
+          @click="download"
+        />
+      </template>
+    </AppDialog>
   </div>
 </template>
 
@@ -142,6 +133,7 @@ import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
+import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({

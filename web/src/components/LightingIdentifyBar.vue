@@ -53,16 +53,12 @@
       {{ t('lightingIdentify.oldLink') }}
     </div>
 
-    <q-banner
+    <EcBanner
       v-if="status.active"
-      dense
-      rounded
-      class="bg-warning text-black q-mt-sm"
+      tone="warning"
+      class="q-mt-sm"
       data-testid="identify-status"
     >
-      <template #avatar>
-        <q-icon name="flare" />
-      </template>
       {{ statusText }}
       <div
         v-if="mirrorNote"
@@ -94,7 +90,7 @@
           @click="stop"
         />
       </template>
-    </q-banner>
+    </EcBanner>
     <div
       v-if="lastEnded"
       class="text-caption text-grey-7 q-mt-xs"
@@ -114,92 +110,85 @@
          fixture that mixes its colour, red/green/blue (or white). They all flash together, so
          an RGB fixture whose colour channels sit at 0 still lights up. Opens by itself when a
          fixture's mode has none, and from the banner to change them. -->
-    <q-dialog
+    <AppDialog
       :model-value="!!needsChannel"
+      :title="t('lightingIdentify.channelTitle', { mode: modeName })"
+      size="sm"
+      data-testid="identify-channel-dialog"
       @update:model-value="(v) => !v && (store.identifyNeedsChannel[jobId] = null)"
     >
-      <q-card
-        style="width: 440px; max-width: 95vw"
-        data-testid="identify-channel-dialog"
+      <div class="text-caption text-grey-7 q-mb-sm">
+        {{ t('lightingIdentify.channelHint') }}
+      </div>
+      <div
+        v-for="(row, i) in rows"
+        :key="i"
+        class="row q-col-gutter-sm items-center q-mb-xs"
       >
-        <q-card-section class="text-h6">
-          {{ t('lightingIdentify.channelTitle', { mode: modeName }) }}
-        </q-card-section>
-        <q-card-section class="q-pt-none">
-          <div class="text-caption text-grey-7 q-mb-sm">
-            {{ t('lightingIdentify.channelHint') }}
-          </div>
-          <div
-            v-for="(row, i) in rows"
-            :key="i"
-            class="row q-col-gutter-sm items-center q-mb-xs"
-          >
-            <NumberField
-              v-model="row.offset"
-              live
-              nullable
-              integer
-              class="col"
-              :min="1"
-              :max="footprint"
-              :label="t('lightingIdentify.channel', { n: footprint })"
-              :data-testid="`identify-channel-${i}`"
-            />
-            <NumberField
-              v-model="row.value"
-              live
-              nullable
-              integer
-              class="col"
-              :min="1"
-              :max="255"
-              :label="t('lightingIdentify.level')"
-              :data-testid="`identify-level-${i}`"
-            />
-            <div class="col-auto">
-              <q-btn
-                flat
-                dense
-                round
-                icon="close"
-                :disable="rows.length === 1"
-                :aria-label="t('workspace.remove')"
-                @click="rows.splice(i, 1)"
-              />
-            </div>
-          </div>
+        <NumberField
+          v-model="row.offset"
+          live
+          nullable
+          integer
+          class="col"
+          :min="1"
+          :max="footprint"
+          :label="t('lightingIdentify.channel', { n: footprint })"
+          :data-testid="`identify-channel-${i}`"
+        />
+        <NumberField
+          v-model="row.value"
+          live
+          nullable
+          integer
+          class="col"
+          :min="1"
+          :max="255"
+          :label="t('lightingIdentify.level')"
+          :data-testid="`identify-level-${i}`"
+        />
+        <div class="col-auto">
           <q-btn
             flat
             dense
-            no-caps
-            color="primary"
-            icon="add"
-            :label="t('lightingIdentify.addChannel')"
-            :disable="rows.length >= 8"
-            data-testid="identify-channel-add"
-            @click="rows.push({ offset: nextOffset(), value: 255 })"
+            round
+            icon="close"
+            :disable="rows.length === 1"
+            :aria-label="t('workspace.remove')"
+            @click="rows.splice(i, 1)"
           />
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            no-caps
-            :label="t('common.cancel')"
-          />
-          <q-btn
-            unelevated
-            no-caps
-            color="primary"
-            :label="t('lightingIdentify.saveAndFlash')"
-            :disable="!validRows"
-            :loading="saving"
-            data-testid="identify-channel-save"
-            @click="saveChannel"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+        </div>
+      </div>
+      <q-btn
+        flat
+        dense
+        no-caps
+        color="primary"
+        icon="add"
+        :label="t('lightingIdentify.addChannel')"
+        :disable="rows.length >= 8"
+        data-testid="identify-channel-add"
+        @click="rows.push({ offset: nextOffset(), value: 255 })"
+      />
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          no-caps
+          :label="t('common.cancel')"
+        />
+        <q-btn
+          unelevated
+          no-caps
+          color="primary"
+          :label="t('lightingIdentify.saveAndFlash')"
+          :disable="!validRows"
+          :loading="saving"
+          data-testid="identify-channel-save"
+          @click="saveChannel"
+        />
+      </template>
+    </AppDialog>
   </div>
 </template>
 
@@ -211,6 +200,8 @@ import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { useLightingNetworkStore } from '@/stores/lightingNetwork';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { apiErrorText } from '@/utils/errors';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
+import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
 
 const props = defineProps({

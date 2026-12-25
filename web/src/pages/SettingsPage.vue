@@ -98,12 +98,12 @@
                 <div class="text-caption text-grey-7">
                   {{ `${u.first_name} ${u.last_name}`.trim() }}
                 </div>
-                <q-badge
-                  :color="u.is_active ? 'positive' : 'grey'"
+                <EcStatusChip
                   class="q-mt-xs"
+                  :tone="u.is_active ? 'success' : 'neutral'"
                 >
                   {{ u.is_active ? t('settings.users.isActive') : t('settings.users.isInactive') }}
-                </q-badge>
+                </EcStatusChip>
                 <div class="text-caption q-mt-xs">
                   {{ t('settings.users.role') }}: {{ u.role }}
                 </div>
@@ -152,9 +152,11 @@
           >
             <template #body-cell-active="props">
               <q-td>
-                <q-badge :color="props.value ? 'positive' : 'grey'">
+                <EcStatusChip
+                  :tone="props.value ? 'success' : 'neutral'"
+                >
                   {{ props.value ? t('settings.users.isActive') : t('settings.users.isInactive') }}
-                </q-badge>
+                </EcStatusChip>
               </q-td>
             </template>
             <template #body-cell-actions="props">
@@ -187,73 +189,71 @@
             </template>
           </AdaptiveTable>
 
-          <q-dialog v-model="userDialog">
-            <q-card style="min-width: 420px">
-              <q-card-section class="text-h6">
-                {{ editingUser ? t('settings.users.editUser') : t('settings.users.newUser') }}
-              </q-card-section>
-              <q-card-section class="q-gutter-md">
+          <AppDialog
+            v-model="userDialog"
+            :title="editingUser ? t('settings.users.editUser') : t('settings.users.newUser')"
+            size="sm"
+          >
+            <div class="q-gutter-md">
+              <q-input
+                v-model="userForm.email"
+                :label="t('settings.users.email')"
+                type="email"
+                autofocus
+              />
+              <div class="row q-gutter-sm">
                 <q-input
-                  v-model="userForm.email"
-                  :label="t('settings.users.email')"
-                  type="email"
-                  autofocus
+                  v-model="userForm.first_name"
+                  class="col"
+                  :label="t('auth.setup.firstName')"
                 />
-                <div class="row q-gutter-sm">
-                  <q-input
-                    v-model="userForm.first_name"
-                    class="col"
-                    :label="t('auth.setup.firstName')"
-                  />
-                  <q-input
-                    v-model="userForm.last_name"
-                    class="col"
-                    :label="t('auth.setup.lastName')"
-                  />
-                </div>
                 <q-input
-                  v-model="userForm.password"
-                  :label="editingUser ? t('settings.users.newPasswordOptional') : t('auth.login.password')"
-                  type="password"
-                  autocomplete="new-password"
-                  :hint="t('auth.setup.minLength')"
+                  v-model="userForm.last_name"
+                  class="col"
+                  :label="t('auth.setup.lastName')"
                 />
-                <q-select
-                  v-model="userForm.role"
-                  :options="roleOptions"
-                  :label="t('settings.users.role')"
-                  emit-value
-                  map-options
-                />
-                <q-select
-                  v-model="userForm.preferred_language"
-                  :options="languageOptions"
-                  :label="t('settings.users.language')"
-                  emit-value
-                  map-options
-                />
-                <q-toggle
-                  v-model="userForm.is_active"
-                  :label="t('settings.users.active')"
-                />
-              </q-card-section>
-              <q-card-actions align="right">
-                <q-btn
-                  v-close-popup
-                  flat
-                  :label="t('app.actions.cancel')"
-                  color="primary"
-                />
-                <q-btn
-                  flat
-                  :label="t('app.actions.save')"
-                  color="primary"
-                  :loading="savingUser"
-                  @click="saveUser"
-                />
-              </q-card-actions>
-            </q-card>
-          </q-dialog>
+              </div>
+              <q-input
+                v-model="userForm.password"
+                :label="editingUser ? t('settings.users.newPasswordOptional') : t('auth.login.password')"
+                type="password"
+                autocomplete="new-password"
+                :hint="t('auth.setup.minLength')"
+              />
+              <q-select
+                v-model="userForm.role"
+                :options="roleOptions"
+                :label="t('settings.users.role')"
+                emit-value
+                map-options
+              />
+              <q-select
+                v-model="userForm.preferred_language"
+                :options="languageOptions"
+                :label="t('settings.users.language')"
+                emit-value
+                map-options
+              />
+              <q-toggle
+                v-model="userForm.is_active"
+                :label="t('settings.users.active')"
+              />
+            </div>
+            <template #actions>
+              <q-btn
+                v-close-popup
+                flat
+                :label="t('app.actions.cancel')"
+              />
+              <q-btn
+                unelevated
+                :label="t('app.actions.save')"
+                color="primary"
+                :loading="savingUser"
+                @click="saveUser"
+              />
+            </template>
+          </AppDialog>
 
           <!-- Invite and password reset links not used yet. Stagewire sends no email, so the admin
                copies a link and passes it on; a link works once and until it expires. -->
@@ -296,93 +296,86 @@
             </q-list>
           </div>
 
-          <q-dialog v-model="inviteDialog">
-            <q-card style="min-width: min(420px, 92vw)">
-              <q-card-section class="text-h6">
-                {{ t('settings.users.invite') }}
-              </q-card-section>
-              <q-card-section class="q-gutter-md">
-                <div class="text-caption text-grey-7">
-                  {{ t('settings.users.inviteHelp') }}
-                </div>
-                <q-input
-                  v-model="inviteForm.email"
-                  :label="t('settings.users.email')"
-                  type="email"
-                  autofocus
-                  data-testid="invite-email-input"
-                />
-                <q-select
-                  v-model="inviteForm.role"
-                  :options="roleOptions"
-                  :label="t('settings.users.role')"
-                  emit-value
-                  map-options
-                />
-              </q-card-section>
-              <q-card-actions align="right">
-                <q-btn
-                  v-close-popup
-                  flat
-                  :label="t('app.actions.cancel')"
-                  color="primary"
-                />
-                <q-btn
-                  flat
-                  color="primary"
-                  :label="t('settings.users.makeLink')"
-                  :disable="!inviteForm.email"
-                  :loading="makingLink"
-                  data-testid="invite-make"
-                  @click="makeInvite"
-                />
-              </q-card-actions>
-            </q-card>
-          </q-dialog>
+          <AppDialog
+            v-model="inviteDialog"
+            :title="t('settings.users.invite')"
+            size="sm"
+          >
+            <div class="q-gutter-md">
+              <div class="text-caption text-grey-7">
+                {{ t('settings.users.inviteHelp') }}
+              </div>
+              <q-input
+                v-model="inviteForm.email"
+                :label="t('settings.users.email')"
+                type="email"
+                autofocus
+                data-testid="invite-email-input"
+              />
+              <q-select
+                v-model="inviteForm.role"
+                :options="roleOptions"
+                :label="t('settings.users.role')"
+                emit-value
+                map-options
+              />
+            </div>
+            <template #actions>
+              <q-btn
+                v-close-popup
+                flat
+                :label="t('app.actions.cancel')"
+              />
+              <q-btn
+                unelevated
+                color="primary"
+                :label="t('settings.users.makeLink')"
+                :disable="!inviteForm.email"
+                :loading="makingLink"
+                data-testid="invite-make"
+                @click="makeInvite"
+              />
+            </template>
+          </AppDialog>
 
-          <q-dialog v-model="linkDialog">
-            <q-card
-              v-if="madeLink"
-              style="min-width: min(480px, 92vw)"
-            >
-              <q-card-section class="text-h6">
-                {{ madeLink.purpose === 'reset' ? t('settings.users.resetLink') : t('settings.users.invite') }}
-              </q-card-section>
-              <q-card-section class="q-gutter-sm">
-                <div class="text-body2">
-                  {{ t('settings.users.linkFor', { email: madeLink.email }) }}
-                </div>
-                <q-input
-                  :model-value="madeLink.url"
-                  readonly
-                  outlined
-                  dense
-                  data-testid="made-link"
-                >
-                  <template #append>
-                    <q-btn
-                      flat
-                      dense
-                      icon="content_copy"
-                      data-testid="made-link-copy"
-                      @click="copyLink"
-                    />
-                  </template>
-                </q-input>
-                <div class="text-caption text-grey-7">
-                  {{ t('settings.users.linkOnce', { when: formatWhen(madeLink.expires_at) }) }}
-                </div>
-              </q-card-section>
-              <q-card-actions align="right">
-                <q-btn
-                  v-close-popup
-                  flat
-                  color="primary"
-                  :label="t('app.actions.close')"
-                />
-              </q-card-actions>
-            </q-card>
-          </q-dialog>
+          <AppDialog
+            v-if="madeLink"
+            v-model="linkDialog"
+            :title="madeLink.purpose === 'reset' ? t('settings.users.resetLink') : t('settings.users.invite')"
+          >
+            <div class="q-gutter-sm">
+              <div class="text-body2">
+                {{ t('settings.users.linkFor', { email: madeLink.email }) }}
+              </div>
+              <q-input
+                :model-value="madeLink.url"
+                readonly
+                outlined
+                dense
+                data-testid="made-link"
+              >
+                <template #append>
+                  <q-btn
+                    flat
+                    dense
+                    icon="content_copy"
+                    data-testid="made-link-copy"
+                    @click="copyLink"
+                  />
+                </template>
+              </q-input>
+              <div class="text-caption text-grey-7">
+                {{ t('settings.users.linkOnce', { when: formatWhen(madeLink.expires_at) }) }}
+              </div>
+            </div>
+            <template #actions>
+              <q-btn
+                v-close-popup
+                flat
+                :label="t('app.actions.close')"
+              />
+            </template>
+          </AppDialog>
         </q-tab-panel>
 
         <!-- SSO -->
@@ -587,154 +580,151 @@
           </template>
 
           <!-- provider dialog -->
-          <q-dialog v-model="providerDialog">
-            <q-card style="min-width: 460px">
-              <q-card-section class="text-h6">
-                {{ providerType === 'oidc' ? 'OIDC' : 'SAML' }} — {{ editingProviderIndex === null ? t('settings.sso.addProvider') : t('settings.sso.editProvider') }}
-              </q-card-section>
-              <q-card-section class="q-gutter-md">
+          <AppDialog
+            v-model="providerDialog"
+            :title="`${providerType === 'oidc' ? 'OIDC' : 'SAML'} — ${editingProviderIndex === null ? t('settings.sso.addProvider') : t('settings.sso.editProvider')}`"
+          >
+            <div class="q-gutter-md">
+              <q-input
+                v-model="providerForm.key"
+                :label="t('settings.sso.providerKey')"
+                dense
+              />
+              <q-input
+                v-model="providerForm.display_name"
+                :label="t('settings.sso.displayName')"
+                dense
+              />
+              <q-toggle
+                v-model="providerForm.enabled"
+                :label="t('settings.users.active')"
+              />
+              <q-toggle
+                v-model="providerForm.allow_auto_create"
+                :label="t('settings.sso.allowAutoCreate')"
+              />
+              <template v-if="providerType === 'oidc'">
                 <q-input
-                  v-model="providerForm.key"
-                  :label="t('settings.sso.providerKey')"
+                  v-model="providerForm.issuer"
+                  :label="t('settings.sso.issuer')"
                   dense
                 />
                 <q-input
-                  v-model="providerForm.display_name"
-                  :label="t('settings.sso.displayName')"
+                  v-model="providerForm.authorization_endpoint"
+                  :label="t('settings.sso.authorizationEndpoint')"
                   dense
                 />
-                <q-toggle
-                  v-model="providerForm.enabled"
-                  :label="t('settings.users.active')"
+                <q-input
+                  v-model="providerForm.token_endpoint"
+                  :label="t('settings.sso.tokenEndpoint')"
+                  dense
                 />
-                <q-toggle
-                  v-model="providerForm.allow_auto_create"
-                  :label="t('settings.sso.allowAutoCreate')"
+                <q-input
+                  v-model="providerForm.jwks_uri"
+                  :label="t('settings.sso.jwksUri')"
+                  dense
                 />
-                <template v-if="providerType === 'oidc'">
-                  <q-input
-                    v-model="providerForm.issuer"
-                    :label="t('settings.sso.issuer')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.authorization_endpoint"
-                    :label="t('settings.sso.authorizationEndpoint')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.token_endpoint"
-                    :label="t('settings.sso.tokenEndpoint')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.jwks_uri"
-                    :label="t('settings.sso.jwksUri')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.client_id"
-                    :label="t('settings.sso.clientId')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.client_secret"
-                    :label="t('settings.sso.clientSecret')"
-                    dense
-                    type="password"
-                  />
-                  <q-input
-                    v-model="providerForm.scopes"
-                    :label="t('settings.sso.scopes')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.group_claim"
-                    :label="t('settings.sso.groupClaim')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.email_claim"
-                    :label="t('settings.sso.emailClaim')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.name_claim"
-                    :label="t('settings.sso.nameClaim')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.subject_claim"
-                    :label="t('settings.sso.subjectClaim')"
-                    dense
-                  />
-                </template>
-                <template v-else>
-                  <q-input
-                    v-model="providerForm.idp_entity_id"
-                    :label="t('settings.sso.idpEntityId')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.idp_sso_url"
-                    :label="t('settings.sso.idpSsoUrl')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.idp_x509_cert"
-                    :label="t('settings.sso.idpX509Cert')"
-                    type="textarea"
-                    dense
-                    autogrow
-                  />
-                  <q-input
-                    v-model="providerForm.sp_entity_id"
-                    :label="t('settings.sso.spEntityId')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.acs_url"
-                    :label="t('settings.sso.acsUrl')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.group_attribute"
-                    :label="t('settings.sso.groupAttribute')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.email_attribute"
-                    :label="t('settings.sso.emailAttribute')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.name_attribute"
-                    :label="t('settings.sso.nameAttribute')"
-                    dense
-                  />
-                  <q-input
-                    v-model="providerForm.subject_attribute"
-                    :label="t('settings.sso.subjectAttribute')"
-                    dense
-                  />
-                </template>
-              </q-card-section>
-              <q-card-actions align="right">
-                <q-btn
-                  v-close-popup
-                  flat
-                  :label="t('app.actions.cancel')"
-                  color="primary"
+                <q-input
+                  v-model="providerForm.client_id"
+                  :label="t('settings.sso.clientId')"
+                  dense
                 />
-                <AsyncBtn
-                  flat
-                  :label="t('app.actions.save')"
-                  color="primary"
-                  :action="saveProvider"
+                <q-input
+                  v-model="providerForm.client_secret"
+                  :label="t('settings.sso.clientSecret')"
+                  dense
+                  type="password"
                 />
-              </q-card-actions>
-            </q-card>
-          </q-dialog>
+                <q-input
+                  v-model="providerForm.scopes"
+                  :label="t('settings.sso.scopes')"
+                  dense
+                />
+                <q-input
+                  v-model="providerForm.group_claim"
+                  :label="t('settings.sso.groupClaim')"
+                  dense
+                />
+                <q-input
+                  v-model="providerForm.email_claim"
+                  :label="t('settings.sso.emailClaim')"
+                  dense
+                />
+                <q-input
+                  v-model="providerForm.name_claim"
+                  :label="t('settings.sso.nameClaim')"
+                  dense
+                />
+                <q-input
+                  v-model="providerForm.subject_claim"
+                  :label="t('settings.sso.subjectClaim')"
+                  dense
+                />
+              </template>
+              <template v-else>
+                <q-input
+                  v-model="providerForm.idp_entity_id"
+                  :label="t('settings.sso.idpEntityId')"
+                  dense
+                />
+                <q-input
+                  v-model="providerForm.idp_sso_url"
+                  :label="t('settings.sso.idpSsoUrl')"
+                  dense
+                />
+                <q-input
+                  v-model="providerForm.idp_x509_cert"
+                  :label="t('settings.sso.idpX509Cert')"
+                  type="textarea"
+                  dense
+                  autogrow
+                />
+                <q-input
+                  v-model="providerForm.sp_entity_id"
+                  :label="t('settings.sso.spEntityId')"
+                  dense
+                />
+                <q-input
+                  v-model="providerForm.acs_url"
+                  :label="t('settings.sso.acsUrl')"
+                  dense
+                />
+                <q-input
+                  v-model="providerForm.group_attribute"
+                  :label="t('settings.sso.groupAttribute')"
+                  dense
+                />
+                <q-input
+                  v-model="providerForm.email_attribute"
+                  :label="t('settings.sso.emailAttribute')"
+                  dense
+                />
+                <q-input
+                  v-model="providerForm.name_attribute"
+                  :label="t('settings.sso.nameAttribute')"
+                  dense
+                />
+                <q-input
+                  v-model="providerForm.subject_attribute"
+                  :label="t('settings.sso.subjectAttribute')"
+                  dense
+                />
+              </template>
+            </div>
+            <template #actions>
+              <q-btn
+                v-close-popup
+                flat
+                :label="t('app.actions.cancel')"
+              />
+              <EcAsyncBtn
+                unelevated
+                :label="t('app.actions.save')"
+                color="primary"
+                :action="saveProvider"
+              />
+            </template>
+          </AppDialog>
         </q-tab-panel>
 
         <!-- CHANNEL TEMPLATES (issue #323): what a plot item brings to the channel list -->
@@ -832,24 +822,20 @@
                   :loading="connectingRental"
                   @click="connectRental"
                 />
-                <q-chip
+                <EcStatusChip
                   v-if="connectResult"
-                  :color="connectResult.ok ? 'positive' : 'negative'"
                   :icon="connectResult.ok ? 'check' : 'error'"
-                  square
-                  dense
+                  :tone="connectResult.ok ? 'success' : 'danger'"
                 >
                   {{ connectResultText }}
-                </q-chip>
-                <q-chip
+                </EcStatusChip>
+                <EcStatusChip
                   v-if="testResult"
-                  :color="testResult.ok ? 'positive' : 'negative'"
                   :icon="testResult.ok ? 'check' : 'error'"
-                  square
-                  dense
+                  :tone="testResult.ok ? 'success' : 'danger'"
                 >
                   {{ testResult.ok ? `${testResult.latency_ms} ms` : testResult.detail }}
-                </q-chip>
+                </EcStatusChip>
               </div>
             </div>
           </q-card>
@@ -926,20 +912,13 @@
                   class="q-ma-xs q-pa-xs"
                 >
                   <q-card-section class="q-gutter-xs">
-                    <q-select
-                      :model-value="row.categoryId"
+                    <SearchSelect
+                      v-model="row.categoryId"
                       :options="stockwireCategories"
-                      option-value="id"
-                      option-label="path"
-                      emit-value
-                      map-options
-                      dense
-                      use-input
-                      input-debounce="0"
                       :label="t('stockwire.category')"
                     />
                     <q-select
-                      :model-value="row.gearType"
+                      v-model="row.gearType"
                       :options="gearTypeOptions"
                       dense
                       emit-value
@@ -971,17 +950,11 @@
               >
                 <template #body-cell-categoryId="cell">
                   <q-td :props="cell">
-                    <q-select
+                    <SearchSelect
                       v-model="cell.row.categoryId"
+                      :outlined="false"
                       :options="stockwireCategories"
-                      option-value="id"
-                      option-label="path"
-                      emit-value
-                      map-options
-                      dense
                       borderless
-                      use-input
-                      input-debounce="0"
                       :placeholder="t('stockwire.searchPlaceholder')"
                     />
                   </q-td>
@@ -1123,32 +1096,26 @@
                   :loading="provisioningNetbox"
                   @click="provisionNetbox"
                 />
-                <q-chip
+                <EcStatusChip
                   v-if="netboxTestResult"
-                  :color="netboxTestResult.ok ? 'positive' : 'negative'"
                   :icon="netboxTestResult.ok ? 'check' : 'error'"
-                  square
-                  dense
+                  :tone="netboxTestResult.ok ? 'success' : 'danger'"
                 >
                   {{ netboxTestResult.ok ? `${netboxTestResult.latency_ms} ms` : netboxTestResult.detail }}
-                </q-chip>
-                <q-chip
+                </EcStatusChip>
+                <EcStatusChip
                   v-if="provisionResult"
-                  :color="provisionResult.ok ? 'positive' : 'negative'"
                   :icon="provisionResult.ok ? 'check' : 'error'"
-                  square
-                  dense
+                  :tone="provisionResult.ok ? 'success' : 'danger'"
                 >
                   {{ provisionResultText }}
-                </q-chip>
-                <q-chip
+                </EcStatusChip>
+                <EcStatusChip
                   v-if="netboxDeviceTypeId"
-                  color="info"
-                  square
-                  dense
+                  tone="info"
                 >
                   {{ t('settings.netbox.deviceType') }}: #{{ netboxDeviceTypeId }}
-                </q-chip>
+                </EcStatusChip>
               </div>
             </div>
           </q-card>
@@ -1159,7 +1126,10 @@
 </template>
 
 <script setup>
-import AsyncBtn from '@/components/AsyncBtn.vue'
+import { useConfirm } from '@/composables/useConfirm';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import AppDialog from '@/components/AppDialog.vue';
+import EcAsyncBtn from '@sj-tech-sweden/ui/vue/EcAsyncBtn.vue';
 import GdtfShareSettings from '@/components/GdtfShareSettings.vue'
 import AdaptiveTable from '@/components/AdaptiveTable.vue'
 import ChannelTemplatesEditor from '@/components/ChannelTemplatesEditor.vue'
@@ -1168,6 +1138,7 @@ import { copyToClipboard, useQuasar } from 'quasar'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue'
+import SearchSelect from '@/components/SearchSelect.vue';
 import { api } from '@/boot/api'
 import { apiErrorText } from '@/utils/errors'
 import { useAuthStore } from '@/stores/auth'
@@ -1177,6 +1148,7 @@ import { SUPPORTED_LOCALES } from '../i18n'
 
 const { t } = useI18n({ useScope: "global" })
 const $q = useQuasar()
+const confirm = useConfirm();
 const authStore = useAuthStore()
 const isAdmin = computed(() => authStore.isAdmin)
 
@@ -1456,7 +1428,7 @@ async function loadCategoryMap() {
       api.get('/settings/stockwire/category-map'),
       api.get('/stockwire/categories'),
     ])
-    stockwireCategories.value = catData.categories || []
+    stockwireCategories.value = (catData.categories || []).map((c) => ({ value: c.id, label: c.path }))
     const mapping = mapData.mapping || {}
     categoryRows.value = Object.entries(mapping).map(([categoryId, gearType], idx) => ({
       idx,
@@ -1652,12 +1624,11 @@ async function copyLink() {
 // A Quasar dialog like the rest of the app (it was the browser's own confirm(), which looks foreign
 // and is blocked in some embedded browsers), and a failure says why instead of nothing happening.
 function deleteUser(row) {
-  $q.dialog({
+  confirm({
     title: t('common.delete'),
     message: t('settings.users.deleteConfirm', { email: row.email }),
-    cancel: true,
-    persistent: true,
-    ok: { label: t('common.delete'), color: 'negative', 'data-testid': 'user-delete-confirm' },
+    danger: true,
+    'data-testid': 'user-delete-confirm',
   }).onOk(async () => {
     try {
       await api.delete(`/auth/users/${row.id}`)

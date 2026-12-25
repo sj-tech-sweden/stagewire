@@ -25,11 +25,10 @@
       :color="budget.ok ? 'positive' : 'negative'"
       class="q-mb-sm"
     />
-    <q-banner
+    <EcBanner
       v-if="!budget.ok"
-      dense
-      rounded
-      class="bg-warning text-black q-mb-sm"
+      tone="warning"
+      class="q-mb-sm"
       data-testid="console-budget-warning"
     >
       <div
@@ -38,7 +37,7 @@
       >
         {{ v }}
       </div>
-    </q-banner>
+    </EcBanner>
   </div>
   <div
     v-else
@@ -453,6 +452,7 @@
 // the state, drafts and savers (other tabs share them) and provides them; this file is only
 // the tab's markup, so its template is unchanged from when it lived in the panel.
 import { inject } from 'vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import ColourMenu from '@/components/ColourMenu.vue';
 import NotesDisplay from '@/components/NotesDisplay.vue';
 import StripPicker from '@/components/StripPicker.vue';

@@ -39,33 +39,27 @@
       >
         {{ t('micplan.noUtility') }}
       </div>
-      <q-banner
+      <EcBanner
         v-if="selectedUtility && !selectedUtility.supports_ontime"
-        dense
-        rounded
-        class="bg-warning text-dark q-mb-sm"
+        tone="warning"
+        class="q-mb-sm"
         data-testid="micplan-utility-outdated"
-      >
-        {{ t('micplan.utilityOutdated') }}
-      </q-banner>
-      <q-banner
+        :text="t('micplan.utilityOutdated')"
+      />
+      <EcBanner
         v-else-if="selectedUtility && selectedUtility.outdated"
-        dense
-        rounded
-        class="bg-warning text-dark q-mb-sm"
+        tone="warning"
+        class="q-mb-sm"
         data-testid="micplan-utility-old"
-      >
-        {{ t('micplan.utilityOld') }}
-      </q-banner>
-      <q-banner
+        :text="t('micplan.utilityOld')"
+      />
+      <EcBanner
         v-else-if="selectedUtility && !selectedUtility.connected"
-        dense
-        rounded
-        class="bg-warning text-dark q-mb-sm"
+        tone="warning"
+        class="q-mb-sm"
         data-testid="micplan-utility-offline"
-      >
-        {{ t('micplan.utilityOffline') }}
-      </q-banner>
+        :text="t('micplan.utilityOffline')"
+      />
 
       <div class="row q-col-gutter-sm items-center q-mb-sm">
         <div class="col-12 col-sm-6">
@@ -260,6 +254,7 @@
 </template>
 
 <script setup>
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import { computed, inject } from 'vue';
 import { useI18n } from 'vue-i18n';
 

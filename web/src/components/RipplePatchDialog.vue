@@ -6,248 +6,231 @@
        picks "patch the rows that fit" or "patch nothing"; a taken socket is asked about with the
        same move dialog as every other patch. It is a dialog, so it works the same by tap on a
        phone, where the table becomes one card per row. -->
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="t('ripple.title', { name: template?.label || '' })"
+    size="lg"
+    data-testid="ripple-dialog"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card
-      :style="$q.screen.lt.sm ? '' : 'width: 720px; max-width: 94vw'"
-      data-testid="ripple-dialog"
-    >
-      <q-card-section class="text-h6">
-        {{ t('ripple.title', { name: template?.label || '' }) }}
-      </q-card-section>
-      <q-card-section class="q-pt-none column q-gutter-sm">
-        <div class="text-body2 text-grey-5">
-          {{ t('ripple.intro') }}
-        </div>
-        <div
-          v-if="rowIds"
-          class="text-body2"
-          data-testid="ripple-fixed-rows"
-        >
-          {{ t('ripple.fixedRows', { names: fixedNames }) }}
-        </div>
-        <div
-          v-else-if="!after.length"
-          class="text-body2"
-          data-testid="ripple-nothing-after"
-        >
-          {{ t('ripple.nothingAfter') }}
-        </div>
-        <q-select
-          v-else
-          v-model="last"
-          dense
-          outlined
-          emit-value
-          map-options
-          :options="lastOptions"
-          :label="t('ripple.through')"
-          data-testid="ripple-last"
-        />
-        <q-banner
-          v-if="refused.length"
-          dense
-          rounded
-          class="bg-negative text-white"
-          data-testid="ripple-refused"
-        >
-          <div>{{ t('ripple.refused') }}</div>
-          <ul class="q-my-xs q-pl-md">
-            <li
-              v-for="reason in refused"
-              :key="reason"
-            >
-              {{ reason }}
-            </li>
-          </ul>
-        </q-banner>
-        <div
-          v-else-if="error"
-          class="text-negative text-body2"
-          data-testid="ripple-error"
-        >
-          {{ error }}
-        </div>
-        <template v-else-if="plan">
-          <q-banner
-            v-for="o in plan.overflow"
-            :key="`${o.device_id}-${o.port_id}`"
-            dense
-            rounded
-            class="bg-warning text-dark"
-            data-testid="ripple-overflow"
+    <div class="column q-gutter-sm">
+      <div class="text-body2 text-grey-5">
+        {{ t('ripple.intro') }}
+      </div>
+      <div
+        v-if="rowIds"
+        class="text-body2"
+        data-testid="ripple-fixed-rows"
+      >
+        {{ t('ripple.fixedRows', { names: fixedNames }) }}
+      </div>
+      <div
+        v-else-if="!after.length"
+        class="text-body2"
+        data-testid="ripple-nothing-after"
+      >
+        {{ t('ripple.nothingAfter') }}
+      </div>
+      <q-select
+        v-else
+        v-model="last"
+        dense
+        outlined
+        emit-value
+        map-options
+        :options="lastOptions"
+        :label="t('ripple.through')"
+        data-testid="ripple-last"
+      />
+      <EcBanner
+        v-if="refused.length"
+        tone="danger"
+        data-testid="ripple-refused"
+      >
+        <div>{{ t('ripple.refused') }}</div>
+        <ul class="q-my-xs q-pl-md">
+          <li
+            v-for="reason in refused"
+            :key="reason"
           >
-            {{ t('ripple.overflow', { port: o.label, missing: o.missing }, o.missing) }}
-            {{ t('ripple.fitRows', { fits: plan.fits, total: plan.rows.length }, plan.rows.length) }}
-          </q-banner>
-          <q-banner
-            v-for="d in plan.similar || []"
-            :key="d.device_id"
-            dense
-            rounded
-            class="bg-blue-grey-9 text-white"
-            data-testid="ripple-similar"
-          >
-            {{ t('ripple.similarAdded', { name: d.name }) }}
-            <div
-              v-for="(c, i) in d.cables"
-              :key="i"
-              class="text-caption"
-            >
-              {{ c.from }} → {{ c.to }}
-            </div>
-            <div
-              v-if="!d.cables.length"
-              class="text-caption"
-            >
-              {{ t('ripple.similarNoCables') }}
-            </div>
-          </q-banner>
-          <q-banner
-            v-if="selfClash.length"
-            dense
-            rounded
-            class="bg-negative text-white"
-            data-testid="ripple-self-clash"
-          >
-            {{ t('ripple.selfClash', { sockets: selfClash.join(', ') }) }}
-          </q-banner>
-          <q-banner
-            v-else-if="plan.taken.length"
-            dense
-            rounded
-            class="bg-orange-9 text-white"
-            data-testid="ripple-taken"
-          >
-            {{ t('ripple.taken', { sockets: takenText }) }}
-          </q-banner>
+            {{ reason }}
+          </li>
+        </ul>
+      </EcBanner>
+      <div
+        v-else-if="error"
+        class="text-negative text-body2"
+        data-testid="ripple-error"
+      >
+        {{ error }}
+      </div>
+      <template v-else-if="plan">
+        <EcBanner
+          v-for="o in plan.overflow"
+          :key="`${o.device_id}-${o.port_id}`"
+          tone="warning"
+          data-testid="ripple-overflow"
+        >
+          {{ t('ripple.overflow', { port: o.label, missing: o.missing }, o.missing) }}
+          {{ t('ripple.fitRows', { fits: plan.fits, total: plan.rows.length }, plan.rows.length) }}
+        </EcBanner>
+        <EcBanner
+          v-for="d in plan.similar || []"
+          :key="d.device_id"
+          data-testid="ripple-similar"
+        >
+          {{ t('ripple.similarAdded', { name: d.name }) }}
           <div
-            v-if="$q.screen.lt.sm"
-            class="column q-gutter-sm"
+            v-for="(c, i) in d.cables"
+            :key="i"
+            class="text-caption"
           >
-            <q-card
-              v-for="row in table"
-              :key="row.id"
-              flat
-              bordered
-              :class="{ 'ripple-unfit': !row.fits }"
-              data-testid="ripple-row"
-            >
-              <q-card-section class="q-py-sm">
-                <div class="text-subtitle2">
-                  {{ row.label }}
-                </div>
-                <div
-                  v-for="col in columns"
-                  :key="col.key"
-                  class="row justify-between text-body2"
-                >
-                  <span class="text-grey-5">{{ col.label }}</span>
-                  <span
-                    :class="cellClass(row, row.cells[col.i])"
-                    :title="cellTitle(row.cells[col.i])"
-                    data-testid="ripple-cell"
-                  >{{ row.cells[col.i]?.text }}</span>
-                </div>
-              </q-card-section>
-            </q-card>
+            {{ c.from }} → {{ c.to }}
           </div>
-          <q-markup-table
-            v-else
-            dense
+          <div
+            v-if="!d.cables.length"
+            class="text-caption"
+          >
+            {{ t('ripple.similarNoCables') }}
+          </div>
+        </EcBanner>
+        <EcBanner
+          v-if="selfClash.length"
+          tone="danger"
+          data-testid="ripple-self-clash"
+          :text="t('ripple.selfClash', { sockets: selfClash.join(', ') })"
+        />
+        <EcBanner
+          v-else-if="plan.taken.length"
+          tone="warning"
+          data-testid="ripple-taken"
+          :text="t('ripple.taken', { sockets: takenText })"
+        />
+        <div
+          v-if="$q.screen.lt.sm"
+          class="column q-gutter-sm"
+        >
+          <q-card
+            v-for="row in table"
+            :key="row.id"
             flat
             bordered
-            class="ripple-table"
-            data-testid="ripple-table"
+            :class="{ 'ripple-unfit': !row.fits }"
+            data-testid="ripple-row"
           >
-            <thead>
-              <tr>
-                <th class="text-left">
-                  {{ t('ripple.row') }}
-                </th>
-                <th
-                  v-for="col in columns"
-                  :key="col.key"
-                  class="text-left"
-                >
-                  {{ col.label }}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="row in table"
-                :key="row.id"
-                :class="{ 'ripple-unfit': !row.fits }"
-                data-testid="ripple-row"
+            <q-card-section class="q-py-sm">
+              <div class="text-subtitle2">
+                {{ row.label }}
+              </div>
+              <div
+                v-for="col in columns"
+                :key="col.key"
+                class="row justify-between text-body2"
               >
-                <td>{{ row.label }}</td>
-                <td
-                  v-for="col in columns"
-                  :key="col.key"
+                <span class="text-grey-5">{{ col.label }}</span>
+                <span
                   :class="cellClass(row, row.cells[col.i])"
                   :title="cellTitle(row.cells[col.i])"
                   data-testid="ripple-cell"
-                >
-                  {{ row.cells[col.i]?.text }}
-                </td>
-              </tr>
-            </tbody>
-          </q-markup-table>
-          <div
-            v-if="gapRows"
-            class="text-caption text-grey-5"
-            data-testid="ripple-gaps"
-          >
-            {{ t('ripple.gaps', { count: gapRows }, gapRows) }}
-          </div>
-        </template>
-        <!-- #332: continue on another device like the one that runs out, wired like it. Outside the
-             plan branch, so a refused add can be unticked again -->
-        <q-checkbox
-          v-for="d in offerable"
-          :key="d.device_id"
-          :model-value="similar.includes(d.device_id)"
-          dense
-          :label="t('ripple.addSimilar', { device: d.device })"
-          data-testid="ripple-add-similar"
-          @update:model-value="toggleSimilar(d.device_id)"
-        />
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          flat
-          no-caps
-          :label="plan?.overflow?.length ? t('ripple.nothing') : t('common.cancel')"
-          data-testid="ripple-cancel"
-          @click="emit('update:modelValue', false)"
-        />
-        <q-btn
-          v-if="plan?.overflow?.length"
-          color="primary"
-          no-caps
-          :label="t('ripple.applyFit', { count: plan.fits }, plan.fits)"
-          :loading="busy"
-          :disable="!plan.fits || blocked"
-          data-testid="ripple-apply-fit"
-          @click="apply(true)"
-        />
-        <q-btn
+                >{{ row.cells[col.i]?.text }}</span>
+              </div>
+            </q-card-section>
+          </q-card>
+        </div>
+        <q-markup-table
           v-else
-          color="primary"
-          no-caps
-          :label="t('ripple.apply', { count: plan?.rows?.length || 0 }, plan?.rows?.length || 0)"
-          :loading="busy"
-          :disable="!plan || blocked"
-          data-testid="ripple-apply"
-          @click="apply(false)"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+          dense
+          flat
+          bordered
+          class="ripple-table"
+          data-testid="ripple-table"
+        >
+          <thead>
+            <tr>
+              <th class="text-left">
+                {{ t('ripple.row') }}
+              </th>
+              <th
+                v-for="col in columns"
+                :key="col.key"
+                class="text-left"
+              >
+                {{ col.label }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="row in table"
+              :key="row.id"
+              :class="{ 'ripple-unfit': !row.fits }"
+              data-testid="ripple-row"
+            >
+              <td>{{ row.label }}</td>
+              <td
+                v-for="col in columns"
+                :key="col.key"
+                :class="cellClass(row, row.cells[col.i])"
+                :title="cellTitle(row.cells[col.i])"
+                data-testid="ripple-cell"
+              >
+                {{ row.cells[col.i]?.text }}
+              </td>
+            </tr>
+          </tbody>
+        </q-markup-table>
+        <div
+          v-if="gapRows"
+          class="text-caption text-grey-5"
+          data-testid="ripple-gaps"
+        >
+          {{ t('ripple.gaps', { count: gapRows }, gapRows) }}
+        </div>
+      </template>
+      <!-- #332: continue on another device like the one that runs out, wired like it. Outside the
+             plan branch, so a refused add can be unticked again -->
+      <q-checkbox
+        v-for="d in offerable"
+        :key="d.device_id"
+        :model-value="similar.includes(d.device_id)"
+        dense
+        :label="t('ripple.addSimilar', { device: d.device })"
+        data-testid="ripple-add-similar"
+        @update:model-value="toggleSimilar(d.device_id)"
+      />
+    </div>
+    <template #actions>
+      <q-btn
+        flat
+        no-caps
+        :label="plan?.overflow?.length ? t('ripple.nothing') : t('common.cancel')"
+        data-testid="ripple-cancel"
+        @click="emit('update:modelValue', false)"
+      />
+      <q-btn
+        v-if="plan?.overflow?.length"
+        unelevated
+        color="primary"
+        no-caps
+        :label="t('ripple.applyFit', { count: plan.fits }, plan.fits)"
+        :loading="busy"
+        :disable="!plan.fits || blocked"
+        data-testid="ripple-apply-fit"
+        @click="apply(true)"
+      />
+      <q-btn
+        v-else
+        unelevated
+        color="primary"
+        no-caps
+        :label="t('ripple.apply', { count: plan?.rows?.length || 0 }, plan?.rows?.length || 0)"
+        :loading="busy"
+        :disable="!plan || blocked"
+        data-testid="ripple-apply"
+        @click="apply(false)"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -259,6 +242,8 @@ import { apiErrorText } from '@/utils/errors';
 import { isCancelled } from '@/utils/patching';
 import { rippleColumns, rippleTable, rowsAfter, similarOffers } from '@/utils/ripple';
 import { usePatch } from '@/composables/usePatch';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
+import AppDialog from '@/components/AppDialog.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

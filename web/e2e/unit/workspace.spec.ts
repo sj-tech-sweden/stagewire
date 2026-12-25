@@ -16,7 +16,6 @@ import {
   fixturesOf,
   isFixtureNode,
   deviceCreateBody,
-  chainDeviceOptions,
   findDeviceByName,
   guessChainDevice,
   isNewDeviceValue,
@@ -63,7 +62,7 @@ import {
   connectorLabel,
   powerTreeRows,
   outputsLabel,
-  loadStatusColor,
+  loadStatusTone,
   channelFlowsForDevice,
   channelFlowTree,
   longFeeds,
@@ -567,8 +566,8 @@ test('the power tree is listed under its parents and orphans are still shown', (
   expect(outputsLabel([{ connector: 'schuko', count: 4, phase: 'L1' }, { connector: 'cee16', count: 1 }])).toBe(
     '4× schuko L1, 1× cee16',
   );
-  expect(loadStatusColor('over')).toBe('negative');
-  expect(loadStatusColor('whatever')).toBe('grey');
+  expect(loadStatusTone('over')).toBe('danger');
+  expect(loadStatusTone('whatever')).toBe('neutral');
   expect(isVirtual({ kind: 'rigging_point' })).toBe(true);
 });
 
@@ -2072,21 +2071,7 @@ test('the typed chain device is created with exactly the typed name, both direct
   expect(newChainDeviceBody('Dante stagebox').power_inlet).not.toBe('none');
 });
 
-test('typing in the step picker offers Create unless a device with that exact name exists', () => {
-  const options = [
-    { label: 'AR2412', value: 'd1' },
-    { label: 'Snake 16', value: 'd2' },
-  ];
-  const label = (text: string) => `Create "${text}"`;
-  const fresh = chainDeviceOptions(options, 'Snake 8', label);
-  expect(fresh[0]).toEqual({ label: 'Create "Snake 8"', value: 'new:Snake 8', create: true });
-  expect(fresh.slice(1)).toEqual([]); // 'snake 8' matches no existing label
-  // a partial match lists the match after the create option
-  expect(chainDeviceOptions(options, 'snake', label).map((o: { value: string }) => o.value)).toEqual(['new:snake', 'd2']);
-  // the exact name (any case) offers only that device: no duplicate
-  expect(chainDeviceOptions(options, ' snake 16 ', label)).toEqual([options[1]]);
-  // nothing typed lists everything
-  expect(chainDeviceOptions(options, '', label)).toEqual(options);
+test('a typed device name finds the device with exactly that name', () => {
   expect(findDeviceByName([{ id: 'd1', name: 'AR2412' }], ' ar2412 ')?.id).toBe('d1');
   expect(findDeviceByName([{ id: 'd1', name: 'AR2412' }], 'AR')).toBeNull();
   expect(isNewDeviceValue(newDeviceValue('X'))).toBe(true);

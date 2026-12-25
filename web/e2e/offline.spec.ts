@@ -136,7 +136,7 @@ test('a job opened online can be read offline from the saved copy, read-only, an
   await expect(page.getByTestId('offline-banner')).toBeVisible();
   await page.context().setOffline(false);
   await expect(page.getByTestId('offline-banner')).toHaveCount(0);
-  await expect(page.getByTestId('job-header-title')).toContainText(title);
+  await expect(page.getByTestId('job-header').getByRole('heading', { level: 1 })).toContainText(title);
   await expect(page.locator('body')).not.toHaveClass(/sw-view-only/);
   expect(writes).toEqual([]);
 

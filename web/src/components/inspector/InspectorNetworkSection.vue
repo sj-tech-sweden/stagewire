@@ -74,14 +74,12 @@
         {{ t('workspace.network.netboxTitle') }}
       </div>
       <div class="row q-gutter-xs items-center q-mb-xs">
-        <q-chip
+        <EcStatusChip
           v-if="attrs.netbox_sync_status"
-          :color="netboxStatusColor"
-          text-color="white"
-          dense
+          :tone="netboxStatusTone"
         >
           {{ t(`workspace.network.netboxStatus.${attrs.netbox_sync_status}`) }}
-        </q-chip>
+        </EcStatusChip>
         <q-btn
           v-if="netboxUrl"
           dense
@@ -95,17 +93,12 @@
           rel="noopener"
         />
       </div>
-      <q-banner
+      <EcBanner
         v-if="attrs.netbox_sync_status === 'conflict'"
-        dense
-        rounded
-        class="bg-negative text-white q-mb-sm"
-      >
-        <template #avatar>
-          <q-icon name="warning" />
-        </template>
-        {{ t('workspace.network.netboxConflict') }}
-      </q-banner>
+        tone="danger"
+        class="q-mb-sm"
+        :text="t('workspace.network.netboxConflict')"
+      />
       <!-- VLAN → subnet picker: choose a NetBox VLAN, then a prefix/subnet
            inside it. Selecting the subnet sets the device's NetBox prefix
            and draws available IPs from it. The manual CIDR input below is
@@ -197,6 +190,8 @@
 import { computed, inject } from 'vue';
 import { safeHttpUrl } from '@/utils/safeUrl';
 import { DEVICE_INSPECTOR } from '@/components/inspector/context';
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import NumberField from '@/components/NumberField.vue';
 
 const {
@@ -212,7 +207,7 @@ const {
   netboxPrefixesLoading,
   netboxQuerying,
   netboxSelectedIp,
-  netboxStatusColor,
+  netboxStatusTone,
   netboxVlanOptions,
   netboxVlansLoading,
   networkProtocols,

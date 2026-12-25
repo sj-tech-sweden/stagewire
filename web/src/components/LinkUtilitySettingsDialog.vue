@@ -1,348 +1,340 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
+    :title="`${t('syncUtilities.settings')} · ${utility?.name}`"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <q-card style="min-width: 360px; max-width: 95vw; max-height: 90vh">
-      <q-card-section class="text-h6">
-        {{ t('syncUtilities.settings') }} · {{ utility?.name }}
-      </q-card-section>
-      <q-card-section
-        class="scroll"
-        style="max-height: calc(90vh - 130px)"
-      >
-        <div class="text-caption text-grey-7 q-mb-sm">
-          {{ t('syncUtilities.settingsHint') }}
-        </div>
+    <div class="text-caption text-grey-7 q-mb-sm">
+      {{ t('syncUtilities.settingsHint') }}
+    </div>
 
-        <!-- One collapsible section per plugin category. Each holds BOTH its enable toggles
+    <!-- One collapsible section per plugin category. Each holds BOTH its enable toggles
              and its settings fields, so Audio / Video / Lighting / General are the single
              organising idea instead of a flat checkbox row plus a separate tab strip.
              Ontime is general (it feeds every domain), Shure sits under Audio and
              ATEM / HyperDeck sit under Video. -->
-        <div data-testid="sync-settings-domains">
-          <div
-            v-for="section in sections"
-            :key="section.key"
-            class="q-mb-sm"
-            :data-testid="`sync-settings-section-${section.key}`"
-          >
-            <div class="row items-center q-gutter-sm">
-              <q-btn
-                flat
-                dense
-                round
-                size="sm"
-                :icon="expanded[section.key] ? 'expand_less' : 'expand_more'"
-                :aria-label="section.label"
-                :data-testid="`sync-settings-section-${section.key}-toggle`"
-                @click="expanded[section.key] = !expanded[section.key]"
-              />
-              <div class="text-subtitle2">
-                {{ section.label }}
-              </div>
-              <q-space />
-              <q-chip
-                v-if="!expanded[section.key]"
-                dense
-                outline
-                class="text-grey-7"
-              >
-                {{ t('syncUtilities.enabledCount', { n: enabledIn(section) }) }}
-              </q-chip>
-            </div>
-
-            <div
-              v-if="expanded[section.key]"
-              class="q-pl-md q-mt-sm"
-            >
-              <div
-                class="row wrap q-gutter-md q-mb-sm"
-                :data-testid="`sync-settings-domains-${section.key}`"
-              >
-                <q-toggle
-                  v-for="domain in section.domains"
-                  :key="domain.value"
-                  :model-value="isDomainOn(domain.value)"
-                  :label="domain.label"
-                  :disable="domain.disable"
-                  :data-testid="`sync-settings-domain-${domain.value}`"
-                  @update:model-value="(v) => setDomain(domain.value, v)"
-                />
-              </div>
-
-              <!-- Audio: Mixing Station credentials / sync flags, plus Shure wireless. -->
-              <template v-if="section.key === 'audio'">
-                <q-input
-                  v-model="settingsForm.ms_base_url"
-                  outlined
-                  dense
-                  :label="t('syncUtilities.msUrl')"
-                  data-testid="sync-settings-ms-url"
-                  class="q-mb-sm"
-                />
-                <q-input
-                  v-model="settingsForm.ms_api_user"
-                  outlined
-                  dense
-                  :label="t('syncUtilities.apiUser')"
-                  data-testid="sync-settings-api-user"
-                  class="q-mb-sm"
-                />
-                <q-input
-                  v-model="settingsForm.ms_api_password"
-                  outlined
-                  dense
-                  type="password"
-                  :label="t('syncUtilities.apiPassword')"
-                  :hint="utilityHasPassword(utility) ? t('syncUtilities.passwordKeep') : ''"
-                  data-testid="sync-settings-api-password"
-                  class="q-mb-sm"
-                />
-                <q-toggle
-                  v-model="settingsForm.sync_sends"
-                  :label="t('syncUtilities.syncSends')"
-                  data-testid="sync-settings-sends"
-                />
-                <q-toggle
-                  v-model="settingsForm.sync_48v"
-                  :label="t('syncUtilities.sync48v')"
-                  data-testid="sync-settings-48v"
-                />
-                <q-toggle
-                  v-model="settingsForm.sync_dca"
-                  :label="t('syncUtilities.syncDca')"
-                  data-testid="sync-settings-dca"
-                />
-                <q-toggle
-                  v-model="settingsForm.sync_patch"
-                  :label="t('syncUtilities.syncPatch')"
-                  data-testid="sync-settings-patch"
-                />
-                <q-toggle
-                  v-model="settingsForm.sync_stereo"
-                  :disable="consoleCannotLink"
-                  :label="t('syncUtilities.syncStereo')"
-                  data-testid="sync-settings-stereo"
-                />
-                <!-- A GLD is ganged on the desk and Mixing Station has no switch for it, so Link
-                     cannot link or unlink pairs there: say so instead of a toggle that does nothing. -->
-                <div
-                  v-if="consoleCannotLink"
-                  class="text-caption text-grey-6 q-mb-xs"
-                  data-testid="sync-settings-stereo-unsupported"
-                >
-                  {{ t('syncUtilities.syncStereoUnsupported') }}
-                </div>
-                <q-toggle
-                  v-model="settingsForm.sync_stereo_copy"
-                  :disable="!settingsForm.sync_stereo || consoleCannotLink"
-                  :label="t('syncUtilities.syncStereoCopy')"
-                  data-testid="sync-settings-stereo-copy"
-                />
-                <q-toggle
-                  v-model="settingsForm.sync_buses"
-                  :label="t('syncUtilities.syncBuses')"
-                  data-testid="sync-settings-buses"
-                />
-                <q-input
-                  v-model="settingsForm.routing_prefix"
-                  outlined
-                  dense
-                  :label="t('syncUtilities.routingPrefix')"
-                  data-testid="sync-settings-routing-prefix"
-                  class="q-mb-sm"
-                />
-                <NumberField
-                  v-model="settingsForm.routing_local_offset"
-                  live
-                  nullable
-                  integer
-                  :label="t('syncUtilities.routingOffset')"
-                  class="q-mb-sm"
-                />
-                <q-separator class="q-mt-md q-mb-md" />
-                <div class="text-subtitle2 q-mb-xs">
-                  {{ t('shure.title') }}
-                </div>
-                <!-- Phase 3: LAN discovery of Shure receivers, run by this Link utility. -->
-                <ShureDiscoveryPanel
-                  :utility-id="utility?.id || ''"
-                  :job-id="jobId"
-                  :list-id="listId"
-                  :receivers="shureReceivers"
-                  @added="loadShureReceivers"
-                />
-              </template>
-
-              <!-- Video: linked device, ATEM / HyperDeck API and discovery. -->
-              <template v-else-if="section.key === 'video'">
-                <div class="text-subtitle2 q-mb-xs">
-                  {{ t('syncUtilities.setupDeviceTitle') }}
-                </div>
-                <div class="text-caption text-grey-7 q-mb-sm">
-                  {{ t('syncUtilities.setupDeviceHint') }}
-                </div>
-                <q-select
-                  v-model="settingsVideoDeviceId"
-                  :options="videoDeviceOptions"
-                  emit-value
-                  map-options
-                  outlined
-                  dense
-                  clearable
-                  :label="t('syncUtilities.linkedDevice')"
-                  data-testid="sync-settings-video-device"
-                  @update:model-value="onVideoDeviceChange"
-                />
-                <q-input
-                  v-model="settingsAtemHost"
-                  outlined
-                  dense
-                  :label="t('video.atemHost')"
-                  data-testid="sync-settings-atem-host"
-                  class="q-mb-sm"
-                />
-                <q-input
-                  v-model="settingsAtemModel"
-                  outlined
-                  dense
-                  :label="t('video.atemModel')"
-                  data-testid="sync-settings-atem-model"
-                />
-                <div class="row items-center q-gutter-sm q-mt-sm">
-                  <q-btn
-                    flat
-                    no-caps
-                    icon="search"
-                    :label="t('video.setupDiscover')"
-                    :loading="settingsDiscovering"
-                    data-testid="sync-settings-discover"
-                    @click="runVideoDiscovery"
-                  />
-                </div>
-                <q-list
-                  v-if="settingsDiscoveryResults.length"
-                  separator
-                  class="q-mt-sm"
-                >
-                  <q-item
-                    v-for="device in settingsDiscoveryResults"
-                    :key="device.identifier"
-                    clickable
-                    :data-testid="`sync-settings-discovery-${device.identifier}`"
-                    @click="chooseDiscovery(device)"
-                  >
-                    <q-item-section>
-                      <q-item-label>{{ device.payload?.hostname || device.identifier }}</q-item-label>
-                      <q-item-label caption>
-                        {{ device.payload?.model || device.payload?.ip || device.identifier }}
-                      </q-item-label>
-                    </q-item-section>
-                  </q-item>
-                </q-list>
-                <q-separator class="q-mt-md q-mb-md" />
-                <div class="text-subtitle2 q-mb-xs">
-                  {{ t('syncUtilities.videoApiTitle') }}
-                </div>
-                <q-input
-                  v-model="settingsForm.video_base_url"
-                  outlined
-                  dense
-                  :label="t('syncUtilities.videoBaseUrl')"
-                  data-testid="sync-settings-video-url"
-                  class="q-mb-sm"
-                />
-                <q-input
-                  v-model="settingsForm.video_token"
-                  outlined
-                  dense
-                  type="password"
-                  :label="t('syncUtilities.videoToken')"
-                  :hint="utilityHasVideoToken(utility) ? t('syncUtilities.videoTokenKeep') : ''"
-                  data-testid="sync-settings-video-token"
-                />
-                <div class="text-caption text-grey-7 q-mt-sm">
-                  {{ t('syncUtilities.videoSettingsHint') }}
-                  <br>
-                  {{ t('syncUtilities.hyperdeckToolsHint') }}
-                  <a
-                    href="https://github.com/sj-tech-sweden/hyperdeck-tools"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-testid="hyperdeck-tools-link"
-                  >github.com/sj-tech-sweden/hyperdeck-tools</a>
-                </div>
-              </template>
-
-              <!-- Lighting is a reserved placeholder until its plugin exists. -->
-              <template v-else-if="section.key === 'lighting'">
-                <div class="text-caption text-grey-7">
-                  {{ t('syncUtilities.lightingSoon') }}
-                </div>
-              </template>
-
-              <!-- General: Ontime has no auth, so the connection is just its URL. -->
-              <template v-else-if="section.key === 'general'">
-                <q-input
-                  v-model="settingsForm.ontime_base_url"
-                  outlined
-                  dense
-                  :label="t('syncUtilities.ontimeBaseUrl')"
-                  data-testid="sync-settings-ontime-url"
-                  class="q-mb-sm"
-                />
-                <div class="text-caption text-grey-7">
-                  {{ t('syncUtilities.ontimeHint') }}
-                </div>
-              </template>
-            </div>
+    <div data-testid="sync-settings-domains">
+      <div
+        v-for="section in sections"
+        :key="section.key"
+        class="q-mb-sm"
+        :data-testid="`sync-settings-section-${section.key}`"
+      >
+        <div class="row items-center q-gutter-sm">
+          <q-btn
+            flat
+            dense
+            round
+            size="sm"
+            :icon="expanded[section.key] ? 'expand_less' : 'expand_more'"
+            :aria-label="section.label"
+            :data-testid="`sync-settings-section-${section.key}-toggle`"
+            @click="expanded[section.key] = !expanded[section.key]"
+          />
+          <div class="text-subtitle2">
+            {{ section.label }}
           </div>
+          <q-space />
+          <q-chip
+            v-if="!expanded[section.key]"
+            dense
+            outline
+            class="text-grey-7"
+          >
+            {{ t('syncUtilities.enabledCount', { n: enabledIn(section) }) }}
+          </q-chip>
         </div>
 
-        <q-select
-          v-model="settingsForm.log_level"
-          :options="logLevelOptions"
-          emit-value
-          map-options
-          clearable
-          :disable="logLevelLocked"
-          outlined
-          dense
-          :label="t('syncUtilities.logLevel')"
-          :hint="logLevelLocked ? t('syncUtilities.logLevelLocked') : t('syncUtilities.logLevelHint')"
-          data-testid="sync-settings-log-level"
-          class="q-mt-sm"
-        />
-        <q-input
-          v-model="settingsForm.extra"
-          outlined
-          dense
-          type="textarea"
-          rows="2"
-          :label="t('syncUtilities.extraSettings')"
-          data-testid="sync-settings-extra"
-          hint="JSON object"
-          class="q-mt-sm"
-        />
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          v-close-popup
-          flat
-          :label="t('syncUtilities.cancel')"
-        />
-        <q-btn
-          color="primary"
-          :label="t('syncUtilities.save')"
-          :disable="settingsSaving"
-          :loading="settingsSaving"
-          data-testid="sync-settings-save"
-          @click="saveSettings"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+        <div
+          v-if="expanded[section.key]"
+          class="q-pl-md q-mt-sm"
+        >
+          <div
+            class="row wrap q-gutter-md q-mb-sm"
+            :data-testid="`sync-settings-domains-${section.key}`"
+          >
+            <q-toggle
+              v-for="domain in section.domains"
+              :key="domain.value"
+              :model-value="isDomainOn(domain.value)"
+              :label="domain.label"
+              :disable="domain.disable"
+              :data-testid="`sync-settings-domain-${domain.value}`"
+              @update:model-value="(v) => setDomain(domain.value, v)"
+            />
+          </div>
+
+          <!-- Audio: Mixing Station credentials / sync flags, plus Shure wireless. -->
+          <template v-if="section.key === 'audio'">
+            <q-input
+              v-model="settingsForm.ms_base_url"
+              outlined
+              dense
+              :label="t('syncUtilities.msUrl')"
+              data-testid="sync-settings-ms-url"
+              class="q-mb-sm"
+            />
+            <q-input
+              v-model="settingsForm.ms_api_user"
+              outlined
+              dense
+              :label="t('syncUtilities.apiUser')"
+              data-testid="sync-settings-api-user"
+              class="q-mb-sm"
+            />
+            <q-input
+              v-model="settingsForm.ms_api_password"
+              outlined
+              dense
+              type="password"
+              :label="t('syncUtilities.apiPassword')"
+              :hint="utilityHasPassword(utility) ? t('syncUtilities.passwordKeep') : ''"
+              data-testid="sync-settings-api-password"
+              class="q-mb-sm"
+            />
+            <q-toggle
+              v-model="settingsForm.sync_sends"
+              :label="t('syncUtilities.syncSends')"
+              data-testid="sync-settings-sends"
+            />
+            <q-toggle
+              v-model="settingsForm.sync_48v"
+              :label="t('syncUtilities.sync48v')"
+              data-testid="sync-settings-48v"
+            />
+            <q-toggle
+              v-model="settingsForm.sync_dca"
+              :label="t('syncUtilities.syncDca')"
+              data-testid="sync-settings-dca"
+            />
+            <q-toggle
+              v-model="settingsForm.sync_patch"
+              :label="t('syncUtilities.syncPatch')"
+              data-testid="sync-settings-patch"
+            />
+            <q-toggle
+              v-model="settingsForm.sync_stereo"
+              :disable="consoleCannotLink"
+              :label="t('syncUtilities.syncStereo')"
+              data-testid="sync-settings-stereo"
+            />
+            <!-- A GLD is ganged on the desk and Mixing Station has no switch for it, so Link
+                     cannot link or unlink pairs there: say so instead of a toggle that does nothing. -->
+            <div
+              v-if="consoleCannotLink"
+              class="text-caption text-grey-6 q-mb-xs"
+              data-testid="sync-settings-stereo-unsupported"
+            >
+              {{ t('syncUtilities.syncStereoUnsupported') }}
+            </div>
+            <q-toggle
+              v-model="settingsForm.sync_stereo_copy"
+              :disable="!settingsForm.sync_stereo || consoleCannotLink"
+              :label="t('syncUtilities.syncStereoCopy')"
+              data-testid="sync-settings-stereo-copy"
+            />
+            <q-toggle
+              v-model="settingsForm.sync_buses"
+              :label="t('syncUtilities.syncBuses')"
+              data-testid="sync-settings-buses"
+            />
+            <q-input
+              v-model="settingsForm.routing_prefix"
+              outlined
+              dense
+              :label="t('syncUtilities.routingPrefix')"
+              data-testid="sync-settings-routing-prefix"
+              class="q-mb-sm"
+            />
+            <NumberField
+              v-model="settingsForm.routing_local_offset"
+              live
+              nullable
+              integer
+              :label="t('syncUtilities.routingOffset')"
+              class="q-mb-sm"
+            />
+            <q-separator class="q-mt-md q-mb-md" />
+            <div class="text-subtitle2 q-mb-xs">
+              {{ t('shure.title') }}
+            </div>
+            <!-- Phase 3: LAN discovery of Shure receivers, run by this Link utility. -->
+            <ShureDiscoveryPanel
+              :utility-id="utility?.id || ''"
+              :job-id="jobId"
+              :list-id="listId"
+              :receivers="shureReceivers"
+              @added="loadShureReceivers"
+            />
+          </template>
+
+          <!-- Video: linked device, ATEM / HyperDeck API and discovery. -->
+          <template v-else-if="section.key === 'video'">
+            <div class="text-subtitle2 q-mb-xs">
+              {{ t('syncUtilities.setupDeviceTitle') }}
+            </div>
+            <div class="text-caption text-grey-7 q-mb-sm">
+              {{ t('syncUtilities.setupDeviceHint') }}
+            </div>
+            <q-select
+              v-model="settingsVideoDeviceId"
+              :options="videoDeviceOptions"
+              emit-value
+              map-options
+              outlined
+              dense
+              clearable
+              :label="t('syncUtilities.linkedDevice')"
+              data-testid="sync-settings-video-device"
+              @update:model-value="onVideoDeviceChange"
+            />
+            <q-input
+              v-model="settingsAtemHost"
+              outlined
+              dense
+              :label="t('video.atemHost')"
+              data-testid="sync-settings-atem-host"
+              class="q-mb-sm"
+            />
+            <q-input
+              v-model="settingsAtemModel"
+              outlined
+              dense
+              :label="t('video.atemModel')"
+              data-testid="sync-settings-atem-model"
+            />
+            <div class="row items-center q-gutter-sm q-mt-sm">
+              <q-btn
+                flat
+                no-caps
+                icon="search"
+                :label="t('video.setupDiscover')"
+                :loading="settingsDiscovering"
+                data-testid="sync-settings-discover"
+                @click="runVideoDiscovery"
+              />
+            </div>
+            <q-list
+              v-if="settingsDiscoveryResults.length"
+              separator
+              class="q-mt-sm"
+            >
+              <q-item
+                v-for="device in settingsDiscoveryResults"
+                :key="device.identifier"
+                clickable
+                :data-testid="`sync-settings-discovery-${device.identifier}`"
+                @click="chooseDiscovery(device)"
+              >
+                <q-item-section>
+                  <q-item-label>{{ device.payload?.hostname || device.identifier }}</q-item-label>
+                  <q-item-label caption>
+                    {{ device.payload?.model || device.payload?.ip || device.identifier }}
+                  </q-item-label>
+                </q-item-section>
+              </q-item>
+            </q-list>
+            <q-separator class="q-mt-md q-mb-md" />
+            <div class="text-subtitle2 q-mb-xs">
+              {{ t('syncUtilities.videoApiTitle') }}
+            </div>
+            <q-input
+              v-model="settingsForm.video_base_url"
+              outlined
+              dense
+              :label="t('syncUtilities.videoBaseUrl')"
+              data-testid="sync-settings-video-url"
+              class="q-mb-sm"
+            />
+            <q-input
+              v-model="settingsForm.video_token"
+              outlined
+              dense
+              type="password"
+              :label="t('syncUtilities.videoToken')"
+              :hint="utilityHasVideoToken(utility) ? t('syncUtilities.videoTokenKeep') : ''"
+              data-testid="sync-settings-video-token"
+            />
+            <div class="text-caption text-grey-7 q-mt-sm">
+              {{ t('syncUtilities.videoSettingsHint') }}
+              <br>
+              {{ t('syncUtilities.hyperdeckToolsHint') }}
+              <a
+                href="https://github.com/sj-tech-sweden/hyperdeck-tools"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="hyperdeck-tools-link"
+              >github.com/sj-tech-sweden/hyperdeck-tools</a>
+            </div>
+          </template>
+
+          <!-- Lighting is a reserved placeholder until its plugin exists. -->
+          <template v-else-if="section.key === 'lighting'">
+            <div class="text-caption text-grey-7">
+              {{ t('syncUtilities.lightingSoon') }}
+            </div>
+          </template>
+
+          <!-- General: Ontime has no auth, so the connection is just its URL. -->
+          <template v-else-if="section.key === 'general'">
+            <q-input
+              v-model="settingsForm.ontime_base_url"
+              outlined
+              dense
+              :label="t('syncUtilities.ontimeBaseUrl')"
+              data-testid="sync-settings-ontime-url"
+              class="q-mb-sm"
+            />
+            <div class="text-caption text-grey-7">
+              {{ t('syncUtilities.ontimeHint') }}
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <q-select
+      v-model="settingsForm.log_level"
+      :options="logLevelOptions"
+      emit-value
+      map-options
+      clearable
+      :disable="logLevelLocked"
+      outlined
+      dense
+      :label="t('syncUtilities.logLevel')"
+      :hint="logLevelLocked ? t('syncUtilities.logLevelLocked') : t('syncUtilities.logLevelHint')"
+      data-testid="sync-settings-log-level"
+      class="q-mt-sm"
+    />
+    <q-input
+      v-model="settingsForm.extra"
+      outlined
+      dense
+      type="textarea"
+      rows="2"
+      :label="t('syncUtilities.extraSettings')"
+      data-testid="sync-settings-extra"
+      hint="JSON object"
+      class="q-mt-sm"
+    />
+    <template #actions>
+      <q-btn
+        v-close-popup
+        flat
+        :label="t('syncUtilities.cancel')"
+      />
+      <q-btn
+        unelevated
+        color="primary"
+        :label="t('syncUtilities.save')"
+        :disable="settingsSaving"
+        :loading="settingsSaving"
+        data-testid="sync-settings-save"
+        @click="saveSettings"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
@@ -353,6 +345,7 @@ import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
+import AppDialog from '@/components/AppDialog.vue';
 import ShureDiscoveryPanel from '@/components/ShureDiscoveryPanel.vue';
 import NumberField from '@/components/NumberField.vue';
 

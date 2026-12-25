@@ -26,8 +26,8 @@
         <div class="text-subtitle2">
           {{ t('micplan.writeLogTitle') }}
         </div>
-        <q-badge
-          :color="writeColor"
+        <EcStatusChip
+          :tone="writeTone"
           :label="statusLabel"
           data-testid="micplan-write-status"
         />
@@ -75,9 +75,9 @@
             </q-item-label>
           </q-item-section>
           <q-item-section side>
-            <q-badge
-              :color="r.status === 'written' ? 'positive' : 'warning'"
+            <EcStatusChip
               :label="t(`micplan.result.${r.status}`)"
+              :tone="r.status === 'written' ? 'success' : 'warning'"
             />
           </q-item-section>
         </q-item>
@@ -94,6 +94,7 @@
 </template>
 
 <script setup>
+import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { computed, inject } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -112,11 +113,11 @@ const changesField = computed(() => plan.value?.config.changes_field || 'Mikbyte
 const statusLabel = computed(() =>
   t(`micplan.write.${plan.value?.last_write?.status || 'pending'}`),
 );
-const writeColor = computed(
+const writeTone = computed(
   () =>
-    ({ done: 'positive', failed: 'negative', pending: 'info', queued: 'warning' })[
+    ({ done: 'success', failed: 'danger', pending: 'info', queued: 'warning' })[
       plan.value?.last_write?.status
-    ] || 'grey',
+    ] || 'neutral',
 );
 // Retry is offered when nothing has answered yet (queued / failed) or when a finished write left
 // songs unwritten (edited in Ontime meanwhile, rundown not loaded, ...).

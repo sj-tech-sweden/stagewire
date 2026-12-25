@@ -45,12 +45,12 @@
       class="q-mb-md"
     />
 
-    <q-banner
+    <EcBanner
       v-if="store.error && !offline.active"
-      class="bg-negative text-white q-mb-md"
-    >
-      {{ store.error }}
-    </q-banner>
+      tone="danger"
+      class="q-mb-md"
+      :text="store.error"
+    />
 
     <q-linear-progress
       v-if="store.loading && store.jobs.length"
@@ -127,82 +127,57 @@
       />
     </div>
 
-    <q-card
+    <EcEmptyState
       v-else-if="!offline.active"
-      flat
-      bordered
-      class="q-pa-lg text-center text-grey"
-    >
-      {{ t('jobs.noJobs') }}
-    </q-card>
+      icon="event"
+      :text="t('jobs.noJobs')"
+    />
 
-    <q-dialog v-model="dialog">
-      <q-card style="min-width: 400px">
-        <q-card-section>
-          <div class="text-h6">
-            {{ t('jobs.createTitle') }}
-          </div>
-        </q-card-section>
-        <q-card-section class="q-gutter-md">
-          <q-input
-            v-model="form.title"
-            :label="t('jobs.fieldTitle')"
-            outlined
-            dense
-            autofocus
-          />
-          <q-select
-            v-model="form.venue_id"
-            outlined
-            dense
-            :options="venueOptions"
-            :label="t('jobs.fieldVenue')"
-            :hint="t('jobs.venueHint')"
-            use-input
-            emit-value
-            map-options
-            clearable
-            input-debounce="0"
-            @filter="onVenueFilter"
-          >
-            <template #no-option="{ inputValue }">
-              <q-item>
-                <q-item-section>
-                  <q-btn
-                    flat
-                    no-caps
-                    color="primary"
-                    :label="t('venues.createNew', { name: inputValue || '' })"
-                    @click="onCreateVenue(inputValue)"
-                  />
-                </q-item-section>
-              </q-item>
-            </template>
-          </q-select>
-          <DateField
-            v-model="form.event_date"
-            time
-            :label="t('jobs.fieldEventDate')"
-          />
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn
-            v-close-popup
-            flat
-            :label="t('app.actions.cancel')"
-          />
-          <q-btn
-            unelevated
-            :label="t('jobs.create')"
-            color="primary"
-            :disable="!form.title"
-            :loading="creating"
-            data-testid="job-create"
-            @click="create"
-          />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <AppDialog
+      v-model="dialog"
+      :title="t('jobs.createTitle')"
+      size="sm"
+    >
+      <div class="q-gutter-md">
+        <q-input
+          v-model="form.title"
+          :label="t('jobs.fieldTitle')"
+          outlined
+          dense
+          autofocus
+        />
+        <SearchSelect
+          v-model="form.venue_id"
+          :new-label="(name) => t('venues.createNew', { name })"
+          :options="venueOptions"
+          :label="t('jobs.fieldVenue')"
+          :hint="t('jobs.venueHint')"
+          clearable
+          @create="onCreateVenue"
+        />
+        <DateField
+          v-model="form.event_date"
+          time
+          :label="t('jobs.fieldEventDate')"
+        />
+      </div>
+      <template #actions>
+        <q-btn
+          v-close-popup
+          flat
+          :label="t('app.actions.cancel')"
+        />
+        <q-btn
+          unelevated
+          :label="t('jobs.create')"
+          color="primary"
+          :disable="!form.title"
+          :loading="creating"
+          data-testid="job-create"
+          @click="create"
+        />
+      </template>
+    </AppDialog>
 
     <CopyJobDialog
       :model-value="!!copyFrom"
@@ -218,6 +193,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
+import AppDialog from '@/components/AppDialog.vue';
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue'
 import { apiErrorText } from '@/utils/errors';
 import { useJobsStore } from '@/stores/jobs';
@@ -228,6 +206,7 @@ import DateField from '@/components/DateField.vue';
 import SavedJobsList from '@/components/offline/SavedJobsList.vue';
 import CopyJobDialog from '@/components/jobs/CopyJobDialog.vue';
 import JobTrashDialog from '@/components/JobTrashDialog.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import { subscribeInstance } from '@/utils/instanceSocket';
 import { useOfflineStore } from '@/stores/offline';
 import { formatDateTime } from '@/utils/datetime';
@@ -246,12 +225,7 @@ function openJob(id) {
 }
 const dialog = ref(false);
 const query = ref(store.search || '');
-const venueSearch = ref('');
-const venueOptions = computed(() =>
-  venues.venues
-    .filter((v) => v.name.toLowerCase().includes(venueSearch.value.toLowerCase()))
-    .map((v) => ({ value: v.id, label: v.name })),
-);
+const venueOptions = computed(() => venues.venues.map((v) => ({ value: v.id, label: v.name })));
 const form = ref({
   title: '',
   venue_id: null,
@@ -260,17 +234,11 @@ const form = ref({
 
 // The venue picker filters the cached venue list; the no-option button adds a brand new venue
 // when the typed name does not match an existing one, so the picker doubles as a quick venue form.
-function onVenueFilter(val, update) {
-  venueSearch.value = val || '';
-  update(() => {});
-}
-
 async function onCreateVenue(name) {
   const trimmed = (name || '').trim();
   if (!trimmed) return;
   const created = await venues.createVenue({ name: trimmed });
   form.value.venue_id = created.id;
-  venueSearch.value = '';
 }
 
 watch(dialog, (open) => {

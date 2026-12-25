@@ -1,87 +1,84 @@
 <template>
-  <q-dialog
+  <AppDialog
     :model-value="modelValue"
-    :maximized="$q.screen.lt.sm"
+    :title="kind === 'inputs' ? t('video.bulkInputs') : t('video.bulkOutputs')"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card style="width: 560px; max-width: 100vw">
-      <q-card-section class="text-h6">
-        {{ kind === 'inputs' ? t('video.bulkInputs') : t('video.bulkOutputs') }}
-      </q-card-section>
-      <q-card-section class="q-pt-none row q-col-gutter-sm">
-        <NumberField
-          v-model="form.count"
-          live
-          nullable
-          integer
-          class="col-6"
-          :min="1"
-          :max="200"
-          :label="t('video.bulkQuantity')"
-          data-testid="video-bulk-count"
-        />
-        <NumberField
-          v-model="form.start"
-          live
-          nullable
-          integer
-          class="col-6"
-          :min="1"
-          :label="t('video.bulkStart')"
-          data-testid="video-bulk-start"
-        />
-        <q-input
-          v-model="form.prefix"
-          class="col-12"
-          dense
-          outlined
-          :label="t('video.bulkPrefix')"
-          :hint="t('video.bulkHint', { count: clampedCount })"
-          data-testid="video-bulk-prefix"
-        />
-        <q-select
-          v-if="kind === 'inputs'"
-          v-model="form.source_type"
-          class="col-12 col-sm-6"
-          dense
-          outlined
-          emit-value
-          map-options
-          :options="sourceTypes"
-          :label="t('video.bulkType')"
-          data-testid="video-bulk-type"
-        />
-        <ConnectorSelect
-          v-model="form.connector"
-          class="col-12 col-sm-6"
-          :label="t('video.bulkConnector')"
-        />
-      </q-card-section>
-      <q-card-actions align="right">
-        <q-btn
-          v-close-popup
-          flat
-          no-caps
-          :label="t('common.cancel')"
-        />
-        <q-btn
-          color="primary"
-          no-caps
-          :disable="!(form.count >= 1) || busy"
-          :loading="busy"
-          :label="t('workspace.bulkCreate', { n: clampedCount })"
-          data-testid="video-bulk-create"
-          @click="create"
-        />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+    <div class="row q-col-gutter-sm">
+      <NumberField
+        v-model="form.count"
+        live
+        nullable
+        integer
+        class="col-6"
+        :min="1"
+        :max="200"
+        :label="t('video.bulkQuantity')"
+        data-testid="video-bulk-count"
+      />
+      <NumberField
+        v-model="form.start"
+        live
+        nullable
+        integer
+        class="col-6"
+        :min="1"
+        :label="t('video.bulkStart')"
+        data-testid="video-bulk-start"
+      />
+      <q-input
+        v-model="form.prefix"
+        class="col-12"
+        dense
+        outlined
+        :label="t('video.bulkPrefix')"
+        :hint="t('video.bulkHint', { count: clampedCount })"
+        data-testid="video-bulk-prefix"
+      />
+      <q-select
+        v-if="kind === 'inputs'"
+        v-model="form.source_type"
+        class="col-12 col-sm-6"
+        dense
+        outlined
+        emit-value
+        map-options
+        :options="sourceTypes"
+        :label="t('video.bulkType')"
+        data-testid="video-bulk-type"
+      />
+      <ConnectorSelect
+        v-model="form.connector"
+        class="col-12 col-sm-6"
+        :label="t('video.bulkConnector')"
+      />
+    </div>
+    <template #actions>
+      <q-btn
+        v-close-popup
+        flat
+        no-caps
+        :label="t('common.cancel')"
+      />
+      <q-btn
+        unelevated
+        color="primary"
+        no-caps
+        :disable="!(form.count >= 1) || busy"
+        :loading="busy"
+        :label="t('workspace.bulkCreate', { n: clampedCount })"
+        data-testid="video-bulk-create"
+        @click="create"
+      />
+    </template>
+  </AppDialog>
 </template>
 
 <script setup>
 import { computed, reactive, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
+import AppDialog from '@/components/AppDialog.vue';
 import ConnectorSelect from '@/components/ConnectorSelect.vue';
 import NumberField from '@/components/NumberField.vue';
 

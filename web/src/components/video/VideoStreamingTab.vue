@@ -109,18 +109,18 @@
       </div>
     </q-card-section>
   </q-card>
-  <div
+  <EcEmptyState
     v-if="!streamProfiles.length"
-    class="text-caption text-grey-6"
-  >
-    {{ t('video.noProfiles') }}
-  </div>
+    dense
+    :text="t('video.noProfiles')"
+  />
 </template>
 
 <script setup>
 // The video plan's streaming tab: the device's streaming profiles (platform, protocol, URLs, key).
 // Split out of VideoEditor.vue (#378): the page keeps the state and provides it; this file is
 // the markup only, unchanged from when it lived in the page.
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import { inject } from 'vue';
 import { VIDEO_EDITOR } from '@/components/video/context';
 
