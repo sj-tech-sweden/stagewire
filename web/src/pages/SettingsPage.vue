@@ -114,6 +114,7 @@
                   flat
                   round
                   icon="edit"
+                  :aria-label="t('app.actions.edit')"
                   @click="openEditUser(u)"
                 />
                 <q-btn
@@ -122,6 +123,7 @@
                   flat
                   round
                   icon="lock_reset"
+                  :aria-label="t('settings.users.resetLink')"
                   data-testid="user-reset-link"
                   @click="makeResetLink(u)"
                 >
@@ -132,6 +134,7 @@
                   flat
                   round
                   icon="delete"
+                  :aria-label="t('app.actions.delete')"
                   color="negative"
                   data-testid="user-delete"
                   @click="deleteUser(u)"
@@ -165,6 +168,7 @@
                   flat
                   dense
                   icon="edit"
+                  :aria-label="t('app.actions.edit')"
                   @click="openEditUser(props.row)"
                 />
                 <q-btn
@@ -172,6 +176,7 @@
                   flat
                   dense
                   icon="lock_reset"
+                  :aria-label="t('settings.users.resetLink')"
                   data-testid="user-reset-link"
                   @click="makeResetLink(props.row)"
                 >
@@ -181,6 +186,7 @@
                   flat
                   dense
                   icon="delete"
+                  :aria-label="t('app.actions.delete')"
                   color="negative"
                   data-testid="user-delete"
                   @click="deleteUser(props.row)"
@@ -287,6 +293,7 @@
                     dense
                     color="negative"
                     icon="link_off"
+                    :aria-label="t('settings.users.revoke')"
                     data-testid="link-revoke"
                     @click="revokeLink(l)"
                   >
@@ -429,6 +436,7 @@
                   flat
                   dense
                   icon="delete"
+                  :aria-label="t('app.actions.delete')"
                   color="negative"
                   @click="groupMappings.splice(idx, 1)"
                 />
@@ -481,12 +489,14 @@
                         flat
                         dense
                         icon="edit"
+                        :aria-label="t('app.actions.edit')"
                         @click="openProvider('oidc', i)"
                       />
                       <q-btn
                         flat
                         dense
                         icon="delete"
+                        :aria-label="t('app.actions.delete')"
                         color="negative"
                         @click="ssoConfig.oidc_providers.splice(i, 1)"
                       />
@@ -539,12 +549,14 @@
                         flat
                         dense
                         icon="edit"
+                        :aria-label="t('app.actions.edit')"
                         @click="openProvider('saml', i)"
                       />
                       <q-btn
                         flat
                         dense
                         icon="delete"
+                        :aria-label="t('app.actions.delete')"
                         color="negative"
                         @click="ssoConfig.saml_providers.splice(i, 1)"
                       />
@@ -920,6 +932,7 @@
                       flat
                       round
                       icon="delete"
+                      :aria-label="t('app.actions.delete')"
                       color="negative"
                       @click="categoryRows.splice(row.idx, 1)"
                     />
@@ -967,6 +980,7 @@
                       round
                       size="sm"
                       icon="delete"
+                      :aria-label="t('app.actions.delete')"
                       color="negative"
                       @click="categoryRows.splice(cell.row.idx, 1)"
                     />
