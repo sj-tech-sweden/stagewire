@@ -175,6 +175,17 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
       (t: { id: string }) => t.id === bar.id,
     ).modes;
   await expect.poll(async () => (await barModes()).find((m: { name: string }) => m.name === '24 channels')?.visual.cells?.length).toBe(8);
+  // a second fill would replace layouts the type now has: asked first, and cancel keeps them
+  await expect(page.getByText('3D layouts filled from BoomToneDJ Sky bar 288 LED')).toBeVisible();
+  const qlcBox = page.getByRole('combobox', { name: 'Fill 3D layouts from the QLC+ library' }).locator('visible=true');
+  await qlcBox.click();
+  await qlcBox.pressSequentially('sky bar 288');
+  await expect(qlcBox).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('option', { name: /Sky bar 288 LED/ }).click();
+  const replaceDialog = page.getByRole('dialog').filter({ hasText: 'Replace the 3D layouts?' });
+  await expect(replaceDialog).toBeVisible();
+  await replaceDialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('Replace the 3D layouts?')).toHaveCount(0);
   const barMode = (await barModes()).find((m: { name: string }) => m.name === '24 channels');
   await call(request, 'post', headers, `/jobs/${job.id}/fixtures`, {
     device_name: 'Bar 1',

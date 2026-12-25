@@ -3267,6 +3267,8 @@ export default {
     position: { point: "At a spot", straight: "Straight out", front: "Towards the front", cross: "Crossed", fan: "Fan" },
   },
   fixtureVisual: {
+    replaceTitle: "Replace the 3D layouts?",
+    replaceMessage: "{name} replaces the 3D layout of every mode it has, also one set by hand. Modes it does not have are kept.",
     fromQlc: "Fill 3D layouts from the QLC+ library",
     fromQlcHint: "Search maker and model. Sets strobe, colour and gobo wheels and pixel cells per mode, and adds modes this type lacks",
     fromQlcNone: "No fixture in the QLC+ library matches",
