@@ -429,7 +429,7 @@
         color="negative"
         icon="delete"
         data-edit
-        class="tap-target"
+        class="ec-tap"
         :aria-label="t('workspace.remove')"
         @click="removeTalkbackPreset(pi)"
       />

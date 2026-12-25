@@ -54,7 +54,7 @@
       row-key="id"
       :rows-per-page-options="[0]"
       hide-bottom
-      class="sticky-header-table"
+      class="ec-sticky-header"
       style="max-height: 70vh"
       data-testid="workspace-table"
       @row-click="(_, row) => emit('select', row.id)"

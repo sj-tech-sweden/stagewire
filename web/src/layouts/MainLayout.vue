@@ -169,75 +169,13 @@
       v-model="leftDrawerOpen"
       :width="220"
       bordered
-      class="bg-dark text-white"
     >
-      <q-list padding>
-        <q-item-label
-          header
-          class="text-grey-5"
-        >
-          {{ t('app.navigation') }}
-        </q-item-label>
-        <q-item
-          v-ripple
-          clickable
-          to="/"
-          exact
-          @click="leftDrawerOpen = false"
-        >
-          <q-item-section avatar>
-            <q-icon name="event_note" />
-          </q-item-section>
-          <q-item-section>{{ t('app.nav.jobs') }}</q-item-section>
-        </q-item>
-        <q-item
-          v-ripple
-          clickable
-          to="/venues"
-          @click="leftDrawerOpen = false"
-        >
-          <q-item-section avatar>
-            <q-icon name="meeting_room" />
-          </q-item-section>
-          <q-item-section>{{ t('app.nav.venues') }}</q-item-section>
-        </q-item>
-        <q-item
-          v-if="isAdmin"
-          v-ripple
-          clickable
-          to="/reports"
-          @click="leftDrawerOpen = false"
-        >
-          <q-item-section avatar>
-            <q-icon name="description" />
-          </q-item-section>
-          <q-item-section>{{ t('reports.title') }}</q-item-section>
-        </q-item>
-        <q-item
-          v-if="isAdmin"
-          v-ripple
-          clickable
-          to="/settings"
-          @click="leftDrawerOpen = false"
-        >
-          <q-item-section avatar>
-            <q-icon name="settings" />
-          </q-item-section>
-          <q-item-section>{{ t('settings.title') }}</q-item-section>
-        </q-item>
-        <q-item
-          v-ripple
-          clickable
-          to="/sync-utilities"
-          data-testid="nav-sync-utilities"
-          @click="leftDrawerOpen = false"
-        >
-          <q-item-section avatar>
-            <q-icon name="cloud_sync" />
-          </q-item-section>
-          <q-item-section>{{ t('syncUtilities.title') }}</q-item-section>
-        </q-item>
-      </q-list>
+      <EcSideMenu
+        :title="t('app.navigation')"
+        :items="pages"
+        :path="$route.path"
+        @navigate="leftDrawerOpen = false"
+      />
     </q-drawer>
 
     <q-page-container>
@@ -253,6 +191,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import EcHeader from '@sj-tech-sweden/ui/vue/EcHeader.vue'
+import EcSideMenu from '@sj-tech-sweden/ui/vue/EcSideMenu.vue'
 import EcThemeOptions from '@sj-tech-sweden/ui/vue/EcThemeOptions.vue'
 import EcThemeSwitch from '@sj-tech-sweden/ui/vue/EcThemeSwitch.vue'
 import { SUPPORTED_LOCALES, setLocale } from '../i18n'
@@ -281,6 +220,13 @@ const themeStore = useThemeStore()
 const locales = SUPPORTED_LOCALES
 const leftDrawerOpen = ref(false)
 const isAdmin = computed(() => authStore.isAdmin)
+const pages = computed(() => [
+  { to: '/', label: t('app.nav.jobs'), icon: 'event_note' },
+  { to: '/venues', label: t('app.nav.venues'), icon: 'meeting_room' },
+  isAdmin.value && { to: '/reports', label: t('reports.title'), icon: 'description' },
+  isAdmin.value && { to: '/settings', label: t('settings.title'), icon: 'settings' },
+  { to: '/sync-utilities', label: t('syncUtilities.title'), icon: 'cloud_sync', attrs: { 'data-testid': 'nav-sync-utilities' } },
+].filter(Boolean))
 const userLabel = computed(() => authStore.user?.email || t('app.actions.login'))
 
 const mode = computed(() => themeStore.mode)

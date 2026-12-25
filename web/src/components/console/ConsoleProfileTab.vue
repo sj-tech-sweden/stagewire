@@ -238,7 +238,7 @@
             icon="delete"
             data-edit
             :aria-label="t('workspace.remove')"
-            class="tap-target"
+            class="ec-tap"
             data-testid="console-expansion-remove"
             @click="removeCard(card)"
           />

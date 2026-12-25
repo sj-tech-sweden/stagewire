@@ -158,7 +158,7 @@
           row-key="key"
           :rows-per-page-options="[0]"
           hide-bottom
-          class="sticky-header-table"
+          class="ec-sticky-header"
           style="max-height: 40vh"
           data-testid="cable-table"
         >

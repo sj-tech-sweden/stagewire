@@ -3,41 +3,18 @@
     class="row items-center no-wrap"
     data-testid="history-controls"
   >
-    <q-btn
-      flat
-      round
-      dense
-      icon="undo"
-      :disable="!history.canUndo || history.busy"
-      :aria-label="t('history.undo')"
-      data-testid="history-undo"
-      @click="doUndo"
-    >
-      <q-tooltip>{{ history.canUndo ? t('history.undoTip', { label: title(history.undoEntry) }) : t('history.nothingToUndo') }}</q-tooltip>
-    </q-btn>
-    <q-btn
-      flat
-      round
-      dense
-      icon="redo"
-      :disable="!history.canRedo || history.busy"
-      :aria-label="t('history.redo')"
-      data-testid="history-redo"
-      @click="doRedo"
-    >
-      <q-tooltip>{{ history.canRedo ? t('history.redoTip', { label: title(history.redoEntry) }) : t('history.nothingToRedo') }}</q-tooltip>
-    </q-btn>
-    <q-btn
-      flat
-      round
-      dense
-      icon="history"
-      :aria-label="t('history.open')"
-      data-testid="history-open"
-      @click="open"
-    >
-      <q-tooltip>{{ t('history.open') }}</q-tooltip>
-    </q-btn>
+    <EcUndoRedo
+      :can-undo="history.canUndo"
+      :can-redo="history.canRedo"
+      :busy="history.busy"
+      :undo-tip="history.canUndo ? t('history.undoTip', { label: title(history.undoEntry) }) : t('history.nothingToUndo')"
+      :redo-tip="history.canRedo ? t('history.redoTip', { label: title(history.redoEntry) }) : t('history.nothingToRedo')"
+      :labels="{ undo: t('history.undo'), redo: t('history.redo'), history: t('history.open') }"
+      test-prefix="history"
+      @undo="doUndo"
+      @redo="doRedo"
+      @history="open"
+    />
 
     <q-dialog
       v-model="drawer"
@@ -156,6 +133,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
+import EcUndoRedo from '@sj-tech-sweden/ui/vue/EcUndoRedo.vue';
 import { useHistoryStore } from '@/stores/history';
 import { apiErrorText } from '@/utils/errors';
 import { historyStepLabel } from '@/utils/workspace';

@@ -20,7 +20,7 @@
               <q-checkbox
                 v-if="picking"
                 :model-value="picked.has(legacyId(ch))"
-                class="tap-target"
+                class="ec-tap"
                 :aria-label="t('bulkRows.pick')"
                 data-testid="row-pick"
                 @update:model-value="pick(ch)"
@@ -28,7 +28,7 @@
               <!-- drag to another number (issue #322); a held finger on a phone, see
                    useRowDrag: scrolling the cards never moves one -->
               <div
-                class="channel-drag-handle channel-drag-handle--card tap-target"
+                class="channel-drag-handle channel-drag-handle--card ec-tap"
                 role="button"
                 :aria-label="t('workspace.dragChannel')"
                 :title="t('workspace.dragChannel')"
@@ -68,7 +68,7 @@
                 flat
                 dense
                 round
-                class="tap-target"
+                class="ec-tap"
                 icon="route"
                 :aria-label="t('workspace.editChain')"
                 @click="openChain(ch, 'channel')"
@@ -78,7 +78,7 @@
                 flat
                 dense
                 round
-                class="tap-target"
+                class="ec-tap"
                 icon="keyboard_double_arrow_down"
                 data-edit
                 :aria-label="t('ripple.open')"
@@ -91,7 +91,7 @@
                 round
                 icon="edit"
                 :aria-label="t('channels.editChannel')"
-                class="tap-target"
+                class="ec-tap"
                 data-testid="channel-edit-open"
                 @click="openChannelEdit(ch)"
               />
@@ -101,7 +101,7 @@
                 round
                 icon="account_tree"
                 :aria-label="t('workspace.showFlow')"
-                class="tap-target"
+                class="ec-tap"
                 @click="openFlow(ch, 'channel')"
               />
               <q-btn
@@ -112,7 +112,7 @@
                 icon="delete"
                 data-edit
                 :aria-label="t('workspace.remove')"
-                class="tap-target"
+                class="ec-tap"
                 @click="removeNode(ch)"
               />
             </div>
