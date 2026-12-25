@@ -2201,6 +2201,8 @@ export default {
     choir: {
       count: "Sångare",
       rows: "Rader",
+      steps: "På körpodier",
+      stepsHint: "Varje rad bakom den första står ett steg (20 cm) högre, som på körpodier. Av: alla står på golvet.",
     },
     micplanPerson: {
       label: "Person i mikplanen",
@@ -3248,6 +3250,24 @@ export default {
       no_mode: "Inget mode satt: välj det vid importen.",
       past_512: "Går förbi kanal 512 i sitt universe: QLC+ flyttar den till adress 1.",
     },
+  },
+  viewDetail: {
+    button: "Detalj: {level}",
+    auto: "Auto (nu {level})",
+    autoHint: "Följer den här enheten och riggens storlek, och ändras medan vyn körs.",
+    high: "Hög",
+    highHint: "Skarpa skuggor från de 8 starkaste strålarna, personer i full detalj.",
+    medium: "Mellan",
+    mediumHint: "Mjukare skuggor från de 4 starkaste strålarna, enklare körsångare.",
+    low: "Låg",
+    lowHint: "Inga skuggor, 4 riktiga ljus, enklare personer, färre pixlar. För stora riggar på små enheter.",
+    showStats: "Visa bildfrekvens",
+    fps: "{n} fps",
+    fpsIdle: "– fps",
+    level: "{level} detalj",
+    updates: "{n} uppdateringar/s",
+    pixels: "{n}× pixlar",
+    draws: "{n} ritanrop",
   },
   liveLight: {
     people: "Personer",

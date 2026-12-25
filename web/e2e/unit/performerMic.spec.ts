@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { liveMic, liveMicLabels, micName, personKey, songMics, tiedLists } from '../../src/utils/performerMic';
-import { choirLayout, choirLook, choirSize, choirSpots } from '../../src/utils/choir';
+import { CHOIR_STEP_M, choirLayout, choirLook, choirRisers, choirSize, choirSpots } from '../../src/utils/choir';
 
 // A Performer tied to a person in the mic plan: their mic per song (inspector) and in the running
 // song (plot badge and 3D name tag, "Anna · Mic 3"). The plan shapes are the read model's
@@ -52,9 +52,12 @@ test('the running song gives a tied performer its mic as a label, keeping a type
 // A choir is one item: its headcount and rows (with defaults and limits), where the singers stand
 // inside the item's box, and looks that differ from singer to singer (utils/choir.js).
 test('a choir item lays its singers out in rows inside its box', () => {
-  expect(choirSize({ attributes: {} })).toEqual({ count: 12, rows: 2 });
-  expect(choirSize({ attributes: { choir_count: 500, choir_rows: 0 } })).toEqual({ count: 80, rows: 2 });
-  expect(choirSize({ attributes: { choir_count: 2, choir_rows: 5 } })).toEqual({ count: 2, rows: 2 });
+  expect(choirSize({ attributes: {} })).toEqual({ count: 12, rows: 2, steps: true });
+  expect(choirSize({ attributes: { choir_count: 500, choir_rows: 0 } })).toEqual({ count: 80, rows: 2, steps: true });
+  expect(choirSize({ attributes: { choir_count: 2, choir_rows: 5 } })).toEqual({ count: 2, rows: 2, steps: true });
+  // one row needs no steps; the item can say the choir stands on the floor
+  expect(choirSize({ attributes: { choir_rows: 1 } }).steps).toBe(false);
+  expect(choirSize({ attributes: { choir_steps: false } }).steps).toBe(false);
 
   const spots = choirSpots(11, 3, 3.6, 1.4);
   expect(spots).toHaveLength(11);
@@ -70,7 +73,19 @@ test('a choir item lays its singers out in rows inside its box', () => {
   const even = choirSpots(8, 2, 3.6, 1.4);
   expect(even.filter((s) => s.row === 0).map((s) => s.x)).not.toEqual(even.filter((s) => s.row === 1).map((s) => s.x));
   // a single singer stands in the middle
-  expect(choirSpots(1, 1, 3, 1)).toEqual([{ x: 0, z: 0, row: 0 }]);
+  expect(choirSpots(1, 1, 3, 1)).toEqual([{ x: 0, y: 0, z: 0, row: 0 }]);
+  // on steps each row stands a step above the one in front, on a step under its feet
+  const stepped = choirSpots(11, 3, 3.6, 1.4, { steps: true });
+  expect([0, 1, 2].map((r) => stepped.find((s) => s.row === r)!.y)).toEqual([0, CHOIR_STEP_M, 2 * CHOIR_STEP_M]);
+  expect(spots.every((s) => s.y === 0)).toBe(true);
+  const risers = choirRisers(3, 3.6, 1.4);
+  expect(risers.map((r) => r.height)).toEqual([CHOIR_STEP_M, 2 * CHOIR_STEP_M]);
+  for (const [i, r] of risers.entries()) {
+    const singers = stepped.filter((s) => s.row === i + 1);
+    expect(singers.every((s) => Math.abs(s.z - r.z) <= r.depth / 2 && Math.abs(s.x) <= r.width / 2)).toBe(true);
+    expect(Math.abs(r.z) + r.depth / 2).toBeLessThanOrEqual(0.7 + 1e-9); // inside the item's box
+  }
+  expect(choirRisers(1, 3, 1)).toEqual([]);
 
   // a new choir is sized for its headcount: about 12 a row, 55 cm a singer
   expect(choirLayout(10)).toEqual({ rows: 2, width: 315, depth: 140 });

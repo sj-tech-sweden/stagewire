@@ -163,6 +163,49 @@
         >
           <q-tooltip>{{ t('placement.models3dHint') }}</q-tooltip>
         </q-toggle>
+        <!-- How much the view draws: Auto follows the device and the rig (utils/frameRate.js) -->
+        <q-btn-dropdown
+          flat
+          dense
+          no-caps
+          icon="tune"
+          :label="t('viewDetail.button', { level: t(`viewDetail.${detail}`) })"
+          data-view-ok
+          data-testid="viewer-3d-detail"
+        >
+          <q-list dense>
+            <q-item
+              v-for="choice in ['auto', 'high', 'medium', 'low']"
+              :key="choice"
+              v-close-popup
+              clickable
+              :active="detailChoice === choice"
+              :data-testid="`viewer-3d-detail-${choice}`"
+              @click="detailChoice = choice"
+            >
+              <q-item-section>
+                <q-item-label>{{ choice === 'auto' ? t('viewDetail.auto', { level: t(`viewDetail.${autoDetail}`) }) : t(`viewDetail.${choice}`) }}</q-item-label>
+                <q-item-label caption>
+                  {{ t(`viewDetail.${choice}Hint`) }}
+                </q-item-label>
+              </q-item-section>
+            </q-item>
+            <q-separator />
+            <q-item
+              tag="label"
+              data-testid="viewer-3d-stats-toggle"
+            >
+              <q-item-section>{{ t('viewDetail.showStats') }}</q-item-section>
+              <q-item-section side>
+                <q-toggle
+                  v-model="showStats"
+                  dense
+                  data-view-ok
+                />
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </q-btn-dropdown>
       </div>
       <div class="q-mb-sm text-caption text-grey-6">
         <template v-if="picking">
@@ -306,7 +349,9 @@
           :data-pixel-ratio="stats.pixelRatio"
           :data-update-rate="stats.rate"
           :data-draw-calls="stats.drawCalls"
-          :data-shadows-paused="stats.shadowsPaused"
+          :data-detail="detail"
+          :data-shadow-casters="stats.casters"
+          :data-instanced="stats.instanced"
           :data-models="counts.models"
           :data-live="counts.live"
           :data-live-lit="counts.liveLit"
@@ -321,6 +366,13 @@
             class="absolute-center text-grey-5"
           >
             {{ t('placement.noWebgl') }}
+          </div>
+          <div
+            v-if="showStats && webgl === 'true'"
+            class="viewer-stats"
+            data-testid="viewer-3d-stats"
+          >
+            {{ statsLine }}
           </div>
         </div>
         <div
@@ -517,10 +569,11 @@ import { createLiveLight } from '@/utils/liveLight3d';
 import { gdtfBody } from '@/utils/gdtfModel';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { sizeZOf } from '@/utils/placement';
-import { lookOf, mergeByMaterial, performerFigure, roleOf, setFigureName } from '@/utils/performerFigure';
+import { SIMPLE_PART_M, lookOf, mergeByMaterial, performerFigure, roleOf, setFigureName } from '@/utils/performerFigure';
 import { usePerformerMics } from '@/composables/usePerformerMics';
-import { choirLook, choirSize, choirSpots } from '@/utils/choir';
-import { askRate, frameAverage, nextPixelRatio, shouldPauseShadows } from '@/utils/frameRate';
+import { choirLook, choirRisers, choirSize, choirSpots } from '@/utils/choir';
+import { DETAIL, DETAILS, askRate, frameAverage, maxPixelRatio, nextDetail, nextPixelRatio, startDetail } from '@/utils/frameRate';
+import { instanceAlike } from '@/utils/instanceAlike';
 import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox, standInSpots } from '@/utils/cameraPresets';
 
 // A 3D view of the venue and everything placed in it (#269, phase 4): floors, roofs, walls derived
@@ -580,7 +633,30 @@ const through = ref(null); // the id of the view being looked through, or null =
 const aiming = ref(null); // the id of the view in the aim panel
 const hiddenLines = ref(new Set());
 // what the device tuning chose, on the view for tests and support (data-frame-ms etc.)
-const stats = reactive({ frameMs: 0, pixelRatio: 0, rate: 10, drawCalls: 0, shadowsPaused: false });
+const stats = reactive({ frameMs: 0, pixelRatio: 0, rate: 10, drawCalls: 0, casters: 0, instanced: 0 });
+// How much the view draws (utils/frameRate.js DETAIL): 'auto' follows the device and the rig, or
+// one level picked here. Kept per browser, like Shadows: it is about this machine, not the job.
+const detailChoice = ref(localStorage.getItem('sw.viewDetail') || 'auto');
+const autoDetail = ref('high');
+const detail = computed(() => (DETAILS.includes(detailChoice.value) ? detailChoice.value : autoDetail.value));
+let wentDown = false; // auto has had to go down once this session: it does not climb back
+watch(detailChoice, (v) => {
+  localStorage.setItem('sw.viewDetail', v);
+  wentDown = false;
+});
+watch(detail, () => applyDetail());
+// the small frame-rate and detail readout over the scene (per browser, off by default)
+const showStats = ref(localStorage.getItem('sw.viewStats') === 'true');
+watch(showStats, (v) => localStorage.setItem('sw.viewStats', String(v)));
+const statsLine = computed(() =>
+  [
+    stats.frameMs ? t('viewDetail.fps', { n: Math.round(1000 / stats.frameMs) }) : t('viewDetail.fpsIdle'),
+    t('viewDetail.level', { level: t(`viewDetail.${detail.value}`) }),
+    t('viewDetail.updates', { n: stats.rate }),
+    t('viewDetail.pixels', { n: stats.pixelRatio }),
+    t('viewDetail.draws', { n: stats.drawCalls }),
+  ].join(' · '),
+);
 const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models: 0, live: 0, liveLit: 0, people: 0, performers: 0, singers: 0 });
 // Stockwire product id -> its model (null = a box), from the API; only asked for ids not yet known.
 const models = ref({});
@@ -659,8 +735,8 @@ watch(people, (v) => {
 const shadows = ref(localStorage.getItem('sw.liveShadows') !== 'false');
 watch(shadows, (v) => {
   localStorage.setItem('sw.liveShadows', String(v));
-  stats.shadowsPaused = false;
   ctx?.live.setShadows(v);
+  stats.casters = ctx?.live.casting() || 0;
   render();
 });
 // --- simple looks: the rig lit from a look set here (utils/simpleLooks.js), with no desk or Link;
@@ -1015,22 +1091,73 @@ function tuneToDevice(now) {
   const ms = frameMs.value;
   live.setRate(askRate(ms));
   ctx.live.setUpdateRate(live.updateRate.value);
-  const ratio = nextPixelRatio(ctx.renderer.getPixelRatio(), ms, window.devicePixelRatio || 1);
-  if (ratio !== ctx.renderer.getPixelRatio()) {
-    ctx.renderer.setPixelRatio(ratio);
-    ctx.renderer.setSize(host.value.clientWidth, host.value.clientHeight);
+  const screen = window.devicePixelRatio || 1;
+  const current = ctx.renderer.getPixelRatio();
+  const ratio = nextPixelRatio(current, ms, screen, maxPixelRatio(detail.value, screen));
+  if (ratio !== current) {
+    setPixelRatio(ratio);
     frameMs.reset();
-  } else if (shadows.value && !stats.shadowsPaused && shouldPauseShadows(ratio, ms, window.devicePixelRatio || 1)) {
-    // still too slow at the fewest pixels: the beams' shadows (the scene drawn again per light)
-    // go for this session; the saved choice is left alone, so a faster device keeps them
-    stats.shadowsPaused = true;
-    ctx.live.setShadows(false);
-    frameMs.reset();
+  } else if (detailChoice.value === 'auto') {
+    // still too slow with the fewest pixels: draw less (no shadows, simpler people); plenty of
+    // room with every pixel: draw more, until auto has once had to go down
+    const next = nextDetail(autoDetail.value, { ratio, frameMs: ms, screen, wentDown });
+    if (next !== autoDetail.value) {
+      if (DETAILS.indexOf(next) < DETAILS.indexOf(autoDetail.value)) wentDown = true;
+      autoDetail.value = next;
+      frameMs.reset();
+    }
   }
   stats.frameMs = Math.round(ms * 10) / 10;
   stats.drawCalls = ctx.renderer.info.render.calls;
-  stats.pixelRatio = ratio;
+  stats.pixelRatio = ctx.renderer.getPixelRatio();
   stats.rate = live.updateRate.value;
+}
+
+function setPixelRatio(ratio) {
+  ctx.renderer.setPixelRatio(ratio);
+  ctx.renderer.setSize(host.value.clientWidth, host.value.clientHeight);
+  stats.pixelRatio = ratio;
+}
+
+// Put the detail level into effect: the beams' shadows and real lights at once, the pixel ratio
+// down to what the level allows, and the people rebuilt when they are drawn differently.
+function applyDetail() {
+  if (!ctx) return;
+  const level = DETAIL[detail.value];
+  ctx.live.setDetail(level);
+  stats.casters = ctx.live.casting();
+  const screen = window.devicePixelRatio || 1;
+  if (ctx.renderer.getPixelRatio() > maxPixelRatio(detail.value, screen)) setPixelRatio(maxPixelRatio(detail.value, screen));
+  frameMs.reset();
+  if (ctx.builtDetail && (ctx.builtDetail.people !== level.people || ctx.builtDetail.singers !== level.singers)) scheduleBuild();
+  else render();
+}
+
+// The level to start at: a guess from the device (its GPU, cores, memory, whether it is a phone)
+// and the size of the rig and the crowd on it; the frame times correct it while it runs.
+function guessDetail() {
+  let gpu = '';
+  try {
+    const gl = ctx.renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+  } catch {
+    gpu = '';
+  }
+  let people = 0;
+  for (const d of effective.value) {
+    if (!isPlotElement(d)) continue;
+    if (d.attributes?.element_type === 'performer') people += 1;
+    if (d.attributes?.element_type === 'choir') people += choirSize(d).count;
+  }
+  return startDetail({
+    gpu,
+    cores: navigator.hardwareConcurrency || 8,
+    memoryGb: navigator.deviceMemory || 8,
+    phone: !!$q.platform.is.mobile,
+    fixtures: live.fixtures.value.length,
+    people,
+  });
 }
 
 function liveTick(ts) {
@@ -1160,8 +1287,12 @@ function render() {
   renderer.render(scene, view);
 }
 
+// the same size to the centimetre: items that share it draw alike
+const sizeKey = ({ w, h, d }) => [w, h, d].map((n) => Math.round(n)).join('x');
+
 function disposeGroup(group) {
   group.traverse((obj) => {
+    if (obj.isInstancedMesh) obj.dispose(); // its own instance buffers; the pieces are shared
     // models from the library are shared between items and rebuilds; it disposes them on close
     if (obj.userData.shared) return;
     obj.geometry?.dispose();
@@ -1216,7 +1347,11 @@ function fixtureShape(d, pose, sizeCm) {
     return parts.root;
   }
   const kind = fixtureShapeOf(fixture.visual);
-  if (kind === 'par') return ctx.library.objectFor({ base: 'par_light', turn: 0 }, sizeCm);
+  if (kind === 'par') {
+    const par = ctx.library.objectFor({ base: 'par_light', turn: 0 }, sizeCm);
+    if (par) ctx.alike?.push({ id: d.id, key: `par|${sizeKey(sizeCm)}`, object: par });
+    return par;
+  }
   const parts = fixtureBody(three, kind, pose.size, {
     hung,
     cells: fixture.visual?.cells?.length || 0,
@@ -1296,6 +1431,18 @@ function build() {
   ctx.bodies = new Map();
   ctx.figures = new Map();
   ctx.choirs = 0;
+  // people are drawn at the detail level's own detail (utils/frameRate.js DETAIL); a change of
+  // level rebuilds only when that differs from what this build drew
+  const level = DETAIL[detail.value];
+  ctx.builtDetail = { people: level.people, singers: level.singers };
+  const figure = (role, options, kind) => {
+    const simple = level[kind] === 'simple';
+    return [performerFigure(three, role, { ...options, detail: simple ? 'simple' : 'full' }), simple ? SIMPLE_PART_M : 0];
+  };
+  // items whose bodies look exactly alike (pars of one size, the same Stockwire model), drawn
+  // instanced after the loop (utils/instanceAlike.js)
+  const alike = [];
+  ctx.alike = alike;
   let surfaces = 0;
   for (const s of props.surfaces) {
     if (!s.polygon || s.polygon.length < 3) continue;
@@ -1353,8 +1500,10 @@ function build() {
     // faces the audience when the item is not turned: people are placed on a plan facing out.
     const performer = isPlotElement(d) && d.attributes?.element_type === 'performer';
     let drawn = model ? ctx.library.objectFor(model, sizeCm) : null;
+    if (drawn) alike.push({ id: d.id, key: `${JSON.stringify(model)}|${sizeKey(sizeCm)}`, object: drawn });
     if (!drawn && performer) {
-      drawn = mergeByMaterial(three, performerFigure(three, roleOf(d), { name: figureName(d), look: lookOf(d) }), mergeGeometries);
+      const [body, minSize] = figure(roleOf(d), { name: figureName(d), look: lookOf(d) }, 'people');
+      drawn = mergeByMaterial(three, body, mergeGeometries, { minSize });
       ctx.figures.set(d.id, { figure: drawn, device: d });
       drawn.position.y = -pose.size[1] / 2;
       drawn.scale.setScalar(pose.size[1] / 1.75);
@@ -1366,18 +1515,28 @@ function build() {
     // A choir is one item drawn as its singers in rows over the item's footprint (utils/choir.js),
     // facing the audience like a performer, with one name tag over the middle of the back row.
     if (!drawn && isPlotElement(d) && d.attributes?.element_type === 'choir') {
-      const { count, rows } = choirSize(d);
+      const { count, rows, steps } = choirSize(d);
       const scale = pose.size[1] / 1.75;
+      const floorY = -pose.size[1] / 2;
       drawn = new Group();
-      choirSpots(count, rows, pose.size[0], pose.size[2]).forEach((spot, i) => {
-        const singer = performerFigure(three, 'standing', { look: choirLook(i) });
-        singer.position.set(spot.x, -pose.size[1] / 2, spot.z);
+      let minSize = 0;
+      choirSpots(count, rows, pose.size[0], pose.size[2], { steps }).forEach((spot, i) => {
+        const [singer, least] = figure('standing', { look: choirLook(i) }, 'singers');
+        minSize = least;
+        singer.position.set(spot.x, floorY + spot.y, spot.z);
         singer.scale.setScalar(scale);
         drawn.add(singer);
       });
+      // the rows behind the first on choir steps (utils/choir.js), so every face shows and is lit
+      const risers = steps ? choirRisers(rows, pose.size[0], pose.size[2]) : [];
+      for (const r of risers) {
+        const step = new Mesh(new BoxGeometry(r.width, r.height, r.depth), new MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.8 }));
+        step.position.set(r.x, floorY + r.height / 2, r.z);
+        drawn.add(step);
+      }
       // the whole choir as a few meshes (one per colour), not ~40 per singer
-      drawn = mergeByMaterial(three, drawn, mergeGeometries);
-      drawn.userData.labelY = pose.size[1] / 2 + 0.25;
+      drawn = mergeByMaterial(three, drawn, mergeGeometries, { minSize });
+      drawn.userData.labelY = pose.size[1] / 2 + 0.25 + (risers.at(-1)?.height || 0);
       setFigureName(three, drawn, d.attributes?.label || '');
       drawn.traverse((o) => {
         if (o.isMesh) o.userData.deviceId = d.id;
@@ -1388,9 +1547,8 @@ function build() {
     // gear throws a shadow in a beam; a light fixture doesn't (the beam leaves from inside it)
     const casts = d.domain !== 'lighting';
     if (drawn) {
-      // still hit by the raycaster (it ignores colour), but draws nothing
-      box.material.colorWrite = false;
-      box.material.depthWrite = false;
+      // still hit by the raycaster (it ignores visibility), but not drawn: no draw call for it
+      box.visible = false;
       drawn.traverse((o) => {
         if (!o.isMesh) return;
         o.castShadow = casts;
@@ -1413,7 +1571,7 @@ function build() {
     };
     group.add(box);
     // light lands on a performer's body, not on the box around it
-    if (performer && drawn) drawn.traverse((o) => o.isMesh && ctx.targets.push(o));
+    if ((performer || d.attributes?.element_type === 'choir') && drawn) drawn.traverse((o) => o.isMesh && ctx.targets.push(o));
     else ctx.targets.push(box);
     // the front: three's -z, the plan's "up" at yaw 0
     const reach = Math.max(0.3, pose.size[2]);
@@ -1429,6 +1587,12 @@ function build() {
     objects += 1;
   }
   counts.models = models3d;
+  // pars of one size and copies of one model as one instanced mesh per part (a big rig of the
+  // same fixture is then a handful of draw calls, not hundreds); hidden while looked through
+  const instances = instanceAlike(three, ctx.content, alike);
+  ctx.instances = instances;
+  stats.instanced = instances.instanced;
+  if (through.value) instances.hide(through.value, true);
   counts.performers = performers;
   counts.singers = ctx.choirs;
   ctx.poses = poses;
@@ -1468,11 +1632,12 @@ function build() {
   let standIns = 0;
   if (people.value && !placedPerformers.value) {
     for (const [x, y, z] of standInSpots(props.frame, props.surfaces)) {
-      const figure = mergeByMaterial(three, performerFigure(three, 'standing'), mergeGeometries);
-      figure.position.set(x, y, z);
-      figure.userData.standIn = true;
-      ctx.content.add(figure);
-      figure.traverse((o) => o.isMesh && ctx.targets.push(o));
+      const [standIn, minSize] = figure('standing', {}, 'people');
+      const person = mergeByMaterial(three, standIn, mergeGeometries, { minSize });
+      person.position.set(x, y, z);
+      person.userData.standIn = true;
+      ctx.content.add(person);
+      person.traverse((o) => o.isMesh && ctx.targets.push(o));
       standIns += 1;
     }
   }
@@ -1654,6 +1819,7 @@ function castView(view, pose, device) {
 function applyThrough() {
   if (!ctx) return;
   for (const [id, group] of ctx.groups) group.visible = id !== through.value;
+  for (const id of ctx.groups.keys()) ctx.instances?.hide(id, id === through.value);
   const r = results.value.find((x) => x.id === through.value && x.fov);
   if (!r) {
     ctx.throughCamera = null;
@@ -1846,6 +2012,15 @@ async function start() {
     grid,
     sun,
   };
+  autoDetail.value = guessDetail();
+  wentDown = false;
+  liveLayer.setDetail(DETAIL[detail.value]);
+  stats.casters = liveLayer.casting();
+  if (renderer.getPixelRatio() > maxPixelRatio(detail.value, window.devicePixelRatio || 1)) {
+    renderer.setPixelRatio(maxPixelRatio(detail.value, window.devicePixelRatio || 1));
+    renderer.setSize(el.clientWidth, el.clientHeight);
+  }
+  stats.pixelRatio = renderer.getPixelRatio();
   build();
   if (props.jobId) {
     // links, utilities and the fixture library (the modes' 3D layouts), for the live light toggle;
@@ -1940,6 +2115,17 @@ watch(through, applyThrough);
   position: relative;
   min-height: 300px;
   overflow: hidden;
+}
+.viewer-stats {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #e0e0e0;
+  font: 11px/1.5 ui-monospace, monospace;
+  pointer-events: none;
 }
 .views-panel {
   overflow-y: auto;

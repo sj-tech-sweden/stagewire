@@ -97,6 +97,19 @@
         data-testid="choir-rows"
         @update:model-value="(v) => v && save({ attributes: { choir_rows: v } })"
       />
+      <q-toggle
+        v-if="choirSize(device).rows > 1"
+        :model-value="device.attributes?.choir_steps !== false"
+        class="col-12"
+        dense
+        :disable="readonly"
+        :label="t('stagePlot.choir.steps')"
+        data-edit
+        data-testid="choir-steps"
+        @update:model-value="(v) => save({ attributes: { choir_steps: v } })"
+      >
+        <q-tooltip>{{ t('stagePlot.choir.stepsHint') }}</q-tooltip>
+      </q-toggle>
     </div>
     <!-- The item's channels (issues #322, #325), in order: the first is its main channel.
          Each can be moved, unlinked (it stays in the list) or deleted; channels are added by

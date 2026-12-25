@@ -2198,6 +2198,8 @@ export default {
     choir: {
       count: "Singers",
       rows: "Rows",
+      steps: "On choir steps",
+      stepsHint: "Each row behind the first stands a step (20 cm) higher, as on choir risers. Off: everyone on the floor.",
     },
     micplanPerson: {
       label: "Person in the mic plan",
@@ -3243,6 +3245,24 @@ export default {
       no_mode: "No mode set: pick it when importing.",
       past_512: "Runs past channel 512 of its universe: QLC+ will move it to address 1.",
     },
+  },
+  viewDetail: {
+    button: "Detail: {level}",
+    auto: "Auto (now {level})",
+    autoHint: "Follows this device and the size of the rig, and changes while the view runs.",
+    high: "High",
+    highHint: "Sharp shadows from the 8 brightest beams, people in full detail.",
+    medium: "Medium",
+    mediumHint: "Softer shadows from the 4 brightest beams, simpler choir singers.",
+    low: "Low",
+    lowHint: "No shadows, 4 real lights, simpler people, fewer pixels. For big rigs on small devices.",
+    showStats: "Show frame rate",
+    fps: "{n} fps",
+    fpsIdle: "– fps",
+    level: "{level} detail",
+    updates: "{n} updates/s",
+    pixels: "{n}× pixels",
+    draws: "{n} draws",
   },
   liveLight: {
     people: "People",

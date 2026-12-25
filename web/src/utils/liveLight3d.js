@@ -436,7 +436,7 @@ export function createLiveLight(THREE) {
     const lit = [...beams.values()]
       .filter((b) => b.now && shown(b) > MIN_VISIBLE && b.placed)
       .sort((a, b) => shown(b) - shown(a))
-      .slice(0, LIGHT_POOL);
+      .slice(0, detail.lights);
     lights.forEach((light, i) => {
       const beam = lit[i];
       if (!beam) {
@@ -463,17 +463,36 @@ export function createLiveLight(THREE) {
   }
 
   // Shadows from the pool's lights (gear in a beam shades what is behind it). The scene's meshes
-  // choose whether they cast and receive; the renderer's shadow map must be on.
-  function setShadows(on) {
-    for (const light of lights) {
-      light.castShadow = !!on;
-      light.shadow.mapSize.set(512, 512);
+  // choose whether they cast and receive; the renderer's shadow map must be on. The detail level
+  // (setDetail, utils/frameRate.js DETAIL) says how many of the brightest beams cast, and how
+  // sharp their shadows are; 0 casters or a 0 map means none at any setting.
+  let shadowsOn = false;
+  let detail = { shadowMap: 512, casters: LIGHT_POOL, lights: LIGHT_POOL };
+  function applyShadows() {
+    const size = detail.shadowMap || 512;
+    lights.forEach((light, i) => {
+      light.castShadow = shadowsOn && detail.shadowMap > 0 && i < detail.casters;
+      if (light.shadow.mapSize.x !== size) {
+        light.shadow.map?.dispose();
+        light.shadow.map = null;
+        light.shadow.mapSize.set(size, size);
+      }
       light.shadow.bias = -0.0004;
       light.shadow.normalBias = 0.02;
       light.shadow.camera.near = 0.1;
       light.shadow.camera.far = MAX_REACH_M;
-    }
+    });
   }
+  function setShadows(on) {
+    shadowsOn = !!on;
+    applyShadows();
+  }
+  function setDetail({ shadowMap = 512, casters = LIGHT_POOL, lights: count = LIGHT_POOL } = {}) {
+    detail = { shadowMap, casters: Math.min(LIGHT_POOL, casters), lights: Math.min(LIGHT_POOL, Math.max(0, count)) };
+    applyShadows();
+    aimLights();
+  }
+  const casting = () => lights.filter((l) => l.castShadow).length;
 
   // Lay out again from scratch (after a rebuild of the scene: surfaces may have moved).
   function invalidate() {
@@ -502,8 +521,11 @@ export function createLiveLight(THREE) {
     invalidate,
     setHaze,
     setShadows,
+    setDetail,
     dispose,
     count: () => beams.size,
+    // how many of the pool's lights cast a shadow now (the detail level and the Shadows toggle)
+    casting,
     // a moving head's eased pan and tilt now (degrees), so its drawn head turns with its beam
     pose: (id) => {
       const now = beams.get(id)?.now;

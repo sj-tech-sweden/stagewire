@@ -226,6 +226,22 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
   await expect(status).toContainText('Live on U1, U2 · fixtures drawn: 7');
   await expect(status).toContainText('without a 3D layout, so dark: 1');
   if ((await viewer.getAttribute('data-webgl')) === 'true') {
+    // Detail follows the device and the rig unless one level is picked (utils/frameRate.js; its
+    // rules are in unit/frameRate.spec.ts). Picked High: every pool light, shadows from 8 beams.
+    await expect(viewer).toHaveAttribute('data-detail', /^(high|medium|low)$/);
+    await page.getByTestId('viewer-3d-detail').click();
+    await page.getByTestId('viewer-3d-detail-high').click();
+    await expect(viewer).toHaveAttribute('data-detail', 'high');
+    await expect(viewer).toHaveAttribute('data-shadow-casters', '8');
+    // the frame-rate readout shows what it chose, and stays on for this browser
+    await page.getByTestId('viewer-3d-detail').click();
+    await page.getByTestId('viewer-3d-stats-toggle').click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('viewer-3d-stats')).toContainText('High detail');
+    await expect(page.getByTestId('viewer-3d-stats')).toContainText('updates/s');
+    expect(await page.evaluate(() => [localStorage.getItem('sw.viewDetail'), localStorage.getItem('sw.viewStats')])).toEqual(['high', 'true']);
+    // the pars look alike: drawn as instances (4 or more of one size)
+    await expect(viewer).not.toHaveAttribute('data-instanced', '0');
     await expect(viewer).toHaveAttribute('data-live', '7');
     // the brightest beams light the stage for real (the pool has 8 lights; the 6 lit fixtures
     // get one each, the bar is dark: the console sends it nothing)

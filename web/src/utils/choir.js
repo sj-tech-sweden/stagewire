@@ -16,12 +16,17 @@ const whole = (v, lo, hi, fallback) => {
 };
 
 // The headcount and rows an item asks for, with defaults and limits; never more rows than singers
+// `steps`: the rows behind the first stand on choir steps (risers), each a step higher, so every
+// face can be seen and lit; on unless the item says `choir_steps: false` (singers on a flat floor)
 export function choirSize(device) {
   const a = device?.attributes || {};
   const count = whole(a.choir_count, 1, CHOIR_MAX, DEFAULT_COUNT);
   const rows = Math.min(count, whole(a.choir_rows, 1, CHOIR_MAX_ROWS, DEFAULT_ROWS));
-  return { count, rows };
+  return { count, rows, steps: rows > 1 && a.choir_steps !== false };
 }
+
+// A choir step's rise (m): the usual height of a choir riser step (about 20 cm)
+export const CHOIR_STEP_M = 0.2;
 
 // A new choir item's rows and footprint (cm) for a headcount: about 12 singers a row, 55 cm a
 // singer and a row, so the plot shows roughly the room the choir needs
@@ -36,7 +41,7 @@ export function choirLayout(count) {
 // are shared out over the rows as evenly as they go, front rows taking the extra one; a row one
 // shorter already sits between the heads in front, and rows of the same length are offset by half
 // a place so the back row is not hidden.
-export function choirSpots(count, rows, width, depth) {
+export function choirSpots(count, rows, width, depth, { steps = false } = {}) {
   const per = [];
   for (let r = 0; r < rows; r += 1) per.push(Math.floor(count / rows) + (r < count % rows ? 1 : 0));
   const rowGap = rows > 1 ? Math.max(0.35, depth - 0.4) / (rows - 1) : 0;
@@ -48,9 +53,27 @@ export function choirSpots(count, rows, width, depth) {
     // rows of the same length move a quarter place apart, so they end up half a place offset
     const shift = rows > 1 && per.every((m) => m === n) ? (r % 2 ? step / 4 : -step / 4) : 0;
     const span = (n - 1) * step;
-    for (let i = 0; i < n; i += 1) spots.push({ x: -span / 2 + i * step + shift, z: front - r * rowGap, row: r });
+    const y = steps ? r * CHOIR_STEP_M : 0;
+    for (let i = 0; i < n; i += 1) spots.push({ x: -span / 2 + i * step + shift, y, z: front - r * rowGap, row: r });
   });
   return spots;
+}
+
+// The steps under the rows behind the first, as boxes in metres from the item's centre (x, z the
+// middle of the box's footprint, y its top above the floor): one per row, the item's full width,
+// as deep as the gap between rows, so the steps are as wide as the item drawn on the plot.
+export function choirRisers(rows, width, depth) {
+  if (rows < 2) return [];
+  const rowGap = Math.max(0.35, depth - 0.4) / (rows - 1);
+  const front = (rowGap * (rows - 1)) / 2;
+  const risers = [];
+  for (let r = 1; r < rows; r += 1) {
+    const z = front - r * rowGap;
+    const near = z + rowGap / 2;
+    const far = Math.max(-depth / 2, z - rowGap / 2); // the back step ends with the item
+    risers.push({ x: 0, z: (near + far) / 2, width: Math.max(0.6, width), depth: near - far, height: r * CHOIR_STEP_M });
+  }
+  return risers;
 }
 
 // A uniform choir (dark tops) with people who still look like different people: skin, hair and

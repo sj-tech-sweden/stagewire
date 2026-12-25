@@ -118,10 +118,29 @@ export function lookOf(device, role = roleOf(device)) {
 
 // The figure as a THREE.Group. `name` (optional) floats over the head as a label; `look` is
 // lookOf()'s shape (defaults when left out).
-export function performerFigure(THREE, role = DEFAULT_ROLE, { name = '', look = null } = {}) {
+// `detail: 'simple'` (a lower detail level, utils/frameRate.js DETAIL) draws the same person with
+// about half the segments round every part; mergeByMaterial's minSize then leaves the small parts out.
+const half = (n, least) => Math.max(least, Math.round(n / 2));
+const SIMPLE = {
+  SphereGeometry: (r, w = 32, h = 16, ...rest) => [r, half(w, 6), half(h, 4), ...rest],
+  CylinderGeometry: (a, b, h, radial = 32, ...rest) => [a, b, h, half(radial, 6), ...rest],
+  CapsuleGeometry: (r, l, cap = 4, radial = 8, ...rest) => [r, l, half(cap, 2), half(radial, 6), ...rest],
+  TorusGeometry: (r, tube, radial = 12, tubular = 48, ...rest) => [r, tube, half(radial, 4), half(tubular, 8), ...rest],
+};
+function geometries(THREE, detail) {
+  const out = {};
+  for (const [name, args] of Object.entries(SIMPLE)) {
+    const G = THREE[name];
+    out[name] = detail === 'simple' ? class extends G { constructor(...a) { super(...args(...a)); } } : G;
+  }
+  return out;
+}
+
+export function performerFigure(THREE, role = DEFAULT_ROLE, { name = '', look = null, detail = 'full' } = {}) {
   const pose = POSES[role] || POSES[DEFAULT_ROLE];
   const l = look || lookOf(null, role);
-  const { Group, Mesh, MeshStandardMaterial, SphereGeometry, CylinderGeometry, CapsuleGeometry, BoxGeometry, TorusGeometry } = THREE;
+  const { Group, Mesh, MeshStandardMaterial, BoxGeometry } = THREE;
+  const { SphereGeometry, CylinderGeometry, CapsuleGeometry, TorusGeometry } = geometries(THREE, detail);
   const mat = (color, roughness = 0.85, metalness = 0) => new MeshStandardMaterial({ color, roughness, metalness });
   const skin = mat(SKIN_TONES[l.skin] ?? SKIN_TONES.medium_light, 0.7);
   const shirt = mat(new THREE.Color(l.shirt));
@@ -401,7 +420,10 @@ function nameLabel(THREE, text) {
 // baked into a few meshes (one per colour and finish) under `root`'s own frame. Sprites (the name
 // tag) and anything that is not a mesh are kept as they are. `mergeGeometries` is three's
 // BufferGeometryUtils one (passed in, so this file has no examples/jsm import for the unit tests).
-export function mergeByMaterial(THREE, root, mergeGeometries) {
+// `minSize` (metres, in root's frame) leaves out parts smaller than that across (eyes, brows,
+// fingers, buttons): the 'simple' people of a lower detail level (utils/frameRate.js DETAIL).
+export const SIMPLE_PART_M = 0.06;
+export function mergeByMaterial(THREE, root, mergeGeometries, { minSize = 0 } = {}) {
   root.updateMatrixWorld(true);
   const toRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const groups = new Map();
@@ -411,11 +433,19 @@ export function mergeByMaterial(THREE, root, mergeGeometries) {
     if (o.isMesh) {
       const m = o.material;
       const key = `${m.color.getHexString()}/${m.roughness}/${m.metalness}`;
-      if (!groups.has(key)) groups.set(key, { material: m, parts: [] });
       const g = o.geometry.clone();
       g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(toRoot, o.matrixWorld));
+      if (minSize > 0) {
+        g.computeBoundingSphere();
+        if (g.boundingSphere.radius * 2 < minSize) {
+          g.dispose();
+          o.geometry.dispose();
+          return;
+        }
+      }
       // only what every part has, so they can be merged
       for (const name of Object.keys(g.attributes)) if (!['position', 'normal'].includes(name)) g.deleteAttribute(name);
+      if (!groups.has(key)) groups.set(key, { material: m, parts: [] });
       groups.get(key).parts.push(g.index ? g.toNonIndexed() : g);
       o.geometry.dispose();
     } else if (o.isSprite && o.parent === root) keep.push(o);
