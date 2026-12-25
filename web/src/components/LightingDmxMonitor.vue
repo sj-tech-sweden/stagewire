@@ -305,7 +305,7 @@ onBeforeUnmount(() => {
   border-color: var(--q-primary);
 }
 .dmx-cell--fixture.dmx-cell--odd {
-  border-color: var(--q-secondary);
+  border-color: var(--ec-info);
 }
 .dmx-cell__ch {
   opacity: 0.6;

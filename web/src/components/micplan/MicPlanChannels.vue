@@ -162,7 +162,7 @@ const hiddenCount = computed(
 <style scoped>
 /* a ring, not a fill: a ticked tile is already filled with the primary colour */
 .mic-cell--lit .mic-tile {
-  outline: 3px solid var(--q-secondary);
+  outline: 3px solid var(--ec-info);
   outline-offset: 1px;
 }
 .mic-grid {

@@ -390,7 +390,7 @@ const {
 }
 .fader-over { outline: 2px solid var(--q-primary); }
 /* the item selected on the stage plot: a ring that leaves the strip's own fill and kind colour */
-.console-lit { outline: 3px solid var(--q-secondary); outline-offset: -3px; }
+.console-lit { outline: 3px solid var(--ec-info); outline-offset: -3px; }
 .fader-tray { border: 1px dashed rgba(255, 255, 255, 0.35); border-radius: 6px; padding: 8px; }
 .fader-strip[draggable="true"] { cursor: grab; }
 .hidden-fx { border: 1px dashed rgba(255, 255, 255, 0.3); border-radius: 6px; }

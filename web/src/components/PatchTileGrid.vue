@@ -206,11 +206,11 @@ watch(
 .patch-tile.active {
   border-left: 4px solid var(--q-primary);
 }
-/* a channel of the item selected on the stage plot: a secondary-colour ring that keeps the
+/* a channel of the item selected on the stage plot: a blue ring that keeps the
    patched/unpatched fill. It sits just inside a ticked tile's 2px inner ring (`.on`), so a tile that
    is both shows both, and inside the tile so the grid's edge never clips it. */
 .patch-tile.lit {
-  outline: 3px solid var(--q-secondary);
+  outline: 3px solid var(--ec-info);
   outline-offset: -5px;
 }
 /* the two legs of a stereo pair are drawn as one joined unit */

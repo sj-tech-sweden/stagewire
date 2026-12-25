@@ -810,7 +810,8 @@
                   @click="saveStockwire"
                 />
                 <q-btn
-                  color="secondary"
+                  outline
+                  color="primary"
                   :label="t('settings.stockwire.test')"
                   :loading="testingStockwire"
                   @click="testStockwire"
@@ -1086,7 +1087,8 @@
                   @click="saveNetbox"
                 />
                 <q-btn
-                  color="secondary"
+                  outline
+                  color="primary"
                   :label="t('settings.netbox.test')"
                   :loading="testingNetbox"
                   @click="testNetbox"

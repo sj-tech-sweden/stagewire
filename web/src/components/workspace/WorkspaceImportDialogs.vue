@@ -47,7 +47,7 @@
       <q-chip
         v-for="file in existingBaseFiles"
         :key="file.kind"
-        color="secondary"
+        color="primary"
         text-color="white"
         :label="file.filename"
         removable

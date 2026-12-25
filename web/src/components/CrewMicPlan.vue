@@ -455,7 +455,7 @@ onBeforeUnmount(() => observer?.disconnect());
   min-width: 5.5em;
   font-size: 1rem;
   font-weight: 600;
-  color: var(--q-secondary);
+  color: var(--ec-text-brand);
   text-align: left;
 }
 .crew-who {
@@ -465,7 +465,7 @@ onBeforeUnmount(() => observer?.disconnect());
 .crew-note {
   display: block;
   font-size: 0.9rem;
-  color: var(--q-secondary);
+  color: var(--ec-text-brand);
 }
 .crew-chips {
   display: flex;

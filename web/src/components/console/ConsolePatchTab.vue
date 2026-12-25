@@ -740,5 +740,5 @@ const {
 /* the routed strip's name under its number: one truncated line, the full text in the button tooltip */
 .socket-name { max-width: 7.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.85; }
 /* the item selected on the stage plot: a ring that leaves the strip's own fill and kind colour */
-.console-lit { outline: 3px solid var(--q-secondary); outline-offset: -3px; }
+.console-lit { outline: 3px solid var(--ec-info); outline-offset: -3px; }
 </style>
