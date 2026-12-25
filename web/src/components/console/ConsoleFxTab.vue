@@ -10,6 +10,7 @@
     <q-btn
       v-if="!fxBuiltIn"
       outline
+      color="primary"
       no-caps
       dense
       icon="add"

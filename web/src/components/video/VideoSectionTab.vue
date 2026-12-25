@@ -47,6 +47,7 @@
             {{ row.position }}
           </div>
           <q-input
+            :aria-label="t('workspace.colName')"
             :model-value="row.name"
             dense
             borderless
@@ -175,6 +176,7 @@
     <template #body-cell-number="slot">
       <q-td :props="slot">
         <NumberField
+          :aria-label="slot.col.label"
           :model-value="slot.row.position"
           integer
           borderless
@@ -186,6 +188,7 @@
     <template #body-cell-name="slot">
       <q-td :props="slot">
         <q-input
+          :aria-label="slot.col.label"
           :model-value="slot.row.name"
           dense
           borderless
@@ -215,6 +218,7 @@
     <template #body-cell-source_type="slot">
       <q-td :props="slot">
         <q-select
+          :aria-label="slot.col.label"
           :model-value="slot.row.attributes.source_type"
           :options="sourceTypes"
           emit-value
@@ -237,6 +241,7 @@
     <template #body-cell-output_name="slot">
       <q-td :props="slot">
         <q-input
+          :aria-label="slot.col.label"
           :model-value="slot.row.attributes.name"
           dense
           borderless

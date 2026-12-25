@@ -203,6 +203,7 @@
             <div class="q-gutter-md">
               <q-input
                 v-model="userForm.email"
+                outlined
                 :label="t('settings.users.email')"
                 type="email"
                 autofocus
@@ -210,11 +211,13 @@
               <div class="row q-gutter-sm">
                 <q-input
                   v-model="userForm.first_name"
+                  outlined
                   class="col"
                   :label="t('auth.setup.firstName')"
                 />
                 <q-input
                   v-model="userForm.last_name"
+                  outlined
                   class="col"
                   :label="t('auth.setup.lastName')"
                 />
@@ -222,13 +225,13 @@
               <PasswordField
                 v-model="userForm.password"
                 :label="editingUser ? t('settings.users.newPasswordOptional') : t('auth.login.password')"
-                :outlined="false"
                 :dense="false"
                 autocomplete="new-password"
                 :hint="t('auth.setup.minLength')"
               />
               <q-select
                 v-model="userForm.role"
+                outlined
                 :options="roleOptions"
                 :label="t('settings.users.role')"
                 emit-value
@@ -236,6 +239,7 @@
               />
               <q-select
                 v-model="userForm.preferred_language"
+                outlined
                 :options="languageOptions"
                 :label="t('settings.users.language')"
                 emit-value
@@ -315,6 +319,7 @@
               </div>
               <q-input
                 v-model="inviteForm.email"
+                outlined
                 :label="t('settings.users.email')"
                 type="email"
                 autofocus
@@ -322,6 +327,7 @@
               />
               <q-select
                 v-model="inviteForm.role"
+                outlined
                 :options="roleOptions"
                 :label="t('settings.users.role')"
                 emit-value
@@ -401,6 +407,7 @@
                 />
                 <q-select
                   v-model="ssoConfig.default_role"
+                  outlined
                   :options="roleOptions"
                   :label="t('settings.sso.defaultRole')"
                   emit-value
@@ -422,6 +429,7 @@
                   class="col"
                   :label="t('settings.sso.externalGroup')"
                   dense
+                  outlined
                 />
                 <q-select
                   v-model="row.role"
@@ -431,6 +439,7 @@
                   emit-value
                   map-options
                   dense
+                  outlined
                 />
                 <q-btn
                   flat
@@ -590,11 +599,13 @@
                 v-model="providerForm.key"
                 :label="t('settings.sso.providerKey')"
                 dense
+                outlined
               />
               <q-input
                 v-model="providerForm.display_name"
                 :label="t('settings.sso.displayName')"
                 dense
+                outlined
               />
               <q-toggle
                 v-model="providerForm.enabled"
@@ -609,56 +620,65 @@
                   v-model="providerForm.issuer"
                   :label="t('settings.sso.issuer')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.authorization_endpoint"
                   :label="t('settings.sso.authorizationEndpoint')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.token_endpoint"
                   :label="t('settings.sso.tokenEndpoint')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.jwks_uri"
                   :label="t('settings.sso.jwksUri')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.client_id"
                   :label="t('settings.sso.clientId')"
                   dense
+                  outlined
                 />
                 <PasswordField
                   v-model="providerForm.client_secret"
                   :label="t('settings.sso.clientSecret')"
-                  :outlined="false"
                 />
                 <q-input
                   v-model="providerForm.scopes"
                   :label="t('settings.sso.scopes')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.group_claim"
                   :label="t('settings.sso.groupClaim')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.email_claim"
                   :label="t('settings.sso.emailClaim')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.name_claim"
                   :label="t('settings.sso.nameClaim')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.subject_claim"
                   :label="t('settings.sso.subjectClaim')"
                   dense
+                  outlined
                 />
               </template>
               <template v-else>
@@ -666,48 +686,57 @@
                   v-model="providerForm.idp_entity_id"
                   :label="t('settings.sso.idpEntityId')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.idp_sso_url"
                   :label="t('settings.sso.idpSsoUrl')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.idp_x509_cert"
                   :label="t('settings.sso.idpX509Cert')"
                   type="textarea"
                   dense
+                  outlined
                   autogrow
                 />
                 <q-input
                   v-model="providerForm.sp_entity_id"
                   :label="t('settings.sso.spEntityId')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.acs_url"
                   :label="t('settings.sso.acsUrl')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.group_attribute"
                   :label="t('settings.sso.groupAttribute')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.email_attribute"
                   :label="t('settings.sso.emailAttribute')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.name_attribute"
                   :label="t('settings.sso.nameAttribute')"
                   dense
+                  outlined
                 />
                 <q-input
                   v-model="providerForm.subject_attribute"
                   :label="t('settings.sso.subjectAttribute')"
                   dense
+                  outlined
                 />
               </template>
             </div>
@@ -745,6 +774,7 @@
             <div class="row q-gutter-sm items-center">
               <q-select
                 v-model="companyLang"
+                outlined
                 :options="languageOptions"
                 :label="t('settings.company.defaultLanguage')"
                 emit-value
@@ -775,17 +805,20 @@
             >
               <q-input
                 v-model="stockwireBaseUrl"
+                outlined
                 :label="t('settings.stockwire.baseUrl')"
                 placeholder="https://rental-api.sj-tech.se"
               />
               <q-input
                 v-model="stockwirePublicUrl"
+                outlined
                 :label="t('stockwire.publicUrl')"
                 :hint="t('stockwire.publicUrlHint')"
                 placeholder="http://host.docker.internal:8010"
               />
               <q-input
                 v-model="stockwireApiKey"
+                outlined
                 :label="t('settings.stockwire.apiKey')"
                 :type="stockwireShowKey ? 'text' : 'password'"
                 :hint="t('settings.stockwire.apiKeyHint')"
@@ -922,6 +955,7 @@
                       v-model="row.gearType"
                       :options="gearTypeOptions"
                       dense
+                      outlined
                       emit-value
                       map-options
                       :label="t('stockwire.gearType')"
@@ -958,6 +992,7 @@
                       :options="stockwireCategories"
                       borderless
                       :placeholder="t('stockwire.searchPlaceholder')"
+                      :aria-label="t('stockwire.searchPlaceholder')"
                     />
                   </q-td>
                 </template>
@@ -965,6 +1000,7 @@
                   <q-td :props="cell">
                     <q-select
                       v-model="cell.row.gearType"
+                      :aria-label="cell.col.label"
                       :options="gearTypeOptions"
                       dense
                       borderless
@@ -1030,17 +1066,20 @@
             >
               <q-input
                 v-model="netboxBaseUrl"
+                outlined
                 :label="t('settings.netbox.baseUrl')"
                 placeholder="http://netbox:8000"
               />
               <q-input
                 v-model="netboxPublicUrl"
+                outlined
                 :label="t('settings.netbox.publicUrl')"
                 :hint="t('settings.netbox.publicUrlHint')"
                 placeholder="http://host.docker.internal:8010"
               />
               <q-input
                 v-model="netboxApiToken"
+                outlined
                 :label="t('settings.netbox.apiToken')"
                 :type="netboxShowToken ? 'text' : 'password'"
                 :hint="t('settings.netbox.apiTokenHint')"
@@ -1048,21 +1087,25 @@
               />
               <q-input
                 v-model="netboxTenantSlug"
+                outlined
                 :label="t('settings.netbox.tenantSlug')"
                 placeholder="stagewire"
               />
               <q-input
                 v-model="netboxSiteSlug"
+                outlined
                 :label="t('settings.netbox.siteSlug')"
                 placeholder="hq"
               />
               <q-input
                 v-model="netboxDeviceRoleSlug"
+                outlined
                 :label="t('settings.netbox.deviceRoleSlug')"
                 placeholder="stagewire"
               />
               <q-select
                 v-model="netboxDeviceStatus"
+                outlined
                 :options="netboxDeviceStatusOptions"
                 emit-value
                 map-options

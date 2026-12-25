@@ -36,6 +36,7 @@
       />
       <q-btn
         outline
+        color="primary"
         no-caps
         icon="bookmark_add"
         :label="t('micplan.versions.save')"

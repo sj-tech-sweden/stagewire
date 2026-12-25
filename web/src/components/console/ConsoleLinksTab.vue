@@ -20,6 +20,7 @@
     <q-btn
       dense
       outline
+      color="primary"
       no-caps
       icon="link"
       :label="tp('console.linkRange')"
@@ -30,6 +31,7 @@
     <q-btn
       dense
       outline
+      color="primary"
       no-caps
       icon="link_off"
       data-edit

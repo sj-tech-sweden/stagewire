@@ -175,6 +175,7 @@
               </q-item-section>
               <q-item-section side>
                 <q-btn
+                  :aria-label="t('workspace.moreActions')"
                   flat
                   dense
                   round

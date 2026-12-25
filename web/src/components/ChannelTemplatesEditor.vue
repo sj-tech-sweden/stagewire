@@ -178,6 +178,7 @@
       </q-card>
       <q-btn
         outline
+        color="primary"
         no-caps
         icon="add"
         data-edit

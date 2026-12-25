@@ -149,6 +149,7 @@
         <q-btn
           dense
           outline
+          color="primary"
           no-caps
           icon="search"
           :label="t('workspace.network.netboxQuery')"

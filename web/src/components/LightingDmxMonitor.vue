@@ -70,6 +70,7 @@
         dense
         no-caps
         outline
+        color="primary"
         icon="stop"
         :label="t('dmxMonitor.stop')"
         data-edit

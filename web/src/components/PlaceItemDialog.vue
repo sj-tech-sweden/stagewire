@@ -40,6 +40,7 @@
           <q-item-section side>
             <q-checkbox
               v-model="ticked[index]"
+              :aria-label="channel.name"
               :data-testid="`place-item-tick-${index}`"
             />
           </q-item-section>

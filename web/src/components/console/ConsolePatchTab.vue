@@ -48,6 +48,7 @@
                 :options="stageboxOutPorts(row.device)"
                 :label="t('console.fromPort')"
                 dense
+                outlined
                 emit-value
                 map-options
                 class="col-12 col-sm-3"
@@ -58,6 +59,7 @@
                 :options="targetOptions(row.device.id)"
                 :label="t('console.linkTarget')"
                 dense
+                outlined
                 emit-value
                 map-options
                 clearable
@@ -70,6 +72,7 @@
                 :options="targetInPorts(linkSelections[row.device.id].target)"
                 :label="t('console.toPort')"
                 dense
+                outlined
                 emit-value
                 map-options
                 class="col-12 col-sm-3"
@@ -119,6 +122,7 @@
       />
       <q-btn
         outline
+        color="primary"
         no-caps
         dense
         icon="auto_fix_high"
@@ -573,6 +577,7 @@
         >
           <q-item-section avatar>
             <q-checkbox
+              :aria-label="numberedLabel(targetPrefix, ch.channel_number, ch.source_label)"
               :model-value="selIds.includes(ch.id)"
               dense
               data-testid="console-patch-check"

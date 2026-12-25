@@ -418,6 +418,7 @@
         outlined
         clearable
         :placeholder="t('video.searchSources')"
+        :aria-label="t('video.searchSources')"
         data-testid="video-source-search"
       >
         <template #prepend>

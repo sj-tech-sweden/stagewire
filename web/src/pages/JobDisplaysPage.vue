@@ -114,6 +114,7 @@
       <q-btn
         no-caps
         outline
+        color="primary"
         :disable="!selected.length"
         :label="t('display.manage.bannerSelected')"
         data-testid="bulk-banner"
@@ -122,6 +123,7 @@
       <q-btn
         no-caps
         outline
+        color="primary"
         :label="t('display.manage.bannerAll')"
         data-testid="bulk-banner-all"
         @click="openBanner(null)"

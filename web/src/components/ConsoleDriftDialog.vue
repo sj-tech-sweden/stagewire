@@ -102,6 +102,7 @@
                   dense
                   no-caps
                   outline
+                  color="primary"
                   size="sm"
                   :label="t('syncUtilities.drift.useConsole')"
                   :disable="rowState(item).status === 'busy'"

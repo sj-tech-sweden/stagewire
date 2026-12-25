@@ -57,6 +57,7 @@
               </q-icon>
 
               <q-input
+                :aria-label="t('workspace.colName')"
                 :model-value="ch.name"
                 dense
                 borderless

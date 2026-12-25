@@ -147,6 +147,7 @@
           <q-btn
             no-caps
             outline
+            color="primary"
             icon="add"
             data-edit
             :label="t('display.editor.add')"

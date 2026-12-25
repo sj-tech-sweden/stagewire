@@ -94,6 +94,7 @@
         <q-btn
           dense
           outline
+          color="primary"
           no-caps
           icon="playlist_add"
           data-edit

@@ -53,6 +53,7 @@
             <q-tooltip>{{ t("workspace.lineCheckHeard") }}</q-tooltip>
           </q-icon>
           <NumberField
+            :aria-label="slot.col.label"
             :model-value="slot.row.attributes.channel_number"
             integer
             borderless
@@ -65,6 +66,7 @@
     <template #body-cell-name="slot">
       <q-td :props="slot">
         <q-input
+          :aria-label="slot.col.label"
           :model-value="slot.row.name"
           dense
           borderless
@@ -77,6 +79,7 @@
       <q-td :props="slot">
         <div class="row items-center q-gutter-x-xs no-wrap">
           <q-select
+            :aria-label="slot.col.label"
             :model-value="slot.row.attributes.input_type"
             dense
             borderless
@@ -96,6 +99,7 @@
             class="col"
             style="min-width: 0"
             :placeholder="t('channels.fieldWirelessPack')"
+            :aria-label="t('channels.fieldWirelessPack')"
             data-testid="wireless-pack"
             @change="(v) => saveAttr(slot.row, 'wireless_pack', v)"
           />
@@ -113,6 +117,7 @@
             class="col"
             style="min-width: 90px"
             :placeholder="t('channels.fieldWirelessFrequencyMhz')"
+            :aria-label="t('channels.fieldWirelessFrequencyMhz')"
             data-testid="wireless-frequency-mhz"
             @update:model-value=" (v) => saveAttr( slot.row, 'wireless_frequency_mhz', v, ) "
           />
@@ -122,6 +127,7 @@
             borderless
             style="width: 56px; flex: 0 0 56px"
             :placeholder="t('channels.fieldWirelessGroup')"
+            :aria-label="t('channels.fieldWirelessGroup')"
             data-testid="wireless-group"
             @change="(v) => saveAttr(slot.row, 'wireless_group', v || null)"
           />
@@ -131,6 +137,7 @@
             borderless
             style="width: 56px; flex: 0 0 56px"
             :placeholder="t('channels.fieldWirelessChannel')"
+            :aria-label="t('channels.fieldWirelessChannel')"
             data-testid="wireless-channel"
             @change="
               (v) => saveAttr(slot.row, 'wireless_channel', v || null)
@@ -202,6 +209,7 @@
     <template #body-cell-stereo="slot">
       <q-td :props="slot">
         <q-checkbox
+          :aria-label="slot.col.label"
           :model-value="!!slot.row.attributes.stereo"
           dense
           data-testid="channel-stereo"
@@ -233,6 +241,7 @@
     >
       <q-td :props="slot">
         <q-checkbox
+          :aria-label="slot.col.label"
           :model-value="!!slot.row.attributes[flag]"
           dense
           :disable="
@@ -246,6 +255,7 @@
     <template #body-cell-instrument_group="slot">
       <q-td :props="slot">
         <q-select
+          :aria-label="slot.col.label"
           :model-value="slot.row.attributes.instrument_group || 'other'"
           :options="groupOptions"
           emit-value
@@ -293,6 +303,7 @@
     <template #body-cell-performer_name="slot">
       <q-td :props="slot">
         <q-input
+          :aria-label="slot.col.label"
           :model-value="slot.row.attributes.performer_name || ''"
           dense
           borderless

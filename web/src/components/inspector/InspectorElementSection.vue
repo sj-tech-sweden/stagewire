@@ -57,6 +57,7 @@
       emit-value
       map-options
       dense
+      outlined
       :label="t('workspace.level')"
       :hint="t('workspace.levelHint')"
       :disable="readonly"

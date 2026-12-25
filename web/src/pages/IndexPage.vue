@@ -8,6 +8,7 @@
         no-caps
         icon="delete_outline"
         :label="$q.screen.gt.xs ? t('jobs.trash.title') : undefined"
+        :aria-label="t('jobs.trash.title')"
         data-view-ok
         data-testid="job-trash-open"
         @click="trashOpen = true"

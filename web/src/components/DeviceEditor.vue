@@ -6,6 +6,7 @@
       </div>
       <q-btn
         outline
+        color="primary"
         no-caps
         icon="video_library"
         :label="t('devices.videoTemplates')"
@@ -123,6 +124,7 @@
       <template #body-cell-name="slot">
         <q-td :props="slot">
           <q-input
+            :aria-label="slot.col.label"
             :model-value="slot.row.name"
             dense
             borderless
@@ -168,6 +170,7 @@
       <template #body-cell-inlet="slot">
         <q-td :props="slot">
           <q-select
+            :aria-label="slot.col.label"
             :model-value="slot.row.attributes?.power_inlet || 'iec_c13'"
             :options="POWER_INLETS"
             emit-value

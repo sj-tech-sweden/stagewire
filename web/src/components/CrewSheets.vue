@@ -254,6 +254,7 @@
         clearable
         class="q-mb-sm"
         :placeholder="t('workspace.share.search')"
+        :aria-label="t('workspace.share.search')"
         data-testid="crew-lights-search"
       />
       <div

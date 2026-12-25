@@ -4,8 +4,7 @@
     icon="electrical_services"
     :label="t('workspace.venuePower')"
     :caption="caption"
-    class="q-mb-md venue-power"
-    header-class="bg-grey-9 text-white"
+    class="ec-card q-mb-md venue-power"
     data-testid="venue-power"
   >
     <q-card flat>
