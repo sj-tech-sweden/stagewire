@@ -3204,6 +3204,8 @@ export default {
     },
   },
   liveLight: {
+    people: "Personer",
+    peopleHint: "Figurer på scenen, för att se hur ljuset faller på ansikten och var de kastar skuggor.",
     shadows: "Skuggor",
     toggle: "Levande ljus",
     toggleHint: "Visa armaturerna tända som ljusbordet kör dem: jobbets Link lyssnar på Art-Net/sACN på deras universum. Lyssnar bara.",
@@ -3242,6 +3244,9 @@ export default {
     head: "Pan {pan}°, tilt {tilt}°",
     outOfRange: "utanför pan- eller tiltvandringen",
     dmx: "På ljusbordet (16 bitar): pan {pan}/{panFine}, tilt {tilt}/{tiltFine}",
+    patch: "Universum {universe}, adress {address}",
+    patchRange: "Universum {universe}, adress {address}–{last}",
+    lightToAim: "Slå på live-ljus eller en look för att rikta den här.",
   },
   camera3d: {
     button: "Kamera",

@@ -22,7 +22,7 @@ import { createLiveLight, strobeGate } from '../../src/utils/liveLight3d';
 import { cellOrigins, fixtureBody, turnHead } from '../../src/utils/liveShapes';
 import { gdtfBody, turnGdtf } from '../../src/utils/gdtfModel';
 import { createPlayer, encodeSamples } from '../../src/utils/dmxRecording';
-import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox } from '../../src/utils/cameraPresets';
+import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox, standInSpots } from '../../src/utils/cameraPresets';
 
 // Live light in the 3D view: what a fixture shows from its mode's layout and the levels Link heard,
 // which way its beam leaves, and the beam layer easing towards that and landing on a surface.
@@ -404,6 +404,16 @@ test('camera presets look at the stage from where the audience, FOH and the stag
   expect(back[1]).toBeCloseTo(3);
   const across = 2 * Math.atan(Math.tan((25 * Math.PI) / 180) * 0.5);
   expect(back[2]).toBeCloseTo(5.5 / Math.tan(across / 2));
+  // stand-in people: a row across the downstage part of the stage, on its floor
+  const crowd = standInSpots(frame, [stage]);
+  expect(crowd).toHaveLength(4); // 10 m wide: about 2.5 m apart
+  for (const [x, y, z] of crowd) {
+    expect(x).toBeGreaterThan(5);
+    expect(x).toBeLessThan(15);
+    expect(y).toBeCloseTo(1);
+    expect(z).toBeCloseTo(4.5);
+  }
+  expect(standInSpots({ width: 300, height: 300 }, [])).toHaveLength(2);
   expect(snapshotName('Tour: 2027/Day 1', new Date(2026, 11, 25, 14, 5))).toBe('Tour 2027 Day 1 3D 2026-12-25 14-05.png');
 });
 

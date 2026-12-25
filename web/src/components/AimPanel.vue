@@ -20,13 +20,39 @@
         @click="emit('close')"
       />
       <div class="text-subtitle2 ellipsis q-ml-xs">
-        {{ t('optics.aim.title', { name: view.name }) }}
+        {{ view.infoOnly ? view.name : t('optics.aim.title', { name: view.name }) }}
+      </div>
+    </div>
+    <!-- a fixture's patch: what to look for on the desk -->
+    <div
+      v-if="view.kind === 'fixture'"
+      class="q-mb-sm"
+      data-testid="aim-fixture-info"
+    >
+      <div
+        v-if="view.type"
+        class="text-caption text-grey-6"
+      >
+        {{ view.type }}
+      </div>
+      <div
+        v-if="view.patch"
+        class="text-body2"
+        data-testid="aim-fixture-patch"
+      >
+        {{ t(view.patch.last ? 'aimAt.patchRange' : 'aimAt.patch', view.patch) }}
+      </div>
+      <div
+        v-if="view.infoOnly"
+        class="text-caption text-grey-6"
+      >
+        {{ t('aimAt.lightToAim') }}
       </div>
     </div>
     <!-- A fixture: tap where it should point. A fixed one is turned there (saved like the
          sliders), a moving head gets the pan and tilt to set on the desk (and, in a look, points
          there in this view). -->
-    <template v-if="view.kind === 'fixture'">
+    <template v-if="view.kind === 'fixture' && !view.infoOnly">
       <q-btn
         :color="picking ? 'amber-8' : 'primary'"
         :outline="!picking"
@@ -126,6 +152,8 @@ const round = (v) => (v == null ? '' : Math.round(v * 100) / 100);
 // One slider each. `get` reads the current value (with a sensible start for an unset one) and
 // `set` turns a value into the PATCH body: top-level placement columns, or element attributes.
 const fields = computed(() => {
+  // a fixture tapped while the rig is dark only shows its patch
+  if (props.view.infoOnly) return [];
   const d = props.device;
   const attrs = d.attributes || {};
   const lens = props.view.lens || {};

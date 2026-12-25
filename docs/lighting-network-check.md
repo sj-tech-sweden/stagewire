@@ -339,3 +339,10 @@ and colour wheels are not drawn.
   on the watched universes is sampled 20 times a second, only changes kept, and saved on the job
   (`lighting_recordings`, gzip'd, up to 15 minutes and 50 per job). Anyone on the job can play one back
   in the view with no desk and no Link; it loops, and nothing is sent to the rig.
+- **Tap a fixture** (lit or dark) for its name, type and mode, and its universe and address range. While
+  the rig is lit the same panel aims it.
+- **People** (per browser): stand-in people across the downstage part of the stage. Light lands on them
+  and they cast shadows, to judge face light.
+- **On a phone** the looks and aim panels are a sheet under the scene; swipe its bar down to close it.
+- The room has a soft sky light, lighter floors and walls, and the floor grid stays under the floors
+  (it fades while the rig is lit).

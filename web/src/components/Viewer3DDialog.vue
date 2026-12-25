@@ -37,6 +37,16 @@
         >
           <q-tooltip>{{ t('liveLight.toggleHint') }}</q-tooltip>
         </q-toggle>
+        <q-toggle
+          v-if="live.fixtures.value.length"
+          v-model="people"
+          dense
+          :label="t('liveLight.people')"
+          data-view-ok
+          data-testid="viewer-3d-people"
+        >
+          <q-tooltip>{{ t('liveLight.peopleHint') }}</q-tooltip>
+        </q-toggle>
         <q-btn
           v-if="live.fixtures.value.length"
           flat
@@ -289,6 +299,7 @@
           :data-objects="counts.objects"
           :data-walls="counts.walls"
           :data-rigging="counts.rigging"
+          :data-people="counts.people"
           :data-models="counts.models"
           :data-live="counts.live"
           :data-live-lit="counts.liveLit"
@@ -309,7 +320,22 @@
           v-if="results.length || aimView || (look && lookPanel)"
           class="views-panel"
           :class="$q.screen.lt.sm ? 'views-panel--below' : 'views-panel--side'"
+          :style="sheetDrag ? { transform: `translateY(${sheetDrag}px)`, transition: 'none' } : null"
         >
+          <!-- On a phone the looks and aim panels are a sheet under the scene: swipe the bar down
+               to close it (the look stays on). -->
+          <div
+            v-if="$q.screen.lt.sm && (aimView || (look && lookPanel))"
+            class="sheet-handle"
+            data-view-ok
+            data-testid="viewer-3d-sheet-handle"
+            @pointerdown="sheetStart"
+            @pointermove="sheetMove"
+            @pointerup="sheetEnd"
+            @pointercancel="sheetEnd"
+          >
+            <div class="sheet-handle__bar" />
+          </div>
           <LookPanel
             v-if="look && lookPanel && !aimView"
             v-model="look"
@@ -484,7 +510,7 @@ import { createLiveLight } from '@/utils/liveLight3d';
 import { gdtfBody } from '@/utils/gdtfModel';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { sizeZOf } from '@/utils/placement';
-import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox } from '@/utils/cameraPresets';
+import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox, standInSpots } from '@/utils/cameraPresets';
 
 // A 3D view of the venue and everything placed in it (#269, phase 4): floors, roofs, walls derived
 // from the venue outline (a toggle; nothing stored), and each object as a box of its real size at
@@ -542,7 +568,7 @@ watch(
 const through = ref(null); // the id of the view being looked through, or null = orbit
 const aiming = ref(null); // the id of the view in the aim panel
 const hiddenLines = ref(new Set());
-const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models: 0, live: 0, liveLit: 0 });
+const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models: 0, live: 0, liveLit: 0, people: 0 });
 // Stockwire product id -> its model (null = a box), from the API; only asked for ids not yet known.
 const models = ref({});
 const modelsAvailable = ref(false); // Stockwire is connected: show the toggle
@@ -595,6 +621,12 @@ watch(haze, (v) => {
 });
 // shadows from the brightest beams (gear in a beam shades the floor behind it); kept per browser,
 // as a slow laptop may want them off
+// stand-in people on the stage, to judge face light (per browser, off by default)
+const people = ref(localStorage.getItem('sw.standIns') === 'true');
+watch(people, (v) => {
+  localStorage.setItem('sw.standIns', String(v));
+  scheduleBuild();
+});
 const shadows = ref(localStorage.getItem('sw.liveShadows') !== 'false');
 watch(shadows, (v) => {
   localStorage.setItem('sw.liveShadows', String(v));
@@ -695,6 +727,28 @@ function toggleLooks() {
   applyLive();
   scheduleBuild();
 }
+// Swiping the phone sheet's bar down: it follows the finger, and past SHEET_CLOSE_PX it closes the
+// aim panel, or else the looks panel. A short drag springs back.
+const SHEET_CLOSE_PX = 60;
+const sheetDrag = ref(0);
+let sheetFrom = null;
+function sheetStart(e) {
+  sheetFrom = e.clientY;
+  e.currentTarget.setPointerCapture?.(e.pointerId);
+}
+function sheetMove(e) {
+  if (sheetFrom == null) return;
+  sheetDrag.value = Math.max(0, e.clientY - sheetFrom);
+}
+function sheetEnd() {
+  if (sheetFrom == null) return;
+  const far = sheetDrag.value > SHEET_CLOSE_PX;
+  sheetFrom = null;
+  sheetDrag.value = 0;
+  if (!far) return;
+  if (aimView.value) aiming.value = null;
+  else lookPanel.value = false;
+}
 function lookOff() {
   look.value = null;
   lookPanel.value = false;
@@ -769,17 +823,32 @@ function onPick(point) {
   const { yaw, pitch } = aimFixedFrom(three, centre, pose.size[2], point.toArray(), Number(aimDevice.value?.canvas_roll) || 0);
   commitAim({ canvas_rotation: Math.round(yaw * 10) / 10, canvas_pitch: Math.round(pitch * 10) / 10 });
 }
+// A tapped fixture: its name and patch, lit or not; while the rig is lit it can also be aimed.
 function fixtureAim(id) {
-  if (!id || !lightOn.value || !liveIds.value.has(id)) return null;
+  if (!id) return null;
+  const patched = live.fixtures.value.find((f) => f.device.id === id);
+  const aimable = lightOn.value && liveIds.value.has(id);
+  if (!patched && !aimable) return null;
   const d = effective.value.find((x) => x.id === id);
   const pose = d && ctx?.poses?.get(id);
   if (!pose) return null;
-  const fixture = lit.value.find((f) => f.device.id === id);
+  const fixture = lit.value.find((f) => f.device.id === id) || patched;
+  const a = d.attributes || {};
+  const footprint = Number(a.footprint) || 0;
   return {
     id,
     kind: 'fixture',
+    infoOnly: !aimable,
     moving: fixtureShapeOf(fixture?.visual) === 'moving_head',
-    name: d.attributes?.label || d.name,
+    name: a.label || d.name,
+    type: [a.fixture_type, a.channel_mode].filter(Boolean).join(' · '),
+    patch: patched
+      ? {
+          universe: patched.universe,
+          address: patched.address,
+          last: footprint > 1 ? patched.address + footprint - 1 : null,
+        }
+      : null,
     lens: {},
     elevationCm: Math.round(pose.bottomCm - pose.floorCm),
   };
@@ -921,13 +990,15 @@ function liveTick(ts) {
   }
 }
 
-// Dim the view's own lights while live light is on, so the beams read as light on a dark stage.
+// Dim the view's own lights while the rig is lit, so the beams read as light on a dark stage; the
+// soft sky light keeps the room readable, and the floor grid fades.
 function applyLive() {
   if (!ctx) return;
   const on = lightOn.value;
-  ctx.ambient.intensity = on ? 0.18 : 0.7;
-  ctx.sun.intensity = on ? 0.3 : 1.2;
-  ctx.scene.background.setHex(on ? 0x05070a : 0x0c1114);
+  ctx.ambient.intensity = on ? 0.35 : 1.1;
+  ctx.sun.intensity = on ? 0.12 : 0.9;
+  ctx.scene.background.setHex(on ? 0x080b10 : 0x10161b);
+  ctx.grid.material.opacity = on ? 0.12 : 0.45;
   if (on && liveFrame == null) {
     liveLast = 0;
     liveFrame = requestAnimationFrame(liveTick);
@@ -1166,7 +1237,7 @@ function build() {
       positions,
       indices,
       new MeshStandardMaterial({
-        color: roof ? 0x90a4ae : s.solid_below ? 0x6d4c41 : 0x5c6b73,
+        color: roof ? 0x90a4ae : s.solid_below ? 0x7a5a4c : 0x76838a,
         transparent: roof,
         opacity: roof ? 0.3 : 1,
         side: DoubleSide,
@@ -1185,7 +1256,7 @@ function build() {
     // drawn (and hit), so the walls between an outside viewer and the room drop away as it orbits.
     const positions = quads.flat(2);
     const indices = quads.flatMap((_, i) => [4 * i, 4 * i + 1, 4 * i + 2, 4 * i, 4 * i + 2, 4 * i + 3]);
-    const mesh = meshOf(positions, indices, new MeshStandardMaterial({ color: 0x78909c, side: FrontSide }));
+    const mesh = meshOf(positions, indices, new MeshStandardMaterial({ color: 0x8a99a2, side: FrontSide }));
     mesh.userData = { surface: 'wall' };
     mesh.receiveShadow = true;
     ctx.walls.add(mesh);
@@ -1284,6 +1355,30 @@ function build() {
     rigs += 1;
   }
   counts.rigging = rigs;
+  // Stand-in people: 1.75 m, facing the audience. Light lands on them and they cast shadows, so
+  // face light and the shadows a performer throws can be judged; not tappable.
+  let standIns = 0;
+  if (people.value) {
+    const { CapsuleGeometry, SphereGeometry } = three;
+    const skin = new MeshStandardMaterial({ color: 0xc9b8a6, roughness: 0.8 });
+    const cloth = new MeshStandardMaterial({ color: 0x8c96a0, roughness: 0.9 });
+    for (const [x, y, z] of standInSpots(props.frame, props.surfaces)) {
+      const body = new Mesh(new CapsuleGeometry(0.2, 1.05, 4, 12), cloth);
+      body.position.set(x, y + 0.2 + 0.525, z);
+      body.scale.set(1, 1, 0.65);
+      const head = new Mesh(new SphereGeometry(0.115, 16, 12), skin);
+      head.position.set(x, y + 1.62, z);
+      for (const m of [body, head]) {
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.userData = { standIn: true };
+        ctx.content.add(m);
+        ctx.targets.push(m);
+      }
+      standIns += 1;
+    }
+  }
+  counts.people = standIns;
   ctx.roofs.visible = showRoofs.value;
   ctx.walls.visible = showWalls.value;
   counts.surfaces = surfaces;
@@ -1572,7 +1667,7 @@ function onPointerUp(e) {
 
 async function start() {
   await nextTick();
-  const { WebGLRenderer, Scene, PerspectiveCamera, AmbientLight, DirectionalLight, Group, Color, GridHelper } = three;
+  const { WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight, Group, Color, GridHelper } = three;
   let renderer;
   try {
     renderer = new WebGLRenderer({ antialias: true });
@@ -1588,15 +1683,21 @@ async function start() {
   renderer.setSize(el.clientWidth, el.clientHeight);
   el.appendChild(renderer.domElement);
   const scene = new Scene();
-  scene.background = new Color(0x0c1114);
-  const ambient = new AmbientLight(0xffffff, 0.7);
+  scene.background = new Color(0x10161b);
+  // a soft light from the sky and a little bounce from the floor, so no side of the room is black
+  const ambient = new HemisphereLight(0xe3ebf2, 0x3a3631, 1.1);
   scene.add(ambient);
-  const sun = new DirectionalLight(0xffffff, 1.2);
+  const sun = new DirectionalLight(0xffffff, 0.9);
   sun.position.set(10, 30, 20);
   scene.add(sun);
   const [cx, cy, cz] = sceneCentre(props.frame, props.surfaces);
   const span = Math.max(5, (props.frame?.width || 0) / 100, (props.frame?.height || 0) / 100);
-  scene.add(new GridHelper(span * 2, Math.round(span * 2), 0x334, 0x223).translateX(cx).translateZ(cz));
+  // just under the floor, so it shows around the room but not through the stage
+  const grid = new GridHelper(span * 2, Math.round(span * 2), 0x3a4a5a, 0x26323d).translateX(cx).translateZ(cz).translateY(-0.01);
+  grid.material.transparent = true;
+  grid.material.opacity = 0.45;
+  grid.material.depthWrite = false;
+  scene.add(grid);
   const aspect = el.clientWidth / Math.max(1, el.clientHeight);
   const camera = new PerspectiveCamera(50, aspect, 0.05, 1000);
   // from behind the audience end, raised: the usual "looking at the stage" angle, pulled back on a
@@ -1644,6 +1745,7 @@ async function start() {
     library,
     live: liveLayer,
     ambient,
+    grid,
     sun,
   };
   build();
@@ -1751,5 +1853,23 @@ watch(through, applyThrough);
 .views-panel--below {
   max-height: 45vh;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
+  transition: transform 0.15s ease-out;
+}
+.sheet-handle {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 6px;
+  background: var(--ec-surface);
+  touch-action: none;
+  cursor: grab;
+}
+.sheet-handle__bar {
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(128, 128, 128, 0.6);
 }
 </style>

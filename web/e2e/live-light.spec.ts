@@ -301,8 +301,45 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
   await page.getByTestId('viewer-3d-look-off').click();
   await expect(lookStatus).toHaveCount(0);
   await expect(viewer).toHaveAttribute('data-guides', 'shown');
+  // a tap on a fixture, dark or lit, names it and its patch (from above, searching the view for one)
+  if ((await viewer.getAttribute('data-webgl')) === 'true') {
+    await page.getByTestId('viewer-3d-camera').click();
+    await page.getByTestId('viewer-3d-camera-top').click();
+    await expect(viewer).toHaveAttribute('data-camera', 'top');
+    const box = (await viewer.boundingBox())!;
+    const info = page.getByTestId('aim-fixture-patch');
+    search: for (let y = 0.1; y < 0.95; y += 0.05) {
+      for (let x = 0.05; x < 0.97; x += 0.03) {
+        await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
+        if (await info.count()) break search;
+      }
+    }
+    await expect(info).toHaveText(/^Universe [123], address \d+(–\d+)?$/);
+    await expect(page.getByTestId('aim-fixture-info')).toContainText('Turn on live light or a look to aim it here.');
+    await expect(page.getByTestId('aim-pick')).toHaveCount(0);
+    await page.getByTestId('aim-back').click();
+  }
+  // stand-in people on the stage, kept per browser
+  await page.getByTestId('viewer-3d-people').click();
+  if ((await viewer.getAttribute('data-webgl')) === 'true') await expect(viewer).toHaveAttribute('data-people', /^[2-5]$/);
+  expect(await page.evaluate(() => localStorage.getItem('sw.standIns'))).toBe('true');
+  await page.getByTestId('viewer-3d-people').click();
+  await expect(viewer).toHaveAttribute('data-people', '0');
   await page.getByTestId('viewer-3d-looks').click();
   await expect(page.getByTestId('look-saved')).toHaveText(/Opening/);
+  await expect(lookStatus).toContainText('Look: Opening');
+
+  // on a phone the panel is a sheet under the scene: swiping its bar down closes it, the look stays
+  await page.setViewportSize({ width: 412, height: 915 });
+  const handle = page.getByTestId('viewer-3d-sheet-handle');
+  await expect(handle).toBeVisible();
+  const grip = (await handle.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 30, { steps: 3 });
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 120, { steps: 3 });
+  await page.mouse.up();
+  await expect(page.getByTestId('look-saved')).toHaveCount(0);
   await expect(lookStatus).toContainText('Look: Opening');
 });
 

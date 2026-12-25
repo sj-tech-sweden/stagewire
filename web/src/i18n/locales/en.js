@@ -3199,6 +3199,8 @@ export default {
     },
   },
   liveLight: {
+    people: "People",
+    peopleHint: "Stand-in people on the stage, to see how the light falls on faces and where they throw shadows.",
     shadows: "Shadows",
     toggle: "Live light",
     toggleHint: "Show the fixtures lit as the console runs them: the job's Link listens to Art-Net/sACN on their universes. Listen only.",
@@ -3237,6 +3239,9 @@ export default {
     head: "Pan {pan}°, tilt {tilt}°",
     outOfRange: "past its pan or tilt travel",
     dmx: "On the desk (16-bit): pan {pan}/{panFine}, tilt {tilt}/{tiltFine}",
+    patch: "Universe {universe}, address {address}",
+    patchRange: "Universe {universe}, address {address}–{last}",
+    lightToAim: "Turn on live light or a look to aim it here.",
   },
   camera3d: {
     button: "Camera",

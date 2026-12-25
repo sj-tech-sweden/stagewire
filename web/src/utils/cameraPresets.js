@@ -64,6 +64,18 @@ export function cameraPreset(name, frame, surfaces = [], { rigTop = 0 } = {}) {
   }
 }
 
+// Where the stand-in people stand: a row across the downstage part of the stage, on its floor,
+// about 2.5 m apart (2 to 5 of them), so face light and shadows on people can be judged.
+// [x, y (the stage floor), z] in metres.
+export function standInSpots(frame, surfaces = []) {
+  const { stage } = stageBox(frame, surfaces);
+  const width = stage.x1 - stage.x0;
+  const depth = stage.z1 - stage.z0;
+  const n = Math.max(2, Math.min(5, Math.round(width / 2.5)));
+  const z = stage.z1 - Math.min(1.5, depth * 0.3);
+  return Array.from({ length: n }, (_, i) => [stage.x0 + (width * (i + 0.5)) / n, stage.top, z]);
+}
+
 // Moves `position` straight back from `target` until a span `width` metres wide across the view
 // fits the screen's width: a tall phone screen sees far less across than a wide one at the same
 // distance. `fov` is the camera's vertical field of view in degrees. Never moves it closer.
