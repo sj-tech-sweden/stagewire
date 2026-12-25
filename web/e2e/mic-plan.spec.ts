@@ -1977,7 +1977,7 @@ test('the common baseline can be edited and the editor fits a phone', async ({ p
     await page.setViewportSize({ width: 390, height: 800 });
     await page.getByTestId('presets-edit-common').click();
     await expect(page.getByTestId('preset-editor')).toBeVisible();
-    const box = await page.getByTestId('preset-editor').boundingBox();
+    const box = await page.getByTestId('preset-editor').locator('.ec-dialog').boundingBox();
     expect(box!.width).toBeLessThanOrEqual(391); // maximised: no sideways scrolling
     await page.getByTestId('preset-tab-dyn').click();
     await page.getByTestId('preset-param-dyn-ratio').fill('3');
@@ -2292,7 +2292,7 @@ test('the sends use the screen width: one row on a wide screen, wrapping and nev
 
     // the dialog grows with the screen on this tab, and all 18 strips share one row
     await expect
-      .poll(async () => (await page.getByTestId('preset-editor').boundingBox())!.width)
+      .poll(async () => (await page.getByTestId('preset-editor').locator('.ec-dialog').boundingBox())!.width)
       .toBeGreaterThan(1500); // it animates to the new width
     await expect
       .poll(async () => Math.abs((await box('2_0')).y - (await box('6_0')).y))
@@ -2315,7 +2315,7 @@ test('the sends use the screen width: one row on a wide screen, wrapping and nev
     // the other tabs keep a moderate width (an EQ graph does not need 1800 px)
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.getByTestId('preset-tab-eq').click();
-    await expect.poll(async () => (await page.getByTestId('preset-editor').boundingBox())!.width).toBeLessThan(900);
+    await expect.poll(async () => (await page.getByTestId('preset-editor').locator('.ec-dialog').boundingBox())!.width).toBeLessThan(900);
   } finally {
     link.close();
   }

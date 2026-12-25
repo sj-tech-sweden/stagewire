@@ -213,10 +213,11 @@
                   :label="t('auth.setup.lastName')"
                 />
               </div>
-              <q-input
+              <PasswordField
                 v-model="userForm.password"
                 :label="editingUser ? t('settings.users.newPasswordOptional') : t('auth.login.password')"
-                type="password"
+                :outlined="false"
+                :dense="false"
                 autocomplete="new-password"
                 :hint="t('auth.setup.minLength')"
               />
@@ -347,23 +348,11 @@
               <div class="text-body2">
                 {{ t('settings.users.linkFor', { email: madeLink.email }) }}
               </div>
-              <q-input
-                :model-value="madeLink.url"
-                readonly
-                outlined
-                dense
+              <CopyField
+                :value="madeLink.url"
+                :copy-label="t('workspace.share.copyLink')"
                 data-testid="made-link"
-              >
-                <template #append>
-                  <q-btn
-                    flat
-                    dense
-                    icon="content_copy"
-                    data-testid="made-link-copy"
-                    @click="copyLink"
-                  />
-                </template>
-              </q-input>
+              />
               <div class="text-caption text-grey-7">
                 {{ t('settings.users.linkOnce', { when: formatWhen(madeLink.expires_at) }) }}
               </div>
@@ -629,11 +618,10 @@
                   :label="t('settings.sso.clientId')"
                   dense
                 />
-                <q-input
+                <PasswordField
                   v-model="providerForm.client_secret"
                   :label="t('settings.sso.clientSecret')"
-                  dense
-                  type="password"
+                  :outlined="false"
                 />
                 <q-input
                   v-model="providerForm.scopes"
@@ -1134,7 +1122,7 @@ import GdtfShareSettings from '@/components/GdtfShareSettings.vue'
 import AdaptiveTable from '@/components/AdaptiveTable.vue'
 import ChannelTemplatesEditor from '@/components/ChannelTemplatesEditor.vue'
 import { computed, onMounted, ref, watch } from 'vue'
-import { copyToClipboard, useQuasar } from 'quasar'
+import { useQuasar } from 'quasar'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue'
@@ -1145,6 +1133,8 @@ import { useAuthStore } from '@/stores/auth'
 import { useStockwireStore } from '@/stores/stockwire'
 import { useNetboxStore } from '@/stores/netbox'
 import { SUPPORTED_LOCALES } from '../i18n'
+import PasswordField from '@/components/PasswordField.vue'
+import CopyField from '@/components/CopyField.vue'
 
 const { t } = useI18n({ useScope: "global" })
 const $q = useQuasar()
@@ -1610,15 +1600,6 @@ async function revokeLink(row) {
     $q.notify({ type: 'negative', message: apiErrorText(err) })
   }
   await loadLinks()
-}
-
-async function copyLink() {
-  try {
-    await copyToClipboard(madeLink.value.url)
-    $q.notify({ type: 'positive', message: t('settings.users.copied') })
-  } catch {
-    /* the link stays visible to copy by hand */
-  }
 }
 
 // A Quasar dialog like the rest of the app (it was the browser's own confirm(), which looks foreign

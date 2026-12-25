@@ -785,12 +785,11 @@ function addStereoInputs() {
     t("workspace.stereoInputBlocked", { label: b.label, a: b.numbers[0], b: b.numbers[1], rows: b.rows.map(channelLabel).join(", ") }),
   );
   const canDo = p.create.length + p.move.length > 0;
-  $q.dialog({
+  confirm({
     title: t("workspace.addStereoInputsTitle"),
     message: [...lines, ...blocked].join("\n"),
-    style: "white-space: pre-line",
-    cancel: canDo,
-    ok: canDo ? t("workspace.addStereoInputsOk") : t("common.close"),
+    okLabel: canDo ? t("workspace.addStereoInputsOk") : t("common.close"),
+    ...(canDo ? {} : { cancelLabel: "" }),
     persistent: canDo,
   }).onOk(async () => {
     if (!canDo) return;

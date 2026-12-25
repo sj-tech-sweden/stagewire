@@ -42,45 +42,39 @@
       </q-card-section>
     </q-card>
 
-    <EcBanner
+    <q-card
       v-if="store.oneTimeToken"
-      tone="success"
+      flat
+      bordered
       class="q-mb-md"
       data-testid="sync-token-banner"
     >
-      {{ t('syncUtilities.tokenHint') }}
-      <div class="q-mt-sm">
-        <code data-testid="sync-token-value">{{ store.oneTimeToken }}</code>
-      </div>
-      <div class="q-mt-sm">
-        <div class="text-caption">
-          {{ t('syncUtilities.wsUrlHint') }}
-        </div>
-        <code data-testid="sync-ws-url">{{ utilityWsUrl }}</code>
-      </div>
-      <template #action>
-        <q-btn
-          flat
-          color="white"
-          :label="t('syncUtilities.copyToken')"
-          data-testid="sync-copy-token"
-          @click="copyToken"
+      <q-card-section class="q-gutter-y-md">
+        <EcBanner
+          tone="success"
+          :text="t('syncUtilities.tokenHint')"
         />
-        <q-btn
-          flat
-          color="white"
-          :label="t('syncUtilities.copyWsUrl')"
-          data-testid="sync-copy-ws-url"
-          @click="copyValue(utilityWsUrl, 'syncUtilities.wsUrlCopied')"
+        <CopyField
+          :value="store.oneTimeToken"
+          label="Token"
+          :copy-label="t('syncUtilities.copyToken')"
+          data-testid="sync-token-value"
         />
+        <CopyField
+          :value="utilityWsUrl"
+          :label="t('syncUtilities.wsUrlHint')"
+          :copy-label="t('syncUtilities.copyWsUrl')"
+          data-testid="sync-ws-url"
+        />
+      </q-card-section>
+      <q-card-actions align="right">
         <q-btn
           flat
-          color="white"
           :label="t('syncUtilities.dismiss')"
           @click="store.oneTimeToken = null"
         />
-      </template>
-    </EcBanner>
+      </q-card-actions>
+    </q-card>
 
     <EcBanner
       v-if="store.error"
@@ -685,6 +679,7 @@ import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vu
 import ConsoleDriftDialog from '@/components/ConsoleDriftDialog.vue';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import { api } from '@/boot/api';
+import CopyField from '@/components/CopyField.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const $q = useQuasar();
@@ -941,19 +936,6 @@ async function send() {
   } finally {
     sending.value = false;
   }
-}
-
-async function copyValue(value, messageKey) {
-  try {
-    await navigator.clipboard.writeText(value || '');
-    $q.notify({ type: 'positive', message: t(messageKey) });
-  } catch {
-    $q.notify({ type: 'negative', message: t('syncUtilities.copyFailed') });
-  }
-}
-
-function copyToken() {
-  copyValue(store.oneTimeToken || '', 'syncUtilities.copied');
 }
 
 onMounted(async () => {

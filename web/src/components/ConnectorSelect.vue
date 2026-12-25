@@ -33,6 +33,7 @@ import { onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useConnectorKindsStore } from '@/stores/connectorKinds';
+import { usePrompt } from '@/composables/usePrompt';
 
 // A connector field. It offers the shared list of connector kinds (presets plus the ones people
 // added) and accepts a new name: Enter on something that is not in the list adds it to the
@@ -49,6 +50,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue']);
 const { t } = useI18n();
 const $q = useQuasar();
+const prompt = usePrompt();
 const kinds = useConnectorKindsStore();
 const shown = ref([]);
 
@@ -74,28 +76,22 @@ function onFilter(value, update) {
 }
 
 // Two short questions: amps per phase and the number of phases.
-function ask(title, message, model) {
+function ask(title, message, initial, check) {
   return new Promise((resolve) => {
-    $q.dialog({ title, message, prompt: { model, type: 'number' }, cancel: true, persistent: true })
-      .onOk((value) => resolve(Number(value)))
+    prompt({ title, message, type: 'number', initial, check })
+      .onOk(resolve)
       .onCancel(() => resolve(null))
       .onDismiss(() => resolve(null));
   });
 }
 
 async function addPower(label) {
-  const amps = await ask(label, t('workspace.powerAmpsAsk'), '16');
+  const amps = await ask(label, t('workspace.powerAmpsAsk'), 16, (n) =>
+    n < 0 ? t('workspace.powerAmpsInvalid') : '');
   if (amps == null) return null;
-  if (Number.isNaN(amps) || amps < 0) {
-    $q.notify({ type: 'warning', message: t('workspace.powerAmpsInvalid') });
-    return null;
-  }
-  const phases = await ask(label, t('workspace.powerPhasesAsk'), '1');
+  const phases = await ask(label, t('workspace.powerPhasesAsk'), 1, (n) =>
+    [1, 3].includes(n) ? '' : t('workspace.powerPhasesInvalid'));
   if (phases == null) return null;
-  if (![1, 3].includes(phases)) {
-    $q.notify({ type: 'warning', message: t('workspace.powerPhasesInvalid') });
-    return null;
-  }
   return kinds.addPower({ label, amps, phases });
 }
 

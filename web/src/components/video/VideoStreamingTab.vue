@@ -80,11 +80,8 @@
         />
       </div>
       <div class="col-12 col-sm-6">
-        <q-input
+        <PasswordField
           v-model="profile.secret"
-          dense
-          outlined
-          type="password"
           :label="profile.has_secret ? t('video.secretKeep') : t('video.secret')"
           :data-testid="`video-profile-secret-${pi}`"
         />
@@ -123,6 +120,7 @@
 import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import { inject } from 'vue';
 import { VIDEO_EDITOR } from '@/components/video/context';
+import PasswordField from '@/components/PasswordField.vue';
 
 const {
   addProfile,

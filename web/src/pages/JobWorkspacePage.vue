@@ -506,6 +506,7 @@ import ShareJobDialog from '@/components/ShareJobDialog.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import WorkspaceTable from '@/components/WorkspaceTable.vue';
 import { useGoneNotice } from '@/composables/useGoneNotice';
+import { usePrompt } from '@/composables/usePrompt';
 
 const auth = useAuthStore();
 const LAYERS = [
@@ -522,6 +523,7 @@ const router = useRouter();
 const { t } = useI18n();
 const $q = useQuasar();
 const confirm = useConfirm();
+const prompt = usePrompt();
 const graph = useGraphStore();
 const selection = useSelectionStore();
 const consoleFollow = useConsoleFollowStore();
@@ -2107,19 +2109,16 @@ function removeDevice(device) {
     : 0;
   const title = t('workspace.remove');
   const question = count
-    ? $q.dialog({
+    ? prompt({
         title,
         message: t('placeItem.deleteQuestion', { name: device.name, n: count }),
-        options: {
-          type: 'radio',
-          model: 'delete',
-          items: [
-            { label: t('placeItem.deleteChannels'), value: 'delete' },
-            { label: t('placeItem.keepChannels'), value: 'keep' },
-          ],
-        },
-        cancel: true,
-        persistent: true,
+        options: [
+          { label: t('placeItem.deleteChannels'), value: 'delete' },
+          { label: t('placeItem.keepChannels'), value: 'keep' },
+        ],
+        initial: 'delete',
+        okLabel: title,
+        danger: true,
       })
     : confirm({ title, message: device.name, okLabel: title, danger: true });
   question.onOk(async (choice) => {

@@ -148,6 +148,9 @@ test('an admin invites a user by link and the link works once', async ({ page, b
   const linkInput = page.getByTestId('made-link');
   await expect(linkInput).toHaveValue(/\/invite\//);
   const url = await linkInput.inputValue();
+  const linkDialog = page.getByRole('dialog').filter({ has: linkInput });
+  await linkDialog.getByRole('button', { name: 'Copy link' }).click();
+  await expect(linkDialog.getByRole('status')).toHaveText('Copied');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('pending-links')).toContainText(email);
   await expect(page.getByTestId('user-reset-link').first()).toBeVisible();

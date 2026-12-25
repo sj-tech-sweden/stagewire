@@ -200,7 +200,7 @@ test('the chain editor picks exact sockets on every hop, and a save keeps them',
     if (!(await step.getByTestId('chain-in-socket').isVisible())) await step.getByTestId('chain-sockets').click();
   };
   // nothing in the dialog scrolls sideways, and the step's device is a readable field
-  const body = page.getByRole('dialog').locator('.ec-dialog__body');
+  const body = page.getByRole('dialog').filter({ has: steps.first() }).locator('.ec-dialog__body');
   expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await expect(steps.nth(1).getByTestId('chain-device')).toHaveValue('AR2412');
   // with a socket list the pickers replace the free-text port field
