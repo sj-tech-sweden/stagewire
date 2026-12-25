@@ -25,9 +25,10 @@ readiness marks, Link assignments, display pairings and device tokens, uploaded 
 base files. Stockwire *product* ids stay, so the new job can be booked in one step.
 
 Parts (all on by default) split the graph by domain: sound = ``audio``, lights = ``lighting``
-(+ the job's fixture library), video = ``video``, power & rigging = ``power`` + ``rigging``, and
-the stage plot = ``other`` (plot objects, cases) plus the positions of everything copied. Left
-out, the plot's positions are cleared, so the copied gear starts off the plot.
+(+ the job's fixture library and 3D looks), video = ``video``, power & rigging = ``power`` +
+``rigging``, and the stage plot = ``other`` (plot objects, cases) plus the positions of
+everything copied. Left out, the plot's positions are cleared, so the copied gear starts off the
+plot.
 
 Into an existing job (``into``): the job a Stockwire deeplink made for a rental job can be filled
 from an earlier job, as long as nobody has changed it yet (``untouched``). It keeps its own
@@ -51,11 +52,17 @@ from typing import Any
 from sqlalchemy import delete, or_, select
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from app.domains.audio.models import ProductionJob
 from app.domains.display.models import DisplayScreen, ScreenPreset
 from app.domains.graph.models import ConnectionEdge, GraphDevice
-from app.domains.lighting.models import FixtureMode, FixtureType
+from app.domains.lighting.models import (
+    FixtureMode,
+    FixtureType,
+    FixtureTypeModel,
+    LightingLook,
+)
 from app.domains.micplan.models import MicPlan
 
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
@@ -340,9 +347,12 @@ async def _copy(
     presets = list(
         (await db.scalars(select(ScreenPreset).where(ScreenPreset.job_id == source.id))).all()
     )
+    looks = list(
+        (await db.scalars(select(LightingLook).where(LightingLook.job_id == source.id))).all()
+    )
 
     source_ids: set[uuid.UUID] = {source.id}
-    for rows in (nodes, edges, fixture_types, fixture_modes, plans, screens, presets):
+    for rows in (nodes, edges, fixture_types, fixture_modes, plans, screens, presets, looks):
         source_ids.update(r.id for r in rows)
 
     copied_nodes = [
@@ -376,6 +386,7 @@ async def _copy(
     lights = "lights" in parts
     copied_types = fixture_types if lights else []
     copied_modes = fixture_modes if lights else []
+    copied_looks = looks if lights else []
     copied_list_ids = {n.id for n in copied_nodes if n.kind == "channel_list"}
     copied_plans = [p for p in plans if p.list_id in copied_list_ids] if "micplan" in parts else []
     copied_screens = screens if "displays" in parts else []
@@ -387,6 +398,7 @@ async def _copy(
         copied_edges,
         copied_types,
         copied_modes,
+        copied_looks,
         copied_plans,
         copied_screens,
         copied_presets,
@@ -497,6 +509,27 @@ async def _copy(
             values.pop("created_at", None)
             values.pop("updated_at", None)
             db.add(FixtureMode(**values))
+        # a type's GDTF body (geometry tree and meshes): copied with its type
+        if copied_types:
+            bodies = await db.scalars(
+                select(FixtureTypeModel)
+                .options(undefer(FixtureTypeModel.files))
+                .where(FixtureTypeModel.fixture_type_id.in_([t.id for t in copied_types]))
+            )
+            for body in bodies.all():
+                db.add(
+                    FixtureTypeModel(
+                        fixture_type_id=id_map[body.fixture_type_id],
+                        parts=body.parts,
+                        files=body.files,
+                        size_bytes=body.size_bytes,
+                    )
+                )
+        # the 3D view's looks: a head aimed at a spot names its device, remapped (or cut) here
+        for look in copied_looks:
+            values = _columns(look)
+            values.update(id=id_map[look.id], job_id=new_job_id, data=remap(look.data or {}))
+            db.add(LightingLook(**values))
 
         # --- mic plans: the plan and its presets, not its run state or Link binding -----------
         for plan in copied_plans:

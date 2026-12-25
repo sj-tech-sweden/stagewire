@@ -1,6 +1,7 @@
 """Live lighting in the 3D view: the channel layout per fixture mode (from GDTF or an editor) and
 the monitor's universe cap per Link protocol."""
 
+import base64
 import io
 import json
 import zipfile
@@ -18,18 +19,26 @@ BASE = "/api/v1"
 # channel with no offset, and a second DMX break that is not part of the first footprint.
 SPOT_GDTF = """<GDTF DataVersion="1.1">
   <FixtureType Name="Spot 1">
+    <Models>
+      <Model Name="Base" File="base" Length="0.3" Width="0.25" Height="0.12"/>
+      <Model Name="Yoke" File="yoke" Length="0.3" Width="0.2" Height="0.3"/>
+      <Model Name="Head" File="head" Length="0.2" Width="0.2" Height="0.25"/>
+      <Model Name="Pigtail" File="pigtail" Length="0.05" Width="0.05" Height="0.1"/>
+    </Models>
     <Geometries>
-      <Geometry Name="Base"><Axis Name="Yoke"><Axis Name="Head">
+      <Geometry Name="Base" Model="Base"><Axis Name="Yoke" Model="Yoke"
+        Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.12}{0,0,0,1}"><Axis Name="Head" Model="Head"
+        Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.2}">
         <Beam Name="Beam" BeamAngle="18"/>
-      </Axis></Axis></Geometry>
+      </Axis></Axis><Geometry Name="Cable" Model="Pigtail"/></Geometry>
     </Geometries>
     <DMXModes>
       <DMXMode Name="Standard">
         <DMXChannels>
-          <DMXChannel DMXBreak="1" Offset="1,2"><LogicalChannel Attribute="Pan">
+          <DMXChannel DMXBreak="1" Offset="1,2" Geometry="Yoke"><LogicalChannel Attribute="Pan">
             <ChannelFunction Attribute="Pan" PhysicalFrom="-270" PhysicalTo="270"/>
           </LogicalChannel></DMXChannel>
-          <DMXChannel DMXBreak="1" Offset="3,4"><LogicalChannel Attribute="Tilt">
+          <DMXChannel DMXBreak="1" Offset="3,4" Geometry="Head"><LogicalChannel Attribute="Tilt">
             <ChannelFunction Attribute="Tilt" PhysicalFrom="-135" PhysicalTo="135"/>
           </LogicalChannel></DMXChannel>
           <DMXChannel DMXBreak="1" Offset="5"><LogicalChannel Attribute="ColorAdd_R"/></DMXChannel>
@@ -70,6 +79,10 @@ def _mvr() -> bytes:
     gdtf = io.BytesIO()
     with zipfile.ZipFile(gdtf, "w") as archive:
         archive.writestr("description.xml", SPOT_GDTF)
+        # the meshes (the server doesn't read them; the web view does); pigtail is a 3ds only
+        for part in ("base", "yoke", "head"):
+            archive.writestr(f"models/gltf/{part}.glb", f"glTF-{part}")
+        archive.writestr("models/3ds/pigtail.3ds", "3ds")
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as archive:
         archive.writestr("GeneralSceneDescription.xml", SCENE_XML)
@@ -102,6 +115,28 @@ def test_gdtf_modes_read_the_layout_and_the_real_footprint() -> None:
     assert visuals["Gobo only"] == {}
 
 
+def test_a_gdtf_s_3d_model_keeps_its_parts_and_which_axis_pans_and_tilts() -> None:
+    model = importers.parse_gdtf(zipfile.ZipFile(io.BytesIO(_mvr())).read("Maker@Spot.gdtf"))[
+        "model"
+    ]
+    assert set(model["files"]) == {"base", "yoke", "head"}
+    assert model["files"]["head"] == b"glTF-head"
+    by_name = {p["name"]: p for p in model["parts"]}
+    assert [p["name"] for p in model["parts"]] == ["Base", "Yoke", "Head", "Beam", "Cable"]
+    assert (by_name["Yoke"]["axis"], by_name["Head"]["axis"], by_name["Base"]["axis"]) == (
+        "pan",
+        "tilt",
+        None,
+    )
+    assert by_name["Head"]["parent"] == 1 and by_name["Yoke"]["parent"] == 0
+    # the translation is the 4th column; a matrix with no last row gets one
+    assert by_name["Yoke"]["matrix"][11] == -0.12
+    assert by_name["Head"]["matrix"][12:] == [0, 0, 0, 1]
+    assert by_name["Head"]["size"] == [0.2, 0.2, 0.25]
+    # a part whose mesh is only a .3ds keeps its place but has no file
+    assert by_name["Cable"]["file"] is None
+
+
 async def _job(client, headers, title):
     return (await client.post(f"{BASE}/jobs", json={"title": title}, headers=headers)).json()["id"]
 
@@ -126,6 +161,16 @@ async def test_mvr_import_fills_the_layout_but_never_replaces_an_editors(auth_he
         assert standard["footprint"] == 11
         assert {"offset": 10, "attribute": "dimmer"} in standard["visual"]["channels"]
         assert modes["Gobo only"]["visual"]["channels"] == []
+        # the GDTF's 3D model came with it, for the fixture's body in the 3D view
+        assert spot["has_model"] is True
+        body = (await api.get(f"{BASE}/jobs/{job_id}/fixture-types/{spot['id']}/model")).json()
+        assert sorted(body["files"]) == ["base", "head", "yoke"]
+        assert base64.b64decode(body["files"]["yoke"]) == b"glTF-yoke"
+        assert [p["axis"] for p in body["parts"][:3]] == [None, "pan", "tilt"]
+        plain = (await api.post(f"{BASE}/jobs/{job_id}/fixture-types", json={"name": "P"})).json()
+        assert plain["has_model"] is False
+        missing = await api.get(f"{BASE}/jobs/{job_id}/fixture-types/{plain['id']}/model")
+        assert missing.status_code == 404
 
         url = f"{BASE}/jobs/{job_id}/fixture-types/{spot['id']}/modes/{standard['id']}"
         mine = {"channels": [{"offset": 1, "attribute": "dimmer"}], "beam_deg": 30}
@@ -172,6 +217,35 @@ async def test_layout_edits_are_checked(auth_headers):
         # a smaller footprint must not leave a layout channel past it
         assert (await api.patch(url, json={"visual": {"channels": rgbw}})).status_code == 200
         assert (await api.patch(url, json={"footprint": 3})).status_code == 422
+
+        # a head's direction and centre, and colour temperature, set by hand
+        head = [
+            {"offset": 1, "attribute": "pan"},
+            {"offset": 2, "attribute": "tilt"},
+            {"offset": 3, "attribute": "color_temp"},
+            {"offset": 4, "attribute": "shutter"},
+        ]
+        hand = {
+            "channels": head,
+            "pan_invert": True,
+            "pan_offset_deg": 90,
+            "tilt_offset_deg": -15,
+            "white_k": 5600,
+            "ctc_from_k": 6500,
+            "ctc_to_k": 3200,
+            "ranges": {"shutter": [{"from": 0, "to": 9, "kind": "closed"}]},
+        }
+        saved = await api.patch(url, json={"visual": hand})
+        assert saved.status_code == 200, saved.text
+        visual = saved.json()["visual"]
+        assert (visual["pan_invert"], visual["tilt_invert"]) == (True, False)
+        assert (visual["pan_offset_deg"], visual["ctc_to_k"]) == (90, 3200)
+        assert visual["ranges"]["shutter"] == [
+            {"from": 0, "to": 9, "kind": "closed", "hz_from": None, "hz_to": None}
+        ]
+        for bad in ({"pan_offset_deg": 400}, {"white_k": 500}, {"ctc_to_k": 25000}):
+            res = await api.patch(url, json={"visual": {**hand, **bad}})
+            assert res.status_code == 422, bad
 
 
 # A QLC+ moving head: dimmer, shutter with open/strobe/closed, a colour wheel, a gobo wheel with a
@@ -503,3 +577,116 @@ async def test_fill_a_type_from_gdtf_share_with_the_organisations_login(auth_hea
             json={"enabled": True, "user": "acme", "password": "s3cret"},
         )
         assert (await api.post(f"{BASE}/settings/gdtf-share/test")).json()["ok"] is True
+
+
+async def test_looks_are_shared_on_the_job(auth_headers, monkeypatch):
+    """Looks belong to the job: editors save (same name replaces), everyone sees, viewers can't."""
+    import uuid
+
+    from test_viewer_read_only import _user
+
+    from app.domains.lighting import looks
+
+    published: list[tuple[str, dict]] = []
+
+    async def capture(job_id, kind, payload):
+        published.append((kind, payload))
+
+    monkeypatch.setattr(looks, "publish_job_event", capture)
+    viewer = await _user("looks-viewer@test.local", "viewer")
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as api:
+        job_id = await _job(api, auth_headers, "Looks")
+        url = f"{BASE}/jobs/{job_id}/lighting/looks"
+        first = str(uuid.uuid4())
+        body = {
+            "name": "Warm",
+            "data": {
+                "groups": {
+                    "par": {"colour": "#ffaa55", "level": 0.8},
+                    "moving_head": {"position": "point", "point": [1, 2, 3], "gobo": 2},
+                    "strobe": None,
+                },
+                "focus": {},
+            },
+        }
+        saved = await api.put(f"{url}/{first}", json=body)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["data"]["groups"]["par"]["level"] == 0.8
+        assert published[-1][0] == "lighting.look.upsert"
+        # a viewer sees it but can't save or delete
+        listed = await api.get(url, headers=viewer)
+        assert [lk["name"] for lk in listed.json()] == ["Warm"]
+        assert (
+            await api.put(f"{url}/{uuid.uuid4()}", json=body, headers=viewer)
+        ).status_code == 403
+        assert (await api.delete(f"{url}/{first}", headers=viewer)).status_code == 403
+        # saving another look under the same name replaces it
+        second = str(uuid.uuid4())
+        assert (await api.put(f"{url}/{second}", json=body)).status_code == 200
+        assert [lk["id"] for lk in (await api.get(url)).json()] == [second]
+        assert ("lighting.look.delete", {"id": first}) in published
+        # nonsense is refused
+        bad = {"name": "X", "data": {"groups": {"par": {"colour": "red"}}}}
+        assert (await api.put(f"{url}/{uuid.uuid4()}", json=bad)).status_code == 422
+        bad = {"name": "X", "data": {"groups": {"par": {"level": 2}}}}
+        assert (await api.put(f"{url}/{uuid.uuid4()}", json=bad)).status_code == 422
+        # a look of another job can't be saved over through this one
+        other = await _job(api, auth_headers, "Other")
+        res = await api.put(f"{BASE}/jobs/{other}/lighting/looks/{second}", json=body)
+        assert res.status_code == 404
+        assert (await api.delete(f"{url}/{second}")).status_code == 204
+        assert (await api.get(url)).json() == []
+        assert published[-1] == ("lighting.look.delete", {"id": second})
+
+
+async def test_dmx_recordings_save_list_play_and_delete(auth_headers, monkeypatch):
+    from test_viewer_read_only import _user
+
+    from app.domains.lighting import recordings
+
+    published: list[tuple[str, dict]] = []
+
+    async def capture(job_id, kind, payload):
+        published.append((kind, payload))
+
+    monkeypatch.setattr(recordings, "publish_job_event", capture)
+    viewer = await _user("rec-viewer@test.local", "viewer")
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as api:
+        job_id = await _job(api, auth_headers, "Recording")
+        url = f"{BASE}/jobs/{job_id}/lighting/recordings"
+        levels = [0] * 512
+        levels[0] = 255
+        frames = [[0, 1, levels], [0, 2, [0] * 512], [100, 1, [[1, 128], [2, 40]]], [2500, 2, []]]
+        refused = await api.post(url, json={"name": "Show", "frames": frames}, headers=viewer)
+        assert refused.status_code == 403
+        saved = await api.post(url, json={"name": "Show", "frames": frames})
+        assert saved.status_code == 201, saved.text
+        meta = saved.json()
+        assert (meta["duration_ms"], meta["universes"], meta["frame_count"]) == (2500, [1, 2], 4)
+        assert "frames" not in meta
+        assert published[-1] == ("lighting.recording.upsert", meta)
+        listed = (await api.get(url, headers=viewer)).json()
+        assert [r["id"] for r in listed] == [meta["id"]]
+        played = (await api.get(f"{url}/{meta['id']}", headers=viewer)).json()
+        assert played["frames"] == frames
+        # frames must be in order, in range and the right shape
+        for bad in (
+            [[100, 1, []], [50, 1, []]],
+            [[0, 0, []]],
+            [[0, 1, [300]]],
+            [[0, 1, [[513, 1]]]],
+            [[0, 1]],
+        ):
+            assert (await api.post(url, json={"name": "Bad", "frames": bad})).status_code == 422
+        other = await _job(api, auth_headers, "Other rec")
+        assert (
+            await api.get(f"{BASE}/jobs/{other}/lighting/recordings/{meta['id']}")
+        ).status_code == 404
+        assert (await api.delete(f"{url}/{meta['id']}", headers=viewer)).status_code == 403
+        assert (await api.delete(f"{url}/{meta['id']}")).status_code == 204
+        assert (await api.get(url)).json() == []
+        assert published[-1] == ("lighting.recording.delete", {"id": meta["id"]})

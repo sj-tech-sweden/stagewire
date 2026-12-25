@@ -154,13 +154,19 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
   await expect(page.getByTestId('fixture-visual-row')).toHaveCount(4);
   // a preset longer than the mode can't be picked
   await expect(page.getByTestId('fixture-visual-preset-head16')).toHaveClass(/disabled/);
+  // a moving head's direction is only asked for a mode that pans or tilts
+  await expect(page.getByTestId('fixture-visual-head')).toHaveCount(0);
+  // the par's white is warm: set by hand, like ranges and pixel cells
+  await page.getByText('Colour temperature', { exact: true }).click();
+  await page.getByLabel('White (K)').fill('3200');
   await page.getByTestId('fixture-visual-save').click();
   await expect
     .poll(async () => {
       const types = await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/fixture-types`, { headers })).json();
-      return types.find((t: { id: string }) => t.id === par.id).modes[0].visual.channels.map((c: { attribute: string }) => c.attribute);
+      const visual = types.find((t: { id: string }) => t.id === par.id).modes[0].visual;
+      return [...visual.channels.map((c: { attribute: string }) => c.attribute), visual.white_k];
     })
-    .toEqual(['dimmer', 'red', 'green', 'blue']);
+    .toEqual(['dimmer', 'red', 'green', 'blue', 3200]);
 
   // Another type's layouts from the bundled QLC+ library: its modes come with it, pixel cells too.
   const bar = await call(request, 'post', headers, `/jobs/${job.id}/fixture-types`, { name: 'Sky bar' });
@@ -230,6 +236,28 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
   // the haze slider is there for everyone (it only changes this browser's view)
   await expect(page.getByTestId('viewer-3d-haze')).toBeVisible();
 
+  // Record what the Link hears, save it on the job, and play it back with no desk or Link
+  const record = page.getByTestId('viewer-3d-record');
+  await record.click();
+  await expect(record).toContainText('Stop recording (0:01)');
+  await record.click();
+  const saveDialog = page.getByRole('dialog').filter({ hasText: 'Save the recording' });
+  await saveDialog.getByRole('textbox').fill('Opening song');
+  await saveDialog.getByRole('button', { name: 'OK' }).click();
+  await expect
+    .poll(async () => (await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/lighting/recordings`, { headers })).json()).map((r: { name: string; universes: number[] }) => `${r.name} ${r.universes}`))
+    // only U2 is watched now: the pars on U1 lost their layout above
+    .toEqual(['Opening song 2']);
+  await page.getByTestId('viewer-3d-live').click();
+  await expect(status).toHaveCount(0);
+  await page.getByTestId('viewer-3d-recordings').click();
+  await page.getByTestId('viewer-3d-recording').filter({ hasText: 'Opening song' }).click();
+  await expect(page.getByTestId('viewer-3d-playing')).toContainText('Playing Opening song');
+  // the heads are lit from the recording (the pars have no layout now, the bar got nothing)
+  if ((await viewer.getAttribute('data-webgl')) === 'true') await expect(viewer).toHaveAttribute('data-live-lit', '2');
+  await page.getByTestId('viewer-3d-play-stop').click();
+  await expect(page.getByTestId('viewer-3d-playing')).toHaveCount(0);
+
   // Simple looks: the rig lit from a look set here, no desk; every patched fixture is drawn, the
   // blinder with no layout too, and live light goes off.
   await page.getByTestId('viewer-3d-looks').click();
@@ -256,9 +284,15 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
   // an edit makes it a look of its own, which can be saved and picked again
   await page.getByTestId('look-colour-par').nth(3).click();
   await expect(lookStatus).toContainText('Look: Custom');
+  // white at a colour temperature (tungsten here) is a colour like any other
+  await page.getByTestId('look-white-bar').first().click();
   await page.getByTestId('look-name').fill('Opening');
   await page.getByTestId('look-save').click();
   await expect(lookStatus).toContainText('Look: Opening');
+  // saved on the job, not in this browser: the crew gets it
+  const saved = await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/lighting/looks`, { headers })).json();
+  expect(saved.map((l: { name: string }) => l.name)).toEqual(['Opening']);
+  expect(saved[0].data.groups.bar.colour).toBe('#ffa757');
   await page.getByTestId('look-close').click();
   await expect(lookStatus).toHaveCount(0);
   await page.getByTestId('viewer-3d-looks').click();

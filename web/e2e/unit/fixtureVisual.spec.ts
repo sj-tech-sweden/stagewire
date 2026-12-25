@@ -12,6 +12,7 @@ import {
   fixtureState,
   freshLevels,
   hasLayout,
+  kelvinRgb,
   layoutChannels,
   liveFixtures,
   presetFootprint,
@@ -19,6 +20,9 @@ import {
 } from '../../src/utils/fixtureVisual';
 import { createLiveLight, strobeGate } from '../../src/utils/liveLight3d';
 import { cellOrigins, fixtureBody, turnHead } from '../../src/utils/liveShapes';
+import { gdtfBody, turnGdtf } from '../../src/utils/gdtfModel';
+import { createPlayer, encodeSamples } from '../../src/utils/dmxRecording';
+import { CAMERA_PRESETS, cameraPreset, snapshotName, stageBox } from '../../src/utils/cameraPresets';
 
 // Live light in the 3D view: what a fixture shows from its mode's layout and the levels Link heard,
 // which way its beam leaves, and the beam layer easing towards that and landing on a surface.
@@ -133,13 +137,29 @@ test('the beam layer eases to its target and lands on the floor', () => {
   const light = layer.group.children.find((c) => (c as THREE.SpotLight).isSpotLight && (c as THREE.SpotLight).intensity > 0) as THREE.SpotLight;
   expect(light.position.y).toBeCloseTo(5, 2);
   expect(light.target.position.y).toBeCloseTo(0, 2);
-  // settled: nothing moves, so the view needs no new frame
-  expect(layer.step(0.05, [floor])).toBe(false);
-  // clean air: the cone fades out, the spot stays
+  // in haze the cone drifts, so the view keeps drawing frames
+  expect(layer.step(0.05, [floor])).toBe(true);
+  // clean air: the cone fades out, the spot stays, and once settled nothing needs a new frame
   layer.setHaze(0);
   layer.step(0.05, [floor]);
   expect((cone.material as THREE.ShaderMaterial).uniforms.uIntensity.value).toBe(0);
   expect(spot.visible).toBe(true);
+  expect(layer.step(0.05, [floor])).toBe(false);
+  // gear in the way stops the beam (a 1 m box standing on the floor); the fixture's own box doesn't
+  const gear = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  gear.position.set(0, 0.5, 0);
+  gear.userData = { deviceId: 'speaker' };
+  const own = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshBasicMaterial());
+  own.position.set(0, 5, 0);
+  own.userData = { deviceId: 'x' };
+  for (const m of [gear, own]) m.updateMatrixWorld(true);
+  layer.setTargets([{ id: 'x', origin: [0, 5, 0], dir: [0, -1, 0], intensity: 1, colour: [1, 0, 0], beamDeg: 20 }]);
+  layer.invalidate();
+  layer.step(0.05, [floor, gear, own]);
+  expect(cone.scale.z).toBeCloseTo(4, 2);
+  expect(spot.position.y).toBeCloseTo(1.01, 3);
+  layer.setShadows(true);
+  expect(layer.group.children.filter((c) => (c as THREE.SpotLight).isSpotLight && c.castShadow)).toHaveLength(8);
   layer.setTargets([]);
   expect(layer.count()).toBe(0);
   expect(layer.litCount()).toBe(0);
@@ -297,7 +317,7 @@ test('aiming at a spot: a fixed fixture turns its front there, a head gets pan a
   for (const hung of [true, false]) {
     for (const [pan, tilt] of [[0, 0], [30, 40], [-100, 60], [170, -80]]) {
       const local = beamDirection({ moving: true, pan, tilt }, hung);
-      const aimed = aimHead(local, hung, 540, 270);
+      const aimed = aimHead(local, hung, { pan_deg: 540, tilt_deg: 270 });
       expect(aimed.reachable).toBe(true);
       const back = beamDirection({ moving: true, pan: aimed.pan, tilt: aimed.tilt }, hung);
       back.forEach((v, i) => expect(v).toBeCloseTo(local[i], 6));
@@ -306,9 +326,38 @@ test('aiming at a spot: a fixed fixture turns its front there, a head gets pan a
     }
   }
   // centre is DMX half: 32768 -> 128/0
-  expect(aimHead([0, -1, 0], true, 540, 270).panDmx).toEqual({ coarse: 128, fine: 0 });
+  expect(aimHead([0, -1, 0], true, { pan_deg: 540, tilt_deg: 270 }).panDmx).toEqual({ coarse: 128, fine: 0 });
   // a head with only 90 degrees of tilt can't reach straight sideways
-  expect(aimHead([1, 0, 0], true, 540, 90).reachable).toBe(false);
+  expect(aimHead([1, 0, 0], true, { pan_deg: 540, tilt_deg: 90 }).reachable).toBe(false);
+});
+
+test('pan/tilt invert and offset: the drawn head turns like the real one, and aiming gives its DMX', () => {
+  const plain = { ...layout('pan', 'tilt', 'dimmer'), pan_deg: 540, tilt_deg: 270 };
+  const flipped = { ...plain, pan_invert: true, tilt_invert: true, pan_offset_deg: 90, tilt_offset_deg: -10 };
+  const levels = new Array(512).fill(0);
+  levels[0] = 255; // pan full
+  levels[1] = 0; // tilt zero
+  levels[2] = 255;
+  const a = fixtureState(plain, levels, 1);
+  const b = fixtureState(flipped, levels, 1);
+  expect(a.pan).toBeCloseTo(270);
+  expect(b.pan).toBeCloseTo(-270 + 90);
+  expect(a.tilt).toBeCloseTo(-135);
+  expect(b.tilt).toBeCloseTo(135 - 10);
+  // aiming the flipped head where it now points gives back the same DMX
+  for (const hung of [true, false]) {
+    const local = beamDirection({ moving: true, pan: b.pan, tilt: b.tilt }, hung);
+    const aimed = aimHead(local, hung, flipped);
+    expect(aimed.reachable).toBe(true);
+    const back = beamDirection({ moving: true, pan: aimed.pan, tilt: aimed.tilt }, hung);
+    back.forEach((v, i) => expect(v).toBeCloseTo(local[i], 6));
+    // DMX centre points 90 degrees round: aiming there is DMX half
+  }
+  const centre = beamDirection({ moving: true, pan: 90, tilt: -10 }, true);
+  const atCentre = aimHead(centre, true, flipped);
+  const value16 = ({ coarse, fine }: { coarse: number; fine: number }) => coarse * 256 + fine;
+  expect(Math.abs(value16(atCentre.panDmx) - 32768)).toBeLessThanOrEqual(1);
+  expect(Math.abs(value16(atCentre.tiltDmx) - 32768)).toBeLessThanOrEqual(1);
 });
 
 test('a fixed fixture is aimed from its lens, not its centre', () => {
@@ -323,4 +372,108 @@ test('a fixed fixture is aimed from its lens, not its centre', () => {
   const toPoint = new THREE.Vector3(...point).sub(lens);
   const miss = toPoint.clone().sub(front.clone().multiplyScalar(toPoint.dot(front))).length();
   expect(miss).toBeLessThan(0.02);
+});
+
+test('camera presets look at the stage from where the audience, FOH and the stage see it', () => {
+  // a 20 x 30 m room with a 10 x 6 m stage, 1 m high, at the top of the plan
+  const frame = { width: 2000, height: 3000 };
+  const stage = { kind: 'floor', polygon: [[500, 0], [1500, 0], [1500, 600], [500, 600]], heights_cm: [100, 100, 100, 100] };
+  const foh = cameraPreset('foh', frame, [stage])!;
+  expect(foh.position[0]).toBeCloseTo(10);
+  expect(foh.position[2]).toBeGreaterThan(6 + 10); // well out in the room
+  expect(foh.target[2]).toBeCloseTo(3); // the stage's middle
+  expect(foh.target[1]).toBeCloseTo(2.5); // 1.5 m over the 1 m stage
+  const fromStage = cameraPreset('stage', frame, [stage])!;
+  expect(fromStage.position[2]).toBeLessThan(6);
+  expect(fromStage.target[2]).toBeGreaterThan(6); // looking out at the room
+  const left = cameraPreset('left', frame, [stage])!;
+  const right = cameraPreset('right', frame, [stage])!;
+  expect(left.position[0]).toBeLessThan(5);
+  expect(right.position[0]).toBeGreaterThan(15);
+  // with no raised floor the top third of the venue is the stage
+  expect(stageBox(frame, []).stage).toMatchObject({ z0: 0, z1: 10, top: 0 });
+  for (const name of CAMERA_PRESETS) expect(cameraPreset(name, frame, [])).not.toBeNull();
+  expect(snapshotName('Tour: 2027/Day 1', new Date(2026, 11, 25, 14, 5))).toBe('Tour 2027 Day 1 3D 2026-12-25 14-05.png');
+});
+
+test('colour temperature: a CTC channel and the white LED warm or cool the light', () => {
+  const warm = kelvinRgb(2700);
+  const cold = kelvinRgb(6500);
+  expect(warm[0]).toBe(1);
+  expect(warm[2]).toBeLessThan(0.5);
+  expect(cold[2]).toBeGreaterThan(0.9);
+  // a dimmer + CTC lamp: CTC at 0 is ctc_from_k, at full ctc_to_k
+  const lamp = { ...layout('dimmer', 'color_temp'), ctc_from_k: 6500, ctc_to_k: 2700 };
+  const levels = new Array(512).fill(0);
+  levels[0] = 255;
+  const atZero = fixtureState(lamp, levels, 1);
+  levels[1] = 255;
+  const atFull = fixtureState(lamp, levels, 1);
+  expect(atFull.colour[2]).toBeLessThan(atZero.colour[2]);
+  atFull.colour.forEach((c: number, i: number) => expect(c).toBeCloseTo(warm[i], 5));
+  // an RGBW fixture with a warm white LED: white alone is warm
+  const rgbw = { ...layout('red', 'green', 'blue', 'white'), white_k: 3200 };
+  const white = new Array(512).fill(0);
+  white[3] = 255;
+  const shown = fixtureState(rgbw, white, 1);
+  shown.colour.forEach((c: number, i: number) => expect(c).toBeCloseTo(kelvinRgb(3200)[i], 5));
+  // with neither, white stays plain white as before
+  expect(fixtureState(layout('dimmer'), levels, 1).colour).toEqual([1, 1, 1]);
+});
+
+test('a DMX recording keeps only changes and plays back the same levels, looping', () => {
+  const a = new Array(512).fill(0);
+  const b = [...a];
+  b[0] = 255;
+  b[9] = 40;
+  const samples: [number, Record<number, number[]>][] = [
+    [0, { 1: a, 2: a }],
+    [50, { 1: a }], // nothing changed: no frame
+    [100, { 1: b }],
+    [150, { 1: a }],
+  ];
+  const frames = encodeSamples(samples);
+  expect(frames.map((f: unknown[]) => [f[0], f[1]])).toEqual([[0, 1], [0, 2], [100, 1], [150, 1]]);
+  expect(frames[2][2]).toEqual([[1, 255], [10, 40]]);
+  const player = createPlayer(frames);
+  expect(player.duration).toBe(150);
+  expect(player.at(0)[1][0]).toBe(0);
+  expect(player.at(120)[1][9]).toBe(40);
+  expect(player.at(150)[1][0]).toBe(0);
+  // back to the start (a loop) replays from the first frame
+  expect(player.at(110)[1][0]).toBe(255);
+  expect(player.at(10)[2]).toHaveLength(512);
+});
+
+test("a GDTF's own 3D model is the body: fitted to the plot box, its head turning with the beam", () => {
+  const box = (w: number, h: number, d: number) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d));
+  // glb scenes are glTF y-up; sizes come from the GDTF, so any mesh will do here
+  const meshes = { base: box(1, 1, 1), yoke: box(1, 1, 1), head: box(1, 1, 1) };
+  const model = {
+    parts: [
+      { name: 'Base', parent: null, matrix: null, file: 'base', size: [0.3, 0.25, 0.12], axis: null },
+      { name: 'Yoke', parent: 0, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -0.12, 0, 0, 0, 1], file: 'yoke', size: [0.3, 0.2, 0.3], axis: 'pan' },
+      { name: 'Head', parent: 1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -0.2, 0, 0, 0, 1], file: 'head', size: [0.2, 0.2, 0.25], axis: 'tilt' },
+    ],
+  };
+  for (const hung of [true, false]) {
+    const parts = gdtfBody(THREE, model, meshes, [0.4, 0.6, 0.4], { hung });
+    parts.root.updateMatrixWorld(true);
+    // fitted inside the 40 x 60 x 40 cm box, centred
+    const fit = new THREE.Box3().setFromObject(parts.root);
+    const size = fit.getSize(new THREE.Vector3());
+    expect(size.x).toBeLessThanOrEqual(0.4 + 1e-6);
+    expect(size.y).toBeLessThanOrEqual(0.6 + 1e-6);
+    expect(Math.max(size.x / 0.4, size.y / 0.6, size.z / 0.4)).toBeCloseTo(1, 5);
+    fit.getCenter(new THREE.Vector3()).toArray().forEach((v) => expect(v).toBeCloseTo(0, 5));
+    // the head's beam axis (GDTF -Z of the tilt part) follows beamDirection at any pan and tilt
+    for (const [pan, tilt] of [[0, 0], [90, 0], [0, 60], [45, -30], [-120, 80]]) {
+      turnGdtf(parts, pan, tilt);
+      parts.root.updateMatrixWorld(true);
+      const q = parts.head!.getWorldQuaternion(new THREE.Quaternion());
+      const drawn = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+      const want = beamDirection({ moving: true, pan, tilt }, hung);
+      drawn.toArray().forEach((v, i) => expect(v, `${hung ? 'hung' : 'standing'} pan ${pan} tilt ${tilt}`).toBeCloseTo(want[i], 5));
+    }
+  }
 });

@@ -87,6 +87,8 @@ VisualAttribute = Literal[
     "tilt",
     "tilt_fine",
     "zoom",
+    # colour temperature: DMX 0 = FixtureVisual.ctc_from_k, full = ctc_to_k
+    "color_temp",
     # These three read their meaning from FixtureVisual.ranges (the DMX range per slot or state).
     "shutter",
     "color_wheel",
@@ -178,6 +180,18 @@ class FixtureVisual(BaseModel):
     beam_full_deg: float | None = Field(None, gt=0, le=180)
     pan_deg: float | None = Field(None, gt=0, le=720)
     tilt_deg: float | None = Field(None, gt=0, le=720)
+    # How the real head turns: more DMX the other way (invert), and where DMX half points, in
+    # degrees from the drawn centre (offset). The 3D view and its tap-to-aim DMX readout use them.
+    pan_invert: bool = False
+    tilt_invert: bool = False
+    pan_offset_deg: float | None = Field(None, ge=-360, le=360)
+    tilt_offset_deg: float | None = Field(None, ge=-360, le=360)
+    # Colour temperature in kelvin: of the white emitter / lamp (white_k), and what a color_temp
+    # channel runs between (ctc_from_k at DMX 0, ctc_to_k at full). None = plain white and
+    # 6500 -> 2700.
+    white_k: int | None = Field(None, ge=1000, le=20000)
+    ctc_from_k: int | None = Field(None, ge=1000, le=20000)
+    ctc_to_k: int | None = Field(None, ge=1000, le=20000)
     # shutter / wheel meanings, for the channels of those attributes
     ranges: VisualRanges = Field(default_factory=VisualRanges)
     # A pixel fixture's cells, left to right: each cell's own colour/dimmer channels. The
@@ -260,7 +274,15 @@ class FixtureTypeRead(FixtureTypeBase):
     category: str = ""
     source: str = "manual"
     stockwire_product_id: str | None = None
+    # the GDTF's own 3D model is stored (GET .../fixture-types/{id}/model)
+    has_model: bool = False
     modes: list[FixtureModeRead] = []
+
+    @field_validator("has_model", mode="before")
+    @classmethod
+    def _unflushed_has_no_model(cls, value):
+        # a type built in memory (not yet flushed) has no column default applied yet
+        return bool(value)
 
 
 class StockwireTypeImport(BaseModel):

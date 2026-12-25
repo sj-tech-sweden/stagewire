@@ -209,6 +209,25 @@ async def import_fixtures(
     )
 
 
+@router.get("/jobs/{job_id}/fixture-types/{type_id}/model")
+async def get_job_type_model(job_id: UUID, type_id: UUID, db: AsyncSession = Depends(get_db)):
+    """The type's 3D model from its GDTF (geometry tree + base64 glb meshes), for its body."""
+    fixture_type = await _type_or_404(db, type_id, job_id=job_id)
+    model = await service.get_model(db, fixture_type)
+    if model is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This fixture type has no 3D model")
+    return model
+
+
+@router.get("/venues/{venue_id}/fixture-types/{type_id}/model")
+async def get_venue_type_model(venue_id: UUID, type_id: UUID, db: AsyncSession = Depends(get_db)):
+    fixture_type = await _type_or_404(db, type_id, venue_id=venue_id)
+    model = await service.get_model(db, fixture_type)
+    if model is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This fixture type has no 3D model")
+    return model
+
+
 @router.get("/jobs/{job_id}/fixture-types", response_model=list[schemas.FixtureTypeRead])
 async def list_types(job_id: UUID, db: AsyncSession = Depends(get_db)):
     await _job_or_404(db, job_id)

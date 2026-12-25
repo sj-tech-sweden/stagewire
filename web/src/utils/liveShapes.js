@@ -7,6 +7,8 @@
 // - a strobe: a box with a wide flat lens.
 // The lenses are their own materials so the view can light them in the fixture's colour.
 
+import { turnGdtf } from './gdtfModel';
+
 const CABINET = 0x2f3236;
 const HEAD = 0x3b3e44;
 const LENS = 0x9fc4e8;
@@ -31,6 +33,7 @@ export function cellOrigins(size, n) {
 // Turn a moving head's yoke and head (built by fixtureBody) to pan and tilt (degrees from the
 // centre). A hung head is drawn upside down (turned half about z), which mirrors pan.
 export function turnHead(parts, pan, tilt) {
+  if (parts?.gdtf) return turnGdtf(parts, pan, tilt);
   if (!parts?.yoke) return;
   const p = (pan * Math.PI) / 180;
   parts.yoke.rotation.y = parts.hung ? -p : p;

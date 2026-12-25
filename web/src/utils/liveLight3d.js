@@ -1,17 +1,18 @@
 // Live light in the 3D view: one beam per fixture, drawn from what the fixture shows now
 // (utils/fixtureVisual.js fixtureState) and eased towards it each frame.
 //
-// A beam is a soft additive cone from the lens to the first surface it meets (floor, wall, roof;
-// not other gear, so a beam is never cut short by a box standing in for a model), a spot where it
+// A beam is a soft additive cone from the lens to the first thing it meets (floor, wall, roof, or
+// gear and people on the plot, at their real size; never the fixture's own body), a spot where it
 // lands (stretched into an ellipse on a slanted surface) and a glow at the lens. The cone's
-// strength follows the haze setting: in clean air you see the spots, not the beams.
+// strength follows the haze setting: in clean air you see the spots, not the beams; in haze the
+// cone drifts (moving noise) and glows brighter looking into the beam, as haze scatters forward.
 //
 // The brightest LIGHT_POOL beams also get a real three.js SpotLight, so gear, people and walls in
 // their path are lit in their colour. The pool is fixed (lights are only re-aimed and re-coloured,
 // never added or removed) because changing the number of lights recompiles every material's
-// shader; a light with nothing to do is set to 0. Shadows are off: a shadow map per light would
-// cost more than the rest of the scene. While live light is on the view's own lights are dimmed so
-// the beams read.
+// shader; a light with nothing to do is set to 0. With shadows on (setShadows) each pool light
+// casts a small shadow map, so gear in a beam throws its shadow on the floor and the back wall.
+// While live light is on the view's own lights are dimmed so the beams read.
 //
 // A strobing fixture flashes here at its rate (the monitor's ten frames a second could never show
 // it), a gobo is drawn as a pattern in the spot and as rays in the cone (a pattern per slot number:
@@ -73,13 +74,29 @@ float gobo(vec2 p, float g) {
   return clamp(v, 0.0, 1.0);
 }`;
 
+// Smooth 3D value noise 0..1, for drifting haze.
+const NOISE = `
+float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float noise(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float n000 = hash3(i), n100 = hash3(i + vec3(1, 0, 0)), n010 = hash3(i + vec3(0, 1, 0)), n110 = hash3(i + vec3(1, 1, 0));
+  float n001 = hash3(i + vec3(0, 0, 1)), n101 = hash3(i + vec3(1, 0, 1)), n011 = hash3(i + vec3(0, 1, 1)), n111 = hash3(i + vec3(1, 1, 1));
+  return mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y), mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
+}`;
+
 const BEAM_VERTEX = `
 varying float vT;
 varying vec2 vAround;
 varying vec3 vNormal;
 varying vec3 vView;
+varying vec3 vWorld;
+varying vec3 vAxis;
 void main() {
   vT = -position.z;
+  vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+  vAxis = normalize((modelMatrix * vec4(0.0, 0.0, -1.0, 0.0)).xyz);
   // the way round the cone; its angle is taken per pixel, since an angle interpolated across the
   // +-180 degree seam would smear the pattern along one line
   vAround = position.xy;
@@ -92,15 +109,28 @@ const BEAM_FRAGMENT = `
 uniform vec3 uColour;
 uniform float uIntensity;
 uniform float uGobo;
+uniform float uTime;
+uniform float uHaze;
 varying float vT;
 varying vec2 vAround;
 varying vec3 vNormal;
 varying vec3 vView;
+varying vec3 vWorld;
+varying vec3 vAxis;
 ${GOBO}
+${NOISE}
 void main() {
   // brightest at the lens, fading along the beam; soft at the cone's silhouette
   float edge = pow(abs(dot(normalize(vNormal), normalize(vView))), 0.9);
   float a = uIntensity * 0.6 * pow(max(0.0, 1.0 - vT), 1.1) * edge;
+  // haze is not even: slow drifting wisps, more of them the thicker the haze
+  float wisps = noise(vWorld * 0.9 + vec3(uTime * 0.12, uTime * 0.05, -uTime * 0.08));
+  a *= mix(1.0, 0.55 + 0.9 * wisps, clamp(uHaze, 0.0, 1.0));
+  // forward scatter: looking down the beam towards the lens it glows (Henyey-Greenstein, g 0.6)
+  vec3 toEye = normalize(cameraPosition - vWorld);
+  float c = dot(-vAxis, toEye);
+  float hg = 0.16 / pow(1.36 - 1.2 * c, 1.5);
+  a *= 0.6 + 0.7 * hg;
   // a gobo shows in the air as rays: its pattern near the rim, along the beam
   float around = atan(vAround.y, vAround.x);
   a *= mix(1.0, 0.15 + 0.85 * gobo(vec2(cos(around), sin(around)) * 0.8, uGobo), step(0.5, uGobo));
@@ -197,6 +227,8 @@ export function createLiveLight(THREE) {
     lights.push(light);
   }
   let haze = 0.6;
+  // uniforms every beam shares (the same objects), so one write moves every cone's haze
+  const shared = { time: { value: 0 }, haze: { value: haze } };
   const caster = new Raycaster();
   caster.far = MAX_REACH_M;
   const tmp = { a: new Vector3(), b: new Vector3(), n: new Vector3(), q: new Quaternion(), m: new Matrix4() };
@@ -206,7 +238,13 @@ export function createLiveLight(THREE) {
     return new ShaderMaterial({
       vertexShader,
       fragmentShader,
-      uniforms: { uColour: { value: new Color(1, 1, 1) }, uIntensity: { value: 0 }, uGobo: { value: 0 } },
+      uniforms: {
+        uColour: { value: new Color(1, 1, 1) },
+        uIntensity: { value: 0 },
+        uGobo: { value: 0 },
+        uTime: shared.time,
+        uHaze: shared.haze,
+      },
       transparent: true,
       depthWrite: false,
       blending: AdditiveBlending,
@@ -228,6 +266,7 @@ export function createLiveLight(THREE) {
       origin: new Vector3(),
       hit: null,
       castFor: null,
+      device: String(id).split('#')[0], // a pixel cell's beam is "device#cell"
     };
     for (const m of [beam.cone, beam.spot, beam.lens]) {
       m.renderOrder = 10;
@@ -286,7 +325,9 @@ export function createLiveLight(THREE) {
     if (beam.castFor === key) return beam.hit;
     beam.castFor = key;
     caster.set(beam.origin, beam.now.dir);
-    const hit = caster.intersectObjects(targets, false)[0] || null;
+    // the first thing in the way that is not the fixture itself (its own box holds the lens)
+    const own = beam.device;
+    const hit = caster.intersectObjects(targets, false).find((h) => !own || h.object.userData.deviceId !== own) || null;
     beam.hit = hit
       ? {
           distance: hit.distance,
@@ -350,7 +391,9 @@ export function createLiveLight(THREE) {
   function step(dt, targets) {
     const k = 1 - Math.exp(-Math.max(0, dt) / EASE_SECONDS);
     clock += Math.max(0, dt);
-    let moved = false;
+    shared.time.value = clock;
+    // drifting haze moves on its own: a lit cone in haze needs a new frame every tick
+    let moved = haze > 0 && [...beams.values()].some((b) => b.cone.visible);
     for (const beam of beams.values()) {
       const { now, target } = beam;
       if (!now || !target) continue;
@@ -409,7 +452,21 @@ export function createLiveLight(THREE) {
   // How much of the beam shows in the air: 0 = clean air (spots only), 1 = thick haze.
   function setHaze(value) {
     haze = Math.min(1, Math.max(0, Number(value) || 0));
+    shared.haze.value = haze;
     for (const beam of beams.values()) beam.placed = false;
+  }
+
+  // Shadows from the pool's lights (gear in a beam shades what is behind it). The scene's meshes
+  // choose whether they cast and receive; the renderer's shadow map must be on.
+  function setShadows(on) {
+    for (const light of lights) {
+      light.castShadow = !!on;
+      light.shadow.mapSize.set(512, 512);
+      light.shadow.bias = -0.0004;
+      light.shadow.normalBias = 0.02;
+      light.shadow.camera.near = 0.1;
+      light.shadow.camera.far = MAX_REACH_M;
+    }
   }
 
   // Lay out again from scratch (after a rebuild of the scene: surfaces may have moved).
@@ -437,6 +494,7 @@ export function createLiveLight(THREE) {
     step,
     invalidate,
     setHaze,
+    setShadows,
     dispose,
     count: () => beams.size,
     // a moving head's eased pan and tilt now (degrees), so its drawn head turns with its beam

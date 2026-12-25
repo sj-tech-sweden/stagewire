@@ -248,7 +248,7 @@ With it on, the job's linked Link listens to every universe the drawn fixtures a
 live DMX monitor above, renewed every 10 s) and each fixture's beam follows what it hears: output,
 colour, pan/tilt and zoom. It is a basic visualiser: a soft cone to the first surface the beam
 meets, a spot where it lands and a glow at the lens. The 8 brightest fixtures also light the stage
-and gear for real (three.js spot lights, no shadows), lit fixtures without a Stockwire model are
+and gear for real (three.js spot lights, shadows optional), lit fixtures without a Stockwire model are
 drawn as par cans and moving heads, a Haze slider sets how much of the beams shows in the air, and
 an editor can tap a lit fixture to aim it (yaw, pitch, roll, height) like a camera. Shutter, gobos
 and colour wheels are not drawn.
@@ -284,7 +284,10 @@ and colour wheels are not drawn.
   yoke and head turn with pan and tilt.
 - **Simple looks** ("Looks" in the 3D view). A colour, level, effect (steady, rainbow, chase, sweep),
   strobe, and for moving heads a position and gobo, per kind of fixture. Nothing is sent to the rig and
-  no Link is needed; every patched fixture is drawn. Looks are saved in the browser, per job.
+  no Link is needed; every patched fixture is drawn. Looks are saved on the job (table
+  `lighting_looks`, `lighting.look.upsert` / `.delete`), so the crew sees them; editors save and delete,
+  and a copied job takes them with its lights. Looks a browser kept before are moved over once by an
+  editor. White can be picked at a colour temperature (2700 to 6500 K).
 - No open library of fixture 3D models was found. GDTF Share has models, but its terms forbid
   redistribution, so it could only ever be an import with each organisation's own login.
 
@@ -303,3 +306,33 @@ and colour wheels are not drawn.
   moving head shows the pan and tilt, and the 16-bit DMX values to set on the desk; in a look it also
   points there in the view. "Aim the heads at a spot" in the looks panel points every head of the
   look at one spot.
+
+### More in the 3D view (second review)
+
+- **Head direction and centre** (3D layout > "Head: direction and centre"): pan or tilt the other way,
+  and where DMX half points (degrees from the drawn centre), per mode. The drawn head and the tap-to-aim
+  DMX readout both use them, so they match a real head that turns the other way.
+- **Ranges and cells by hand**: the 3D layout dialog edits the shutter ranges (open, closed, strobe
+  with its Hz), colour wheel slots (with split colours), gobo wheel slots, pixel cells (by hand or
+  "Fill cells": N cells of a pattern from a channel) and the drawn shape, not only what the QLC+
+  library or a GDTF filled.
+- **Colour temperature**: a `color_temp` channel (CTC/CTO; DMX 0 = `ctc_from_k`, full = `ctc_to_k`,
+  6500 to 2700 K by default) and the white LED's or lamp's own `white_k`. GDTF CTC/CTO and QLC+ CTO/CTC
+  mixer channels fill it.
+- **Camera**: ready-made spots (from FOH, the audience, the stage, above, left, right; worked out from
+  the raised floors) and "Save picture (PNG)" of the view as it is, looking through a camera too.
+- **Fixture bodies when dark**: every patched fixture is drawn as its shape (par, moving head, bar,
+  strobe), lit or not; a fixture type with a GDTF model is drawn as that model.
+- **GDTF 3D models**: a GDTF from an MVR import or GDTF Share brings its geometry tree and glb meshes
+  (table `fixture_type_models`, `has_model` on the type; 3ds meshes are skipped). The view fits it in
+  the plot item's box, and the parts the GDTF's Pan and Tilt channels name turn with the beam. An
+  import fills a model a type lacks; a GDTF Share fill replaces it. The "Models" toggle switches them
+  off.
+- **Beams stop at gear and people** on the plot (their real size), never at the fixture's own body,
+  and with "Shadows" on (per browser) the eight brightest beams cast shadows from gear.
+- **Haze**: the cones drift (moving noise) and glow brighter looking into the beam, as haze scatters
+  forward.
+- **DMX recordings** ("Recordings"): with live light on an editor presses Record; what the Link hears
+  on the watched universes is sampled 20 times a second, only changes kept, and saved on the job
+  (`lighting_recordings`, gzip'd, up to 15 minutes and 50 per job). Anyone on the job can play one back
+  in the view with no desk and no Link; it loops, and nothing is sent to the rig.

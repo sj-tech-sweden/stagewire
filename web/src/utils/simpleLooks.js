@@ -7,7 +7,7 @@
 // none|rainbow|chase|sweep, strobe bool, gobo 0..6 }. A kind the look does not name is dark.
 // lookState gives the same shape as fixtureVisual.js fixtureState, so the view draws both alike.
 
-import { DEFAULT_BEAM_DEG } from './fixtureVisual';
+import { DEFAULT_BEAM_DEG, kelvinRgb } from './fixtureVisual';
 
 export const LOOK_GROUPS = ['par', 'moving_head', 'bar', 'strobe'];
 export const LOOK_POSITIONS = ['straight', 'front', 'cross', 'fan'];
@@ -26,6 +26,9 @@ export const LOOK_PALETTE = [
   '#c0ff20',
   '#ffee20',
 ];
+// White at the usual colour temperatures, from tungsten to cool daylight, as look colours.
+const toHex = (rgb) => `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
+export const LOOK_WHITES = [2700, 3200, 4300, 5600, 6500].map((kelvin) => ({ kelvin, colour: toHex(kelvinRgb(kelvin)) }));
 const STROBE_HZ = 8;
 
 const group = (colour, extra = {}) => ({
@@ -140,9 +143,10 @@ export function lookState(look, kind, i, n, { cells = 0, timeS = 0, beamDeg } = 
   };
 }
 
-// Saved looks per job, kept in this browser.
+// Looks are saved on the job (stores/lightingLooks.js). They used to be kept per browser under this
+// key; those are moved to the job once by an editor (legacyLooks / clearLegacyLooks).
 const storeKey = (jobId) => `sw.looks.${jobId || 'none'}`;
-export function loadLooks(jobId) {
+export function legacyLooks(jobId) {
   try {
     const list = JSON.parse(localStorage.getItem(storeKey(jobId)) || '[]');
     return Array.isArray(list) ? list.filter((l) => l && l.id && l.groups) : [];
@@ -150,6 +154,6 @@ export function loadLooks(jobId) {
     return [];
   }
 }
-export function saveLooks(jobId, looks) {
-  localStorage.setItem(storeKey(jobId), JSON.stringify(looks));
+export function clearLegacyLooks(jobId) {
+  localStorage.removeItem(storeKey(jobId));
 }
