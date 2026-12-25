@@ -212,7 +212,8 @@ In this app:
 
 - `web/quasar.config.js` loads the Quasar brand palette and the design tokens (`--ec-*`) from the package.
   `web/src/css/app.css` holds only what belongs to Stagewire.
-- Dark mode is the default (`src/boot/theme.js` calls `Dark.set(true)`).
+- The theme is Light, Dark or Auto (follow the device), Auto by default (`src/stores/theme.js`,
+  `src/utils/theme.js`). The crew view always runs dark (`setForcedDark`).
 
 ## 10. Responsiveness (mobile-first frontend)
 
