@@ -243,9 +243,36 @@ test('a saved plot without preset fields still renders (backward compatibility)'
   await expect
     .poll(async () => (await elements(request, headers, jobId)).find((e) => e.attributes?.performer_role === 'guitar')?.attributes?.performer_look)
     .toEqual({ hair_style: 'ponytail', glasses: true });
-  // both performers are drawn as people in 3D
+  // A choir is one item. It starts on three area mics; how many mics is a choice, down to one mic
+  // per singer for the headcount typed in the dialog. Its headcount and rows are its own fields,
+  // and the 3D view draws that many singers.
+  await page.getByTestId('add-menu').click();
+  await page.getByTestId('add-object').click();
+  await page.getByTestId('add-object-choir').click();
+  const addChoir = page.getByRole('dialog', { name: 'Add Choir' });
+  await expect(addChoir.getByTestId('place-item-channel')).toHaveText([/Choir L/, /Choir C/, /Choir R/]);
+  await addChoir.getByTestId('place-item-singers').fill('10');
+  await addChoir.getByTestId('place-item-variant').click();
+  await page.getByRole('option', { name: /^One mic per singer/ }).click();
+  await expect(addChoir.getByTestId('place-item-channel')).toHaveCount(10);
+  await expect(addChoir.getByTestId('place-item-channel').last()).toContainText('Choir 10');
+  await addChoir.getByRole('button', { name: 'Add' }).click();
+  await expect(page.getByTestId('element-channel-row')).toHaveCount(10);
+  await expect(page.getByTestId('choir-count')).toHaveValue('10');
+  await page.getByTestId('choir-rows').fill('3');
+  await page.getByTestId('choir-rows').press('Tab');
+  await expect
+    .poll(async () => {
+      const choir = (await elements(request, headers, jobId)).find((e) => e.attributes?.element_type === 'choir');
+      return [choir?.attributes?.choir_count, choir?.attributes?.choir_rows];
+    })
+    .toEqual([10, 3]);
+  // both performers are drawn as people in 3D, and the choir as its ten singers
   await page.getByTestId('open-3d').click();
   const viewer = page.getByTestId('viewer-3d');
   await expect(viewer).toBeVisible();
-  if ((await viewer.getAttribute('data-webgl')) === 'true') await expect(viewer).toHaveAttribute('data-performers', '2');
+  if ((await viewer.getAttribute('data-webgl')) === 'true') {
+    await expect(viewer).toHaveAttribute('data-performers', '2');
+    await expect(viewer).toHaveAttribute('data-singers', '10');
+  }
 });

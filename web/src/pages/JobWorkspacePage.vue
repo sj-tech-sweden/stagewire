@@ -464,6 +464,7 @@ import { useConsoleFollowStore } from '@/stores/consoleFollow';
 import { useLineCheckStore } from '@/stores/lineCheck';
 import { elementChannelInfo } from '@/utils/channelBadge';
 import { usePerformerMics } from '@/composables/usePerformerMics';
+import { choirLayout } from '@/utils/choir';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { useHistoryStore } from '@/stores/history';
 import { useAuthStore } from '@/stores/auth';
@@ -1724,7 +1725,9 @@ async function askChannels(itemType, itemName, variant = null) {
   if (answer === CANCELLED || answer === null) return CANCELLED;
   // channels already in the list that the item takes as well (see linkExisting)
   const existing = answer.existing || [];
-  if (!answer.channels.length) return existing.length ? { existing } : null;
+  // a choir's headcount, set on the new item (choir_count)
+  const extra = { ...(existing.length ? { existing } : {}), ...(answer.singers ? { singers: answer.singers } : {}) };
+  if (!answer.channels.length) return Object.keys(extra).length ? extra : null;
   try {
     if (answer.listId) localStorage.setItem(placeListKey, answer.listId);
   } catch {
@@ -1734,15 +1737,15 @@ async function askChannels(itemType, itemName, variant = null) {
     list_id: answer.listId,
     channels: answer.channels,
     template: { item_type: itemType, variant_id: answer.variantId },
-    ...(existing.length ? { existing } : {}),
+    ...extra,
   };
 }
 // askChannels' answer split into what the place endpoint takes (null = no new channels) and the
 // free channels to link afterwards
 function splitPlace(place) {
-  if (!place || place === CANCELLED) return [place, []];
-  const { existing = [], ...rest } = place;
-  return [rest.channels?.length ? rest : null, existing];
+  if (!place || place === CANCELLED) return [place, [], null];
+  const { existing = [], singers = null, ...rest } = place;
+  return [rest.channels?.length ? rest : null, existing, singers];
 }
 // Tie channels already in the list to an item, after its own: the same write as "Link an existing
 // channel" in the inspector (realtime through the graph like any link)
@@ -1907,18 +1910,24 @@ async function convertSpeaker(payload) {
 async function addObject(object) {
   const centre = stageCentre(plotFrame.frame.value, Math.max(object.w, object.h));
   // a performer brings a vocal channel by default (its template); other objects have none
-  const [place, existing] = splitPlace(await askChannels(object.type, objectLabel(object)));
+  const [place, existing, singers] = splitPlace(await askChannels(object.type, objectLabel(object)));
   if (place === CANCELLED) return;
+  // a choir is sized for its headcount (choirLayout): up to about 12 a row, 55 cm a singer
+  const choir = singers ? choirLayout(singers) : null;
   try {
     const created = await stagePlot.createElement(jobId, {
       element_type: object.type,
       label: objectLabel(object),
-      position_x: centre.x,
-      position_y: centre.y,
-      width_cm: object.w,
-      depth_cm: object.h,
+      position_x: choir ? Math.round(centre.x + object.w / 2 - choir.width / 2) : centre.x,
+      position_y: choir ? Math.round(centre.y + object.h / 2 - choir.depth / 2) : centre.y,
+      width_cm: choir?.width ?? object.w,
+      depth_cm: choir?.depth ?? object.h,
       stack_order: nextStackOrder(),
     }, place);
+    if (choir) {
+      const node = stagePlot.nodeOf(created.id);
+      if (node) await graph.updateDevice(jobId, node.id, { attributes: { choir_count: singers, choir_rows: choir.rows } });
+    }
     await linkExisting(created.id, existing);
     graph.selectedDeviceId = stagePlot.nodeOf(created.id)?.id || null;
   } catch (err) {

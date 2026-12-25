@@ -301,6 +301,7 @@
           :data-rigging="counts.rigging"
           :data-people="counts.people"
           :data-performers="counts.performers"
+          :data-singers="counts.singers"
           :data-models="counts.models"
           :data-live="counts.live"
           :data-live-lit="counts.liveLit"
@@ -513,6 +514,7 @@ import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { sizeZOf } from '@/utils/placement';
 import { lookOf, performerFigure, roleOf, setFigureName } from '@/utils/performerFigure';
 import { usePerformerMics } from '@/composables/usePerformerMics';
+import { choirLook, choirSize, choirSpots } from '@/utils/choir';
 import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox, standInSpots } from '@/utils/cameraPresets';
 
 // A 3D view of the venue and everything placed in it (#269, phase 4): floors, roofs, walls derived
@@ -571,7 +573,7 @@ watch(
 const through = ref(null); // the id of the view being looked through, or null = orbit
 const aiming = ref(null); // the id of the view in the aim panel
 const hiddenLines = ref(new Set());
-const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models: 0, live: 0, liveLit: 0, people: 0, performers: 0 });
+const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models: 0, live: 0, liveLit: 0, people: 0, performers: 0, singers: 0 });
 // Stockwire product id -> its model (null = a box), from the API; only asked for ids not yet known.
 const models = ref({});
 const modelsAvailable = ref(false); // Stockwire is connected: show the toggle
@@ -633,9 +635,12 @@ watch(haze, (v) => {
 });
 // shadows from the brightest beams (gear in a beam shades the floor behind it); kept per browser,
 // as a slow laptop may want them off
-// performers placed on the plot (drawn as people); with none, "People" puts stand-ins on the stage
-const placedPerformers = computed(() =>
-  effective.value.filter((d) => isPlotElement(d) && d.attributes?.element_type === 'performer').length,
+// performers and choirs placed on the plot (drawn as people); with none, "People" puts stand-ins on
+// the stage
+const placedPerformers = computed(
+  () =>
+    effective.value.filter((d) => isPlotElement(d) && ['performer', 'choir'].includes(d.attributes?.element_type))
+      .length,
 );
 // stand-in people on the stage, to judge face light (per browser, off by default)
 const people = ref(localStorage.getItem('sw.standIns') === 'true');
@@ -1245,6 +1250,7 @@ function build() {
   ctx.groups = new Map();
   ctx.bodies = new Map();
   ctx.figures = new Map();
+  ctx.choirs = 0;
   let surfaces = 0;
   for (const s of props.surfaces) {
     if (!s.polygon || s.polygon.length < 3) continue;
@@ -1312,6 +1318,25 @@ function build() {
       });
       performers += 1;
     }
+    // A choir is one item drawn as its singers in rows over the item's footprint (utils/choir.js),
+    // facing the audience like a performer, with one name tag over the middle of the back row.
+    if (!drawn && isPlotElement(d) && d.attributes?.element_type === 'choir') {
+      const { count, rows } = choirSize(d);
+      const scale = pose.size[1] / 1.75;
+      drawn = new Group();
+      choirSpots(count, rows, pose.size[0], pose.size[2]).forEach((spot, i) => {
+        const singer = performerFigure(three, 'standing', { look: choirLook(i) });
+        singer.position.set(spot.x, -pose.size[1] / 2, spot.z);
+        singer.scale.setScalar(scale);
+        drawn.add(singer);
+      });
+      drawn.userData.labelY = pose.size[1] / 2 + 0.25;
+      setFigureName(three, drawn, d.attributes?.label || '');
+      drawn.traverse((o) => {
+        if (o.isMesh) o.userData.deviceId = d.id;
+      });
+      ctx.choirs = (ctx.choirs || 0) + count;
+    }
     if (!drawn) drawn = fixtureShape(d, pose, sizeCm);
     // gear throws a shadow in a beam; a light fixture doesn't (the beam leaves from inside it)
     const casts = d.domain !== 'lighting';
@@ -1325,7 +1350,7 @@ function build() {
         o.receiveShadow = true;
       });
       group.add(drawn);
-      if (!performer) models3d += 1;
+      if (!performer && d.attributes?.element_type !== 'choir') models3d += 1;
     } else {
       box.castShadow = casts;
       box.receiveShadow = true;
@@ -1358,6 +1383,7 @@ function build() {
   }
   counts.models = models3d;
   counts.performers = performers;
+  counts.singers = ctx.choirs;
   ctx.poses = poses;
   ctx.live.invalidate();
   // Trusses as 30 cm square bars between their ends, hang points as 30 cm cubes, at trim height.

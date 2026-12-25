@@ -360,6 +360,10 @@ and colour wheels are not drawn.
   plot badge and the 3D name tag say "Anna · Mic 3" for the running song (from the plan's `live`,
   re-read on `micplan.upsert`). "Add N to the stage plot" on the mic plan's people adds a tied
   performer for everyone not on the plot yet, in a row across the stage.
+- **Choir.** A choir is one plot item (`element_type: choir`) with `choir_count` and
+  `choir_rows`, drawn in 3D as that many singers in staggered rows (utils/choir.js). Adding one
+  asks for the headcount and the mics: one to four area mics (the "choir" channel template) or
+  one mic per singer, which the add dialog builds from the headcount.
 - **People** (per browser, only when the plot has no performers): stand-in people across the
   downstage part of the stage.
 - **On a phone** the looks and aim panels are a sheet under the scene; swipe its bar down to close it.

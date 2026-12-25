@@ -23,6 +23,16 @@
         :label="t('placeItem.variant')"
         data-testid="place-item-variant"
       />
+      <!-- a choir: how many sing, which "one mic per singer" makes that many channels for -->
+      <NumberField
+        v-if="isChoir"
+        v-model="singers"
+        integer
+        :min="1"
+        :max="CHOIR_MAX"
+        :label="t('stagePlot.choir.count')"
+        data-testid="place-item-singers"
+      />
       <q-list
         v-if="variantId !== NONE && variant"
         bordered
@@ -163,6 +173,8 @@ import { useChannelTemplatesStore } from '@/stores/channelTemplates';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import AppDialog from '@/components/AppDialog.vue';
+import NumberField from '@/components/NumberField.vue';
+import { CHOIR_MAX } from '@/utils/choir';
 
 // "No channels" is offered as one more variant, so the choice is one tap on a phone too
 const NONE = '__none__';
@@ -196,7 +208,30 @@ const preview = ref(null);
 const error = ref('');
 const existing = ref([]);
 
-const item = computed(() => templates.item(props.itemType));
+// A choir also offers one mic per singer (Samuel, 2026-12-25), which is not a stored template
+// variant: its channels follow the headcount typed here ("Choir 1" ... "Choir N").
+const PER_SINGER = 'per_singer';
+const isChoir = computed(() => props.itemType === 'choir');
+const singers = ref(12);
+const perSinger = computed(() =>
+  isChoir.value
+    ? {
+        id: PER_SINGER,
+        name: t('placeItem.perSinger'),
+        channels: Array.from({ length: Math.max(1, Math.min(CHOIR_MAX, Number(singers.value) || 1)) }, (_, i) => ({
+          name: `Choir ${i + 1}`,
+          input_type: 'microphone',
+          phantom_power: false,
+          stereo: false,
+        })),
+      }
+    : null,
+);
+const item = computed(() => {
+  const stored = templates.item(props.itemType);
+  if (!stored || !perSinger.value) return stored;
+  return { ...stored, variants: [...stored.variants, perSinger.value] };
+});
 const variant = computed(() => item.value?.variants.find((v) => v.id === variantId.value) || null);
 const variantOptions = computed(() => [
   ...(item.value?.variants || []).map((v) => ({
@@ -234,12 +269,14 @@ watch(
     const ids = props.lists.map((o) => o.value);
     listId.value = ids.includes(props.initialListId) ? props.initialListId : ids[0] || null;
     existing.value = [];
+    singers.value = 12;
     error.value = '';
   },
   { immediate: true },
 );
-// every channel of a newly picked variant starts ticked
-watch(variant, (v) => {
+// every channel of a newly picked variant starts ticked (a new headcount re-ticks per singer)
+watch(variant, (v, before) => {
+  if (v?.id === PER_SINGER && before?.id === PER_SINGER && v.channels.length === before.channels.length) return;
   ticked.value = (v?.channels || []).map(() => true);
 });
 
@@ -297,6 +334,7 @@ function confirm() {
     variantId: variantId.value === NONE ? null : variantId.value,
     listId: listId.value,
     existing: [...existing.value],
+    ...(isChoir.value ? { singers: Math.max(1, Math.min(CHOIR_MAX, Number(singers.value) || 1)) } : {}),
   });
   emit('update:modelValue', false);
 }

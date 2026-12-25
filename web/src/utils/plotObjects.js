@@ -3,6 +3,9 @@
 // puts their name on the channel). Sizes are cm; `labelKey` is an i18n key under stagePlot.types.
 export const OBJECT_TYPES = [
   { type: 'performer', labelKey: 'stagePlot.types.performer', icon: 'person', color: '#35A853', w: 60, h: 60 },
+  // one item for a whole choir: its headcount and rows are attributes (choir_count, choir_rows),
+  // drawn as that many singers in 3D; its area mics are the channels
+  { type: 'choir', labelKey: 'stagePlot.types.choir', icon: 'groups', color: '#43A047', w: 360, h: 140 },
   { type: 'instrument', labelKey: 'stagePlot.types.instrument', icon: 'music_note', color: '#26A69A', w: 90, h: 60 },
   { type: 'table', label: 'Table', labelKey: 'workspace.objectTable', icon: 'table_restaurant', color: '#8D6E63', w: 160, h: 80 },
   { type: 'chair', label: 'Chair', labelKey: 'workspace.objectChair', icon: 'chair', color: '#A1887F', w: 45, h: 45 },

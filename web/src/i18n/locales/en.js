@@ -1885,6 +1885,7 @@ export default {
     newList: "No channel list yet: a list called \"{name}\" is made.",
     existing: "Channels already in the list",
     existingHint: "Use channels that are on no item yet, such as Vox 1 from the rider, instead of new ones.",
+    perSinger: "One mic per singer",
     summary: "{reused} empty channel(s) reused, {created} new",
     beyond: "Past the console's last input: {numbers}",
     add: "Add",
@@ -2194,6 +2195,10 @@ export default {
     syncFailed: "NetBox sync failed",
   },
   stagePlot: {
+    choir: {
+      count: "Singers",
+      rows: "Rows",
+    },
     micplanPerson: {
       label: "Person in the mic plan",
       hint: "The same person as a name in the mic plan (from the rundown).",
@@ -2374,6 +2379,7 @@ export default {
       screen: "Screen",
       projector: "Projector",
       performer: "Performer",
+      choir: "Choir",
       instrument: "Instrument",
       microphone: "Microphone",
       wirelessReceiver: "Wireless receiver",

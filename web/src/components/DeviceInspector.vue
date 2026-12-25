@@ -865,6 +865,7 @@ const lensOptions = computed(() =>
 );
 const NO_POWER_ELEMENTS = new Set([
   'performer',
+  'choir',
   'instrument',
   'table',
   'chair',

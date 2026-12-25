@@ -1886,6 +1886,7 @@ export default {
     newList: "Ingen kanallista ännu: en lista som heter \"{name}\" skapas.",
     existing: "Kanaler som redan finns i listan",
     existingHint: "Använd kanaler som inte sitter på något objekt än, till exempel Sång 1 från ridern, i stället för nya.",
+    perSinger: "En mik per sångare",
     summary: "{reused} tomma kanaler återanvänds, {created} nya",
     beyond: "Efter mixerns sista ingång: {numbers}",
     add: "Lägg till",
@@ -2197,6 +2198,10 @@ export default {
     syncFailed: "NetBox-synk misslyckades",
   },
   stagePlot: {
+    choir: {
+      count: "Sångare",
+      rows: "Rader",
+    },
     micplanPerson: {
       label: "Person i mikplanen",
       hint: "Samma person som ett namn i mikplanen (från körschemat).",
@@ -2378,6 +2383,7 @@ export default {
       screen: "Duk",
       projector: "Projektor",
       performer: "Artist",
+      choir: "Kör",
       instrument: "Instrument",
       microphone: "Mikrofon",
       wirelessReceiver: "Trådlös mottagare",

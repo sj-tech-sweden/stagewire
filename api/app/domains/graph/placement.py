@@ -55,6 +55,8 @@ DEFAULT_SIZE_Z_CM = {
     "person": 175.0,
     # a performer on the plot is drawn as a 1.75 m person in 3D
     "performer": 175.0,
+    # a choir is drawn as rows of 1.75 m singers
+    "choir": 175.0,
     # a projection screen's picture, for the 3D view only (the throw check needs a stored height)
     "screen": 200.0,
 }

@@ -68,6 +68,36 @@
       data-testid="performer-role"
       @update:model-value="(v) => save({ attributes: { performer_role: v } })"
     />
+    <!-- A choir is one item (Samuel, 2026-12-25): how many singers and in how many rows, which the
+         3D view draws (utils/choir.js). Its area mics are its channels below. -->
+    <div
+      v-if="device.attributes?.element_type === 'choir'"
+      class="row q-col-gutter-sm q-mb-sm"
+      data-testid="choir-fields"
+    >
+      <NumberField
+        :model-value="choirSize(device).count"
+        class="col-6"
+        integer
+        :min="1"
+        :max="CHOIR_MAX"
+        :label="t('stagePlot.choir.count')"
+        :readonly="readonly"
+        data-testid="choir-count"
+        @update:model-value="(v) => v && save({ attributes: { choir_count: v } })"
+      />
+      <NumberField
+        :model-value="choirSize(device).rows"
+        class="col-6"
+        integer
+        :min="1"
+        :max="CHOIR_MAX_ROWS"
+        :label="t('stagePlot.choir.rows')"
+        :readonly="readonly"
+        data-testid="choir-rows"
+        @update:model-value="(v) => v && save({ attributes: { choir_rows: v } })"
+      />
+    </div>
     <!-- The item's channels (issues #322, #325), in order: the first is its main channel.
          Each can be moved, unlinked (it stays in the list) or deleted; channels are added by
          count or from the item's template, or an existing one is linked. A channel already on
@@ -504,6 +534,7 @@ import ColourField from '@/components/ColourField.vue';
 import OpticsFields from '@/components/OpticsFields.vue';
 import PlacementFields from '@/components/PlacementFields.vue';
 import PerformerMicPlanLink from '@/components/inspector/PerformerMicPlanLink.vue';
+import { CHOIR_MAX, CHOIR_MAX_ROWS, choirSize } from '@/utils/choir';
 import RotationControl from '@/components/RotationControl.vue';
 import StackOrderControl from '@/components/StackOrderControl.vue';
 import NumberField from '@/components/NumberField.vue';
