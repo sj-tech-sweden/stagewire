@@ -9,7 +9,7 @@
 // left-right axis and roll (+ = right side down) about its own front axis: Euler order "YXZ" with
 // every angle negated (three's rotations are counter-clockwise looking down each axis).
 import { Euler, ShapeUtils, Vector2, Vector3 } from 'three';
-import { boxFor, venueSpotOf } from './workspace';
+import { footprintCm, venueSpotOf } from './workspace';
 import { centroid, floorsAt, heightOn, itemLevel, levelsAt, roofHeightAt } from './surfaces';
 import { elevationOf, sizeZOf } from './placement';
 import { horizontalFovDeg } from './camera';
@@ -22,7 +22,7 @@ const RAD = Math.PI / 180;
 export function objectPose(device, { frame, surfaces = [], deviceScale = 1 } = {}) {
   if (device?.canvas_x_cm == null || device?.canvas_y_cm == null) return null;
   const [x, y] = venueSpotOf(device, frame, deviceScale);
-  const { w, h } = boxFor(device, 1, deviceScale);
+  const { w, h } = footprintCm(device, deviceScale); // the real size, also of a DI box
   const level = itemLevel(surfaces, x, y, device.canvas_level);
   const floor = levelsAt(surfaces, x, y).find((l) => l.id === level)?.z ?? 0;
   const sizeZ = sizeZOf(device);

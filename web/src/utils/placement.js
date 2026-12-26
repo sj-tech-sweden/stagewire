@@ -7,6 +7,8 @@
 // - canvas_pitch: degrees, + tips the front down. canvas_roll: degrees, + turns the right side down
 //   (a cabinet on its side is 90). Both apply after the yaw canvas_rotation.
 
+import { gearPresetForDevice } from './plotObjects';
+
 export const DEFAULT_SIZE_Z_CM = {
   speaker: 60,
   speaker_main: 60,
@@ -22,6 +24,47 @@ export const DEFAULT_SIZE_Z_CM = {
   choir: 175,
   // a projection screen's picture, for the 3D box only (the throw check needs a stored height)
   screen: 200,
+  // what the 3D view draws with a built-in model (plotModels.js): its usual height
+  table: 74,
+  chair: 85,
+  bench: 46,
+  microphone: 150,
+  mic_condenser: 150,
+  mic_lavalier: 10,
+  mic_boundary: 3,
+  mic_clip: 5,
+  stagebox: 14,
+  stagebox_digital: 14,
+  split: 14,
+  di: 5,
+  multicore: 10,
+  wireless_receiver: 14,
+  iem_transmitter: 14,
+  amp_rack: 70,
+  power_distro: 45,
+  network_switch: 5,
+  mixer: 20,
+  switcher: 16,
+  drum_kit: 120,
+  drum_riser: 40,
+  electric_guitar: 105,
+  acoustic_guitar: 110,
+  bass_guitar: 120,
+  upright_bass: 182,
+  guitar_amp: 50,
+  keyboard: 12,
+  grand_piano: 102,
+  dj_rig: 10,
+  laptop_tracks: 25,
+  vocal_mic_stand: 150,
+  wireless_handheld: 5,
+  lectern: 118,
+  horn_brass: 50,
+  bowed_string: 120,
+  floor_wedge: 35,
+  iem_station: 14,
+  stagebox_drop: 14,
+  pa_speaker: 60,
 };
 export const FALLBACK_SIZE_Z_CM = 50;
 // the acoustics' default centre heights (api audio/acoustics.py), so an unset elevation puts a
@@ -35,7 +78,9 @@ export const typeOf = (node) => String(node?.attributes?.element_type || node?.k
 export function sizeZOf(node) {
   const stored = Number(node?.size_z_cm);
   if (node?.size_z_cm != null && stored > 0) return stored;
-  return DEFAULT_SIZE_Z_CM[typeOf(node)] ?? FALLBACK_SIZE_Z_CM;
+  // a device with no height of its own kind: that of the gear it is drawn like (a stage box, say).
+  // Only here: the API needs these sizes for the speakers' old mount height, not to draw.
+  return DEFAULT_SIZE_Z_CM[typeOf(node)] ?? DEFAULT_SIZE_Z_CM[gearPresetForDevice(node)?.type] ?? FALLBACK_SIZE_Z_CM;
 }
 
 export function defaultElevation(node) {

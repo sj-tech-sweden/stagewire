@@ -94,11 +94,11 @@ test('a venue opens in 3D with its surfaces and placed objects, and a speaker ca
   const viewer3d = page.getByTestId('viewer-3d');
   await expect(viewer3d).toHaveAttribute('data-objects', '2');
   // its Stockwire product is asked for once it is on the plot, and drawn as its model; the
-  // toggle (shown because Stockwire is connected) puts the box back
+  // toggle puts the box back, also for the main speaker, which has a model without Stockwire
   await expect.poll(() => asked).toEqual(['501']);
   await expect(page.getByTestId('viewer-3d-models')).toBeVisible();
   if ((await viewer3d.getAttribute('data-webgl')) === 'true') {
-    await expect(viewer3d).toHaveAttribute('data-models', '1');
+    await expect(viewer3d).toHaveAttribute('data-models', '2');
     await page.getByTestId('viewer-3d-models').click();
     await expect(viewer3d).toHaveAttribute('data-models', '0');
     await expect(viewer3d).toHaveAttribute('data-objects', '2');

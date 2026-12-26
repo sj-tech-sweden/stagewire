@@ -406,14 +406,18 @@ export function defaultBoxCm(device) {
   return gear ? { w: gear.w, h: gear.h } : DEVICE_BOX_CM;
 }
 
-export function boxFor(device, zoom, scale = 1) {
+// The footprint in cm: what is stored, or the default for what it is.
+export function footprintCm(device, scale = 1) {
   const attrs = device.attributes || {};
   const fallback = defaultBoxCm(device);
   const factor = isPlotElement(device) ? 1 : scale;
-  return {
-    w: Math.max(MIN_BOX_PX.w, (attrs.width_cm || fallback.w) * factor * zoom),
-    h: Math.max(MIN_BOX_PX.h, (attrs.depth_cm || fallback.h) * factor * zoom),
-  };
+  return { w: (attrs.width_cm || fallback.w) * factor, h: (attrs.depth_cm || fallback.h) * factor };
+}
+
+// The box on the canvas: never so small that it can't be hit.
+export function boxFor(device, zoom, scale = 1) {
+  const { w, h } = footprintCm(device, scale);
+  return { w: Math.max(MIN_BOX_PX.w, w * zoom), h: Math.max(MIN_BOX_PX.h, h * zoom) };
 }
 
 // Where a gear device that is converted into a plot element ends up. The device is already on the
