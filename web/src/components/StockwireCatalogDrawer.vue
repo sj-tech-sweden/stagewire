@@ -1,211 +1,198 @@
 <template>
-  <q-dialog
+  <!-- `beside`: the stage plot stays usable, so that products can be dragged to it. -->
+  <EcSidePanel
     :model-value="modelValue"
-    :position="$q.screen.lt.sm ? 'standard' : 'right'"
-    :maximized="$q.screen.lt.sm"
-    :seamless="$q.screen.gt.xs"
-    full-height
+    beside
+    fill
+    :title="t('workspace.catalog')"
+    :close-label="t('app.actions.close')"
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
-    <q-card class="catalog-card column no-wrap">
-      <q-card-section class="row items-center q-pb-none">
-        <div class="text-h6 col">
-          {{ t('workspace.catalog') }}
-        </div>
-        <q-btn
-          v-close-popup
-          flat
-          round
-          icon="close"
-          :aria-label="t('common.cancel')"
-        />
-      </q-card-section>
-
-      <q-card-section class="q-gutter-sm">
-        <q-input
-          v-model="store.q"
+    <div class="q-gutter-sm q-pb-md">
+      <q-input
+        v-model="store.q"
+        dense
+        outlined
+        clearable
+        debounce="300"
+        :label="t('workspace.search')"
+        data-view-ok
+        data-testid="catalog-search"
+        @update:model-value="run"
+      >
+        <template #prepend>
+          <q-icon name="search" />
+        </template>
+      </q-input>
+      <div class="row q-col-gutter-sm">
+        <q-select
+          v-model="store.categories"
+          class="col-12 col-sm-6"
           dense
           outlined
-          clearable
-          debounce="300"
-          :label="t('workspace.search')"
-          data-view-ok
-          data-testid="catalog-search"
-          @update:model-value="run"
-        >
-          <template #prepend>
-            <q-icon name="search" />
-          </template>
-        </q-input>
-        <div class="row q-col-gutter-sm">
-          <q-select
-            v-model="store.categories"
-            class="col-12 col-sm-6"
-            dense
-            outlined
-            multiple
-            use-chips
-            :options="Object.keys(store.facets.category)"
-            :label="t('workspace.category')"
-            @update:model-value="run"
-          />
-          <q-select
-            v-model="store.manufacturers"
-            class="col-12 col-sm-6"
-            dense
-            outlined
-            multiple
-            use-chips
-            :options="Object.keys(store.facets.manufacturer)"
-            :label="t('workspace.manufacturer')"
-            @update:model-value="run"
-          />
-        </div>
-        <q-toggle
-          v-model="store.inStockOnly"
-          dense
-          data-testid="catalog-instock-only"
-          :label="t('workspace.inStock')"
-        />
-        <q-toggle
-          v-model="store.includeRentals"
-          dense
-          :label="t('workspace.includeRentals')"
+          multiple
+          use-chips
+          :options="Object.keys(store.facets.category)"
+          :label="t('workspace.category')"
           @update:model-value="run"
         />
-        <div
-          v-if="!store.dateRangeSupported"
-          class="text-caption text-grey-6"
-        >
-          {{ t('workspace.dateRangeHint') }}
-        </div>
-      </q-card-section>
-
-      <q-separator />
-      <div class="row items-center q-px-md q-py-xs text-caption">
-        <span class="col">{{ t('workspace.results', { n: store.visibleItems.length }) }}</span>
-        <q-btn
-          flat
+        <q-select
+          v-model="store.manufacturers"
+          class="col-12 col-sm-6"
           dense
-          no-caps
-          :label="t('workspace.selectAll')"
-          @click="selectVisible"
-        />
-        <q-btn
-          flat
-          dense
-          no-caps
-          :label="t('workspace.clear')"
-          @click="store.clearSelection()"
+          outlined
+          multiple
+          use-chips
+          :options="Object.keys(store.facets.manufacturer)"
+          :label="t('workspace.manufacturer')"
+          @update:model-value="run"
         />
       </div>
-
-      <EcBanner
-        v-if="store.error"
-        tone="danger"
-        :text="store.error"
-      />
-      <q-linear-progress
-        v-if="store.loading"
-        indeterminate
-      />
-
-      <q-virtual-scroll
-        ref="scrollRef"
-        class="col"
-        :items="store.visibleItems"
-        :virtual-scroll-item-size="64"
-        separator
-        @load="onScrollLoad"
-      >
-        <template #default="{ item }">
-          <q-item
-            :key="item.id"
-            v-ripple
-            clickable
-            data-testid="catalog-item"
-            :draggable="$q.screen.gt.xs"
-            @dragstart="(e) => onDragStart(e, item)"
-            @click="store.toggle(item.id)"
-          >
-            <q-item-section avatar>
-              <q-checkbox
-                :aria-label="item.name"
-                :model-value="!!store.selected[item.id]"
-                @update:model-value="store.toggle(item.id)"
-              />
-            </q-item-section>
-            <q-item-section>
-              <q-item-label>{{ item.name }}</q-item-label>
-              <q-item-label caption>
-                {{ [item.manufacturer, item.category].filter(Boolean).join(' · ') }}
-              </q-item-label>
-            </q-item-section>
-            <q-item-section side>
-              <EcStatusChip
-                v-if="item.booked"
-                :label="`${t('workspace.bookedOnJob')} ×${item.booked_qty}`"
-                tone="success"
-              />
-              <q-item-label caption>
-                {{ t('workspace.available') }}: {{ item.available_qty ?? '–' }}
-              </q-item-label>
-            </q-item-section>
-          </q-item>
-        </template>
-      </q-virtual-scroll>
-
-      <q-separator />
-      <q-expansion-item
+      <q-toggle
+        v-model="store.inStockOnly"
         dense
-        icon="inventory_2"
-        :label="t('workspace.caseTitle')"
-        @show="loadCases"
+        data-testid="catalog-instock-only"
+        :label="t('workspace.inStock')"
+      />
+      <q-toggle
+        v-model="store.includeRentals"
+        dense
+        :label="t('workspace.includeRentals')"
+        @update:model-value="run"
+      />
+      <div
+        v-if="!store.dateRangeSupported"
+        class="text-caption text-grey-6"
       >
-        <div class="q-px-sm q-pt-sm text-caption text-grey-6">
-          {{ t('workspace.caseHint') }}
-        </div>
-        <div class="row q-pa-sm q-col-gutter-sm items-center">
-          <q-select
-            v-model="caseId"
-            class="col"
-            dense
-            outlined
-            emit-value
-            map-options
-            :options="caseOptions"
-            :label="t('workspace.caseId')"
-            data-testid="case-select"
-          />
-          <q-btn
-            color="primary"
-            no-caps
-            :disable="!caseId"
-            :label="t('workspace.caseAdd')"
-            @click="addCase"
-          />
-        </div>
-      </q-expansion-item>
+        {{ t('workspace.dateRangeHint') }}
+      </div>
+    </div>
 
-      <q-card-actions>
+    <q-separator />
+    <div class="row items-center q-py-xs text-caption">
+      <span class="col">{{ t('workspace.results', { n: store.visibleItems.length }) }}</span>
+      <q-btn
+        flat
+        dense
+        no-caps
+        :label="t('workspace.selectAll')"
+        @click="selectVisible"
+      />
+      <q-btn
+        flat
+        dense
+        no-caps
+        :label="t('workspace.clear')"
+        @click="store.clearSelection()"
+      />
+    </div>
+
+    <EcBanner
+      v-if="store.error"
+      tone="danger"
+      :text="store.error"
+    />
+    <q-linear-progress
+      v-if="store.loading"
+      indeterminate
+    />
+
+    <q-virtual-scroll
+      ref="scrollRef"
+      class="col"
+      :items="store.visibleItems"
+      :virtual-scroll-item-size="64"
+      separator
+      @load="onScrollLoad"
+    >
+      <template #default="{ item }">
+        <q-item
+          :key="item.id"
+          v-ripple
+          clickable
+          data-testid="catalog-item"
+          :draggable="$q.screen.gt.xs"
+          @dragstart="(e) => onDragStart(e, item)"
+          @click="store.toggle(item.id)"
+        >
+          <q-item-section avatar>
+            <q-checkbox
+              :aria-label="item.name"
+              :model-value="!!store.selected[item.id]"
+              @update:model-value="store.toggle(item.id)"
+            />
+          </q-item-section>
+          <q-item-section>
+            <q-item-label>{{ item.name }}</q-item-label>
+            <q-item-label caption>
+              {{ [item.manufacturer, item.category].filter(Boolean).join(' · ') }}
+            </q-item-label>
+          </q-item-section>
+          <q-item-section side>
+            <EcStatusChip
+              v-if="item.booked"
+              :label="`${t('workspace.bookedOnJob')} ×${item.booked_qty}`"
+              tone="success"
+            />
+            <q-item-label caption>
+              {{ t('workspace.available') }}: {{ item.available_qty ?? '–' }}
+            </q-item-label>
+          </q-item-section>
+        </q-item>
+      </template>
+    </q-virtual-scroll>
+
+    <q-separator />
+    <q-expansion-item
+      dense
+      icon="inventory_2"
+      :label="t('workspace.caseTitle')"
+      @show="loadCases"
+    >
+      <div class="q-px-sm q-pt-sm text-caption text-grey-6">
+        {{ t('workspace.caseHint') }}
+      </div>
+      <div class="row q-pa-sm q-col-gutter-sm items-center">
+        <q-select
+          v-model="caseId"
+          class="col"
+          dense
+          outlined
+          emit-value
+          map-options
+          :options="caseOptions"
+          :label="t('workspace.caseId')"
+          data-testid="case-select"
+        />
         <q-btn
-          class="full-width"
           color="primary"
           no-caps
-          :disable="!store.selectedItems.length || adding"
-          :loading="adding"
-          data-edit
-          :label="t('workspace.addSelected', { n: store.selectedItems.length })"
-          data-testid="catalog-add"
-          @click="addSelected"
+          :disable="!caseId"
+          :label="t('workspace.caseAdd')"
+          @click="addCase"
         />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
+      </div>
+    </q-expansion-item>
+
+    <template #actions>
+      <q-btn
+        class="full-width"
+        color="primary"
+        no-caps
+        :disable="!store.selectedItems.length || adding"
+        :loading="adding"
+        data-edit
+        :label="t('workspace.addSelected', { n: store.selectedItems.length })"
+        data-testid="catalog-add"
+        @click="addSelected"
+      />
+    </template>
+  </EcSidePanel>
 </template>
 
 <script setup>
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import EcSidePanel from '@sj-tech-sweden/ui/vue/EcSidePanel.vue';
 import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import { ref, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -338,10 +325,3 @@ async function addCase() {
   }
 }
 </script>
-
-<style scoped>
-.catalog-card {
-  width: 480px;
-  max-width: 100vw;
-}
-</style>

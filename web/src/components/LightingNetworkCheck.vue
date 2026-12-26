@@ -17,55 +17,14 @@
          linking moves the Link off whatever job it served before. Same picker as the Sound panel:
          connected Links first, with their status and what they are already on. -->
     <div class="row items-start q-col-gutter-sm q-mb-sm">
-      <q-select
+      <SearchSelect
         v-model="utilityId"
         class="col-12 col-sm"
-        :options="visibleUtilities"
-        emit-value
-        map-options
-        use-input
-        fill-input
-        hide-selected
-        input-debounce="0"
-        outlined
-        dense
+        :options="utilityOptions"
         clearable
         :label="t('lightingNetwork.utility')"
         data-testid="lighting-network-utility"
-        @filter="filterUtilities"
-        @popup-hide="utilityFilter = ''"
-      >
-        <template #option="scope">
-          <q-item
-            v-bind="scope.itemProps"
-            :data-testid="`lighting-network-utility-option-${scope.opt.value}`"
-          >
-            <q-item-section>
-              <q-item-label>{{ scope.opt.label }}</q-item-label>
-              <q-item-label caption>
-                {{ scope.opt.caption }}
-              </q-item-label>
-              <q-item-label
-                caption
-                class="text-grey-8"
-              >
-                {{ scope.opt.linkedText }}
-              </q-item-label>
-            </q-item-section>
-            <q-item-section side>
-              <EcStatusChip
-                :label="scope.opt.connected ? t('syncUtilities.connected') : t('syncUtilities.disconnected')"
-                :tone="scope.opt.connected ? 'success' : 'neutral'"
-              />
-              <EcStatusChip
-                v-if="scope.opt.outdated"
-                :label="t('syncUtilities.outdated')"
-                tone="warning"
-              />
-            </q-item-section>
-          </q-item>
-        </template>
-      </q-select>
+      />
       <div class="col-12 col-sm-auto">
         <q-btn
           color="primary"
@@ -343,6 +302,7 @@ import { useQuasar } from 'quasar';
 import { useAuthStore } from '@/stores/auth';
 import { useLightingNetworkStore } from '@/stores/lightingNetwork';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import LightingRdmReport from '@/components/LightingRdmReport.vue';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { apiErrorText } from '@/utils/errors';
@@ -379,7 +339,6 @@ const jobTitle = (id) => syncStore.jobs.find((job) => job.id === id)?.title || i
 
 // The same picker as the Sound panel (#375): connected first, status, platform, and the job whose
 // lighting each Link already serves. Typing filters on any of it.
-const utilityFilter = ref('');
 const utilityOptions = computed(() =>
   [...syncStore.utilities]
     .sort((a, b) => Number(b.connected) - Number(a.connected) || a.name.localeCompare(b.name))
@@ -388,28 +347,20 @@ const utilityOptions = computed(() =>
       const linkedText = on
         ? `${t('lightingNetwork.on')}: ${jobTitle(on.job_id)}`
         : t('lightingNetwork.notOnAny');
-      const caption = [utility.platform, utility.version].filter(Boolean).join(' ');
+      const platform = [utility.platform, utility.version].filter(Boolean).join(' ');
       return {
         label: utility.name,
         value: utility.id,
-        connected: !!utility.connected,
-        outdated: !!utility.outdated,
-        caption,
-        linkedText,
-        search: [utility.name, utility.platform, utility.version, linkedText].join(' ').toLowerCase(),
+        caption: [platform, linkedText].filter(Boolean).join('\n'),
+        chips: [
+          utility.connected
+            ? { label: t('syncUtilities.connected'), tone: 'success' }
+            : { label: t('syncUtilities.disconnected'), tone: 'neutral' },
+          ...(utility.outdated ? [{ label: t('syncUtilities.outdated'), tone: 'warning' }] : []),
+        ],
       };
     }),
 );
-const visibleUtilities = computed(() =>
-  utilityOptions.value.filter(
-    (option) => !utilityFilter.value || option.search.includes(utilityFilter.value),
-  ),
-);
-function filterUtilities(value, update) {
-  update(() => {
-    utilityFilter.value = String(value || '').trim().toLowerCase();
-  });
-}
 
 const report = computed(() => store.reportFor(props.jobId));
 const checking = computed(() => store.checking(props.jobId));

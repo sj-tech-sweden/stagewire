@@ -219,7 +219,7 @@ In this app:
   `components/PasswordField.vue` (every secret), `components/CopyField.vue` (a link or token to copy),
   `components/NumberField.vue`, `components/DateField.vue` and `components/ColourField.vue`. Messages in a page,
   empty lists, status labels and page headers use `EcBanner`, `EcEmptyState`, `EcStatusChip` and `EcPageHeader`
-  straight from the package.
+  straight from the package, and so does a panel at the side of the screen (`EcSidePanel`).
 - The theme is Light, Dark or Auto (follow the device), Auto by default (`src/stores/theme.js`,
   `src/utils/theme.js`). The crew view always runs dark (`setForcedDark`).
 

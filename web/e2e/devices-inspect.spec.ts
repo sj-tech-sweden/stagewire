@@ -41,7 +41,9 @@ test('phone devices list: inspect, edit and delete buttons work on a device row'
   await expect(inspectorName).toBeVisible();
   await expect(inspectorName).toHaveValue('Lead mic');
   // Closing the inspector clears the selection (the mobile dialog stays in the DOM but hides).
-  await page.getByTestId('inspector-close').click();
+  // it comes up from below, and some of the page stays in view above it
+  await expect.poll(async () => (await page.locator('.ec-side-panel .ec-dialog').boundingBox())!.y).toBeGreaterThan(150);
+  await page.getByRole('button', { name: 'Close inspector' }).click();
   await expect(inspectorName).toBeHidden();
 
   // edit: the DeviceDialog opens with the name prefilled; cancel without saving

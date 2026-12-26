@@ -1,9 +1,12 @@
 <template>
   <div
-    class="q-pa-md"
+    :class="{ 'q-pa-md': !noHead }"
     data-testid="outlet-inspector"
   >
-    <div class="row items-center q-mb-sm">
+    <div
+      v-if="!noHead"
+      class="row items-center q-mb-sm"
+    >
       <div class="text-subtitle1 col row items-center no-wrap">
         <StagePlotIcon
           :path="OUTLET_ICON"
@@ -114,6 +117,8 @@ const props = defineProps({
   groups: { type: Array, default: () => [] },
   venueId: { type: String, required: true },
   jobId: { type: String, default: '' },
+  // in a side panel, which has the title, the close button and the space around it
+  noHead: { type: Boolean, default: false },
 });
 const emit = defineEmits(['close', 'changed']);
 const { t } = useI18n();
