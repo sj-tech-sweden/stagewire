@@ -1,5 +1,88 @@
 # Changelog
 
+## [1.27.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.26.0...stagewire-v1.27.0) (2026-12-26)
+
+
+### Features
+
+* **auth:** invite and password reset links, server-side password minimum ([#432](https://github.com/sj-tech-sweden/stagewire/issues/432)) ([0708d1e](https://github.com/sj-tech-sweden/stagewire/commit/0708d1e9d6a8a82351f1ac7f9bbb006c887f6cbf))
+* draw gear as its Stockwire 3D model in the 3D view ([#418](https://github.com/sj-tech-sweden/stagewire/issues/418)) ([7d94e57](https://github.com/sj-tech-sweden/stagewire/commit/7d94e578d4b18b4516088fa1933408cfa67cd2b8))
+* draw rigging on the stage plot ([#383](https://github.com/sj-tech-sweden/stagewire/issues/383)) ([3a7c5ea](https://github.com/sj-tech-sweden/stagewire/commit/3a7c5ea3ef2a0116e3cbdde98699e52952cfa51e))
+* draw rigging on the stage plot ([#383](https://github.com/sj-tech-sweden/stagewire/issues/383)) ([bf43051](https://github.com/sj-tech-sweden/stagewire/commit/bf43051c3503f98180d92ebeac4c1aaafaaa4dc4))
+* draw the power tree on the stage plot ([#382](https://github.com/sj-tech-sweden/stagewire/issues/382)) ([#421](https://github.com/sj-tech-sweden/stagewire/issues/421)) ([acc68a9](https://github.com/sj-tech-sweden/stagewire/commit/acc68a9e512aae318b77803496580f35afe36f12))
+* **jobs:** deleted jobs go to a trash, restorable for 30 days ([#435](https://github.com/sj-tech-sweden/stagewire/issues/435)) ([0f83a33](https://github.com/sj-tech-sweden/stagewire/commit/0f83a337b648dc352a1a880275d358daafbde286))
+* **lighting:** flash a fixture by tapping it on the stage plot ([#422](https://github.com/sj-tech-sweden/stagewire/issues/422)) ([32d6dd4](https://github.com/sj-tech-sweden/stagewire/commit/32d6dd4ed0df3b38581412b39a6481666300e348))
+* **lighting:** GDTF Share with the organisation's own login, aim at a spot, review fixes ([#458](https://github.com/sj-tech-sweden/stagewire/issues/458)) ([a7eff3d](https://github.com/sj-tech-sweden/stagewire/commit/a7eff3d4fa04a916a839f1357e8279c777675b64))
+* **lighting:** identify a fixture by flashing it through Link ([#397](https://github.com/sj-tech-sweden/stagewire/issues/397)) ([#419](https://github.com/sj-tech-sweden/stagewire/issues/419)) ([aa9ed62](https://github.com/sj-tech-sweden/stagewire/commit/aa9ed624c00ab988e7f996cf8afba9c63f4fda2d))
+* **lighting:** lamp check with faults sent to Stockwire ([#398](https://github.com/sj-tech-sweden/stagewire/issues/398), part 1) ([5450246](https://github.com/sj-tech-sweden/stagewire/commit/54502465671c7f691b84d2955df9734622a026ca))
+* **lighting:** lamp check with faults sent to Stockwire ([#398](https://github.com/sj-tech-sweden/stagewire/issues/398)) ([390c38e](https://github.com/sj-tech-sweden/stagewire/commit/390c38ef5b66741eafdbfcc741e39649ee730be0))
+* **lighting:** live light in the 3D view from Art-Net/sACN via Link ([#454](https://github.com/sj-tech-sweden/stagewire/issues/454)) ([8703f66](https://github.com/sj-tech-sweden/stagewire/commit/8703f6657134307ba9e454e1888739507b6ca26f))
+* **lighting:** set one RDM device's DMX address from the RDM check ([#395](https://github.com/sj-tech-sweden/stagewire/issues/395)) ([#414](https://github.com/sj-tech-sweden/stagewire/issues/414)) ([ba4146c](https://github.com/sj-tech-sweden/stagewire/commit/ba4146ca2a61b36dd936ee36f61006ad54bb537d))
+* **link:** lamp and device hours and status messages over RDM ([#398](https://github.com/sj-tech-sweden/stagewire/issues/398)) ([8562db8](https://github.com/sj-tech-sweden/stagewire/commit/8562db83d4bdfc7f3a66f94b18e146b7ea4309d0))
+* **link:** lamp and device hours over RDM for the lamp check ([#398](https://github.com/sj-tech-sweden/stagewire/issues/398), part 2) ([6cf7d8d](https://github.com/sj-tech-sweden/stagewire/commit/6cf7d8d09298ded9a1e7d510814d027aff263802))
+* **link:** Link says when a newer Link is out ([#440](https://github.com/sj-tech-sweden/stagewire/issues/440)) ([cb09224](https://github.com/sj-tech-sweden/stagewire/commit/cb09224d8dc96addb18332803c263633733a2d65))
+* **link:** live DMX monitor through Link ([#399](https://github.com/sj-tech-sweden/stagewire/issues/399)) ([45de58b](https://github.com/sj-tech-sweden/stagewire/commit/45de58b4cc8c84b910e9e784bfdddd55029ff35d))
+* **link:** live DMX monitor through Link ([#399](https://github.com/sj-tech-sweden/stagewire/issues/399)) ([4c74467](https://github.com/sj-tech-sweden/stagewire/commit/4c74467601471a80f6c6b0d668c7cb44e5a94172))
+* read jobs offline on show day ([#380](https://github.com/sj-tech-sweden/stagewire/issues/380)) ([#416](https://github.com/sj-tech-sweden/stagewire/issues/416)) ([344d98b](https://github.com/sj-tech-sweden/stagewire/commit/344d98baa6edf7281f6e315b63a37a21e906f465))
+* ready-for-show page ([#379](https://github.com/sj-tech-sweden/stagewire/issues/379)) ([#412](https://github.com/sj-tech-sweden/stagewire/issues/412)) ([cf2dc94](https://github.com/sj-tech-sweden/stagewire/commit/cf2dc948ef3bb2674b7111692ae579ba8541ba61))
+* **share:** list and revoke crew share links ([#437](https://github.com/sj-tech-sweden/stagewire/issues/437)) ([8180d23](https://github.com/sj-tech-sweden/stagewire/commit/8180d2341f27ace862323be55fee19be5141281b))
+* smoother live light and 3D detail that follows the device (Link protocol 41) ([#471](https://github.com/sj-tech-sweden/stagewire/issues/471)) ([5cef7d3](https://github.com/sj-tech-sweden/stagewire/commit/5cef7d3bcd8337c2f3e09ece198ef0a59d154dc7))
+* start a new job from an earlier job ([#381](https://github.com/sj-tech-sweden/stagewire/issues/381)) ([#420](https://github.com/sj-tech-sweden/stagewire/issues/420)) ([5a1044d](https://github.com/sj-tech-sweden/stagewire/commit/5a1044d3d6d35b589382d4ee0ca80401e1788ed2))
+* Stockwire 3D models in the 3D view ([#418](https://github.com/sj-tech-sweden/stagewire/issues/418)) ([2800873](https://github.com/sj-tech-sweden/stagewire/commit/28008739e24df4f6780ee63779bf08d4f0e1416e))
+* **stockwire:** tell stockwire-rental which venues are linked ([#459](https://github.com/sj-tech-sweden/stagewire/issues/459)) ([5c7438e](https://github.com/sj-tech-sweden/stagewire/commit/5c7438e3f217547d877e2c1cd9b391fcffe04678))
+* **ui:** use the shared base look, side menu, table, scanner and undo buttons ([#455](https://github.com/sj-tech-sweden/stagewire/issues/455)) ([65ac7bf](https://github.com/sj-tech-sweden/stagewire/commit/65ac7bf7ad84e7647f0476087c37247dfbd226e8))
+* **ui:** use the shared date and colour fields ([#451](https://github.com/sj-tech-sweden/stagewire/issues/451)) ([0823842](https://github.com/sj-tech-sweden/stagewire/commit/082384298420435ed7ad0f48bff48d4143cce17a))
+* **ui:** use the shared header, login card and page header ([#449](https://github.com/sj-tech-sweden/stagewire/issues/449)) ([b3608e4](https://github.com/sj-tech-sweden/stagewire/commit/b3608e40e568eaead3870ffc03e82b4001fc9d13))
+* **ui:** use the shared number field ([#453](https://github.com/sj-tech-sweden/stagewire/issues/453)) ([9ed4013](https://github.com/sj-tech-sweden/stagewire/commit/9ed4013b824a6803ce41c54c68f2d713968eae30))
+* **web:** strict Content-Security-Policy ([#441](https://github.com/sj-tech-sweden/stagewire/issues/441)) ([2edc3b4](https://github.com/sj-tech-sweden/stagewire/commit/2edc3b426b42dd626d66c2ccd997bf2f466e8649))
+* **web:** use the new font and shared colours instead of teal ([#466](https://github.com/sj-tech-sweden/stagewire/issues/466)) ([d470109](https://github.com/sj-tech-sweden/stagewire/commit/d4701096f01f54cbeec8ea52cf0ff44f485c65c3))
+* **web:** use the shared full-size dialogs, questions and copy fields ([#463](https://github.com/sj-tech-sweden/stagewire/issues/463)) ([146e95e](https://github.com/sj-tech-sweden/stagewire/commit/146e95e54af494cfc16ff8ef437ca603a1f531ec))
+* **web:** use the shared light mode ([#447](https://github.com/sj-tech-sweden/stagewire/issues/447)) ([6f26dee](https://github.com/sj-tech-sweden/stagewire/commit/6f26dee652b012c8152bfcc971196e309ca36121))
+
+
+### Bug Fixes
+
+* 1.27.0 review fixes (fast strobes, live DMX room, monitor stop, viewers watch) ([#472](https://github.com/sj-tech-sweden/stagewire/issues/472)) ([839165d](https://github.com/sj-tech-sweden/stagewire/commit/839165d1acdb07046cc83684c6f54a09365eaf85))
+* **deps:** update dependency @sj-tech-sweden/ui to ^0.10.0 ([#467](https://github.com/sj-tech-sweden/stagewire/issues/467)) ([ec59821](https://github.com/sj-tech-sweden/stagewire/commit/ec5982105744e6791762c811085cebe8f022558c))
+* **deps:** update dependency @sj-tech-sweden/ui to ^0.6.0 ([#457](https://github.com/sj-tech-sweden/stagewire/issues/457)) ([4c2a6bb](https://github.com/sj-tech-sweden/stagewire/commit/4c2a6bb406d85883355c15afce1dfc1ab004ef7a))
+* **deps:** update dependency three to v0.188.0 ([#411](https://github.com/sj-tech-sweden/stagewire/issues/411)) ([75956a8](https://github.com/sj-tech-sweden/stagewire/commit/75956a8352b692cfdea48b3702bf4653aaf24b5d))
+* **deps:** update frontend dependencies ([#452](https://github.com/sj-tech-sweden/stagewire/issues/452)) ([3250283](https://github.com/sj-tech-sweden/stagewire/commit/325028338b4ca5059334b17a9e0a3abc8b6739d2))
+* read Stockwire video specs with the saved API key ([c32dc9c](https://github.com/sj-tech-sweden/stagewire/commit/c32dc9c1857e5437d831f12520b666dd7c9325f6))
+* read Stockwire video specs with the saved API key ([d005e11](https://github.com/sj-tech-sweden/stagewire/commit/d005e11851706b8babfd6f7252967e26f02a459a))
+* security fixes from the Dec 23 review (Link settings page, share links, logs, crew socket, sign-in limit) ([#442](https://github.com/sj-tech-sweden/stagewire/issues/442)) ([762e1a6](https://github.com/sj-tech-sweden/stagewire/commit/762e1a6d78ea51ac50cd74f13683fd2441e2a65b))
+* **sso:** bind OIDC state to the browser, check the nonce, use PKCE ([#439](https://github.com/sj-tech-sweden/stagewire/issues/439)) ([285c4a8](https://github.com/sj-tech-sweden/stagewire/commit/285c4a8e5e3033b460525f578e01f10583501a94))
+* **ui:** allow zoom and name the tab and buttons ([#464](https://github.com/sj-tech-sweden/stagewire/issues/464)) ([a8de971](https://github.com/sj-tech-sweden/stagewire/commit/a8de9715b015e95100699dfafd2c5ede93c0bad6))
+* **web:** copy .npmrc into the image build so npm ci accepts Renovate lockfiles ([#450](https://github.com/sj-tech-sweden/stagewire/issues/450)) ([4456d69](https://github.com/sj-tech-sweden/stagewire/commit/4456d69a188692e54a6bb213a2759445d322f6d8))
+* **web:** give every field its frame and name, and use the shared greys ([#469](https://github.com/sj-tech-sweden/stagewire/issues/469)) ([d3a2f25](https://github.com/sj-tech-sweden/stagewire/commit/d3a2f25563274392f49f2d3575b7cc7555e563b8))
+* **web:** keep display screens readable when the browser prefers a light theme ([#468](https://github.com/sj-tech-sweden/stagewire/issues/468)) ([fd6df9b](https://github.com/sj-tech-sweden/stagewire/commit/fd6df9b88db607a4dc346b17e744a4a25b92bcd4))
+* **web:** plot ruler always shows its unit; translate the last English-only labels ([#444](https://github.com/sj-tech-sweden/stagewire/issues/444)) ([334307a](https://github.com/sj-tech-sweden/stagewire/commit/334307ac0a972f2196db3ba064cccd77d3fdab67))
+* **web:** usability and consistency tidy-up from the Dec 23 review ([#443](https://github.com/sj-tech-sweden/stagewire/issues/443)) ([3fb16a1](https://github.com/sj-tech-sweden/stagewire/commit/3fb16a165424602a9f289e14b56ace3191a20f02))
+
+
+### Other
+
+* **deps:** update dependency @sj-tech-sweden/ui to v0.6.1 ([#461](https://github.com/sj-tech-sweden/stagewire/issues/461)) ([f5c702a](https://github.com/sj-tech-sweden/stagewire/commit/f5c702a85b19eae3faaa43c0f543d359150b8c03))
+* **deps:** update dependency axios to v1.23.0 ([299667f](https://github.com/sj-tech-sweden/stagewire/commit/299667f6f5aa22130e9dc57e05828bf8fddfada2))
+* **deps:** update dependency axios to v1.23.0 ([278fdcf](https://github.com/sj-tech-sweden/stagewire/commit/278fdcf6589ba61c6ad4ac959f07eaa52a518045))
+* **deps:** update dependency dompurify to v3.5.2 ([#410](https://github.com/sj-tech-sweden/stagewire/issues/410)) ([8ec5e32](https://github.com/sj-tech-sweden/stagewire/commit/8ec5e328084e5444d6a56ef6bcfa355e319f2839))
+* **deps:** update dependency marked to v18.4.3 ([#415](https://github.com/sj-tech-sweden/stagewire/issues/415)) ([1eba620](https://github.com/sj-tech-sweden/stagewire/commit/1eba620cd8e176ba54a5753070e98732c4328271))
+* **deps:** update dependency marked to v18.4.4 ([#417](https://github.com/sj-tech-sweden/stagewire/issues/417)) ([5b82f0d](https://github.com/sj-tech-sweden/stagewire/commit/5b82f0dc18ef9a6cc558ff691b042ce350674115))
+* **deps:** update dependency vue-i18n to v11.6.0 ([#448](https://github.com/sj-tech-sweden/stagewire/issues/448)) ([1febf39](https://github.com/sj-tech-sweden/stagewire/commit/1febf39b6bfcea96aa1f000cbcb2ba895bd4fce0))
+* **deps:** update frontend dependencies ([52b983b](https://github.com/sj-tech-sweden/stagewire/commit/52b983be7a08fe206f5ae2e6e068225ae6d27a69))
+* **deps:** update frontend dependencies ([b26f387](https://github.com/sj-tech-sweden/stagewire/commit/b26f387e35fb93b573fc9319373da2bd2d021d1b))
+* **deps:** update frontend dependencies ([#407](https://github.com/sj-tech-sweden/stagewire/issues/407)) ([f4a6ef0](https://github.com/sj-tech-sweden/stagewire/commit/f4a6ef04bff8eaea8d6e80a24098f7bfa4197351))
+* **deps:** update frontend dependencies ([#409](https://github.com/sj-tech-sweden/stagewire/issues/409)) ([53735ce](https://github.com/sj-tech-sweden/stagewire/commit/53735ceff191d69adad5020b0f8feb2a38997a54))
+* **deps:** update frontend dependencies ([#413](https://github.com/sj-tech-sweden/stagewire/issues/413)) ([5c31882](https://github.com/sj-tech-sweden/stagewire/commit/5c31882adb0b56f5066600b5e92a3a9e4f8067d7))
+* describe the app as it is, clean up the roadmap ([#384](https://github.com/sj-tech-sweden/stagewire/issues/384)) ([365d3e8](https://github.com/sj-tech-sweden/stagewire/commit/365d3e859b88ab3170d57f668682ce0adad910af))
+* describe the app as it is, move finished plans to history ([#384](https://github.com/sj-tech-sweden/stagewire/issues/384)) ([7bef3eb](https://github.com/sj-tech-sweden/stagewire/commit/7bef3ebebd422758e512c0d7561c3c6f61ff1835))
+* install images from the lockfiles, multi-arch images, patch pypdf ([#433](https://github.com/sj-tech-sweden/stagewire/issues/433)) ([eb89ede](https://github.com/sj-tech-sweden/stagewire/commit/eb89ede9d56feaa0e7f145cfdfb578d7486700b8))
+* logging, app version, API docs off in production, security headers ([#436](https://github.com/sj-tech-sweden/stagewire/issues/436)) ([8831b40](https://github.com/sj-tech-sweden/stagewire/commit/8831b400345d84c23154033075397a599d9a92c7))
+* record the [#338](https://github.com/sj-tech-sweden/stagewire/issues/338) desk checks (GLD-80 meter tap, data paths) ([#438](https://github.com/sj-tech-sweden/stagewire/issues/438)) ([d8d8002](https://github.com/sj-tech-sweden/stagewire/commit/d8d80028092cd2e1dfc111cd622b9c28c75bfdac))
+* self-hosting guide, production compose with Caddy, backups; lock migrations ([#434](https://github.com/sj-tech-sweden/stagewire/issues/434)) ([ce517e3](https://github.com/sj-tech-sweden/stagewire/commit/ce517e38fb4fb7075cccdb352969fbb5b6511f25))
+* **ui:** use the shared dialogs, messages, lists and page headers ([#456](https://github.com/sj-tech-sweden/stagewire/issues/456)) ([0fcdee4](https://github.com/sj-tech-sweden/stagewire/commit/0fcdee4bdb801e9e230f430b7f9409a57dcb84b7))
+* user-facing README and user guide with dark mode screenshots ([#460](https://github.com/sj-tech-sweden/stagewire/issues/460)) ([73814f6](https://github.com/sj-tech-sweden/stagewire/commit/73814f64f9b170ce118ff7c830d28e2192b7541e))
+* **web:** use the shared design system ([#445](https://github.com/sj-tech-sweden/stagewire/issues/445)) ([b729be8](https://github.com/sj-tech-sweden/stagewire/commit/b729be83bf7cf22e02134093a16b5406b6694019))
+
 ## [1.26.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.25.0...stagewire-v1.26.0) (2026-12-17)
 
 
