@@ -289,7 +289,7 @@ test('cameras and projectors show their views in 3D, say what is missing, and ta
   // phone width, after closing the inspector's bottom sheet, as a phone user would)
   await page.getByTestId('viewer-3d-dialog').getByRole('button', { name: 'Close', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.getByTestId('inspector-close').click();
+  await page.getByRole('button', { name: 'Close inspector' }).click();
   await page.getByTestId('open-3d').click();
   const list = page.locator('.views-panel');
   await expect(list).toHaveClass(/views-panel--below/);
