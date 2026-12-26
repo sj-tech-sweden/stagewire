@@ -1,5 +1,5 @@
 // Fixture bodies for live light in the 3D view, built to the plot item's size (metres, centred on
-// the origin, three axes: x right, y up, front -z), for the shapes the par can of utils/baseModels.js
+// the origin, three axes: x right, y up, front -z), for the shapes the par can of @sj-tech-sweden/3d-models
 // does not cover:
 // - a moving head in three parts, base, yoke and head, so the drawn head turns with pan and tilt
 //   (`turnHead`) the same way the beam does (utils/fixtureVisual.js beamDirection);

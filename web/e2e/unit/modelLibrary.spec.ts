@@ -1,10 +1,9 @@
 import { test, expect } from '@playwright/test';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { acrossAndDeep, createModelLibrary, fitScale } from '../../src/utils/modelLibrary';
-import { BASE_MODELS, baseModelShapes } from '../../src/utils/baseModels';
+import { createModelLibrary } from '../../src/utils/modelLibrary';
 
-// #418: Stockwire product models in the 3D view. Covers the fit maths, a built-in model built at
+// #418: Stockwire product models in the 3D view. Covers a built-in model built at
 // the item's size and turned to Stagewire's front, an uploaded .glb (contain and stretch, drawn as
 // its fallback until it has loaded) and that a box stays a box.
 
@@ -57,23 +56,6 @@ const boundsOf = (object: THREE.Object3D) => {
   return new THREE.Box3().setFromObject(object);
 };
 
-test('fit and turn maths match Stockwire', () => {
-  // a 2 x 1 x 1 model in a 100 x 100 x 100 room: contain keeps its shape, stretch fills the room
-  expect(fitScale([2, 1, 1], [100, 100, 100], 'contain')).toEqual([50, 50, 50]);
-  expect(fitScale([2, 1, 1], [100, 100, 100], 'stretch')).toEqual([50, 100, 100]);
-  // a flat model has no height to scale: it takes the uniform factor
-  expect(fitScale([2, 0, 1], [100, 100, 100], 'stretch')).toEqual([50, 50, 100]);
-  expect(fitScale([0, 0, 0], [1, 1, 1], 'contain')).toEqual([1, 1, 1]);
-  // a quarter turn puts the model's width along the item's depth
-  expect(acrossAndDeep(0, 120, 60)).toEqual([120, 60]);
-  expect(acrossAndDeep(90, 120, 60)).toEqual([60, 120]);
-  expect(acrossAndDeep(180, 120, 60)).toEqual([120, 60]);
-  // every built-in model but the plain box builds shapes
-  for (const key of BASE_MODELS.filter((k) => k !== 'box')) {
-    expect(baseModelShapes(key, { w: 60, d: 50, h: 100 }).length, key).toBeGreaterThan(0);
-  }
-});
-
 test('built-in and uploaded models are drawn at the item size, centred like its box', async () => {
   let changed = 0;
   const glb = boxGlb();
@@ -96,7 +78,7 @@ test('built-in and uploaded models are drawn at the item size, centred like its 
   expect(b.min.y).toBeCloseTo(-0.5, 2);
   expect(b.max.z - b.min.z).toBeLessThanOrEqual(0.5001);
   // Stockwire's front (+z) is turned to Stagewire's (-z)
-  expect(speaker.children[0].rotation.y).toBeCloseTo(Math.PI);
+  expect(speaker.rotation.y).toBeCloseTo(Math.PI);
   // a quarter-turned model is built with width and depth swapped, so it still fills the item
   const turned = boundsOf(library.objectFor({ base: 'speaker', turn: 90 }, item)!);
   expect(turned.max.x - turned.min.x).toBeCloseTo(0.6, 2);

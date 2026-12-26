@@ -223,6 +223,13 @@ In this app:
 - The theme is Light, Dark or Auto (follow the device), Auto by default (`src/stores/theme.js`,
   `src/utils/theme.js`). The crew view always runs dark (`setForcedDark`).
 
+### 3D models
+
+The built-in 3D models of equipment live in [sj-tech-sweden/3d-models](https://github.com/sj-tech-sweden/3d-models),
+which Stockwire Rental and Stagewire both use as the npm package `@sj-tech-sweden/3d-models`. Add and change models
+there, not here. Then take the new version. Stagewire draws a box for a model it doesn't know, so don't fall behind
+Stockwire Rental.
+
 ## 10. Responsiveness (mobile-first frontend)
 
 The web app is a PWA used on phones, not only desktops. Any new frontend

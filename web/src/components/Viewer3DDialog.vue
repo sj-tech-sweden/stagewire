@@ -1287,8 +1287,8 @@ function render() {
   renderer.render(scene, view);
 }
 
-// the same size to the centimetre: items that share it draw alike
-const sizeKey = ({ w, h, d }) => [w, h, d].map((n) => Math.round(n)).join('x');
+// the same size apart from rounding errors: items that share it draw alike
+const sizeKey = ({ w, h, d }) => [w, h, d].map((n) => Math.round(n * 100) / 100).join('x');
 
 function disposeGroup(group) {
   group.traverse((obj) => {
@@ -1332,7 +1332,7 @@ function lineOf(points, colour, loop = false) {
 }
 
 // A patched fixture with no model of its own is drawn as its shape instead of a box, lit or dark
-// (light off, or a fixture with no layout), so the rig reads as a rig: the par can of utils/baseModels.js, or a moving head whose yoke and
+// (light off, or a fixture with no layout), so the rig reads as a rig: the shared par can (utils/modelLibrary.js), or a moving head whose yoke and
 // head turn with pan and tilt, a bar with a lens per pixel cell, or a strobe (utils/liveShapes.js).
 // A hung moving head is drawn upside down, base up, as it hangs from a truss.
 function fixtureShape(d, pose, sizeCm) {
