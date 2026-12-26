@@ -79,10 +79,13 @@ test('a label for a cable shows both ends, is saved for the next time and printe
   await page.getByTestId('label-search').fill('multi');
   await expect(page.getByTestId('label-item')).toHaveCount(1);
   await page.getByTestId('label-all').click();
-  await page.getByTestId('label-print').click();
-  await expect(page.getByText('1 label printed')).toBeVisible();
+  // one for each end
+  await page.getByLabel('Copies of each label').fill('2');
+  await page.getByRole('button', { name: 'Print 2 labels' }).click();
+  await expect(page.getByText('2 labels printed')).toBeVisible();
   const printed = await takeLabels(page);
-  expect(printed).toHaveLength(1);
+  expect(printed).toHaveLength(2);
+  expect(printed[1]).toEqual(printed[0]);
   expect(hasBlack(printed[0])).toBe(true);
 
   // a label for a device has a link of its own in the QR code
@@ -93,7 +96,8 @@ test('a label for a cable shows both ends, is saved for the next time and printe
   const links = page.waitForResponse((res) => res.url().includes('/labels/links'));
   await page.getByTestId('label-print').click();
   expect(Object.keys(await (await links).json()).sort()).toEqual([stage.id, drums.id].sort());
-  await expect(page.getByText('2 labels printed')).toBeVisible();
+  await expect(page.getByTestId('label-print-dialog')).toBeHidden();
+  await expect.poll(async () => (await takeLabels(page)).length).toBe(2);
 
   // the channels have labels of their own, and the whole job has a strip for the console
   const list = await post(`${job}/channel-lists`, { name: 'FOH' });
@@ -123,4 +127,13 @@ test('a label for a cable shows both ends, is saved for the next time and printe
   await page.getByTestId('label-design-remove').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByTestId('label-design-remove')).toHaveCount(0);
+
+  // a change that is not saved is not lost without a question
+  await editor.getByRole('button', { name: 'Line', exact: true }).click();
+  await page.getByRole('link', { name: 'Back to the job' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(editor).toBeVisible();
+  await page.getByRole('link', { name: 'Back to the job' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Leave without saving' }).click();
+  await expect(editor).toBeHidden();
 });

@@ -1,7 +1,7 @@
 // What this app gives to the shared label editor (EcLabelEditor in @sj-tech-sweden/ui): what a label can be for, the
 // fields it can show, the ready-made designs and the texts. The data comes from the server
 // (api/app/domains/reports/label_items.py), and the drawing and printing are in @sj-tech-sweden/label-printing.
-import { createDesign, fieldsIn, readyDesigns } from '@sj-tech-sweden/label-printing';
+import { checkItems, createDesign, fieldsIn, readyDesigns } from '@sj-tech-sweden/label-printing';
 import { numberLabels } from '../composables/numberLabels';
 import { formatDateOnly } from './datetime';
 
@@ -499,6 +499,24 @@ export function readyMadeLabels(kind, t, items = []) {
   ];
 }
 
+const PROBLEMS = ['bad-barcode', 'bad-qrcode', 'small-code', 'close-code', 'no-value', 'text-cut', 'outside'];
+const MOST_NAMES = 3;
+
+/** What the user should know before the labels are printed: a sentence for each problem, with the names of the first items. */
+export function labelWarnings(design, items, content, onLabelPrinter, nameOf, t) {
+  const all = design.elements.flatMap((element) => [element, ...(element.elements ?? [])]);
+  // Another printer reaches the edges, or says itself that it doesn't.
+  const margin = onLabelPrinter ? undefined : { x: 0, y: 0 };
+  return checkItems(design, items, content, margin).map(({ id, code, items: at }) => {
+    const names = at.slice(0, MOST_NAMES).map((index) => nameOf(items[index])).join(', ');
+    return t('labels.warning', {
+      what: t(`labels.editor.kinds.${all.find((element) => element.id === id).kind}`),
+      problem: t(`labels.editor.problems.${code}`),
+      names: at.length > MOST_NAMES ? t('labels.andMore', { names, count: at.length - MOST_NAMES }) : names,
+    });
+  });
+}
+
 export function labelEditorTexts(t) {
   const own = (key, values) => t(`labels.editor.${key}`, values);
   const keys = [
@@ -506,7 +524,7 @@ export function labelEditorTexts(t) {
     'downwards', 'spacing', 'lineBetween', 'onlyUsed', 'fitContent', 'ownSize', 'tight', 'newText', 'searchFields', 'stage',
     'zoomIn', 'zoomOut', 'zoomFit', 'previousItem', 'nextItem', 'anyLength', 'label', 'labelSize', 'atLeast', 'turnLabel', 'help', 'shows',
     'insertField', 'unknownField', 'size', 'look', 'bold', 'left', 'center', 'right', 'fit', 'lines', 'whichLogo', 'place',
-    'fromLeft', 'fromTop', 'width', 'height', 'turn', 'copy', 'remove',
+    'fromLeft', 'fromTop', 'width', 'height', 'turn', 'copy', 'remove', 'top', 'middle', 'bottom', 'previousLabel', 'nextLabel',
   ];
   const texts = (names, from) => Object.fromEntries(names.map((name) => [name, t(`labels.editor.${from}${name}`)]));
   return {
@@ -515,7 +533,7 @@ export function labelEditorTexts(t) {
     add: t('app.actions.add'),
     severalLabels: (count) => own('severalLabels', { count }),
     kinds: texts(['text', 'qrcode', 'barcode', 'logo', 'line', 'repeat'], 'kinds.'),
-    problems: texts(['bad-barcode', 'small-code', 'text-cut', 'outside'], 'problems.'),
+    problems: texts(PROBLEMS, 'problems.'),
     number: numberLabels(t),
   };
 }

@@ -104,6 +104,41 @@
         :text="t('labels.noMatch')"
       />
 
+      <NumberField
+        v-model="copies"
+        live
+        nullable
+        integer
+        dense
+        outlined
+        :min="1"
+        :max="99"
+        :label="t('labels.copies')"
+        :disable="busy"
+        data-testid="label-copies"
+      />
+      <EcBanner
+        v-if="warnings.length"
+        tone="warning"
+        data-testid="label-warnings"
+      >
+        <div
+          v-for="warning in warnings"
+          :key="warning"
+        >
+          {{ warning }}
+        </div>
+      </EcBanner>
+      <div
+        v-if="busy && progress"
+        role="status"
+      >
+        <q-linear-progress
+          :value="progress.sent / progress.count"
+          color="primary"
+        />
+        {{ t('labels.progress', progress) }}
+      </div>
       <EcBanner
         v-if="error"
         tone="danger"
@@ -114,6 +149,17 @@
     </div>
     <template #actions>
       <q-btn
+        v-if="busy && target === 'brother'"
+        flat
+        no-caps
+        color="negative"
+        icon="stop"
+        :label="t('labels.stop')"
+        data-testid="label-stop"
+        @click="stop?.abort()"
+      />
+      <q-btn
+        v-else
         v-close-popup
         flat
         no-caps
@@ -124,9 +170,9 @@
         no-caps
         color="primary"
         icon="print"
-        :label="t('labels.printCount', { count: chosen.length }, chosen.length)"
+        :label="t('labels.printCount', { count: chosen.length * (copies || 0) }, chosen.length * (copies || 0))"
         :loading="busy"
-        :disable="!chosen.length || (target === 'brother' && !connected)"
+        :disable="!chosen.length || !copies || (target === 'brother' && !connected)"
         data-testid="label-print"
         @click="print"
       />
@@ -153,10 +199,11 @@ import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { api } from '@/boot/api';
 import AppDialog from '@/components/AppDialog.vue';
+import NumberField from '@/components/NumberField.vue';
 import { useAuthStore } from '@/stores/auth';
 import { togglePick } from '@/utils/bulkRows';
 import { apiErrorText } from '@/utils/errors';
-import { numbered, usedFields } from '@/utils/labelEditor';
+import { labelWarnings, numbered, usedFields } from '@/utils/labelEditor';
 import { printedMessages, printerErrorText } from '@/utils/labelPrinter';
 import { lifetimeOptions } from '@/utils/labels';
 
@@ -193,6 +240,9 @@ const search = ref('');
 const error = ref('');
 const busy = ref(false);
 const lifetime = ref(null);
+const copies = ref(1);
+const progress = ref(null);
+let stop = null;
 const hasLink = computed(() => usedFields(props.design).includes('link'));
 const shown = computed(() => {
   const wanted = (search.value || '').trim().toLowerCase();
@@ -203,6 +253,11 @@ const allShown = computed(() => {
   const count = shown.value.filter((item) => picked.value.has(item.id)).length;
   return count === shown.value.length ? true : count ? null : false;
 });
+const warnings = computed(() =>
+  props.modelValue
+    ? labelWarnings(props.design, chosen.value, props.content, target.value === 'brother', props.nameOf, t)
+    : [],
+);
 function chooseAll() {
   const next = new Set(picked.value);
   const add = allShown.value !== true;
@@ -215,6 +270,7 @@ watch(
     if (!open) return;
     error.value = '';
     search.value = '';
+    copies.value = 1;
     connected.value = isConnected();
   },
 );
@@ -235,6 +291,8 @@ async function connectPrinter() {
 async function print() {
   busy.value = true;
   error.value = '';
+  progress.value = null;
+  stop = new AbortController();
   try {
     let items = chosen.value;
     if (hasLink.value) {
@@ -242,9 +300,13 @@ async function print() {
       const { data } = await api.post(`/reports/jobs/${props.jobId}/labels/links`, body);
       items = items.map((item) => ({ ...item, link: data[item.id] }));
     }
-    const job = { design: props.design, items: numbered(items, auth.user?.email), content: props.content };
+    const job = { design: props.design, items: numbered(items, auth.user?.email), content: props.content, copies: copies.value };
     if (target.value === 'brother') {
-      printedMessages(await printDesign({ ...job, cut: true }), t).forEach((message) => $q.notify(message));
+      const onProgress = (sent, count) => {
+        progress.value = { sent, count };
+      };
+      const result = await printDesign({ ...job, cut: true, onProgress, signal: stop.signal });
+      printedMessages(result, t).forEach((message) => $q.notify(message));
     } else {
       await printOnPaper({ ...job, title: t('labels.pageTitle') });
     }

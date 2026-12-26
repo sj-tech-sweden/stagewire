@@ -5,7 +5,10 @@ const ERRORS = {
   'unsupported-printer': 'labels.unsupportedPrinter',
   'unknown-media': 'labels.unknownRoll',
   'wrong-media': 'labels.wrongRoll',
+  'too-large': 'labels.tooLarge',
   'bad-barcode': 'labels.badBarcode',
+  'bad-qrcode': 'labels.badQrcode',
+  stopped: 'labels.stopped',
   'popup-blocked': 'labels.popupBlocked',
 };
 export function printerErrorText(error, t) {

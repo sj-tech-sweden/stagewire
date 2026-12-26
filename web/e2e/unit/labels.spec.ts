@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { LINK_LIFETIMES, defaultPicks, labelDeviceId, sortBoxes } from '../../src/utils/labels';
-import { checkLabels, labelPages, unprintableMm } from '@sj-tech-sweden/label-printing';
+import { checkLabels, createDesign, labelPages, unprintableMm } from '@sj-tech-sweden/label-printing';
 import {
   LABEL_KINDS,
   labelContent,
@@ -8,6 +8,7 @@ import {
   labelFields,
   labelItems,
   labelRepeats,
+  labelWarnings,
   numbered,
   readyMadeLabels,
   usedFields,
@@ -150,4 +151,21 @@ test('a label shows the job, both ends of a cable, and the used sockets of a box
   const [, empty] = content.items({ source: 'sockets' }, box);
   expect(content.value({ source: 'channel' }, empty, box)).toBe('');
   expect(content.value({ source: 'name' }, empty, box)).toBe('Stage box A');
+});
+
+test('the user is told what is wrong before labels are printed, with the first names', () => {
+  const design = createDesign({
+    widthMm: 62,
+    heightMm: 29,
+    elements: [{ id: 'a', kind: 'text', text: '{name}', x: 5, y: 5, w: 20, h: 4 }],
+  });
+  const items = ['A', ...['B', 'C', 'D', 'E'].map((name) => name.repeat(60))].map((name) => ({ name }));
+  const content = { value: (_field: object, item: any) => item.name };
+  const t = (key: string, values?: object) => (values ? `${key} ${JSON.stringify(values)}` : key);
+  const warned = labelWarnings(design, items, content, true, (item: any) => item.name[0], t);
+  expect(warned).toHaveLength(1);
+  expect(warned[0]).toContain('labels.editor.problems.text-cut');
+  expect(warned[0]).toContain('B, C, D');
+  expect(warned[0]).toContain('"count\\":1');
+  expect(labelWarnings(design, items.slice(0, 1), content, true, (item: any) => item.name, t)).toEqual([]);
 });

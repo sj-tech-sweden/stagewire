@@ -122,7 +122,8 @@
 import { computed, onMounted, onUnmounted, reactive, ref, shallowReactive } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
-import { useRoute } from 'vue-router';
+import { createDesign } from '@sj-tech-sweden/label-printing';
+import { onBeforeRouteLeave, useRoute } from 'vue-router';
 import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import EcLabelEditor from '@sj-tech-sweden/ui/vue/EcLabelEditor.vue';
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue';
@@ -164,6 +165,19 @@ const designs = shallowReactive(
 // The saved design that each kind of label was opened from
 const opened = reactive({});
 
+// The designs as they were opened or saved. The editor gives a new one with every change.
+const kept = { ...designs };
+
+/** Asks first when there are changes to one of these kinds of labels that would be lost. */
+const mayLose = (kinds) =>
+  new Promise((resolve) => {
+    if (kinds.every((each) => designs[each] === kept[each])) return resolve(true);
+    confirm({ title: t('labels.leaveTitle'), message: t('labels.leaveQuestion'), okLabel: t('labels.leave'), danger: true })
+      .onOk(() => resolve(true))
+      .onCancel(() => resolve(false));
+  });
+onBeforeRouteLeave(() => mayLose(LABEL_KINDS));
+
 const content = labelContent(t, te);
 const NAMES = {
   device: (item) => item.name,
@@ -191,13 +205,16 @@ const readyMade = computed(() => [
   ...readyMadeLabels(kind.value, t, items.value[kind.value]).map((each) => ({ ...each, group: t('labels.groupApp') })),
 ]);
 
-function open(id) {
+async function open(id) {
+  if (id && !(await mayLose([kind.value]))) return;
   opened[kind.value] = id;
-  if (chosen.value) designs[kind.value] = chosen.value.design;
+  if (chosen.value) kept[kind.value] = designs[kind.value] = createDesign(chosen.value.design);
 }
 async function save(name, id) {
+  const [of, design] = [kind.value, designs[kind.value]];
   try {
-    opened[kind.value] = (await store.save({ id, kind: kind.value, name, design: designs[kind.value] })).id;
+    opened[of] = (await store.save({ id, kind: of, name, design })).id;
+    kept[of] = design;
     $q.notify({ type: 'positive', message: t('labels.saved') });
   } catch (error) {
     $q.notify({ type: 'negative', message: apiErrorText(error) });
