@@ -1420,6 +1420,8 @@ export default {
     noPrinter: 'No printer connected',
     connectPrinter: 'Connect printer',
     connectFailed: 'Could not connect the printer',
+    unsupportedPrinter: 'This is not a label printer that Stagewire knows ({model})',
+    printerReports: 'The printer reports: {errors}',
     download: 'Download PDF',
     print: 'Print | Print for {count} box | Print for {count} boxes',
     printed: '{count} label printed | {count} labels printed',

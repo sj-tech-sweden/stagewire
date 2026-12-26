@@ -11,8 +11,8 @@
         {{ t('labels.hint') }}
       </div>
 
-      <!-- Print to: a Brother QL straight over USB, or the PDF on any printer (stockwire-rental's
-             two ways, utils/brotherPrint.js). -->
+      <!-- Print to: a Brother QL straight over USB, or the PDF on any printer (the same
+             two ways as stockwire-rental, @sj-tech-sweden/label-printing). -->
       <div class="text-body2">
         {{ t('labels.printTo') }}
       </div>
@@ -49,7 +49,7 @@
             :label="t('labels.connectPrinter')"
             :loading="connecting"
             data-testid="labels-connect"
-            @click="connect"
+            @click="connectPrinter"
           />
         </template>
       </div>
@@ -212,14 +212,16 @@ import { apiErrorText } from '@/utils/errors';
 import { togglePick } from '@/utils/bulkRows';
 import { LINK_LIFETIMES, defaultPicks, sortBoxes } from '@/utils/labels';
 import { useAuthStore } from '@/stores/auth';
+// The labels arrive as 300 dpi bitmaps from the server (api labels.rasterize), so a direct print and
+// the PDF are the same labels.
 import {
-  connectPrinter,
+  connect,
   isConnected,
-  isWebUSBSupported,
+  isSupported,
   onDisconnect,
-  printBitmaps,
-  readLoadedRoll,
-} from '@/utils/brotherPrint';
+  printImages,
+  readStatus,
+} from '@sj-tech-sweden/label-printing';
 import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import NumberField from '@/components/NumberField.vue';
@@ -238,7 +240,7 @@ const loading = ref(false);
 const busy = ref(''); // '' | 'download' | 'print'
 // Where Print sends the labels. WebUSB (Chrome / Edge) can print straight to a Brother QL; the
 // system printer gets the PDF, opened in a new tab to print from the browser's viewer.
-const usb = isWebUSBSupported();
+const usb = isSupported();
 const target = ref(usb ? 'brother' : 'system');
 const connected = ref(false); // a ref: the printer lives on a plain module object
 const connecting = ref(false);
@@ -310,23 +312,34 @@ const ready = computed(
 // A die-cut roll is refused: these labels are as long as their content, so they need continuous
 // tape (the printer would reject the job anyway).
 async function syncRoll() {
-  const loaded = await readLoadedRoll();
+  const loaded = (await readStatus())?.media;
   if (!loaded) return;
   if (!loaded.continuous) throw new Error(t('labels.needsContinuous'));
   if (loaded.widthMm === 62 || loaded.widthMm === 29) options.roll_mm = loaded.widthMm;
 }
 
-async function connect() {
+// What went wrong with the printer, in the user's language. '' for any other error.
+const PRINTER_ERRORS = {
+  'not-connected': 'labels.noPrinter',
+  'unsupported-printer': 'labels.unsupportedPrinter',
+  'wrong-media': 'labels.needsContinuous',
+};
+const printerErrorText = (err) => (PRINTER_ERRORS[err?.code] ? t(PRINTER_ERRORS[err.code], err.details || {}) : '');
+
+async function connectPrinter() {
   connecting.value = true;
   try {
-    await connectPrinter();
+    await connect();
     connected.value = isConnected();
     await syncRoll().catch((err) => {
       error.value = err.message;
     });
-  } catch {
+  } catch (err) {
     connected.value = false;
-    $q.notify({ type: 'warning', message: t('labels.connectFailed') });
+    // closing the browser's list without a choice is not an error
+    if (err?.name !== 'NotFoundError') {
+      $q.notify({ type: 'warning', message: printerErrorText(err) || t('labels.connectFailed') });
+    }
   } finally {
     connecting.value = false;
   }
@@ -362,8 +375,14 @@ async function make(action) {
     const url = `/reports/jobs/${props.jobId}/labels/pdf`;
     if (direct) {
       const { data } = await api.post(url, { ...body, format: 'png' });
-      const count = await printBitmaps(data.labels, data.roll_mm);
+      const images = data.labels.map((label) => `data:image/png;base64,${label.png}`);
+      const { count, errors } = await printImages(images, { widthMm: data.roll_mm });
       $q.notify({ type: 'positive', message: t('labels.printed', { count }, count) });
+      // such as an open cover or an empty roll: the labels were sent, but may not come out
+      if (errors.length) {
+        const reported = errors.map((item) => item.message).join(', ');
+        $q.notify({ type: 'warning', timeout: 8000, message: t('labels.printerReports', { errors: reported }) });
+      }
     } else {
       const { data, headers } = await api.post(url, body, { responseType: 'blob' });
       const filename = headers['content-disposition']?.match(/filename="([^"]+)"/)?.[1] || 'labels.pdf';
@@ -381,7 +400,7 @@ async function make(action) {
         // not JSON: the error's own message below
       }
     }
-    error.value = apiErrorText(err);
+    error.value = printerErrorText(err) || apiErrorText(err);
     tab?.close();
   } finally {
     busy.value = '';
