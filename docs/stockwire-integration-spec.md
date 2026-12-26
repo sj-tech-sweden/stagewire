@@ -208,8 +208,8 @@ resolves that in `app/domains/stockwire/models3d.py` and exposes
 most 8 MB, cached by the browser for good since a Stockwire file id never changes its bytes).
 Stockwire answers are cached in Valkey for a minute (models) to five (products, categories).
 
-The built-in shapes are copied into `web/src/utils/baseModels.js` from stockwire-rental
-`frontend/src/utils/base-models.js`: **keep the two in step** when Stockwire adds or changes one.
+The built-in shapes come from the npm package `@sj-tech-sweden/3d-models`, which stockwire-rental uses too:
+**update it in both** when it gets new ones.
 A key Stagewire doesn't know yet is drawn as a box.
 
 ## 4. Endpoints Stagewire exposes (for the reverse direction)
