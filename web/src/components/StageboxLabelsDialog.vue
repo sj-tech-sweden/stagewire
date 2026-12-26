@@ -91,7 +91,7 @@
           outlined
           emit-value
           map-options
-          :options="lifetimeOptions"
+          :options="lifetimes"
           :label="t('labels.lifetime')"
           data-testid="labels-lifetime"
         />
@@ -173,6 +173,16 @@
     </div>
     <template #actions>
       <q-btn
+        flat
+        no-caps
+        color="primary"
+        icon="edit"
+        :label="t('labels.own')"
+        :to="`/jobs/${jobId}/labels`"
+        data-testid="labels-own"
+      />
+      <q-space />
+      <q-btn
         v-close-popup
         flat
         no-caps
@@ -210,7 +220,8 @@ import { useQuasar } from 'quasar';
 import { api } from '@/boot/api';
 import { apiErrorText } from '@/utils/errors';
 import { togglePick } from '@/utils/bulkRows';
-import { LINK_LIFETIMES, defaultPicks, sortBoxes } from '@/utils/labels';
+import { defaultPicks, lifetimeOptions, sortBoxes } from '@/utils/labels';
+import { printedMessages, printerErrorText } from '@/utils/labelPrinter';
 import { useAuthStore } from '@/stores/auth';
 // The labels arrive as 300 dpi bitmaps from the server (api labels.rasterize), so a direct print and
 // the PDF are the same labels.
@@ -261,18 +272,7 @@ const defaults = { roll_mm: 62, pitch_mm: 20, box_label: true, qr: true, strips:
 const options = reactive({ ...defaults });
 
 const auth = useAuthStore();
-// A never-expiring link is for editors only, as in the Share dialog (the API refuses it too).
-const lifetimeOptions = computed(() =>
-  LINK_LIFETIMES.filter((value) => value !== 0 || auth.canEdit).map((value) => ({
-    value,
-    label:
-      value === null
-        ? t('labels.lifetimeDefault')
-        : value === 0
-          ? t('labels.lifetimeNever')
-          : t('labels.lifetimeDays', { count: value / 1440 }, value / 1440),
-  })),
-);
+const lifetimes = computed(() => lifetimeOptions(auth.canEdit, t));
 
 watch(
   () => props.modelValue,
@@ -318,13 +318,8 @@ async function syncRoll() {
   if (loaded.widthMm === 62 || loaded.widthMm === 29) options.roll_mm = loaded.widthMm;
 }
 
-// What went wrong with the printer, in the user's language. '' for any other error.
-const PRINTER_ERRORS = {
-  'not-connected': 'labels.noPrinter',
-  'unsupported-printer': 'labels.unsupportedPrinter',
-  'wrong-media': 'labels.needsContinuous',
-};
-const printerErrorText = (err) => (PRINTER_ERRORS[err?.code] ? t(PRINTER_ERRORS[err.code], err.details || {}) : '');
+// These labels are as long as their content, so any wrong roll is one that isn't continuous.
+const printError = (err) => (err?.code === 'wrong-media' ? t('labels.needsContinuous') : printerErrorText(err, t));
 
 async function connectPrinter() {
   connecting.value = true;
@@ -338,7 +333,7 @@ async function connectPrinter() {
     connected.value = false;
     // closing the browser's list without a choice is not an error
     if (err?.name !== 'NotFoundError') {
-      $q.notify({ type: 'warning', message: printerErrorText(err) || t('labels.connectFailed') });
+      $q.notify({ type: 'warning', message: printError(err) || t('labels.connectFailed') });
     }
   } finally {
     connecting.value = false;
@@ -376,13 +371,8 @@ async function make(action) {
     if (direct) {
       const { data } = await api.post(url, { ...body, format: 'png' });
       const images = data.labels.map((label) => `data:image/png;base64,${label.png}`);
-      const { count, errors } = await printImages(images, { widthMm: data.roll_mm });
-      $q.notify({ type: 'positive', message: t('labels.printed', { count }, count) });
-      // such as an open cover or an empty roll: the labels were sent, but may not come out
-      if (errors.length) {
-        const reported = errors.map((item) => item.message).join(', ');
-        $q.notify({ type: 'warning', timeout: 8000, message: t('labels.printerReports', { errors: reported }) });
-      }
+      const result = await printImages(images, { widthMm: data.roll_mm });
+      printedMessages(result, t).forEach((message) => $q.notify(message));
     } else {
       const { data, headers } = await api.post(url, body, { responseType: 'blob' });
       const filename = headers['content-disposition']?.match(/filename="([^"]+)"/)?.[1] || 'labels.pdf';
@@ -400,7 +390,7 @@ async function make(action) {
         // not JSON: the error's own message below
       }
     }
-    error.value = printerErrorText(err) || apiErrorText(err);
+    error.value = printError(err) || apiErrorText(err);
     tab?.close();
   } finally {
     busy.value = '';

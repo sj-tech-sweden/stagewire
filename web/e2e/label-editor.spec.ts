@@ -1,0 +1,104 @@
+import { test, expect } from '@playwright/test';
+import { hasBlack, plugInPrinter, takeLabels } from './labelPrinter';
+import { ensureAdmin, login, API_BASE } from './helpers';
+
+test.beforeEach(async ({ request }) => {
+  await ensureAdmin(request);
+});
+
+test('a label for a cable shows both ends, is saved for the next time and printed', async ({ page, request }) => {
+  await plugInPrinter(page, { width: 62, length: 29 });
+  await login(page);
+  const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  const headers = { Authorization: `Bearer ${token}` };
+  const post = async (path: string, data: object) => {
+    const res = await request.post(`${API_BASE}/api/v1${path}`, { headers, data });
+    expect(res.status(), `${path}: ${await res.text()}`).toBeLessThan(300);
+    return res.json();
+  };
+  const now = Date.now();
+  const job = `/jobs/${(await post('/jobs', { title: `Labels ${now}` })).id}`;
+  const box = (name: string) =>
+    post(`${job}/graph/devices`, {
+      domain: 'audio',
+      kind: 'stagebox',
+      name,
+      ports: ['in', 'out'].map((direction) => ({
+        id: direction,
+        label: direction === 'in' ? 'Inputs' : 'Outputs',
+        direction,
+        connector: 'xlr3',
+        channels: 8,
+      })),
+    });
+  const [stage, drums] = [await box('Stage box'), await box('Drum box')];
+  await post(`${job}/graph/edges`, {
+    signal: 'audio',
+    src_device_id: drums.id,
+    src_port: 'out',
+    dst_device_id: stage.id,
+    dst_port: 'in',
+    cable_label: 'Multi 1',
+  });
+
+  // from the stagebox labels to the ones you make yourself
+  await page.goto(job);
+  await page.getByTestId('open-labels').click();
+  await page.getByTestId('labels-own').click();
+  const editor = page.locator('.ec-label-editor');
+  const label = editor.locator('.ec-label-editor__image');
+  await expect(label).toContainText('Drum box');
+  await page.getByTestId('label-kind').click();
+  await page.getByRole('option', { name: 'Cables' }).click();
+  await expect(label).toContainText('Drum box · Outputs');
+  await expect(label).toContainText('Stage box · Inputs');
+  await expect(label).toContainText(`Labels ${now}`);
+
+  // the name of the cable is a field of its own, the fields of the job are behind its name
+  await editor.getByRole('button', { name: 'Job', exact: true }).click();
+  await editor.getByRole('button', { name: /^Name of the cable/ }).click();
+  await expect(label).toContainText('Multi 1');
+
+  // saved for everyone: it comes live to a page that is already open
+  const other = await page.context().newPage();
+  await other.goto(`${job}/labels`);
+  await other.getByTestId('label-kind').click();
+  await other.getByRole('option', { name: 'Cables' }).click();
+  await page.getByTestId('label-design-save-new').click();
+  await page.getByRole('dialog').getByLabel('Name').fill(`Ours ${now}`);
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('label-design-remove')).toBeVisible();
+  await other.getByRole('button', { name: 'Ready-made' }).click();
+  await other.getByRole('dialog').getByRole('button', { name: new RegExp(`Ours ${now}`) }).click();
+  await expect(other.locator('.ec-label-editor__image')).toContainText('Multi 1');
+  await other.close();
+
+  // printed on the Brother printer
+  await page.getByTestId('label-open-print').click();
+  await page.getByTestId('label-connect').click();
+  await page.getByTestId('label-search').fill('multi');
+  await expect(page.getByTestId('label-item')).toHaveCount(1);
+  await page.getByTestId('label-all').click();
+  await page.getByTestId('label-print').click();
+  await expect(page.getByText('1 label printed')).toBeVisible();
+  const printed = await takeLabels(page);
+  expect(printed).toHaveLength(1);
+  expect(hasBlack(printed[0])).toBe(true);
+
+  // a label for a device has a link of its own in the QR code
+  await page.getByTestId('label-kind').click();
+  await page.getByRole('option', { name: 'Devices' }).click();
+  await page.getByTestId('label-open-print').click();
+  await page.getByTestId('label-all').click();
+  const links = page.waitForResponse((res) => res.url().includes('/labels/links'));
+  await page.getByTestId('label-print').click();
+  expect(Object.keys(await (await links).json()).sort()).toEqual([stage.id, drums.id].sort());
+  await expect(page.getByText('2 labels printed')).toBeVisible();
+
+  // removed again
+  await page.getByTestId('label-kind').click();
+  await page.getByRole('option', { name: 'Cables' }).click();
+  await page.getByTestId('label-design-remove').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByTestId('label-design-remove')).toHaveCount(0);
+});

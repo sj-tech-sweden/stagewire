@@ -1,5 +1,6 @@
 import re
 import secrets
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlencode
@@ -18,7 +19,8 @@ from app.core.db import get_db
 from app.domains.audio.models import ProductionJob
 from app.domains.auth.deps import can_edit, get_current_user, require_admin, viewer_allowed
 from app.domains.graph import patching, scope
-from app.domains.reports import labels, schemas
+from app.domains.graph.models import ConnectionEdge, GraphDevice
+from app.domains.reports import label_items, labels, schemas
 from app.domains.reports.context import JobOrVenue
 from app.domains.reports.models import ReportLetterhead, ReportTemplate
 from app.domains.reports.registry import (
@@ -407,6 +409,82 @@ async def label_boxes(
     ]
 
 
+def _check_lifetime(ttl_minutes: int | None, user) -> None:
+    if ttl_minutes == 0 and not can_edit(user):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Only editors can share a link that never expires"
+        )
+
+
+async def _box_links(
+    db: AsyncSession, job_id: UUID, user, ttl_minutes: int | None, locale: str | None
+) -> Callable[[str], str]:
+    """Makes one crew share link (view-only) and gives a function: the link of a box by its id."""
+    from app.domains.share import service as share_service
+
+    _link, token = await share_service.mint_share_link(
+        db,
+        job_id,
+        created_by=user.id or None,
+        ttl_minutes=ttl_minutes,
+        locale=locale,
+        can_bind_assets=False,
+    )
+    base = get_settings().effective_frontend_base_url.rstrip("/")
+    return lambda box_id: (
+        f"{base}/jobs/{job_id}/view?{urlencode({'token': token, 'device': box_id})}"
+    )
+
+
+@router.get("/jobs/{job_id}/labels/items")
+async def label_items_of_job(
+    job_id: UUID, db: AsyncSession = Depends(get_db), _user=Depends(get_current_user)
+) -> dict:
+    """What a label of the label editor can be for, with everything it can show (``label_items``):
+    the job, its devices with their sockets, and the cables with both their ends."""
+    await scope.require(db, job_id)
+    occupancy = await patching.load(db, job_id)
+    edges = list(await db.scalars(select(ConnectionEdge).where(ConnectionEdge.job_id == job_id)))
+    boxes = labels.boxes(occupancy, list(occupancy.nodes.values()))
+    job = await db.get(ProductionJob, job_id)
+    return {
+        "job": label_items.job_item(job),
+        "devices": label_items.device_items(list(occupancy.nodes.values()), boxes),
+        "cables": [label_items.cable_item(cable) for cable in label_items.cables(occupancy, edges)],
+    }
+
+
+class LabelLinkRequest(BaseModel):
+    device_ids: list[UUID] = Field(min_length=1, max_length=500)
+    # as in LabelRequest
+    ttl_minutes: int | None = Field(None, ge=0, le=60 * 24 * 30)
+    locale: str | None = None
+
+
+@router.post("/jobs/{job_id}/labels/links")
+@viewer_allowed
+async def label_links(
+    job_id: UUID,
+    payload: LabelLinkRequest,
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
+) -> dict[str, str]:
+    """The links for the QR codes of labels, by device: each opens the crew view on it. They
+    share one view-only link, made now, as the PDF of labels does (``label_pdf``)."""
+    _check_lifetime(payload.ttl_minutes, _user)
+    await scope.require(db, job_id)
+    wanted = [str(i) for i in dict.fromkeys(payload.device_ids)]
+    found = await db.scalars(
+        select(GraphDevice.id).where(
+            GraphDevice.job_id == job_id, GraphDevice.id.in_(payload.device_ids)
+        )
+    )
+    if len(set(found)) != len(wanted):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Some devices are not in this job")
+    url = await _box_links(db, job_id, _user, payload.ttl_minutes, payload.locale)
+    return {i: url(i) for i in wanted}
+
+
 @router.post("/jobs/{job_id}/labels/pdf")
 @viewer_allowed
 async def label_pdf(
@@ -424,10 +502,8 @@ async def label_pdf(
     one that never expires.
     """
     qr = payload.box_label and payload.qr
-    if qr and payload.ttl_minutes == 0 and not can_edit(_user):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "Only editors can share a link that never expires"
-        )
+    if qr:
+        _check_lifetime(payload.ttl_minutes, _user)
     found = {box.id: box for box in await _label_boxes(db, job_id)}
     wanted = [str(i) for i in dict.fromkeys(payload.device_ids)]
     missing = [i for i in wanted if i not in found]
@@ -438,21 +514,10 @@ async def label_pdf(
     job = await db.get(ProductionJob, job_id)
     qr_url = None
     if qr:
-        from app.domains.share import service as share_service
-
-        _link, token = await share_service.mint_share_link(
-            db,
-            job_id,
-            created_by=_user.id or None,
-            ttl_minutes=payload.ttl_minutes,
-            locale=payload.locale,
-            can_bind_assets=False,
-        )
-        base = get_settings().effective_frontend_base_url.rstrip("/")
+        box_url = await _box_links(db, job_id, _user, payload.ttl_minutes, payload.locale)
 
         def qr_url(box: labels.Box) -> str:
-            query = urlencode({"token": token, "device": box.id})
-            return f"{base}/jobs/{job_id}/view?{query}"
+            return box_url(box.id)
 
     # drawing and rasterizing is CPU work: off the event loop, so other requests keep flowing
     content = await run_in_threadpool(

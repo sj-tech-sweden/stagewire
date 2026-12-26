@@ -112,7 +112,10 @@ itself.
   with the link can open it without an account. Links expire after 24 hours by default and can be
   revoked.
 - **Labels** prints stagebox and cable labels on Brother QL printers (62 or 29 mm rolls), straight
-  from Chrome or Edge over USB, or as a PDF for any printer.
+  from Chrome or Edge over USB, or as a PDF for any printer. **Make your own labels** opens an
+  editor for labels of any size, for the devices and the cables of the job. They can show the
+  job's venue, dates and customer, what a cable carries and both its ends, and the sockets of a
+  box. A saved design is there for everyone, in every job.
 - **Displays** sends a view to screens on stage or at FOH. Open `/display` on the screen's browser
   and pair it with the code it shows. See [display screens](displays.md).
 - **Keep offline** keeps the job's latest copy on this device to read without network. Jobs within

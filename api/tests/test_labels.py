@@ -12,6 +12,7 @@ from reportlab.lib.units import mm
 
 from app.domains.reports import labels
 from app.main import app
+from tests.test_channel_templates import _viewer_headers
 from tests.test_patching import Job
 
 
@@ -152,3 +153,112 @@ async def test_labels_list_the_boxes_and_print_one_label_per_page_with_a_box_qr(
         ):
             res = await client.post(f"{url}/pdf", json=bad, headers=auth_headers)
             assert res.status_code == code, (bad, res.text)
+
+
+@pytest.mark.asyncio
+async def test_label_items_hold_the_job_its_devices_and_both_ends_of_every_cable(auth_headers):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job = await Job(client, auth_headers).setup()
+        job_id = job.api.rsplit("/", 1)[1]
+        kick, _ = await job.channel(1, "Kick")
+        assert (await job.soft(kick, job.ref(3))).status_code == 200
+        ends = []
+        for name, direction in (("Distro", "out"), ("Dimmer", "in")):
+            port = {"id": "mains", "label": "Mains", "direction": direction, "signal": "power"}
+            body = {"domain": "power", "kind": "distro", "name": name, "ports": [port]}
+            ends.append((await job.post("graph/devices", body))["id"])
+        edge = {"signal": "power", "src_device_id": ends[0], "src_port": "mains"}
+        edge |= {"dst_device_id": ends[1], "dst_port": "mains", "cable_label": "P1"}
+        await job.post("graph/edges", edge)
+        res = await client.get(f"/api/v1/reports/jobs/{job_id}/labels/items", headers=auth_headers)
+        assert res.status_code == 200, res.text
+        items = res.json()
+        assert items["job"]["title"] == "Patching"
+        assert items["job"]["start_date"] is None
+
+        # gear only: no channels or lists, and the sockets with the channel on each
+        devices = {d["name"]: d for d in items["devices"]}
+        assert list(devices) == ["AB168", "AR2412", "Dimmer", "Distro", "Mic Kick"]
+        sockets = {(s["port"], s["number"]): s["channel"] for s in devices["AR2412"]["sockets"]}
+        assert len(sockets) == 48
+        assert [text for text in sockets.values() if text] == ["Ch 1 Kick"]
+
+        # the microphone's cable, the one between the boxes and the power, each once
+        cables = {c["from"]["device"]: c for c in items["cables"] if c["signal"] == "audio"}
+        assert set(cables) == {"AR2412", "Mic Kick"}
+        mic = cables["Mic Kick"]
+        assert (mic["to"]["device"], mic["to"]["socket"]) == ("AR2412", 3)
+        assert mic["to"]["text"] == f"AR2412 · {mic['to']['port']} 3"
+        assert mic["carries"] == "Ch 1 Kick"
+        assert mic["from"]["socket"] is None  # a microphone has one: no number needed
+        assert cables["AR2412"]["to"]["device"] == "AB168"
+        [power] = [c for c in items["cables"] if c["signal"] == "power"]
+        assert (power["name"], power["from"]["text"]) == ("P1", "Distro · Mains")
+        assert power["to"]["text"] == "Dimmer · Mains"
+
+        # one share link for all the QR codes, only for devices of this job
+        url = f"/api/v1/reports/jobs/{job_id}/labels/links"
+        ids = [job.box["id"], job.box2["id"]]
+        res = await client.post(url, json={"device_ids": ids}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        links = {i: parse_qs(urlparse(link).query) for i, link in res.json().items()}
+        assert {i: query["device"] for i, query in links.items()} == {i: [i] for i in ids}
+        assert links[ids[0]]["token"] == links[ids[1]]["token"]
+        res = await client.post(url, json={"device_ids": [job_id]}, headers=auth_headers)
+        assert res.status_code == 404
+        # a viewer may print, but not make a link that never expires
+        viewer = await _viewer_headers()
+        for minutes, status in ((60, 200), (0, 403)):
+            body = {"device_ids": ids, "ttl_minutes": minutes}
+            assert (await client.post(url, json=body, headers=viewer)).status_code == status
+        res = await client.post(url, json={"device_ids": []}, headers=auth_headers)
+        assert res.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_saved_label_designs_are_shared_live_and_only_editors_change_them(
+    auth_headers, monkeypatch
+):
+    events = []
+
+    async def spy(kind, payload):
+        events.append((kind, [d["name"] for d in payload["designs"]]))
+
+    monkeypatch.setattr("app.domains.audio.ws.publish_instance_event", spy)
+    viewer = await _viewer_headers()
+    url = "/api/v1/label-designs"
+    part = {"id": "a", "kind": "text", "text": "{from.text}", "x": 3, "y": 3, "w": 50, "h": 6}
+    repeat = {
+        **{"id": "r", "kind": "repeat", "source": "sockets", "x": 0, "y": 0, "w": 20, "h": 20},
+        "elements": [{**part, "id": "b"}],
+    }
+    body = {
+        "kind": "cable",
+        "name": "Ours",
+        "design": {"version": 2, "widthMm": 62, "heightMm": 29, "elements": [part, repeat]},
+    }
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        made = await client.post(url, json=body, headers=auth_headers)
+        assert made.status_code == 201, made.text
+        design = made.json()
+        assert design["design"]["elements"][0]["text"] == "{from.text}"
+        assert design["design"]["elements"][1]["elements"][0]["id"] == "b"
+        row = f"{url}/{design['id']}"
+        try:
+            listed = (await client.get(url, headers=viewer)).json()
+            assert design["id"] in {d["id"] for d in listed}
+            for request in (
+                client.post(url, json=body, headers=viewer),
+                client.put(row, json=body, headers=viewer),
+                client.delete(row, headers=viewer),
+            ):
+                assert (await request).status_code == 403
+            res = await client.put(row, json={**body, "name": "Ours 2"}, headers=auth_headers)
+            assert res.json()["name"] == "Ours 2"
+            bad = {**body, "design": {**body["design"], "widthMm": 0}}
+            assert (await client.put(row, json=bad, headers=auth_headers)).status_code == 422
+        finally:
+            assert (await client.delete(row, headers=auth_headers)).status_code == 204
+        assert (await client.delete(row, headers=auth_headers)).status_code == 404
+    assert [kind for kind, _ in events] == ["label_designs.update"] * 3
+    assert "Ours" in events[0][1] and "Ours 2" in events[1][1] and "Ours 2" not in events[2][1]

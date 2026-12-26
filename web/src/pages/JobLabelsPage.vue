@@ -1,0 +1,249 @@
+<template>
+  <q-page
+    class="q-pa-md"
+    data-testid="job-labels-page"
+    data-view-ok
+  >
+    <EcPageHeader
+      :title="t('labels.pageTitle')"
+      :back-label="t('labels.back')"
+      :back-to="`/jobs/${jobId}`"
+    >
+      <template v-if="auth.canEdit">
+        <q-btn
+          v-if="chosen"
+          flat
+          no-caps
+          color="negative"
+          icon="delete"
+          :label="t('labels.removeDesign')"
+          data-testid="label-design-remove"
+          @click="remove"
+        />
+        <q-btn
+          v-if="chosen"
+          outline
+          no-caps
+          color="primary"
+          icon="save"
+          :label="t('app.actions.save')"
+          data-testid="label-design-save"
+          @click="save(chosen.name, chosen.id)"
+        />
+        <q-btn
+          outline
+          no-caps
+          color="primary"
+          icon="save_as"
+          :label="t('labels.saveAsNew')"
+          data-testid="label-design-save-new"
+          @click="saveAsNew"
+        />
+      </template>
+      <q-btn
+        unelevated
+        no-caps
+        color="primary"
+        icon="print"
+        :label="t('app.actions.print')"
+        :disable="!items[kind].length"
+        data-testid="label-open-print"
+        @click="printing = true"
+      />
+    </EcPageHeader>
+
+    <div class="row q-col-gutter-sm q-mb-md">
+      <div class="col-12 col-sm-4 col-md-3">
+        <q-select
+          v-model="kind"
+          dense
+          outlined
+          emit-value
+          map-options
+          :options="LABEL_KINDS.map((value) => ({ value, label: t(`labels.kinds.${value}`) }))"
+          :label="t('labels.labelFor')"
+          data-testid="label-kind"
+        />
+      </div>
+      <div class="col-12 col-sm-8 col-md-4">
+        <q-select
+          :model-value="chosen?.id ?? null"
+          dense
+          outlined
+          clearable
+          emit-value
+          map-options
+          :options="saved.map(({ id, name }) => ({ value: id, label: name }))"
+          :label="t('labels.savedDesign')"
+          :disable="!saved.length"
+          data-testid="label-saved"
+          @update:model-value="open"
+        />
+      </div>
+    </div>
+
+    <EcEmptyState
+      v-if="loaded && !items[kind].length"
+      icon="label"
+      :text="t('labels.nothing')"
+      class="q-mb-md"
+      data-testid="label-nothing"
+    />
+    <EcLabelEditor
+      v-if="loaded"
+      :key="kind"
+      v-model="designs[kind]"
+      class="job-labels__editor"
+      :fields="labelFields(kind, used, t)"
+      :fields-title="t(`labels.fieldsOf.${kind}`)"
+      :repeats="labelRepeats(kind, t)"
+      :items="items[kind]"
+      :item-name="nameOf"
+      :content="content"
+      :ready-made="readyMade"
+      :labels="labelEditorTexts(t)"
+    />
+
+    <LabelPrintDialog
+      v-model="printing"
+      :job-id="jobId"
+      :design="designs[kind]"
+      :items="items[kind]"
+      :name-of="nameOf"
+      :caption-of="captionOf"
+      :content="content"
+    />
+  </q-page>
+</template>
+
+<script setup>
+// Labels that users make themselves, for the devices and the cables of a job (EcLabelEditor from the shared ui
+// package). The simple labels for stageboxes are in StageboxLabelsDialog.vue.
+import { computed, onMounted, onUnmounted, reactive, ref, shallowReactive } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { useQuasar } from 'quasar';
+import { useRoute } from 'vue-router';
+import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcLabelEditor from '@sj-tech-sweden/ui/vue/EcLabelEditor.vue';
+import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue';
+import { api } from '@/boot/api';
+import LabelPrintDialog from '@/components/LabelPrintDialog.vue';
+import { useConfirm } from '@/composables/useConfirm';
+import { useJobSocket } from '@/composables/useJobSocket';
+import { usePrompt } from '@/composables/usePrompt';
+import { useAuthStore } from '@/stores/auth';
+import { useLabelDesignsStore } from '@/stores/labelDesigns';
+import { apiErrorText } from '@/utils/errors';
+import {
+  LABEL_KINDS,
+  labelContent,
+  labelEditorTexts,
+  labelFields,
+  labelItems,
+  labelRepeats,
+  readyMadeLabels,
+  usedFields,
+} from '@/utils/labelEditor';
+
+const { t, te } = useI18n();
+const $q = useQuasar();
+const confirm = useConfirm();
+const prompt = usePrompt();
+const auth = useAuthStore();
+const store = useLabelDesignsStore();
+const jobId = useRoute().params.jobId;
+
+const kind = ref('device');
+const loaded = ref(false);
+const printing = ref(false);
+const items = ref({ device: [], cable: [] });
+const designs = shallowReactive(
+  Object.fromEntries(LABEL_KINDS.map((each) => [each, readyMadeLabels(each, t)[0].design])),
+);
+// The saved design that each kind of label was opened from
+const opened = reactive({ device: null, cable: null });
+
+const content = labelContent(t, te);
+const nameOf = (item) => (kind.value === 'cable' ? `${item.from.text} → ${item.to.text}` : item.name);
+const captionOf = (item) =>
+  (kind.value === 'cable' ? [item.name, item.carries, content.value({ source: 'signal' }, item)] : [item.product])
+    .filter(Boolean)
+    .join(' · ');
+
+const saved = computed(() => store.items.filter((item) => item.kind === kind.value));
+const chosen = computed(() => saved.value.find(({ id }) => id === opened[kind.value]) ?? null);
+const used = computed(() => usedFields(designs[kind.value]));
+const readyMade = computed(() => [
+  ...saved.value.map(({ name, design }) => ({ label: name, design, group: t('labels.groupOwn') })),
+  ...readyMadeLabels(kind.value, t).map((each) => ({ ...each, group: t('labels.groupApp') })),
+]);
+
+function open(id) {
+  opened[kind.value] = id;
+  if (chosen.value) designs[kind.value] = chosen.value.design;
+}
+async function save(name, id) {
+  try {
+    opened[kind.value] = (await store.save({ id, kind: kind.value, name, design: designs[kind.value] })).id;
+    $q.notify({ type: 'positive', message: t('labels.saved') });
+  } catch (error) {
+    $q.notify({ type: 'negative', message: apiErrorText(error) });
+  }
+}
+const saveAsNew = () =>
+  prompt({
+    title: t('labels.saveAsNew'),
+    message: t('labels.saveAsNewHelp'),
+    label: t('labels.designName'),
+    okLabel: t('app.actions.save'),
+    field: { maxlength: 160 },
+  }).onOk((name) => save(name.trim()));
+const remove = () =>
+  confirm({
+    title: t('labels.removeDesign'),
+    message: t('labels.removeDesignQuestion', { name: chosen.value.name }),
+    danger: true,
+  }).onOk(async () => {
+    try {
+      await store.remove(chosen.value.id);
+    } catch (error) {
+      $q.notify({ type: 'negative', message: apiErrorText(error) });
+    }
+  });
+
+// The link is made when the label is printed. Until then the QR code holds one that is just as long, so that it looks
+// and is checked as it will be printed.
+const LINK_TOKEN_LENGTH = 291; // of a share token, api/app/domains/share/service.py
+const exampleLink = (id) => `${window.location.origin}/jobs/${jobId}/view?token=${'x'.repeat(LINK_TOKEN_LENGTH)}&device=${id}`;
+async function load() {
+  const { data } = await api.get(`/reports/jobs/${jobId}/labels/items`);
+  items.value = labelItems(data, exampleLink);
+}
+let timer = null;
+const socket = useJobSocket(jobId, () => {
+  clearTimeout(timer);
+  timer = setTimeout(() => load().catch(() => {}), 800);
+});
+const leave = store.open();
+onUnmounted(() => {
+  clearTimeout(timer);
+  leave();
+});
+onMounted(async () => {
+  try {
+    await Promise.all([load(), store.load()]);
+  } catch (error) {
+    $q.notify({ type: 'negative', message: apiErrorText(error) });
+  }
+  loaded.value = true;
+  socket.connect();
+});
+</script>
+
+<style scoped>
+@media (min-width: 1024px) {
+  .job-labels__editor {
+    height: max(560px, calc(100vh - 230px));
+  }
+}
+</style>

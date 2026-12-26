@@ -15,6 +15,15 @@ export const defaultPicks = (boxes) =>
 // server's default, 0 a link that never expires.
 export const LINK_LIFETIMES = [null, 60 * 24, 60 * 24 * 7, 60 * 24 * 30, 0];
 
+// Those choices for a select. A never-expiring link is for editors only, as in the Share dialog (the
+// API refuses it too).
+export const lifetimeOptions = (canEdit, t) =>
+  LINK_LIFETIMES.filter((value) => value !== 0 || canEdit).map((value) => {
+    if (value === null) return { value, label: t('labels.lifetimeDefault') };
+    if (value === 0) return { value, label: t('labels.lifetimeNever') };
+    return { value, label: t('labels.lifetimeDays', { count: value / 1440 }, value / 1440) };
+  });
+
 // The box a scanned code names, when the code is a box label's QR (a crew-view link of this job,
 // `…/jobs/<job>/view?token=…&device=<id>`); otherwise null, and the scan matches as before.
 export function labelDeviceId(value, jobId) {

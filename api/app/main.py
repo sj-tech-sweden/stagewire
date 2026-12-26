@@ -40,6 +40,7 @@ from app.domains.micplan.router import router as micplan_router
 from app.domains.netbox.router import public_router as netbox_public_router
 from app.domains.netbox.router import router as netbox_router
 from app.domains.readiness.router import router as readiness_router
+from app.domains.reports.label_designs import router as label_designs_router
 from app.domains.reports.router import router as reports_router
 from app.domains.rigging.router import router as rigging_router
 from app.domains.rigging.router import venue_router as rigging_venue_router
@@ -113,6 +114,7 @@ def create_app() -> FastAPI:
     app.include_router(lighting_recordings_router, prefix="/api/v1")
     app.include_router(readiness_router, prefix="/api/v1")
     app.include_router(reports_router, prefix="/api/v1")
+    app.include_router(label_designs_router, prefix="/api/v1")
     app.include_router(rigging_router, prefix="/api/v1")
     app.include_router(rigging_venue_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
