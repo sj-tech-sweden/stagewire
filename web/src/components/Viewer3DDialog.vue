@@ -32,6 +32,7 @@
           dense
           color="amber"
           :label="t('liveLight.toggle')"
+          data-view-ok
           data-testid="viewer-3d-live"
           @update:model-value="setLive"
         >
@@ -968,7 +969,6 @@ const liveSummary = computed(() =>
 const liveNotes = computed(() => {
   const notes = [];
   if (!live.utility.value) notes.push(t(live.linkedOld.value ? 'liveLight.oldLink' : 'liveLight.noLink'));
-  else if (!live.canStart.value) notes.push(t('liveLight.viewer'));
   if (live.error.value) notes.push(live.error.value);
   if (live.noLayout.value) notes.push(t('liveLight.noLayout', { n: live.noLayout.value }));
   if (live.overCap.value.length) notes.push(t('liveLight.overCap', { universes: universeList(live.overCap.value) }));

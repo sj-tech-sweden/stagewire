@@ -3279,7 +3279,6 @@ export default {
     nothing: "Live: ingen patchad armatur har någon 3D-layout än",
     noLink: "länka en Link till jobbets ljus på fliken Ljus för att se ljusbordet",
     oldLink: "den Link som är länkad till jobbet är för gammal för live-DMX; uppdatera den",
-    viewer: "en redigerare måste starta lyssningen i Link; du ser ljuset medan den kör",
     noLayout: "utan 3D-layout, så mörka: {n} (sätts per läge i armaturbiblioteket)",
     overCap: "denna Link bevakar högst 16 universum åt gången (4 före senaste uppdateringen): {universes} visas inte",
     silent: "inget hörs på {universes}",

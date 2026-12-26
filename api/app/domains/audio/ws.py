@@ -39,6 +39,8 @@ realtime_bus = RealtimeBus(
 CREW_EVENT_PREFIXES = ("list.", "channel.", "lighting.", "graph.device.", "graph.edge.", "device.")
 CREW_EVENT_TYPES = frozenset({"mixer.levels", "job.delete", "history.restore", "micplan.upsert"})
 CREW_ID_ONLY_TYPES = frozenset({"job.update", "stockwire.job.upsert"})
+# Account names on an event (lighting looks and recordings) that a crew socket is not sent.
+CREW_HIDDEN_KEYS = frozenset({"updated_by", "created_by"})
 
 
 def crew_message(message: dict) -> dict | None:
@@ -49,6 +51,11 @@ def crew_message(message: dict) -> dict | None:
         job_id = payload.get("id") if isinstance(payload, dict) else None
         return {"type": kind, "payload": {"id": job_id}}
     if kind in CREW_EVENT_TYPES or kind.startswith(CREW_EVENT_PREFIXES):
+        payload = message.get("payload")
+        if isinstance(payload, dict) and CREW_HIDDEN_KEYS & payload.keys():
+            # who saved a look or recording is the team's business, not a share link's
+            payload = {k: v for k, v in payload.items() if k not in CREW_HIDDEN_KEYS}
+            return {**message, "payload": payload}
         return message
     return None
 
@@ -160,10 +167,26 @@ async def publish_meter_levels(job_id, payload: dict) -> None:
     await realtime_bus.publish("job", meters_room(job_id), message)
 
 
+# Live DMX from the Link's monitor (``lighting.monitor.frame``): up to 16 universes, up to 30
+# times a second each. Like meters it goes only to the sockets of views that show it (the DMX
+# monitor table and the 3D view's live light send ``lighting.monitor.follow`` while open), never to
+# the whole job room with every tab and crew phone in it. Membership lasts until
+# ``lighting.monitor.unfollow`` or the socket closes; Link's own watch (the REST call) times out.
+def dmx_room(job_id) -> str:
+    return f"dmx:{job_id}"
+
+
+async def publish_monitor_frame(job_id, payload: dict) -> None:
+    message = {"type": "lighting.monitor.frame", "payload": payload}
+    await manager.broadcast(dmx_room(job_id), message)
+    await realtime_bus.publish("job", dmx_room(job_id), message)
+
+
 async def _handle_client_message(
     websocket: WebSocket, job_id: str, raw: str, state: dict[str, float]
 ) -> None:
-    """The only messages a job socket sends: ``mixer.watch`` / ``mixer.unwatch`` (issue #342).
+    """The only messages a job socket sends: ``mixer.watch`` / ``mixer.unwatch`` (issue #342) and
+    ``lighting.monitor.follow`` / ``.unfollow`` (live DMX, ``dmx_room``).
 
     A mic plan view sends ``mixer.watch`` every few seconds while it is open. That keeps its socket
     in the meters room and marks the job as watched for ``METER_WATCH_SECONDS``, which is what lets
@@ -184,6 +207,10 @@ async def _handle_client_message(
     elif kind == "mixer.unwatch":
         manager.disconnect(websocket, meters_room(job_id))
         state.pop("watched_at", None)
+    elif kind == "lighting.monitor.follow":
+        await manager.connect(websocket, dmx_room(job_id))
+    elif kind == "lighting.monitor.unfollow":
+        manager.disconnect(websocket, dmx_room(job_id))
 
 
 async def publish_venue_event(venue_id, event_type: str, payload) -> None:
@@ -314,6 +341,7 @@ async def job_ws(websocket: WebSocket, job_id: str, db: AsyncSession = Depends(g
     finally:
         manager.disconnect(websocket, job_id)
         manager.disconnect(websocket, meters_room(job_id))
+        manager.disconnect(websocket, dmx_room(job_id))
         manager.forget(websocket)
 
 

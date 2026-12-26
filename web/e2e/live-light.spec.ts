@@ -62,21 +62,30 @@ async function fakeLink(page: Page, token: string) {
             payload: { platform: 'e2e', version: '41', console_model: '', capabilities: { protocol: 41, lighting_monitor: true } },
           }),
         );
+      // the last watch: like a real Link, the whole universe again every few seconds (its keyframe),
+      // so a frame never goes stale between the view's renewals (every 10 s) on a slow machine
+      let current: { job_id: string; context: string; universes: { universe: number }[] } | null = null;
+      const send = () => {
+        if (!current || ws.readyState !== WebSocket.OPEN) return;
+        for (const u of current.universes) {
+          const sources = [{ kind: 'sacn', name: 'FOH desk', ip: '10.0.0.9', priority: 100 }];
+          ws.send(
+            JSON.stringify({
+              type: 'lighting.monitor.frame',
+              payload: { job_id: current.job_id, context: current.context, universe: u.universe, sources, fight: false, levels: frames[u.universe] },
+            }),
+          );
+        }
+      };
+      setInterval(send, 2000);
       ws.onmessage = (event) => {
         const message = JSON.parse(event.data);
         if (message.type !== 'lighting.monitor' || message.payload.action !== 'watch') return;
         const p = message.payload;
         w.__watched!.push(p.universes.map((u: { universe: number }) => u.universe));
         w.__rates!.push(p.rate);
-        for (const u of p.universes) {
-          const sources = [{ kind: 'sacn', name: 'FOH desk', ip: '10.0.0.9', priority: 100 }];
-          ws.send(
-            JSON.stringify({
-              type: 'lighting.monitor.frame',
-              payload: { job_id: p.job_id, context: p.context, universe: u.universe, sources, fight: false, levels: frames[u.universe] },
-            }),
-          );
-        }
+        current = p;
+        send();
       };
     },
     { url: API_BASE.replace(/^http/, 'ws'), token, frames: { 1: show(1), 2: show(2) } },

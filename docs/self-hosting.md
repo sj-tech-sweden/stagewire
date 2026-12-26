@@ -83,6 +83,24 @@ on its settings page. Install the new Link from the same release. The download l
 GitHub releases page; set `LINK_DOWNLOAD_URL` on the API to send your crew somewhere else (for
 example a file share with the Link builds you have tested).
 
+### Notes per release
+
+**1.27.0**
+
+- **Stagewire Link:** install the Link from this release (protocol 41). An older Link keeps
+  working, with less: live light in the 3D view watches at most 4 universes at 10 updates a second,
+  and the lighting checks need protocol 34 (network check), 35 (RDM check), 36 (set a DMX address),
+  37 (identify), 38 (lamp hours) and 39 (live DMX).
+- **New, all optional:** `LOGIN_LIMIT_PER_ADDRESS` with `FORWARDED_ALLOW_IPS` (on in the bundled
+  compose file, see [Other settings](#other-settings)), `CSP_REPORT_ONLY`, `CSP_FRAME_ANCESTORS` and
+  `CSP_EXTRA_CONNECT` on the web container ([Content-Security-Policy](#content-security-policy)),
+  `LINK_DOWNLOAD_URL` on the API, and an organisation login for GDTF Share in Settings (to fill
+  fixture types from gdtf-share.com).
+- **Migrations:** new tables for 3D looks, DMX recordings and fixture models, and a layout per
+  fixture mode. They run as the API starts; take the backup first, as always.
+- **Headers:** the web container now sends a strict Content-Security-Policy. If you embed Stagewire
+  in another page or the browser calls another origin directly, set the CSP settings above.
+
 ## Backups
 
 Everything worth keeping is in two places: the PostgreSQL database and the `uploads` volume (stage

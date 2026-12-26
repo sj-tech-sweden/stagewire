@@ -1,6 +1,7 @@
 <template>
-  <!-- Live DMX monitor (Link protocol 39, #399). An editor picks up to 4 universes and starts it;
-       the job's linked Link listens and sends the levels as they change, to everyone on the job.
+  <!-- Live DMX monitor (Link protocol 39, #399). Anyone on the job (viewers too: Link only
+       listens) picks up to 4 universes and starts it; the job's linked Link sends the levels as
+       they change, to everyone on the job who has this table or the 3D view's live light open.
        Link only listens. It stops on its own 30 s after this view stops renewing (closed tab,
        Stop, or leaving the tab), so nothing keeps running when nobody watches. -->
   <q-expansion-item
@@ -47,7 +48,7 @@
         :color="picked.includes(n) ? 'primary' : undefined"
         :text-color="picked.includes(n) ? 'white' : undefined"
         :disable="!picked.includes(n) && picked.length >= 4"
-        data-edit
+        data-view-ok
         :data-testid="`dmx-monitor-pick-${n}`"
         @click="togglePick(n)"
       >
@@ -61,7 +62,7 @@
         icon="play_arrow"
         :label="t('dmxMonitor.start')"
         :disable="!picked.length"
-        data-edit
+        data-view-ok
         data-testid="dmx-monitor-start"
         @click="start"
       />
@@ -73,7 +74,7 @@
         color="primary"
         icon="stop"
         :label="t('dmxMonitor.stop')"
-        data-edit
+        data-view-ok
         data-testid="dmx-monitor-stop"
         @click="stop"
       />
@@ -140,7 +141,7 @@ import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import { computed, onBeforeUnmount, ref, toRef, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
-import { useLightingNetworkStore } from '@/stores/lightingNetwork';
+import { newMonitorWatcher, useLightingNetworkStore } from '@/stores/lightingNetwork';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 
 const MONITOR_MIN_PROTOCOL = 39;
@@ -174,6 +175,17 @@ const linkedOld = computed(() =>
 
 const open = ref(false);
 const picked = ref([]);
+// this table's own id, so its Stop leaves alone what another view still watches
+const watcher = newMonitorWatcher();
+// live DMX reaches this tab only while the table is open (the server's DMX room)
+let following = false;
+function follow(on) {
+  if (on === following) return;
+  following = on;
+  if (on) store.followMonitor();
+  else store.unfollowMonitor();
+}
+watch(open, (v) => follow(v), { immediate: true });
 const running = ref(false);
 let timer = null;
 
@@ -200,6 +212,7 @@ async function renew() {
     utilityId: utility.value.id,
     universes: picked.value,
     artnetBase: artnetBase.value,
+    watcher,
   });
 }
 
@@ -208,6 +221,7 @@ async function start() {
     utilityId: utility.value.id,
     universes: picked.value,
     artnetBase: artnetBase.value,
+    watcher,
   });
   if (failed) return;
   running.value = true;
@@ -219,7 +233,7 @@ async function stop() {
   running.value = false;
   clearInterval(timer);
   timer = null;
-  if (utility.value) await store.stopMonitor(props.jobId, utility.value.id, picked.value);
+  if (utility.value) await store.stopMonitor(props.jobId, utility.value.id, picked.value, watcher);
 }
 
 // A change of picks while running is sent at once, not at the next renewal.
@@ -281,6 +295,7 @@ function sourcesText(n) {
 
 onBeforeUnmount(() => {
   if (running.value) stop();
+  follow(false);
 });
 </script>
 

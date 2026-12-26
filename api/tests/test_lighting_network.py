@@ -469,7 +469,12 @@ async def test_identify_flashes_the_modes_channels_and_reports_status(
     async def capture(job_id, kind, payload):
         published.append((str(job_id), kind, payload))
 
+    async def capture_frame(job_id, payload):
+        # live DMX goes to the job's DMX room (dmx_room), not the whole job room
+        published.append((str(job_id), "lighting.monitor.frame", payload))
+
     monkeypatch.setattr("app.domains.sync.ws.publish_job_event", capture)
+    monkeypatch.setattr("app.domains.audio.ws.publish_monitor_frame", capture_frame)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
     ) as api:
@@ -612,6 +617,26 @@ async def test_identify_flashes_the_modes_channels_and_reports_status(
         stop_mon = await api.post(f"{mon_url}/stop", json={"utility_id": utility_id})
         assert stop_mon.status_code == 200
         assert (await link.wait_for("lighting.monitor"))["payload"]["action"] == "stop"
+
+        # Two open views watch U3: a stop from one leaves U3 to the other, and only the last
+        # view's stop reaches Link (Link keeps one timer per universe, not per view).
+        for watcher, universes in (("table", [3, 4]), ("3d", [3])):
+            body = {"utility_id": utility_id, "universes": universes, "watcher": watcher}
+            assert (await api.post(mon_url, json=body)).status_code == 200
+            assert (await link.wait_for("lighting.monitor"))["payload"]["action"] == "watch"
+        first = await api.post(
+            f"{mon_url}/stop",
+            json={"utility_id": utility_id, "universes": [3, 4], "watcher": "table"},
+        )
+        assert first.json()["universes"] == [4]
+        assert (await link.wait_for("lighting.monitor"))["payload"]["universes"] == [
+            {"universe": 4}
+        ]
+        last = await api.post(f"{mon_url}/stop", json={"utility_id": utility_id, "watcher": "3d"})
+        assert last.json()["universes"] == [3]
+        assert (await link.wait_for("lighting.monitor"))["payload"]["universes"] == [
+            {"universe": 3}
+        ]
         await link.finish()
 
     assert [k for _, k, _ in published] == ["lighting.identify.status"] * 2 + [

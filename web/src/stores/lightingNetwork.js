@@ -16,8 +16,14 @@ export const RDM_IDLE_MS = 20000;
 // reads back, so an answer normally comes within 10 s.
 export const RDM_SET_WAIT_MS = 25000;
 
+// A random id for one open view that watches the live DMX monitor (watchMonitor / stopMonitor).
+export const newMonitorWatcher = () =>
+  globalThis.crypto?.randomUUID?.() ?? `w${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+
 export const useLightingNetworkStore = defineStore('lightingNetwork', {
   state: () => ({
+    // open views that show live DMX in this tab (followMonitor)
+    monitorFollowers: 0,
     // job id -> the latest report for that job
     reports: {},
     // job id -> { requestId, timer } while this browser waits for its own check
@@ -261,7 +267,9 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     },
     // Start or renew the live DMX monitor for these universes; Link stops a universe 30 s after
     // the last renewal, so the view renews while it is open.
-    async watchMonitor(jobId, { utilityId, universes, artnetBase = 1, rate = null }) {
+    // `watcher` names the open view (newMonitorWatcher()), so its stop leaves alone the universes
+    // another view still watches.
+    async watchMonitor(jobId, { utilityId, universes, artnetBase = 1, rate = null, watcher = null }) {
       const key = String(jobId);
       this.monitorErrors[key] = '';
       try {
@@ -270,6 +278,7 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
           universes,
           artnet_base: artnetBase,
           ...(rate ? { rate } : {}),
+          ...(watcher ? { watcher } : {}),
         });
         return '';
       } catch (err) {
@@ -277,12 +286,34 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
         return this.monitorErrors[key];
       }
     },
-    async stopMonitor(jobId, utilityId, universes = []) {
+    async stopMonitor(jobId, utilityId, universes = [], watcher = null) {
       try {
-        await api.post(`/jobs/${jobId}/lighting/monitor/stop`, { utility_id: utilityId, universes });
+        await api.post(`/jobs/${jobId}/lighting/monitor/stop`, {
+          utility_id: utilityId,
+          universes,
+          ...(watcher ? { watcher } : {}),
+        });
       } catch {
         /* Link stops by itself when nobody renews */
       }
+    },
+    // Live DMX reaches only the sockets that follow it (the server's DMX room): a view that shows
+    // it calls followMonitor() while open and unfollowMonitor() when it goes. The page that owns
+    // the job socket hands over its `send` and calls monitorOpened() on (re)connect.
+    setMonitorSender(send) {
+      this._monitorSend = send;
+      this.monitorOpened();
+    },
+    monitorOpened() {
+      if (this.monitorFollowers > 0) this._monitorSend?.({ type: 'lighting.monitor.follow', payload: {} });
+    },
+    followMonitor() {
+      this.monitorFollowers += 1;
+      if (this.monitorFollowers === 1) this._monitorSend?.({ type: 'lighting.monitor.follow', payload: {} });
+    },
+    unfollowMonitor() {
+      this.monitorFollowers = Math.max(0, this.monitorFollowers - 1);
+      if (this.monitorFollowers === 0) this._monitorSend?.({ type: 'lighting.monitor.unfollow', payload: {} });
     },
     // `lighting.monitor.frame`: the whole universe (`levels`) or the changed channels (`changes`,
     // [channel, value] with channels from 1).

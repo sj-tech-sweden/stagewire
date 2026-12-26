@@ -8,6 +8,8 @@ time, so linking it to this job removes its link to any other job. Every change 
 job rooms it touches (``lighting.link.upsert`` / ``lighting.link.delete``, AGENTS.md section 11).
 """
 
+import json
+import time
 import uuid
 from datetime import datetime
 
@@ -19,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_db
 from app.domains.audio import service as audio_service
 from app.domains.audio.ws import publish_job_event
-from app.domains.auth.deps import get_current_user, require_editor
+from app.domains.auth.deps import get_current_user, require_editor, viewer_allowed
 from app.domains.lighting import network
 from app.domains.lighting.models import LightingSyncAssignment
 
@@ -403,11 +405,14 @@ async def lighting_export(
     )
 
 
-@router.post("/jobs/{job_id}/lighting/monitor", dependencies=[Depends(require_editor)])
+@router.post("/jobs/{job_id}/lighting/monitor")
+@viewer_allowed
 async def watch_monitor(
     job_id: uuid.UUID, body: network.MonitorBody, db: AsyncSession = Depends(get_db)
 ) -> dict:
     """Start or renew the live DMX monitor on the job's linked Link (protocol 39).
+
+    Viewers may watch too: Link only listens, nothing is sent to the rig and no job data changes.
 
     Link listens only. It keeps a universe for ``seconds`` after the last call, so the view renews
     while it is open and Link stops on its own when nobody watches. Frames go to the job room as
@@ -441,6 +446,10 @@ async def watch_monitor(
         for u in sorted(set(body.universes))
         if 1 <= u <= 63999
     ]
+    if body.watcher:
+        await _note_watcher(
+            utility.id, body.watcher, [u["universe"] for u in universes], body.seconds
+        )
     await publish_utility_event(
         utility.id,
         {
@@ -459,7 +468,8 @@ async def watch_monitor(
     return {"utility_id": str(utility.id), "universes": universes, "seconds": body.seconds}
 
 
-@router.post("/jobs/{job_id}/lighting/monitor/stop", dependencies=[Depends(require_editor)])
+@router.post("/jobs/{job_id}/lighting/monitor/stop")
+@viewer_allowed
 async def stop_monitor(
     job_id: uuid.UUID, body: network.MonitorStopBody, db: AsyncSession = Depends(get_db)
 ) -> dict:
@@ -470,12 +480,71 @@ async def stop_monitor(
     utility = await _linked_utility(
         db, job_id, body.utility_id, LIGHTING_MONITOR_MIN_PROTOCOL, "live DMX monitor"
     )
+    universes = list(body.universes)
+    if body.watcher:
+        universes = await _drop_watcher(utility.id, body.watcher, universes)
+        if not universes:
+            # every universe this view watched is still watched by another view: Link keeps them
+            return {"ok": True, "universes": []}
     await publish_utility_event(
         utility.id,
         {
             "type": "lighting.monitor",
             "utility_only": True,
-            "payload": {"action": "stop", "universes": [{"universe": u} for u in body.universes]},
+            "payload": {"action": "stop", "universes": [{"universe": u} for u in universes]},
         },
     )
-    return {"ok": True}
+    return {"ok": True, "universes": universes}
+
+
+async def _watchers(utility_id) -> dict[str, dict[str, float]]:
+    from app.domains.audio.ws import realtime_bus
+
+    raw = await realtime_bus.cache_get(network.monitor_watchers_key(utility_id))
+    try:
+        value = json.loads(raw) if raw else {}
+    except ValueError:
+        value = {}
+    now = time.time()
+    # forget watchers whose watch has run out (Link has forgotten them too)
+    return {
+        u: live
+        for u, by in (value.items() if isinstance(value, dict) else [])
+        if isinstance(by, dict) and (live := {w: t for w, t in by.items() if t > now})
+    }
+
+
+async def _save_watchers(utility_id, value: dict) -> None:
+    from app.domains.audio.ws import realtime_bus
+
+    key = network.monitor_watchers_key(utility_id)
+    if value:
+        await realtime_bus.cache_set(key, json.dumps(value), 120)
+    else:
+        await realtime_bus.cache_delete(key)
+
+
+async def _note_watcher(utility_id, watcher: str, universes: list[int], seconds: int) -> None:
+    value = await _watchers(utility_id)
+    until = time.time() + seconds
+    for u in universes:
+        value.setdefault(str(u), {})[watcher] = until
+    await _save_watchers(utility_id, value)
+
+
+async def _drop_watcher(utility_id, watcher: str, universes: list[int]) -> list[int]:
+    """Forget this watcher on ``universes`` (all of its own when none are named) and return the
+    ones that nobody else watches, which are the ones Link may stop."""
+    value = await _watchers(utility_id)
+    named = [str(u) for u in universes] or [u for u, by in value.items() if watcher in by]
+    free = []
+    for u in named:
+        by = value.get(u, {})
+        by.pop(watcher, None)
+        if by:
+            value[u] = by
+        else:
+            value.pop(u, None)
+            free.append(int(u))
+    await _save_watchers(utility_id, value)
+    return sorted(free)

@@ -95,16 +95,47 @@ async def test_crew_sockets_get_only_what_the_crew_view_uses():
     await room.broadcast("job", {"type": "job.update", "payload": job})
     await room.broadcast("job", {"type": "readiness.ack", "payload": {"key": "x"}})
     await room.broadcast("job", {"type": "graph.device.upsert", "payload": {"id": "d1"}})
+    look = {"id": "l1", "name": "Warm", "updated_by": "Anna Editor"}
+    await room.broadcast("job", {"type": "lighting.look.upsert", "payload": look})
 
     assert [m["type"] for m in editor.sent] == [
         "job.update",
         "readiness.ack",
         "graph.device.upsert",
+        "lighting.look.upsert",
     ]
     assert editor.sent[0]["payload"]["notes"] == "door code 1234"
+    assert editor.sent[3]["payload"]["updated_by"] == "Anna Editor"
+    # the crew sees the look, not who saved it
     assert crew.sent == [
         {"type": "job.update", "payload": {"id": "job"}},
         {"type": "graph.device.upsert", "payload": {"id": "d1"}},
+        {"type": "lighting.look.upsert", "payload": {"id": "l1", "name": "Warm"}},
     ]
     room.forget(crew)
     assert not room.crew
+
+
+async def test_live_dmx_reaches_only_the_sockets_that_follow_it():
+    """``lighting.monitor.frame`` (up to 16 universes, 30 a second) goes to the job's DMX room,
+    which a socket joins with ``lighting.monitor.follow`` while it shows live DMX, never to every
+    socket in the job room."""
+    from app.domains.audio import ws as job_socket
+
+    job_id = "44444444-4444-4444-4444-444444444444"
+    room = job_socket.dmx_room(job_id)
+    follower = LiveSocket(token=create_share_token(job_id))
+    follower.start(job_ws, job_id)
+    await follower.send("lighting.monitor.follow")
+    while follower not in job_socket.manager.rooms.get(room, set()):
+        await asyncio.sleep(0.01)
+    assert len(job_socket.manager.rooms[room]) == 1
+    await follower.send("lighting.monitor.unfollow")
+    while room in job_socket.manager.rooms:
+        await asyncio.sleep(0.01)
+    await follower.send("lighting.monitor.follow")
+    while follower not in job_socket.manager.rooms.get(room, set()):
+        await asyncio.sleep(0.01)
+    await follower.finish()
+    # closing the socket leaves the DMX room too
+    assert room not in job_socket.manager.rooms

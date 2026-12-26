@@ -475,6 +475,7 @@ import WorkspaceCanvasMode from '@/components/workspace/WorkspaceCanvasMode.vue'
 import WorkspaceImportDialogs from '@/components/workspace/WorkspaceImportDialogs.vue';
 import { WORKSPACE_PAGE } from '@/components/workspace/context';
 import { useLiveStatus } from '@/composables/useLiveStatus';
+import { useLightingNetworkStore } from '@/stores/lightingNetwork';
 import { useMixerLevelsStore } from '@/stores/mixerLevels';
 import {
   PRODUCT_MIME,
@@ -988,6 +989,7 @@ const notifyGone = (...args) => {
   if (!trashingSelf) goneNotice(...args);
 };
 const mixerLevels = useMixerLevelsStore();
+const lightingNetwork = useLightingNetworkStore();
 const onEvent = useWorkspaceEvents({
   jobId,
   graph,
@@ -1023,6 +1025,7 @@ const socket = useJobSocket(jobId, onJobEvent, null, (status) => {
   live.onStatus(status);
   if (status === 'open') {
     mixerLevels.opened();
+    lightingNetwork.monitorOpened();
     // ticks sent while the socket was down were missed: read the checks shown again (issue #344)
     lineCheck.reload(jobId);
     // events sent while the socket was down were missed
@@ -1030,6 +1033,7 @@ const socket = useJobSocket(jobId, onJobEvent, null, (status) => {
   }
 });
 mixerLevels.setSender(socket.send);
+lightingNetwork.setMonitorSender(socket.send);
 
 // The user's own changes after a conflict are sent again; if that fails they are told why (the
 // dialog has already closed, so the draft is part of the message).

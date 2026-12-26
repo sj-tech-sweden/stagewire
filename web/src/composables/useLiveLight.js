@@ -1,7 +1,6 @@
 import { computed, onBeforeUnmount, ref, unref } from 'vue';
-import { useAuthStore } from '@/stores/auth';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
-import { useLightingNetworkStore } from '@/stores/lightingNetwork';
+import { newMonitorWatcher, useLightingNetworkStore } from '@/stores/lightingNetwork';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { hasLayout, liveFixtures } from '@/utils/fixtureVisual';
 
@@ -20,7 +19,6 @@ export function useLiveLight(jobId, devices) {
   const store = useLightingNetworkStore();
   const syncStore = useSyncUtilitiesStore();
   const library = useFixtureLibraryStore();
-  const auth = useAuthStore();
   const key = () => String(unref(jobId) ?? '');
 
   const linkedIds = computed(() => store.links.filter((l) => l.job_id === key()).map((l) => l.utility_id));
@@ -50,6 +48,7 @@ export function useLiveLight(jobId, devices) {
     (utility.value?.capabilities?.protocol ?? 0) >= RATE_PROTOCOL ? rate.value : 10,
   );
   const on = ref(false);
+  const watcher = newMonitorWatcher();
   const error = ref('');
   let timer = null;
 
@@ -62,12 +61,13 @@ export function useLiveLight(jobId, devices) {
   }
 
   async function renew() {
-    if (!on.value || !auth.canEdit || !utility.value || !watched.value.length) return;
+    if (!on.value || !utility.value || !watched.value.length) return;
     error.value = await store.watchMonitor(key(), {
       utilityId: utility.value.id,
       universes: watched.value,
       artnetBase: store.reportFor(key())?.artnet_base ?? 1,
       rate: rate.value,
+      watcher,
     });
   }
   // a new rate is asked for at once, not at the next renewal
@@ -78,6 +78,7 @@ export function useLiveLight(jobId, devices) {
   }
 
   async function start() {
+    if (!on.value) store.followMonitor();
     on.value = true;
     error.value = '';
     await prepare();
@@ -86,10 +87,14 @@ export function useLiveLight(jobId, devices) {
     timer = setInterval(renew, RENEW_MS);
   }
 
+  // Stopping asks Link to stop only the universes no other open view still watches (watcher).
   function stop() {
+    if (!on.value) return;
     on.value = false;
     clearInterval(timer);
     timer = null;
+    store.unfollowMonitor();
+    if (utility.value && watched.value.length) store.stopMonitor(key(), utility.value.id, watched.value, watcher);
   }
 
   onBeforeUnmount(stop);
@@ -102,7 +107,6 @@ export function useLiveLight(jobId, devices) {
     error,
     utility,
     linkedOld,
-    canStart: computed(() => auth.canEdit),
     fixtures,
     drawable,
     noLayout,

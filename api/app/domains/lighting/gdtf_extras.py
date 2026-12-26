@@ -33,6 +33,8 @@ CELL_ATTRIBUTES = {
     "ColorAdd_UV": "uv",
 }
 MAX_CELLS = 128
+# the fastest strobe the 3D view draws (schemas.ShutterRange.hz_to)
+MAX_STROBE_HZ = 60.0
 
 
 def _local(tag: str) -> str:
@@ -131,6 +133,9 @@ def shutter_ranges(logical: ElementTree.Element) -> list[dict]:
             # a real rate in Hz, or the usual slow to fast when the GDTF leaves the default 0..1
             if low is None or high is None or max(low, high) < 1.5 or max(low, high) > 100:
                 low, high = 1.0, 20.0
+            # the 3D view draws up to MAX_STROBE_HZ (schemas.ShutterRange); a faster strobe is
+            # drawn at that rate rather than refused
+            low, high = min(low, MAX_STROBE_HZ), min(high, MAX_STROBE_HZ)
             points.append(
                 (
                     dmx_value(function.get("DMXFrom")),
