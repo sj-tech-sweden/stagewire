@@ -60,6 +60,9 @@ def test_only_reviewed_endpoints_let_a_viewer_write() -> None:
     assert allowed == [
         "DELETE /api/v1/jobs/{job_id}/share-links/{link_id}",  # own links only (share router)
         "POST /api/v1/jobs/{job_id}/graph/lists/{list_id}/wireless-workbench/parse",
+        # live DMX monitor: Link only listens, nothing reaches the rig (Samuel, 2026-12-26)
+        "POST /api/v1/jobs/{job_id}/lighting/monitor",
+        "POST /api/v1/jobs/{job_id}/lighting/monitor/stop",
         "POST /api/v1/jobs/{job_id}/share",
         "POST /api/v1/reports/jobs/{job_id}/labels/pdf",
         "POST /api/v1/sync/utilities/{utility_id}/drift",

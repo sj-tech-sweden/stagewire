@@ -138,6 +138,26 @@ async def find_or_create_type(
     return fixture_type
 
 
+def checked_visual(visual: dict | None) -> dict:
+    """A 3D view layout read from a fixture file, as schemas.FixtureVisual keeps it; {} (no layout,
+    drawn dark) when it does not pass. Every stored layout is read back through FixtureVisual, so
+    one that fails would break the whole fixture library of its job or venue."""
+    from pydantic import ValidationError
+
+    from app.domains.lighting.schemas import FixtureVisual
+
+    if not visual:
+        return {}
+    visual = dict(visual)
+    if len(visual.get("cells") or []) > 128:
+        # more cells than a layout keeps (a big LED matrix): drawn as one beam instead
+        visual.pop("cells")
+    try:
+        return FixtureVisual.model_validate(visual).model_dump(exclude_none=True)
+    except ValidationError:
+        return {}
+
+
 async def ensure_mode(
     db: AsyncSession,
     fixture_type: FixtureType,
@@ -149,6 +169,7 @@ async def ensure_mode(
 
     ``visual`` (the 3D view layout from a GDTF) fills a mode that has none yet; a layout an editor
     already set is never replaced by an import."""
+    visual = checked_visual(visual)
     for mode in fixture_type.modes:
         if mode.name.lower() == name.lower():
             if visual and not (mode.visual or {}).get("channels"):
@@ -602,16 +623,10 @@ async def apply_library(
     picked this profile, so it wins over an earlier layout. A mode the profile does not have is left
     as it is. The maker is filled only when the type has none.
     """
-    from app.domains.lighting.schemas import FixtureVisual
-
     if not fixture_type.manufacturer and manufacturer:
         fixture_type.manufacturer = manufacturer
     for name, (footprint, profile_visual) in modes.items():
-        visual = dict(profile_visual)
-        if len(visual.get("cells") or []) > 128:
-            # more cells than a layout keeps (a big LED matrix): drawn as one beam instead
-            visual.pop("cells")
-        visual = FixtureVisual.model_validate(visual).model_dump(exclude_none=True)
+        visual = checked_visual(profile_visual)
         mode = next((m for m in fixture_type.modes if m.name.lower() == name.lower()), None)
         if mode is None:
             mode = await ensure_mode(db, fixture_type, name, footprint)

@@ -14,8 +14,9 @@ import json
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
@@ -32,6 +33,31 @@ MAX_DURATION_MS = 15 * 60 * 1000
 MAX_FRAMES = 200_000
 MAX_STORED_BYTES = 8 * 1024 * 1024
 MAX_RECORDINGS = 50
+# The request body as sent (JSON, before gzip). The reverse proxy allows far more on /api (MVR
+# imports), and the whole body is parsed before the frame limits are checked, so cap it here. A
+# full-length recording of 16 busy universes is well under this.
+MAX_BODY_BYTES = 64 * 1024 * 1024
+
+
+TOO_LARGE = "The recording is too large; record a shorter one"
+
+
+async def _recording_body(request: Request) -> "RecordingBody":
+    """The body, read only up to MAX_BODY_BYTES, then checked. FastAPI would read and parse the
+    whole body before any check of ours could run."""
+    length = request.headers.get("content-length")
+    if length is not None and length.isdigit() and int(length) > MAX_BODY_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, TOO_LARGE)
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_BODY_BYTES:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, TOO_LARGE)
+        chunks.append(chunk)
+    try:
+        return RecordingBody.model_validate_json(b"".join(chunks))
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors(include_url=False)) from exc
 
 
 def _check_frame(frame) -> tuple[int, int]:
@@ -117,10 +143,11 @@ async def list_recordings(job_id: uuid.UUID, db: AsyncSession = Depends(get_db))
 @router.post("/jobs/{job_id}/lighting/recordings", response_model=RecordingOut, status_code=201)
 async def save_recording(
     job_id: uuid.UUID,
-    body: RecordingBody,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     user=Depends(require_editor),
 ) -> dict:
+    body = await _recording_body(request)
     await _job(db, job_id)
     count = await db.scalar(
         select(func.count())

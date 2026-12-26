@@ -771,11 +771,22 @@ class MonitorBody(BaseModel):
     # Updates a second the watcher wants (the 3D view: what its device can draw). Sent on to Link,
     # which honours it from protocol 41 (up to 30) and keeps 10 a second before that.
     rate: int | None = Field(default=None, ge=1, le=30)
+    # Which open view this is (a random id per DMX monitor table or 3D view): a stop from one view
+    # then leaves alone the universes another view still watches (monitor_watchers_key).
+    watcher: str | None = Field(default=None, max_length=64)
 
 
 class MonitorStopBody(BaseModel):
     utility_id: uuid.UUID
     universes: list[int] = Field(default_factory=list, max_length=MONITOR_MAX_UNIVERSES)
+    watcher: str | None = Field(default=None, max_length=64)
+
+
+def monitor_watchers_key(utility_id: uuid.UUID | str) -> str:
+    """Valkey: ``{universe: {watcher: until (epoch s)}}`` for one Link's monitor, so a stop only
+    reaches Link for the universes nobody else still watches. Link itself keeps one timer per
+    universe, so without this one view's stop would cut every other view off until it renews."""
+    return f"stagewire:lighting:monitor:watchers:{utility_id}"
 
 
 class MonitorSource(BaseModel):

@@ -862,9 +862,10 @@ async def sync_utility_ws(websocket: WebSocket, db: AsyncSession = Depends(get_d
                 if monitor_job is None:
                     logger.warning("unsigned monitor frame from %s dropped", utility_id)
                     continue
-                await publish_job_event(
+                from app.domains.audio.ws import publish_monitor_frame
+
+                await publish_monitor_frame(
                     monitor_job,
-                    "lighting.monitor.frame",
                     {
                         "utility_id": utility_id,
                         **frame.model_dump(exclude={"context", "job_id"}, exclude_none=True),

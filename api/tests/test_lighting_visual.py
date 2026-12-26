@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import zipfile
+from uuid import UUID
 from xml.etree import ElementTree
 
 from httpx import ASGITransport, AsyncClient
@@ -682,6 +683,11 @@ async def test_dmx_recordings_save_list_play_and_delete(auth_headers, monkeypatc
             [[0, 1]],
         ):
             assert (await api.post(url, json={"name": "Bad", "frames": bad})).status_code == 422
+        # the body is capped before it is parsed (the proxy allows far more on /api)
+        monkeypatch.setattr(recordings, "MAX_BODY_BYTES", 200)
+        big = await api.post(url, json={"name": "Big", "frames": frames})
+        assert big.status_code == 413
+        monkeypatch.setattr(recordings, "MAX_BODY_BYTES", 64 * 1024 * 1024)
         other = await _job(api, auth_headers, "Other rec")
         assert (
             await api.get(f"{BASE}/jobs/{other}/lighting/recordings/{meta['id']}")
@@ -690,3 +696,66 @@ async def test_dmx_recordings_save_list_play_and_delete(auth_headers, monkeypatc
         assert (await api.delete(f"{url}/{meta['id']}")).status_code == 204
         assert (await api.get(url)).json() == []
         assert published[-1] == ("lighting.recording.delete", {"id": meta["id"]})
+
+
+FAST_STROBE_GDTF = """<GDTF DataVersion="1.1"><FixtureType Name="Spot 1"><DMXModes>
+  <DMXMode Name="Standard"><DMXChannels>
+    <DMXChannel Offset="1"><LogicalChannel Attribute="Dimmer">
+      <ChannelFunction Attribute="Dimmer" PhysicalFrom="0" PhysicalTo="1"/>
+    </LogicalChannel></DMXChannel>
+    <DMXChannel Offset="2"><LogicalChannel Attribute="Shutter1">
+      <ChannelFunction Name="Open" Attribute="Shutter1" DMXFrom="0/1"/>
+      <ChannelFunction Name="Strobe" Attribute="Shutter1Strobe" DMXFrom="10/1"
+        PhysicalFrom="1" PhysicalTo="80"/>
+    </LogicalChannel></DMXChannel>
+  </DMXChannels></DMXMode>
+</DMXModes></FixtureType></GDTF>"""
+
+
+def _fast_strobe_mvr() -> bytes:
+    gdtf = io.BytesIO()
+    with zipfile.ZipFile(gdtf, "w") as archive:
+        archive.writestr("description.xml", FAST_STROBE_GDTF)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr("GeneralSceneDescription.xml", SCENE_XML)
+        archive.writestr("Maker@Spot.gdtf", gdtf.getvalue())
+    return out.getvalue()
+
+
+async def test_a_strobe_faster_than_the_view_draws_never_breaks_the_fixture_list(
+    auth_headers, monkeypatch
+):
+    """A GDTF strobe past 60 Hz is drawn at 60, and a layout that fails its check (one an older
+    import kept) reads as none, rather than failing the job's whole fixture list."""
+    from sqlalchemy import select
+
+    from app.core.db import SessionLocal
+    from app.domains.lighting.models import FixtureMode
+
+    async def no_integration(db):
+        return None
+
+    monkeypatch.setattr(audio_router, "stockwire_product_fetcher", no_integration)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as api:
+        job_id = await _job(api, auth_headers, "Fast strobe")
+        files = {"file": ("show.mvr", _fast_strobe_mvr(), "application/octet-stream")}
+        assert (await api.post(f"{BASE}/jobs/{job_id}/fixtures/import", files=files)).json()[
+            "created"
+        ] == 1
+        listed = await api.get(f"{BASE}/jobs/{job_id}/fixture-types")
+        assert listed.status_code == 200, listed.text
+        mode = next(m for t in listed.json() for m in t["modes"] if m["name"] == "Standard")
+        strobe = next(r for r in mode["visual"]["ranges"]["shutter"] if r["kind"] == "strobe")
+        assert strobe["hz_to"] == 60
+
+        async with SessionLocal() as db:
+            row = await db.scalar(select(FixtureMode).where(FixtureMode.id == UUID(mode["id"])))
+            row.visual = {"channels": [{"offset": 1, "attribute": "no such thing"}]}
+            await db.commit()
+        listed = await api.get(f"{BASE}/jobs/{job_id}/fixture-types")
+        assert listed.status_code == 200, listed.text
+        again = next(m for t in listed.json() for m in t["modes"] if m["id"] == mode["id"])
+        assert again["visual"]["channels"] == []

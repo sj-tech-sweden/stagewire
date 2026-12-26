@@ -3274,7 +3274,6 @@ export default {
     nothing: "Live: no patched fixture has a 3D layout yet",
     noLink: "link a Link to this job's lighting on the Lights tab to see the console",
     oldLink: "the Link linked to this job is too old for live DMX; update it",
-    viewer: "an editor has to start the Link listening; you see it while they do",
     noLayout: "without a 3D layout, so dark: {n} (set it per mode in the fixture library)",
     overCap: "this Link watches at most 16 universes at once (4 before its last update): {universes} not shown",
     silent: "nothing heard on {universes}",

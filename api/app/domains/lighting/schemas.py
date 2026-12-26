@@ -242,7 +242,16 @@ class FixtureModeRead(BaseModel):
     @field_validator("visual", mode="before")
     @classmethod
     def _none_is_no_layout(cls, value):
-        return {} if value is None else value
+        if value is None:
+            return {}
+        if isinstance(value, dict) and value:
+            # a stored layout that no longer passes (one an older import kept unchecked) reads as
+            # no layout, so it can't break the whole fixture list it is in
+            try:
+                FixtureVisual.model_validate(value)
+            except ValueError:
+                return {}
+        return value
 
 
 class FixtureTypeBase(BaseModel):
