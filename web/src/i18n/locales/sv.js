@@ -1420,6 +1420,8 @@ export default {
     noPrinter: 'Ingen skrivare ansluten',
     connectPrinter: 'Anslut skrivare',
     connectFailed: 'Kunde inte ansluta skrivaren',
+    unsupportedPrinter: 'Det här är ingen etikettskrivare som Stagewire känner till ({model})',
+    printerReports: 'Skrivaren meddelar: {errors}',
     download: 'Ladda ner PDF',
     print: 'Skriv ut | Skriv ut för {count} box | Skriv ut för {count} boxar',
     printed: '{count} etikett utskriven | {count} etiketter utskrivna',

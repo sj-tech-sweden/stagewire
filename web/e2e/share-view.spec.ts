@@ -1,4 +1,5 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
+import { changePrinter, hasBlack, plugInPrinter, takeLabels } from './labelPrinter';
 import { ensureAdmin, login, API_BASE, enableStockwire } from './helpers';
 
 test.beforeEach(async ({ request }) => {
@@ -482,6 +483,32 @@ test('the crew list shows only real gear, and a box label link shows that box al
   expect(res.status()).toBe(200);
   expect(res.headers()['content-type']).toBe('application/pdf');
   await expect(page.getByTestId('labels-dialog')).toBeHidden();
+
+  // the same labels straight to a Brother printer: the roll in the printer picks the roll here
+  await plugInPrinter(page, { width: 29, length: 0 });
+  await page.reload();
+  await page.getByTestId('open-labels').click();
+  await row.getByTestId('labels-box-pick').click();
+  await expect(page.getByTestId('labels-print')).toBeDisabled();
+  await page.getByTestId('labels-connect').click();
+  await expect(page.getByTestId('labels-printer')).toContainText('Printer connected');
+  await expect(page.getByTestId('labels-roll').getByRole('button', { name: '29 mm' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // these labels need a continuous roll
+  await changePrinter(page, { roll: { width: 29, length: 90 } });
+  await page.getByTestId('labels-print').click();
+  await expect(page.getByTestId('labels-error')).toContainText('continuous');
+  expect(await takeLabels(page)).toEqual([]);
+  // what the printer complains about is shown
+  await changePrinter(page, { roll: { width: 62, length: 0 }, error: 0x10 });
+  await page.getByTestId('labels-print').click();
+  await expect(page.getByText(/The printer reports: /)).toBeVisible();
+  await expect(page.getByTestId('labels-dialog')).toBeHidden();
+  const labels = await takeLabels(page);
+  expect(labels.length).toBe(1); // the box label; port strips are only for used sockets
+  expect(hasBlack(labels[0])).toBe(true);
 
   // the box's QR link: that box alone, opened; "Show all" brings the rest back
   await page.goto(`/jobs/${jobId}/view?token=${token}&device=${box.id}`);

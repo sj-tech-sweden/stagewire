@@ -27,20 +27,3 @@ export function labelDeviceId(value, jobId) {
   if (!url.pathname.replace(/\/+$/, '').endsWith(`/jobs/${jobId}/view`)) return null;
   return url.searchParams.get('device') || null;
 }
-
-// --- Printing straight to a Brother QL (WebUSB), as stockwire-rental does --------------------
-
-// The media descriptor for a continuous DK roll of `rollMm` (62 or 29), from the printer library's
-// media table: the plain (black only) roll, never the two-colour one. Null when the table has none.
-export function continuousMedia(rollMm, mediaTable) {
-  return (
-    Object.values(mediaTable || {}).find(
-      (m) => m.type === 'continuous' && m.widthMm === rollMm && !m.palette && m.tapeSystem !== 'tze',
-    ) || null
-  );
-}
-
-// Where a label bitmap goes on a raster line of `dots` (the head's printable dots for the roll):
-// centred, so a page as wide as the roll loses its unprintable edges evenly (they fall inside the
-// label's margin, api labels.MARGIN_MM). Negative: the bitmap is wider and is cropped.
-export const rasterOffset = (imageWidth, dots) => Math.round((dots - imageWidth) / 2);
