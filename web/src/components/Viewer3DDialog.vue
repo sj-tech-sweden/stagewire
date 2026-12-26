@@ -1554,8 +1554,8 @@ function build() {
     const look = !drawn && !model && showModels.value ? plotModelFor(d) : null;
     if (look) {
       drawn = ctx.library.objectFor(look, sizeCm);
-      // the arrow and the plan know no moving head on its back: high up it hangs from its foot
-      const hangs = look.base === 'moving_head' && pose.bottomCm - pose.floorCm >= 100;
+      // a moving head stands on its foot, and hangs from it when it is high up
+      const hangs = !!look.hangs && pose.bottomCm - pose.floorCm >= 100;
       if (drawn && hangs) drawn.rotation.z = Math.PI;
       if (drawn) alike.push({ id: d.id, key: `${JSON.stringify(look)}|${hangs}|${sizeKey(sizeCm)}`, object: drawn });
     }

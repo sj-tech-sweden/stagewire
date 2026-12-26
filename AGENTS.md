@@ -227,8 +227,8 @@ In this app:
 
 The built-in 3D models of equipment live in [sj-tech-sweden/3d-models](https://github.com/sj-tech-sweden/3d-models),
 which Stockwire Rental and Stagewire both use as the npm package `@sj-tech-sweden/3d-models`. Add and change models
-there, not here. Then take the new version. Stagewire draws a box for a model it doesn't know, so don't fall behind
-Stockwire Rental.
+there, not here. The package also says which items on the plan are drawn with which model (`src/items.js` there), so a new
+version of it is all Stagewire needs: Renovate opens the pull request.
 
 ## 10. Responsiveness (mobile-first frontend)
 

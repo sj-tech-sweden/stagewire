@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { BASE_MODELS } from '@sj-tech-sweden/3d-models';
+import { ITEM_KINDS } from '@sj-tech-sweden/3d-models/items';
 import { plotModelFor } from '../../src/utils/plotModels';
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '../../src/utils/plotObjects';
 import { STAGE_PLOT_PRESETS } from '../../src/utils/stagePlotPresets';
@@ -7,19 +7,15 @@ import { STAGE_PLOT_PRESETS } from '../../src/utils/stagePlotPresets';
 // Which model an item on the plan gets in the 3D view when Stockwire has none for it.
 const item = (attributes: Record<string, unknown>, name = '') => ({ kind: 'plot_element', name, attributes });
 
-test('everything the plan offers is a model that exists, or a box on purpose', () => {
+test('the plan and the package mean the same things', () => {
+  // the package lists its models by the plan's types and preset ids. Which of them have a model is up
+  // to the package, so a new version of it can't fail here; a kind that the plan doesn't have is a typo
   const types = [...OBJECT_TYPES, ...GEAR_ELEMENTS].map((o) => o.type);
-  const boxes = types.filter((type) => !plotModelFor(item({ element_type: type })));
-  expect(boxes).toEqual(['performer', 'choir', 'instrument', 'screen', 'custom', 'multicore']);
-  const presets = STAGE_PLOT_PRESETS.map((p) => p.id);
-  const plain = presets.filter((id) => !plotModelFor(item({ element_type: id, preset_id: id })));
-  expect(plain).toEqual(['percussion_pad', 'power_drop', 'generic_item']);
-
-  const looks = [
-    ...types.map((element_type) => ({ element_type })),
-    ...presets.map((id) => ({ element_type: id, preset_id: id })),
-  ].map((attrs) => ({ attrs, model: plotModelFor(item(attrs)) }));
-  for (const { model } of looks.filter((l) => l.model)) expect(BASE_MODELS).toContain(model.base);
+  const known = new Set([...types, ...STAGE_PLOT_PRESETS.map((p) => p.id), 'speaker']); // speaker: a device's kind
+  expect(ITEM_KINDS.filter((kind) => !known.has(kind))).toEqual([]);
+  expect(plotModelFor(item({ element_type: 'table' }))?.base).toBe('table');
+  expect(plotModelFor(item({ element_type: 'drum_kit', preset_id: 'drum_kit' }))).toMatchObject({ base: 'drum_kit', turn: 180 });
+  for (const element_type of ['performer', 'choir', 'screen', 'custom']) expect(plotModelFor(item({ element_type }))).toBeNull();
 });
 
 test('the look is the one the plan shows', () => {
