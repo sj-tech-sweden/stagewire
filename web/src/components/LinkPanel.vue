@@ -37,55 +37,14 @@
 
       <div class="row q-col-gutter-sm items-center">
         <div class="col-12 col-sm">
-          <q-select
+          <SearchSelect
             v-model="selectedUtilityId"
-            :options="visibleUtilities"
-            emit-value
-            map-options
-            use-input
-            fill-input
-            hide-selected
-            input-debounce="0"
-            outlined
-            dense
+            :options="utilityOptions"
             clearable
             :label="t('console.syncUtility')"
             :data-testid="tid('utility')"
-            @filter="filterUtilities"
-            @popup-hide="utilityFilter = ''"
             @update:model-value="load"
-          >
-            <template #option="scope">
-              <q-item
-                v-bind="scope.itemProps"
-                :data-testid="`console-sync-utility-option-${scope.opt.value}`"
-              >
-                <q-item-section>
-                  <q-item-label>{{ scope.opt.label }}</q-item-label>
-                  <q-item-label caption>
-                    {{ scope.opt.caption }}
-                  </q-item-label>
-                  <q-item-label
-                    caption
-                    class="text-grey-8"
-                  >
-                    {{ scope.opt.linkedText }}
-                  </q-item-label>
-                </q-item-section>
-                <q-item-section side>
-                  <EcStatusChip
-                    :label="scope.opt.connected ? t('syncUtilities.connected') : t('syncUtilities.disconnected')"
-                    :tone="scope.opt.connected ? 'success' : 'neutral'"
-                  />
-                  <EcStatusChip
-                    v-if="scope.opt.outdated"
-                    :label="t('syncUtilities.outdated')"
-                    tone="warning"
-                  />
-                </q-item-section>
-              </q-item>
-            </template>
-          </q-select>
+          />
         </div>
         <div class="col-12 col-sm-auto row q-gutter-sm">
           <q-btn
@@ -395,6 +354,7 @@ import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
 import { api } from '@/boot/api';
 import { useAuthStore } from '@/stores/auth';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
+import SearchSelect from '@/components/SearchSelect.vue';
 import VideoDeviceSetupDialog from '@/components/VideoDeviceSetupDialog.vue';
 import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vue';
 import ConsoleDriftDialog from '@/components/ConsoleDriftDialog.vue';
@@ -472,7 +432,6 @@ const tid = (key, id) => {
 
 // The utility picker: connected Links first, each with its status, platform and the lists it is on,
 // so a list can be sent to the right Link. Typing filters on any of that (name, platform, list, job).
-const utilityFilter = ref('');
 const utilityOptions = computed(() =>
   [...store.utilities]
     .sort((a, b) => Number(b.connected) - Number(a.connected) || a.name.localeCompare(b.name))
@@ -483,26 +442,20 @@ const utilityOptions = computed(() =>
       const linkedText = linked.length
         ? `${t('console.syncOn')}: ${linked.join(', ')}`
         : t('console.syncNotLinked');
-      const caption = [utility.platform, utility.version].filter(Boolean).join(' ');
+      const platform = [utility.platform, utility.version].filter(Boolean).join(' ');
       return {
         label: utility.name,
         value: utility.id,
-        connected: !!utility.connected,
-        outdated: !!utility.outdated,
-        caption,
-        linkedText,
-        search: [utility.name, utility.platform, utility.version, linkedText].join(' ').toLowerCase(),
+        caption: [platform, linkedText].filter(Boolean).join('\n'),
+        chips: [
+          utility.connected
+            ? { label: t('syncUtilities.connected'), tone: 'success' }
+            : { label: t('syncUtilities.disconnected'), tone: 'neutral' },
+          ...(utility.outdated ? [{ label: t('syncUtilities.outdated'), tone: 'warning' }] : []),
+        ],
       };
     })
 );
-const visibleUtilities = computed(() =>
-  utilityOptions.value.filter((option) => !utilityFilter.value || option.search.includes(utilityFilter.value))
-);
-function filterUtilities(value, update) {
-  update(() => {
-    utilityFilter.value = String(value || '').trim().toLowerCase();
-  });
-}
 // "<list> · <job>" for an assignment; another job's list has no name here, so only its job is shown.
 function linkedName(item) {
   const job = store.jobs.find((candidate) => candidate.id === item.job_id);

@@ -435,25 +435,25 @@
           <!-- Opening a device from the list shows its full read-only inspector (trace, source, ports),
            the same one the map and patch tabs use. Selecting a related device (e.g. a channel in a
            mixer) swaps the dialog to that device. -->
-          <q-dialog
+          <EcSidePanel
             :model-value="Boolean(inspectId)"
-            position="right"
+            :title="t('workspace.inspector')"
+            :close-label="t('workspace.closeInspector')"
             @update:model-value="(v) => !v && (inspectId = null)"
           >
-            <q-card style="width: 380px; max-width: 92vw; max-height: 90vh; overflow: auto">
-              <DeviceInspector
-                v-if="inspectDevice"
-                readonly
-                :job-id="jobId"
-                :device="inspectDevice"
-                :graph-data="shareGraph"
-                :share-token="token"
-                :can-bind-assets="canBindAssets"
-                @asset-bound="updateSharedDevice"
-                @select="(id) => (inspectId = id)"
-              />
-            </q-card>
-          </q-dialog>
+            <DeviceInspector
+              v-if="inspectDevice"
+              no-head
+              readonly
+              :job-id="jobId"
+              :device="inspectDevice"
+              :graph-data="shareGraph"
+              :share-token="token"
+              :can-bind-assets="canBindAssets"
+              @asset-bound="updateSharedDevice"
+              @select="(id) => (inspectId = id)"
+            />
+          </EcSidePanel>
         </template>
 
         <div
@@ -492,6 +492,7 @@ import { buildCableRowsFromGraph } from '@/utils/graphViews';
 import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
+import EcSidePanel from '@sj-tech-sweden/ui/vue/EcSidePanel.vue';
 import WorkspaceCanvas from '@/components/WorkspaceCanvas.vue';
 import DeviceInspector from '@/components/DeviceInspector.vue';
 import DeviceShareDetail from '@/components/DeviceShareDetail.vue';

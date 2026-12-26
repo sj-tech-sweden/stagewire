@@ -58,7 +58,7 @@ test('Sync tab shows per-utility stats and settings for pushed lists', async ({ 
   await page.getByTestId('console-sync-utility').click();
   // The picker searches the lists a Link is on, and each option says so (status and linked list).
   await page.getByTestId('console-sync-utility').fill('FOH');
-  await expect(page.getByTestId(`console-sync-utility-option-${utility.id}`)).toContainText('On: FOH');
+  await expect(page.getByRole('option', { name: utility.name })).toContainText('On: FOH');
   await page.getByRole('option', { name: utility.name }).click();
 
   // Every pushed utility gets its own status badge, stats and settings action. Scope the badge to

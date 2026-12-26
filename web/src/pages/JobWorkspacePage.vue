@@ -343,39 +343,40 @@
       </div>
     </div>
 
-    <q-dialog
+    <EcSidePanel
       v-if="$q.screen.lt.md"
       :model-value="inspectorOpen"
-      position="bottom"
-      @update:model-value="(v) => !v && ((graph.selectedDeviceId = null), (selectedOutletId = null))"
+      side="bottom"
+      size="full"
+      :title="selectedOutlet ? t('workspace.venueOutlet') : t('workspace.inspector')"
+      :close-label="t('workspace.closeInspector')"
+      @update:model-value="(v) => !v && closeInspector()"
     >
-      <q-card style="width: 100%; max-height: 80vh; overflow: auto">
-        <OutletInspector
-          v-if="selectedOutlet"
-          :outlet="selectedOutlet"
-          :groups="plotFrame.groups.value"
-          :venue-id="plotFrame.job.value.venue_id"
-          :job-id="jobId"
-          @close="selectedOutletId = null"
-          @changed="plotFrame.load()"
-        />
-        <DeviceInspector
-          v-else
-          :job-id="jobId"
-          :device="graph.selectedDevice"
-          :levels="inspectorLevels"
-          :headroom-cm="inspectorHeadroom"
-          :camera-specs="plotFrame.cameraSpecs.value"
-          @request-booking="requestBooking"
-          @remove="removeDevice"
-          @duplicate="duplicateDevice"
-          @add-from-template="addChannelsFromTemplate"
-          @select="(id) => (graph.selectedDeviceId = id)"
-          @convert-speaker="openSpeakerConvert"
-          @close="closeInspector"
-        />
-      </q-card>
-    </q-dialog>
+      <OutletInspector
+        v-if="selectedOutlet"
+        no-head
+        :outlet="selectedOutlet"
+        :groups="plotFrame.groups.value"
+        :venue-id="plotFrame.job.value.venue_id"
+        :job-id="jobId"
+        @changed="plotFrame.load()"
+      />
+      <DeviceInspector
+        v-else
+        no-head
+        :job-id="jobId"
+        :device="graph.selectedDevice"
+        :levels="inspectorLevels"
+        :headroom-cm="inspectorHeadroom"
+        :camera-specs="plotFrame.cameraSpecs.value"
+        @request-booking="requestBooking"
+        @remove="removeDevice"
+        @duplicate="duplicateDevice"
+        @add-from-template="addChannelsFromTemplate"
+        @select="(id) => (graph.selectedDeviceId = id)"
+        @convert-speaker="openSpeakerConvert"
+      />
+    </EcSidePanel>
 
     <StockwireCatalogDrawer
       v-if="stockwireStore.isEnabled"
@@ -408,6 +409,7 @@ import { isRevisionConflict } from '@/utils/graph';
 import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
+import EcSidePanel from '@sj-tech-sweden/ui/vue/EcSidePanel.vue';
 import OutletInspector from '@/components/OutletInspector.vue';
 import CableRoutingPanel from '@/components/CableRoutingPanel.vue';
 import { buildCableRowsFromGraph, channelEndpoint, isCableEdge } from '@/utils/graphViews';

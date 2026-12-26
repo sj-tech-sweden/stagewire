@@ -195,7 +195,7 @@ test('the lighting network check shows what Link heard against the patch', async
   await expect(page.getByTestId('lighting-network')).toBeVisible();
   await expect(page.getByTestId('lighting-network-not-linked')).toBeVisible();
   await page.getByTestId('lighting-network-utility').click();
-  await page.getByTestId(`lighting-network-utility-option-${utility.id}`).click();
+  await page.getByRole('option', { name: utility.name }).click();
   await page.getByTestId('lighting-network-link').click();
   const linked = page.getByTestId(`lighting-network-linked-${utility.id}`);
   await expect(linked).toContainText(utility.name);

@@ -1,9 +1,11 @@
 <template>
   <div
-    class="q-pa-md"
-    :class="{ 'inspector-readonly': readonly }"
+    :class="{ 'q-pa-md': !noHead, 'inspector-readonly': readonly }"
   >
-    <div class="row items-center q-mb-sm">
+    <div
+      v-if="!noHead"
+      class="row items-center q-mb-sm"
+    >
       <div class="text-subtitle1 col">
         {{ t('workspace.inspector') }}
       </div>
@@ -526,6 +528,8 @@ const props = defineProps({
   headroomCm: { type: Number, default: null },
   // the job's /camera-specs answer by element id, for a camera's optics hint (#269 phase 4)
   cameraSpecs: { type: Object, default: () => ({}) },
+  // in a side panel, which has the title, the close button and the space around it
+  noHead: { type: Boolean, default: false },
 });
 const levelOptions = computed(() => [
   { value: null, label: t('workspace.levelAuto') },

@@ -16,113 +16,92 @@
       @history="open"
     />
 
-    <q-dialog
+    <EcSidePanel
       v-model="drawer"
-      position="right"
-      :maximized="$q.screen.lt.sm"
+      fill
+      :title="t('history.title')"
+      :subtitle="t('history.intro')"
+      :close-label="t('history.close')"
+      data-testid="history-drawer"
     >
-      <q-card
-        class="column no-wrap"
-        style="width: 440px; max-width: 100vw; height: 100vh"
-        data-testid="history-drawer"
+      <EcEmptyState
+        v-if="!history.entries.length"
+        data-testid="history-empty"
+        dense
+        icon="history"
+        :text="t('history.empty')"
+      />
+      <q-list
+        v-else
+        separator
+        class="col scroll"
       >
-        <q-card-section class="row items-center q-pb-none">
-          <div class="text-h6">
-            {{ t('history.title') }}
-          </div>
-          <q-space />
-          <q-btn
-            v-close-popup
-            flat
-            round
-            dense
-            icon="close"
-            :aria-label="t('history.close')"
-          />
-        </q-card-section>
-        <q-card-section class="text-caption text-grey-6">
-          {{ t('history.intro') }}
-        </q-card-section>
-        <q-separator />
-        <EcEmptyState
-          v-if="!history.entries.length"
-          data-testid="history-empty"
-          dense
-          icon="history"
-          :text="t('history.empty')"
-        />
-        <q-list
-          v-else
-          separator
-          class="col scroll"
+        <q-item
+          v-for="e in history.entries"
+          :key="e.seq"
+          clickable
+          :class="{ 'history-undone': e.undone }"
+          :active="e.seq === history.cursor"
+          active-class="bg-primary text-white"
+          data-testid="history-entry"
+          @click="confirmRestore(e)"
         >
-          <q-item
-            v-for="e in history.entries"
-            :key="e.seq"
-            clickable
-            :class="{ 'history-undone': e.undone }"
-            :active="e.seq === history.cursor"
-            active-class="bg-primary text-white"
-            data-testid="history-entry"
-            @click="confirmRestore(e)"
-          >
-            <q-item-section>
-              <q-item-label>{{ stepName(e) }}</q-item-label>
-              <q-item-label
-                v-if="e.summary"
-                caption
-                :class="e.seq === history.cursor ? 'text-white' : ''"
-              >
-                {{ e.summary }}
-              </q-item-label>
-              <q-item-label
-                caption
-                :class="e.seq === history.cursor ? 'text-white' : ''"
-              >
-                {{ relativeTime(e.created_at, now, locale) }}
-                <span v-if="e.actor"> · {{ t('history.by', { who: e.actor }) }}</span>
-                · {{ t('history.changes', { n: e.changes }) }}
-              </q-item-label>
-            </q-item-section>
-            <q-item-section
-              v-if="e.seq === history.cursor"
-              side
+          <q-item-section>
+            <q-item-label>{{ stepName(e) }}</q-item-label>
+            <q-item-label
+              v-if="e.summary"
+              caption
+              :class="e.seq === history.cursor ? 'text-white' : ''"
             >
-              <q-badge
-                color="white"
-                text-color="primary"
-                data-testid="history-current"
-              >
-                {{ t('history.current') }}
-              </q-badge>
-            </q-item-section>
-          </q-item>
-          <q-item
-            clickable
-            :active="history.cursor === 0"
-            active-class="bg-primary text-white"
-            data-testid="history-entry-start"
-            @click="confirmRestore(null)"
-          >
-            <q-item-section>
-              <q-item-label>{{ t('history.beforeAll') }}</q-item-label>
-            </q-item-section>
-            <q-item-section
-              v-if="history.cursor === 0"
-              side
+              {{ e.summary }}
+            </q-item-label>
+            <q-item-label
+              caption
+              :class="e.seq === history.cursor ? 'text-white' : ''"
             >
-              <q-badge
-                color="white"
-                text-color="primary"
-              >
-                {{ t('history.current') }}
-              </q-badge>
-            </q-item-section>
-          </q-item>
-        </q-list>
-        <q-inner-loading :showing="history.busy" />
-      </q-card>
-    </q-dialog>
+              {{ relativeTime(e.created_at, now, locale) }}
+              <span v-if="e.actor"> · {{ t('history.by', { who: e.actor }) }}</span>
+              · {{ t('history.changes', { n: e.changes }) }}
+            </q-item-label>
+          </q-item-section>
+          <q-item-section
+            v-if="e.seq === history.cursor"
+            side
+          >
+            <q-badge
+              color="white"
+              text-color="primary"
+              data-testid="history-current"
+            >
+              {{ t('history.current') }}
+            </q-badge>
+          </q-item-section>
+        </q-item>
+        <q-item
+          clickable
+          :active="history.cursor === 0"
+          active-class="bg-primary text-white"
+          data-testid="history-entry-start"
+          @click="confirmRestore(null)"
+        >
+          <q-item-section>
+            <q-item-label>{{ t('history.beforeAll') }}</q-item-label>
+          </q-item-section>
+          <q-item-section
+            v-if="history.cursor === 0"
+            side
+          >
+            <q-badge
+              color="white"
+              text-color="primary"
+            >
+              {{ t('history.current') }}
+            </q-badge>
+          </q-item-section>
+        </q-item>
+      </q-list>
+      <q-inner-loading :showing="history.busy" />
+    </EcSidePanel>
   </div>
 </template>
 
@@ -132,6 +111,7 @@
 // also broadcasts `history.restore` so other open tabs reload.
 import EcUndoRedo from '@sj-tech-sweden/ui/vue/EcUndoRedo.vue';
 import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
+import EcSidePanel from '@sj-tech-sweden/ui/vue/EcSidePanel.vue';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';

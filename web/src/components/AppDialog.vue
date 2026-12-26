@@ -23,7 +23,7 @@
 
 <script setup>
 // The dialog of the app: the shared one from @sj-tech-sweden/ui with the texts of this app. Use it for every
-// dialog; a side panel (`position="right"`) stays a q-dialog. The title and the buttons (`#actions`) stay in
+// dialog; a side panel is EcSidePanel from the same package. The title and the buttons (`#actions`) stay in
 // view while the content scrolls. On a phone it fills the screen, except the small ones. For a question
 // before something is done, use composables/useConfirm.js, and for one with a value composables/usePrompt.js.
 // The props of EcDialog and q-dialog, such as `subtitle`, `fill` (as high as the screen) and `persistent`,
