@@ -588,6 +588,16 @@ async def test_identify_flashes_the_modes_channels_and_reports_status(
         assert watched.status_code == 200, watched.text
         watch = (await link.wait_for("lighting.monitor"))["payload"]
         assert watch["action"] == "watch" and watch["seconds"] == 30
+        assert "rate" not in watch  # Link keeps its own 10 a second unless asked
+        # protocol 41: the 3D view asks for the updates a second its device can draw (up to 30)
+        assert (
+            await api.post(mon_url, json={"utility_id": utility_id, "universes": [2], "rate": 31})
+        ).status_code == 422
+        smooth = await api.post(
+            mon_url, json={"utility_id": utility_id, "universes": [2], "rate": 30}
+        )
+        assert smooth.status_code == 200, smooth.text
+        assert (await link.wait_for("lighting.monitor"))["payload"]["rate"] == 30
         assert watch["universes"] == [{"universe": 2, "artnet_port_address": 1}]
         frame = {"universe": 2, "sources": [{"kind": "sacn", "ip": "10.0.0.5", "priority": 100}]}
         forged = {**frame, "context": {**watch["context"], "job_id": str(uuid.uuid4())}}

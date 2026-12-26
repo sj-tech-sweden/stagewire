@@ -768,6 +768,9 @@ class MonitorBody(BaseModel):
     artnet_base: int = Field(default=1, ge=0, le=1)
     # How long Link keeps listening unless the view renews it; the web renews every 10 s.
     seconds: int = Field(default=30, ge=5, le=60)
+    # Updates a second the watcher wants (the 3D view: what its device can draw). Sent on to Link,
+    # which honours it from protocol 41 (up to 30) and keeps 10 a second before that.
+    rate: int | None = Field(default=None, ge=1, le=30)
 
 
 class MonitorStopBody(BaseModel):

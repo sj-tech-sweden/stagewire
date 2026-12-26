@@ -178,7 +178,9 @@ HEARTBEAT_SECONDS = 30
 # someone has the view open (lighting_monitor.py, #399). Listen only.
 # 40: the monitor keeps up to 16 universes at once (was 4), so Stagewire's 3D view can draw a whole
 # rig's live light from it.
-LINK_PROTOCOL = 40
+# 41: `lighting.monitor` takes an optional `rate` (updates a second, up to 30), so the 3D view's
+# live light can move as smoothly as the device draws instead of 10 times a second.
+LINK_PROTOCOL = 41
 
 # Where a new Link is downloaded when Stagewire names no other page in sync.ready.
 DEFAULT_DOWNLOAD_URL = "https://github.com/sj-tech-sweden/stagewire/releases/latest"
@@ -2797,8 +2799,11 @@ class SyncEngine:
             self._lighting_monitor = self.lighting_monitor()
             self._lighting_monitor_task = None
         try:
+            rate = payload.get("rate")
             self._lighting_monitor.watch(
-                [u for u in universes if isinstance(u, dict)], float(payload.get("seconds") or 30)
+                [u for u in universes if isinstance(u, dict)],
+                float(payload.get("seconds") or 30),
+                float(rate) if isinstance(rate, (int, float)) else None,
             )
         except (KeyError, TypeError, ValueError) as exc:
             logger.info("bad lighting.monitor request: %s", exc)

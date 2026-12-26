@@ -369,3 +369,39 @@ and colour wheels are not drawn.
 - **On a phone** the looks and aim panels are a sheet under the scene; swipe its bar down to close it.
 - The room has a soft sky light, lighter floors and walls, and the floor grid stays under the floors
   (it fades while the rig is lit).
+
+### Smoothness follows the device (Link protocol 41)
+
+Live DMX used to reach the 3D view 10 times a second (Link's monitor tick), which is what made
+live light look like 10 frames a second; the view itself always drew at the screen's rate. From
+protocol 41 the view asks Link for as many updates a second as its device draws frames (10, 15,
+20 or 30, `utils/frameRate.js askRate`, sent as `rate` on `lighting.monitor`; the highest live
+request wins when several people watch) and eases each beam over about one update. A frame that
+takes too long first lowers the pixel ratio (to 1, or 0.75 on a very dense phone screen), then
+drops a detail level. People (performers, a choir, stand-ins) are drawn as one mesh per colour,
+and pars of one size or copies of one Stockwire model as one instanced mesh per part, so a
+30-singer choir with 24 pars went from about 3,000 draw calls a frame to about 100-200. An older
+Link keeps sending 10 a second; rebuild Link (`python build.py`) for more.
+
+### Detail levels
+
+The 3D view draws at High, Medium or Low detail (`utils/frameRate.js DETAIL`), picked under
+**Detail** in the view or left on Auto (kept per browser):
+
+| | Shadows | Real lights | People | Most pixels |
+|---|---|---|---|---|
+| High | 1024 px maps from the 8 brightest beams | 8 | full | the screen's |
+| Medium | 512 px maps from the 4 brightest | 8 | choir singers simple | 2× |
+| Low | none | 4 | simple | 1.5× |
+
+Auto starts from a guess (`startDetail`): a software renderer starts Low, a phone or a machine
+with 4 cores or 4 GB or less starts Medium, anything else High, and a big rig (over 60 fixtures,
+counting two people as one) one level lower, over 150 two levels lower. While light moves it
+follows the frame times (`nextDetail`): down a level when frames still come over 40 ms apart
+at the fewest pixels, up a level when they come under 12 ms apart at every pixel the level
+allows, until it has once had to go down (so it settles instead of swinging). "Show frame rate"
+in the same menu puts a small readout over the scene: fps, level, updates a second, pixel ratio
+and draw calls.
+
+A choir item's rows behind the first stand on choir steps 20 cm a row (`choirRisers`), unless
+"On choir steps" is turned off on the item (`choir_steps: false`).

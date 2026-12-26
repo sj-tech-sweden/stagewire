@@ -267,6 +267,16 @@ test('a saved plot without preset fields still renders (backward compatibility)'
       return [choir?.attributes?.choir_count, choir?.attributes?.choir_rows];
     })
     .toEqual([10, 3]);
+  // the rows behind the first stand on choir steps unless turned off (saved on the item)
+  await expect(page.getByTestId('choir-steps')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('choir-steps').click();
+  await expect
+    .poll(async () => (await elements(request, headers, jobId)).find((e) => e.attributes?.element_type === 'choir')?.attributes?.choir_steps)
+    .toBe(false);
+  await page.getByTestId('choir-steps').click();
+  await expect
+    .poll(async () => (await elements(request, headers, jobId)).find((e) => e.attributes?.element_type === 'choir')?.attributes?.choir_steps)
+    .toBe(true);
   // both performers are drawn as people in 3D, and the choir as its ten singers
   await page.getByTestId('open-3d').click();
   const viewer = page.getByTestId('viewer-3d');

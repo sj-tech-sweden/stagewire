@@ -113,7 +113,8 @@ class SyncUtilitySettingsUpdate(BaseModel):
 # 38: the RDM check (`lighting.rdm.result`) carries device/lamp hours and status messages.
 # 39: `lighting.monitor` / `lighting.monitor.frame`: the live DMX monitor (listen only).
 # 40: `lighting.monitor` keeps up to 16 universes at once (was 4), for live light in the 3D view.
-LATEST_LINK_PROTOCOL = 40
+# 41: `lighting.monitor` takes an optional `rate` (updates a second, up to 30): smoother live light.
+LATEST_LINK_PROTOCOL = 41
 LIGHTING_SCAN_MIN_PROTOCOL = 34
 LIGHTING_RDM_MIN_PROTOCOL = 35
 LIGHTING_RDM_SET_MIN_PROTOCOL = 36

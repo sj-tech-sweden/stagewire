@@ -13,6 +13,7 @@ import { hasLayout, liveFixtures } from '@/utils/fixtureVisual';
 // call (which would also cut off the DMX monitor table if someone has the same universe open).
 export const LIVE_MIN_PROTOCOL = 39;
 export const WIDE_PROTOCOL = 40; // up to 16 universes at once, 4 before
+export const RATE_PROTOCOL = 41; // takes a `rate` (updates a second, up to 30); 10 before
 const RENEW_MS = 10000;
 
 export function useLiveLight(jobId, devices) {
@@ -42,6 +43,12 @@ export function useLiveLight(jobId, devices) {
   const watched = computed(() => universes.value.slice(0, cap.value));
   const overCap = computed(() => universes.value.slice(cap.value));
 
+  // Updates a second to ask Link for: the view sets it from what its device can draw
+  // (utils/frameRate.js); an older Link sends 10 whatever is asked, which `updateRate` reports.
+  const rate = ref(10);
+  const updateRate = computed(() =>
+    (utility.value?.capabilities?.protocol ?? 0) >= RATE_PROTOCOL ? rate.value : 10,
+  );
   const on = ref(false);
   const error = ref('');
   let timer = null;
@@ -60,7 +67,14 @@ export function useLiveLight(jobId, devices) {
       utilityId: utility.value.id,
       universes: watched.value,
       artnetBase: store.reportFor(key())?.artnet_base ?? 1,
+      rate: rate.value,
     });
+  }
+  // a new rate is asked for at once, not at the next renewal
+  function setRate(value) {
+    if (value === rate.value) return;
+    rate.value = value;
+    renew();
   }
 
   async function start() {
@@ -101,5 +115,8 @@ export function useLiveLight(jobId, devices) {
     start,
     stop,
     renew,
+    rate,
+    updateRate,
+    setRate,
   };
 }

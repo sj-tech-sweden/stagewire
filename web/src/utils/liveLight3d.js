@@ -20,10 +20,12 @@
 // turned into a direction by the caller's `aim`, so a drawn head that turns with them
 // (`pose(id)`) and its beam always agree.
 //
-// Values arrive about ten times a second (the monitor's tick), so each beam eases towards its
-// target: fast enough that a chase still looks like a chase, slow enough that moves are smooth.
+// Values arrive 10 to 30 times a second (the monitor's rate: 10 from an older Link, else what the
+// view asked for, see utils/frameRate.js), so each beam eases towards its target over about one
+// update (`setUpdateRate`): fast enough that a chase still looks like a chase, slow enough that
+// a fade between two updates is a glide rather than a step.
 
-const EASE_SECONDS = 0.07;
+export const easeSeconds = (rate) => 0.7 / Math.min(60, Math.max(1, Number(rate) || 10));
 const MAX_REACH_M = 40;
 const MIN_VISIBLE = 0.004;
 export const LIGHT_POOL = 8;
@@ -388,8 +390,12 @@ export function createLiveLight(THREE) {
   // Ease every beam towards its target over `dt` seconds and lay it out; true when anything moved
   // (the view then renders a frame). `targets` are the meshes a beam can land on.
   let clock = 0;
+  let ease = easeSeconds(10);
+  function setUpdateRate(rate) {
+    ease = easeSeconds(rate);
+  }
   function step(dt, targets) {
-    const k = 1 - Math.exp(-Math.max(0, dt) / EASE_SECONDS);
+    const k = 1 - Math.exp(-Math.max(0, dt) / ease);
     clock += Math.max(0, dt);
     shared.time.value = clock;
     // drifting haze moves on its own: a lit cone in haze needs a new frame every tick
@@ -430,7 +436,7 @@ export function createLiveLight(THREE) {
     const lit = [...beams.values()]
       .filter((b) => b.now && shown(b) > MIN_VISIBLE && b.placed)
       .sort((a, b) => shown(b) - shown(a))
-      .slice(0, LIGHT_POOL);
+      .slice(0, detail.lights);
     lights.forEach((light, i) => {
       const beam = lit[i];
       if (!beam) {
@@ -457,17 +463,36 @@ export function createLiveLight(THREE) {
   }
 
   // Shadows from the pool's lights (gear in a beam shades what is behind it). The scene's meshes
-  // choose whether they cast and receive; the renderer's shadow map must be on.
-  function setShadows(on) {
-    for (const light of lights) {
-      light.castShadow = !!on;
-      light.shadow.mapSize.set(512, 512);
+  // choose whether they cast and receive; the renderer's shadow map must be on. The detail level
+  // (setDetail, utils/frameRate.js DETAIL) says how many of the brightest beams cast, and how
+  // sharp their shadows are; 0 casters or a 0 map means none at any setting.
+  let shadowsOn = false;
+  let detail = { shadowMap: 512, casters: LIGHT_POOL, lights: LIGHT_POOL };
+  function applyShadows() {
+    const size = detail.shadowMap || 512;
+    lights.forEach((light, i) => {
+      light.castShadow = shadowsOn && detail.shadowMap > 0 && i < detail.casters;
+      if (light.shadow.mapSize.x !== size) {
+        light.shadow.map?.dispose();
+        light.shadow.map = null;
+        light.shadow.mapSize.set(size, size);
+      }
       light.shadow.bias = -0.0004;
       light.shadow.normalBias = 0.02;
       light.shadow.camera.near = 0.1;
       light.shadow.camera.far = MAX_REACH_M;
-    }
+    });
   }
+  function setShadows(on) {
+    shadowsOn = !!on;
+    applyShadows();
+  }
+  function setDetail({ shadowMap = 512, casters = LIGHT_POOL, lights: count = LIGHT_POOL } = {}) {
+    detail = { shadowMap, casters: Math.min(LIGHT_POOL, casters), lights: Math.min(LIGHT_POOL, Math.max(0, count)) };
+    applyShadows();
+    aimLights();
+  }
+  const casting = () => lights.filter((l) => l.castShadow).length;
 
   // Lay out again from scratch (after a rebuild of the scene: surfaces may have moved).
   function invalidate() {
@@ -491,12 +516,16 @@ export function createLiveLight(THREE) {
   return {
     group,
     setTargets,
+    setUpdateRate,
     step,
     invalidate,
     setHaze,
     setShadows,
+    setDetail,
     dispose,
     count: () => beams.size,
+    // how many of the pool's lights cast a shadow now (the detail level and the Shadows toggle)
+    casting,
     // a moving head's eased pan and tilt now (degrees), so its drawn head turns with its beam
     pose: (id) => {
       const now = beams.get(id)?.now;
