@@ -23,7 +23,11 @@ test('placement defaults mirror the API (graph/placement.py)', () => {
   expect(topOf(placed)).toBe(380);
   // a sub's default centre is the acoustics' 40 cm (bottom 10 cm), not the floor
   expect(defaultElevation({ kind: 'plot_element', attributes: { element_type: 'speaker_sub' } })).toBe(10);
-  expect(sizeZOf({ kind: 'mixer', attributes: {} })).toBe(50);
+  expect(sizeZOf({ kind: 'mixer', attributes: {} })).toBe(20);
+  expect(sizeZOf({ kind: 'plot_element', attributes: { element_type: 'grand_piano' } })).toBe(102);
+  expect(sizeZOf({ kind: 'plot_element', attributes: { element_type: 'custom' } })).toBe(50);
+  // a device is as high as the gear it is drawn like
+  expect(sizeZOf({ kind: 'analog_stagebox', attributes: {} })).toBe(14);
   // a screen with no stored picture height stands 2 m tall, as the API's DEFAULT_SIZE_Z_CM says
   expect(sizeZOf({ kind: 'plot_element', attributes: { element_type: 'screen' } })).toBe(200);
   expect(elevationOf({ kind: 'mixer', attributes: {} })).toBe(0);
@@ -52,6 +56,9 @@ test('an object on the deck stands on it, turned by yaw, pitch and roll', () => 
   expect(pose.rotation[1]).toBeCloseTo((-90 * Math.PI) / 180);
   expect(pose.rotation[2]).toBeCloseTo((-90 * Math.PI) / 180);
   // not on the plan: no pose
+  // small gear keeps its real size: only the plan draws it bigger, so that it can be hit
+  const di = { kind: 'plot_element', attributes: { element_type: 'di', width_cm: 12, depth_cm: 10 }, canvas_x_cm: 0, canvas_y_cm: 0 };
+  expect(objectPose(di, { frame, surfaces })?.size).toEqual([0.12, 0.05, 0.1]);
   expect(objectPose({ kind: 'mixer', canvas_x_cm: null, canvas_y_cm: null }, { frame, surfaces })).toBeNull();
 });
 

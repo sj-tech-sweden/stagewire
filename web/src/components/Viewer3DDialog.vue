@@ -156,7 +156,7 @@
           </q-list>
         </q-btn-dropdown>
         <q-toggle
-          v-if="modelsAvailable || gdtfAvailable"
+          v-if="modelsAvailable || gdtfAvailable || plotModelsAvailable"
           v-model="showModels"
           dense
           :label="t('placement.models3d')"
@@ -561,6 +561,7 @@ import { useLightingLooksStore } from '@/stores/lightingLooks';
 import { useAuthStore } from '@/stores/auth';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { api } from '@/boot/api';
+import { plotModelFor } from '@/utils/plotModels';
 import { createModelLibrary } from '@/utils/modelLibrary';
 import { useLiveLight } from '@/composables/useLiveLight';
 import { useDmxRecorder } from '@/composables/useDmxRecorder';
@@ -583,7 +584,8 @@ import { CAMERA_PRESETS, cameraPreset, fitWidth, snapshotName, stageBox, standIn
 //
 // Gear linked to a Stockwire product is drawn as the product's Stockwire 3D model instead (#418,
 // a toggle): one of Stockwire's built-in models at the item's size, or an uploaded .glb, as the
-// API resolves them (/stockwire/product-models). The box stays as an invisible stand-in, so
+// API resolves them (/stockwire/product-models). Everything else with a known look on the plan, such
+// as a drum kit or a wedge, gets the built-in model that fits it (utils/plotModels.js). The box stays as an invisible stand-in, so
 // picking, the projector hit test and "look through" work on the item's real size either way.
 //
 // Cameras and projectors (`views`, from utils/opticalViews.js) also get their frustum cast at the
@@ -662,6 +664,8 @@ const counts = reactive({ surfaces: 0, objects: 0, walls: 0, rigging: 0, models:
 // Stockwire product id -> its model (null = a box), from the API; only asked for ids not yet known.
 const models = ref({});
 const modelsAvailable = ref(false); // Stockwire is connected: show the toggle
+// something on the plan has a built-in model of its own: show it without Stockwire too
+const plotModelsAvailable = computed(() => effective.value.some((d) => plotModelFor(d)));
 const showModels = ref(true);
 const results = ref([]);
 const throughView = computed(() => results.value.find((r) => r.id === through.value) || null);
@@ -1494,6 +1498,8 @@ function build() {
     const colour = isPlotElement(d) ? ELEMENT_COLOUR : DOMAIN_COLOUR[d.domain] ?? 0x9e9e9e;
     const box = new Mesh(new BoxGeometry(...pose.size), new MeshStandardMaterial({ color: colour }));
     const sizeCm = { w: pose.size[0] * 100, h: pose.size[1] * 100, d: pose.size[2] * 100 };
+    // the Stockwire product's model, else (once a fixture's own shape is ruled out, below) the one that
+    // fits the item's look on the plan
     const model = showModels.value && d.stockwire_product_id ? models.value[String(d.stockwire_product_id)] : null;
     // A performer on the plot is drawn as a person posed for their role (utils/performerFigure.js),
     // feet on the floor, scaled to the item's height (1.75 m unless set). Unlike gear, a performer
@@ -1544,6 +1550,15 @@ function build() {
       ctx.choirs = (ctx.choirs || 0) + count;
     }
     if (!drawn) drawn = fixtureShape(d, pose, sizeCm);
+    // `model` without an object is a product that is a box in Stockwire too, or a file on its way
+    const look = !drawn && !model && showModels.value ? plotModelFor(d) : null;
+    if (look) {
+      drawn = ctx.library.objectFor(look, sizeCm);
+      // the arrow and the plan know no moving head on its back: high up it hangs from its foot
+      const hangs = look.base === 'moving_head' && pose.bottomCm - pose.floorCm >= 100;
+      if (drawn && hangs) drawn.rotation.z = Math.PI;
+      if (drawn) alike.push({ id: d.id, key: `${JSON.stringify(look)}|${hangs}|${sizeKey(sizeCm)}`, object: drawn });
+    }
     // gear throws a shadow in a beam; a light fixture doesn't (the beam leaves from inside it)
     const casts = d.domain !== 'lighting';
     if (drawn) {

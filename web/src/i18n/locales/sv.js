@@ -2771,7 +2771,7 @@ export default {
     roofs: "Tak",
     walls: "Väggar",
     models3d: "Modeller",
-    models3dHint: "Rita utrustning kopplad till Stockwire som dess 3D-modell i Stockwire, och armaturer som 3D-modellen i deras GDTF. Av: lådor och enkla armaturformer i verklig storlek.",
+    models3dHint: "Rita det som finns på ritningen som 3D-modeller: utrustning kopplad till Stockwire som dess modell där, armaturer som modellen i deras GDTF, och resten som en inbyggd modell när det finns en. Av: lådor och enkla armaturformer i verklig storlek.",
     wallsHint: "Väggar ritade från lokalens kontur upp till taket. Dolda väggar träffas inte av kameror och projektorer.",
   },
   acoustics: {
