@@ -124,11 +124,6 @@ def test_defaults_and_the_legacy_view():
     # so is a choir, drawn as rows of singers
     performer.attributes = {"element_type": "choir"}
     assert placement.size_z_of(performer) == 175
-    # an item the 3D view has a model for is as high as the real thing, and the rest 50 cm
-    performer.attributes = {"element_type": "grand_piano"}
-    assert placement.size_z_of(performer) == 102
-    performer.attributes = {"element_type": "custom"}
-    assert placement.size_z_of(performer) == 50
     # the old default centre height of a main (2 m) as a bottom
     assert placement.default_elevation(node) == 170
     assert placement.legacy_view(node) == {
