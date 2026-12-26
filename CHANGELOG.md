@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.28.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.27.0...stagewire-v1.28.0) (2026-12-26)
+
+
+### Features
+
+* **3d:** draw everything on the plan as a 3D model when there is one ([#479](https://github.com/sj-tech-sweden/stagewire/issues/479)) ([5111943](https://github.com/sj-tech-sweden/stagewire/commit/511194384c8b7a5f4adeb5d261f8f8d9ccda795c))
+* **web:** draw every Stockwire product with its 3D model ([#477](https://github.com/sj-tech-sweden/stagewire/issues/477)) ([2ffe907](https://github.com/sj-tech-sweden/stagewire/commit/2ffe907125b8eb5e82f9497d3aaafdff1443fea8))
+
+
+### Other
+
+* **3d:** take the plan's models and heights from the shared package ([#480](https://github.com/sj-tech-sweden/stagewire/issues/480)) ([7bba3ad](https://github.com/sj-tech-sweden/stagewire/commit/7bba3ade3f09957f08369f76ca2a03e0d1a72178))
+* screenshots for the 1.27.0 release highlights ([#473](https://github.com/sj-tech-sweden/stagewire/issues/473)) ([6af40eb](https://github.com/sj-tech-sweden/stagewire/commit/6af40eb4c54281327ea1bb07090a045d45e4990e))
+* **ui:** use the shared side panel and status labels in search lists ([#475](https://github.com/sj-tech-sweden/stagewire/issues/475)) ([62b02b2](https://github.com/sj-tech-sweden/stagewire/commit/62b02b2b36a125dc90bf5a5d2049fc49fe03ebf6))
+
 ## [1.27.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.26.0...stagewire-v1.27.0) (2026-12-26)
 
 
