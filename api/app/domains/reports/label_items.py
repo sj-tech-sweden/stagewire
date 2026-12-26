@@ -1,4 +1,4 @@
-"""What the label editor can show: the job, its devices with their sockets, and its cables.
+"""What the label editor can show: the job, its devices, its channels and its cables.
 
 The editor (``EcLabelEditor`` in @sj-tech-sweden/ui) and the printing
 (@sj-tech-sweden/label-printing) run in the browser. The server only gives the data, as
@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from app.domains.audio.models import ProductionJob
 from app.domains.graph import devices_native, patching
 from app.domains.graph.models import ConnectionEdge, GraphDevice
+from app.domains.reports import console_context
 from app.domains.reports.labels import Box
 
 
@@ -50,6 +51,9 @@ class Cable:
     source: End
     target: End
     connector: str = ""
+    phase: str = ""
+    length_m: float | None = None
+    notes: str = ""
     names: list[str] = field(default_factory=list)  # the cable labels typed by hand
     carries: list[str] = field(default_factory=list)  # "Ch 3 Kick"
 
@@ -106,6 +110,9 @@ def cables(occupancy: patching.Occupancy, edges: list[ConnectionEdge]) -> list[C
                 source=_end(src, edge.src_port, sockets[0], nodes),
                 target=_end(dst, edge.dst_port, sockets[1], nodes),
                 connector=str(attrs.get("connector") or port.get("connector") or "").upper(),
+                phase=edge.phase or "",
+                length_m=attrs.get("length_m"),
+                notes=edge.notes or "",
             )
         _add(cable.names, edge.cable_label)
         _add(cable.names, attrs.get("patch_label"))
@@ -135,14 +142,72 @@ def cable_item(cable: Cable) -> dict:
         "name": " / ".join(cable.names),
         "carries": " / ".join(cable.carries),
         "connector": cable.connector,
+        "phase": cable.phase,
+        "length_m": cable.length_m,
+        "notes": cable.notes,
         "from": _end_item(cable.source),
         "to": _end_item(cable.target),
+    }
+
+
+def _first(attrs: dict, *keys: str) -> str:
+    return next((str(attrs[key]) for key in keys if attrs.get(key) not in (None, "")), "")
+
+
+def _size(device: GraphDevice, attrs: dict) -> str:
+    """Width, depth and height in cm: "48 × 25 × 14 cm" """
+    sides = [attrs.get("width_cm"), attrs.get("depth_cm"), device.size_z_cm]
+    return " × ".join(f"{side:g}" for side in sides) + " cm" if all(sides) else ""
+
+
+def _details(device: GraphDevice, nodes: dict[str, GraphDevice]) -> dict:
+    """What a device's own settings say about it: the asset, network, light, load and power."""
+    attrs = device.attributes or {}
+    shure = attrs.get("shure") if isinstance(attrs.get("shure"), dict) else {}
+    universe, address = (patching._int(attrs.get(key)) for key in ("universe", "dmx_address"))
+    point = nodes.get(str(attrs.get("rigging_point_id")))
+    power = nodes.get(str(attrs.get("power_node_id")))
+    return {
+        "type": _first(attrs, "device_type") or device.kind,
+        "size": _size(device, attrs),
+        "weight_kg": attrs.get("weight_kg"),
+        "power_w": attrs.get("power_w"),
+        "asset": {
+            "tag": _first(attrs, "stockwire_asset_tag", "stockwire_asset_code"),
+            "serial": _first(attrs, "stockwire_asset_serial", "serial"),
+            "barcode": _first(attrs, "stockwire_asset_barcode"),
+        },
+        "network": {
+            "ip": _first(attrs, "network_ip", "ip") or str(shure.get("ip") or ""),
+            "subnet": _first(attrs, "network_subnet", "subnet"),
+            "mac": _first(attrs, "mac"),
+        },
+        "light": {
+            "patch": f"{universe}.{address:03d}" if universe and address else "",
+            "universe": universe,
+            "address": address,
+            "type": _first(attrs, "fixture_type"),
+            "mode": _first(attrs, "channel_mode"),
+            "footprint": attrs.get("footprint"),
+            "purpose": _first(attrs, "purpose"),
+            "gel": _first(attrs, "gel"),
+            "location": _first(attrs, "location"),
+        },
+        "rigging": {
+            "point": (point.name or "") if point else "",
+            "trim_cm": (point.attributes or {}).get("trim_height_cm") if point else None,
+        },
+        "power": {
+            "from": (power.name or "") if power else "",
+            "connector": _first(attrs, "power_connector"),
+        },
     }
 
 
 def device_items(devices: list[GraphDevice], boxes: list[Box]) -> list[dict]:
     """Every piece of gear, by name, with its audio sockets and what is on them."""
     by_id = {box.id: box for box in boxes}
+    nodes = {str(device.id): device for device in devices}
     items = []
     for device in devices:
         if not patching._is_gear(device):
@@ -153,12 +218,15 @@ def device_items(devices: list[GraphDevice], boxes: list[Box]) -> list[dict]:
             {
                 "id": str(device.id),
                 "name": device.name or "",
-                "kind": device.kind,
-                "domain": device.domain,
+                **_details(device, nodes),
                 "product": device.stockwire_product_name or "",
                 "case": (case.name or "") if case else "",
                 "notes": device.notes or "",
-                "used": box.used if box else 0,
+                "inside": [
+                    {"name": d.name or "", "product": d.stockwire_product_name or ""}
+                    for d in sorted(devices, key=lambda d: (d.name or "").lower())
+                    if d.case_parent_id == device.id
+                ],
                 "sockets": [
                     {"number": cell.socket, "port": strip.label, "channel": cell.text}
                     for strip in (box.strips if box else [])
@@ -167,6 +235,73 @@ def device_items(devices: list[GraphDevice], boxes: list[Box]) -> list[dict]:
             }
         )
     return sorted(items, key=lambda item: (item["name"].lower(), item["id"]))
+
+
+def _strip(node: GraphDevice, console_name: str) -> dict:
+    attrs = node.attributes or {}
+    own = {"id": str(node.id), "name": node.name or "", "notes": node.notes or ""}
+    return (
+        own
+        | {"list": console_name}
+        | {
+            key: _first(attrs, key)
+            for key in (
+                "instrument_group",
+                "input_type",
+                "performer_name",
+                "wireless_pack",
+                "wireless_frequency_mhz",
+                "wireless_group",
+                "wireless_channel",
+                "mode",
+                "role",
+            )
+        }
+    )
+
+
+def channel_items(devices: list[GraphDevice]) -> list[dict]:
+    """The channels of every list by number, with their microphone, stand and way to the console,
+    and then its outputs with the sockets that they leave from."""
+    nodes = {str(device.id): device for device in devices}
+    items = []
+    for list_node in console_context._lists(devices):
+        name = list_node.name or ""
+        channels = console_context._members(devices, "channel", list_node)
+        for node in sorted(channels, key=lambda n: (console_context._number(n), str(n.id))):
+            attrs = node.attributes or {}
+            number = console_context._number(node)
+            source = nodes.get(str(attrs.get("source_device_id") or ""))
+            receiver = nodes.get(str(attrs.get("receiver_id") or ""))
+            leg = {"primary": "L", "secondary": "R"}.get(attrs.get("stereo_link_role") or "", "")
+            items.append(
+                _strip(node, name)
+                | {
+                    "kind": "channel",
+                    "number": number,
+                    "text": patching.channel_label(node),
+                    "mic": _first(attrs, "device") or (source.name if source else "") or "",
+                    "stand": _first(attrs, "stand_product_name", "stand_type"),
+                    "phantom": "48V" if attrs.get("phantom_power") else "",
+                    "side": leg,
+                    "receiver": (receiver.name if receiver else "") or "",
+                    "socket": console_context._socket_label(attrs.get("dsp_source"), nodes, "In"),
+                    "path": console_context._signal_path(node, nodes, number, str(number)),
+                }
+            )
+        outputs = console_context._members(devices, "output", list_node)
+        for index, node in enumerate(sorted(outputs, key=lambda n: (n.position, str(n.id))), 1):
+            ends = (node.attributes or {}).get("out_endpoints") or []
+            items.append(
+                _strip(node, name)
+                | {
+                    "kind": "output",
+                    "number": index,
+                    "text": node.name or "",
+                    "socket": ", ".join(console_context._endpoint_text(e, nodes) for e in ends),
+                }
+            )
+    return items
 
 
 def job_item(job: ProductionJob) -> dict:
@@ -182,6 +317,7 @@ def job_item(job: ProductionJob) -> dict:
         "customer": job.company_name or "",
         "contact": job.contact_name or "",
         "notes": job.notes or "",
+        "status": job.stockwire_status or "",
         "event_date": day(job.event_date),
         "start_date": day(job.start_date),
         "end_date": day(job.end_date),

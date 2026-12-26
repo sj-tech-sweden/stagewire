@@ -74,7 +74,7 @@ class Design(BaseModel):
 
 
 class LabelDesignWrite(BaseModel):
-    kind: Literal["device", "cable"]
+    kind: Literal["device", "cable", "channel", "job"]
     name: str = Field(min_length=1, max_length=160)
     design: Design
 

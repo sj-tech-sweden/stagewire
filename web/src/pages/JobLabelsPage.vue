@@ -97,7 +97,7 @@
       :fields="labelFields(kind, used, t)"
       :fields-title="t(`labels.fieldsOf.${kind}`)"
       :repeats="labelRepeats(kind, t)"
-      :items="items[kind]"
+      :items="previewed"
       :item-name="nameOf"
       :content="content"
       :ready-made="readyMade"
@@ -141,6 +141,7 @@ import {
   labelFields,
   labelItems,
   labelRepeats,
+  numbered,
   readyMadeLabels,
   usedFields,
 } from '@/utils/labelEditor';
@@ -156,26 +157,38 @@ const jobId = useRoute().params.jobId;
 const kind = ref('device');
 const loaded = ref(false);
 const printing = ref(false);
-const items = ref({ device: [], cable: [] });
+const items = ref(Object.fromEntries(LABEL_KINDS.map((each) => [each, []])));
 const designs = shallowReactive(
   Object.fromEntries(LABEL_KINDS.map((each) => [each, readyMadeLabels(each, t)[0].design])),
 );
 // The saved design that each kind of label was opened from
-const opened = reactive({ device: null, cable: null });
+const opened = reactive({});
 
 const content = labelContent(t, te);
-const nameOf = (item) => (kind.value === 'cable' ? `${item.from.text} → ${item.to.text}` : item.name);
+const NAMES = {
+  device: (item) => item.name,
+  cable: (item) => `${item.from.text} → ${item.to.text}`,
+  channel: (item) => item.text,
+  job: (item) => item.job.title,
+};
+const nameOf = (item) => NAMES[kind.value](item);
 const captionOf = (item) =>
-  (kind.value === 'cable' ? [item.name, item.carries, content.value({ source: 'signal' }, item)] : [item.product])
+  ({
+    device: [item.product],
+    cable: [item.name, item.carries, content.value({ source: 'signal' }, item)],
+    channel: [item.mic, item.list],
+    job: [item.job.venue, item.job.dates],
+  })[kind.value]
     .filter(Boolean)
     .join(' · ');
 
+const previewed = computed(() => numbered(items.value[kind.value], auth.user?.email));
 const saved = computed(() => store.items.filter((item) => item.kind === kind.value));
 const chosen = computed(() => saved.value.find(({ id }) => id === opened[kind.value]) ?? null);
 const used = computed(() => usedFields(designs[kind.value]));
 const readyMade = computed(() => [
   ...saved.value.map(({ name, design }) => ({ label: name, design, group: t('labels.groupOwn') })),
-  ...readyMadeLabels(kind.value, t).map((each) => ({ ...each, group: t('labels.groupApp') })),
+  ...readyMadeLabels(kind.value, t, items.value[kind.value]).map((each) => ({ ...each, group: t('labels.groupApp') })),
 ]);
 
 function open(id) {

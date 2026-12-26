@@ -441,15 +441,17 @@ async def label_items_of_job(
     job_id: UUID, db: AsyncSession = Depends(get_db), _user=Depends(get_current_user)
 ) -> dict:
     """What a label of the label editor can be for, with everything it can show (``label_items``):
-    the job, its devices with their sockets, and the cables with both their ends."""
+    the job, its devices with their sockets, its channels, and the cables with both their ends."""
     await scope.require(db, job_id)
     occupancy = await patching.load(db, job_id)
     edges = list(await db.scalars(select(ConnectionEdge).where(ConnectionEdge.job_id == job_id)))
-    boxes = labels.boxes(occupancy, list(occupancy.nodes.values()))
+    devices = list(occupancy.nodes.values())
+    boxes = labels.boxes(occupancy, devices)
     job = await db.get(ProductionJob, job_id)
     return {
         "job": label_items.job_item(job),
-        "devices": label_items.device_items(list(occupancy.nodes.values()), boxes),
+        "devices": label_items.device_items(devices, boxes),
+        "channels": label_items.channel_items(devices),
         "cables": [label_items.cable_item(cable) for cable in label_items.cables(occupancy, edges)],
     }
 

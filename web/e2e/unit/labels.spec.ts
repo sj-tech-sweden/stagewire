@@ -8,6 +8,7 @@ import {
   labelFields,
   labelItems,
   labelRepeats,
+  numbered,
   readyMadeLabels,
   usedFields,
 } from '../../src/utils/labelEditor';
@@ -58,6 +59,16 @@ const data = {
       id: 'box',
       name: 'Stage box A',
       product: 'AR2412',
+      type: 'analog_stagebox',
+      size: '48 × 25 × 14 cm',
+      weight_kg: 7,
+      power_w: 45,
+      asset: { tag: 'BOX-0007', serial: 'S16-0093', barcode: '' },
+      network: { ip: '192.168.1.20', subnet: '255.255.255.0', mac: '00:00:5e:00:53:01' },
+      light: { patch: '1.101', universe: 1, address: 101, type: '', mode: '24 channels', footprint: 24, purpose: '', gel: '', location: 'Truss 1' },
+      rigging: { point: '', trim_cm: null },
+      power: { from: 'Distro 1', connector: 'Schuko' },
+      inside: [{ name: 'Spare power supply', product: '' }],
       sockets: [
         { number: 1, port: 'Inputs', channel: 'Ch 1 Kick' },
         { number: 2, port: 'Inputs', channel: '' },
@@ -68,11 +79,19 @@ const data = {
     {
       id: 'c',
       signal: 'audio',
+      connector: 'XLR',
       carries: 'Ch 1 Kick',
-      name: '',
+      name: 'W1',
       from: { text: 'Mic Kick · XLR', device: 'Mic Kick' },
       to: { text: 'Stage box A · Inputs 1', device: 'Stage box A', socket: 1 },
     },
+  ],
+  channels: [
+    {
+      ...{ id: 'k', kind: 'channel', number: 1, name: 'Kick', text: 'Ch 1 Kick', mic: 'Beta 52', stand: 'Short stand' },
+      ...{ performer_name: 'Kim', wireless_pack: 'Pack 1', wireless_frequency_mhz: '518.2', instrument_group: 'drums', socket: 'Stage box A In 1' },
+    },
+    { id: 'm', kind: 'output', number: 1, name: 'Main', text: 'Main', mode: 'stereo', role: 'main', socket: 'Stage box A Out 1 (L)' },
   ],
 };
 const link = (id: string) => `https://stagewire.example/jobs/j1/view?token=${'x'.repeat(291)}&device=${id}`;
@@ -87,8 +106,8 @@ for (const language of ['en', 'sv']) {
       const names = fields.map(({ group, label }: any) => `${group}: ${label}`);
       expect(new Set(names).size).toBe(names.length);
       const keys = [...fields, ...labelRepeats(kind, t).flatMap((repeat: any) => repeat.fields)].map(({ key }: any) => key);
-      for (const { label, design } of readyMadeLabels(kind, t)) {
-        const pages = labelPages(design, items[kind][0], content);
+      for (const { label, design } of readyMadeLabels(kind, t, items[kind])) {
+        const pages = labelPages(design, numbered(items[kind])[0], content);
         expect(pages[0].parts.length, label).toBeGreaterThan(1);
         expect(checkLabels(pages, unprintableMm(design)), label).toEqual([]);
         expect(usedFields(design).filter((key: string) => !keys.includes(key)), label).toEqual([]);
@@ -97,6 +116,20 @@ for (const language of ['en', 'sv']) {
     expect(labelEditorTexts(t).problems['small-code']).toBeTruthy();
   });
 }
+
+test('a design for something that no item has is not offered, and every word for a value exists', async () => {
+  const messages = unwrap(await import('../../src/i18n/locales/en.js'));
+  const names = (items: object[]) => readyMadeLabels('device', (key: string) => key, items).map(({ label }) => label);
+  expect(names([{ light: { patch: '' } }])).not.toContain('labels.readyFixture');
+  expect(names([{ light: { patch: '' } }, { light: { patch: '1.101' } }])).toContain('labels.readyFixture');
+  const content = labelContent(translate(messages), () => true);
+  const word = (source: string, value: string) => content.value({ source }, { [source]: value });
+  expect(word('type', 'camera')).toBe('Camera');
+  expect(word('mode', 'stereo')).toContain('Stereo');
+  expect(word('instrument_group', 'drums')).toBe('Drums');
+  expect(word('role', 'fx_send')).toBe('FX send');
+  expect(word('kind', 'output')).toBe('Output');
+});
 
 test('a label shows the job, both ends of a cable, and the used sockets of a box', () => {
   const content = labelContent((key: string) => key, () => true);
@@ -107,7 +140,12 @@ test('a label shows the job, both ends of a cable, and the used sockets of a box
   expect(show('cable', 'signal')).toBe('labels.signals.audio');
   expect(show('cable', 'job.dates')).toBe('2027-06-11 – 2027-06-13');
   expect(show('device', 'job.date')).toBe('2027-06-11');
+  expect(show('channel', 'performer_name')).toBe('Kim');
+  expect(show('channel', 'instrument_group')).toBe('channels.instrumentGroups.drums');
+  expect(content.items({ source: 'outputs' }, items.job[0]).map(({ name }: any) => name)).toEqual(['Main']);
   const box = items.device[0];
+  expect([box.used_text, box.free, box.inside_names]).toEqual(['1: Ch 1 Kick', 1, 'Spare power supply']);
+  expect(numbered([box, box], 'Kim').map(({ print }: any) => `${print.number}/${print.count} ${print.user}`)).toEqual(['1/2 Kim', '2/2 Kim']);
   expect(content.items({ source: 'sockets', onlyUsed: true }, box)).toHaveLength(1);
   const [, empty] = content.items({ source: 'sockets' }, box);
   expect(content.value({ source: 'channel' }, empty, box)).toBe('');

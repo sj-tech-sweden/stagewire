@@ -95,9 +95,31 @@ test('a label for a cable shows both ends, is saved for the next time and printe
   expect(Object.keys(await (await links).json()).sort()).toEqual([stage.id, drums.id].sort());
   await expect(page.getByText('2 labels printed')).toBeVisible();
 
+  // the channels have labels of their own, and the whole job has a strip for the console
+  const list = await post(`${job}/channel-lists`, { name: 'FOH' });
+  await post(`${job}/channel-lists/${list.id}/channels`, { channel_number: 1, source_label: `Kick ${now}` });
+  await page.reload();
+  await page.getByTestId('label-kind').click();
+  await page.getByRole('option', { name: 'Channels and outputs' }).click();
+  await expect(label).toContainText(`Kick ${now}`);
+  await page.getByTestId('label-kind').click();
+  await page.getByRole('option', { name: 'The whole job' }).click();
+  await editor.getByRole('button', { name: 'Ready-made' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Console strip: channels' }).click();
+  await expect(label).toContainText(`Kick ${now}`);
+  await page.getByTestId('label-design-save-new').click();
+  await page.getByRole('dialog').getByLabel('Name').fill(`Strip ${now}`);
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('label-design-remove')).toBeVisible();
+  await page.getByTestId('label-design-remove').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByTestId('label-design-remove')).toHaveCount(0);
+
   // removed again
   await page.getByTestId('label-kind').click();
   await page.getByRole('option', { name: 'Cables' }).click();
+  await page.getByTestId('label-saved').click();
+  await page.getByRole('option', { name: `Ours ${now}` }).click();
   await page.getByTestId('label-design-remove').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByTestId('label-design-remove')).toHaveCount(0);

@@ -3,6 +3,7 @@
 import base64
 from io import BytesIO
 from urllib.parse import parse_qs, urlparse
+from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -10,7 +11,8 @@ from PIL import Image
 from pypdf import PdfReader
 from reportlab.lib.units import mm
 
-from app.domains.reports import labels
+from app.domains.graph.models import GraphDevice
+from app.domains.reports import label_items, labels
 from app.main import app
 from tests.test_channel_templates import _viewer_headers
 from tests.test_patching import Job
@@ -196,6 +198,15 @@ async def test_label_items_hold_the_job_its_devices_and_both_ends_of_every_cable
         assert (power["name"], power["from"]["text"]) == ("P1", "Distro · Mains")
         assert power["to"]["text"] == "Dimmer · Mains"
 
+        # the channel with its microphone and where it is plugged in, and what the box is
+        [channel] = items["channels"]
+        assert (channel["kind"], channel["number"], channel["text"]) == ("channel", 1, "Ch 1 Kick")
+        assert channel["mic"] == "Mic Kick"
+        assert channel["socket"] == "AR2412 In 3"
+        assert channel["path"].startswith("Mic Kick → AR2412")
+        assert devices["AR2412"]["type"] == "analog_stagebox"
+        assert devices["AR2412"]["light"]["patch"] == ""
+
         # one share link for all the QR codes, only for devices of this job
         url = f"/api/v1/reports/jobs/{job_id}/labels/links"
         ids = [job.box["id"], job.box2["id"]]
@@ -213,6 +224,27 @@ async def test_label_items_hold_the_job_its_devices_and_both_ends_of_every_cable
             assert (await client.post(url, json=body, headers=viewer)).status_code == status
         res = await client.post(url, json={"device_ids": []}, headers=auth_headers)
         assert res.status_code == 422
+
+
+def test_a_label_item_shows_the_light_the_network_and_the_case_of_a_device():
+    point = GraphDevice(id=uuid4(), domain="rigging", kind="rigging_point", name="P1")
+    point.attributes = {"trim_height_cm": 600}
+    case = GraphDevice(id=uuid4(), domain="lighting", kind="case", name="Case", attributes={})
+    lamp = GraphDevice(id=uuid4(), domain="lighting", kind="fixture", name="Spot 1", size_z_cm=60)
+    lamp.case_parent_id = case.id
+    lamp.attributes = {
+        **{"universe": 1, "dmx_address": 7, "channel_mode": "24 ch", "width_cm": 40},
+        **{"depth_cm": 30.5, "rigging_point_id": str(point.id), "network_ip": "192.168.1.20"},
+        "stockwire_asset_tag": "LGT-0042",
+    }
+    items = {item["name"]: item for item in label_items.device_items([point, case, lamp], [])}
+    assert list(items) == ["Case", "Spot 1"]
+    assert items["Case"]["inside"] == [{"name": "Spot 1", "product": ""}]
+    spot = items["Spot 1"]
+    assert (spot["light"]["patch"], spot["light"]["mode"]) == ("1.007", "24 ch")
+    assert (spot["size"], spot["case"]) == ("40 × 30.5 × 60 cm", "Case")
+    assert (spot["rigging"]["point"], spot["rigging"]["trim_cm"]) == ("P1", 600)
+    assert (spot["network"]["ip"], spot["asset"]["tag"]) == ("192.168.1.20", "LGT-0042")
 
 
 @pytest.mark.asyncio

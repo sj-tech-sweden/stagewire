@@ -156,7 +156,7 @@ import AppDialog from '@/components/AppDialog.vue';
 import { useAuthStore } from '@/stores/auth';
 import { togglePick } from '@/utils/bulkRows';
 import { apiErrorText } from '@/utils/errors';
-import { usedFields } from '@/utils/labelEditor';
+import { numbered, usedFields } from '@/utils/labelEditor';
 import { printedMessages, printerErrorText } from '@/utils/labelPrinter';
 import { lifetimeOptions } from '@/utils/labels';
 
@@ -242,7 +242,7 @@ async function print() {
       const { data } = await api.post(`/reports/jobs/${props.jobId}/labels/links`, body);
       items = items.map((item) => ({ ...item, link: data[item.id] }));
     }
-    const job = { design: props.design, items, content: props.content };
+    const job = { design: props.design, items: numbered(items, auth.user?.email), content: props.content };
     if (target.value === 'brother') {
       printedMessages(await printDesign({ ...job, cut: true }), t).forEach((message) => $q.notify(message));
     } else {
