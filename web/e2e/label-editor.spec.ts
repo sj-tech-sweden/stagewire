@@ -59,6 +59,17 @@ test('a label for a cable shows both ends, is saved for the next time and printe
   await editor.getByRole('button', { name: /^Name of the cable/ }).click();
   await expect(label).toContainText('Multi 1');
 
+  // a picture from the computer, white letters and a frame are saved with it
+  await editor.locator('input[type="file"]').setInputFiles({
+    name: 'hill.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><path d="M0 40L40 0l40 40z"/></svg>'),
+  });
+  await expect(label.locator('image')).toHaveCount(1);
+  await editor.getByRole('button', { name: 'Text', exact: true }).click();
+  await editor.getByRole('button', { name: 'White on black' }).click();
+  await editor.getByRole('button', { name: 'Box', exact: true }).click();
+
   // saved for everyone: it comes live to a page that is already open
   const other = await page.context().newPage();
   await other.goto(`${job}/labels`);
@@ -71,6 +82,7 @@ test('a label for a cable shows both ends, is saved for the next time and printe
   await other.getByRole('button', { name: 'Ready-made' }).click();
   await other.getByRole('dialog').getByRole('button', { name: new RegExp(`Ours ${now}`) }).click();
   await expect(other.locator('.ec-label-editor__image')).toContainText('Multi 1');
+  await expect(other.locator('.ec-label-editor__image image')).toHaveAttribute('href', /^data:image/);
   await other.close();
 
   // printed on the Brother printer

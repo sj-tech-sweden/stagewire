@@ -116,7 +116,8 @@ itself.
   editor for labels of any size, for the devices, the cables and the channels, and for the whole
   job, such as a strip for the console. They can show the job's venue, dates and customer, what a
   cable carries and both its ends, the sockets of a box, the DMX or IP address of a device, and
-  the microphone, stand and performer of a channel. A saved design is there for everyone, in every job.
+  the microphone, stand and performer of a channel. A label can also have frames, white letters on
+  black and your own pictures. A saved design is there for everyone, in every job.
 - **Displays** sends a view to screens on stage or at FOH. Open `/display` on the screen's browser
   and pair it with the code it shows. See [display screens](displays.md).
 - **Keep offline** keeps the job's latest copy on this device to read without network. Jobs within

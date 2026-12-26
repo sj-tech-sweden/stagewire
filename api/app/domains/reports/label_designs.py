@@ -4,9 +4,9 @@ A design is made from scratch or from another one, and the editor shows the save
 with those that come with the app. They are company-wide: every logged-in user reads and prints
 with them, and an editor saves, changes and removes them.
 
-Realtime: every write publishes ``label_designs.update`` with the whole list to the company-wide
-room (``/ws/instance``), so an open editor in another browser follows at once
-(AGENTS.md section 11).
+Realtime: every write publishes ``label_designs.update`` to the company-wide room
+(``/ws/instance``), so an open editor in another browser follows at once (AGENTS.md section 11).
+The event is without the designs, which can hold pictures: the page gets the list again.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ class DesignElement(BaseModel):
     """An element of a design. What a kind doesn't use is left out."""
 
     id: str = Field(max_length=100)
-    kind: Literal["text", "barcode", "qrcode", "logo", "line", "repeat"]
+    kind: Literal["text", "barcode", "qrcode", "logo", "picture", "line", "box", "repeat"]
     x: float = Field(0, ge=-1000, le=1000)
     y: float = Field(0, ge=-1000, le=1000)
     w: float = Field(gt=0, le=1000)
@@ -57,6 +57,16 @@ class DesignElement(BaseModel):
     fit: bool | None = None
     lines: int | None = Field(None, ge=1, le=50)
     source: str | None = Field(None, max_length=100)
+    invert: bool | None = None
+    # A picture is a part of the design, made small by the editor. An address would be loaded
+    # from somewhere else.
+    src: str | None = Field(
+        None, max_length=400_000, pattern=r"^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+)?$"
+    )
+    photo: bool | None = None
+    stroke: float | None = Field(None, ge=0, le=1000)
+    fill: bool | None = None
+    radius: float | None = Field(None, ge=0, le=1000)
     direction: Literal["right", "down"] | None = None
     line: bool | None = None
     onlyUsed: bool | None = None
@@ -100,11 +110,10 @@ async def _all(db: AsyncSession) -> list[LabelDesignRead]:
     return [LabelDesignRead.model_validate(row) for row in rows]
 
 
-async def _publish(db: AsyncSession) -> None:
+async def _publish() -> None:
     from app.domains.audio.ws import publish_instance_event
 
-    designs = [row.model_dump(mode="json") for row in await _all(db)]
-    await publish_instance_event("label_designs.update", {"designs": designs})
+    await publish_instance_event("label_designs.update", {})
 
 
 async def _get(db: AsyncSession, design_id: UUID) -> LabelDesign:
@@ -136,7 +145,7 @@ async def create_label_design(
     _fill(row, payload, user)
     db.add(row)
     await db.commit()
-    await _publish(db)
+    await _publish()
     return LabelDesignRead.model_validate(row)
 
 
@@ -150,7 +159,7 @@ async def update_label_design(
     row = await _get(db, design_id)
     _fill(row, payload, user)
     await db.commit()
-    await _publish(db)
+    await _publish()
     return LabelDesignRead.model_validate(row)
 
 
@@ -162,4 +171,4 @@ async def update_label_design(
 async def delete_label_design(design_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
     await db.delete(await _get(db, design_id))
     await db.commit()
-    await _publish(db)
+    await _publish()

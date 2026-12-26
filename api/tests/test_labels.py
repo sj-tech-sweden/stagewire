@@ -254,7 +254,7 @@ async def test_saved_label_designs_are_shared_live_and_only_editors_change_them(
     events = []
 
     async def spy(kind, payload):
-        events.append((kind, [d["name"] for d in payload["designs"]]))
+        events.append((kind, payload))
 
     monkeypatch.setattr("app.domains.audio.ws.publish_instance_event", spy)
     viewer = await _viewer_headers()
@@ -287,10 +287,41 @@ async def test_saved_label_designs_are_shared_live_and_only_editors_change_them(
                 assert (await request).status_code == 403
             res = await client.put(row, json={**body, "name": "Ours 2"}, headers=auth_headers)
             assert res.json()["name"] == "Ours 2"
+            # A picture is a part of the design. An address would be loaded from somewhere else.
+            picture = {
+                "id": "p",
+                "kind": "picture",
+                "w": 9,
+                "h": 9,
+                "src": "data:image/png;base64,AA==",
+            }
+            box = {
+                "id": "f",
+                "kind": "box",
+                "w": 9,
+                "h": 9,
+                "stroke": 0.5,
+                "radius": 1,
+                "fill": True,
+            }
+            drawn = {**body["design"], "elements": [box, {**part, "invert": True}, picture]}
+            res = await client.put(row, json={**body, "design": drawn}, headers=auth_headers)
+            assert res.status_code == 200, res.text
+            saved = res.json()["design"]["elements"]
+            assert (saved[0]["fill"], saved[1]["invert"], saved[2]["src"]) == (
+                True,
+                True,
+                picture["src"],
+            )
+            for src in ("https://example.com/a.png", "data:image/svg+xml;base64,AAAA"):
+                linked = {**body["design"], "elements": [{**picture, "src": src}]}
+                res = await client.put(row, json={**body, "design": linked}, headers=auth_headers)
+                assert res.status_code == 422
             bad = {**body, "design": {**body["design"], "widthMm": 0}}
             assert (await client.put(row, json=bad, headers=auth_headers)).status_code == 422
         finally:
             assert (await client.delete(row, headers=auth_headers)).status_code == 204
         assert (await client.delete(row, headers=auth_headers)).status_code == 404
-    assert [kind for kind, _ in events] == ["label_designs.update"] * 3
-    assert "Ours" in events[0][1] and "Ours 2" in events[1][1] and "Ours 2" not in events[2][1]
+    assert [kind for kind, _ in events] == ["label_designs.update"] * 4
+    # Without the designs, which can hold pictures. The page gets the list again.
+    assert [payload for _, payload in events] == [{}] * 4

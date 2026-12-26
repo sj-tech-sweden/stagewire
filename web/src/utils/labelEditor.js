@@ -252,7 +252,7 @@ const folded = (first, second) => ({
 
 // The names of the ready-made designs of the shared package that suit a device: it has a name but no number, and the link in
 // its QR code is too long for a small label.
-const SHARED = { standard: 'readyStandard', large: 'readyLarge', sign: 'readySign', long: 'readyLong' };
+const SHARED = { standard: 'readyStandard', large: 'readyLarge', sign: 'readySign', long: 'readyLong', banner: 'readyBanner', framed: 'readyFramed' };
 // The third is a field that at least one of the items must have for the design to be of use.
 const OWN = {
   device: [
@@ -499,7 +499,7 @@ export function readyMadeLabels(kind, t, items = []) {
   ];
 }
 
-const PROBLEMS = ['bad-barcode', 'bad-qrcode', 'small-code', 'close-code', 'no-value', 'text-cut', 'outside'];
+const PROBLEMS = ['bad-barcode', 'bad-qrcode', 'small-code', 'close-code', 'no-value', 'hidden', 'text-cut', 'outside'];
 const MOST_NAMES = 3;
 
 /** What the user should know before the labels are printed: a sentence for each problem, with the names of the first items. */
@@ -525,6 +525,8 @@ export function labelEditorTexts(t) {
     'zoomIn', 'zoomOut', 'zoomFit', 'previousItem', 'nextItem', 'anyLength', 'label', 'labelSize', 'atLeast', 'turnLabel', 'help', 'shows',
     'insertField', 'unknownField', 'size', 'look', 'bold', 'left', 'center', 'right', 'fit', 'lines', 'whichLogo', 'place',
     'fromLeft', 'fromTop', 'width', 'height', 'turn', 'copy', 'remove', 'top', 'middle', 'bottom', 'previousLabel', 'nextLabel',
+    'invert', 'fill', 'stroke', 'radius', 'otherPicture', 'photo', 'badPicture', 'several', 'severalHelp', 'lineUp', 'alignLeft', 'alignCenter',
+    'alignRight', 'alignTop', 'alignMiddle', 'alignBottom', 'spreadAcross', 'spreadDown',
   ];
   const texts = (names, from) => Object.fromEntries(names.map((name) => [name, t(`labels.editor.${from}${name}`)]));
   return {
@@ -532,7 +534,8 @@ export function labelEditorTexts(t) {
     close: t('app.actions.close'),
     add: t('app.actions.add'),
     severalLabels: (count) => own('severalLabels', { count }),
-    kinds: texts(['text', 'qrcode', 'barcode', 'logo', 'line', 'repeat'], 'kinds.'),
+    chosen: (count) => own('chosen', { count }),
+    kinds: texts(['text', 'qrcode', 'barcode', 'logo', 'picture', 'line', 'box', 'repeat'], 'kinds.'),
     problems: texts(PROBLEMS, 'problems.'),
     number: numberLabels(t),
   };

@@ -14,7 +14,7 @@ export const useLabelDesignsStore = defineStore('labelDesigns', {
     open() {
       return subscribeInstance({
         onEvent: (event) => {
-          if (event?.type === 'label_designs.update') this.items = event.payload.designs;
+          if (event?.type === 'label_designs.update') this.load().catch(() => {});
         },
         onReconnect: () => this.load().catch(() => {}), // what was missed comes with the next event
       });
