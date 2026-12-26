@@ -33,6 +33,7 @@ export {
   drawnIdOf,
   defaultBoxCm,
   boxFor,
+  footprintCm,
   convertedElementPlacement,
   uprightTurn,
   isSidewaysTurn,

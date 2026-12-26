@@ -2764,7 +2764,7 @@ export default {
     roofs: "Roofs",
     walls: "Walls",
     models3d: "Models",
-    models3dHint: "Draw gear linked to Stockwire as its Stockwire 3D model, and fixtures as the 3D model in their GDTF. Off: boxes and simple fixture shapes, at their real size.",
+    models3dHint: "Draw what is on the plan as 3D models: gear linked to Stockwire as its model there, fixtures as the one in their GDTF, and the rest as a built-in model when there is one. Off: boxes and simple fixture shapes, at their real size.",
     wallsHint: "Walls drawn from the venue outline up to the roof. Hidden walls are not hit by cameras and projectors.",
   },
   acoustics: {
