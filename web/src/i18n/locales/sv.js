@@ -3262,7 +3262,7 @@ export default {
     medium: "Mellan",
     mediumHint: "Mjukare skuggor från de 4 starkaste strålarna, enklare körsångare.",
     low: "Låg",
-    lowHint: "Inga skuggor, 4 riktiga ljus, enklare personer, färre pixlar. För stora riggar på små enheter.",
+    lowHint: "Inga skuggor, ytstrukturer eller speglingar, 4 riktiga ljus, enklare personer, färre pixlar. För stora riggar på små enheter.",
     showStats: "Visa bildfrekvens",
     fps: "{n} fps",
     fpsIdle: "– fps",

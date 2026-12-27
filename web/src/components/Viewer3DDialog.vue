@@ -1124,7 +1124,7 @@ function setPixelRatio(ratio) {
 }
 
 // Put the detail level into effect: the beams' shadows and real lights at once, the pixel ratio
-// down to what the level allows, and the people rebuilt when they are drawn differently.
+// down to what the level allows, and the scene rebuilt when people or surfaces are drawn differently.
 function applyDetail() {
   if (!ctx) return;
   const level = DETAIL[detail.value];
@@ -1133,7 +1133,7 @@ function applyDetail() {
   const screen = window.devicePixelRatio || 1;
   if (ctx.renderer.getPixelRatio() > maxPixelRatio(detail.value, screen)) setPixelRatio(maxPixelRatio(detail.value, screen));
   frameMs.reset();
-  if (ctx.builtDetail && (ctx.builtDetail.people !== level.people || ctx.builtDetail.singers !== level.singers)) scheduleBuild();
+  if (ctx.builtDetail && Object.entries(ctx.builtDetail).some(([part, drawn]) => drawn !== level[part])) scheduleBuild();
   else render();
 }
 
@@ -1436,10 +1436,11 @@ function build() {
   ctx.bodies = new Map();
   ctx.figures = new Map();
   ctx.choirs = 0;
-  // people are drawn at the detail level's own detail (utils/frameRate.js DETAIL); a change of
+  // people and surfaces are drawn at the detail level's own detail (utils/frameRate.js DETAIL); a change of
   // level rebuilds only when that differs from what this build drew
   const level = DETAIL[detail.value];
-  ctx.builtDetail = { people: level.people, singers: level.singers };
+  ctx.builtDetail = { people: level.people, singers: level.singers, surfaces: level.surfaces };
+  ctx.library.setSurfaces(level.surfaces);
   const figure = (role, options, kind) => {
     const simple = level[kind] === 'simple';
     return [performerFigure(three, role, { ...options, detail: simple ? 'simple' : 'full' }), simple ? SIMPLE_PART_M : 0];

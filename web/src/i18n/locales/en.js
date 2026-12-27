@@ -3257,7 +3257,7 @@ export default {
     medium: "Medium",
     mediumHint: "Softer shadows from the 4 brightest beams, simpler choir singers.",
     low: "Low",
-    lowHint: "No shadows, 4 real lights, simpler people, fewer pixels. For big rigs on small devices.",
+    lowHint: "No shadows, textures or reflections, 4 real lights, simpler people, fewer pixels. For big rigs on small devices.",
     showStats: "Show frame rate",
     fps: "{n} fps",
     fpsIdle: "– fps",

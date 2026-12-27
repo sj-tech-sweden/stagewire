@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createModelLibrary } from '../../src/utils/modelLibrary';
+import { createModelLibrary, plainSurface } from '../../src/utils/modelLibrary';
 
 // #418: Stockwire product models in the 3D view. Covers a built-in model built at
 // the item's size and turned to Stagewire's front, an uploaded .glb (contain and stretch, drawn as
@@ -125,4 +125,31 @@ test('built-in and uploaded models are drawn at the item size, centred like its 
   expect(broken.objectFor({ file_id: 9, fit: 'contain', turn: 0, base: 'flight_case' }, item)).not.toBeNull();
   library.dispose();
   broken.dispose();
+});
+
+test('at low detail the models have no textures or reflections, but uploaded pictures stay', () => {
+  // the shared library paints its textures only in a browser, so the test hands it some
+  const library = createModelLibrary(THREE, { mergeGeometries, textureFor: () => new THREE.CanvasTexture(undefined as never) });
+  const surfaces = () => {
+    const out: THREE.MeshStandardMaterial[] = [];
+    library.objectFor({ base: 'sofa', turn: 0 }, { w: 180, d: 80, h: 80 })!.traverse((n) => {
+      if ((n as THREE.Mesh).isMesh) out.push((n as THREE.Mesh).material as THREE.MeshStandardMaterial);
+    });
+    return out;
+  };
+  const full = surfaces();
+  expect(full.some((m) => m.map)).toBe(true);
+  library.setSurfaces('simple');
+  expect(surfaces().some((m) => m.map || m.bumpMap || m.envMap)).toBe(false);
+  // back up again: the same materials as before, still with their textures
+  library.setSurfaces('full');
+  expect(surfaces()).toEqual(full);
+  library.dispose();
+
+  const picture = new THREE.Texture();
+  const uploaded = new THREE.MeshStandardMaterial({ map: picture, envMap: new THREE.Texture(), metalness: 1 });
+  plainSurface(uploaded);
+  expect(uploaded.map).toBe(picture);
+  expect(uploaded.envMap).toBeNull();
+  expect(uploaded.metalness).toBeLessThan(0.5); // or it would turn black
 });

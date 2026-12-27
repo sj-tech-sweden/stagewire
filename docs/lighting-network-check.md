@@ -388,11 +388,11 @@ Link keeps sending 10 a second; rebuild Link (`python build.py`) for more.
 The 3D view draws at High, Medium or Low detail (`utils/frameRate.js DETAIL`), picked under
 **Detail** in the view or left on Auto (kept per browser):
 
-| | Shadows | Real lights | People | Most pixels |
-|---|---|---|---|---|
-| High | 1024 px maps from the 8 brightest beams | 8 | full | the screen's |
-| Medium | 512 px maps from the 4 brightest | 8 | choir singers simple | 2× |
-| Low | none | 4 | simple | 1.5× |
+| | Shadows | Real lights | People | Most pixels | Models' textures and reflections |
+|---|---|---|---|---|---|
+| High | 1024 px maps from the 8 brightest beams | 8 | full | the screen's | yes |
+| Medium | 512 px maps from the 4 brightest | 8 | choir singers simple | 2× | yes |
+| Low | none | 4 | simple | 1.5× | no |
 
 Auto starts from a guess (`startDetail`): a software renderer starts Low, a phone or a machine
 with 4 cores or 4 GB or less starts Medium, anything else High, and a big rig (over 60 fixtures,
