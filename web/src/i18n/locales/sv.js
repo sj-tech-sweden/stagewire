@@ -2760,6 +2760,8 @@ export default {
     pitchHint: "+ lutar framsidan nedåt",
     roll: "Rullning (°)",
     rollHint: "90 = på sidan",
+    modelColour: "Färg i 3D",
+    modelColourHint: "Tyget eller lacken i 3D-vyn. Töm fältet för att gå tillbaka till den vanliga färgen.",
     aboveRoof: "Ovansidan är {top} m över det här golvet, men taket är {roof} m upp här.",
     view3d: "3D-vy",
     view3dTitle: "3D-vy",

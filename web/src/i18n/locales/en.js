@@ -2755,6 +2755,8 @@ export default {
     pitchHint: "+ tips the front down",
     roll: "Roll (°)",
     rollHint: "90 = on its side",
+    modelColour: "3D colour",
+    modelColourHint: "The cloth or lacquer in the 3D view. Empty it to go back to the usual colour.",
     aboveRoof: "Its top is {top} m above this floor, but the roof is {roof} m up here.",
     view3d: "3D view",
     view3dTitle: "3D view",

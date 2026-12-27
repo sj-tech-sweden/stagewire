@@ -92,6 +92,11 @@ test('built-in and uploaded models are drawn at the item size, centred like its 
   expect(meshes(again)[0].geometry).toBe(meshes(speaker)[0].geometry);
   expect(meshes(again).every((m) => m.userData.shared)).toBe(true);
 
+  // a colour is for the cloth of a drape; without one it is the model's own
+  const clothOf = (paint?: string) => JSON.stringify(meshes(library.objectFor({ base: 'drape', turn: 0, paint }, item)!).map((m) => [...m.geometry.attributes.color.array.slice(0, 3)]));
+  expect(clothOf('#1f4f7a')).not.toBe(clothOf());
+  expect(clothOf('#1f4f7a')).toBe(clothOf('#1f4f7a'));
+
   // an uploaded file: its fallback (a flight case) while it loads, nothing for a non-case
   const caseWhileLoading = library.objectFor({ file_id: 7, fit: 'contain', turn: 0, base: 'flight_case' }, item);
   expect(caseWhileLoading).not.toBeNull();

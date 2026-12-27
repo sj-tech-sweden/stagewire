@@ -31,7 +31,14 @@ MODELS = [
         "fit": "contain",
         "turn": 0,
     },
-    {"scope": "category", "ref": "10", "source": "base", "base_model": "speaker", "turn": 180},
+    {
+        "scope": "category",
+        "ref": "10",
+        "source": "base",
+        "base_model": "sofa",
+        "turn": 180,
+        "color": "#7a2633",
+    },
     {"scope": "product_type", "ref": "accessory", "source": "base", "base_model": "mic_stand"},
 ]
 TREE = [
@@ -83,7 +90,7 @@ async def test_each_product_gets_its_closest_model_and_files_are_proxied(auth_he
         assert res.status_code == 200, res.text
         models = res.json()["models"]
         assert models["1"] == {"file_id": 77, "fit": "stretch", "turn": 90, "base": None}
-        assert models["2"] == {"base": "speaker", "turn": 180}
+        assert models["2"] == {"base": "sofa", "turn": 180, "paint": "#7a2633"}
         assert models["3"] == {"base": "flight_case", "turn": 0}
         assert models["4"] == {"base": "mic_stand", "turn": 0}
         assert models["5"] is None and models["6"] is None and models["999"] is None

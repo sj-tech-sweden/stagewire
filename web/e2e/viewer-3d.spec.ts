@@ -167,6 +167,53 @@ test('the inspector edits elevation, height, pitch and roll of a placed object',
   await expect(page.getByTestId('place-roll')).toHaveValue('180');
 });
 
+test('the lacquer of a drum kit gets a colour in the inspector, and loses it again', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  const headers = await authedHeaders(page);
+  const job = await (
+    await request.post(`${API_BASE}/api/v1/jobs`, {
+      headers,
+      data: { title: `E2E Colour ${Date.now()}`, venue_width_cm: 1000, venue_height_cm: 600, stage_width_cm: 600, stage_height_cm: 300 },
+    })
+  ).json();
+  await request.post(`${API_BASE}/api/v1/jobs/${job.id}/plot-elements`, {
+    headers,
+    data: { element_type: 'drum_kit', position_x: 200, position_y: 0, width_cm: 180, height_cm: 150 },
+  });
+  await page.goto(`/jobs/${job.id}/workspace`);
+  const canvas = page.getByTestId('workspace-canvas');
+  await expect(canvas).toHaveAttribute('data-canvas-devices', '1');
+  await page.getByTestId('canvas-fit').click();
+  await canvas.scrollIntoViewIfNeeded();
+  let area = (await canvas.boundingBox())!;
+  let zoom = Number(await canvas.getAttribute('data-zoom'));
+  await expect
+    .poll(async () => {
+      const next = { box: (await canvas.boundingBox())!, zoom: Number(await canvas.getAttribute('data-zoom')) };
+      const settled = next.zoom === zoom && next.box.x === area.x && next.box.y === area.y;
+      area = next.box;
+      zoom = next.zoom;
+      return settled;
+    })
+    .toBe(true);
+  await page.mouse.click(area.x + 290 * zoom, area.y + 75 * zoom);
+
+  const stored = async () => {
+    const graph = await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/graph`, { headers })).json();
+    return graph.devices.find((x: { kind: string }) => x.kind === 'plot_element').attributes.model_color;
+  };
+  const field = page.getByTestId('place-model-colour');
+  const usual = await field.inputValue(); // the model's own, so the field shows what is drawn
+  expect(usual).toMatch(/^#[0-9a-f]{6}$/i);
+  await field.fill('#7a2633');
+  await field.press('Enter');
+  await expect.poll(stored).toBe('#7a2633');
+  await field.fill(usual);
+  await field.press('Enter');
+  await expect.poll(stored).toBe('');
+});
+
 test('cameras and projectors show their views in 3D, say what is missing, and take a preset', async ({ page, request }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1400, height: 900 });

@@ -19,6 +19,7 @@ export function createModelLibrary(THREE, options) {
     if (!model) return null;
     const object = library.objectFor({
       base: model.base,
+      paint: model.paint || undefined, // the colour of its cloth or lacquer
       fileId: model.file_id,
       fit: model.fit,
       turn: Number(model.turn) || 0,
@@ -32,5 +33,5 @@ export function createModelLibrary(THREE, options) {
     return object;
   }
 
-  return { objectFor, loading: library.loading, dispose: library.dispose };
+  return { objectFor, loading: library.loading, setReflections: library.setReflections, dispose: library.dispose };
 }

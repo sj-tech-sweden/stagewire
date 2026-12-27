@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { ITEM_KINDS } from '@sj-tech-sweden/3d-models/items';
-import { plotModelFor } from '../../src/utils/plotModels';
+import { ownModelColour, paintedModel, plotModelFor } from '../../src/utils/plotModels';
 import { GEAR_ELEMENTS, OBJECT_TYPES } from '../../src/utils/plotObjects';
 import { STAGE_PLOT_PRESETS } from '../../src/utils/stagePlotPresets';
 
@@ -32,4 +32,17 @@ test('the look is the one the plan shows', () => {
   expect(device('other', 'Rack', { gear_type: 'amp_rack' })).toBe('rack_case');
   expect(device('other', 'Something')).toBeUndefined();
   expect(plotModelFor(null)).toBeNull();
+});
+
+test('a colour picked for an item beats its product, and only cloth and lacquer have one', () => {
+  const drums = item({ element_type: 'drum_kit', preset_id: 'drum_kit' });
+  const own = ownModelColour(drums);
+  expect(own).toMatch(/^#[0-9a-f]{6}$/);
+  expect(ownModelColour(item({ element_type: 'speaker_main' }))).toBeNull();
+  expect(ownModelColour(drums, { base: 'sofa', paint: '#7a2633' })).toBe('#7a2633');
+  expect(ownModelColour(drums, { base: null, file_id: 3 })).toBeNull();
+  const picked = item({ element_type: 'drum_kit', model_color: '#1f4f7a' });
+  expect(paintedModel({ base: 'sofa', paint: '#7a2633' }, picked)).toEqual({ base: 'sofa', paint: '#1f4f7a' });
+  expect(paintedModel({ base: 'sofa', paint: '#7a2633' }, drums)).toEqual({ base: 'sofa', paint: '#7a2633' });
+  expect(paintedModel(null, picked)).toBeNull();
 });
