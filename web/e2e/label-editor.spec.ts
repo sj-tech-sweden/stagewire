@@ -6,6 +6,28 @@ test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
 });
 
+test('the labels page works without a job: examples to design with, a job to print for', async ({ page, request }) => {
+  await login(page);
+  const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  const headers = { Authorization: `Bearer ${token}` };
+  const title = `Labels without ${Date.now()}`;
+  const res = await request.post(`${API_BASE}/api/v1/jobs`, { headers, data: { title } });
+  const job = await res.json();
+
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByTestId('nav-labels').click();
+  await expect(page.getByTestId('job-labels-page')).toBeVisible();
+  // the editor previews with examples, and nothing can be printed without a job
+  await expect(page.locator('.ec-label-editor__image')).toContainText('Stage box 1');
+  await expect(page.getByTestId('label-open-print')).toBeDisabled();
+  // a job brings its own items and printing
+  await page.getByTestId('label-job').click();
+  await page.getByTestId('label-job').fill(title);
+  await page.getByRole('option', { name: title }).click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${job.id}/labels`));
+  await expect(page.getByTestId('label-nothing')).toBeVisible();
+});
+
 test('a label for a cable shows both ends, is saved for the next time and printed', async ({ page, request }) => {
   await plugInPrinter(page, { width: 62, length: 29 });
   await login(page);
@@ -44,7 +66,6 @@ test('a label for a cable shows both ends, is saved for the next time and printe
   // from the stagebox labels to the ones you make yourself
   await page.goto(job);
   await page.getByTestId('open-labels').click();
-  await page.getByTestId('labels-own').click();
   const editor = page.locator('.ec-label-editor');
   const label = editor.locator('.ec-label-editor__image');
   await expect(label).toContainText('Drum box');

@@ -2,13 +2,11 @@ import re
 import secrets
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
 from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
-from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -363,52 +361,6 @@ async def delete_letterhead(letterhead_id: UUID, db: AsyncSession = Depends(get_
     (folder / letterhead.file_name).unlink(missing_ok=True)
 
 
-class LabelRequest(BaseModel):
-    """What to print for which boxes (``labels`` module doc)."""
-
-    device_ids: list[UUID] = Field(min_length=1, max_length=500)
-    roll_mm: Literal[62, 29] = 62
-    # the distance between two sockets on the box, so a strip's cells line up with them
-    pitch_mm: float = Field(20, ge=8, le=60)
-    box_label: bool = True
-    qr: bool = True
-    strips: bool = True
-    cables: bool = False
-    # the QR's crew link lifetime, as POST /jobs/{id}/share takes it (None: server default)
-    ttl_minutes: int | None = Field(None, ge=0, le=60 * 24 * 30)
-    locale: str | None = None
-    # pdf: for the system printer; png: 300 dpi bitmaps for printing straight to a Brother QL
-    # over WebUSB from the browser (``labels.rasterize``)
-    format: Literal["pdf", "png"] = "pdf"
-
-
-async def _label_boxes(db: AsyncSession, job_id: UUID) -> list[labels.Box]:
-    await scope.require(db, job_id)
-    occupancy = await patching.load(db, job_id)
-    return labels.boxes(occupancy, list(occupancy.nodes.values()))
-
-
-@router.get("/jobs/{job_id}/labels")
-async def label_boxes(
-    job_id: UUID, db: AsyncSession = Depends(get_db), _user=Depends(get_current_user)
-) -> list[dict]:
-    """The boxes a label can be printed for: every device with an audio socket, how many of its
-    sockets are used, and its ports (the dialog's list; issue #335)."""
-    return [
-        {
-            "id": box.id,
-            "name": box.name,
-            "used": box.used,
-            "sockets": box.sockets,
-            "ports": [
-                {"id": s.port_id, "label": s.label, "direction": s.direction, "used": s.used}
-                for s in box.strips
-            ],
-        }
-        for box in await _label_boxes(db, job_id)
-    ]
-
-
 def _check_lifetime(ttl_minutes: int | None, user) -> None:
     if ttl_minutes == 0 and not can_edit(user):
         raise HTTPException(
@@ -458,7 +410,7 @@ async def label_items_of_job(
 
 class LabelLinkRequest(BaseModel):
     device_ids: list[UUID] = Field(min_length=1, max_length=500)
-    # as in LabelRequest
+    # the QR link's lifetime, as POST /jobs/{id}/share takes it (None: server default)
     ttl_minutes: int | None = Field(None, ge=0, le=60 * 24 * 30)
     locale: str | None = None
 
@@ -472,7 +424,7 @@ async def label_links(
     _user=Depends(get_current_user),
 ) -> dict[str, str]:
     """The links for the QR codes of labels, by device: each opens the crew view on it. They
-    share one view-only link, made now, as the PDF of labels does (``label_pdf``)."""
+    share one view-only link, made now."""
     _check_lifetime(payload.ttl_minutes, _user)
     await scope.require(db, job_id)
     wanted = [str(i) for i in dict.fromkeys(payload.device_ids)]
@@ -485,67 +437,6 @@ async def label_links(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Some devices are not in this job")
     url = await _box_links(db, job_id, _user, payload.ttl_minutes, payload.locale)
     return {i: url(i) for i in wanted}
-
-
-@router.post("/jobs/{job_id}/labels/pdf")
-@viewer_allowed
-async def label_pdf(
-    job_id: UUID,
-    payload: LabelRequest,
-    db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
-) -> Response:
-    """Stagebox labels for a QL roll, one label per page (``labels`` module doc): a PDF, or with
-    ``format: png`` the same labels as 300 dpi bitmaps for printing over WebUSB.
-
-    The box QR opens the crew share view filtered to that box. It carries a view-only share link
-    (never asset binding), made here once for all the boxes exactly as the Share dialog makes one:
-    it is listed under the job's share links and can be revoked there, and only an editor may make
-    one that never expires.
-    """
-    qr = payload.box_label and payload.qr
-    if qr:
-        _check_lifetime(payload.ttl_minutes, _user)
-    found = {box.id: box for box in await _label_boxes(db, job_id)}
-    wanted = [str(i) for i in dict.fromkeys(payload.device_ids)]
-    missing = [i for i in wanted if i not in found]
-    if missing:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Some devices have no audio sockets here")
-    if not (payload.box_label or payload.strips or payload.cables):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose what to print")
-    job = await db.get(ProductionJob, job_id)
-    qr_url = None
-    if qr:
-        box_url = await _box_links(db, job_id, _user, payload.ttl_minutes, payload.locale)
-
-        def qr_url(box: labels.Box) -> str:
-            return box_url(box.id)
-
-    # drawing and rasterizing is CPU work: off the event loop, so other requests keep flowing
-    content = await run_in_threadpool(
-        labels.render,
-        [found[i] for i in wanted],
-        roll_mm=payload.roll_mm,
-        pitch_mm=payload.pitch_mm,
-        job_title=job.title if job is not None else "",
-        box_label=payload.box_label,
-        strips=payload.strips,
-        cables=payload.cables,
-        qr_url=qr_url,
-    )
-    if payload.format == "png":
-        return JSONResponse(
-            {
-                "dpi": labels.PRINT_DPI,
-                "roll_mm": payload.roll_mm,
-                "labels": await run_in_threadpool(labels.rasterize, content),
-            }
-        )
-    return Response(
-        content=content,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="labels-{payload.roll_mm}mm.pdf"'},
-    )
 
 
 @router.get("/jobs/{job_id}/{domain}/{report_type}/pdf")

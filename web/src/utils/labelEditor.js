@@ -152,6 +152,76 @@ export const usedFields = (design) => [
   ...new Set(design.elements.flatMap((each) => (each.elements ? usedFields(each) : fieldsIn(each.text)))),
 ];
 
+/**
+ * What the labels page previews with when no job is open: the shape of the server's items (`labelItems`), with a
+ * few made-up ones, so a design can be made and saved without a job. They are only for looking at; printing needs
+ * a real job.
+ */
+export const exampleLabelData = () => {
+  const job = {
+    title: 'Summer festival',
+    venue: 'City Park',
+    place: 'Main stage',
+    customer: 'Example Events',
+    contact: 'Alex Example',
+    notes: '',
+    status: '',
+    event_date: '2026-07-18',
+    start_date: '2026-07-17',
+    end_date: '2026-07-19',
+  };
+  const sockets = Array.from({ length: 8 }, (_, index) => ({
+    number: index + 1,
+    port: 'Inputs',
+    channel: ['Ch 1 Kick', 'Ch 2 Snare', 'Ch 3 Hi-hat', 'Ch 4 Tom 1', '', 'Ch 6 Bass', '', ''][index],
+  }));
+  const end = (device, port, socket) => ({
+    text: `${device} · ${port} ${socket}`,
+    device,
+    port,
+    socket,
+  });
+  const devices = [
+    {
+      id: 'example-stagebox',
+      name: 'Stage box 1',
+      product: 'Midas DL32',
+      case: 'Case 4',
+      notes: '',
+      inside: [],
+      sockets,
+    },
+    {
+      id: 'example-amp',
+      name: 'Guitar amp',
+      product: 'Fender Twin',
+      case: '',
+      notes: '',
+      inside: [{ name: 'Spare tube', product: '' }],
+      sockets: [],
+    },
+  ];
+  const cables = [
+    {
+      id: 'example-cable',
+      signal: 'audio',
+      name: 'Multi 1',
+      carries: 'Ch 1 Kick / Ch 2 Snare',
+      connector: 'xlr3',
+      phase: '',
+      length_m: 25,
+      notes: '',
+      from: end('Drum box', 'Outputs', 1),
+      to: end('Stage box 1', 'Inputs', 1),
+    },
+  ];
+  const channels = [
+    { id: 'example-ch1', kind: 'channel', number: 1, text: 'Ch 1 Kick', mic: 'Beta 91A', stand: 'Short boom', phantom: '', socket: 'Stage box 1 In 1', list: 'FOH' },
+    { id: 'example-ch2', kind: 'channel', number: 2, text: 'Ch 2 Snare', mic: 'SM57', stand: 'Clip', phantom: '', socket: 'Stage box 1 In 2', list: 'FOH' },
+  ];
+  return { job, devices, cables, channels };
+};
+
 /** The items of a job by kind, from what the server gives. `link(id)` gives what a QR code of a device opens. */
 export function labelItems({ job, devices, cables, channels = [] }, link) {
   const [first, last] = [job.start_date, job.end_date];

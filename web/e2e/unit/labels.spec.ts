@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { LINK_LIFETIMES, defaultPicks, labelDeviceId, sortBoxes } from '../../src/utils/labels';
+import { LINK_LIFETIMES, boxPicks, labelDeviceId } from '../../src/utils/labels';
 import { checkLabels, createDesign, labelPages, unprintableMm } from '@sj-tech-sweden/label-printing';
 import {
   LABEL_KINDS,
@@ -14,22 +14,15 @@ import {
   usedFields,
 } from '../../src/utils/labelEditor';
 
-// The stagebox labels dialog's box list (issue #335). The labels are drawn on the server
-// (api/tests/test_labels.py).
-
-const boxes = [
-  { id: 'mic', name: 'Mic Kick', used: 1, sockets: 1 },
-  { id: 'spare', name: 'AB168', used: 0, sockets: 24 },
-  { id: 'box', name: 'AR2412', used: 5, sockets: 48 },
+const devices = [
+  { id: 'mic', used: 1, sockets: [{ number: 1 }] },
+  { id: 'spare', used: 0, sockets: [{ number: 1 }, { number: 2 }] },
+  { id: 'box', used: 1, sockets: [{ number: 1 }, { number: 2 }] },
 ];
 
-test('boxes in use come first, then by name', () => {
-  expect(sortBoxes(boxes).map((b) => b.id)).toEqual(['box', 'mic', 'spare']);
-  expect(sortBoxes(undefined)).toEqual([]);
-});
-
 test('only multi-socket boxes in use are picked by default', () => {
-  expect([...defaultPicks(boxes)]).toEqual(['box']);
+  expect([...boxPicks(devices)]).toEqual(['box']);
+  expect([...boxPicks(undefined)]).toEqual([]);
 });
 
 test('the QR link lifetimes are the share link minutes, server default first', () => {

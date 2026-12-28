@@ -57,8 +57,8 @@ and a 3D view shows the whole room.
   is fixed.
 - **Share crew link**: a read-only crew view for anyone with the link, no login needed. A QR code
   opens it on a phone.
-- **Labels** for stageboxes and cables on Brother QL label printers (or as a PDF), and an
-  editor for your own labels, with the job, both ends of a cable and QR codes.
+- **Labels** for stageboxes, cables and channels on Brother QL label printers (or any printer), and an
+  editor for your own labels, also outside a job, with the job, both ends of a cable and QR codes.
 - **Displays** turns any browser on a stage monitor or FOH tablet into a screen that shows what you
   send to it.
 - **PDF reports** for the stage plot, input list, patch, fixture patch and more, with your letterhead.

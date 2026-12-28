@@ -282,6 +282,8 @@ const props = defineProps({
   // The `key` of the option that is open, or '' when the design in the editor is not one of them (it was changed
   // there). The designs are not compared: the editor writes its own version of what it is given.
   designKey: { type: String, default: '' },
+  // The ids that are ticked when the dialog opens, such as the boxes of a stagebox label. Nothing is ticked without.
+  initial: { type: Object, default: () => new Set() },
 });
 // `choose` gives the design the user picked here, `fit` the open design scaled to the roll in the printer; the page
 // puts either one in its editor, so that what is printed is what is seen.
@@ -400,6 +402,7 @@ watch(
     error.value = '';
     search.value = '';
     copies.value = 1;
+    picked.value = new Set(props.initial);
     connected.value = isConnected();
     readRoll();
   },

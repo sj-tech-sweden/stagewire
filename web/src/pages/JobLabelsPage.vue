@@ -6,8 +6,8 @@
   >
     <EcPageHeader
       :title="t('labels.pageTitle')"
-      :back-label="t('labels.back')"
-      :back-to="`/jobs/${jobId}`"
+      :back-label="hasJob ? t('labels.back') : t('labels.backToJobs')"
+      :back-to="hasJob ? `/jobs/${jobId}` : '/'"
     >
       <template v-if="auth.canEdit">
         <q-btn
@@ -46,7 +46,7 @@
         color="primary"
         icon="print"
         :label="t('app.actions.print')"
-        :disable="!items[kind].length"
+        :disable="!hasJob || !items[kind].length"
         data-testid="label-open-print"
         @click="printing = true"
       />
@@ -82,8 +82,31 @@
       </div>
     </div>
 
+    <!-- Without a job the editor previews with made-up items; a job brings the real ones, and printing. -->
+    <div
+      v-if="!hasJob"
+      class="row items-center q-col-gutter-sm q-mb-md"
+    >
+      <div class="col-12 col-md-5">
+        <q-select
+          v-model="jobPick"
+          dense
+          outlined
+          use-input
+          hide-selected
+          fill-input
+          input-debounce="250"
+          :options="jobOptions"
+          :label="t('labels.openWithJob')"
+          :hint="t('labels.openWithJobHint')"
+          data-testid="label-job"
+          @filter="findJobs"
+          @update:model-value="(job) => router.push(`/jobs/${job.value}/labels`)"
+        />
+      </div>
+    </div>
     <EcEmptyState
-      v-if="loaded && !items[kind].length"
+      v-if="hasJob && loaded && !items[kind].length"
       icon="label"
       :text="t('labels.nothing')"
       class="q-mb-md"
@@ -105,6 +128,7 @@
     />
 
     <LabelPrintDialog
+      v-if="hasJob"
       v-model="printing"
       :job-id="jobId"
       :design="designs[kind]"
@@ -114,6 +138,7 @@
       :content="content"
       :design-options="readyMade"
       :design-key="pickedKey[kind] ?? ''"
+      :initial="kind === 'device' ? boxPicks(items.device) : undefined"
       @choose="choose"
       @fit="fit"
     />
@@ -127,7 +152,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, shallowReactive } from
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { createDesign } from '@sj-tech-sweden/label-printing';
-import { onBeforeRouteLeave, useRoute } from 'vue-router';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import EcLabelEditor from '@sj-tech-sweden/ui/vue/EcLabelEditor.vue';
 import EcPageHeader from '@sj-tech-sweden/ui/vue/EcPageHeader.vue';
@@ -139,11 +164,13 @@ import { usePrompt } from '@/composables/usePrompt';
 import { useAuthStore } from '@/stores/auth';
 import { useLabelDesignsStore } from '@/stores/labelDesigns';
 import { apiErrorText } from '@/utils/errors';
+import { boxPicks } from '@/utils/labels';
 import {
   LABEL_KINDS,
   labelContent,
   labelEditorTexts,
   labelFields,
+  exampleLabelData,
   labelItems,
   labelRepeats,
   numbered,
@@ -157,7 +184,10 @@ const confirm = useConfirm();
 const prompt = usePrompt();
 const auth = useAuthStore();
 const store = useLabelDesignsStore();
-const jobId = useRoute().params.jobId;
+const router = useRouter();
+// Without a job (the page opened from the menu) the editor shows examples and nothing can be printed.
+const jobId = useRoute().params.jobId ?? '';
+const hasJob = !!jobId;
 
 const kind = ref('device');
 const loaded = ref(false);
@@ -277,11 +307,32 @@ const remove = () =>
 const LINK_TOKEN_LENGTH = 291; // of a share token, api/app/domains/share/service.py
 const exampleLink = (id) => `${window.location.origin}/jobs/${jobId}/view?token=${'x'.repeat(LINK_TOKEN_LENGTH)}&device=${id}`;
 async function load() {
+  if (!hasJob) {
+    items.value = labelItems(exampleLabelData(), (id) => `${window.location.origin}/jobs/example/view?device=${id}`);
+    return;
+  }
   const { data } = await api.get(`/reports/jobs/${jobId}/labels/items`);
   items.value = labelItems(data, exampleLink);
 }
+
+// The jobs to open the page with, found as the user types.
+const jobPick = ref(null);
+const jobOptions = ref([]);
+async function findJobs(text, update) {
+  try {
+    const { data } = await api.get('/jobs', { params: { search: text || undefined, newest_first: true, limit: 20 } });
+    update(() => {
+      jobOptions.value = data.map(({ id, title }) => ({ value: id, label: title }));
+    });
+  } catch {
+    update(() => {
+      jobOptions.value = [];
+    });
+  }
+}
 let timer = null;
 const socket = useJobSocket(jobId, () => {
+  if (!hasJob) return;
   clearTimeout(timer);
   timer = setTimeout(() => load().catch(() => {}), 800);
 });
@@ -297,7 +348,7 @@ onMounted(async () => {
     $q.notify({ type: 'negative', message: apiErrorText(error) });
   }
   loaded.value = true;
-  socket.connect();
+  if (hasJob) socket.connect();
 });
 </script>
 

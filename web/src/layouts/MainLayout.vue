@@ -223,6 +223,7 @@ const isAdmin = computed(() => authStore.isAdmin)
 const pages = computed(() => [
   { to: '/', label: t('app.nav.jobs'), icon: 'event_note' },
   { to: '/venues', label: t('app.nav.venues'), icon: 'meeting_room' },
+  { to: '/labels', label: t('labels.pageTitle'), icon: 'label', attrs: { 'data-testid': 'nav-labels' } },
   isAdmin.value && { to: '/reports', label: t('reports.title'), icon: 'description' },
   isAdmin.value && { to: '/settings', label: t('settings.title'), icon: 'settings' },
   { to: '/sync-utilities', label: t('syncUtilities.title'), icon: 'cloud_sync', attrs: { 'data-testid': 'nav-sync-utilities' } },
