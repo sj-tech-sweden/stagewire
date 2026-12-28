@@ -112,6 +112,10 @@
       :name-of="nameOf"
       :caption-of="captionOf"
       :content="content"
+      :design-options="readyMade"
+      :design-key="pickedKey[kind] ?? ''"
+      @choose="choose"
+      @fit="fit"
     />
   </q-page>
 </template>
@@ -164,6 +168,9 @@ const designs = shallowReactive(
 );
 // The saved design that each kind of label was opened from
 const opened = reactive({});
+// Which option of the print dialog's list is open, as `saved:<id>` or `ready:<name>`: empty when the design was
+// picked in the editor itself.
+const pickedKey = reactive({});
 
 // The designs as they were opened or saved. The editor gives a new one with every change.
 const kept = { ...designs };
@@ -201,19 +208,43 @@ const saved = computed(() => store.items.filter((item) => item.kind === kind.val
 const chosen = computed(() => saved.value.find(({ id }) => id === opened[kind.value]) ?? null);
 const used = computed(() => usedFields(designs[kind.value]));
 const readyMade = computed(() => [
-  ...saved.value.map(({ name, design }) => ({ label: name, design, group: t('labels.groupOwn') })),
-  ...readyMadeLabels(kind.value, t, items.value[kind.value]).map((each) => ({ ...each, group: t('labels.groupApp') })),
+  ...saved.value.map(({ id, name, design }) => ({
+    key: `saved:${id}`,
+    label: name,
+    design,
+    group: t('labels.groupOwn'),
+  })),
+  ...readyMadeLabels(kind.value, t, items.value[kind.value]).map((each) => ({
+    ...each,
+    key: `ready:${each.label}`,
+    group: t('labels.groupApp'),
+  })),
 ]);
 
+// A design picked in the print dialog is opened like one from the editor's ready-made list. A saved one keeps its
+// link to the saved design, so that Save changes that one.
+async function choose({ key, design }) {
+  if (!(await mayLose([kind.value]))) return;
+  opened[kind.value] = key.startsWith('saved:') ? key.slice(6) : null;
+  pickedKey[kind.value] = key;
+  kept[kind.value] = designs[kind.value] = createDesign(design);
+}
+// The design scaled to the roll in the printer is a changed one, no longer the option that was picked.
+function fit(design) {
+  designs[kind.value] = design;
+  pickedKey[kind.value] = '';
+}
 async function open(id) {
   if (id && !(await mayLose([kind.value]))) return;
   opened[kind.value] = id;
+  pickedKey[kind.value] = id ? `saved:${id}` : '';
   if (chosen.value) kept[kind.value] = designs[kind.value] = createDesign(chosen.value.design);
 }
 async function save(name, id) {
   const [of, design] = [kind.value, designs[kind.value]];
   try {
     opened[of] = (await store.save({ id, kind: of, name, design })).id;
+    pickedKey[of] = `saved:${opened[of]}`;
     kept[of] = design;
     $q.notify({ type: 'positive', message: t('labels.saved') });
   } catch (error) {

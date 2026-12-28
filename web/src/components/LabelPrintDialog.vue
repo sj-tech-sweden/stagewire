@@ -7,6 +7,23 @@
     @update:model-value="(open) => emit('update:modelValue', open)"
   >
     <div class="column q-gutter-sm">
+      <!-- Which design is printed: the saved ones and the ready-made ones, so it is chosen here
+           and not only on the page behind. -->
+      <q-select
+        v-if="designOptions.length"
+        :model-value="designIndex"
+        :display-value="designIndex === null ? t('labels.designOpen') : undefined"
+        dense
+        outlined
+        emit-value
+        map-options
+        :options="designChoices"
+        :label="t('labels.design')"
+        :hint="t('labels.designHelp')"
+        :disable="busy"
+        data-testid="label-design"
+        @update:model-value="(index) => emit('choose', designOptions[index])"
+      />
       <q-btn-toggle
         v-model="target"
         spread
@@ -34,6 +51,48 @@
           data-testid="label-connect"
           @click="connectPrinter"
         />
+      </div>
+      <!-- The roll the printer says is loaded, read again on demand because it may be changed. -->
+      <div
+        v-if="target === 'brother' && connected"
+        class="column q-gutter-xs"
+        data-testid="label-roll"
+      >
+        <div class="row items-center q-gutter-sm">
+          <EcStatusChip
+            :tone="roll ? 'success' : 'warning'"
+            :label="rollText"
+            data-testid="label-roll-text"
+          />
+          <q-btn
+            flat
+            dense
+            no-caps
+            color="primary"
+            icon="refresh"
+            :label="t('labels.rollReread')"
+            :loading="reading"
+            data-testid="label-roll-reread"
+            @click="readRoll"
+          />
+        </div>
+        <EcBanner
+          v-if="rollMismatch"
+          tone="warning"
+          data-testid="label-roll-mismatch"
+        >
+          {{ rollMismatch }}
+          <q-btn
+            flat
+            dense
+            no-caps
+            color="primary"
+            icon="aspect_ratio"
+            :label="t('labels.fitToRoll')"
+            data-testid="label-fit"
+            @click="fitToRoll"
+          />
+        </EcBanner>
       </div>
       <q-select
         v-if="hasLink"
@@ -190,9 +249,11 @@ import {
   connect,
   isConnected,
   isSupported,
+  fitDesign,
   onDisconnect,
   printDesign,
   printOnPaper,
+  readStatus,
 } from '@sj-tech-sweden/label-printing';
 import EcBanner from '@sj-tech-sweden/ui/vue/EcBanner.vue';
 import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
@@ -215,8 +276,16 @@ const props = defineProps({
   nameOf: { type: Function, required: true },
   captionOf: { type: Function, required: true },
   content: { type: Object, required: true },
+  // [{ key, label, group, design }]: what can be printed, as the page's editor offers it. Without any, the design is
+  // the one that was given and cannot be changed here.
+  designOptions: { type: Array, default: () => [] },
+  // The `key` of the option that is open, or '' when the design in the editor is not one of them (it was changed
+  // there). The designs are not compared: the editor writes its own version of what it is given.
+  designKey: { type: String, default: '' },
 });
-const emit = defineEmits(['update:modelValue']);
+// `choose` gives the design the user picked here, `fit` the open design scaled to the roll in the printer; the page
+// puts either one in its editor, so that what is printed is what is seen.
+const emit = defineEmits(['update:modelValue', 'choose', 'fit']);
 const { t, locale } = useI18n();
 const $q = useQuasar();
 const auth = useAuthStore();
@@ -232,8 +301,68 @@ const connecting = ref(false);
 onBeforeUnmount(
   onDisconnect(() => {
     connected.value = false;
+    status.value = null;
   }),
 );
+
+// What the printer says: its roll, and what it complains about. Null until it is read, or when it does not answer
+// (some models do not), and then the label is printed at the size of the design.
+const status = ref(null);
+const reading = ref(false);
+const roll = computed(() => (status.value?.mediaLoaded ? status.value.media : null));
+async function readRoll() {
+  if (!connected.value) return;
+  reading.value = true;
+  try {
+    status.value = await readStatus();
+  } finally {
+    reading.value = false;
+  }
+}
+const rollSize = (media) =>
+  media.continuous
+    ? t('labels.rollContinuous', { width: media.widthMm })
+    : t('labels.rollDieCut', { width: media.widthMm, height: media.heightMm });
+const rollText = computed(() => {
+  if (!status.value) return t('labels.rollUnknown');
+  if (!roll.value) return t('labels.rollNone', { model: status.value.model });
+  return t('labels.rollLoaded', { model: status.value.model, roll: rollSize(roll.value) });
+});
+// The design against the roll. A continuous roll only has to match in width, the label grows along it.
+const SAME_MM = 0.5;
+const rollMismatch = computed(() => {
+  const [media, design] = [roll.value, props.design];
+  if (!media || !design) return '';
+  const wide = Math.abs(design.widthMm - media.widthMm) > SAME_MM;
+  const long = !media.continuous && Math.abs(design.heightMm - media.heightMm) > SAME_MM;
+  if (!wide && !long) return '';
+  return t('labels.rollMismatch', {
+    design: `${design.widthMm} × ${design.heightMm}`,
+    roll: rollSize(media),
+  });
+});
+function fitToRoll() {
+  const media = roll.value;
+  if (!media) return;
+  emit(
+    'fit',
+    fitDesign(
+      props.design,
+      { widthMm: media.widthMm, heightMm: media.heightMm, grow: media.continuous ? 'height' : '' },
+      props.design.heightMm,
+    ),
+  );
+}
+
+// The picker lists each option once; the design that is open is the one that matches by value.
+const designChoices = computed(() =>
+  props.designOptions.map(({ label, group }, value) => ({ value, label, caption: group })),
+);
+
+const designIndex = computed(() => {
+  const index = props.designOptions.findIndex(({ key }) => key === props.designKey);
+  return index < 0 ? null : index;
+});
 
 const picked = ref(new Set());
 const search = ref('');
@@ -272,6 +401,7 @@ watch(
     search.value = '';
     copies.value = 1;
     connected.value = isConnected();
+    readRoll();
   },
 );
 
@@ -285,6 +415,7 @@ async function connectPrinter() {
   } finally {
     connected.value = isConnected();
     connecting.value = false;
+    await readRoll();
   }
 }
 
@@ -316,6 +447,8 @@ async function print() {
   } finally {
     busy.value = false;
     connected.value = isConnected();
+    // a change of roll while printing, or the cover left open, shows at once
+    readRoll();
   }
 }
 </script>

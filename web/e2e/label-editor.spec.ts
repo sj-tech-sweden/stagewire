@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { hasBlack, plugInPrinter, takeLabels } from './labelPrinter';
+import { changePrinter, hasBlack, plugInPrinter, takeLabels } from './labelPrinter';
 import { ensureAdmin, login, API_BASE } from './helpers';
 
 test.beforeEach(async ({ request }) => {
@@ -99,6 +99,32 @@ test('a label for a cable shows both ends, is saved for the next time and printe
   expect(printed).toHaveLength(2);
   expect(printed[1]).toEqual(printed[0]);
   expect(hasBlack(printed[0])).toBe(true);
+
+  // the dialog says which roll the printer has, picks the design and fits it to another roll
+  await page.getByTestId('label-open-print').click();
+  await expect(page.getByTestId('label-roll-text')).toContainText('QL-560 · 62 × 29 mm labels');
+  await page.getByTestId('label-design').click();
+  const ready = page.getByRole('option').filter({ hasNotText: /Ours \d+/ }).first();
+  const readyName = (await ready.locator('.q-item__label').first().innerText()).trim();
+  await ready.click();
+  await expect(page.getByTestId('label-design')).toHaveValue(readyName);
+  await changePrinter(page, { roll: { width: 12, length: 0 } });
+  await page.getByTestId('label-roll-reread').click();
+  await expect(page.getByTestId('label-roll-text')).toContainText('12 mm continuous');
+  await expect(page.getByTestId('label-roll-mismatch')).toBeVisible();
+  await page.getByTestId('label-fit').click();
+  await expect(page.getByTestId('label-roll-mismatch')).toBeHidden();
+  // the page behind has the fitted design, so what is printed is what the editor shows; it is not saved
+  await changePrinter(page, { roll: { width: 62, length: 29 } });
+  await page.getByTestId('label-roll-reread').click();
+  await expect(page.getByTestId('label-roll-text')).toContainText('62 × 29 mm labels');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByTestId('label-design-save-new').click();
+  await page.getByRole('dialog').getByLabel('Name').fill(`Fitted ${now}`);
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await page.getByTestId('label-design-remove').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByTestId('label-design-remove')).toHaveCount(0);
 
   // a label for a device has a link of its own in the QR code
   await page.getByTestId('label-kind').click();
