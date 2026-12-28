@@ -1,15 +1,11 @@
-// Stagebox labels (issue #335): the dialog's choice of boxes. The labels themselves are drawn on
-// the server (api/app/domains/reports/labels.py).
+// What the labels dialog and the crew view's scanner need to know about box labels (issue #335). The
+// labels themselves are designs (utils/labelEditor.js) drawn and printed in the browser.
 
-// Boxes with a used socket first, then by name. A one-socket device (a mic, a DI) is listed too,
-// for its cable label, but is not picked by default: a box label is for multi-socket boxes.
-export const sortBoxes = (boxes) =>
-  [...(boxes || [])].sort(
-    (a, b) => Number(b.used > 0) - Number(a.used > 0) || String(a.name).localeCompare(String(b.name)),
-  );
-
-export const defaultPicks = (boxes) =>
-  new Set((boxes || []).filter((b) => b.used > 0 && b.sockets > 1).map((b) => b.id));
+// The devices a box label is picked for by default: those with more than one socket and something patched
+// on them. A one-socket device (a mic, a DI) is listed too, for its own label, but a box label is for boxes.
+// `items` are device label items (`sockets` is a list, `used` how many have a channel).
+export const boxPicks = (items) =>
+  new Set((items || []).filter((item) => item.used > 0 && item.sockets.length > 1).map((item) => item.id));
 
 // The QR link's lifetime choices, in minutes as POST /jobs/{id}/share takes them; null is the
 // server's default, 0 a link that never expires.

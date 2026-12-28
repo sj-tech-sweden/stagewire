@@ -1,9 +1,31 @@
 import { test, expect } from '@playwright/test';
-import { hasBlack, plugInPrinter, takeLabels } from './labelPrinter';
+import { changePrinter, hasBlack, plugInPrinter, takeLabels } from './labelPrinter';
 import { ensureAdmin, login, API_BASE } from './helpers';
 
 test.beforeEach(async ({ request }) => {
   await ensureAdmin(request);
+});
+
+test('the labels page works without a job: examples to design with, a job to print for', async ({ page, request }) => {
+  await login(page);
+  const token = await page.evaluate(() => localStorage.getItem('sw_access_token'));
+  const headers = { Authorization: `Bearer ${token}` };
+  const title = `Labels without ${Date.now()}`;
+  const res = await request.post(`${API_BASE}/api/v1/jobs`, { headers, data: { title } });
+  const job = await res.json();
+
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByTestId('nav-labels').click();
+  await expect(page.getByTestId('job-labels-page')).toBeVisible();
+  // the editor previews with examples, and nothing can be printed without a job
+  await expect(page.locator('.ec-label-editor__image')).toContainText('Stage box 1');
+  await expect(page.getByTestId('label-open-print')).toBeDisabled();
+  // a job brings its own items and printing
+  await page.getByTestId('label-job').click();
+  await page.getByTestId('label-job').fill(title);
+  await page.getByRole('option', { name: title }).click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${job.id}/labels`));
+  await expect(page.getByTestId('label-nothing')).toBeVisible();
 });
 
 test('a label for a cable shows both ends, is saved for the next time and printed', async ({ page, request }) => {
@@ -44,7 +66,6 @@ test('a label for a cable shows both ends, is saved for the next time and printe
   // from the stagebox labels to the ones you make yourself
   await page.goto(job);
   await page.getByTestId('open-labels').click();
-  await page.getByTestId('labels-own').click();
   const editor = page.locator('.ec-label-editor');
   const label = editor.locator('.ec-label-editor__image');
   await expect(label).toContainText('Drum box');
@@ -99,6 +120,32 @@ test('a label for a cable shows both ends, is saved for the next time and printe
   expect(printed).toHaveLength(2);
   expect(printed[1]).toEqual(printed[0]);
   expect(hasBlack(printed[0])).toBe(true);
+
+  // the dialog says which roll the printer has, picks the design and fits it to another roll
+  await page.getByTestId('label-open-print').click();
+  await expect(page.getByTestId('label-roll-text')).toContainText('QL-560 · 62 × 29 mm labels');
+  await page.getByTestId('label-design').click();
+  const ready = page.getByRole('option').filter({ hasNotText: /Ours \d+/ }).first();
+  const readyName = (await ready.locator('.q-item__label').first().innerText()).trim();
+  await ready.click();
+  await expect(page.getByTestId('label-design')).toHaveValue(readyName);
+  await changePrinter(page, { roll: { width: 12, length: 0 } });
+  await page.getByTestId('label-roll-reread').click();
+  await expect(page.getByTestId('label-roll-text')).toContainText('12 mm continuous');
+  await expect(page.getByTestId('label-roll-mismatch')).toBeVisible();
+  await page.getByTestId('label-fit').click();
+  await expect(page.getByTestId('label-roll-mismatch')).toBeHidden();
+  // the page behind has the fitted design, so what is printed is what the editor shows; it is not saved
+  await changePrinter(page, { roll: { width: 62, length: 29 } });
+  await page.getByTestId('label-roll-reread').click();
+  await expect(page.getByTestId('label-roll-text')).toContainText('62 × 29 mm labels');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByTestId('label-design-save-new').click();
+  await page.getByRole('dialog').getByLabel('Name').fill(`Fitted ${now}`);
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await page.getByTestId('label-design-remove').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByTestId('label-design-remove')).toHaveCount(0);
 
   // a label for a device has a link of its own in the QR code
   await page.getByTestId('label-kind').click();
