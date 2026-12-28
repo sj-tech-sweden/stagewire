@@ -195,7 +195,8 @@ built into the app (`base_model`, a key such as `speaker` or `flight_case`, draw
 shapes at the item's real size) or an uploaded `.glb` (`file_id`, with `fit` contain/stretch), plus
 a `turn` of 0/90/180/270. Stagewire reads them to draw linked gear in its own 3D view (#418):
 
-- `GET /inventory/models` — every assignment (`scope`, `ref`, `base_model`, `file_id`, `fit`, `turn`).
+- `GET /inventory/models` — every assignment (`scope`, `ref`, `base_model`, `file_id`, `fit`, `turn`, and
+  `color`: the colour of a built-in model's cloth or lacquer, from the first Stockwire version that has it).
 - `GET /inventory/products/{id}` (`category_id`, `product_type`) and `GET /inventory/categories/tree`.
 - `GET /storage/files/{id}/download` — the `.glb` bytes.
 
