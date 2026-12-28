@@ -41,10 +41,11 @@ export const DETAILS = ['low', 'medium', 'high'];
 export const DETAIL = {
   // shadowMap: each shadow-casting light's map (0 = no shadows); casters: how many of the brightest
   // beams cast them; lights: real lights on the brightest beams (the rest glow but light nothing);
-  // people: 'full', or 'simple' (no faces, fingers or other small parts); singers likewise
-  high: { shadowMap: 1024, casters: 8, lights: 8, people: 'full', singers: 'full', pixels: Infinity },
-  medium: { shadowMap: 512, casters: 4, lights: 8, people: 'full', singers: 'simple', pixels: 2 },
-  low: { shadowMap: 0, casters: 0, lights: 4, people: 'simple', singers: 'simple', pixels: 1.5 },
+  // people: 'full', or 'simple' (no faces, fingers or other small parts); singers likewise;
+  // surfaces: 'full', or 'simple' (the models' textures and reflections left out)
+  high: { shadowMap: 1024, casters: 8, lights: 8, people: 'full', singers: 'full', surfaces: 'full', pixels: Infinity },
+  medium: { shadowMap: 512, casters: 4, lights: 8, people: 'full', singers: 'simple', surfaces: 'full', pixels: 2 },
+  low: { shadowMap: 0, casters: 0, lights: 4, people: 'simple', singers: 'simple', surfaces: 'simple', pixels: 1.5 },
 };
 
 export const maxPixelRatio = (detail, screen) => Math.min(screen, DETAIL[detail]?.pixels ?? screen);

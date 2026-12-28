@@ -55,6 +55,11 @@
         @update:model-value="(v) => emit('save', { canvas_roll: clamp(v, -180, 180) })"
       />
     </div>
+    <ModelColourField
+      :device="device"
+      :readonly="readonly"
+      @save="(changes) => emit('save', changes)"
+    />
     <div
       v-if="headroomCm != null && topOf(device) > headroomCm"
       class="text-warning text-caption q-mt-xs"
@@ -73,6 +78,7 @@
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { defaultElevation, sizeZOf, topOf } from '@/utils/placement';
+import ModelColourField from '@/components/ModelColourField.vue';
 import NumberField from '@/components/NumberField.vue';
 
 defineProps({

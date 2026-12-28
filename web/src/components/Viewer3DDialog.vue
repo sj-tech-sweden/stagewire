@@ -561,7 +561,7 @@ import { useLightingLooksStore } from '@/stores/lightingLooks';
 import { useAuthStore } from '@/stores/auth';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { api } from '@/boot/api';
-import { plotModelFor } from '@/utils/plotModels';
+import { paintedModel, plotModelFor } from '@/utils/plotModels';
 import { createModelLibrary } from '@/utils/modelLibrary';
 import { useLiveLight } from '@/composables/useLiveLight';
 import { useDmxRecorder } from '@/composables/useDmxRecorder';
@@ -1124,7 +1124,7 @@ function setPixelRatio(ratio) {
 }
 
 // Put the detail level into effect: the beams' shadows and real lights at once, the pixel ratio
-// down to what the level allows, and the people rebuilt when they are drawn differently.
+// down to what the level allows, and the scene rebuilt when people or surfaces are drawn differently.
 function applyDetail() {
   if (!ctx) return;
   const level = DETAIL[detail.value];
@@ -1133,7 +1133,7 @@ function applyDetail() {
   const screen = window.devicePixelRatio || 1;
   if (ctx.renderer.getPixelRatio() > maxPixelRatio(detail.value, screen)) setPixelRatio(maxPixelRatio(detail.value, screen));
   frameMs.reset();
-  if (ctx.builtDetail && (ctx.builtDetail.people !== level.people || ctx.builtDetail.singers !== level.singers)) scheduleBuild();
+  if (ctx.builtDetail && Object.entries(ctx.builtDetail).some(([part, drawn]) => drawn !== level[part])) scheduleBuild();
   else render();
 }
 
@@ -1194,6 +1194,7 @@ function applyLive() {
   const on = lightOn.value;
   ctx.ambient.intensity = on ? 0.35 : 1.1;
   ctx.sun.intensity = on ? 0.12 : 0.9;
+  ctx.library.setReflections(on ? 0.2 : 1); // shiny gear mirrors a lit hall, which is dark now
   ctx.scene.background.setHex(on ? 0x080b10 : 0x10161b);
   ctx.grid.material.opacity = on ? 0.12 : 0.45;
   if (on && liveFrame == null) {
@@ -1435,10 +1436,11 @@ function build() {
   ctx.bodies = new Map();
   ctx.figures = new Map();
   ctx.choirs = 0;
-  // people are drawn at the detail level's own detail (utils/frameRate.js DETAIL); a change of
+  // people and surfaces are drawn at the detail level's own detail (utils/frameRate.js DETAIL); a change of
   // level rebuilds only when that differs from what this build drew
   const level = DETAIL[detail.value];
-  ctx.builtDetail = { people: level.people, singers: level.singers };
+  ctx.builtDetail = { people: level.people, singers: level.singers, surfaces: level.surfaces };
+  ctx.library.setSurfaces(level.surfaces);
   const figure = (role, options, kind) => {
     const simple = level[kind] === 'simple';
     return [performerFigure(three, role, { ...options, detail: simple ? 'simple' : 'full' }), simple ? SIMPLE_PART_M : 0];
@@ -1500,7 +1502,7 @@ function build() {
     const sizeCm = { w: pose.size[0] * 100, h: pose.size[1] * 100, d: pose.size[2] * 100 };
     // the Stockwire product's model, else (once a fixture's own shape is ruled out, below) the one that
     // fits the item's look on the plan
-    const model = showModels.value && d.stockwire_product_id ? models.value[String(d.stockwire_product_id)] : null;
+    const model = paintedModel(showModels.value && d.stockwire_product_id ? models.value[String(d.stockwire_product_id)] : null, d);
     // A performer on the plot is drawn as a person posed for their role (utils/performerFigure.js),
     // feet on the floor, scaled to the item's height (1.75 m unless set). Unlike gear, a performer
     // faces the audience when the item is not turned: people are placed on a plan facing out.
@@ -1551,7 +1553,7 @@ function build() {
     }
     if (!drawn) drawn = fixtureShape(d, pose, sizeCm);
     // `model` without an object is a product that is a box in Stockwire too, or a file on its way
-    const look = !drawn && !model && showModels.value ? plotModelFor(d) : null;
+    const look = !drawn && !model && showModels.value ? paintedModel(plotModelFor(d), d) : null;
     if (look) {
       drawn = ctx.library.objectFor(look, sizeCm);
       // a moving head stands on its foot, and hangs from it when it is high up

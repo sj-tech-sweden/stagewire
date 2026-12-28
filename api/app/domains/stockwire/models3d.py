@@ -83,8 +83,9 @@ def _category_parents(tree: list[dict]) -> dict[str, str | None]:
 def resolve(
     product: dict | None, assignments: dict[str, dict], parents: dict[str, str | None]
 ) -> dict | None:
-    """What to draw for one product: ``{"base", "turn"}``, ``{"file_id", "fit", "turn", "base"}``
-    (``base`` is drawn until the file loads, or if it cannot be read) or None for a box."""
+    """What to draw for one product: ``{"base", "turn", "paint"?}`` (``paint`` only when a colour
+    is chosen), ``{"file_id", "fit", "turn", "base"}`` (``base`` is drawn until the file loads,
+    or if it cannot be read) or None for a box."""
     if product is None:
         return None
     is_case = product.get("product_type") == "case"
@@ -110,7 +111,9 @@ def resolve(
     base = found.get("base_model")
     if not base or base == PLAIN_BOX:
         return None
-    return {"base": base, "turn": turn}
+    # the colour chosen for its cloth or lacquer; an older Stockwire has none to give
+    paint = found.get("color")
+    return {"base": base, "turn": turn, **({"paint": paint} if paint else {})}
 
 
 async def _assignments(sw: StockwireClient) -> dict[str, dict]:

@@ -54,7 +54,8 @@ history, **Job details**, import and export, **PDF reports**, **Labels**, **Shar
    shows its channel numbers on the plot.
 4. Drag items into place, and select one to edit, rotate or resize it in the inspector.
 5. **Show** turns layers on and off: coverage, cables, rigging, outlets, the audience area.
-   **3D view** shows the room in 3D.
+   **3D view** shows the room in 3D. Things with cloth or lacquer, such as drapes, sofas, guitars and
+   a drum kit, have a **3D colour** in the inspector.
 
 ### 3. Fill in the input list
 

@@ -95,6 +95,7 @@ test('the detail level starts from the device and the rig and moves with the fra
   // each level draws less than the one above
   expect(DETAIL.high.casters).toBeGreaterThan(DETAIL.medium.casters);
   expect(DETAIL.low.shadowMap).toBe(0);
+  expect([DETAIL.high.surfaces, DETAIL.medium.surfaces, DETAIL.low.surfaces]).toEqual(['full', 'full', 'simple']);
   // slow with the fewest pixels: one level down; still able to shed pixels: not yet
   expect(nextDetail('high', { ratio: 1, frameMs: 60, screen: 1 })).toBe('medium');
   expect(nextDetail('medium', { ratio: 0.75, frameMs: 60, screen: 2.75 })).toBe('low');
