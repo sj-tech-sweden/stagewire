@@ -34,6 +34,7 @@ async def _setup_db():
     import app.domains.lighting.models  # noqa: F401
     import app.domains.micplan.models  # noqa: F401
     import app.domains.readiness.models  # noqa: F401
+    import app.domains.reports.label_designs  # noqa: F401
     import app.domains.reports.models  # noqa: F401
     import app.domains.share.models  # noqa: F401  (revocable share links)
     import app.domains.shure.models  # noqa: F401  (global receiver presets)

@@ -11,8 +11,6 @@ FROM base AS deps
 # .npmrc too (legacy-peer-deps): without it `npm ci` here checks peers more strictly than CI and
 # Renovate, which write the lockfile with it, and refuses a lockfile they made
 COPY package.json package-lock.json .npmrc ./
-# the label printer library is patched (patch-package on postinstall): the patches must be here
-COPY patches ./patches
 RUN npm ci
 # PWA mode (service worker build tools) has its own package.json; installed here so the build
 # step does not install it on every source change

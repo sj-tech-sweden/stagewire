@@ -1,4 +1,5 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
+import { changePrinter, hasBlack, plugInPrinter, takeLabels } from './labelPrinter';
 import { ensureAdmin, login, API_BASE, enableStockwire } from './helpers';
 
 test.beforeEach(async ({ request }) => {
@@ -461,27 +462,37 @@ test('the crew list shows only real gear, and a box label link shows that box al
   await expect(listPanel.getByText('FOH List')).toHaveCount(0);
   await expect(listPanel.getByText('Ch 1')).toHaveCount(0);
 
-  // labels: the box is listed (nothing patched on it yet, so not picked by default)
+  // labels: the box is listed on the labels page (nothing patched on it yet, so not ticked by default)
   const box = await post(request, headers, `/jobs/${jobId}/devices`, {
     name: 'AR2412',
     device_type: 'analog_stagebox',
     ports: [{ id: 'in-xlr3', direction: 'in', connector: 'xlr3', count: 24 }],
   });
   await page.setViewportSize({ width: 1400, height: 900 });
+  // a continuous 29 mm roll is in the printer
+  await plugInPrinter(page, { width: 29, length: 0 });
   await page.goto(`/jobs/${jobId}/workspace`);
   await page.getByTestId('open-labels').click();
-  const row = page.getByTestId('labels-box-row').filter({ hasText: 'AR2412' });
-  await expect(row).toContainText('0 of 24');
-  await expect(page.getByTestId('labels-download')).toBeDisabled();
-  // two ways to print, as in stockwire-rental: a Brother QL over USB, or the PDF
-  await expect(page.getByTestId('labels-target')).toContainText('System printer');
-  await row.getByTestId('labels-box-pick').click();
-  const made = page.waitForResponse((r) => r.url().includes('/labels/pdf'));
-  await page.getByTestId('labels-download').click();
-  const res = await made;
-  expect(res.status()).toBe(200);
-  expect(res.headers()['content-type']).toBe('application/pdf');
-  await expect(page.getByTestId('labels-dialog')).toBeHidden();
+  await expect(page.getByTestId('job-labels-page')).toBeVisible();
+  await page.getByTestId('label-open-print').click();
+  const row = page.getByTestId('label-item').filter({ hasText: 'AR2412' });
+  await expect(row).toBeVisible();
+  await expect(row.getByRole('checkbox')).not.toBeChecked();
+  await expect(page.getByTestId('label-print')).toBeDisabled();
+  // the roll in the printer is shown once connected
+  await page.getByTestId('label-connect').click();
+  await expect(page.getByTestId('label-roll-text')).toContainText('29 mm continuous');
+  await row.click();
+  // what the printer complains about is shown
+  await changePrinter(page, { roll: { width: 62, length: 0 }, error: 0x10 });
+  await page.getByTestId('label-roll-reread').click();
+  await expect(page.getByTestId('label-roll-text')).toContainText('62 mm continuous');
+  await page.getByTestId('label-print').click();
+  await expect(page.getByText(/The printer reports: /)).toBeVisible();
+  await expect(page.getByTestId('label-print-dialog')).toBeHidden();
+  const labels = await takeLabels(page);
+  expect(labels.length).toBe(1);
+  expect(hasBlack(labels[0])).toBe(true);
 
   // the box's QR link: that box alone, opened; "Show all" brings the rest back
   await page.goto(`/jobs/${jobId}/view?token=${token}&device=${box.id}`);

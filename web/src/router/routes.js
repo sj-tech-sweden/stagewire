@@ -12,6 +12,9 @@ const routes = [
         alias: 'jobs/:jobId/workspace',
         component: () => import('@/pages/JobWorkspacePage.vue'),
       },
+      { path: 'jobs/:jobId/labels', component: () => import('@/pages/JobLabelsPage.vue') },
+      // the same page without a job: make and save designs, previewed with examples
+      { path: 'labels', component: () => import('@/pages/JobLabelsPage.vue') },
       { path: 'jobs/:jobId/displays', component: () => import('@/pages/JobDisplaysPage.vue') },
       ...Object.entries({
         'stage-plot': 'canvas',

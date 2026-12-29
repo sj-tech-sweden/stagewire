@@ -134,7 +134,7 @@ async def test_a_viewer_cannot_print_a_never_expiring_link_on_box_labels(auth_he
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         job_id = await _job(client, auth_headers)
         res = await client.post(
-            f"{BASE}/reports/jobs/{job_id}/labels/pdf",
+            f"{BASE}/reports/jobs/{job_id}/labels/links",
             json={"device_ids": [str(UUID(int=1))], "ttl_minutes": 0},
             headers=viewer,
         )

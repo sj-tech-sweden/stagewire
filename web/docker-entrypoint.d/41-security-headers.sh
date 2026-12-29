@@ -59,7 +59,7 @@ cat > "$out" <<CONF
 add_header $header "$csp" always;
 add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-# usb stays allowed: the Brother label printer is driven over WebUSB (utils/brotherPrint.js);
+# usb stays allowed: the Brother label printer is driven over WebUSB (StageboxLabelsDialog.vue);
 # camera too, for scanning (ScanCapture.vue)
 add_header Permissions-Policy "geolocation=(), microphone=(), payment=()" always;
 CONF

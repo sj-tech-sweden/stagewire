@@ -58,10 +58,6 @@
       v-model="reportDialog"
       :job-id="jobId"
     />
-    <StageboxLabelsDialog
-      v-model="labelsDialog"
-      :job-id="jobId"
-    />
     <JobDetailsDialog
       v-model="jobDialog"
       :job-id="jobId"
@@ -420,7 +416,6 @@ import StockwireVenueQuestion from '@/components/StockwireVenueQuestion.vue';
 import StageVenueDialog from '@/components/StageVenueDialog.vue';
 import PolygonPointsDialog from '@/components/PolygonPointsDialog.vue';
 import ReportGenerationDialog from '@/components/ReportGenerationDialog.vue';
-import StageboxLabelsDialog from '@/components/StageboxLabelsDialog.vue';
 import AcousticsDialog from '@/components/AcousticsDialog.vue';
 import PlaceItemDialog from '@/components/PlaceItemDialog.vue';
 import RipplePatchDialog from '@/components/RipplePatchDialog.vue';
@@ -1402,7 +1397,6 @@ const wwbListId = ref(null);
 const wwbParseFile = ref(null);
 const wwbMapping = ref([]);
 const reportDialog = ref(false);
-const labelsDialog = ref(false);
 const shareOpen = ref(false);
 const stageVenueOpen = ref(false);
 
@@ -2389,7 +2383,6 @@ provide(WORKSPACE_PAGE, {
   jobDialog,
   copyJobOpen,
   jobId,
-  labelsDialog,
   live,
   loadExistingBase,
   loadPlugins,

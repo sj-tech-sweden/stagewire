@@ -67,7 +67,8 @@ def test_only_reviewed_endpoints_let_a_viewer_write() -> None:
         "POST /api/v1/jobs/{job_id}/lighting/monitor",
         "POST /api/v1/jobs/{job_id}/lighting/monitor/stop",
         "POST /api/v1/jobs/{job_id}/share",
-        "POST /api/v1/reports/jobs/{job_id}/labels/pdf",
+        # the view-only link for the QR codes of labels
+        "POST /api/v1/reports/jobs/{job_id}/labels/links",
         "POST /api/v1/sync/utilities/{utility_id}/drift",
         "POST /api/v1/venues/{venue_id}/graph/lists/{list_id}/wireless-workbench/parse",
         "PUT /api/v1/auth/me",

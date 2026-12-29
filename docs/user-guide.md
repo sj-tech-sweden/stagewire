@@ -112,8 +112,17 @@ itself.
 - **Share crew link** makes a read-only link to the crew view, with a QR code for phones. Anyone
   with the link can open it without an account. Links expire after 24 hours by default and can be
   revoked.
-- **Labels** prints stagebox and cable labels on Brother QL printers (62 or 29 mm rolls), straight
-  from Chrome or Edge over USB, or as a PDF for any printer.
+- **Labels** opens the label page of the job, also reached from **Labels** in the menu without a job (then
+  the editor previews with examples and cannot print). Pick a design, the devices, cables or channels to
+  print, and print straight to a Brother QL from Chrome or Edge over USB, or with the print window of
+  the browser. Once the printer is connected the dialog shows the roll that is loaded (continuous or
+  die-cut) and can fit the design to it. The ready-made designs include the box label with a QR code
+  to the crew view and the port strip for a stagebox. The editor makes labels of any size for the
+  devices, the cables and the channels, and for the whole job, such as a strip for the console. They
+  can show the job's venue, dates and customer, what a cable carries and both its ends, the sockets
+  of a box, the DMX or IP address of a device, and the microphone, stand and performer of a channel.
+  A label can also have frames, white letters on black and your own pictures. A saved design is there
+  for everyone, in every job.
 - **Displays** sends a view to screens on stage or at FOH. Open `/display` on the screen's browser
   and pair it with the code it shows. See [display screens](displays.md).
 - **Keep offline** keeps the job's latest copy on this device to read without network. Jobs within

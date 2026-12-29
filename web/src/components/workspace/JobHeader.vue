@@ -215,7 +215,7 @@
         icon="label"
         :label="t('labels.open')"
         data-testid="open-labels"
-        @click="labelsDialog = true"
+        @click="router.push(`/jobs/${jobId}/labels`)"
       />
       <q-btn
         flat
@@ -362,7 +362,7 @@
             v-close-popup
             clickable
             data-testid="more-open-labels"
-            @click="labelsDialog = true"
+            @click="router.push(`/jobs/${jobId}/labels`)"
           >
             <q-item-section avatar>
               <q-icon name="label" />
@@ -413,7 +413,6 @@ const {
   job,
   jobDialog,
   jobId,
-  labelsDialog,
   live,
   loadPlugins,
   onBaseFile,
