@@ -289,7 +289,7 @@ function sourcesText(n) {
   if (!f) return t('dmxMonitor.waiting');
   if (!f.sources.length) return t('dmxMonitor.nothing');
   return f.sources
-    .map((s) => (s.kind === 'sacn' ? `sACN ${s.name || s.ip} (${s.ip}) ${t('dmxMonitor.priority')} ${s.priority}` : `Art-Net ${s.ip}`))
+    .map((s) => (s.kind === 'console' ? s.name : s.kind === 'sacn' ? `sACN ${s.name || s.ip} (${s.ip}) ${t('dmxMonitor.priority')} ${s.priority}` : `Art-Net ${s.ip}`))
     .join(' · ');
 }
 

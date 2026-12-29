@@ -40,6 +40,9 @@ const routes = [
   { path: '/setup', component: () => import('@/pages/SetupPage.vue') },
   // An invite or password reset link from an admin (no session yet, like /setup).
   { path: '/invite/:token', component: () => import('@/pages/InvitePage.vue') },
+  // Allow a program (Stagewire Console) to use this account. The guard asks for a sign-in first and
+  // comes back here with the code.
+  { path: '/connect', component: () => import('@/pages/ConnectPage.vue') },
   // Read-only, login-free day-of-show crew view. Lives outside MainLayout on purpose: it
   // carries no user session and must never trigger the "redirect to login" guard.
   { path: '/jobs/:jobId/view', component: () => import('@/pages/JobShareViewPage.vue') },
