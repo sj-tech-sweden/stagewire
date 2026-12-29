@@ -3389,6 +3389,16 @@ export default {
     effects: { none: "Fast", rainbow: "Regnbåge", chase: "Jage", sweep: "Svep" },
     position: { point: "Mot en punkt", straight: "Rakt ut", front: "Mot framkanten", cross: "Korsade", fan: "Solfjäder" },
   },
+  // Företagets egna armaturer, skickade hit från Stagewire Console
+  ownFixtures: {
+    title: "Egna armaturer",
+    count: "1 armatur | {n} armaturer",
+    subtitle: "Gjorda i Stagewire Console och delade av alla jobb och lokaler. Ett jobb får en kopia, så en senare ändring av armaturen ändrar inte ett jobb som använder den.",
+    use: "Lägg till",
+    remove: "Ta bort egen armatur",
+    removeTitle: "Ta bort {name}?",
+    removeMessage: "Jobb och lokaler som använder den behåller sin kopia.",
+  },
   fixtureVisual: {
     replaceTitle: "Ersätta 3D-layouterna?",
     replaceMessage: "{name} ersätter 3D-layouten för varje läge den har, även en som satts för hand. Lägen den inte har behålls.",

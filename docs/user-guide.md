@@ -172,7 +172,8 @@ side menu. See [its README](../tools/stagewire-link/README.md).
 
 **Stagewire Console**, the lighting console program, takes a job's fixtures and trusses from here and
 lights the 3D view while it runs. Choose StageWire in its menu and type this site's address. A page opens
-here with a code: check that the console shows the same one and choose **Allow**.
+here with a code: check that the console shows the same one and choose **Allow**. A fixture you made in the
+console can be sent here too. It then shows under **Your own fixtures** in the **Fixture library** of every job and venue.
 
 ## Reference
 
@@ -248,6 +249,9 @@ How each part works in more detail.
   Stockwire**): its name, maker, all its channel modes and its weight are copied in.
   Importing the same product again updates that type. See
   [the Stockwire integration spec](stockwire-integration-spec.md) §3.9.
+- **Your own fixtures** in the fixture library are the ones made in Stagewire Console. They are shared by
+  all jobs and venues. **Add** copies one into this job with its modes and 3D layouts, so a later
+  change to the fixture does not change a job that uses it until you add it again.
 - A fixture takes a **fixture type** from the job's library and one of its **channel modes**.
   Typing a new name in either box adds it to the library; the mode's footprint sets the
   fixture's footprint. A type can have several modes, and an MVR import keeps every mode

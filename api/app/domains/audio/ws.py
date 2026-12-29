@@ -233,7 +233,8 @@ async def publish_venue_event(venue_id, event_type: str, payload) -> None:
 
 
 # Instance events: ``channel_templates.update`` (the whole template set) when an admin saves or
-# resets the channel templates (settings/channel_templates.py).
+# resets the channel templates (settings/channel_templates.py); ``lighting.own_fixture.upsert`` /
+# ``lighting.own_fixture.delete`` for the company's own fixtures (lighting/own_fixtures.py).
 async def publish_instance_event(event_type: str, payload) -> None:
     """Broadcast a realtime event to every logged-in client (company-wide data)."""
     if hasattr(payload, "model_dump"):

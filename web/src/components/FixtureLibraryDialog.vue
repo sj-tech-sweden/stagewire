@@ -39,6 +39,55 @@
         @update:model-value="importFromStockwire"
       />
     </div>
+    <q-expansion-item
+      v-if="own.items.length"
+      icon="bookmark"
+      :label="t('ownFixtures.title')"
+      :caption="t('ownFixtures.count', own.items.length)"
+      data-testid="own-fixtures"
+    >
+      <p class="text-caption text-grey-6 q-px-md q-mb-xs">
+        {{ t('ownFixtures.subtitle') }}
+      </p>
+      <q-list separator>
+        <q-item
+          v-for="fixture in own.items"
+          :key="fixture.id"
+          data-testid="own-fixture"
+        >
+          <q-item-section>
+            <q-item-label>{{ fixture.manufacturer }} {{ fixture.name }}</q-item-label>
+            <q-item-label caption>
+              {{ fixture.modes.map((m) => `${m.name} (${m.footprint})`).join(' · ') }}
+            </q-item-label>
+          </q-item-section>
+          <q-item-section side>
+            <div class="row no-wrap items-center">
+              <q-btn
+                flat
+                no-caps
+                color="primary"
+                icon="add"
+                data-edit
+                :label="t('ownFixtures.use')"
+                data-testid="own-fixture-use"
+                @click="useOwn(fixture)"
+              />
+              <q-btn
+                flat
+                round
+                icon="delete"
+                color="negative"
+                data-edit
+                :aria-label="t('ownFixtures.remove')"
+                data-testid="own-fixture-delete"
+                @click="removeOwn(fixture)"
+              />
+            </div>
+          </q-item-section>
+        </q-item>
+      </q-list>
+    </q-expansion-item>
     <EcEmptyState
       v-if="!library.types.length"
       dense
@@ -281,6 +330,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useQuasar } from 'quasar';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
+import { useOwnFixturesStore } from '@/stores/ownFixtures';
 import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import AppDialog from '@/components/AppDialog.vue';
@@ -303,6 +353,7 @@ const { t } = useI18n();
 const $q = useQuasar();
 const confirm = useConfirm();
 const library = useFixtureLibraryStore();
+const own = useOwnFixturesStore();
 const newType = ref('');
 const drafts = reactive({});
 // the mode whose 3D layout is open: { type, mode }
@@ -324,7 +375,9 @@ watch(
 watch(
   () => props.modelValue,
   (open) => {
-    if (open) library.fetch(context.value).catch(() => {});
+    if (!open) return;
+    library.fetch(context.value).catch(() => {});
+    own.load().catch(() => {});
   },
 );
 
@@ -359,6 +412,25 @@ function addMode(type) {
     draft.name = '';
     draft.footprint = null;
   });
+}
+
+// The company's own fixtures, sent here from Stagewire Console
+function useOwn(fixture) {
+  const same = library.types.find((x) => x.name.toLowerCase() === fixture.name.toLowerCase());
+  const take = () =>
+    run(async () => {
+      await library.useOwn(context.value, fixture.id);
+      $q.notify({ type: 'positive', message: t('lights.fromStockwireDone', { name: fixture.name }) });
+    });
+  if (same) confirmReplace(same, `${fixture.manufacturer} ${fixture.name}`.trim(), take);
+  else take();
+}
+function removeOwn(fixture) {
+  confirm({
+    title: t('ownFixtures.removeTitle', { name: `${fixture.manufacturer} ${fixture.name}`.trim() }),
+    message: t('ownFixtures.removeMessage'),
+    danger: true,
+  }).onOk(() => run(() => own.remove(fixture.id)));
 }
 
 function removeType(type) {

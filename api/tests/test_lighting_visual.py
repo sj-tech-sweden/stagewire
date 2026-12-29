@@ -759,3 +759,94 @@ async def test_a_strobe_faster_than_the_view_draws_never_breaks_the_fixture_list
         assert listed.status_code == 200, listed.text
         again = next(m for t in listed.json() for m in t["modes"] if m["id"] == mode["id"])
         assert again["visual"]["channels"] == []
+
+
+async def test_own_fixtures_are_shared_by_every_job(auth_headers, monkeypatch):
+    """Stagewire Console sends a fixture once; jobs and venues take a copy with its 3D layouts."""
+    from test_viewer_read_only import _user
+
+    from app.domains.lighting import own_fixtures
+
+    published: list[tuple[str, dict]] = []
+
+    async def capture(kind, payload):
+        published.append((kind, payload))
+
+    monkeypatch.setattr(own_fixtures, "publish_instance_event", capture)
+    viewer = await _user("own-fixtures-viewer@test.local", "viewer")
+    url = f"{BASE}/lighting/own-fixtures"
+
+    def mode(name, footprint, red):
+        return {
+            "name": name,
+            "footprint": footprint,
+            "visual": {"channels": [{"offset": red, "attribute": "red"}], "shape": "bar"},
+        }
+
+    body = {
+        "manufacturer": "  Home  Made ",
+        "name": "Pixel Bar",
+        "power_watts": 90,
+        "modes": [mode("Long", 15, 1), mode("Short", 3, 2)],
+        "console": [{"mode": "Long", "channels": [["Red 1", "r"]]}],
+    }
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as api:
+        assert (await api.put(url, json=body, headers=viewer)).status_code == 403
+        saved = await api.put(url, json=body)
+        assert saved.status_code == 200, saved.text
+        own = saved.json()
+        assert (own["manufacturer"], own["name"]) == ("Home Made", "Pixel Bar")
+        assert "console" not in own
+        assert published[-1][0] == "lighting.own_fixture.upsert"
+        listed = (await api.get(url, headers=viewer)).json()
+        assert [f["id"] for f in listed] == [own["id"]]
+        assert (await api.get(f"{url}/console")).json()[0]["console"] == body["console"]
+
+        # a job takes it: an ordinary type, with its modes, layouts and power
+        job_id = await _job(api, auth_headers, "Own fixtures")
+        types = f"{BASE}/jobs/{job_id}/fixture-types"
+        used = await api.post(f"{types}/from-own", json={"id": own["id"]})
+        assert used.status_code == 201, used.text
+        assert (used.json()["source"], used.json()["power_watts"]) == ("own", 90)
+        assert [(m["name"], m["footprint"]) for m in used.json()["modes"]] == [
+            ("Long", 15),
+            ("Short", 3),
+        ]
+        assert used.json()["modes"][0]["visual"]["channels"][0]["attribute"] == "red"
+
+        # the same fixture again is only replaced when asked, whatever its capitals
+        again = {**body, "name": "pixel bar", "power_watts": None, "modes": [mode("long", 16, 4)]}
+        assert (await api.put(url, json=again)).status_code == 409
+        replaced = await api.put(url, json={**again, "replace": True})
+        assert replaced.json()["id"] == own["id"]
+        assert replaced.json()["power_watts"] == 90
+        # the job has its own copy until it takes the fixture again
+        assert (await api.get(types)).json()[0]["modes"][0]["footprint"] == 15
+        used = (await api.post(f"{types}/from-own", json={"id": own["id"]})).json()
+        assert [(m["name"], m["footprint"]) for m in used["modes"]] == [("Long", 16), ("Short", 3)]
+        assert used["modes"][0]["visual"]["channels"][0]["offset"] == 4
+        assert len((await api.get(types)).json()) == 1
+
+        # nonsense is refused
+        for bad in (
+            {**body, "name": " "},
+            {**body, "modes": []},
+            {**body, "modes": [mode("A", 3, 9)]},
+            {**body, "modes": [mode("A", 3, 1), mode("a", 4, 1)]},
+        ):
+            assert (await api.put(url, json=bad)).status_code == 422, bad
+
+        venue = await api.post(f"{BASE}/venues", json={"name": "Own fixtures venue"})
+        in_venue = await api.post(
+            f"{BASE}/venues/{venue.json()['id']}/fixture-types/from-own", json={"id": own["id"]}
+        )
+        assert in_venue.status_code == 201, in_venue.text
+        assert (await api.delete(f"{url}/{own['id']}", headers=viewer)).status_code == 403
+        assert (await api.delete(f"{url}/{own['id']}")).status_code == 204
+        assert published[-1] == ("lighting.own_fixture.delete", {"id": own["id"]})
+        assert (await api.get(url)).json() == []
+        assert len((await api.get(types)).json()) == 1
+        gone = await api.post(f"{types}/from-own", json={"id": own["id"]})
+        assert gone.status_code == 404

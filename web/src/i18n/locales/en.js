@@ -3384,6 +3384,16 @@ export default {
     effects: { none: "Steady", rainbow: "Rainbow", chase: "Chase", sweep: "Sweep" },
     position: { point: "At a spot", straight: "Straight out", front: "Towards the front", cross: "Crossed", fan: "Fan" },
   },
+  // The company's own fixtures, sent here from Stagewire Console
+  ownFixtures: {
+    title: "Your own fixtures",
+    count: "1 fixture | {n} fixtures",
+    subtitle: "Made in Stagewire Console and shared by all jobs and venues. A job gets a copy, so changing a fixture later does not change a job that uses it.",
+    use: "Add",
+    remove: "Delete own fixture",
+    removeTitle: "Delete {name}?",
+    removeMessage: "Jobs and venues that use it keep their copy.",
+  },
   fixtureVisual: {
     replaceTitle: "Replace the 3D layouts?",
     replaceMessage: "{name} replaces the 3D layout of every mode it has, also one set by hand. Modes it does not have are kept.",

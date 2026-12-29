@@ -36,6 +36,7 @@ from app.domains.lighting.checks import router as lighting_checks_router
 from app.domains.lighting.live_console import router as lighting_live_console_router
 from app.domains.lighting.looks import router as lighting_looks_router
 from app.domains.lighting.network_router import router as lighting_network_router
+from app.domains.lighting.own_fixtures import router as lighting_own_fixtures_router
 from app.domains.lighting.recordings import router as lighting_recordings_router
 from app.domains.lighting.router import router as lighting_router
 from app.domains.micplan.router import router as micplan_router
@@ -114,6 +115,7 @@ def create_app() -> FastAPI:
     app.include_router(lighting_checks_router, prefix="/api/v1")
     app.include_router(lighting_live_console_router, prefix="/api/v1")
     app.include_router(lighting_looks_router, prefix="/api/v1")
+    app.include_router(lighting_own_fixtures_router, prefix="/api/v1")
     app.include_router(lighting_recordings_router, prefix="/api/v1")
     app.include_router(readiness_router, prefix="/api/v1")
     app.include_router(reports_router, prefix="/api/v1")

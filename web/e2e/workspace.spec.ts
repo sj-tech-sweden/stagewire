@@ -855,6 +855,30 @@ test('the fixture library is managed in the lights editor and its modes set the 
   await expect.poll(async () => (await legacy())?.footprint).toBe(16);
   expect((await legacy()).fixture_type).toBe('LED wash');
   await expect(row.getByTestId('fixture-footprint')).toHaveValue('16');
+
+  // an own fixture, sent by Stagewire Console, shows up while the library is open and is copied into the job
+  await page.getByTestId('open-library').click();
+  await expect(page.getByTestId('library-type')).toHaveCount(1);
+  const name = `Pixel bar ${Date.now()}`;
+  const visual = { channels: [], cells: [[{ offset: 1, attribute: 'red' }], [{ offset: 4, attribute: 'red' }]], shape: 'bar' };
+  // the live room is joined once the list was read, so send it until it shows
+  await expect
+    .poll(async () => {
+      await request.put(`${API_BASE}/api/v1/lighting/own-fixtures`, {
+        headers,
+        data: { manufacturer: 'Home made', name, modes: [{ name: '2 cells', footprint: 6, visual }], replace: true },
+      });
+      return page.getByTestId('own-fixtures').count();
+    })
+    .toBe(1);
+  await page.getByTestId('own-fixtures').click();
+  const own = page.getByTestId('own-fixture').filter({ hasText: name });
+  await own.getByTestId('own-fixture-use').click();
+  await expect(page.getByTestId('library-type').filter({ hasText: name })).toHaveCount(1);
+  await own.getByTestId('own-fixture-delete').click();
+  await page.locator('.q-dialog').last().getByRole('button', { name: /delete|ta bort/i }).last().click();
+  await expect(own).toHaveCount(0);
+  await expect(page.getByTestId('library-type').filter({ hasText: name })).toHaveCount(1);
 });
 
 test('a fixture type is imported from Stockwire into the library', async ({ page, request }) => {
