@@ -828,6 +828,11 @@ async def test_own_fixtures_are_shared_by_every_job(auth_headers, monkeypatch):
         assert [(m["name"], m["footprint"]) for m in used["modes"]] == [("Long", 16), ("Short", 3)]
         assert used["modes"][0]["visual"]["channels"][0]["offset"] == 4
         assert len((await api.get(types)).json()) == 1
+        # a corrected weight and power come along too, and what it doesn't say stays
+        heavier = {**again, "replace": True, "weight_kg": 7.5, "power_watts": 120}
+        assert (await api.put(url, json=heavier)).status_code == 200
+        used = (await api.post(f"{types}/from-own", json={"id": own["id"]})).json()
+        assert (used["weight_kg"], used["power_watts"]) == (7.5, 120)
 
         # nonsense is refused
         for bad in (

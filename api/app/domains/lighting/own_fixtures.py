@@ -187,8 +187,8 @@ async def _use(db: AsyncSession, own: OwnFixture, job_id=None, venue_id=None):
         db, job_id, own.name, source="own", venue_id=venue_id
     )
     fixture_type.manufacturer = own.manufacturer or fixture_type.manufacturer
-    fixture_type.weight_kg = fixture_type.weight_kg or own.weight_kg
-    fixture_type.power_watts = fixture_type.power_watts or own.power_watts
+    fixture_type.weight_kg = own.weight_kg or fixture_type.weight_kg
+    fixture_type.power_watts = own.power_watts or fixture_type.power_watts
     modes = {m["name"]: (m["footprint"], m.get("visual") or {}) for m in own.modes}
     for mode in fixture_type.modes:
         # the count may be what was corrected
