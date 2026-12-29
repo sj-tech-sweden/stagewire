@@ -65,6 +65,13 @@ export const useFixtureLibraryStore = defineStore('fixtureLibrary', {
       await this.fetch(ctx);
       return data;
     },
+    // Take one of the company's own fixtures (stores/ownFixtures.js) into this library, with all its
+    // modes. A type of the same name gets its modes and 3D layouts.
+    async useOwn(ctx, id) {
+      const { data } = await api.post(`${base(ctx)}/from-own`, { id });
+      await this.fetch(ctx);
+      return data;
+    },
     // The QLC+ fixture library bundled with the API (Apache-2.0): search it, then fill a type's 3D
     // layouts (strobe, colour and gobo wheels, pixel cells) and any missing modes from one fixture.
     async searchQlcplus(query) {

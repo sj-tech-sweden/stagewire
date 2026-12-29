@@ -195,3 +195,30 @@ class FixtureTypeModel(Base):
     parts: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     files: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class OwnFixture(Base):
+    """A fixture the company described itself, for use in every job and venue (own_fixtures.py).
+
+    Not a FixtureType: those belong to one job or venue. Using an own fixture there copies its
+    modes into a FixtureType, so a planned job does not change when the fixture is corrected.
+    """
+
+    __tablename__ = "own_fixtures"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # "maker\tname" in small letters: one entry per fixture
+    key: Mapped[str] = mapped_column(String(512), nullable=False, unique=True)
+    manufacturer: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    weight_kg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    power_watts: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # [{name, footprint, visual}], visual as in FixtureMode.visual
+    modes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    # The same modes as Stagewire Console describes them, which says more than the 3D view needs.
+    # Only the console reads it: another console gets the fixture back exactly as it was made.
+    console: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    updated_by: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
+    )

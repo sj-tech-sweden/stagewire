@@ -18,7 +18,7 @@ a job clones its rig into the job (`venues/base_rig.py`). The same API serves bo
 |---|---|
 | Jobs (title, dates, stage and venue geometry, cable plan, audience area, acoustic settings) | `audio/models.py` `production_jobs` |
 | Venues (geometry, surfaces, power groups and outlets) | `venues/models.py` |
-| Connector kinds, fixture types and modes, Shure receiver models | `connectors/`, `lighting/`, `shure/` |
+| Connector kinds, fixture types and modes, the company's own fixtures, Shure receiver models | `connectors/`, `lighting/`, `shure/` |
 | Report templates and letterheads, channel templates, app settings | `reports/`, `auth/` (`app_settings`) |
 | Users, roles, sessions, API keys | `auth/` |
 | Link utilities and what each is assigned to | `sync/`, `lighting/` (`lighting_sync_assignments`), `video/` |
