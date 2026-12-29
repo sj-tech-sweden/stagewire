@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
-import { ensureAdmin, login, API_BASE } from './helpers';
+import { ADMIN, ensureAdmin, login, API_BASE } from './helpers';
 
 // Live light in the 3D view: a mode's 3D layout is set from a preset in the fixture library, and
 // with the toggle on the job's linked Link (a fake in the page, protocol 40) is asked to listen to
@@ -412,4 +412,77 @@ test("GDTF Share: the organisation's own login in Settings turns on the search i
     const res = await request.put(`${API_BASE}/api/v1/settings/gdtf-share`, { headers, data: { enabled: false, user: '' } });
     expect(res.status()).toBe(200);
   }
+});
+
+// Stagewire Console (a program on the lighting computer) signs in with a code that a person allows
+// here, and then feeds the 3D view itself: no Link is linked to this job.
+test('a console connects with a code and lights the 3D view without a Link', async ({ page, request }) => {
+  const started = await request.post(`${API_BASE}/api/v1/auth/devices/start`, { data: { name: 'Console on FOH' } });
+  const device = await started.json();
+  const collect = () => request.post(`${API_BASE}/api/v1/auth/devices/collect`, { data: { device_code: device.device_code } });
+  expect((await collect()).status()).toBe(202);
+
+  // the console opens this address in the browser: sign in first, then straight to the question
+  await page.goto(device.path);
+  await expect(page).toHaveURL(/login/);
+  await page.locator('input[type="email"]').fill(ADMIN.email);
+  await page.locator('input[type="password"]').fill(ADMIN.password);
+  await page.getByRole('button', { name: /sign in/i }).click();
+  await expect(page.getByTestId('connect-page')).toContainText('Connect Console on FOH?');
+  await expect(page.getByTestId('connect-code')).toContainText(device.user_code);
+  await page.getByTestId('connect-allow').click();
+  await expect(page.getByTestId('connect-done')).toContainText('Console on FOH is connected');
+  const session = await collect();
+  expect(session.status()).toBe(200);
+  const token = (await session.json()).access_token as string;
+  // the code works once
+  expect((await collect()).status()).toBe(404);
+
+  const headers = { Authorization: `Bearer ${token}` };
+  const job = await call(request, 'post', headers, '/jobs', { title: `Console light ${Date.now()}`, stage_width_cm: 1000, stage_height_cm: 600 });
+  const par = await call(request, 'post', headers, `/jobs/${job.id}/fixture-types`, { name: 'LED Par' });
+  const mode = await call(request, 'post', headers, `/jobs/${job.id}/fixture-types/${par.id}/modes`, { name: '4ch', footprint: 4 });
+  await call(request, 'patch', headers, `/jobs/${job.id}/fixture-types/${par.id}/modes/${mode.id}`, {
+    visual: { channels: ['dimmer', 'red', 'green', 'blue'].map((attribute, i) => ({ offset: i + 1, attribute })) },
+  });
+  await call(request, 'post', headers, `/jobs/${job.id}/fixtures`, {
+    device_name: 'Par 1', fixture_type_id: par.id, fixture_mode_id: mode.id, universe: 1, dmx_address: 1,
+  });
+  const node = (await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/graph`, { headers })).json()).devices[0];
+  await call(request, 'patch', headers, `/jobs/${job.id}/graph/devices/${node.id}`, {
+    canvas_x_cm: 500, canvas_y_cm: 300, canvas_elevation_cm: 500, expected_revision: node.revision,
+  });
+
+  await page.goto(`/jobs/${job.id}`);
+  await page.getByTestId('open-3d').waitFor();
+  // the console, played by the page: it says hello, and sends light only once it is asked to
+  await page.evaluate(
+    ({ url, levels }) => {
+      const w = window as unknown as { __wanted: number };
+      w.__wanted = 0;
+      const ws = new WebSocket(url);
+      const say = (type: string, payload: object) => ws.send(JSON.stringify({ type, payload }));
+      ws.onopen = () => {
+        say('lighting.console.hello', { name: 'FOH desk' });
+        setInterval(() => say('lighting.console.hello', { name: 'FOH desk' }), 10_000);
+      };
+      ws.onmessage = (event) => {
+        if (JSON.parse(event.data).type !== 'lighting.console.wanted') return;
+        w.__wanted += 1;
+        if (w.__wanted === 1) setInterval(() => say('lighting.console.frame', { universe: 1, sources: [], fight: false, levels }), 1000);
+      };
+    },
+    { url: `${API_BASE.replace(/^http/, 'ws')}/api/v1/ws/jobs/${job.id}?token=${encodeURIComponent(token)}`, levels: show(1) },
+  );
+  await expect
+    .poll(async () => (await (await request.get(`${API_BASE}/api/v1/jobs/${job.id}/lighting/console`, { headers })).json()).name)
+    .toBe('FOH desk');
+  await page.getByTestId('open-3d').click();
+  expect(await page.evaluate(() => (window as unknown as { __wanted: number }).__wanted)).toBe(0);
+  await page.getByTestId('viewer-3d-live').click();
+  const status = page.getByTestId('viewer-3d-live-status');
+  await expect(status).toContainText('Live on U1');
+  await expect(status).toContainText('straight from FOH desk');
+  const viewer = page.getByTestId('viewer-3d');
+  if ((await viewer.getAttribute('data-webgl')) === 'true') await expect(viewer).toHaveAttribute('data-live-lit', '1');
 });

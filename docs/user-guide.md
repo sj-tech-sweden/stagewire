@@ -170,6 +170,10 @@ Admins set up integrations under **Admin settings**:
 **Stagewire Link** is installed on the venue laptop and registered under **Sync utilities** in the
 side menu. See [its README](../tools/stagewire-link/README.md).
 
+**Stagewire Console**, the lighting console program, takes a job's fixtures and trusses from here and
+lights the 3D view while it runs. Choose StageWire in its menu and type this site's address. A page opens
+here with a code: check that the console shows the same one and choose **Allow**.
+
 ## Reference
 
 How each part works in more detail.

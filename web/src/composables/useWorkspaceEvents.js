@@ -106,6 +106,9 @@ export function useWorkspaceEvents({
     } else if (event.type === 'lighting.monitor.frame') {
       // Live DMX monitor (Link protocol 39): levels as the console sends them, realtime only.
       useLightingNetworkStore().applyMonitor(event, jobId);
+    } else if (event.type === 'lighting.console.status') {
+      // A lighting console connected to the job, or left: the 3D view takes its levels straight.
+      useLightingNetworkStore().applyConsole(event, jobId);
     } else if (/^lighting\.fixture_(type|mode)\.(upsert|delete)$/.test(event.type)) {
       // A co-editor changed the fixture library (a mode's 3D layout, a QLC+ or GDTF fill).
       useFixtureLibraryStore().applyEvent({ kind: 'job', id: jobId });

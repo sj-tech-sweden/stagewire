@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.realtime_bus import RealtimeBus
+from app.domains.auth.deps import can_edit
 from app.domains.auth.models import User
 from app.domains.auth.security import decode_token, verify_share_token
 
@@ -182,21 +183,22 @@ async def publish_monitor_frame(job_id, payload: dict) -> None:
     await realtime_bus.publish("job", dmx_room(job_id), message)
 
 
-async def _handle_client_message(
-    websocket: WebSocket, job_id: str, raw: str, state: dict[str, float]
-) -> None:
-    """The only messages a job socket sends: ``mixer.watch`` / ``mixer.unwatch`` (issue #342) and
-    ``lighting.monitor.follow`` / ``.unfollow`` (live DMX, ``dmx_room``).
+async def _handle_client_message(websocket: WebSocket, job_id: str, raw: str, state: dict) -> None:
+    """The only messages a job socket sends: ``mixer.watch`` / ``mixer.unwatch`` (issue #342),
+    ``lighting.monitor.follow`` / ``.unfollow`` (live DMX, ``dmx_room``) and, from an editor's
+    socket only, what a lighting console sends (``lighting.console.*``, lighting/live_console.py).
 
     A mic plan view sends ``mixer.watch`` every few seconds while it is open. That keeps its socket
     in the meters room and marks the job as watched for ``METER_WATCH_SECONDS``, which is what lets
     Link send levels. Nothing here changes shared data, so a read-only crew socket may send it.
-    ``state`` is this socket's own (``watched_at``), kept by the socket's loop.
+    ``state`` is this socket's own (``watched_at``, ``can_edit``), kept by the socket's loop.
     """
     try:
         message = json.loads(raw)
     except (TypeError, ValueError):
         return
+    from app.domains.lighting import live_console  # it publishes through this module
+
     kind = message.get("type") if isinstance(message, dict) else None
     if kind == "mixer.watch":
         await manager.connect(websocket, meters_room(job_id))
@@ -209,8 +211,11 @@ async def _handle_client_message(
         state.pop("watched_at", None)
     elif kind == "lighting.monitor.follow":
         await manager.connect(websocket, dmx_room(job_id))
+        await live_console.want(job_id, state)
     elif kind == "lighting.monitor.unfollow":
         manager.disconnect(websocket, dmx_room(job_id))
+    elif isinstance(kind, str) and kind.startswith("lighting.console.") and state.get("can_edit"):
+        await live_console.receive(job_id, kind, message.get("payload"), state)
 
 
 async def publish_venue_event(venue_id, event_type: str, payload) -> None:
@@ -285,6 +290,7 @@ async def stop_realtime_bus() -> None:
 async def job_ws(websocket: WebSocket, job_id: str, db: AsyncSession = Depends(get_db)) -> None:
     token = websocket.query_params.get("token")
     user_id = None
+    may_edit = False
     share_job_id = None
     if token:
         # Mirror get_current_user: a user JWT is only admitted if the account exists and
@@ -296,6 +302,7 @@ async def job_ws(websocket: WebSocket, job_id: str, db: AsyncSession = Depends(g
             candidate = await db.get(User, int(payload["sub"]))
             if candidate is not None and candidate.is_active:
                 user_id = candidate.id
+                may_edit = can_edit(candidate)
         except (JWTError, KeyError, ValueError):
             user_id = None
         # A logged-in session was not found — fall back to a read-only, view-scoped share token
@@ -332,7 +339,7 @@ async def job_ws(websocket: WebSocket, job_id: str, db: AsyncSession = Depends(g
     if user_id is None:
         manager.crew.add(websocket)
     await manager.connect(websocket, job_id)
-    state: dict[str, float] = {}
+    state: dict = {"can_edit": may_edit and user_id is not None}
     try:
         while True:
             await _handle_client_message(websocket, job_id, await websocket.receive_text(), state)
@@ -343,6 +350,10 @@ async def job_ws(websocket: WebSocket, job_id: str, db: AsyncSession = Depends(g
         manager.disconnect(websocket, meters_room(job_id))
         manager.disconnect(websocket, dmx_room(job_id))
         manager.forget(websocket)
+        if state.get("console"):
+            from app.domains.lighting import live_console
+
+            await live_console.gone(job_id, state)
 
 
 @router.websocket("/ws/venues/{venue_id}")

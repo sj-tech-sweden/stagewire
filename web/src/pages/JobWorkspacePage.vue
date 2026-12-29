@@ -1016,7 +1016,7 @@ readiness.load(jobId);
 onBeforeUnmount(() => readiness.clear());
 // Live status that is not part of the job's data (meters, selection, receiver status, Link and
 // screen presence): it never changes the offline copy.
-const NOT_JOB_DATA = /^(mixer\.|shure\.status|line_check\.|sync\.|display\.|lighting\.link\.)/;
+const NOT_JOB_DATA = /^(mixer\.|shure\.status|line_check\.|sync\.|display\.|lighting\.link\.|lighting\.console\.)/;
 function onJobEvent(event) {
   onEvent(event);
   if (REFRESH_EVENTS.test(event?.type || '')) readiness.scheduleRefresh();

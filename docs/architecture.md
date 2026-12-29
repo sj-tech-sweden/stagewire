@@ -121,6 +121,10 @@ keys you change.
   shows edit controls disabled: buttons carry `data-edit`, and the page body gets `sw-view-only`
   (`utils/viewOnly.js`).
 - **The crew share link** (`share/`) is read-only and scoped to its job.
+- **A program signs in with a code** (Stagewire Console, `auth/devices.py`): it asks for a code, a
+  person who is signed in opens `/connect?code=`, compares the code and allows it, and the program
+  collects a normal session of that person. It works the same with single sign-on, and the program
+  never sees a password. Codes live in Valkey for 10 minutes and work once; API keys can't allow one.
 - **Link actions** (push a list, restart, set an address, identify) need an editor.
 
 ## 7. Workers

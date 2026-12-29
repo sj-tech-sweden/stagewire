@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, unref } from 'vue';
+import { computed, onBeforeUnmount, ref, unref, watch } from 'vue';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { newMonitorWatcher, useLightingNetworkStore } from '@/stores/lightingNetwork';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
@@ -10,9 +10,13 @@ import { hasLayout, liveFixtures } from '@/utils/fixtureVisual';
 // view only reads them; a viewer (read-only) can't start it but sees the light while an editor has
 // it running. Link stops a universe 30 s after the last renewal, so closing the view needs no stop
 // call (which would also cut off the DMX monitor table if someone has the same universe open).
+//
+// A lighting console that is connected to the job itself (Stagewire Console) comes first: it sends
+// the levels of its own universes while a view follows, so no Link is asked and none is needed.
 export const LIVE_MIN_PROTOCOL = 39;
 export const WIDE_PROTOCOL = 40; // up to 16 universes at once, 4 before
 export const RATE_PROTOCOL = 41; // takes a `rate` (updates a second, up to 30); 10 before
+const DESK_RATE = 25; // what a connected console sends, whatever the view asks
 const RENEW_MS = 10000;
 
 export function useLiveLight(jobId, devices) {
@@ -24,6 +28,7 @@ export function useLiveLight(jobId, devices) {
   const linkedIds = computed(() => store.links.filter((l) => l.job_id === key()).map((l) => l.utility_id));
   const linked = computed(() => syncStore.utilities.filter((u) => linkedIds.value.includes(u.id) && u.connected));
   const utility = computed(() => linked.value.find((u) => (u.capabilities?.protocol ?? 0) >= LIVE_MIN_PROTOCOL) || null);
+  const desk = computed(() => store.consoleFor(key()));
   const linkedOld = computed(() => !utility.value && linked.value.length > 0);
   const cap = computed(() => ((utility.value?.capabilities?.protocol ?? 0) >= WIDE_PROTOCOL ? 16 : 4));
 
@@ -38,14 +43,14 @@ export function useLiveLight(jobId, devices) {
   const drawable = computed(() => fixtures.value.filter((f) => hasLayout(f.visual)));
   const noLayout = computed(() => fixtures.value.length - drawable.value.length);
   const universes = computed(() => [...new Set(drawable.value.map((f) => f.universe))].sort((a, b) => a - b));
-  const watched = computed(() => universes.value.slice(0, cap.value));
-  const overCap = computed(() => universes.value.slice(cap.value));
+  const watched = computed(() => (desk.value ? universes.value : universes.value.slice(0, cap.value)));
+  const overCap = computed(() => universes.value.slice(watched.value.length));
 
   // Updates a second to ask Link for: the view sets it from what its device can draw
   // (utils/frameRate.js); an older Link sends 10 whatever is asked, which `updateRate` reports.
   const rate = ref(10);
   const updateRate = computed(() =>
-    (utility.value?.capabilities?.protocol ?? 0) >= RATE_PROTOCOL ? rate.value : 10,
+    desk.value ? DESK_RATE : (utility.value?.capabilities?.protocol ?? 0) >= RATE_PROTOCOL ? rate.value : 10,
   );
   const on = ref(false);
   const watcher = newMonitorWatcher();
@@ -54,6 +59,7 @@ export function useLiveLight(jobId, devices) {
 
   async function prepare() {
     const loads = [];
+    if (key()) loads.push(store.loadConsole(key()).catch(() => {}));
     if (!store.links.length) loads.push(store.loadLinks().catch(() => {}));
     if (!syncStore.utilities.length) loads.push(syncStore.load().catch(() => {}));
     if (key()) loads.push(library.fetch({ kind: 'job', id: key() }).catch(() => {}));
@@ -61,7 +67,7 @@ export function useLiveLight(jobId, devices) {
   }
 
   async function renew() {
-    if (!on.value || !utility.value || !watched.value.length) return;
+    if (!on.value || desk.value || !utility.value || !watched.value.length) return;
     error.value = await store.watchMonitor(key(), {
       utilityId: utility.value.id,
       universes: watched.value,
@@ -97,6 +103,8 @@ export function useLiveLight(jobId, devices) {
     if (utility.value && watched.value.length) store.stopMonitor(key(), utility.value.id, watched.value, watcher);
   }
 
+  // the console left while the view is open: go on with what the job's Link hears, if it has one
+  watch(desk, renew);
   onBeforeUnmount(stop);
 
   // universe -> { levels, sources, at } as the monitor last heard it
@@ -106,6 +114,7 @@ export function useLiveLight(jobId, devices) {
     on,
     error,
     utility,
+    desk,
     linkedOld,
     fixtures,
     drawable,

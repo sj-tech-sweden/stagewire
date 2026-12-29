@@ -269,6 +269,21 @@ and colour wheels are not drawn.
 - Watching needs an editor (as the monitor table does). A viewer sees the light while an editor has
   it running. The view stops renewing when closed and Link stops 30 s later.
 
+### Straight from Stagewire Console
+
+A connected Stagewire Console (the lighting console program,
+`api/app/domains/lighting/live_console.py`) sends the 3D view its light itself: no Link, no Art-Net or
+sACN between them, and it comes before a Link when both are there. The console signs in with a code
+(`docs/architecture.md`, section 6) and opens the job's own socket as an editor.
+
+- Console to server: `lighting.console.hello` `{name}` when it connects and every 10 s (it counts as
+  gone after 25 s, or at once when its socket closes), and `lighting.console.frame`, one universe in
+  the shape of Link's frame. Those reach the views as an ordinary `lighting.monitor.frame`.
+- Server to console: `lighting.console.wanted` `{seconds}` while someone has live light on. The console
+  sends every universe whole at once and stops when that time is up, so nothing is sent for nobody.
+- Server to the job room: `lighting.console.status` `{online, name}`. `GET
+  /api/v1/jobs/{id}/lighting/console` answers the same for a page that opens later.
+
 ### Fixture profiles from the QLC+ library, and simple looks
 
 - **Fill from the QLC+ library.** Each fixture type in the fixture library has a search box that looks

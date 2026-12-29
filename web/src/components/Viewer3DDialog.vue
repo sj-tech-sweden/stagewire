@@ -972,7 +972,8 @@ const liveSummary = computed(() =>
 );
 const liveNotes = computed(() => {
   const notes = [];
-  if (!live.utility.value) notes.push(t(live.linkedOld.value ? 'liveLight.oldLink' : 'liveLight.noLink'));
+  if (live.desk.value) notes.push(t('liveLight.desk', { name: live.desk.value.name }));
+  else if (!live.utility.value) notes.push(t(live.linkedOld.value ? 'liveLight.oldLink' : 'liveLight.noLink'));
   if (live.error.value) notes.push(live.error.value);
   if (live.noLayout.value) notes.push(t('liveLight.noLayout', { n: live.noLayout.value }));
   if (live.overCap.value.length) notes.push(t('liveLight.overCap', { universes: universeList(live.overCap.value) }));
@@ -981,7 +982,7 @@ const liveNotes = computed(() => {
     const f = frames[u];
     return !f || nowTick.value - f.at > STALE_MS || !(f.sources || []).length;
   });
-  if (live.utility.value && silent.length) notes.push(t('liveLight.silent', { universes: universeList(silent) }));
+  if ((live.desk.value || live.utility.value) && silent.length) notes.push(t('liveLight.silent', { universes: universeList(silent) }));
   if (props.saveDevice && counts.live) notes.push(t('liveLight.tapToAim'));
   if (counts.live < live.drawable.value.length) {
     notes.push(t('liveLight.unplaced', { n: live.drawable.value.length - counts.live }));

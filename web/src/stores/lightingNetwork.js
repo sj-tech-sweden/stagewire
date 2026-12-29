@@ -16,6 +16,10 @@ export const RDM_IDLE_MS = 20000;
 // reads back, so an answer normally comes within 10 s.
 export const RDM_SET_WAIT_MS = 25000;
 
+// Asking to follow live DMX is repeated this often while a view is open: a lighting console connected
+// to the job sends for a while after each time (api lighting/live_console.py WANTED_SECONDS).
+export const FOLLOW_AGAIN_MS = 10000;
+
 // A random id for one open view that watches the live DMX monitor (watchMonitor / stopMonitor).
 export const newMonitorWatcher = () =>
   globalThis.crypto?.randomUUID?.() ?? `w${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
@@ -60,6 +64,9 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     // at }. Realtime only, from `lighting.monitor.frame`; nothing is stored on the server.
     monitor: {},
     monitorErrors: {},
+    // job id -> { online, name }: the lighting console (Stagewire Console) connected to the job,
+    // which sends its levels itself, without a Link.
+    consoles: {},
   }),
   getters: {
     reportFor: (state) => (jobId) => state.reports[String(jobId)] || null,
@@ -71,6 +78,7 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     rdmSetPendingFor: (state) => (jobId) => state.rdmSetPending[String(jobId)] || null,
     rdmSetResultFor: (state) => (jobId) => state.rdmSetResults[String(jobId)] || null,
     monitorFor: (state) => (jobId) => state.monitor[String(jobId)] || {},
+    consoleFor: (state) => (jobId) => (state.consoles[String(jobId)]?.online ? state.consoles[String(jobId)] : null),
     identifyFor: (state) => (jobId) => state.identify[String(jobId)] || { active: false },
     identifyArmedFor: (state) => (jobId) => !!state.identifyArmed[String(jobId)],
     identifyErrorFor: (state) => (jobId) => state.identifyErrors[String(jobId)] || '',
@@ -309,11 +317,23 @@ export const useLightingNetworkStore = defineStore('lightingNetwork', {
     },
     followMonitor() {
       this.monitorFollowers += 1;
-      if (this.monitorFollowers === 1) this._monitorSend?.({ type: 'lighting.monitor.follow', payload: {} });
+      if (this.monitorFollowers > 1) return;
+      this.monitorOpened();
+      this._followTimer = setInterval(() => this.monitorOpened(), FOLLOW_AGAIN_MS);
     },
     unfollowMonitor() {
       this.monitorFollowers = Math.max(0, this.monitorFollowers - 1);
-      if (this.monitorFollowers === 0) this._monitorSend?.({ type: 'lighting.monitor.unfollow', payload: {} });
+      if (this.monitorFollowers > 0) return;
+      clearInterval(this._followTimer);
+      this._monitorSend?.({ type: 'lighting.monitor.unfollow', payload: {} });
+    },
+    async loadConsole(jobId) {
+      const { data } = await api.get(`/jobs/${jobId}/lighting/console`);
+      this.consoles[String(jobId)] = data;
+    },
+    // `lighting.console.status` from the job room.
+    applyConsole(event, jobId) {
+      if (event?.type === 'lighting.console.status') this.consoles[String(jobId)] = event.payload || { online: false };
     },
     // `lighting.monitor.frame`: the whole universe (`levels`) or the changed channels (`changes`,
     // [channel, value] with channels from 1).
