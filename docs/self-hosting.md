@@ -163,6 +163,7 @@ All API settings are environment variables, listed with their defaults in
 service's `environment` in `docker-compose.yml`. The ones self-hosters most often change:
 
 - `MAX_UPLOAD_BYTES` (images, default 5 MB) and `MAX_FIXTURE_IMPORT_BYTES` (MVR/CSV, default 512 MB);
+- `MAX_REQUEST_BYTES` (any other request, default 8 MB; the API refuses a bigger body with 413 before reading it);
 - `JWT_ACCESS_EXPIRE_MINUTES` and `JWT_REFRESH_EXPIRE_DAYS` (how long people stay signed in);
 - `SHARE_TOKEN_TTL_MINUTES` (default lifetime of a crew share link);
 - `LOGIN_LIMIT_PER_ADDRESS` and `LOGIN_ADDRESS_MAX_FAILURES` (default 30): failed sign-ins are

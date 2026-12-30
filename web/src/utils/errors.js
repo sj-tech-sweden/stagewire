@@ -6,7 +6,12 @@ export function apiErrorText(err, fallback = 'Something went wrong') {
   const detail = err?.response?.data?.detail;
   if (typeof detail === 'string' && detail) return detail;
   if (Array.isArray(detail)) {
-    const parts = detail.map((d) => d?.msg || d?.message).filter(Boolean);
+    // Pydantic puts "Value error, " before the API's own words from a validator: a person needs
+    // only the words.
+    const parts = detail
+      .map((d) => d?.msg || d?.message)
+      .filter(Boolean)
+      .map((text) => String(text).replace(/^Value error, /, ''));
     if (parts.length) return parts.join('; ');
   }
   if (detail && typeof detail === 'object') {

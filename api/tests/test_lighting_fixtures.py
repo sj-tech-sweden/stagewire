@@ -118,6 +118,13 @@ async def test_fixture_takes_its_profile_from_the_linked_device(auth_headers, mo
 
         listed = (await client.get(f"{BASE}/jobs/{job_id}/fixtures", headers=auth_headers)).json()
         assert [f["id"] for f in listed] == [fixture["id"]]
+        # a universe is 1 to 63999 (sACN), as the live DMX monitor takes it
+        too_far = await client.patch(
+            f"{BASE}/jobs/{job_id}/fixtures/{fixture['id']}",
+            json={"universe": 64000},
+            headers=auth_headers,
+        )
+        assert too_far.status_code == 422
 
         patched = await client.patch(
             f"{BASE}/jobs/{job_id}/fixtures/{fixture['id']}",
@@ -286,9 +293,16 @@ def test_address_forms_and_csv_errors():
     assert importers.parse_address("2.10") == (2, 10)
     assert importers.parse_address("513") == (2, 1)
     assert importers.parse_address("") == (None, None)
-    rows, errors = importers.parse_csv(b"Universe,Address\n1,abc\n1,9\n")
+    # an address no universe has is left out, as one that is not a number
+    assert importers.parse_address("64000.1") == (None, None)
+    assert importers.parse_address("1.513") == (None, None)
+    rows, errors = importers.parse_csv(b"Universe,Address\n1,abc\n1,9\n99999999999,1\n2,600\n")
     assert rows == [{"universe": 1, "dmx_address": 9}]
-    assert errors == ["Line 2: a number is not valid"]
+    assert errors == [
+        "Line 2: a number is not valid",
+        "Line 4: the universe or DMX address is out of range",
+        "Line 5: the universe or DMX address is out of range",
+    ]
 
 
 async def test_stockwire_weight_and_power_win_over_manual_values(auth_headers, monkeypatch):

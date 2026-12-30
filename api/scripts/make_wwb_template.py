@@ -35,7 +35,6 @@ def main() -> int:
             inventory.remove(dev)
         if devices:
             dev = devices[0]
-            device_id = dev.findtext("id")
             channels = dev.findall("channel")
             for ch in channels[1:]:
                 dev.remove(ch)
@@ -90,10 +89,7 @@ def main() -> int:
 
     ET.indent(root, space="    ")
     out = sys.argv[2] if len(sys.argv) > 2 else None
-    xml_bytes = (
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        + ET.tostring(root, encoding="unicode")
-    )
+    xml_bytes = '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode")
     if out:
         with open(out, "w", encoding="utf-8") as fh:
             fh.write(xml_bytes)

@@ -98,6 +98,16 @@ async def _publish(job_id: UUID | None, venue_id: UUID | None, event_type: str, 
         await publish_job_event(job_id, event_type, payload)
 
 
+async def publish_fixture_nodes(job_id: UUID | None, venue_id: UUID | None, nodes: list) -> None:
+    """Tell the room about fixtures a library change gave another channel count
+    (``service.follow_mode_footprint``): the plot and the Lights tab read fixtures from the graph
+    store, which ``graph.device.upsert`` keeps current. Call it after the commit."""
+    from app.domains.graph.router import _device_payload
+
+    for node in nodes:
+        await _publish(job_id, venue_id, "graph.device.upsert", _device_payload(node))
+
+
 async def _reads(db: AsyncSession, job_id: UUID, fixtures: list) -> list[schemas.FixtureRead]:
     names = {str(d.id): d.name for d in await audio_service.list_devices(db, job_id)}
     flags = service.dmx_flags(fixtures)
@@ -373,10 +383,11 @@ async def update_mode(
     if mode is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Mode not found")
     try:
-        read = await service.update_mode(db, mode, payload.model_dump(exclude_unset=True))
+        read, nodes = await service.update_mode(db, mode, payload.model_dump(exclude_unset=True))
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     await _publish(job_id, None, "lighting.fixture_mode.upsert", read)
+    await publish_fixture_nodes(job_id, None, nodes)
     return read
 
 
@@ -597,10 +608,11 @@ async def update_venue_mode(
     if mode is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Mode not found")
     try:
-        read = await service.update_mode(db, mode, payload.model_dump(exclude_unset=True))
+        read, nodes = await service.update_mode(db, mode, payload.model_dump(exclude_unset=True))
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     await _publish(None, venue_id, "lighting.fixture_mode.upsert", read)
+    await publish_fixture_nodes(None, venue_id, nodes)
     return read
 
 

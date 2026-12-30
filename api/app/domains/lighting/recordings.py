@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
+from app.core.body_limit import large_body
 from app.core.db import get_db
 from app.domains.audio import service as audio_service
 from app.domains.audio.ws import publish_job_event
@@ -141,6 +142,7 @@ async def list_recordings(job_id: uuid.UUID, db: AsyncSession = Depends(get_db))
 
 
 @router.post("/jobs/{job_id}/lighting/recordings", response_model=RecordingOut, status_code=201)
+@large_body
 async def save_recording(
     job_id: uuid.UUID,
     request: Request,

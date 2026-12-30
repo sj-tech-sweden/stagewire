@@ -38,6 +38,7 @@ from app.domains.graph.write_rules import (
 )
 from app.domains.lighting import schemas as lighting_schemas
 from app.domains.lighting import service as lighting_service
+from app.domains.lighting.schemas import MAX_UNIVERSE
 
 router = APIRouter(
     prefix="/jobs/{job_id}/graph",
@@ -889,7 +890,7 @@ class FixtureBulkItem(BaseModel):
 
 class FixtureBulk(BaseModel):
     items: list[FixtureBulkItem] = Field(min_length=1, max_length=20)
-    universe: int = Field(1, ge=1)
+    universe: int = Field(1, ge=1, le=MAX_UNIVERSE)
     start_address: int | None = Field(None, ge=1, le=512)
     spacing: int = Field(0, ge=0, le=512)
 
