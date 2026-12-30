@@ -233,9 +233,23 @@ async def test_saved_label_designs_are_shared_live_and_only_editors_change_them(
                 assert res.status_code == 422
             bad = {**body, "design": {**body["design"], "widthMm": 0}}
             assert (await client.put(row, json=bad, headers=auth_headers)).status_code == 422
+            # Everyone who opens the editor loads every design, so one stays small (review
+            # 2026-12-30): a few big pictures fit, many don't, and a repeated part holds no other.
+            big = {**picture, "src": "data:image/png;base64," + "A" * 390_000}
+            few = {**body["design"], "elements": [{**big, "id": f"p{i}"} for i in range(4)]}
+            res = await client.put(row, json={**body, "design": few}, headers=auth_headers)
+            assert res.status_code == 200, res.text[:200]
+            many = {**body["design"], "elements": [{**big, "id": f"p{i}"} for i in range(6)]}
+            res = await client.put(row, json={**body, "design": many}, headers=auth_headers)
+            assert res.status_code == 422
+            assert "too large" in res.text
+            nested = {**repeat, "elements": [{**repeat, "id": "r2"}]}
+            deep = {**body["design"], "elements": [nested]}
+            res = await client.put(row, json={**body, "design": deep}, headers=auth_headers)
+            assert res.status_code == 422
         finally:
             assert (await client.delete(row, headers=auth_headers)).status_code == 204
         assert (await client.delete(row, headers=auth_headers)).status_code == 404
-    assert [kind for kind, _ in events] == ["label_designs.update"] * 4
+    assert [kind for kind, _ in events] == ["label_designs.update"] * 5
     # Without the designs, which can hold pictures. The page gets the list again.
-    assert [payload for _, payload in events] == [{}] * 4
+    assert [payload for _, payload in events] == [{}] * 5
