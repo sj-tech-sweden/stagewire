@@ -181,7 +181,9 @@ side menu. See [its README](../tools/stagewire-link/README.md).
 
 **Stagewire Console**, the lighting console program, takes a job's fixtures and trusses from here, sends
 back what was changed at the desk, and lights the 3D view while it runs. When the same thing was changed in
-both places, the console asks which one to keep. What it sends is one step in the job's history. Choose StageWire in its menu and type this site's address. A page opens
+both places, the console asks which one to keep. What it sends is one step in the job's history. It also fills in the
+3D layout of modes that have none, so that **Live light** can show them. A layout that is there stays, unless you
+changed or reset the type in the console, which says so first. Choose StageWire in its menu and type this site's address. A page opens
 here with a code: check that the console shows the same one and choose **Allow**. A fixture you made in the
 console can be sent here too. It then shows under **Your own fixtures** in the **Fixture library** of every job and venue.
 

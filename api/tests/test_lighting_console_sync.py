@@ -180,6 +180,19 @@ async def test_types_land_on_the_ones_of_the_job(auth_headers) -> None:
         _, found = await put("c", visual=other, own=True)
         assert found[0]["modes"][0]["visual"]["channels"][0]["attribute"] == "blue"
 
+        # only the layout, for the mode a fixture has already, whatever that is called
+        res = await client.post(
+            f"{types}/{mine['id']}/modes",
+            json={"name": "Mine", "footprint": 4},
+            headers=auth_headers,
+        )
+        bare = res.json()["id"]
+        for sent, kept in ((PAR["visual"], "dimmer"), (other, "dimmer")):
+            g, found = await put(f"g{kept}{len(sent['channels'])}", visual=sent, mode_id=bare)
+            assert g["fixture_mode_id"] == bare and len(found[0]["modes"]) == 2
+            mode = next(m for m in found[0]["modes"] if m["id"] == bare)
+            assert mode["visual"]["channels"][0]["attribute"] == kept, "never replaced"
+
         # another channel count is another mode, and another maker another type
         d, found = await put("d", footprint=6)
         assert (d["channel_mode"], d["footprint"]) == ("4ch (6 ch)", 6)

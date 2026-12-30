@@ -62,6 +62,8 @@ class ConsoleType(BaseModel):
     # Somebody described the channels in the console, so that wins over the layout of the mode here.
     # Otherwise the console's library only fills a mode that has none.
     own: bool = False
+    # The mode of the job that a fixture has already, when only its layout is sent
+    mode_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _channels_are_inside(self):
@@ -145,13 +147,26 @@ def _outdated() -> HTTPException:
     )
 
 
+def _fill(mode: FixtureMode, visual: dict | None, replace: bool) -> None:
+    """Give a mode the console's layout. One that has channels keeps them, unless told otherwise."""
+    before = mode.visual or {}
+    if visual and (replace or not (before.get("channels") or before.get("cells"))):
+        # what the console does not know, such as how the head is mounted, stays
+        mode.visual = {**{k: v for k, v in before.items() if k != "cells"}, **visual}
+
+
 async def _use_type(db: AsyncSession, job_id: uuid.UUID, wanted: ConsoleType) -> FixtureMode:
     """The mode in the job's library for this type, made when it is missing (not committed)."""
     maker = wanted.manufacturer.strip()
     name = wanted.name.strip()
-    named = [
-        t for t in await service.list_types(db, job_id) if t.name.casefold() == name.casefold()
-    ]
+    visual = service.checked_visual(wanted.visual.model_dump(exclude_none=True))
+    types = await service.list_types(db, job_id)
+    if wanted.mode_id is not None:
+        for mode in (m for t in types for m in t.modes):
+            if mode.id == wanted.mode_id and mode.footprint == wanted.footprint:
+                _fill(mode, visual, wanted.own)
+                return mode
+    named = [t for t in types if t.name.casefold() == name.casefold()]
     # the same maker first, then one that nobody wrote a maker for
     fixture_type = next(
         (t for t in named if t.manufacturer.casefold() == maker.casefold()), None
@@ -163,18 +178,13 @@ async def _use_type(db: AsyncSession, job_id: uuid.UUID, wanted: ConsoleType) ->
     elif maker and not fixture_type.manufacturer:
         fixture_type.manufacturer = maker
 
-    visual = service.checked_visual(wanted.visual.model_dump(exclude_none=True))
     # One that has this name with another channel count stays: other fixtures may use it
     names = [wanted.mode, f"{wanted.mode[:110]} ({wanted.footprint} ch)"]
     modes = {m.name.casefold(): m for m in fixture_type.modes}
     for mode_name in names:
         mode = modes.get(mode_name.casefold())
         if mode is not None and mode.footprint == wanted.footprint:
-            before = mode.visual or {}
-            if visual and (wanted.own or not (before.get("channels") or before.get("cells"))):
-                # what the console does not know, such as how the head is mounted, stays
-                kept = {k: v for k, v in before.items() if k != "cells"}
-                mode.visual = {**kept, **visual}
+            _fill(mode, visual, wanted.own)
             return mode
     free = next((n for n in names if n.casefold() not in modes), None)
     if free is None:  # both names are taken with other counts
