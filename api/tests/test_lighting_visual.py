@@ -860,9 +860,13 @@ async def test_own_fixtures_are_shared_by_every_job(auth_headers, monkeypatch):
 async def test_known_layouts_fill_modes_that_never_had_one(auth_headers, monkeypatch):
     """The 3D view asks for this when live light starts: a fixture that Stagewire knows by maker,
     model and mode needs no layout set by hand. Anything uncertain is left alone."""
+    from sqlalchemy import select
     from test_viewer_read_only import _user
 
+    from app.core import db as db_mod
     from app.domains.lighting import router as lighting_router
+    from app.domains.lighting.models import FixtureMode
+    from app.domains.lighting.service import checked_visual
 
     published: list[str] = []
 
@@ -908,6 +912,12 @@ async def test_known_layouts_fill_modes_that_never_had_one(auth_headers, monkeyp
         await add("Sky bar 288 LED", "Another maker", ("24 channels", 24))
         await add("Home bar", "", ("other name", 3))
         await add("Nobody's lamp", "", ("4ch", 4))
+
+        # what a console that does not know a fixture's channels leaves (console_sync)
+        async with db_mod.SessionLocal() as db:
+            for mode in await db.scalars(select(FixtureMode).where(FixtureMode.footprint == 3)):
+                mode.visual = checked_visual({"shape": "par"})
+            await db.commit()
 
         monkeypatch.setattr(lighting_router, "publish_job_event", capture)
         fill = f"{types}/fill-known-layouts"

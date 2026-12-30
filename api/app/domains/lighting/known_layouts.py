@@ -12,8 +12,9 @@ It is a lookup and never a guess, since a wrong layout shows light that is not t
 - the channel count has to be the same, and the mode's name too, unless every mode of that length
   has the same layout.
 
-Only a mode that never had a layout is filled. One an editor set stays, and so does one that an
-editor cleared (``service.update_mode`` keeps that as an empty channel list, not as ``{}``).
+Only a mode without channels and cells is filled, as in ``console_sync``. One that an editor cleared
+stays dark: ``service.update_mode`` keeps that as ``service.CLEARED_VISUAL``. (A mode can also hold
+the other values of a layout and no channels: from a console that does not know the fixture.)
 """
 
 import re
@@ -29,7 +30,7 @@ from app.core.db import get_db
 from app.domains.auth.deps import get_current_user
 from app.domains.lighting import qlcplus, schemas, service
 from app.domains.lighting import router as lighting_router
-from app.domains.lighting.models import FixtureType, OwnFixture
+from app.domains.lighting.models import FixtureMode, FixtureType, OwnFixture
 
 router = APIRouter(tags=["lighting"], dependencies=[Depends(get_current_user)])
 
@@ -101,6 +102,11 @@ def _qlcplus() -> Known:
     return known
 
 
+def _is_bare(mode: FixtureMode) -> bool:
+    visual = mode.visual or {}
+    return visual != service.CLEARED_VISUAL and not (visual.get("channels") or visual.get("cells"))
+
+
 async def _own(db: AsyncSession) -> Known:
     known = Known()
     for row in await db.scalars(select(OwnFixture)):
@@ -111,7 +117,7 @@ async def _own(db: AsyncSession) -> Known:
 
 async def fill_known(db: AsyncSession, job_id: uuid.UUID) -> list[FixtureType]:
     """Fill the job's modes without a layout; the types that changed."""
-    bare = [t for t in await service.list_types(db, job_id) if any(not m.visual for m in t.modes)]
+    bare = [t for t in await service.list_types(db, job_id) if any(_is_bare(m) for m in t.modes)]
     if not bare:
         return []
     # the company's own description of a fixture wins over the library's
@@ -121,12 +127,12 @@ async def fill_known(db: AsyncSession, job_id: uuid.UUID) -> list[FixtureType]:
         known = [s.modes_of(fixture_type.manufacturer, fixture_type.name) for s in sources]
         filled = False
         for mode in fixture_type.modes:
-            if mode.visual:
+            if not _is_bare(mode):
                 continue
             found = (layout_for(modes, mode.name, mode.footprint) for modes in known)
             layout = next((x for x in found if x), None)
             if layout:
-                mode.visual = layout
+                mode.visual = {**(mode.visual or {}), **layout}
                 filled = True
         if filled:
             changed.append(fixture_type)
