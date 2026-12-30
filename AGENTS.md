@@ -84,9 +84,11 @@ stockwire-rental (8000 / 9000 / 5432 / 6379).
 Before declaring any backend change done (and before committing), an LLM agent MUST
 run the linters and fix every issue it reports — do not leave the tree red:
 
-- Backend: `cd api && ./.venv/bin/ruff check app tests` and
-  `./.venv/bin/ruff format --check app tests` (auto-fix with
-  `./.venv/bin/ruff format app tests` and `./.venv/bin/ruff check --fix app tests`).
+- Backend: `cd api && ./.venv/bin/ruff check app tests scripts` and
+  `./.venv/bin/ruff format --check app tests scripts` (auto-fix with
+  `./.venv/bin/ruff format app tests scripts` and
+  `./.venv/bin/ruff check --fix app tests scripts`). Leave `migrations/` alone: old revisions
+  are not reformatted.
 - Frontend: `cd web && ./node_modules/.bin/eslint .` (and the Quasar build for
   type/template errors).
 - Treat `ruff format --check` failures as errors: a file "would be reformatted" means
