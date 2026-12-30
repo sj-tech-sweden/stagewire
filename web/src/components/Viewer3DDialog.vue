@@ -288,6 +288,19 @@
             class="text-grey-6"
           > · {{ note }}</span>
           <q-btn
+            v-if="live.on.value && auth.canEdit && live.dark.value.noLayout.length"
+            flat
+            dense
+            no-caps
+            size="sm"
+            icon="library_books"
+            color="primary"
+            :label="t('liveLight.openLibrary')"
+            data-edit
+            data-testid="viewer-3d-live-library"
+            @click="openLibrary"
+          />
+          <q-btn
             v-if="live.on.value && auth.canEdit"
             flat
             dense
@@ -537,6 +550,12 @@
         </div>
       </div>
     </div>
+    <FixtureLibraryDialog
+      v-if="jobId"
+      v-model="libraryOpen"
+      :job-id="jobId"
+      :open-type="libraryType"
+    />
   </AppDialog>
 </template>
 
@@ -554,6 +573,7 @@ import { keystoneOf } from '@/utils/keystone';
 import { IMAGE_ASPECT, fillDistanceRangeM, fitStatus } from '@/utils/projection';
 import { isPlotElement } from '@/utils/workspace';
 import AppDialog from '@/components/AppDialog.vue';
+import FixtureLibraryDialog from '@/components/FixtureLibraryDialog.vue';
 import AimPanel from '@/components/AimPanel.vue';
 import LookPanel from '@/components/LookPanel.vue';
 import { BUILTIN_LOOKS, clearLegacyLooks, legacyLooks, lookState } from '@/utils/simpleLooks';
@@ -565,7 +585,7 @@ import { paintedModel, plotModelFor } from '@/utils/plotModels';
 import { createModelLibrary } from '@/utils/modelLibrary';
 import { useLiveLight } from '@/composables/useLiveLight';
 import { useDmxRecorder } from '@/composables/useDmxRecorder';
-import { STALE_MS, aimFixedFrom, aimHead, beamDirection, fixtureShapeOf, fixtureState, freshLevels } from '@/utils/fixtureVisual';
+import { STALE_MS, aimFixedFrom, aimHead, beamDirection, fixtureShapeOf, fixtureState, freshLevels, hasLayout } from '@/utils/fixtureVisual';
 import { cellOrigins, fixtureBody, headCentre, lightLenses, turnHead } from '@/utils/liveShapes';
 import { createLiveLight } from '@/utils/liveLight3d';
 import { gdtfBody } from '@/utils/gdtfModel';
@@ -751,6 +771,7 @@ const look = ref(null);
 const lookPanel = ref(false);
 const looksStore = useLightingLooksStore();
 const auth = useAuthStore();
+const libraryOpen = ref(false); // to give the dark fixtures of the live light a layout
 // saved on the job, shared with the crew (stores/lightingLooks.js)
 const savedLooks = computed(() => (props.jobId ? looksStore.looksFor(props.jobId) : []));
 async function loadJobLooks() {
@@ -965,6 +986,16 @@ function fixtureAim(id) {
   };
 }
 const universeList = (list) => list.map((u) => `U${u}`).join(', ');
+const libraryType = ref(null);
+function openLibrary() {
+  libraryType.value = live.fixtures.value.find((f) => f.typeId && !hasLayout(f.visual))?.typeId || null;
+  libraryOpen.value = true;
+}
+const MOST_NAMED = 4; // types in one note of the status line
+const fixtureList = (list) => {
+  const named = list.slice(0, MOST_NAMED).map(({ name, count }) => `${count} × ${name}`);
+  return [...named, ...(list.length > MOST_NAMED ? ['…'] : [])].join(', ');
+};
 const liveSummary = computed(() =>
   live.drawable.value.length
     ? t('liveLight.summary', { n: live.drawable.value.length, universes: universeList(live.watched.value) })
@@ -975,7 +1006,9 @@ const liveNotes = computed(() => {
   if (live.desk.value) notes.push(t('liveLight.desk', { name: live.desk.value.name }));
   else if (!live.utility.value) notes.push(t(live.linkedOld.value ? 'liveLight.oldLink' : 'liveLight.noLink'));
   if (live.error.value) notes.push(live.error.value);
-  if (live.noLayout.value) notes.push(t('liveLight.noLayout', { n: live.noLayout.value }));
+  const { noLayout, noMode } = live.dark.value;
+  if (noLayout.length) notes.push(t('liveLight.noLayout', { fixtures: fixtureList(noLayout) }));
+  if (noMode.length) notes.push(t('liveLight.noMode', { fixtures: fixtureList(noMode) }));
   if (live.overCap.value.length) notes.push(t('liveLight.overCap', { universes: universeList(live.overCap.value) }));
   const frames = live.frames();
   const silent = live.watched.value.filter((u) => {

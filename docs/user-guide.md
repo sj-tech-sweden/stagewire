@@ -184,6 +184,11 @@ lights the 3D view while it runs. Choose StageWire in its menu and type this sit
 here with a code: check that the console shows the same one and choose **Allow**. A fixture you made in the
 console can be sent here too. It then shows under **Your own fixtures** in the **Fixture library** of every job and venue.
 
+**Live light** in the 3D view needs to know what each channel of a fixture does, its **3D layout**. Stagewire fills that in
+when it knows the maker, model and mode. The line above the 3D view names the fixtures that are left. Choose **Open fixture
+library** there, then search for the fixture under **Fill 3D layouts from the QLC+ library**, or press **3D layout** beside the
+mode and set the channels yourself. You need to be a manager or admin for this.
+
 ## Reference
 
 How each part works in more detail.

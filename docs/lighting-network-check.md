@@ -259,6 +259,10 @@ and colour wheels are not drawn.
   ("3D layout" on a mode) from a preset or by hand, or filled from the GDTF files in an MVR import
   (an import never replaces a layout an editor set). A fixture whose mode has no layout is drawn
   dark: Stagewire does not guess the dimmer channel.
+- **Layouts Stagewire knows** (`api/app/domains/lighting/known_layouts.py`): when an editor turns on
+  live light, a mode that never had a layout gets the one of the same maker, model and mode in your own
+  fixtures or the QLC+ library. An uncertain match is left alone, and so is a layout an editor set or
+  cleared. The status line names the fixtures that stay dark.
 - **Aim**: a fixed fixture shines out of its front, so it is aimed with the plot's yaw and pitch. A
   moving head points away from its base at pan/tilt centre: down when it is 1 m or more above its
   floor, up when it stands lower; tilt tips it towards its front, pan turns that about the base.

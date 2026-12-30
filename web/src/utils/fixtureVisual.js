@@ -340,6 +340,22 @@ export function liveFixtures(devices, modes) {
   return out;
 }
 
+// The live fixtures that stay dark, grouped by type and mode as [{ name, count }], for the view's
+// status line: `noLayout` have a mode without a layout, `noMode` have no mode to set one on.
+export function darkFixtures(fixtures) {
+  const groups = { noLayout: new Map(), noMode: new Map() };
+  for (const { device, visual } of fixtures) {
+    if (hasLayout(visual)) continue;
+    const a = device.attributes || {};
+    const type = a.fixture_type || a.label || device.name || '?';
+    const group = a.fixture_mode_id ? groups.noLayout : groups.noMode;
+    const name = a.fixture_mode_id && a.channel_mode ? `${type} (${a.channel_mode})` : type;
+    group.set(name, (group.get(name) || 0) + 1);
+  }
+  const list = (group) => [...group].map(([name, count]) => ({ name, count }));
+  return { noLayout: list(groups.noLayout), noMode: list(groups.noMode) };
+}
+
 // --- aiming at a point (tap where it should point, in the 3D view) -----------------------------
 
 const DEG = 180 / Math.PI;

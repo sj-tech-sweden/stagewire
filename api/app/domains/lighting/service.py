@@ -474,7 +474,8 @@ async def update_mode(db: AsyncSession, mode: FixtureMode, data: dict) -> Fixtur
     if "identify_channels" in data and data["identify_channels"] is None:
         data = {**data, "identify_channels": []}
     if "visual" in data:
-        data = {**data, "visual": data["visual"] or {}}
+        # a cleared layout is an empty one, not "never had any" ({}): known_layouts fills only those
+        data = {**data, "visual": data["visual"] or {"channels": []}}
     visual = data.get("visual", mode.visual) or {}
     offsets = [c["offset"] for c in visual.get("channels") or []]
     offsets += [c["offset"] for cell in visual.get("cells") or [] for c in cell]

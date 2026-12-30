@@ -98,9 +98,28 @@
       :key="type.id"
       group="types"
       :label="type.name"
-      :caption="[type.manufacturer, `${type.modes.length} ${t('workspace.modes')}`].filter(Boolean).join(' · ')"
+      :default-opened="type.id === openType"
       data-testid="library-type"
     >
+      <template #header>
+        <q-item-section>
+          <q-item-label>{{ type.name }}</q-item-label>
+          <q-item-label caption>
+            {{ [type.manufacturer, `${type.modes.length} ${t('workspace.modes')}`].filter(Boolean).join(' · ') }}
+          </q-item-label>
+        </q-item-section>
+        <!-- seen before the type is opened: its fixtures stay dark in the 3D view's live light -->
+        <q-item-section
+          v-if="type.modes.some((m) => !hasLayout(m.visual))"
+          side
+        >
+          <EcStatusChip
+            tone="warning"
+            :label="t('fixtureVisual.missing')"
+            data-testid="library-type-no-layout"
+          />
+        </q-item-section>
+      </template>
       <div class="q-pa-md q-gutter-sm">
         <div class="row q-col-gutter-sm">
           <q-input
@@ -248,9 +267,10 @@
           <q-btn
             flat
             dense
-            round
+            no-caps
             icon="view_in_ar"
-            :color="hasLayout(mode.visual) ? 'amber-7' : 'grey-6'"
+            :label="t('fixtureVisual.open')"
+            :color="hasLayout(mode.visual) ? 'amber-7' : 'primary'"
             :aria-label="t('fixtureVisual.open')"
             data-view-ok
             data-testid="library-mode-visual"
@@ -347,6 +367,8 @@ const props = defineProps({
   // provided (venue takes precedence so a venue mount never silently hits the job endpoints).
   jobId: { type: String, default: null },
   venueId: { type: String, default: null },
+  // the id of a type to show opened (the 3D view: one that its live light can't draw)
+  openType: { type: String, default: null },
 });
 const emit = defineEmits(['update:modelValue']);
 const { t } = useI18n();
