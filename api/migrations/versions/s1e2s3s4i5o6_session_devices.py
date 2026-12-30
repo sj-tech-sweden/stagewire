@@ -1,7 +1,7 @@
 """user_sessions: family_id, name and started_at, for the list of signed-in devices
 
 Revision ID: s1e2s3s4i5o6
-Revises: l2o3o4k5s6r7
+Revises: d1r2i3f4t5s6
 Create Date: 2026-12-30
 
 A refresh session is rotated on every refresh, so the rows of one signed-in browser or program
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "s1e2s3s4i5o6"
-down_revision: str | Sequence[str] | None = "l2o3o4k5s6r7"
+down_revision: str | Sequence[str] | None = "d1r2i3f4t5s6"
 branch_labels: str | None = None
 depends_on: str | None = None
 
