@@ -465,8 +465,10 @@ async def create_mode(db: AsyncSession, fixture_type: FixtureType, data: dict) -
     return mode
 
 
-async def update_mode(db: AsyncSession, mode: FixtureMode, data: dict) -> FixtureMode:
-    """Raises ValueError when an identify or 3D view channel lies past the mode's footprint."""
+async def update_mode(db: AsyncSession, mode: FixtureMode, data: dict) -> tuple[FixtureMode, list]:
+    """The mode, and the fixtures' graph nodes that took its new channel count
+    (``follow_mode_footprint``). Raises ValueError when an identify or 3D view channel lies past
+    the mode's footprint."""
     footprint = data.get("footprint") or mode.footprint
     channels = data.get("identify_channels")
     if channels is None:
@@ -484,9 +486,48 @@ async def update_mode(db: AsyncSession, mode: FixtureMode, data: dict) -> Fixtur
         raise ValueError("A 3D view channel lies past the mode's channel count")
     for key, value in data.items():
         setattr(mode, key, value)
+    nodes = await follow_mode_footprint(db, mode)
     await db.commit()
     await db.refresh(mode)
-    return mode
+    return mode, nodes
+
+
+def fit_mode_to_footprint(mode: FixtureMode, footprint: int) -> None:
+    """Give a mode another channel count when what it holds is not the editor's to fix by hand
+    (an own fixture taken in again with a corrected count). Identify and 3D view channels past the
+    new count are dropped: they name channels this fixture no longer has, and identify would
+    otherwise send to the next fixture's channels on a real rig."""
+    mode.footprint = footprint
+    identify = [c for c in mode.identify_channels or [] if int(c["offset"]) <= footprint]
+    if identify != list(mode.identify_channels or []):
+        mode.identify_channels = identify
+    if mode.visual:
+        mode.visual = _trim_visual(mode.visual, footprint)
+
+
+async def follow_mode_footprint(db: AsyncSession, mode: FixtureMode) -> list:
+    """Give the fixtures patched with this mode its channel count; the graph nodes that changed.
+
+    A fixture keeps its own copy of the count (``attributes.footprint``, set when the mode was
+    chosen), which the overlap and past-512 checks, Ready for show and the console exports read. So
+    when a mode's count is corrected, the fixtures on it follow. Their addresses never move: a
+    fixture that now overlaps another is shown as a conflict, and the person re-patches it. (A
+    ripple patch done by a machine has to be fully right or not done at all.)
+    """
+    fixture_type = await db.get(FixtureType, mode.fixture_type_id)
+    if fixture_type is None:
+        return []
+    changed = []
+    nodes = await fixtures_native.host_nodes(db, fixture_type.job_id, fixture_type.venue_id)
+    for node in nodes.values():
+        attributes = node.attributes or {}
+        if attributes.get("fixture_mode_id") != str(mode.id):
+            continue
+        if attributes.get("footprint") == mode.footprint:
+            continue
+        node.attributes = {**attributes, "footprint": mode.footprint}
+        changed.append(node)
+    return changed
 
 
 async def delete_mode(db: AsyncSession, mode: FixtureMode) -> None:

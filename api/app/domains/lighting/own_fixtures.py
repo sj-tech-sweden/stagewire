@@ -23,11 +23,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_db
 from app.domains.audio.ws import publish_instance_event
 from app.domains.auth.deps import get_current_user, require_editor
+from app.domains.graph.derive import DeriveEdgesRoute
 from app.domains.lighting import router as lighting_router
 from app.domains.lighting import schemas, service
 from app.domains.lighting.models import OwnFixture
 
-router = APIRouter(tags=["lighting"], dependencies=[Depends(get_current_user)])
+# DeriveEdgesRoute: taking a fixture into a job can change its fixtures, so it holds the job lock
+router = APIRouter(
+    tags=["lighting"], dependencies=[Depends(get_current_user)], route_class=DeriveEdgesRoute
+)
 
 MAX_FIXTURES = 2000
 # A fixture with 512 channels in a handful of modes is well below this
@@ -190,13 +194,17 @@ async def _use(db: AsyncSession, own: OwnFixture, job_id=None, venue_id=None):
     fixture_type.weight_kg = own.weight_kg or fixture_type.weight_kg
     fixture_type.power_watts = own.power_watts or fixture_type.power_watts
     modes = {m["name"]: (m["footprint"], m.get("visual") or {}) for m in own.modes}
+    nodes = []
     for mode in fixture_type.modes:
-        # the count may be what was corrected
+        # The count may be what was corrected. The mode then drops what lies past it, and the
+        # fixtures patched with it follow (their addresses stay; an overlap shows as a conflict).
         same = next((n for n in modes if n.casefold() == mode.name.casefold()), None)
-        if same is not None:
-            mode.footprint = modes[same][0]
+        if same is not None and mode.footprint != modes[same][0]:
+            service.fit_mode_to_footprint(mode, modes[same][0])
+            nodes += await service.follow_mode_footprint(db, mode)
     read = await service.apply_library(db, fixture_type, own.manufacturer, modes)
     await lighting_router._publish(job_id, venue_id, "lighting.fixture_type.upsert", read)
+    await lighting_router.publish_fixture_nodes(job_id, venue_id, nodes)
     return read
 
 
