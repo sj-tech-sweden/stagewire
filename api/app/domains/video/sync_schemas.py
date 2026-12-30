@@ -116,6 +116,8 @@ class DiscoveryResult(BaseModel):
 
 
 class VideoTelemetryOut(BaseModel):
+    utility_id: UUID
+    job_id: UUID | None
     identifier: str
     device_id: UUID | None
     payload: dict

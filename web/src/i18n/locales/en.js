@@ -4637,6 +4637,7 @@ export default {
     videoPushed: "Video devices pushed",
     videoTelemetry: "Device telemetry (read-only)",
     videoNoTelemetry: "No telemetry reported yet.",
+    videoTimeLeft: "{time} left to record",
     videoProposals: "Link back to Stagewire",
     videoNoProposals: "No device changes waiting for approval.",
     videoProposalLabel: "{kind} change on {path}",

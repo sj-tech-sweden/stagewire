@@ -264,7 +264,9 @@ async def ingest_telemetry(
     db: AsyncSession, utility_id: UUID | str, payload: VideoTelemetryIngest
 ) -> list[VideoSyncProposal]:
     """Store reported state and stage any change from what Stagewire pushed."""
-    assignment = await db.get(VideoSyncAssignment, payload.assignment_id)
+    # The socket keeps one session for as long as it is open, and the baseline changes in other
+    # sessions (a push, an approval). Without a fresh read, a resolved change is proposed again.
+    assignment = await db.get(VideoSyncAssignment, payload.assignment_id, populate_existing=True)
     # The WebSocket passes the utility id as a string; REST callers pass a UUID.
     # Normalise up front so SQLAlchemy comparisons and the ownership check agree.
     if isinstance(utility_id, str):
@@ -301,6 +303,7 @@ async def ingest_telemetry(
             db.add(row)
         else:
             row.payload = data
+            row.job_id = assignment.job_id  # The utility may have changed to another job.
             row.device_id = device.id if device is not None else None
             row.observed_at = item.observed_at
             row.received_at = _utcnow()

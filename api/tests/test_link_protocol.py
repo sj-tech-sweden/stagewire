@@ -28,6 +28,7 @@ def test_link_and_stagewire_agree_on_the_latest_protocol():
 def test_outdated_means_reported_older_or_missing_and_never_unknown():
     assert link_is_outdated(None) is False and link_is_outdated({}) is False  # never connected
     assert link_is_outdated({"ontime": True}) is True  # connected, but too old to say
+    assert link_is_outdated({"kind": "hyperdeck-tools"}) is False  # not a Link
     assert link_is_outdated({"protocol": LATEST_LINK_PROTOCOL - 1}) is True
     assert link_is_outdated({"protocol": LATEST_LINK_PROTOCOL}) is False
     assert link_is_outdated({"protocol": LATEST_LINK_PROTOCOL + 1}) is False  # Link ahead of server

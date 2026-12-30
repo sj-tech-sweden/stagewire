@@ -116,6 +116,8 @@ async def list_video_telemetry(
     rows = await video_service.list_telemetry(db, job_id=job_id, utility_id=utility_id)
     return [
         VideoTelemetryOut(
+            utility_id=row.utility_id,
+            job_id=row.job_id,
             identifier=row.identifier,
             device_id=row.device_id,
             payload=row.payload,

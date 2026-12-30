@@ -157,6 +157,11 @@ export const useSyncUtilitiesStore = defineStore('syncUtilities', {
       this.videoTelemetry = telemetry.data;
       this.videoProposals = proposals.data;
     },
+    // Status is reported all the time and announced by no event, so an open page asks for it.
+    async loadVideoTelemetry(jobId = null) {
+      const options = jobId ? { params: { job_id: jobId } } : {};
+      this.videoTelemetry = (await api.get('/sync/video/telemetry', options)).data;
+    },
     async pushVideo({ utilityId, jobId }) {
       const { data } = await api.post('/sync/video/assignments', {
         utility_id: utilityId,

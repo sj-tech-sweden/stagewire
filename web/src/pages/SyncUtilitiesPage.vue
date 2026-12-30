@@ -511,7 +511,10 @@
             <q-item-section>
               <q-item-label>{{ item.identifier }}</q-item-label>
               <q-item-label caption>
-                {{ item.payload?.transport_state || item.payload?.stream_status || '—' }}
+                {{ deviceStatus(item.payload) }}
+                <span v-if="recordingTimeLeft(item.payload)">
+                  · {{ t('syncUtilities.videoTimeLeft', { time: recordingTimeLeft(item.payload) }) }}
+                </span>
                 <span v-if="item.payload?.bitrate_kbps">
                   · {{ item.payload.bitrate_kbps }} kbps
                 </span>
@@ -682,6 +685,8 @@ import ConsoleDriftDialog from '@/components/ConsoleDriftDialog.vue';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import { api } from '@/boot/api';
 import CopyField from '@/components/CopyField.vue';
+import { deviceStatus, recordingTimeLeft } from '@/utils/videoTelemetry';
+import { useRefresh } from '@/composables/useRefresh';
 
 const { t } = useI18n({ useScope: 'global' });
 const $q = useQuasar();
@@ -939,6 +944,8 @@ async function send() {
     sending.value = false;
   }
 }
+
+useRefresh(() => store.loadVideoTelemetry(), 5);
 
 onMounted(async () => {
   socket.connect();

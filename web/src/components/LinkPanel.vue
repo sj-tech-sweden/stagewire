@@ -251,7 +251,10 @@
             <q-item-section>
               <q-item-label>{{ item.identifier }}</q-item-label>
               <q-item-label caption>
-                {{ item.payload?.transport_state || item.payload?.stream_status || '—' }}
+                {{ deviceStatus(item.payload) }}
+                <span v-if="recordingTimeLeft(item.payload)">
+                  · {{ t('syncUtilities.videoTimeLeft', { time: recordingTimeLeft(item.payload) }) }}
+                </span>
               </q-item-label>
             </q-item-section>
           </q-item>
@@ -360,6 +363,8 @@ import LinkUtilitySettingsDialog from '@/components/LinkUtilitySettingsDialog.vu
 import ConsoleDriftDialog from '@/components/ConsoleDriftDialog.vue';
 import { useSyncUtilitiesSocket } from '@/composables/useSyncUtilitiesSocket';
 import { apiErrorText } from '@/utils/errors';
+import { deviceStatus, recordingTimeLeft } from '@/utils/videoTelemetry';
+import { useRefresh } from '@/composables/useRefresh';
 
 const props = defineProps({
   mode: { type: String, default: 'audio' },
@@ -558,6 +563,8 @@ async function load() {
     $q.notify({ type: 'negative', message: apiErrorText(err) });
   }
 }
+
+useRefresh(() => isVideo.value && store.loadVideoTelemetry(props.jobId), 5);
 
 async function push() {
   if (!selectedUtilityId.value) return;
