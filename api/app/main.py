@@ -6,6 +6,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
+from app.core.body_limit import BodyLimitMiddleware
 from app.core.config import get_settings
 from app.core.db import init_db
 from app.core.logging import configure_logging
@@ -95,6 +96,12 @@ def create_app() -> FastAPI:
     app.add_exception_handler(DisplayError, display_error_handler)
     # Records every write request's row changes so it can be undone (see domains/history).
     app.add_middleware(HistoryMiddleware)
+    # Added last, so it wraps the others: no body is read past its limit (core/body_limit.py).
+    app.add_middleware(
+        BodyLimitMiddleware,
+        default_bytes=settings.max_request_bytes,
+        upload_bytes=settings.max_fixture_import_bytes,
+    )
 
     app.include_router(audio_router, prefix="/api/v1")
     app.include_router(console_router, prefix="/api/v1")
