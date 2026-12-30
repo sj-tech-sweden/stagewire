@@ -834,6 +834,36 @@ async def test_own_fixtures_are_shared_by_every_job(auth_headers, monkeypatch):
         used = (await api.post(f"{types}/from-own", json={"id": own["id"]})).json()
         assert (used["weight_kg"], used["power_watts"]) == (7.5, 120)
 
+        # A corrected channel count reaches what is patched with the mode (review 2026-12-30):
+        # the fixture takes the new count and keeps its address, and an identify channel past the
+        # count is dropped (it would flash the next fixture's channel on a real rig).
+        long_mode = used["modes"][0]
+        fixtures = f"{BASE}/jobs/{job_id}/fixtures"
+        patched = await api.post(
+            fixtures,
+            json={
+                "fixture_type_id": used["id"],
+                "fixture_mode_id": long_mode["id"],
+                "universe": 1,
+                "dmx_address": 1,
+            },
+        )
+        assert patched.status_code == 201, patched.text
+        assert patched.json()["footprint"] == 16
+        identify = [{"offset": 2, "value": 255}, {"offset": 16, "value": 255}]
+        mode_url = f"{types}/{used['id']}/modes/{long_mode['id']}"
+        assert (await api.patch(mode_url, json={"identify_channels": identify})).status_code == 200
+        shorter = {**heavier, "modes": [mode("long", 12, 4)]}
+        assert (await api.put(url, json=shorter)).status_code == 200
+        used = (await api.post(f"{types}/from-own", json={"id": own["id"]})).json()
+        assert used["modes"][0]["footprint"] == 12
+        assert used["modes"][0]["identify_channels"] == [{"offset": 2, "value": 255}]
+        fixture = (await api.get(fixtures)).json()[0]
+        assert (fixture["footprint"], fixture["dmx_address"]) == (12, 1)
+        # and so does a count changed by hand in the library
+        assert (await api.patch(mode_url, json={"footprint": 10})).status_code == 200
+        assert (await api.get(fixtures)).json()[0]["footprint"] == 10
+
         # nonsense is refused
         for bad in (
             {**body, "name": " "},
