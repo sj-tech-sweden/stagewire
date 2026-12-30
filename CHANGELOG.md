@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.28.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.27.0...stagewire-v1.28.0) (2026-12-30)
+
+
+### Features
+
+* **3d:** choose the colour of an item's cloth or lacquer ([#484](https://github.com/sj-tech-sweden/stagewire/issues/484)) ([43ad07a](https://github.com/sj-tech-sweden/stagewire/commit/43ad07a6406a4abecc6fadbdba6333db8bac9574))
+* **3d:** draw everything on the plan as a 3D model when there is one ([#479](https://github.com/sj-tech-sweden/stagewire/issues/479)) ([5111943](https://github.com/sj-tech-sweden/stagewire/commit/511194384c8b7a5f4adeb5d261f8f8d9ccda795c))
+* **labels:** make your own labels, and print with the shared package ([#478](https://github.com/sj-tech-sweden/stagewire/issues/478)) ([9583107](https://github.com/sj-tech-sweden/stagewire/commit/95831072e908a7ef96b9780cbfe9694e63f4da4b))
+* **lighting:** connect Stagewire Console with a code and light the 3D view from it ([#489](https://github.com/sj-tech-sweden/stagewire/issues/489)) ([ff76d75](https://github.com/sj-tech-sweden/stagewire/commit/ff76d75e63e0ca1b5b3072818d612191026c3808))
+* **lighting:** keep fixtures made in Stagewire Console for use in every job ([#490](https://github.com/sj-tech-sweden/stagewire/issues/490)) ([16912ca](https://github.com/sj-tech-sweden/stagewire/commit/16912ca6b99087fc547988cca606ebd3f0c7f6a4))
+* **web:** draw every Stockwire product with its 3D model ([#477](https://github.com/sj-tech-sweden/stagewire/issues/477)) ([2ffe907](https://github.com/sj-tech-sweden/stagewire/commit/2ffe907125b8eb5e82f9497d3aaafdff1443fea8))
+
+
+### Bug Fixes
+
+* **deps:** update dependency @sj-tech-sweden/3d-models to ^0.5.0 ([#476](https://github.com/sj-tech-sweden/stagewire/issues/476)) ([18b4e43](https://github.com/sj-tech-sweden/stagewire/commit/18b4e43dfabb8c0c2fb031a5c9f44e0648667e45))
+* **deps:** update frontend dependencies ([#483](https://github.com/sj-tech-sweden/stagewire/issues/483)) ([0f9166f](https://github.com/sj-tech-sweden/stagewire/commit/0f9166fedbd75a37412f9d5a4e1624cf3bdc5e64))
+* **labels:** join the two last database migrations ([#491](https://github.com/sj-tech-sweden/stagewire/issues/491)) ([3d26836](https://github.com/sj-tech-sweden/stagewire/commit/3d26836edce4103ae8bca780c7c57496bfcac5f7))
+* **lighting:** a corrected weight and power come along when an own fixture is used again ([#493](https://github.com/sj-tech-sweden/stagewire/issues/493)) ([33408c2](https://github.com/sj-tech-sweden/stagewire/commit/33408c2dd15c0c3433cb2a95e0b735463137576d))
+
+
+### Other
+
+* **3d:** take the plan's models and heights from the shared package ([#480](https://github.com/sj-tech-sweden/stagewire/issues/480)) ([7bba3ad](https://github.com/sj-tech-sweden/stagewire/commit/7bba3ade3f09957f08369f76ca2a03e0d1a72178))
+* **deps:** lock file maintenance ([#481](https://github.com/sj-tech-sweden/stagewire/issues/481)) ([cef59ed](https://github.com/sj-tech-sweden/stagewire/commit/cef59edeaeaa60b8d8dde6001e10a7bd4bcf4a49))
+* **deps:** lock file maintenance ([#482](https://github.com/sj-tech-sweden/stagewire/issues/482)) ([c08622a](https://github.com/sj-tech-sweden/stagewire/commit/c08622a7fc21f3e91dba96af34e8e64a57fa4903))
+* **deps:** lock file maintenance ([#485](https://github.com/sj-tech-sweden/stagewire/issues/485)) ([6915026](https://github.com/sj-tech-sweden/stagewire/commit/6915026bd415dd498db35bf184ea7bacd92ac853))
+* **deps:** lock file maintenance ([#486](https://github.com/sj-tech-sweden/stagewire/issues/486)) ([04f58ee](https://github.com/sj-tech-sweden/stagewire/commit/04f58ee57c0722d4613d71993e43e0091a6c80f6))
+* **deps:** update dependency marked to v18.4.5 ([#488](https://github.com/sj-tech-sweden/stagewire/issues/488)) ([95d090d](https://github.com/sj-tech-sweden/stagewire/commit/95d090d4a24e328e487fd1bf3c88bc760baaeb8f))
+* **deps:** update dependency vue-i18n to v11.7.3 ([#492](https://github.com/sj-tech-sweden/stagewire/issues/492)) ([b608444](https://github.com/sj-tech-sweden/stagewire/commit/b60844457e6638c63ad5f2cb0446a77c7d58cf6b))
+* screenshots for the 1.27.0 release highlights ([#473](https://github.com/sj-tech-sweden/stagewire/issues/473)) ([6af40eb](https://github.com/sj-tech-sweden/stagewire/commit/6af40eb4c54281327ea1bb07090a045d45e4990e))
+* screenshots for the 1.28.0 release highlights ([#494](https://github.com/sj-tech-sweden/stagewire/issues/494)) ([64d09c8](https://github.com/sj-tech-sweden/stagewire/commit/64d09c8a395c1ace8eef47402fc1fc40160c94cc))
+* **ui:** use the shared side panel and status labels in search lists ([#475](https://github.com/sj-tech-sweden/stagewire/issues/475)) ([62b02b2](https://github.com/sj-tech-sweden/stagewire/commit/62b02b2b36a125dc90bf5a5d2049fc49fe03ebf6))
+
 ## [1.27.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.26.0...stagewire-v1.27.0) (2026-12-26)
 
 
