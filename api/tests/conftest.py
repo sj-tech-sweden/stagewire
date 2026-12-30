@@ -100,6 +100,9 @@ def _reset_realtime_managers():
     from app.domains.auth import ratelimit
 
     ratelimit.reset_local()  # failed-login counts are per test, like the sockets
+    from app.domains.auth import devices
+
+    devices._local_counts.clear()  # and so are the device-code asks
     from app.domains.audio.ws import instance_manager, venue_manager
     from app.domains.audio.ws import manager as job_manager
     from app.domains.display.ws import manager as display_manager

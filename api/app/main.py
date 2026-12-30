@@ -16,6 +16,7 @@ from app.domains.audio.venue_console import router as venue_console_router
 from app.domains.audio.ws import router as audio_ws_router
 from app.domains.auth.devices import router as auth_devices_router
 from app.domains.auth.router import router as auth_router
+from app.domains.auth.sessions import router as auth_sessions_router
 from app.domains.connectors.router import router as connectors_router
 from app.domains.display.router import display_error_handler
 from app.domains.display.router import public_router as display_public_router
@@ -104,6 +105,7 @@ def create_app() -> FastAPI:
     app.include_router(audio_ws_router, prefix="/api/v1")
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(auth_devices_router, prefix="/api/v1")
+    app.include_router(auth_sessions_router, prefix="/api/v1")
     app.include_router(connectors_router, prefix="/api/v1")
     app.include_router(graph_router, prefix="/api/v1")
     app.include_router(graph_router_venue_router, prefix="/api/v1")

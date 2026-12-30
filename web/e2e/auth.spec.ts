@@ -285,4 +285,28 @@ test('a viewer sees a view-only badge and no create buttons', async ({ page, req
     headers: { Authorization: `Bearer ${viewerToken}` },
   });
   expect(refused.status()).toBe(403);
+
+  // Signed-in devices (user menu): the viewer may sign out their own other sign-in, here one made
+  // "on a phone" above, and its access token stops working at once.
+  const phone = await request.post(`${API_BASE}/api/v1/auth/login`, {
+    data: viewer,
+    headers: {
+      'user-agent':
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    },
+  });
+  const phoneToken = (await phone.json()).access_token as string;
+  await page.getByRole('button', { name: viewer.email }).click();
+  await page.getByTestId('open-signed-in-devices').click();
+  const dialog = page.getByTestId('signed-in-devices');
+  const phoneRow = dialog.locator('.q-item', { hasText: 'Safari on iPhone' }).first();
+  await expect(phoneRow).toBeVisible();
+  await expect(dialog.getByText('This device')).toBeVisible();
+  await phoneRow.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('dialog', { name: 'Sign out Safari on iPhone?' }).getByRole('button', { name: 'Sign out' }).click();
+  await expect(dialog.getByText('Safari on iPhone')).toHaveCount(0);
+  const after = await request.get(`${API_BASE}/api/v1/auth/me`, {
+    headers: { Authorization: `Bearer ${phoneToken}` },
+  });
+  expect(after.status()).toBe(401);
 });
