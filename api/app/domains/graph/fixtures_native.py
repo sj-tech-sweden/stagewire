@@ -34,6 +34,7 @@ from app.domains.graph import dmx_native, power_native
 from app.domains.graph.backfill import Backfill
 from app.domains.graph.ids import public_id
 from app.domains.graph.models import ConnectionEdge, GraphDevice, scope_filter
+from app.domains.lighting.models import FixtureType
 
 SETTING_KEYS = (
     "universe",
@@ -280,6 +281,15 @@ async def create_fixture(
     return fixture_view(fid, host, points, power)
 
 
+async def _named_after_type(
+    db: AsyncSession, host: GraphDevice, job_id: uuid.UUID | None, venue_id: uuid.UUID | None
+) -> bool:
+    if host.name in ("", "Fixture"):
+        return True
+    scope = scope_filter(FixtureType, job_id, venue_id)
+    return host.name in set(await db.scalars(select(FixtureType.name).where(scope)))
+
+
 async def update_fixture(
     db: AsyncSession,
     job_id: uuid.UUID | None,
@@ -293,7 +303,13 @@ async def update_fixture(
     graph_ids = await _graph_ids(db, job_id, data, venue_id)
     host.attributes = _apply(host.attributes or {}, data, graph_ids)
     if not _hosted(host):
-        host.name = data.get("purpose") or host.attributes.get("fixture_type") or host.name
+        # It is named after its purpose, else after its type, so it is named again when one of those
+        # is edited. Any other edit (its address) leaves the name, and so does a new type when
+        # somebody typed the name (it is no type's name).
+        if "purpose" in data or (
+            "fixture_type" in data and await _named_after_type(db, host, job_id, venue_id)
+        ):
+            host.name = data.get("purpose") or host.attributes.get("fixture_type") or host.name
         if "notes" in data:
             host.notes = data["notes"] or ""
     await db.flush()
