@@ -21,6 +21,7 @@ from typing import IO, Any
 from xml.etree import ElementTree
 
 from app.domains.lighting import gdtf_extras, gdtf_models
+from app.domains.lighting.schemas import MAX_UNIVERSE
 
 CSV_HEADERS = {
     "name": "device_name",
@@ -105,25 +106,38 @@ def _parse_csv(data: bytes) -> tuple[list[dict], list[str]]:
         except ValueError:
             errors.append(f"Line {number}: a number is not valid")
             continue
+        if not _in_range(row.get("universe"), MAX_UNIVERSE) or not _in_range(
+            row.get("dmx_address"), DMX_CHANNELS_PER_UNIVERSE
+        ):
+            errors.append(f"Line {number}: the universe or DMX address is out of range")
+            continue
         rows.append(row)
     return rows, errors
 
 
+def _in_range(value, highest: int) -> bool:
+    """Not given, or 1 to ``highest``."""
+    return value is None or 1 <= value <= highest
+
+
 def parse_address(text: str) -> tuple[int | None, int | None]:
-    """``universe.address`` or an absolute DMX number (1 is universe 1, address 1)."""
+    """``universe.address`` or an absolute DMX number (1 is universe 1, address 1). None for both
+    when it is not an address a universe has."""
     text = _text(text)
     try:
         if "." in text:
-            universe, address = text.split(".", 1)
-            return int(universe), int(address)
-        absolute = int(text)
+            universe, address = (int(part) for part in text.split(".", 1))
+        else:
+            absolute = int(text)
+            if absolute < 1:
+                return None, None
+            universe = (absolute - 1) // DMX_CHANNELS_PER_UNIVERSE + 1
+            address = (absolute - 1) % DMX_CHANNELS_PER_UNIVERSE + 1
     except ValueError:
         return None, None
-    if absolute < 1:
+    if not (_in_range(universe, MAX_UNIVERSE) and _in_range(address, DMX_CHANNELS_PER_UNIVERSE)):
         return None, None
-    return (absolute - 1) // DMX_CHANNELS_PER_UNIVERSE + 1, (
-        absolute - 1
-    ) % DMX_CHANNELS_PER_UNIVERSE + 1
+    return universe, address
 
 
 def _local(tag: str) -> str:

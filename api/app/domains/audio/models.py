@@ -159,11 +159,12 @@ class ConsoleBaseFile(Base):
     """
 
     __tablename__ = "console_base_files"
-    __table_args__ = (UniqueConstraint("list_node_id", "kind", name="uq_console_base_file"),)
 
-    list_node_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("graph_devices.id", ondelete="CASCADE"), primary_key=True
-    )
+    # No foreign key to the list's graph node, on purpose (and none in the database, where the
+    # migration never made one): undo history does not record this table, so a cascade would lose
+    # the file when a list is deleted, and undoing the delete would bring the list back without it.
+    # The file goes with its job or venue. The primary key keeps one file per (list, kind).
+    list_node_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
     kind: Mapped[str] = mapped_column(String(32), primary_key=True)
     job_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("production_jobs.id", ondelete="CASCADE"), nullable=True, index=True

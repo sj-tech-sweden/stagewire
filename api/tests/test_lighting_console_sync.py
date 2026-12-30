@@ -148,6 +148,14 @@ async def test_nothing_is_written_over_what_the_console_has_not_seen(auth_header
         await job.sync(422, fixtures=[{"name": "No id and no key"}])
         await job.sync(422, fixtures=[{"key": "n", "name": "N", "truss": "nowhere"}])
         await job.sync(422, fixtures=[_row(one)], gone_fixtures=[_row(one)])
+        # a key names one new row, truss or fixture: the answer's ids hold both kinds
+        await job.sync(
+            422,
+            trusses=[{"key": "a", "name": "T", "points": [[0, 0], [100, 0]]}],
+            fixtures=[{"key": "a", "name": "F", "truss": "a"}],
+        )
+        # a universe that no protocol has
+        await job.sync(422, fixtures=[{"key": "u", "name": "U", "universe": 64000}])
         assert sorted(await job.nodes()) == ["One"]
 
 

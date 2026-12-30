@@ -3,6 +3,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+# sACN's highest universe; Art-Net's 32768 fits under it. The live DMX monitor and the recordings
+# use the same range (network.py, recordings.py).
+MAX_UNIVERSE = 63999
+
 
 class FixtureBase(BaseModel):
     device_name: str | None = None
@@ -11,7 +15,7 @@ class FixtureBase(BaseModel):
     rigging_point_id: UUID | None = None
     power_node_id: UUID | None = None
     power_connector: str | None = None
-    universe: int | None = Field(None, ge=1)
+    universe: int | None = Field(None, ge=1, le=MAX_UNIVERSE)
     dmx_address: int | None = Field(None, ge=1, le=512)
     fixture_type: str | None = None
     channel_mode: str | None = None
