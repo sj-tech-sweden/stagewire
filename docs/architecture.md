@@ -111,6 +111,11 @@ The web side has two parts:
 - **A write queue**: writes to one row are queued (`queueWrite` in `stores/graph.js`), so two
   quick edits do not race each other.
 
+**Stagewire Console** has its own rig, and asks about conflicts itself. It sends its changes in one
+request, `POST /jobs/{id}/lighting/console-sync` (`lighting/console_sync.py`), with the revision of
+every row it read. If one is stale nothing is written (409 `console_outdated`), and it reads the job
+again.
+
 PATCH merges `attributes` with what is stored (`write_rules.merged_attributes`). Send only the
 keys you change.
 
