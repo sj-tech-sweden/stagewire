@@ -16,7 +16,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import JSON, DateTime, String, Uuid, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
@@ -73,6 +73,11 @@ class DesignElement(BaseModel):
     elements: list[DesignElement] | None = Field(None, max_length=200)
 
 
+# A saved design is read by everyone who opens the label editor, pictures and all, so it is kept
+# small: a handful of logos and photos fit. One picture alone may be 400 KB (``src``).
+MAX_DESIGN_BYTES = 2_000_000
+
+
 class Design(BaseModel):
     """A design of the package @sj-tech-sweden/label-printing, which also describes it."""
 
@@ -81,6 +86,21 @@ class Design(BaseModel):
     heightMm: float = Field(gt=0, le=1000)
     grow: Literal["", "width", "height"] = ""
     elements: list[DesignElement] = Field(default_factory=list, max_length=200)
+
+    @model_validator(mode="after")
+    def _small_and_flat(self):
+        # The editor puts a repeated part only on the label itself, never inside another one
+        # (EcLabelEditor), and the package lays out only those: so one level, and no deeper.
+        for element in self.elements:
+            if any(inner.elements is not None for inner in element.elements or []):
+                raise ValueError("A repeated part can't hold another one")
+        size = len(self.model_dump_json(exclude_none=True))
+        if size > MAX_DESIGN_BYTES:
+            raise ValueError(
+                f"The design is too large ({size // 1000} kB, at most "
+                f"{MAX_DESIGN_BYTES // 1000} kB). Use fewer or smaller pictures."
+            )
+        return self
 
 
 class LabelDesignWrite(BaseModel):

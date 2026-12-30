@@ -1026,6 +1026,7 @@ test('API errors become readable text: strings, validation lists, objects and a 
   expect(apiErrorText(err([{ msg: 'Input should be greater than 0' }, { msg: 'Field required' }]))).toBe(
     'Input should be greater than 0; Field required',
   );
+  expect(apiErrorText(err([{ msg: 'Value error, The design is too large' }]))).toBe('The design is too large');
   expect(apiErrorText(err({ message: 'Revision moved on' }, 409))).toBe('Revision moved on');
   expect(apiErrorText(err({ code: 'invalid_connection', issues: [{ message: 'not an input' }] }))).toBe('not an input');
   expect(apiErrorText(err(undefined, 502))).toContain('Stockwire');
