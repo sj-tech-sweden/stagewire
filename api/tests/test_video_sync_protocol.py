@@ -8,6 +8,7 @@ utility carries keys while every browser-facing copy does not.
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from uuid import UUID
 
 from httpx import ASGITransport, AsyncClient
@@ -310,3 +311,41 @@ async def test_utility_ws_processes_video_telemetry(auth_headers: dict) -> None:
             manager.remove_observer(observer)  # type: ignore[arg-type]
             await client.delete(f"{BASE}/sync/utilities/{utility['id']}")
             await client.delete(f"{BASE}/jobs/{job['id']}")
+
+
+async def test_a_resolved_change_is_not_proposed_again_on_the_same_socket(
+    auth_headers: dict,
+) -> None:
+    client, job_id, utility_id, device_id = await _seed(auth_headers)
+    try:
+        pushed = await client.post(
+            f"{BASE}/sync/video/assignments", json={"utility_id": utility_id, "job_id": job_id}
+        )
+        telemetry = VideoTelemetryIngest(
+            assignment_id=UUID(pushed.json()["id"]),
+            revision=1,
+            devices=[
+                TelemetryDevice(
+                    identifier="ATEM",
+                    device_id=UUID(device_id),
+                    streaming=[{"slot": "primary", "primary_url": "rtmp://venue.example/live"}],
+                    observed_at=datetime.now(UTC),
+                )
+            ],
+        )
+        # The socket uses one session for as long as it is open, and still holds what it sent.
+        async with db_mod.SessionLocal() as db:
+            sent = await db.get(VideoSyncAssignment, telemetry.assignment_id)
+            (proposal,) = await ingest_telemetry(db, utility_id, telemetry)
+            await client.post(f"{BASE}/sync/video/proposals/{proposal.id}/reject")
+            assert await ingest_telemetry(db, utility_id, telemetry) == []
+            listed = await client.get(f"{BASE}/sync/video/telemetry?job_id={job_id}")
+            assert [(row["job_id"], row["utility_id"]) for row in listed.json()] == [
+                (job_id, utility_id)
+            ]
+            assert sent.last_snapshot["devices"][0]["streaming"][0]["primary_url"] == (
+                "rtmp://venue.example/live"
+            )
+    finally:
+        await client.delete(f"{BASE}/jobs/{job_id}")
+        await client.aclose()

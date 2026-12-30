@@ -4644,6 +4644,7 @@ export default {
     videoPushed: "Videoenheter skickade",
     videoTelemetry: "Enhetstelemetri (endast läs)",
     videoNoTelemetry: "Ingen telemetri rapporterad ännu.",
+    videoTimeLeft: "{time} kvar att spela in",
     videoProposals: "Länka tillbaka till Stagewire",
     videoNoProposals: "Inga enhetsändringar väntar på godkännande.",
     videoProposalLabel: "{kind}-ändring på {path}",

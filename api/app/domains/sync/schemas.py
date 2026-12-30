@@ -132,8 +132,9 @@ def link_is_outdated(capabilities: dict | None) -> bool:
     """True when a Link that has said hello reports an older protocol than this Stagewire.
 
     A utility that never connected has no capabilities yet: that is "unknown", not outdated.
+    HyperDeck Tools connects by itself and has versions of its own, so Link's protocol says nothing.
     """
-    if not capabilities:
+    if not capabilities or capabilities.get("kind") == "hyperdeck-tools":
         return False
     protocol = capabilities.get("protocol")
     return not isinstance(protocol, int) or protocol < LATEST_LINK_PROTOCOL

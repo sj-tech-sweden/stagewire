@@ -86,6 +86,8 @@ test('video Link tab manages assignments, telemetry and sync-back prompts', asyn
                   identifier: '192.168.1.10',
                   device_id: deviceId,
                   config: { system_standard: '2160p50' },
+                  transport: 'Recording',
+                  remaining_seconds: 5400,
                 },
               ],
             },
@@ -100,6 +102,9 @@ test('video Link tab manages assignments, telemetry and sync-back prompts', asyn
     },
   );
   await expect(page.getByTestId(/^video-link-proposal-/)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId('video-link-telemetry-192.168.1.10')).toContainText(
+    /Recording\s*·\s*1 h 30 min left to record/,
+  );
 
   await Promise.all([
     page.waitForResponse((response) => response.url().includes('/approve')),
