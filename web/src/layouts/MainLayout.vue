@@ -62,6 +62,18 @@
             <q-item
               v-close-popup
               clickable
+              data-view-ok
+              data-testid="open-signed-in-devices"
+              @click="devicesOpen = true"
+            >
+              <q-item-section avatar>
+                <q-icon name="devices" />
+              </q-item-section>
+              <q-item-section>{{ t('auth.devices.menu') }}</q-item-section>
+            </q-item>
+            <q-item
+              v-close-popup
+              clickable
               @click="logout"
             >
               <q-item-section avatar>
@@ -139,6 +151,18 @@
             <q-item
               v-close-popup
               clickable
+              data-view-ok
+              data-testid="open-signed-in-devices-mobile"
+              @click="devicesOpen = true"
+            >
+              <q-item-section avatar>
+                <q-icon name="devices" />
+              </q-item-section>
+              <q-item-section>{{ t('auth.devices.menu') }}</q-item-section>
+            </q-item>
+            <q-item
+              v-close-popup
+              clickable
               @click="logout"
             >
               <q-item-section avatar>
@@ -183,6 +207,7 @@
            copy from the job's own page, #381) must build the page again, not reuse it -->
       <router-view :key="$route.params.jobId || 'page'" />
     </q-page-container>
+    <SignedInDevicesDialog v-model="devicesOpen" />
   </q-layout>
 </template>
 
@@ -200,6 +225,7 @@ import { useThemeStore } from '@/stores/theme'
 import { setViewOnly } from '@/utils/viewOnly'
 import { useOfflineStore } from '@/stores/offline'
 import OfflineBanner from '@/components/offline/OfflineBanner.vue'
+import SignedInDevicesDialog from '@/components/SignedInDevicesDialog.vue'
 import { api } from '@/boot/api'
 
 const { t, locale } = useI18n({ useScope: 'global' })
@@ -219,6 +245,8 @@ const themeStore = useThemeStore()
 
 const locales = SUPPORTED_LOCALES
 const leftDrawerOpen = ref(false)
+// the list of where this account is signed in (user menu)
+const devicesOpen = ref(false)
 const isAdmin = computed(() => authStore.isAdmin)
 const pages = computed(() => [
   { to: '/', label: t('app.nav.jobs'), icon: 'event_note' },

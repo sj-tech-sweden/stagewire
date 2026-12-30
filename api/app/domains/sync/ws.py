@@ -28,6 +28,7 @@ from app.domains.audio.ws import SENDER_ID, publish_job_event, realtime_bus
 from app.domains.audio.ws import manager as job_manager
 from app.domains.auth.models import User
 from app.domains.auth.security import decode_token
+from app.domains.auth.sessions import is_revoked
 from app.domains.shure import service as shure_service
 from app.domains.shure.schemas import (
     ShureDiscoveryProgress,
@@ -221,7 +222,7 @@ async def _authenticate(websocket: WebSocket, db: AsyncSession):
         try:
             payload = decode_token(token)
             user = await db.get(User, int(payload["sub"]))
-            if user is not None and user.is_active:
+            if user is not None and user.is_active and not await is_revoked(payload):
                 return None, True
         except (JWTError, KeyError, ValueError):
             pass

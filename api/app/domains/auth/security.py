@@ -67,7 +67,9 @@ def verify_password(plain: str, hashed: str) -> bool:
     return False
 
 
-def create_access_token(user_id: int, email: str, role: str) -> str:
+def create_access_token(user_id: int, email: str, role: str, sid: str | None = None) -> str:
+    """``sid``: the refresh session family it was made for, so signing that device out refuses
+    this token too (auth/sessions.py)."""
     expire = datetime.now(UTC) + timedelta(minutes=settings.jwt_access_expire_minutes)
     payload = {
         "sub": str(user_id),
@@ -76,6 +78,8 @@ def create_access_token(user_id: int, email: str, role: str) -> str:
         "exp": expire,
         "iat": datetime.now(UTC),
     }
+    if sid:
+        payload["sid"] = sid
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
 

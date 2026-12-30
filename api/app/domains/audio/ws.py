@@ -13,6 +13,7 @@ from app.core.realtime_bus import RealtimeBus
 from app.domains.auth.deps import can_edit
 from app.domains.auth.models import User
 from app.domains.auth.security import decode_token, verify_share_token
+from app.domains.auth.sessions import is_revoked
 
 logger = logging.getLogger(__name__)
 
@@ -301,7 +302,7 @@ async def job_ws(websocket: WebSocket, job_id: str, db: AsyncSession = Depends(g
         try:
             payload = decode_token(token)
             candidate = await db.get(User, int(payload["sub"]))
-            if candidate is not None and candidate.is_active:
+            if candidate is not None and candidate.is_active and not await is_revoked(payload):
                 user_id = candidate.id
                 may_edit = can_edit(candidate)
         except (JWTError, KeyError, ValueError):
@@ -369,7 +370,7 @@ async def venue_ws(websocket: WebSocket, venue_id: str, db: AsyncSession = Depen
         try:
             payload = decode_token(token)
             candidate = await db.get(User, int(payload["sub"]))
-            if candidate is not None and candidate.is_active:
+            if candidate is not None and candidate.is_active and not await is_revoked(payload):
                 user_id = candidate.id
         except (JWTError, KeyError, ValueError):
             user_id = None
@@ -399,7 +400,7 @@ async def instance_ws(websocket: WebSocket, db: AsyncSession = Depends(get_db)) 
         try:
             payload = decode_token(token)
             candidate = await db.get(User, int(payload["sub"]))
-            if candidate is not None and candidate.is_active:
+            if candidate is not None and candidate.is_active and not await is_revoked(payload):
                 user_id = candidate.id
         except (JWTError, KeyError, ValueError):
             user_id = None

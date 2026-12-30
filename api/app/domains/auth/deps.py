@@ -104,11 +104,15 @@ async def _resolve_user(
             payload = decode_token(token)
             user_id = int(payload["sub"])
             user = await db.get(User, user_id)
+            from app.domains.auth.sessions import is_revoked  # it imports this module
+
             if user is None or not user.is_active:
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="User not found or inactive",
                 )
+            if await is_revoked(payload):
+                raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This device was signed out")
             return _enforce_read_only(request, user)
         except (JWTError, KeyError, ValueError):
             pass

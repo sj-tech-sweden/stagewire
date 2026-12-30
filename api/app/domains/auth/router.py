@@ -58,6 +58,7 @@ from app.domains.auth.security import (
     hash_password,
     verify_password,
 )
+from app.domains.auth.sessions import device_name, sign_out_families
 from app.domains.auth.sso import (
     build_oidc_authorize_url,
     build_saml_redirect_url,
@@ -125,13 +126,26 @@ def _clear_refresh_cookie(response: Response) -> None:
     )
 
 
-def _create_refresh_session(db: AsyncSession, user: User) -> str:
+def _create_refresh_session(
+    db: AsyncSession, user: User, name: str = "", after: UserSession | None = None
+) -> tuple[str, str]:
+    """A new refresh session: (its token, its family). ``after`` is the session a refresh replaces,
+    whose family, name and sign-in time it keeps (auth/sessions.py); otherwise a new family starts,
+    named ``name``."""
     refresh_token = generate_refresh_token()
     token_hash = compute_refresh_token_hash(refresh_token)
-    expires_at = datetime.now(UTC) + timedelta(days=settings.jwt_refresh_expire_days)
-    session = UserSession(session_id=token_hash, user_id=user.id, expires_at=expires_at)
+    now = datetime.now(UTC)
+    expires_at = now + timedelta(days=settings.jwt_refresh_expire_days)
+    session = UserSession(
+        session_id=token_hash,
+        user_id=user.id,
+        expires_at=expires_at,
+        family_id=(after.family_id if after else "") or uuid.uuid4().hex,
+        name=after.name if after else name[:120],
+        started_at=(after.started_at if after else None) or now,
+    )
     db.add(session)
-    return refresh_token
+    return refresh_token, session.family_id
 
 
 async def _prune_expired_sessions(db: AsyncSession, user_id: int) -> None:
@@ -144,10 +158,16 @@ async def _prune_expired_sessions(db: AsyncSession, user_id: int) -> None:
     )
 
 
-async def _make_token_response(user: User, response: Response, db: AsyncSession) -> Token:
+async def _make_token_response(
+    user: User, response: Response, db: AsyncSession, request: Request | None = None, name: str = ""
+) -> Token:
+    """Sign the user in: a new refresh session (one more signed-in device, named ``name`` or after
+    the request's browser) and its access token."""
     await _prune_expired_sessions(db, user.id)
-    access_token_str = create_access_token(user.id, user.email, user.role)
-    refresh_token = _create_refresh_session(db, user)
+    if not name and request is not None:
+        name = device_name(request.headers.get("user-agent"))
+    refresh_token, family = _create_refresh_session(db, user, name)
+    access_token_str = create_access_token(user.id, user.email, user.role, sid=family)
     await db.commit()
     _set_refresh_cookie(response, refresh_token)
     token = Token(
@@ -309,12 +329,13 @@ async def oidc_exchange(
         runtime=config,
         email_verified=identity["email_verified"],
     )
-    return await _make_token_response(user, response, db)
+    return await _make_token_response(user, response, db, request)
 
 
 @router.post("/sso/saml/login", response_model=Token)
 async def saml_login(
     payload: SAMLAssertionRequest,
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> Token:
@@ -334,11 +355,12 @@ async def saml_login(
         allow_auto_create=saml.allow_auto_create,
         runtime=config,
     )
-    return await _make_token_response(user, response, db)
+    return await _make_token_response(user, response, db, request)
 
 
 @router.post("/sso/saml/acs")
 async def saml_acs(
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
     saml_response: str = Form(..., alias="SAMLResponse"),
@@ -369,8 +391,10 @@ async def saml_acs(
         )
     except HTTPException as exc:
         return _saml_error_redirect(str(exc.detail))
-    access_token_str = create_access_token(user.id, user.email, user.role)
-    refresh_token = _create_refresh_session(db, user)
+    refresh_token, family = _create_refresh_session(
+        db, user, device_name(request.headers.get("user-agent"))
+    )
+    access_token_str = create_access_token(user.id, user.email, user.role, sid=family)
     await db.commit()
     _set_refresh_cookie(response, refresh_token)
     redirect_path = _decode_saml_redirect(relay_state) or "/"
@@ -388,7 +412,7 @@ async def bootstrap_status(db: AsyncSession = Depends(get_db)) -> dict:
 
 @router.post("/setup", response_model=Token, status_code=status.HTTP_201_CREATED)
 async def setup_admin(
-    payload: UserCreate, response: Response, db: AsyncSession = Depends(get_db)
+    payload: UserCreate, request: Request, response: Response, db: AsyncSession = Depends(get_db)
 ) -> Token:
     result = await db.execute(select(func.count()).select_from(User))
     count = result.scalar() or 0
@@ -417,7 +441,7 @@ async def setup_admin(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Setup already complete"
         ) from exc
-    return await _make_token_response(user, response, db)
+    return await _make_token_response(user, response, db, request)
 
 
 @router.post("/login", response_model=Token)
@@ -436,7 +460,7 @@ async def login(
     await login_limit.clear(identifier)
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
-    return await _make_token_response(user, response, db)
+    return await _make_token_response(user, response, db, request)
 
 
 @router.post("/refresh", response_model=Token)
@@ -480,8 +504,8 @@ async def refresh_token(
     )
     db.add(session)
     await db.commit()
-    new_token = create_access_token(user.id, user.email, user.role)
-    new_refresh = _create_refresh_session(db, user)
+    new_refresh, family = _create_refresh_session(db, user, after=session)
+    new_token = create_access_token(user.id, user.email, user.role, sid=family)
     await db.commit()
     _set_refresh_cookie(response, new_refresh)
     result = Token(
@@ -499,8 +523,8 @@ async def logout(
         token_hash = compute_refresh_token_hash(refresh_token)
         session = await db.get(UserSession, token_hash)
         if session is not None:
-            await db.delete(session)
-            await db.commit()
+            # the whole device: its rotated rows too, and its access token from now on
+            await sign_out_families(db, session.user_id, [session.family_id])
     _clear_refresh_cookie(response)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -857,7 +881,7 @@ async def lookup_invite(token: str, db: AsyncSession = Depends(get_db)) -> Invit
 
 @router.post("/invites/accept", response_model=Token)
 async def accept_invite(
-    payload: InviteAccept, response: Response, db: AsyncSession = Depends(get_db)
+    payload: InviteAccept, request: Request, response: Response, db: AsyncSession = Depends(get_db)
 ) -> Token:
     """Public: use a link. Sets the password, marks the link used and signs the person in."""
     row = await _live_link(db, payload.token)
@@ -916,7 +940,7 @@ async def accept_invite(
             status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
         ) from exc
     await db.refresh(user)
-    return await _make_token_response(user, response, db)
+    return await _make_token_response(user, response, db, request)
 
 
 @router.get("/roles")

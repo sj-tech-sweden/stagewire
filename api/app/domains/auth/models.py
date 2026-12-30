@@ -65,7 +65,13 @@ class UserRole(Base):
 
 
 class UserSession(Base):
-    """Refresh-token session. The primary key is the hash of the opaque token."""
+    """Refresh-token session. The primary key is the hash of the opaque token.
+
+    Every refresh makes a new row (the old one lives a few seconds more, for a request that was
+    already on its way), so one signed-in browser or program is a chain of rows. ``family_id`` is
+    the same along the chain: it is what the user sees as one "signed-in device", what signing
+    that device out deletes, and the ``sid`` of its access tokens (auth/devices.py, sessions).
+    """
 
     __tablename__ = "user_sessions"
 
@@ -73,6 +79,12 @@ class UserSession(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    # Rows from before this column hold their own session_id here (the migration fills it).
+    family_id: Mapped[str] = mapped_column(String(64), index=True, default="", server_default="")
+    # "Stagewire Console", or the browser and system read from the User-Agent at sign-in
+    name: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # when this device signed in, kept along the chain (created_at is the newest row's)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class APIKey(Base):
