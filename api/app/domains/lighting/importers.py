@@ -73,6 +73,14 @@ def _decode(data: bytes) -> str:
 
 
 def parse_csv(data: bytes) -> tuple[list[dict], list[str]]:
+    try:
+        return _parse_csv(data)
+    except csv.Error as exc:
+        # a cell past the csv module's 128 KB, a NUL byte ...: not a fixture list (was a 500)
+        raise ValueError("This file is not a fixture list the import can read") from exc
+
+
+def _parse_csv(data: bytes) -> tuple[list[dict], list[str]]:
     text = _decode(data)
     first_line = next((line for line in text.splitlines() if line.strip()), "")
     delimiter = ";" if first_line.count(";") > first_line.count(",") else ","
