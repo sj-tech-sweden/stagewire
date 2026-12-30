@@ -113,7 +113,7 @@ test('deleting a user asks for confirmation first', async ({ page, request }) =>
   const email = `delete-me-${Date.now()}@stagewire.test`;
   const created = await request.post(`${API_BASE}/api/v1/auth/users`, {
     headers,
-    data: { email, password: 'Test1234!' },
+    data: { email, password: 'Test1234!', full_name: 'Delete Me' },
   });
   expect(created.status()).toBe(201);
   const exists = async () =>
@@ -123,6 +123,8 @@ test('deleting a user asks for confirmation first', async ({ page, request }) =>
 
   await page.goto('/settings');
   const row = page.locator('tr', { hasText: email });
+  // made with a full name only, as the first admin and SSO accounts are: the name still shows
+  await expect(row).toContainText('Delete Me');
   // cancelling keeps the user
   await row.getByTestId('user-delete').click();
   await page.getByRole('dialog').getByRole('button', { name: /cancel|avbryt/i }).click();

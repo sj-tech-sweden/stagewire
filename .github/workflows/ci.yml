@@ -145,9 +145,9 @@ jobs:
           uv export --frozen --extra dev --no-hashes --format requirements-txt -o /tmp/requirements.txt
           uv pip install --system -r /tmp/requirements.txt
       - name: Ruff lint
-        run: ruff check app tests
+        run: ruff check app tests scripts
       - name: Ruff format check
-        run: ruff format --check app tests
+        run: ruff format --check app tests scripts
       - name: Wait for Postgres
         run: |
           for i in $(seq 1 30); do

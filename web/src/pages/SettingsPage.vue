@@ -96,7 +96,7 @@
                   {{ u.email }}
                 </div>
                 <div class="text-caption text-grey-7">
-                  {{ `${u.first_name} ${u.last_name}`.trim() }}
+                  {{ userName(u) }}
                 </div>
                 <EcStatusChip
                   class="q-mt-xs"
@@ -105,7 +105,7 @@
                   {{ u.is_active ? t('settings.users.isActive') : t('settings.users.isInactive') }}
                 </EcStatusChip>
                 <div class="text-caption q-mt-xs">
-                  {{ t('settings.users.role') }}: {{ u.role }}
+                  {{ t('settings.users.role') }}: {{ roleName(u.role) }}
                 </div>
               </q-card-section>
               <q-card-actions align="right">
@@ -1525,14 +1525,19 @@ function blankUser() {
   }
 }
 
+// A user made with only a full name (the first admin, an SSO or API-made account) has no first and
+// last name, so the full name comes first. The phone cards and the table show the same.
+const userName = (u) => (u.full_name || `${u.first_name || ''} ${u.last_name || ''}`).trim();
+const roleName = (value) => (value ? t(`settings.users.roleNames.${value}`, value) : '');
+
 const userColumns = [
   { name: 'email', label: t('settings.users.email'), field: 'email', align: 'left', min: 200, width: 260, grow: 2, required: true },
-  { name: 'name', label: t('settings.users.name'), field: (r) => `${r.first_name} ${r.last_name}`, align: 'left', min: 140, width: 200, grow: 2 },
+  { name: 'name', label: t('settings.users.name'), field: userName, align: 'left', min: 140, width: 200, grow: 2 },
   {
     name: 'role',
     label: t('settings.users.role'),
     field: 'role',
-    format: (value) => (value ? t(`settings.users.roleNames.${value}`, value) : ''),
+    format: roleName,
     align: 'left',
     min: 90,
     width: 120,
