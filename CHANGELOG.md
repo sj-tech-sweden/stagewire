@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.29.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.28.0...stagewire-v1.29.0) (2026-12-30)
+
+
+### Features
+
+* **lighting:** fill in 3D layouts that Stagewire knows when live light starts ([#496](https://github.com/sj-tech-sweden/stagewire/issues/496)) ([d0951e4](https://github.com/sj-tech-sweden/stagewire/commit/d0951e4b2c848c2bbf92a90bfea6ab8fd484bf91))
+* **lighting:** Stagewire Console can send its changes to the rig back to the job ([#495](https://github.com/sj-tech-sweden/stagewire/issues/495)) ([23583d0](https://github.com/sj-tech-sweden/stagewire/commit/23583d0edac30a7a597e013fe36fa8d6fdb58f28))
+
 ## [1.28.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.27.0...stagewire-v1.28.0) (2026-12-30)
 
 
