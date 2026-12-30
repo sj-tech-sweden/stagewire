@@ -72,6 +72,12 @@ export const useFixtureLibraryStore = defineStore('fixtureLibrary', {
       await this.fetch(ctx);
       return data;
     },
+    // Modes without a 3D layout get the one Stagewire knows for that very fixture and mode (own
+    // fixtures, QLC+ library). Loads the library again only when something was filled.
+    async fillKnownLayouts(ctx) {
+      const { data } = await api.post(`${base(ctx)}/fill-known-layouts`);
+      if (data.length) await this.fetch(ctx);
+    },
     // The QLC+ fixture library bundled with the API (Apache-2.0): search it, then fill a type's 3D
     // layouts (strobe, colour and gobo wheels, pixel cells) and any missing modes from one fixture.
     async searchQlcplus(query) {

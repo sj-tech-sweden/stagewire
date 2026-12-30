@@ -855,3 +855,109 @@ async def test_own_fixtures_are_shared_by_every_job(auth_headers, monkeypatch):
         assert len((await api.get(types)).json()) == 1
         gone = await api.post(f"{types}/from-own", json={"id": own["id"]})
         assert gone.status_code == 404
+
+
+async def test_known_layouts_fill_modes_that_never_had_one(auth_headers, monkeypatch):
+    """The 3D view asks for this when live light starts: a fixture that Stagewire knows by maker,
+    model and mode needs no layout set by hand. Anything uncertain is left alone."""
+    from sqlalchemy import select
+    from test_viewer_read_only import _user
+
+    from app.core import db as db_mod
+    from app.domains.lighting import router as lighting_router
+    from app.domains.lighting.models import FixtureMode
+    from app.domains.lighting.service import checked_visual
+
+    published: list[str] = []
+
+    async def capture(_job_id, kind, payload):
+        published.append(f"{kind} {payload.name}")
+
+    viewer = await _user("known-layouts-viewer@test.local", "viewer")
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=auth_headers
+    ) as api:
+        job_id = await _job(api, auth_headers, "Known layouts")
+        types = f"{BASE}/jobs/{job_id}/fixture-types"
+        own = {
+            "name": "Home Bar",
+            "modes": [
+                {
+                    "name": "Basic",
+                    "footprint": 3,
+                    "visual": {"channels": [{"offset": 2, "attribute": "red"}]},
+                }
+            ],
+        }
+        assert (await api.put(f"{BASE}/lighting/own-fixtures", json=own)).status_code == 200
+
+        async def add(name, maker, *modes):
+            made = await api.post(types, json={"name": name, "manufacturer": maker})
+            url = f"{types}/{made.json()['id']}/modes"
+            for mode, footprint in modes:
+                r = await api.post(url, json={"name": mode, "footprint": footprint})
+                assert r.status_code == 201, r.text
+            return url
+
+        async def filled():
+            return {
+                (t["name"], m["name"]): bool(m["visual"]["channels"] or m["visual"]["cells"])
+                for t in (await api.get(types)).json()
+                for m in t["modes"]
+            }
+
+        # The library has the Boomtone Sky bar with modes of 3 and 24 channels, among others
+        sky = await add("SKY-BAR 288 led", "boomtonedj", ("24 Channels", 24), ("mine", 100))
+        await add("BoomToneDJ Sky bar 288 LED", "", ("24 channels", 24))
+        await add("Sky bar 288 LED", "Another maker", ("24 channels", 24))
+        await add("Home bar", "", ("other name", 3))
+        await add("Nobody's lamp", "", ("4ch", 4))
+
+        # what a console that does not know a fixture's channels leaves (console_sync)
+        async with db_mod.SessionLocal() as db:
+            for mode in await db.scalars(select(FixtureMode).where(FixtureMode.footprint == 3)):
+                mode.visual = checked_visual({"shape": "par"})
+            await db.commit()
+
+        monkeypatch.setattr(lighting_router, "publish_job_event", capture)
+        fill = f"{types}/fill-known-layouts"
+        assert (await api.post(fill, headers=viewer)).status_code == 403
+        done = await api.post(fill)
+        assert done.status_code == 200, done.text
+        expected = {
+            ("SKY-BAR 288 led", "24 Channels"): True,
+            ("SKY-BAR 288 led", "mine"): False,
+            ("BoomToneDJ Sky bar 288 LED", "24 channels"): True,
+            ("Sky bar 288 LED", "24 channels"): False,
+            ("Home bar", "other name"): True,
+            ("Nobody's lamp", "4ch"): False,
+        }
+        assert await filled() == expected
+        assert len(done.json()) == len(published) == 3
+        # nothing left that it knows
+        assert (await api.post(fill)).json() == []
+
+        # a layout that an editor cleared stays cleared
+        mode = next(t for t in done.json() if t["name"].startswith("SKY"))["modes"][0]
+        await api.patch(f"{sky}/{mode['id']}", json={"visual": None})
+        assert (await api.post(fill)).json() == []
+        assert (await filled())[("SKY-BAR 288 led", "24 Channels")] is False
+
+
+def test_known_layouts_are_never_a_guess():
+    from app.domains.lighting.known_layouts import Known, _qlcplus, layout_for
+
+    red, blue = ({"channels": [{"offset": 1, "attribute": a}]} for a in ("red", "blue"))
+    known = Known()
+    known.add("One", "Par", [("A", 4, red), ("B", 4, blue), ("C", 5, red), ("D", 5, red)])
+    known.add("Two", "Par", [("A", 4, blue)])
+    modes = known.modes_of("One", "par")
+    assert layout_for(modes, "b", 4)["channels"][0]["attribute"] == "blue"
+    assert layout_for(modes, "other", 4) == {}  # two of that length that differ
+    assert layout_for(modes, "other", 5)["channels"][0]["attribute"] == "red"  # the same layout
+    assert layout_for(modes, "A", 9) == {}
+    assert known.modes_of("", "Par") == []  # two makers have one
+    assert known.modes_of("", "Two Par") and not known.modes_of("One", "Two Par")
+    # ADJ is what American DJ calls itself now
+    adj = _qlcplus().modes_of("ADJ", "Mega Tri Bar")
+    assert adj and adj == _qlcplus().modes_of("", "ADJ Mega Tri Bar")

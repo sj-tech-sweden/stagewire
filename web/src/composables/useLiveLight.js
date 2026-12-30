@@ -2,7 +2,8 @@ import { computed, onBeforeUnmount, ref, unref, watch } from 'vue';
 import { useFixtureLibraryStore } from '@/stores/fixtureLibrary';
 import { newMonitorWatcher, useLightingNetworkStore } from '@/stores/lightingNetwork';
 import { useSyncUtilitiesStore } from '@/stores/syncUtilities';
-import { hasLayout, liveFixtures } from '@/utils/fixtureVisual';
+import { useAuthStore } from '@/stores/auth';
+import { darkFixtures, hasLayout, liveFixtures } from '@/utils/fixtureVisual';
 
 // Live light in the 3D view: asks the job's linked Link to listen to every universe the drawn
 // fixtures are patched on (the live DMX monitor, Link protocol 39) and renews that while the view
@@ -23,6 +24,7 @@ export function useLiveLight(jobId, devices) {
   const store = useLightingNetworkStore();
   const syncStore = useSyncUtilitiesStore();
   const library = useFixtureLibraryStore();
+  const auth = useAuthStore();
   const key = () => String(unref(jobId) ?? '');
 
   const linkedIds = computed(() => store.links.filter((l) => l.job_id === key()).map((l) => l.utility_id));
@@ -41,7 +43,7 @@ export function useLiveLight(jobId, devices) {
   });
   const fixtures = computed(() => liveFixtures(unref(devices) || [], modes.value));
   const drawable = computed(() => fixtures.value.filter((f) => hasLayout(f.visual)));
-  const noLayout = computed(() => fixtures.value.length - drawable.value.length);
+  const dark = computed(() => darkFixtures(fixtures.value));
   const universes = computed(() => [...new Set(drawable.value.map((f) => f.universe))].sort((a, b) => a - b));
   const watched = computed(() => (desk.value ? universes.value : universes.value.slice(0, cap.value)));
   const overCap = computed(() => universes.value.slice(watched.value.length));
@@ -88,6 +90,10 @@ export function useLiveLight(jobId, devices) {
     on.value = true;
     error.value = '';
     await prepare();
+    // Before the universes are asked for, so a fixture that gets its layout here is lit at once.
+    // Without it (a viewer, or it fails) the status line says which fixtures lack one.
+    if (auth.canEdit && dark.value.noLayout.length) await library.fillKnownLayouts({ kind: 'job', id: key() }).catch(() => {});
+    if (!on.value) return; // turned off, or closed, meanwhile
     await renew();
     clearInterval(timer);
     timer = setInterval(renew, RENEW_MS);
@@ -118,7 +124,7 @@ export function useLiveLight(jobId, devices) {
     linkedOld,
     fixtures,
     drawable,
-    noLayout,
+    dark,
     universes,
     watched,
     overCap,

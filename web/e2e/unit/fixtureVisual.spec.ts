@@ -8,6 +8,7 @@ import {
   aimHead,
   applyPreset,
   beamDirection,
+  darkFixtures,
   fixtureShapeOf,
   fixtureState,
   freshLevels,
@@ -113,6 +114,15 @@ test('only patched fixtures are drawn live, with their mode layout', () => {
     modes,
   );
   expect(fixtures.map((f) => [f.device.id, f.address, !!f.visual])).toEqual([['a', 5, true]]);
+
+  // the ones that stay dark are named by type and mode, apart from those with no mode at all
+  const patched = (id: string, more: object) => ({ id, name: id, attributes: { fixture_id: id, universe: 1, dmx_address: 1, ...more } });
+  const bar = { fixture_type: 'Bar', channel_mode: '8ch', fixture_mode_id: 'm2' };
+  const all = liveFixtures([patched('a', { fixture_mode_id: 'm1' }), patched('b', bar), patched('c', bar), patched('d', { fixture_type: 'Blinder' }), patched('e', {})], modes);
+  expect(darkFixtures(all)).toEqual({
+    noLayout: [{ name: 'Bar (8ch)', count: 2 }],
+    noMode: [{ name: 'Blinder', count: 1 }, { name: 'e', count: 1 }],
+  });
 });
 
 test('the beam layer eases to its target and lands on the floor', () => {

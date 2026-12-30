@@ -233,7 +233,7 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
   expect(await page.evaluate(() => (window as unknown as { __rates: number[] }).__rates[0])).toBe(10);
   const status = page.getByTestId('viewer-3d-live-status');
   await expect(status).toContainText('Live on U1, U2 · fixtures drawn: 7');
-  await expect(status).toContainText('without a 3D layout, so dark: 1');
+  await expect(status).toContainText('dark, because they have no mode: 1 × Blinder.');
   if ((await viewer.getAttribute('data-webgl')) === 'true') {
     // Detail follows the device and the rig unless one level is picked (utils/frameRate.js; its
     // rules are in unit/frameRate.spec.ts). Picked High: every pool light, shadows from 8 beams.
@@ -266,6 +266,15 @@ test('fixtures light up in the 3D view from what the linked Link hears', async (
   // a co-editor clears the pars' layout: the view follows without a reload (4 fewer drawn)
   await call(request, 'patch', headers, `/jobs/${job.id}/fixture-types/${par.id}/modes/${parMode.id}`, { visual: null });
   await expect(status).toContainText('fixtures drawn: 3');
+  // and names them, with the way to the library
+  await expect(status).toContainText('4 × LED Par (4ch)');
+  await page.getByTestId('viewer-3d-live-library').click();
+  const dark = page.getByTestId('library-type').filter({ hasText: 'LED Par' });
+  await expect(dark.getByTestId('library-type-no-layout')).toBeVisible();
+  // that type is open already, at the button that sets it
+  await expect(dark.getByTestId('library-mode-visual')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('library-type')).toHaveCount(0);
   // the haze slider is there for everyone (it only changes this browser's view)
   await expect(page.getByTestId('viewer-3d-haze')).toBeVisible();
 
@@ -440,11 +449,10 @@ test('a console connects with a code and lights the 3D view without a Link', asy
 
   const headers = { Authorization: `Bearer ${token}` };
   const job = await call(request, 'post', headers, '/jobs', { title: `Console light ${Date.now()}`, stage_width_cm: 1000, stage_height_cm: 600 });
-  const par = await call(request, 'post', headers, `/jobs/${job.id}/fixture-types`, { name: 'LED Par' });
-  const mode = await call(request, 'post', headers, `/jobs/${job.id}/fixture-types/${par.id}/modes`, { name: '4ch', footprint: 4 });
-  await call(request, 'patch', headers, `/jobs/${job.id}/fixture-types/${par.id}/modes/${mode.id}`, {
-    visual: { channels: ['dimmer', 'red', 'green', 'blue'].map((attribute, i) => ({ offset: i + 1, attribute })) },
-  });
+  // Nobody sets a 3D layout here: Stagewire knows this fixture from the QLC+ library, and fills it in
+  // when live light starts (api known_layouts.py)
+  const par = await call(request, 'post', headers, `/jobs/${job.id}/fixture-types`, { name: 'Tricolor Mini Par', manufacturer: 'CLF' });
+  const mode = await call(request, 'post', headers, `/jobs/${job.id}/fixture-types/${par.id}/modes`, { name: '4 channel', footprint: 4 });
   await call(request, 'post', headers, `/jobs/${job.id}/fixtures`, {
     device_name: 'Par 1', fixture_type_id: par.id, fixture_mode_id: mode.id, universe: 1, dmx_address: 1,
   });
@@ -483,6 +491,7 @@ test('a console connects with a code and lights the 3D view without a Link', asy
   const status = page.getByTestId('viewer-3d-live-status');
   await expect(status).toContainText('Live on U1');
   await expect(status).toContainText('straight from FOH desk');
+  await expect(status).not.toContainText('dark');
   const viewer = page.getByTestId('viewer-3d');
   if ((await viewer.getAttribute('data-webgl')) === 'true') await expect(viewer).toHaveAttribute('data-live-lit', '1');
 });

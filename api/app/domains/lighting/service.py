@@ -11,6 +11,8 @@ from app.domains.lighting.models import FixtureMode, FixtureType
 
 FIXTURE_DEVICE_TYPE = "fixture"
 DMX_CHANNELS_PER_UNIVERSE = 512
+# A layout that an editor took away, apart from "never had any" ({}): known_layouts leaves it alone
+CLEARED_VISUAL = {"channels": []}
 TEXT_KEYS = (
     "fixture_type",
     "channel_mode",
@@ -474,7 +476,7 @@ async def update_mode(db: AsyncSession, mode: FixtureMode, data: dict) -> Fixtur
     if "identify_channels" in data and data["identify_channels"] is None:
         data = {**data, "identify_channels": []}
     if "visual" in data:
-        data = {**data, "visual": data["visual"] or {}}
+        data = {**data, "visual": data["visual"] or dict(CLEARED_VISUAL)}
     visual = data.get("visual", mode.visual) or {}
     offsets = [c["offset"] for c in visual.get("channels") or []]
     offsets += [c["offset"] for cell in visual.get("cells") or [] for c in cell]
