@@ -144,6 +144,20 @@ def test_alembic_upgrade_head_succeeds_on_postgres() -> None:
         _, stderr = run.communicate(timeout=300)
         assert run.returncode == 0, "alembic upgrade head failed:\n" + stderr
 
+    # The models and the migrated database must describe the same schema: a column that is NOT NULL
+    # in one and not the other, a missing foreign key or index (review 2026-12-30 found 14 such).
+    check = subprocess.run(
+        [sys.executable, "-m", "alembic", "check"],
+        cwd=str(API_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert check.returncode == 0, (
+        "The models and the migrations differ; add a migration:\n" + check.stdout + check.stderr
+    )
+
     sync_url = _sync_url(raw_url)
     engine = create_engine(sync_url)
     with engine.connect() as conn:

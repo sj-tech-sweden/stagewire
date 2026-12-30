@@ -101,7 +101,7 @@ class ConsoleTruss(_Row):
 
 class ConsoleFixture(_Row):
     type: ConsoleType | None = None
-    universe: int | None = Field(None, ge=1)
+    universe: int | None = Field(None, ge=1, le=schemas.MAX_UNIVERSE)
     dmx_address: int | None = Field(None, ge=1, le=512)
     location: str | None = Field(None, max_length=255)
     # the id of a truss, or the key of a new one in the same request
@@ -131,6 +131,11 @@ class ConsoleChanges(BaseModel):
             names = [str(r.id or r.key) for r in rows] + [str(g.id) for g in gone]
             if len(names) != len(set(names)):
                 raise ValueError("The same row is in it twice")
+        # The answer's ``ids`` holds the new trusses and fixtures in one map, so a key names one
+        # new row of either kind (a truss and a fixture with the same key lost one of their ids).
+        keys = [r.key for r in [*self.trusses, *self.fixtures] if r.key is not None]
+        if len(keys) != len(set(keys)):
+            raise ValueError("Two new rows have the same key")
         return self
 
 
