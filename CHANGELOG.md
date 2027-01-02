@@ -1,5 +1,38 @@
 # Changelog
 
+## [1.30.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.29.0...stagewire-v1.30.0) (2027-01-02)
+
+
+### Features
+
+* **auth:** see and sign out signed-in devices; limit device codes per address ([fd0f727](https://github.com/sj-tech-sweden/stagewire/commit/fd0f727d1fc3eabcf70681d1c0220f432153be33))
+* **auth:** see and sign out signed-in devices; limit device codes per address ([d0096c6](https://github.com/sj-tech-sweden/stagewire/commit/d0096c61cf9009bca8a8394b6a592f726ec99a69))
+
+
+### Bug Fixes
+
+* **api:** read no request body past a limit, also before sign-in ([1a15061](https://github.com/sj-tech-sweden/stagewire/commit/1a1506124aaa5e1daf2c41c5e5db04a4a86a4f2f))
+* **api:** read no request body past a limit, also before sign-in ([b57ab92](https://github.com/sj-tech-sweden/stagewire/commit/b57ab92e76d7b62c686341e2327779a216ce4848))
+* **auth:** run the session devices migration after the schema drift migration ([#505](https://github.com/sj-tech-sweden/stagewire/issues/505)) ([4a8ed41](https://github.com/sj-tech-sweden/stagewire/commit/4a8ed41c224ad376dcd63204a688243e5d715695))
+* DMX universes in range, one key per new row in console sync, schema matches models ([d8c3323](https://github.com/sj-tech-sweden/stagewire/commit/d8c3323481989c451d24008d25526dae11d89949))
+* DMX universes in range, one key per new row in console sync, schema matches models ([d47d0b6](https://github.com/sj-tech-sweden/stagewire/commit/d47d0b6bce22d858f10668a89a5867e74d48301d))
+* **labels:** keep a saved label design small and one level deep ([556f9c1](https://github.com/sj-tech-sweden/stagewire/commit/556f9c1d08ae2139b2c208746c3a02199158abcc))
+* **labels:** keep a saved label design small and one level deep ([53541e0](https://github.com/sj-tech-sweden/stagewire/commit/53541e03db5872d34b2ab404f4d829fe9c2ecb5e))
+* **lighting:** a corrected channel count reaches the fixtures patched with the mode ([ae197d0](https://github.com/sj-tech-sweden/stagewire/commit/ae197d0c2499b1e36b8ad2b1f9e2ac537c032218))
+* **lighting:** a corrected channel count reaches the fixtures patched with the mode ([811c936](https://github.com/sj-tech-sweden/stagewire/commit/811c93601db0d01617649f77b1b52ee8009af47a))
+* names in the users list, lint the api scripts too ([eb105b2](https://github.com/sj-tech-sweden/stagewire/commit/eb105b2304a1aee2840ad9fc40e25c45fca30259))
+* names in the users list, lint the api scripts too ([ddcb055](https://github.com/sj-tech-sweden/stagewire/commit/ddcb05526df6f2bbb2198c4ee6b6e76d1ea08368))
+* **video:** show what decks and encoders do, and how long they can record ([#506](https://github.com/sj-tech-sweden/stagewire/issues/506)) ([66661e0](https://github.com/sj-tech-sweden/stagewire/commit/66661e02d0875dd869609c68a7f2e8d7877f3e41))
+* **web:** use ui 0.12.1 so page headers fit on a phone ([#507](https://github.com/sj-tech-sweden/stagewire/issues/507)) ([8a7d6fc](https://github.com/sj-tech-sweden/stagewire/commit/8a7d6fcad25a5066fd80ddb7823fc115df70df1e))
+
+
+### Other
+
+* **deps:** update dependency dompurify to v3.5.3 ([#508](https://github.com/sj-tech-sweden/stagewire/issues/508)) ([edd9b1d](https://github.com/sj-tech-sweden/stagewire/commit/edd9b1db270e3b19467fe0d275c1702d8abacaa3))
+* **deps:** update dependency pillow to v13.1.0 [security] ([#511](https://github.com/sj-tech-sweden/stagewire/issues/511)) ([8971209](https://github.com/sj-tech-sweden/stagewire/commit/8971209e28c453d4861ebd5f6a4ab9547785436f))
+* **deps:** update dependency vue to v3.5.49 ([#509](https://github.com/sj-tech-sweden/stagewire/issues/509)) ([0e07806](https://github.com/sj-tech-sweden/stagewire/commit/0e078063c089e9ddf8516adca3c0954c7c727d8b))
+* **deps:** update dependency vue-i18n to v11.7.4 ([#510](https://github.com/sj-tech-sweden/stagewire/issues/510)) ([cdaa6ce](https://github.com/sj-tech-sweden/stagewire/commit/cdaa6ce5be86ec5aa81cb345e4fec0996c958cf2))
+
 ## [1.29.0](https://github.com/sj-tech-sweden/stagewire/compare/stagewire-v1.28.0...stagewire-v1.29.0) (2026-12-30)
 
 
